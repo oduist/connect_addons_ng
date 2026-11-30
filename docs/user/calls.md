@@ -16,6 +16,9 @@
 2. Dial a number on the keypad or search for a contact
 3. Click **Call**
 
+With the FreeSWITCH phone, click **Call** or press Enter once the status
+shows **Ready**. You can enter a number while the phone reconnects.
+
 ### Click-to-Call
 
 Click any phone number field on a partner form, lead, or other record to dial it directly.
