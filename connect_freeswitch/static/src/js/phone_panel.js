@@ -11,6 +11,7 @@ export class PhonePanel extends Component {
     props = useProps({
         bus: t.object(),
         displayMode: t.string(),
+        getPhoneState: t.function(),
         getVertoClient: t.function(),
         connect: t.function(),
     })
@@ -19,10 +20,7 @@ export class PhonePanel extends Component {
         this.state = proxy({
             showDialpad: false,
             activeTab: "dialer",
-            vertoState: "disconnected",
-            callState: "idle",
-            callerName: "",
-            callerNumber: "",
+            ...this.props.getPhoneState(),
         });
 
         this._onStateChanged = ({ detail }) => {
@@ -60,6 +58,13 @@ export class PhonePanel extends Component {
             this.props.bus.addEventListener("phoneToggle", this._onToggle);
             this.props.bus.addEventListener("phoneClose", this._onClose);
             this.props.bus.addEventListener("phoneNavigated", this._onNavigated);
+
+            // Verto can register or receive an invite while Owl is mounting.
+            const phoneState = this.props.getPhoneState();
+            Object.assign(this.state, phoneState);
+            if (phoneState.callState === "incoming") {
+                this.state.showDialpad = true;
+            }
         });
 
         onWillUnmount(() => {

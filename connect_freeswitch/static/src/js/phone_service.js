@@ -129,6 +129,15 @@ export const phoneService = {
             stopRingtone();
         }
 
+        function getPhoneState() {
+            return {
+                vertoState: vertoClient?.state || "disconnected",
+                callState: vertoClient?.callState || "idle",
+                callerName: vertoClient?.currentCall?.callerName || "",
+                callerNumber: vertoClient?.currentCall?.callerNumber || "",
+            };
+        }
+
         const service = {
             enabled: true,
             bus,
@@ -141,12 +150,12 @@ export const phoneService = {
 
         registry.category("systray").add("connect_freeswitch.PhoneSystray", {
             Component: PhoneSystray,
-            props: { bus, displayMode },
+            props: { bus, displayMode, getPhoneState },
         }, { sequence: 50 });
 
         registry.category("main_components").add("connect_freeswitch.PhonePanel", {
             Component: PhonePanel,
-            props: { bus, displayMode, getVertoClient: () => vertoClient, connect },
+            props: { bus, displayMode, getPhoneState, getVertoClient: () => vertoClient, connect },
         });
 
         // Subscribe to Odoo bus channel for server-pushed events (e.g. parking).

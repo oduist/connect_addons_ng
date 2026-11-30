@@ -102,7 +102,7 @@
 
             <div class="o_phone_dialpad_actions">
                 <t t-if="this.props.callState === 'idle'">
-                    <button class="btn btn-success o_phone_call_btn" t-on-click="this.onCall" t-att-disabled="!this.state.number || !this.isConnected">
+                    <button class="btn btn-success o_phone_call_btn" t-on-click="this.onCall" t-att-disabled="!this.canCall">
                         <i class="fa fa-phone"/> Call
                     </button>
                 </t>

@@ -280,6 +280,14 @@ trace shows the outbound method or inbound message type. It omits
 request parameters, responses, and event payloads in every mode. Failed
 RPCs surface a generic error with the numeric server code when available.
 
+### Softphone connection state
+
+The phone service starts Verto before the Odoo interface mounts. The panel
+and systray read the current connection and call state after subscribing to
+events so early registration and incoming calls appear as soon as the
+interface is ready. The Call button and Enter require a registered client,
+an idle line, and a destination number.
+
 ### Softphone recording controls
 
 The Verto phone widget exposes a recording toggle while a call is active. It
