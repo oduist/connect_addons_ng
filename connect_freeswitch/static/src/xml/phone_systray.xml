@@ -122,7 +122,7 @@
                 <t t-if="props.callState === 'idle'">
                     <button class="btn btn-success o_phone_call_btn"
                             t-on-click="onCall"
-                            t-att-disabled="!state.number or !isConnected">
+                            t-att-disabled="!canCall">
                         <i class="fa fa-phone"/> Call
                     </button>
                 </t>
