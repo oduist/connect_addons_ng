@@ -57,6 +57,13 @@ export class PhoneDialpad extends Component {
         return this.props.state === "registered" || this.props.state === "reconnecting";
     }
 
+    get canCall() {
+        return Boolean(this.state.number)
+            && this.props.state === "registered"
+            && this.props.callState === "idle"
+            && this.props.vertoClient?.state === "registered";
+    }
+
     get isCallActive() {
         return ["calling", "ringing", "active"].includes(this.props.callState);
     }
@@ -82,7 +89,7 @@ export class PhoneDialpad extends Component {
     }
 
     async onCall() {
-        if (!this.state.number || !this.props.vertoClient) return;
+        if (!this.canCall) return;
 
         try {
             await this.props.vertoClient.call(this.state.number);
@@ -286,13 +293,12 @@ export class PhoneSystray extends Component {
     static props = {
         bus: Object,
         displayMode: String,
+        getPhoneState: Function,
     };
 
     setup() {
-        this.state = useState({
-            vertoState: "disconnected",
-            callState: "idle",
-        });
+        const { vertoState, callState } = this.props.getPhoneState();
+        this.state = useState({ vertoState, callState });
 
         this._onStateChanged = ({ detail }) => {
             this.state.vertoState = detail.vertoState;
@@ -304,6 +310,10 @@ export class PhoneSystray extends Component {
         onMounted(() => {
             this.props.bus.addEventListener("phoneStateChanged", this._onStateChanged);
             this.props.bus.addEventListener("phoneCallStateChanged", this._onCallStateChanged);
+
+            const { vertoState, callState } = this.props.getPhoneState();
+            this.state.vertoState = vertoState;
+            this.state.callState = callState;
         });
 
         onWillUnmount(() => {
