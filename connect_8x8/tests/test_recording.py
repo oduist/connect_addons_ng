@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+import base64
+from unittest.mock import patch
+
+from odoo.tests import tagged
+
+from odoo.addons.connect_8x8.models.recording import Recording
+from odoo.addons.connect_8x8.models.settings import Settings
+
+from .common import EightX8TestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestEightX8Recording(EightX8TestCommon):
+
+    def _recorded_call(self):
+        channel = self.env['connect.channel'].sudo().process_channel_event({
+            'sid': 'call-rec', 'caller': '+15550009999',
+            'called': '+15550001234', 'technical_direction': 'inbound',
+            'status': 'completed', 'duration': 40})
+        channel.write({'eightx8_session_id': 'session-rec'})
+        self.env['connect.call'].sudo().process_call_event(channel)
+        channel.call.write({
+            'eightx8_session_id': 'session-rec',
+            'eightx8_session_status': 'COMPLETED',
+            'eightx8_recording_pending': True})
+        return channel.call
+
+    def _fetch(self, call, recordings, audio=b'audio-bytes'):
+        def api(_self, method, path, **kw):
+            self.assertEqual(path, 'recordings/session-rec')
+            return {'recordings': recordings, 'statusCode': 0}
+
+        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+                          side_effect=api), patch.object(
+                Recording, '_eightx8_download', autospec=True,
+                return_value=audio):
+            self.env['connect.recording'].sudo(
+            ).eightx8_fetch_pending_recordings()
+
+    def test_cron_stores_the_uploaded_recording(self):
+        call = self._recorded_call()
+        self._fetch(call, [{
+            'recordingId': 'rec-1', 'sessionId': 'session-rec',
+            'status': 'CALLBACK_COMPLETED', 'duration': 38,
+            'externalFileUrl': 'https://bucket.example.test/rec-1.mp3'}])
+        recording = self.env['connect.recording'].sudo().search(
+            [('sid', '=', 'rec-1')])
+        self.assertEqual(len(recording), 1)
+        self.assertEqual(recording.call, call)
+        self.assertEqual(recording.duration, 38)
+        self.assertEqual(recording.source, '8x8')
+        self.assertEqual(
+            base64.b64decode(recording.recording_attachment), b'audio-bytes')
+        self.assertEqual(recording.recording_filename, 'rec-1.mp3')
+        self.assertFalse(call.eightx8_recording_pending)
+
+    def test_unreachable_file_keeps_the_url(self):
+        call = self._recorded_call()
+        self._fetch(call, [{
+            'recordingId': 'rec-2', 'status': 'UPLOAD_COMPLETED',
+            'externalFileUrl': 'sftp://private.example.test/rec-2.mp3'}],
+            audio=None)
+        recording = self.env['connect.recording'].sudo().search(
+            [('sid', '=', 'rec-2')])
+        self.assertFalse(recording.recording_attachment)
+        self.assertEqual(recording.media_url,
+                         'sftp://private.example.test/rec-2.mp3')
+
+    def test_processing_recording_is_retried(self):
+        call = self._recorded_call()
+        self._fetch(call, [{'recordingId': 'rec-3', 'status': 'PROCESSING'}])
+        self.assertTrue(call.eightx8_recording_pending)
+        self.assertEqual(call.eightx8_recording_attempts, 1)
+        self.assertFalse(self.env['connect.recording'].sudo().search(
+            [('sid', '=', 'rec-3')]))
+
+    def test_vru_webhook_fetches_immediately(self):
+        call = self._recorded_call()
+        call.write({'eightx8_recording_pending': False})
+
+        def api(_self, method, path, **kw):
+            return {'recordings': [{
+                'recordingId': 'rec-4', 'status': 'UPLOAD_COMPLETED',
+                'externalFileUrl': 'https://bucket.example.test/rec-4.mp3'}]}
+
+        with patch.object(Settings, 'eightx8_voice_request', autospec=True,
+                          side_effect=api), patch.object(
+                Recording, '_eightx8_download', autospec=True,
+                return_value=b'x'):
+            self._as_webhook('connect.recording').on_eightx8_recording_status({
+                'sessionId': 'session-rec', 'recordingId': 'rec-4',
+                'durationSeconds': 25, 'status': 'UPLOAD_COMPLETED'})
+        self.assertTrue(self.env['connect.recording'].sudo().search(
+            [('sid', '=', 'rec-4')]))
+        self.assertFalse(call.eightx8_recording_pending)

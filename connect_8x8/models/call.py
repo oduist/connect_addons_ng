@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+import logging
+
+from odoo import fields, models, api
+
+from odoo.addons.connect.models.settings import debug
+
+from .callflow_response import Callflow
+from .utils import format_eightx8_debug_payload
+
+logger = logging.getLogger(__name__)
+
+# Session-level error codes 8x8 reports in the VSS errorDetails.
+VSS_ERROR_MESSAGES = {
+    -2003: 'The callflow Odoo returned was invalid.',
+    -2004: 'No coverage available for the requested area.',
+    -2005: 'Unable to synthesize text to speech (check the voice profile).',
+    -2006: 'Unable to download the file for playback.',
+    -2008: 'The source number or caller ID is not whitelisted at 8x8.',
+    -2010: 'Trunk capacity exceeded.',
+}
+
+
+class Call(models.Model):
+    _inherit = 'connect.call'
+
+    eightx8_session_id = fields.Char(
+        string='8x8 Session', readonly=True, copy=False, index=True)
+    eightx8_session_status = fields.Char(
+        string='8x8 Session Status', readonly=True, copy=False)
+    eightx8_last_action = fields.Char(
+        string='8x8 Last Action', readonly=True, copy=False)
+    # Set when a callflow rendered by Odoo asked 8x8 to record the call;
+    # the recording cron then polls the session recordings.
+    eightx8_recording_pending = fields.Boolean(
+        readonly=True, copy=False, index=True)
+    eightx8_recording_attempts = fields.Integer(readonly=True, copy=False)
+
+    # -- VCA dispatch ------------------------------------------------------
+
+    @api.model
+    def eightx8_on_call_action(self, payload):
+        """Answer a Voice Call Action request with the next callflow.
+
+        ``CALL_RECEIVED`` is a new inbound call: route it by the dialled
+        number. ``ACTION_COMPLETED`` continues a flow Odoo started; the
+        ``clientActionId`` it echoes names the record and step
+        (``user:<id>:dial``, ``callflow:<id>:gather``,
+        ``callflow:<id>:ring:<n>``, ``script:<id>``).
+        """
+        self = self.sudo()
+        debug(self, 'On call action: {}'.format(
+            format_eightx8_debug_payload(payload)))
+        status = (payload.get('callStatus') or '').upper()
+        if status == 'CALL_RECEIVED':
+            self.on_eightx8_call_status(payload)
+            return self.env['connect.8x8.number'].route_call(payload)
+        action_id = payload.get('clientActionId') or ''
+        parts = action_id.split(':')
+        kind = parts[0] if parts else ''
+        rec_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+        step = parts[2] if len(parts) > 2 else ''
+        extra = parts[3] if len(parts) > 3 else ''
+        if kind == 'user' and rec_id:
+            return self.env['connect.user'].eightx8_on_call_action(
+                rec_id, payload)
+        if kind == 'callflow' and rec_id:
+            callflow = self.env['connect.8x8.callflow']
+            if step == 'gather':
+                return callflow.gather_action(rec_id, payload)
+            if step == 'ring':
+                return callflow.ring_action(
+                    rec_id, payload, int(extra) if extra.isdigit() else 0)
+        # A script or an unknown step: the flow is over.
+        flow = Callflow(action_id or None)
+        flow.hangup()
+        return flow
+
+    # -- VCS ---------------------------------------------------------------
+
+    @api.model
+    def on_eightx8_call_status(self, payload):
+        """8x8 voice status adapter: map the leg, delegate to core."""
+        self = self.sudo()
+        channel = self.env['connect.channel'].on_eightx8_call_status(payload)
+        if not channel:
+            return False
+        call_id = self.process_call_event(channel)
+        session_id = payload.get('sessionId')
+        if channel.call and session_id and \
+                channel.call.eightx8_session_id != session_id:
+            channel.call.write({'eightx8_session_id': session_id})
+        # Desktop notification when a user's phone starts ringing.
+        if (channel.call and channel.called_user
+                and channel.technical_direction == 'outbound-dial'
+                and (payload.get('callStatus') or '').upper()
+                == 'CALL_INITIATED'):
+            channel.eightx8_connect_notify()
+        return call_id
+
+    # -- VSS ---------------------------------------------------------------
+
+    @api.model
+    def _eightx8_session_legs(self, details):
+        """Legs of a session summary, oldest first. Keys are normalised
+        case-insensitively (one documented sample uses CallA/CallB)."""
+        legs = []
+        for key, leg in (details or {}).items():
+            if not isinstance(leg, dict):
+                continue
+            normalised = {}
+            for name, value in leg.items():
+                normalised[name[0].lower() + name[1:] if name else name] = value
+            normalised['_key'] = key.lower()
+            legs.append(normalised)
+        legs.sort(key=lambda leg: (
+            leg.get('initiatedTimestamp') or '', leg.get('_key')))
+        return legs
+
+    @api.model
+    def on_eightx8_session_summary(self, payload):
+        """Apply the Voice Session Summary: final per-leg statuses and
+        durations, session errors, recording follow-up."""
+        self = self.sudo()
+        debug(self, 'On session summary: {}'.format(
+            format_eightx8_debug_payload(payload)))
+        session_id = payload.get('sessionId')
+        if not session_id:
+            logger.warning('8x8 session summary without sessionId.')
+            return False
+        legs = self._eightx8_session_legs(payload.get('details'))
+        error_data = None
+        if (payload.get('sessionStatus') or '').upper() == 'ERROR' or \
+                payload.get('errorDetails'):
+            details = payload.get('errorDetails') or {}
+            code = details.get('errorCode')
+            error_data = {
+                'error_code': str(code) if code is not None else 'ERROR',
+                'error_message': VSS_ERROR_MESSAGES.get(
+                    code, details.get('errorMsg') or 'Session error'),
+            }
+        Channel = self.env['connect.channel']
+        first_sid = None
+        call = self.browse()
+        if legs:
+            first_sid = legs[0].get('callId')
+        else:
+            # No leg details: fall back to the channels already known.
+            first = Channel._eightx8_session_channels(session_id)[:1]
+            first_sid = first.sid if first else None
+        for leg in legs:
+            channel = Channel.on_eightx8_session_leg(session_id, leg, first_sid)
+            if not channel:
+                continue
+            self.process_call_event(
+                channel, error_data if channel.sid == first_sid else None)
+            call = channel.call or call
+        if not call:
+            call = self.search(
+                [('eightx8_session_id', '=', session_id)], limit=1)
+        if call:
+            call.write({
+                'eightx8_session_id': session_id,
+                'eightx8_session_status': payload.get('sessionStatus') or '',
+                'eightx8_last_action': payload.get('lastAction') or '',
+            })
+            if error_data and call.direction == 'outgoing':
+                user = call.caller_user
+                if user:
+                    self.env['connect.settings'].connect_notify(
+                        notify_uid=user.id, title='Call Error',
+                        message=error_data['error_message'], warning=True)
+        return call.id if call else False
+
+    @api.model
+    def eightx8_mark_recording_pending(self, session_id):
+        """Remember that a callflow asked 8x8 to record this session."""
+        if not session_id:
+            return False
+        call = self.sudo().search(
+            [('eightx8_session_id', '=', session_id)], limit=1)
+        if not call:
+            channel = self.env['connect.channel'].sudo().search(
+                [('eightx8_session_id', '=', session_id)], limit=1)
+            call = channel.call
+        if call and not call.eightx8_recording_pending:
+            call.write({'eightx8_recording_pending': True})
+        return bool(call)
