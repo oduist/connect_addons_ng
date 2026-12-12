@@ -9,6 +9,7 @@ and declared readonly=False explicitly.
 """
 import json
 import logging
+import re
 import secrets
 
 from odoo.http import Controller, Response, request, route
@@ -43,7 +44,8 @@ class ConnectDograhController(Controller):
 
     def _parse_body(self):
         try:
-            return json.loads(request.httprequest.get_data() or b'{}')
+            body = json.loads(request.httprequest.get_data() or b'{}')
+            return body if isinstance(body, dict) else None
         except ValueError:
             logger.error('Dograh API: invalid JSON body.')
             return None
@@ -68,8 +70,26 @@ class ConnectDograhController(Controller):
         result, status = self._settings().dograh_originate(
             body['to_number'], body['websocket_url'],
             from_number=body.get('from_number'),
-            run_id=body.get('workflow_run_id'))
+            run_id=body.get('workflow_run_id'),
+            media_watchdog=body.get('media_watchdog') is True)
         return request.make_json_response(result, status=status or 200)
+
+    @route('/dograh/api/connected', methods=['POST'], type='http',
+           auth='public', csrf=False, readonly=False)
+    def connected(self, **kw):
+        """Cancel only this channel's media startup timeout."""
+        if not check_dograh_auth():
+            return unauthorized_response()
+        body = self._parse_body()
+        call_uuid = (body or {}).get('call_uuid')
+        if not isinstance(call_uuid, str) or not re.fullmatch(
+                r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', call_uuid):
+            return request.make_json_response({'error': 'invalid call_uuid'}, status=400)
+        result = self._settings().freeswitch_api('sched_del', 'dograh_' + call_uuid)
+        if not result or result.startswith('-ERR'):
+            return request.make_json_response({'error': 'watchdog cancellation failed'},
+                                              status=502)
+        return request.make_json_response({'result': result.strip()})
 
     @route('/dograh/api/hangup', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False)

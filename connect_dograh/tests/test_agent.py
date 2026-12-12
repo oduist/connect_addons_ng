@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from odoo.tests import tagged
 
+from odoo.addons.connect.models.license import set_system_param
 from .common import DograhTestCommon, TEST_TOKEN, make_response
 
 DIALPLAN_PARAMS = {
@@ -64,9 +65,42 @@ class TestDograhAgent(DograhTestCommon):
         self.assertIn('odoo_dograh_run_id=42', dialplan)
         self.assertIn('<action application="park"/>', dialplan)
         self.assertNotIn('record_session', dialplan)
+        self.assertIn('park_timeout=1800', dialplan)
+        self.assertNotIn('sched_api', dialplan)
+
+    def test_archived_agent_does_not_start_a_run(self):
+        agent = self._create_agent()
+        exten = self._create_extension(agent)
+        agent.active = False
+        self.assertTrue(agent.generate_dialplan._api_private)
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
+        post.assert_not_called()
+        self.assertIn('respond" data="486"', dialplan)
+
+    def test_invalid_run_replies_fail_busy(self):
+        exten = self._create_extension(self._create_agent())
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            for body in (None, [], 'ok', {'websocket_url': ['bad']},
+                         {'websocket_url': 'https://dograh.example.com'},
+                         dict(RUN_REPLY, workflow_run_id='42,invalid')):
+                with self.subTest(body=body):
+                    post.return_value.json.return_value = body
+                    post.return_value.status_code = 200
+                    dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
+                    self.assertIn('respond" data="486"', dialplan)
+                    self.assertNotIn('uuid_audio_fork', dialplan)
+
+    def test_media_timeout_precedes_fork(self):
+        exten = self._create_extension(self._create_agent())
+        with patch('odoo.addons.connect_dograh.models.agent.requests.post') as post:
+            post.return_value = make_response(200, dict(RUN_REPLY, media_watchdog=True))
+            dialplan = exten.generate_dialplan(DIALPLAN_PARAMS)
+        self.assertLess(dialplan.index('sched_api(+30 dograh_${uuid} uuid_kill ${uuid})'),
+                        dialplan.index('uuid_audio_fork'))
 
     def test_dialplan_recording_enabled(self):
-        self.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(self.env,
             'web.base.url', 'https://odoo.example.com')
         agent = self._create_agent(record_calls=True)
         exten = self._create_extension(agent, '9002')
