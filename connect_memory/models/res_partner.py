@@ -1,9 +1,11 @@
 from odoo import _, fields, models
+from odoo.exceptions import UserError
 
 
 class ResPartner(models.Model):
     _inherit = "res.partner"
 
+    memory_backfill_cursor = fields.Integer(copy=False, groups="connect.group_admin")
     memory_event_count = fields.Integer(
         string="Memory events", compute="_compute_memory_event_count")
 
@@ -36,12 +38,17 @@ class ResPartner(models.Model):
         commercial = self.commercial_partner_id or self
         family = self.env["res.partner"].search(
             [("commercial_partner_id", "=", commercial.id)])
+        mixin = self.env["connect.memory.mixin"]
+        if not mixin._memory_enabled() or not mixin._memory_license_ok():
+            raise UserError(_("Enable licensed memory capture before running backfill."))
         limit = 5000
         messages = self.env["mail.message"].search(
-            [("message_type", "in", ("email", "comment")),
+            [("id", ">", commercial.sudo().memory_backfill_cursor),
+             ("message_type", "in", ("email", "comment")),
              ("model", "!=", False),
-             ("model", "not in", ("mail.channel",)),
-             "|", ("author_id", "in", family.ids),
+             ("model", "not in", ("mail.channel", "discuss.channel")),
+             "|", "|", ("author_id", "in", family.ids),
+             ("notification_ids.res_partner_id", "in", family.ids),
              ("partner_ids", "in", family.ids)],
             order="id", limit=limit)
         outbox = self.env["connect.memory.outbox"]
@@ -59,7 +66,7 @@ class ResPartner(models.Model):
             if not record or not record.exists() \
                     or not hasattr(record, "_memory_targets") \
                     or not record._memory_should_capture(
-                        message, enforce_enabled=False):
+                        message):
                 skipped += 1
                 continue
             matched = False
@@ -74,13 +81,14 @@ class ResPartner(models.Model):
                 if key in existing:
                     already += 1
                 else:
-                    outbox.enqueue(envelope)
+                    outbox._enqueue(envelope)
                     existing.add(key)
                     new += 1
             if not matched:
                 skipped += 1
         note = _("%(n)s new queued, %(a)s already in memory, %(s)s skipped.") % {
             "n": new, "a": already, "s": skipped}
+        commercial.sudo().memory_backfill_cursor = messages[-1].id if len(messages) == limit else 0
         if len(messages) == limit:
             note += _(" (limited to %s per run)") % limit
         return {
@@ -97,7 +105,7 @@ class ResPartner(models.Model):
         commercial = self.commercial_partner_id or self
         engine = self.env["connect.settings"].sudo().get_param(
             "memory_default_engine") or False
-        inbox = self.env["connect.memory.inbox"].submit(
+        inbox = self.env["connect.memory.inbox"]._submit(
             query=_("Give a concise summary of what we know about %s.")
             % commercial.display_name,
             query_type="reflect",

@@ -184,7 +184,7 @@ Reflect check (inbox): create a `connect.memory.inbox` request (state=pending) w
 | Odoo | `http://localhost:50004` (container `oduflow-memory19-odoo`, live-mount of this repo) |
 | Module `memory` | `installed`, version `19.0.1.2.0` |
 | `memory_enabled` | `True` |
-| `memory_service_token` | `f6d2b995c1abf3a_93f51ee5be19c778` (= `ODOO_TOKEN` in `.env`) |
+| `memory_service_token` | Set a unique secret in Odoo and the gateway environment. |
 | `memory_default_engine` | `hindsight` |
 | `memory_outbox_retention_days` | `7` |
 | Hindsight | `https://api.hindsight.vectorize.io`, tenant `default`, bank `partner-2` |

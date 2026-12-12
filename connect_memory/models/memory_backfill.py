@@ -11,7 +11,7 @@ _logger = logging.getLogger(__name__)
 BASE_DOMAIN = [
     ("message_type", "in", ("email", "comment")),
     ("model", "!=", False),
-    ("model", "not in", ("mail.channel",)),
+    ("model", "not in", ("mail.channel", "discuss.channel")),
 ]
 
 
@@ -47,7 +47,8 @@ class MemoryBackfill(models.Model):
 
     def _process_batch(self):
         self.ensure_one()
-        if self.state != "running":
+        mixin = self.env["connect.memory.mixin"]
+        if self.state != "running" or not mixin._memory_enabled() or not mixin._memory_license_ok():
             return 0
         messages = self.env["mail.message"].search(
             self._message_domain() + [("id", ">", self.last_message_id)],
@@ -63,14 +64,14 @@ class MemoryBackfill(models.Model):
             if not record or not record.exists() \
                     or not hasattr(record, "_memory_targets") \
                     or not record._memory_should_capture(
-                        message, enforce_enabled=False):
+                        message):
                 skip += 1
                 continue
             matched = False
             for target in record._memory_targets(message):
                 envelope = record._memory_build_envelope(message, target)
                 if envelope:
-                    outbox.enqueue(envelope)
+                    outbox._enqueue(envelope)
                     enq += 1
                     matched = True
             if not matched:

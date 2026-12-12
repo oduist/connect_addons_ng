@@ -80,3 +80,10 @@ infrastructure disproportionate to the workload and awkward to ship on-prem).
   job/wizard admin-only.
 - Adding a new memory source is a new domain module, not a change to the base —
   the envelope and pull contract stay fixed.
+
+## Queue access and recovery
+
+Only the authenticated HTTP controllers and internal model code operate the
+queues with elevated access. The service token belongs to Connect administrators.
+A processing claim expires after 30 minutes so a stopped gateway cannot strand
+questions. Replay obeys the same capture and license settings as live capture.
