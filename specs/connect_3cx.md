@@ -49,8 +49,8 @@ after hangup (no live channel states) and recording audio is not
 downloadable (URL reference only); internal 3CX calls are never
 reported by the CRM template; no SMS surface at any tier; no web phone
 at any tier. The deep tier removes the live-events and recording-audio
-limits but is developed **without a live 3CX validation pass** (mock
-tests only — ADR-035); revalidate against a real PBX before GA.
+limits. Release `1.0.1` was tested with simulated Odoo and 3CX services.
+Live PBX validation remains outstanding (ADR-035).
 
 ---
 
@@ -325,9 +325,9 @@ to finish before stopping background tasks and closing the PBX and Odoo clients.
 
 Env bootstrap: `ODOO_URL`, `AGENT_TOKEN` (+ optional `PBX_URL`,
 `CLIENT_ID`, `CLIENT_SECRET`, `VERIFY_TLS`). Build Linux AMD64 and ARM64
-images when `deploy/agent/` changes. The first public test build uses
-`1.0.1-beta.1` and `beta` for PBX validation. **Publish the short manifest
-version and `latest` only after a live 3CX smoke test** (ADR-035).
+images when `deploy/agent/` changes. Tag each release with the short
+manifest version and `latest`. Release `1.0.1` uses the validation
+exception recorded in ADR-035.
 Agent unit tests live in `deploy/agent/tests/` (pytest, mock-based).
 
 ## Requirements on the 3CX side

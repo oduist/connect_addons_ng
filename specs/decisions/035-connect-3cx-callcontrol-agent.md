@@ -28,8 +28,8 @@ same constraint that produced the Asterisk sidecar (ADR-026).
 This phase is developed **without a live 3CX installation**: the
 Call Control event payloads are under-documented (community-confirmed:
 "sparse events", re-GET pattern), so every 3CX-facing mapping is
-isolated and covered by mock-based tests; a live-validation pass is an
-explicit follow-up before productizing.
+isolated and covered by mock-based tests. Live validation remains a
+follow-up.
 
 ## Decision
 
@@ -139,16 +139,17 @@ uploads reuse the core `connect.recording` webhook-group ACLs.
 - Call control verbs beyond makecall (answer/divert/transferto) and the
   PCM audio stream (a future AI-bot surface).
 - XAPI user sync into `connect.user`.
-- Publishing the Docker image: built from `deploy/agent/`, tagged by
-  the short manifest version and multi-arch **at release time, after a
-  live-3CX smoke test** — not from this branch (no live PBX available).
+- Phase 2 deferred image publication until a live 3CX smoke test.
+  The release decision below records the exception for version `1.0.1`.
 
-### Public beta for PBX validation
+### Release 1.0.1
 
-The first public test image is available for Linux AMD64 and ARM64 as
-`oduist/3cx-agent:1.0.1-beta.1` and `oduist/3cx-agent:beta`. These tags
-let operators test the same build on a dedicated PBX. The short manifest
-version and `latest` remain reserved for a release after live validation.
+Publish `oduist/3cx-agent:1.0.1` and `oduist/3cx-agent:latest` for Linux
+AMD64 and ARM64 without waiting for access to a live PBX. The release
+uses the standalone agent tests and container checks with simulated
+Odoo and 3CX services. These checks cover the agent's handling of the
+expected messages. A real PBX is still needed to confirm the payloads
+that 3CX sends.
 
 ## Consequences
 
@@ -158,8 +159,8 @@ version and `latest` remain reserved for a release after live validation.
 - All 3CX-facing parsing is based on documented + community-confirmed
   payload shapes and is verified only against mocks; the participant
   mapping and the recordings-poller field handling are deliberately
-  defensive (unknown fields ignored, missing ids → fallbacks) and must
-  be revalidated against a live PBX before GA.
+  defensive (unknown fields ignored, missing ids → fallbacks). Verify
+  call directions, durations and recording matches on a live PBX.
 - The agent is stateless apart from the participant registry and a
   small JSON state file (runtime config + last recording id); safe to
   restart at any time; reconcile heals both directions.

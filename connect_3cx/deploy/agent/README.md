@@ -34,9 +34,9 @@ Only two env vars are required — everything else is pulled from Odoo
 
 ## Run
 
-Use the beta image for integration testing on Linux AMD64 or ARM64.
-The agent has passed mock tests. Verify call direction, duration and
-recording matching on a live 3CX test PBX before production use.
+Version `1.0.1` is available for Linux AMD64 and ARM64. Container tests
+used simulated Odoo and 3CX services. Check call direction, duration and
+recording matching on your PBX during setup.
 
 ```bash
 docker run -d --name connect-3cx-agent \
@@ -44,7 +44,7 @@ docker run -d --name connect-3cx-agent \
   -e AGENT_TOKEN=<threecx_api_key> \
   -p 8083:8083 \
   -v connect-3cx-agent:/var/lib/connect-3cx \
-  oduist/3cx-agent:1.0.1-beta.1
+  oduist/3cx-agent:1.0.1
 ```
 
 On a normal container stop the agent gives active HTTP requests up to
