@@ -1,4 +1,5 @@
 import logging
+import uuid
 
 from odoo import api, fields, models
 
@@ -59,7 +60,7 @@ class SaleOrder(models.Model):
             lines.append({
                 "product": ln.product_id.display_name or "",
                 "qty": ln.product_uom_qty,
-                "uom": ln.product_uom_id.name or "",
+                "uom": (ln.product_uom_id if "product_uom_id" in ln._fields else ln.product_uom).name or "",
                 "price_unit": ln.price_unit,
                 "discount": ln.discount,
                 "subtotal": ln.price_subtotal,
@@ -110,9 +111,10 @@ class SaleOrder(models.Model):
         for cmd in commands:
             if not isinstance(cmd, (list, tuple)) or not cmd:
                 continue
-            if cmd[0] == 1:  # update
+            if cmd[0] in (1, 2, 3):  # update, delete or unlink
                 line = Line.browse(cmd[1])
                 snap = {f: line[f] for f in self._MEMORY_SALE_TRACKED_LINE_FIELDS}
+                snap["__order__"] = line.order_id.id
                 snap["__product__"] = line.product_id.display_name
                 snapshot[cmd[1]] = snap
         return snapshot
@@ -159,7 +161,7 @@ class SaleOrder(models.Model):
                     new_str = new.display_name if hasattr(new, "display_name") else str(new)
                     if old_str != new_str:
                         diff[fname] = [old_str, new_str]
-            line_diff = self._memory_sale_parse_o2m(vals.get("order_line"), before_lines)
+            line_diff = order._memory_sale_parse_o2m(vals.get("order_line"), before_lines)
             if line_diff:
                 diff["order_line"] = line_diff
             if not diff:
@@ -175,13 +177,15 @@ class SaleOrder(models.Model):
             if not isinstance(cmd, (list, tuple)) or not cmd:
                 continue
             op = cmd[0]
+            if op in (1, 2, 3) and before_lines.get(cmd[1], {}).get("__order__") != self.id:
+                continue
             if op == 1:  # update
                 line_id = cmd[1]
                 new_vals = cmd[2] or {}
                 old_snap = before_lines.get(line_id, {})
                 changes = {}
                 for fname in self._MEMORY_SALE_TRACKED_LINE_FIELDS:
-                    if fname in new_vals:
+                    if fname in new_vals and old_snap.get(fname) != new_vals[fname]:
                         changes[fname] = [old_snap.get(fname), new_vals[fname]]
                 if changes:
                     out.append({"line_id": line_id,
@@ -190,7 +194,7 @@ class SaleOrder(models.Model):
                                 "changes": changes})
             elif op == 0:  # create
                 out.append({"action": "line_added", "vals": cmd[2] or {}})
-            elif op == 2:  # delete
+            elif op in (2, 3):  # delete or unlink
                 out.append({"action": "line_deleted", "line_id": cmd[1]})
         return out
 
@@ -222,6 +226,6 @@ class SaleOrder(models.Model):
             source=mixin._memory_sale_source(order),
             text=text, tags=tags, sensitivity="financial",
             dedup_key="sale.order-%s@edit-%s" % (
-                order.id, fields.Datetime.now().strftime("%Y%m%dT%H%M%S")),
+                order.id, uuid.uuid4().hex),
             data={"changes": diff})
         self.env["connect.memory.mixin"]._memory_emit(envelope, module="connect_memory_sale")

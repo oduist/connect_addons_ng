@@ -26,12 +26,10 @@ class AccountPartialReconcile(models.Model):
                 lambda m: m.is_invoice(include_receipts=True)
                 and m.move_type in ("out_invoice", "out_refund", "in_invoice", "in_refund")
             )
-            if not invoices:
+            # A credit note offset is not a payment.
+            if len(invoices) != 1:
                 continue
-            # prefer a real invoice over a refund when both sides are documents
-            invoice = invoices.filtered(
-                lambda m: m.move_type in ("out_invoice", "in_invoice"))[:1] \
-                or invoices[:1]
+            invoice = invoices
             partner = invoice.partner_id
             if not mixin._memory_sale_should_capture(partner):
                 continue
