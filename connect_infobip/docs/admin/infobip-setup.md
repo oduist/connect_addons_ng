@@ -23,7 +23,9 @@ below essential — inbound calls do not work without it.
 
 ## Odoo configuration
 
-Open **Connect → Infobip → Configuration → Settings**:
+As a Connect administrator, open **Connect → Infobip → Configuration → Settings**.
+Only Connect administrators can sync the account, submit WhatsApp templates
+or view the webhook URLs and token.
 
 1. Enter the **Base URL** and the **API Key** (masked after saving).
 2. Press **SYNC INFOBIP ACCOUNT**. The sync:
@@ -36,6 +38,10 @@ Open **Connect → Infobip → Configuration → Settings**:
      inbound SMS webhook (best-effort — see Webhooks below);
    - imports WhatsApp senders and templates when WhatsApp is enabled on
      the account (failures here are non-fatal).
+
+A failed template listing leaves that sender's saved templates in place.
+Select **Do not sync** on a WhatsApp sender to keep both the sender and
+its templates out of automatic updates and cleanup.
 
 ## Webhook security
 
@@ -96,6 +102,10 @@ in the ledger. Click-to-call from phone fields uses the per-user
 *Click-to-Call Provider* = Infobip: the agent's phone rings first, then
 the destination is bridged.
 
+On installations with several providers, explicitly enable the Infobip
+web phone for each agent who needs it. The phone waits for an active call
+to end before replacing its WebRTC connection during token renewal.
+
 ## Recordings and transcription
 
 Calls to/from users with *Record Calls* enabled are recorded at the
@@ -112,10 +122,13 @@ them up automatically.
   Templates are created and submitted for Meta approval from
   Connect → Infobip → Messages → WhatsApp Templates (templates are
   per-sender at Infobip). Free-form replies require an inbound message
-  within the last 24 hours; otherwise pick an approved template in the
-  WhatsApp composer.
+  to the selected sender within the last 24 hours. Otherwise pick one
+  of that sender's approved templates in the WhatsApp composer.
 - **Message Configuration** (admin-only) maps inbound messages on a
   number to a destination model (e.g. auto-create partners).
+  Replies use the latest outbound message for the same channel and pair
+  of numbers. When it has no linked record, the configured destination
+  applies. SMS and WhatsApp have separate threads.
 
 ## Known limitations (v1)
 
