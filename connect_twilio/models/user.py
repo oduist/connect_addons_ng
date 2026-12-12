@@ -57,11 +57,8 @@ class User(models.Model):
     @api.model
     def _twilio_is_only_provider(self):
         """True when connect_twilio is the only telephony module installed."""
-        other = self.env['ir.module.module'].sudo().search_count([
-            ('name', 'in', ['connect_freeswitch', 'connect_asterisk', 'connect_vonage']),
-            ('state', '=', 'installed'),
-        ])
-        return not other
+        providers = self._fields['originate_provider'].get_values(self.env)
+        return not set(providers).difference({'twilio'})
 
     @api.model
     def _pbx_number_fields(self):
@@ -132,7 +129,7 @@ class User(models.Model):
     )
     domain = fields.Many2one(
         'connect.twilio.domain',
-        ondelete='cascade',
+        ondelete='restrict',
         default=lambda self: self._default_twilio_domain(),
     )
 
@@ -401,21 +398,19 @@ class User(models.Model):
         if 'username' in vals and any(
                 rec.username and rec.username != vals['username'] for rec in self):
             raise ValidationError('Username cannot be changed!')
-        for rec in self:
-            if vals.get('password'):
-                if not self.env["connect.settings"].get_param(
-                    "twilio_auto_sync"
-                ):
-                    vals['password'] = '*' * len(vals['password'])
+        password = vals.get('password')
+        if not password:
+            return super().write(vals)
+        # Apply the submitted domain and username before provisioning. Each
+        # row receives its own SID, even on a multi-user password change.
+        res = super().write(dict(vals, password='*' * len(password)))
+        if self.env['connect.settings'].get_param('twilio_auto_sync'):
+            for rec in self:
+                if rec.sid:
+                    rec._update_sip_password(password)
                 else:
-                    if rec.sid:
-                        rec._update_sip_password(vals['password'])
-                    else:
-                        vals['sid'] = self._create_sip_account(
-                            rec.username, vals['password']
-                        )
-                    vals['password'] = '*' * len(vals['password'])
-        res = super().write(vals)
+                    sid = rec._create_sip_account(rec.username, password)
+                    rec.with_context(skip_sync=True).write({'sid': sid})
         return res
 
     def unlink(self):
@@ -814,34 +809,31 @@ class User(models.Model):
 
     @api.constrains('sip_enabled', 'sip_priority')
     def _manage_sip_callflow(self):
-        if self.sip_enabled:
-            self._manage_channel_callflow('sip', True)
-        else:
-            self._manage_channel_callflow('sip', False)
+        for user in self:
+            user._manage_channel_callflow('sip', user.sip_enabled)
 
     @api.constrains('client_enabled', 'client_priority')
     def _manage_client_callflow(self):
-        if self.client_enabled:
-            self._manage_channel_callflow('client', True)
-        else:
-            self._manage_channel_callflow('client', False)
+        for user in self:
+            user._manage_channel_callflow('client', user.client_enabled)
 
     @api.constrains('voicemail_enabled')
     def _manage_voicemail_enabled(self):
-        if self.voicemail_enabled:
-            if not self.env['connect.twilio.user_callflow'].search(
-                    [('user', '=', self.id),
-                     ('callflow_type', '=', 'voicemail')]):
-                self.env['connect.twilio.user_callflow'].create({
-                    'user': self.id,
+        flows = self.env['connect.twilio.user_callflow']
+        for user in self:
+            voicemail = flows.search([
+                ('user', '=', user.id),
+                ('callflow_type', '=', 'voicemail'),
+            ])
+            if not user.voicemail_enabled:
+                voicemail.unlink()
+            elif not voicemail:
+                flows.create({
+                    'user': user.id,
                     'prio': 10,
                     'callflow_type': 'voicemail',
-                    'method': 'render_voicemail'
+                    'method': 'render_voicemail',
                 })
-        else:
-            self.env['connect.twilio.user_callflow'].search(
-                [('user', '=', self.id),
-                 ('callflow_type', '=', 'voicemail')]).unlink()
 
     def _manage_channel_callflow(self, channel, enable):
         if enable:

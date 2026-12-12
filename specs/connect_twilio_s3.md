@@ -314,3 +314,6 @@ first thing to adjust if playback 404s.
 Explicitly out of scope for this round: any call against AWS or the Twilio
 accounts API. There is therefore no end-to-end proof that a recording lands in
 the bucket and plays back — see the known limitation above.
+
+Provisioning reads lifecycle rules with `s3:GetLifecycleConfiguration` and
+updates only `connect-recordings-retention`. Zero removes the managed rule.

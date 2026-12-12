@@ -111,7 +111,8 @@ class OutgoingCallerID(models.Model):
         recs_to_remove = self.env[self._name].search(
             [('sid', 'not in', [k.sid for k in numbers]), ('callerid_type', '=', callerid_type)])
         debug(self, 'Removing {} CallerIds: {}'.format(callerid_type, [k.number for k in recs_to_remove]))
-        recs_to_remove.unlink()
+        # These SIDs are already gone at the provider.
+        super(OutgoingCallerID, recs_to_remove).unlink()
 
     @api.model
     def sync(self):
