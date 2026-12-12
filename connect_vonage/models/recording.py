@@ -7,7 +7,6 @@ from datetime import datetime
 from tempfile import NamedTemporaryFile
 
 from odoo import fields, models, api
-from odoo.exceptions import ValidationError
 from odoo.tools import config
 
 from odoo.addons.connect.models.settings import debug
@@ -38,7 +37,7 @@ class Recording(models.Model):
     vonage_downloaded = fields.Boolean(default=False)
 
     @api.model
-    def on_recording_event(self, params, source=None):
+    def vonage_on_recording_event(self, params, source=None):
         self = self.sudo()
         debug(self, 'On recording event: %s' % json.dumps(params, indent=2))
         recording_url = params.get('recording_url')
@@ -85,15 +84,15 @@ class Recording(models.Model):
         return True
 
     @api.model
-    def on_vm_recording_event(self, params):
-        return self.on_recording_event(params, source='voicemail')
+    def vonage_on_vm_recording_event(self, params):
+        return self.vonage_on_recording_event(params, source='voicemail')
 
     def _download_vonage_recording(self):
         """Download the recording with JWT auth into the attachment."""
         self.ensure_one()
         if not self.vonage_recording_url or self.vonage_downloaded:
             return True
-        client = self.env['connect.settings'].get_client()
+        client = self.env['connect.settings'].vonage_get_client()
         temp_file = NamedTemporaryFile(delete=False, suffix='.mp3')
         temp_file.close()
         try:
@@ -141,66 +140,3 @@ class Recording(models.Model):
             # independently only in real cron runs.
             if not config['test_enable']:
                 self.env.cr.commit()
-
-    def get_transcript(self, fail_silently=False):
-        # Core requires media_url; Vonage recordings live in the
-        # attachment instead.
-        self.ensure_one()
-        if self.media_url or not self.recording_attachment:
-            return super().get_transcript(fail_silently=fail_silently)
-        openai_key = self.env['connect.settings'].sudo().get_param(
-            'openai_api_key')
-        if not openai_key:
-            if fail_silently:
-                logger.warning(
-                    'OpenAI key is not set! Transcription will not be '
-                    'available.')
-                return False
-            else:
-                raise ValidationError('OpenAI key is not set!')
-        summary_prompt = self.env['connect.settings'].get_param(
-            'summary_prompt')
-        self.transcribe_recording(openai_key, summary_prompt)
-
-    def transcribe_recording(self, openai_api_key, summary_prompt):
-        # Attachment-based variant of the core method: feed Whisper from
-        # recording_attachment instead of downloading media_url.
-        if self.media_url or not self.recording_attachment:
-            return super().transcribe_recording(
-                openai_api_key, summary_prompt)
-        result = {}
-        temp_file_path = None
-        try:
-            client = self.env['connect.settings'].get_openai_client()
-            with NamedTemporaryFile(delete=False, suffix='.mp3') as temp_file:
-                temp_file.write(base64.b64decode(self.recording_attachment))
-                temp_file_path = temp_file.name
-            with open(temp_file_path, 'rb') as audio_file:
-                transcript = client.audio.transcriptions.create(
-                    model='whisper-1', file=audio_file,
-                    response_format='verbose_json',
-                    timestamp_granularities=['segment'])
-            segments = ''
-            for s in transcript.segments:
-                seconds = int(s.start)
-                ts = (f"{int(seconds // 3600):02d}:"
-                      f"{int((seconds % 3600) // 60):02d}:"
-                      f"{int(seconds % 60):02d}")
-                segments += '{} {}\n'.format(ts, s.text)
-            result['transcript'] = segments
-            result.update(
-                self.make_summary(client, summary_prompt, result['transcript']))
-            result.setdefault('transcription_error', False)
-        except Exception as e:
-            logger.exception(f'Transcribe error: {e}')
-            result['transcription_error'] = str(e)
-        finally:
-            if temp_file_path and os.path.exists(temp_file_path):
-                try:
-                    os.unlink(temp_file_path)
-                except OSError:
-                    logger.warning(
-                        'Could not remove temp file %s', temp_file_path)
-            result['transcription_pending'] = False
-            self.write(result)
-            self._delete_after_successful_transcription()

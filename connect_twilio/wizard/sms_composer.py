@@ -17,6 +17,8 @@ class SendSMS(models.TransientModel):
         return self._cr.fetchall()
 
     def _action_send_sms(self):
+        if self.env.user.connect_user.message_provider == 'vonage':
+            return super()._action_send_sms()
         number = self.recipient_single_number or self.recipient_single_number_itf
         if release.version_info[0] < 17:
             number = re.sub(r"[^\d+]+", "", number)

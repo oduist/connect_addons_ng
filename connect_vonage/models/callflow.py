@@ -11,20 +11,80 @@ logger = logging.getLogger(__name__)
 
 
 class CallFlow(models.Model):
-    _inherit = 'connect.callflow'
+    _name = 'connect.vonage.callflow'
+    _description = 'Vonage Call Flow'
+    _order = 'name asc'
 
-    # Vonage's input action supports speech recognition (ASR) in addition
-    # to DTMF. When this module is uninstalled, callflows that used a
-    # speech option fall back to DTMF.
-    gather_input_type = fields.Selection(
-        selection_add=[
+    name = fields.Char(required=True)
+    exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True)
+    exten_number = fields.Char(related='exten.number', store=True)
+    language = fields.Selection(
+        selection=lambda self: self._get_language_selection(),
+        default='en-US',
+        required=True,
+        string='Language',
+    )
+    gather_input = fields.Boolean()
+    gather_input_type = fields.Selection(string='Input Type',
+        selection=[
+            ('dtmf', 'DTMF'),
             ('speech', 'Speech'),
             ('dtmf speech', 'DTMF + speech'),
         ],
-        ondelete={'speech': 'set default', 'dtmf speech': 'set default'},
-    )
-
+        required=True, default='dtmf')
+    gather_timeout = fields.Integer(string='Timeout', default=5)
+    gather_hints = fields.Char('Hints', default='This is a phrase I expect to hear, department name or extension number')
+    prompt_message = fields.Text('Prompt Message',
+        default='Welcome to our company! Please enter the extension number of person '
+                'you wish to dial or wait 5 seconds till I start connecting your call')
+    invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
+    gather_digits = fields.Integer(required=True, default=1)
+    choices = fields.One2many('connect.vonage.callflow_choice', 'callflow')
+    ring_users = fields.Many2many('connect.user')
+    record_calls = fields.Boolean()
+    voicemail_prompt = fields.Text(
+        help='Message played before recording callflow voicemail. '
+             'Callflow voicemail takes precedence over user voicemail inside '
+             'callflows; direct user routing keeps user voicemail behavior.')
+    voicemail_enabled = fields.Boolean(
+        help='Enable callflow voicemail after no callflow action handles the '
+             'caller. Requires a voicemail prompt.')
     gather_action_url = fields.Char(compute='_get_gather_action_url')
+
+    def create_extension(self):
+        self.ensure_one()
+        return self.env['connect.vonage.exten'].create_extension(self, self._name)
+
+    @api.model
+    def _get_language_selection(self):
+        return [
+            ('ca-ES', 'Catalan (Spain)'),
+            ('cs-CZ', 'Czech'),
+            ('da-DK', 'Danish'),
+            ('de-DE', 'German'),
+            ('en-GB', 'English (UK)'),
+            ('en-US', 'English (US)'),
+            ('es-ES', 'Spanish (Spain)'),
+            ('es-MX', 'Spanish (Mexico)'),
+            ('fi-FI', 'Finnish'),
+            ('fr-FR', 'French'),
+            ('hu-HU', 'Hungarian'),
+            ('is-IS', 'Icelandic'),
+            ('it-IT', 'Italian'),
+            ('nl-BE', 'Dutch (Belgium)'),
+            ('nl-NL', 'Dutch (Netherlands)'),
+            ('pl-PL', 'Polish'),
+            ('pt-BR', 'Portuguese (Brazil)'),
+            ('pt-PT', 'Portuguese (Portugal)'),
+            ('ro-RO', 'Romanian'),
+            ('ru-RU', 'Russian'),
+            ('sk-SK', 'Slovak'),
+            ('sv-SE', 'Swedish'),
+            ('tr-TR', 'Turkish'),
+            ('uk-UA', 'Ukrainian'),
+            ('vi-VN', 'Vietnamese'),
+            ('zh-CN', 'Chinese (Mandarin)'),
+        ]
 
     def _get_gather_action_url(self):
         for rec in self:
@@ -57,7 +117,7 @@ class CallFlow(models.Model):
         settings = self.env['connect.settings']
         vm_recording_url = settings.get_vonage_webhook_url('vm_recording')
         action_url = settings.get_vonage_webhook_url(
-            'connect.callflow/call_action/{}'.format(self.id))
+            'connect.vonage.callflow/call_action/{}'.format(self.id))
         invalid_input = params.get('invalid_input')
         ncco = []
         if invalid_input:
@@ -91,7 +151,7 @@ class CallFlow(models.Model):
                 request.get('from'))
             if callerId.startswith('sip:') or callerId.startswith('client:'):
                 default_callerid = self.env[
-                    'connect.outgoing_callerid'].sudo().search(
+                    'connect.vonage.outgoing_callerid'].sudo().search(
                         [('is_default', '=', True)], limit=1)
                 if not default_callerid:
                     return [{
@@ -113,7 +173,7 @@ class CallFlow(models.Model):
             # sequentially in priority order: the NCCO advances to the
             # next action when a connect is unanswered (ADR-036).
             for user in self.ring_users:
-                callflows = self.env['connect.user_callflow'].sudo().search(
+                callflows = self.env['connect.vonage.user_callflow'].sudo().search(
                     [('callflow_type', '=', 'client'),
                      ('user', '=', user.id)], order='prio')
                 for callflow in callflows:
@@ -121,10 +181,10 @@ class CallFlow(models.Model):
                         'action': 'connect',
                         'endpoint': [{
                             'type': 'app',
-                            'user': user.username,
+                            'user': user.vonage_username,
                         }],
                         'from': callerId.lstrip('+'),
-                        'timeout': user.client_ring_timeout,
+                        'timeout': user.vonage_client_ring_timeout,
                         'eventUrl': [
                             settings.get_vonage_webhook_url('event')],
                         'eventMethod': 'POST',
@@ -186,7 +246,7 @@ class CallFlow(models.Model):
     @api.model
     def on_call_action(self, flow_id, request):
         """Synchronous connect event handler for callflow-dialed legs."""
-        self.env['connect.call'].on_voice_event(request)
+        self.env['connect.call'].vonage_on_voice_event(request)
         if request.get('status') not in VONAGE_FAIL_STATUSES:
             return None
         ncco = []
@@ -207,3 +267,13 @@ class CallFlow(models.Model):
             })
         debug(self, json.dumps(ncco, indent=2))
         return ncco
+
+
+class CallflowChoice(models.Model):
+    _name = 'connect.vonage.callflow_choice'
+    _description = 'Vonage Callflow Choice'
+
+    callflow = fields.Many2one('connect.vonage.callflow', required=True, ondelete='cascade')
+    choice_digits = fields.Char(required=True)
+    exten = fields.Many2one('connect.vonage.exten', ondelete='restrict', required=True)
+    speech = fields.Char()
