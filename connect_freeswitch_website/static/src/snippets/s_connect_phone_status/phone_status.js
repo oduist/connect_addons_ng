@@ -1,32 +1,42 @@
-import { Interaction } from "@web/public/interaction";
-import { registry } from "@web/core/registry";
+/** @odoo-module **/
 
-export class ConnectPhoneStatus extends Interaction {
-    static selector = ".s_connect_phone_status";
+import publicWidget from "@web/legacy/js/public/public_widget";
 
-    async willStart() {
-        this.data = null;
+const ConnectPhoneStatus = publicWidget.Widget.extend({
+    selector: ".s_connect_phone_status",
+    disabledInEditableMode: false,
+
+    start() {
+        this.previousChildren = [...this.el.childNodes];
+        this.refreshStatus();
+        return this._super(...arguments);
+    },
+
+    async refreshStatus() {
         const numberId = parseInt(this.el.dataset.numberId || "0", 10);
-        if (!numberId) {
+        if (!numberId || this.isDestroyed()) {
             return;
         }
         try {
-            const response = await this.waitFor(
-                fetch(`/freeswitch/schedule/status/${numberId}`)
-            );
-            if (response.ok) {
-                this.data = await this.waitFor(response.json());
+            const response = await fetch('/freeswitch/schedule/status/' + numberId);
+            const data = response.ok ? await response.json() : null;
+            if (this.isDestroyed()) {
+                return;
+            }
+            if (data) {
+                this.renderStatus(data);
+            } else if (response.status === 404) {
+                this.el.replaceChildren(...this.previousChildren);
             }
         } catch {
-            // Leave the placeholder content on network errors.
+            // Keep the last successful status during temporary outages.
         }
-    }
+        if (!this.isDestroyed()) {
+            this.refreshTimer = setTimeout(() => this.refreshStatus(), 60000);
+        }
+    },
 
-    start() {
-        if (!this.data) {
-            return;
-        }
-        const data = this.data;
+    renderStatus(data) {
         const dataset = this.el.dataset;
         const parts = [];
 
@@ -58,14 +68,16 @@ export class ConnectPhoneStatus extends Interaction {
             parts.push(document.createTextNode(` (${data.status_text})`));
         }
 
-        const previousChildren = [...this.el.childNodes];
         this.el.replaceChildren(...parts);
-        this.registerCleanup(() => {
-            this.el.replaceChildren(...previousChildren);
-        });
-    }
-}
+    },
 
-registry
-    .category("public.interactions")
-    .add("connect_freeswitch_website.phone_status", ConnectPhoneStatus);
+    destroy() {
+        clearTimeout(this.refreshTimer);
+        if (this.previousChildren) {
+            this.el.replaceChildren(...this.previousChildren);
+        }
+        this._super(...arguments);
+    },
+});
+
+publicWidget.registry.connectPhoneStatus = ConnectPhoneStatus;
