@@ -36,7 +36,7 @@ services:
       - FS_DOMAIN=fs.example.com
       - FS_ESL_PASSWORD=<shared ESL password>
   firewall:
-    image: oduist/freeswitch-firewall:2.1.1
+    image: oduist/freeswitch-firewall:2.1.7
     network_mode: host
     cap_add: [NET_ADMIN]
     environment:

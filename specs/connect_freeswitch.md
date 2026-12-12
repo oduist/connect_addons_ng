@@ -458,7 +458,7 @@ module with a data migration (connect_twilio / connect_asterisk ship none):
 
 `deploy/docker-compose.yml` is the default production FreeSWITCH host
 stack. It starts only Traefik, `oduist/freeswitch:2.1.2` and
-`oduist/freeswitch-firewall:2.1.1`; Odoo and Postgres are deliberately
+`oduist/freeswitch-firewall:2.1.7`; Odoo and Postgres are deliberately
 not part of that file. `deploy/docker-compose.full.yml` is the
 standalone local all-in-one variant that also starts Odoo 19 and
 Postgres.
