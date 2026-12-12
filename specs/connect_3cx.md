@@ -106,7 +106,7 @@ Methods:
 - `threecx_generate_api_key()` — form button; routes the fresh key
   through the display field so the core protected-fields flow stores
   and masks it;
-- `threecx_get_crm_template()` — renders
+- `_threecx_get_crm_template()` — renders
   `templates/crm_template.xml` (`string.Template`, `$odoo_url` /
   `$api_key` placeholders) with `api_url`/`web_base_url` and the stored
   key;
@@ -124,10 +124,10 @@ Deep-tier fields (ADR-035): `threecx_agent_enabled`,
 masked `display_threecx_client_secret` (in `PROTECTED_FIELDS`),
 `threecx_recordings_enabled`, `threecx_originate_timeout`, status
 `threecx_agent_status/version`, `threecx_last_heartbeat`. Deep-tier
-methods: `threecx_agent_request()` (Bearer HTTP to the agent),
+methods: `_threecx_agent_request()` (Bearer HTTP to the agent),
 `threecx_agent_sync()` (postcommit `/sync` nudge fired from `write()`
 on `threecx_*` changes, status fields excluded), `threecx_ping_agent()`
-(form button), `threecx_get_agent_config()` (payload of
+(form button), `_threecx_get_agent_config()` (payload of
 `/3cx/api/config`), `_threecx_originate_via_agent()` (POST
 `{agent}/originate`; pre-creates the `3cxcc-<callid>-<legid>` leg from
 the makecall response; returns None on agent failure so
@@ -138,7 +138,7 @@ the makecall response; returns None on agent failure so
 Fields: `threecx_callid` (indexed), `threecx_legid`,
 `threecx_answered` (Datetime, the `asterisk_answered` pattern).
 
-`on_threecx_participant_event(event)` maps a normalized agent event
+`_on_threecx_participant_event(event)` maps a normalized agent event
 into core `process_channel_event` + `process_call_event`:
 
 - SID = `3cxcc-<callid>-<legid>`, fallback `3cxcc-<sha1(entity)[:16]>`;
@@ -226,7 +226,7 @@ Gated on the token **and** `threecx_agent_enabled` (a stale agent stops
 writing the moment the admin disables the tier):
 
 - `POST /3cx/webhook/events` — batch of normalized participant events,
-  dispatched to `connect.channel.on_threecx_participant_event` under
+  dispatched to `connect.channel._on_threecx_participant_event` under
   the webhook user;
 - `PUT/POST /3cx/webhook/recording/<recid>.<ext>?callid=…` — recording
   audio from the agent's XAPI poller; deduped by `(sid, source='3cx')`,
@@ -337,3 +337,7 @@ test**. Agent unit tests: `deploy/agent/tests/` (pytest, mock-based).
   application (Call Control + Configuration API scopes, System Owner
   role for recordings) with the monitored extensions enumerated on it
   in the 3CX console.
+
+Bootstrap checks both switches. Participant replays skip terminal legs, and a
+failed event returns HTTP 503 for retry. Journals match the closest timestamp
+in the merge window. Audio uploads enrich existing journal references.

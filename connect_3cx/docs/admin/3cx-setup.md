@@ -137,3 +137,7 @@ instead of creating a duplicate.
   *3CX Enabled* is off.
 - The key is embedded in the downloaded template file — treat the file
   as a secret and rotate the key if it leaks.
+
+Agent bootstrap requires both integration switches. Reconnects recover active
+participants. Oversized recordings are logged and skipped so later uploads
+continue. Retrieve those files directly from the PBX.
