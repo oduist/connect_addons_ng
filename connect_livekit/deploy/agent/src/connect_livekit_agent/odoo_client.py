@@ -89,7 +89,7 @@ class OdooClient:
                 headers=self._bearer_headers(),
                 timeout=120.0,
             )
-            if resp.status_code >= 400:
+            if not resp.is_success:
                 logger.warning("Upload %s failed: HTTP %s", filename,
                                resp.status_code)
                 return False

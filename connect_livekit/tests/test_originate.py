@@ -1,6 +1,7 @@
 from unittest.mock import MagicMock
 
 from odoo.tests import tagged
+from odoo.exceptions import ValidationError
 
 from .common import LivekitTestCommon
 
@@ -18,6 +19,33 @@ class TestLivekitOriginate(LivekitTestCommon):
             'is_default': True,
         })
         self.admin_user.connect_user.originate_provider = 'livekit'
+        self.connect_user.livekit_client_enabled = True
+
+    def test_disabled_phone_does_not_dial_carrier(self):
+        self.connect_user.livekit_client_enabled = False
+        with self.mock_license_check(), self.mock_api() as api:
+            with self.assertRaises(ValidationError):
+                self.settings.originate_call('+15559998877', user=self.admin_user)
+        api.assert_not_called()
+
+    def test_widget_dial_returns_room_and_preserves_number_on_join(self):
+        sent = []
+        with self.mock_license_check(), self.mock_api(
+                return_value=MagicMock(sip_call_id='CALL_widget')):
+            with self._capture_bus(sent):
+                payload = self.settings.originate_call(
+                    '+15559998877', user=self.admin_user, livekit_web_phone=True)
+            self.assertFalse(any(c == 'connect_livekit.call' for _, c, _ in sent))
+            room = payload['room_name']
+            self.env['connect.call']._on_livekit_webhook({
+                'event': 'participant_joined', 'room': {'name': room},
+                'participant': {'sid': 'PA_browser',
+                                'identity': 'user-{}'.format(self.connect_user.id)},
+            })
+        call = self.env['connect.call'].search([('livekit_room_name', '=', room)])
+        self.assertEqual(len(call.channels), 2)
+        self.assertEqual(call.called, '+15559998877')
+        self.assertEqual(call.direction, 'outgoing')
 
     def test_originate_creates_channel_and_bus_push(self):
         # sip.create_sip_participant returns an object with sip_call_id.

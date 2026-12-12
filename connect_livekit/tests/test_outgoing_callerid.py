@@ -58,3 +58,13 @@ class TestLivekitCallerId(LivekitTestCommon):
             cid.write({'trunk': new_trunk.id})
         self.assertIn(self.trunk.id, pushed)
         self.assertIn(new_trunk.id, pushed)
+
+    def test_last_caller_id_removes_outbound_trunk(self):
+        cid = self._create('+15554440000')
+        self.trunk.outbound_trunk_sid = 'ST_out'
+        self.settings.sudo().set_param('livekit_auto_sync', True)
+        with self.mock_api() as push:
+            cid.unlink()
+        self.assertFalse(self.trunk.outbound_trunk_sid)
+        self.assertEqual(push.call_args.args[0], 'sip.delete_trunk')
+        self.assertEqual(push.call_args.args[1].sip_trunk_id, 'ST_out')
