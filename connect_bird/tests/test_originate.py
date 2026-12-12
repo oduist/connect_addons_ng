@@ -61,7 +61,7 @@ class TestBirdOriginate(BirdTestCommon):
                 '+31612345678', user=self.connect_user.user)
         # Subsequent voice events update the pre-created leg without
         # flipping its technical_direction.
-        self.env['connect.call'].on_bird_call_event({
+        self.env['connect.call']._on_bird_call_event({
             'id': 'call-orig-2',
             'from': '+15550200',
             'to': '+15550100',
@@ -73,3 +73,5 @@ class TestBirdOriginate(BirdTestCommon):
         self.assertEqual(len(channel), 1)
         self.assertEqual(channel.technical_direction, 'outbound-api')
         self.assertEqual(channel.status, 'in-progress')
+        self.assertEqual(channel.called, '+31612345678')
+        self.assertEqual(channel.to, '+15550100')
