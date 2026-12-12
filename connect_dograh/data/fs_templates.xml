@@ -18,6 +18,7 @@ Variables:
   number        - Extension number (regex-escaped)
   ws_url        - Media WebSocket URL from Dograh (contains run identity)
   run_id        - Dograh workflow run ID (exported for CDR correlation)
+  media_watchdog - Whether Dograh acknowledges media setup
   record_calls  - Whether to record the session
   recording_url - Recording webhook base URL (empty disables recording)</field>
         <field name="content"><![CDATA[<extension name="dograh_agent_{{ agent_id }}">
@@ -26,12 +27,16 @@ Variables:
     <action application="sleep" data="500"/>
     <action application="export" data="odoo_dograh_agent_id={{ agent_id }}"/>
     <action application="export" data="odoo_dograh_run_id={{ run_id }}"/>
+    {% if media_watchdog %}
+    <action application="set" data="dograh_timer=${sched_api(+30 dograh_${uuid} uuid_kill ${uuid})}"/>
+    {% endif %}
     <action application="set" data="api_result=${uuid_audio_fork(${uuid} start {{ ws_url }} mono 16k dograh {} true true 16000)}"/>
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="record_session" data="{{ recording_url }}/${uuid}.wav"/>
     {% endif %}
+    <action application="set" data="park_timeout=1800"/>
     <action application="park"/>
   </condition>
 </extension>]]></field>
@@ -41,12 +46,16 @@ Variables:
     <action application="sleep" data="500"/>
     <action application="export" data="odoo_dograh_agent_id={{ agent_id }}"/>
     <action application="export" data="odoo_dograh_run_id={{ run_id }}"/>
+    {% if media_watchdog %}
+    <action application="set" data="dograh_timer=${sched_api(+30 dograh_${uuid} uuid_kill ${uuid})}"/>
+    {% endif %}
     <action application="set" data="api_result=${uuid_audio_fork(${uuid} start {{ ws_url }} mono 16k dograh {} true true 16000)}"/>
     {% if record_calls and recording_url %}
     <action application="set" data="RECORD_STEREO=true"/>
     <action application="set" data="media_bug_answer_req=true"/>
     <action application="record_session" data="{{ recording_url }}/${uuid}.wav"/>
     {% endif %}
+    <action application="set" data="park_timeout=1800"/>
     <action application="park"/>
   </condition>
 </extension>]]></field>
@@ -61,18 +70,26 @@ Variables:
 connect.settings.dograh_originate dials the destination through an
 outgoing route and hunts the answered leg here. The media WebSocket
 URL rides in the dograh_ws_url channel variable set at originate time,
-so this template needs no render variables.</field>
+and media_watchdog indicates support for the connected callback.</field>
         <field name="content"><![CDATA[<extension name="dograh_outbound">
   <condition field="destination_number" expression=".*">
     <action application="answer"/>
+    {% if media_watchdog %}
+    <action application="set" data="dograh_timer=${sched_api(+30 dograh_${uuid} uuid_kill ${uuid})}"/>
+    {% endif %}
     <action application="set" data="api_result=${uuid_audio_fork(${uuid} start ${dograh_ws_url} mono 16k dograh {} true true 16000)}"/>
+    <action application="set" data="park_timeout=1800"/>
     <action application="park"/>
   </condition>
 </extension>]]></field>
         <field name="default_content"><![CDATA[<extension name="dograh_outbound">
   <condition field="destination_number" expression=".*">
     <action application="answer"/>
+    {% if media_watchdog %}
+    <action application="set" data="dograh_timer=${sched_api(+30 dograh_${uuid} uuid_kill ${uuid})}"/>
+    {% endif %}
     <action application="set" data="api_result=${uuid_audio_fork(${uuid} start ${dograh_ws_url} mono 16k dograh {} true true 16000)}"/>
+    <action application="set" data="park_timeout=1800"/>
     <action application="park"/>
   </condition>
 </extension>]]></field>

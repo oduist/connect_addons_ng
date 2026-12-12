@@ -25,6 +25,7 @@ async def create_transport(
     telephony_configuration_id: int | None = None,
     is_realtime: bool = False,
     call_uuid: str,
+    hangup_strategy: OdooHangupStrategy | None = None,
 ):
     """Create a transport for FreeSWITCH mod_audio_fork connections."""
     config = await load_credentials_for_transport(
@@ -44,7 +45,7 @@ async def create_transport(
         call_uuid=call_uuid,
         odoo_url=odoo_url,
         service_token=service_token,
-        hangup_strategy=OdooHangupStrategy(),
+        hangup_strategy=hangup_strategy or OdooHangupStrategy(),
         params=FreeswitchFrameSerializer.InputParams(
             freeswitch_sample_rate=audio_config.transport_in_sample_rate,
             sample_rate=audio_config.pipeline_sample_rate,

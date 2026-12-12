@@ -42,6 +42,7 @@ class TestDograhOriginate(DograhTestCommon):
         return result, status, fs_api
 
     def test_originate_success(self):
+        self.assertTrue(self.settings.dograh_originate._api_private)
         result, status, fs_api = self._originate(run_id=42)
         self.assertIsNone(status)
         self.assertTrue(result['call_uuid'])
@@ -54,6 +55,18 @@ class TestDograhOriginate(DograhTestCommon):
         self.assertIn(
             'origination_uuid={}'.format(result['call_uuid']), cmd)
         self.assertTrue(cmd.endswith('dograh_outbound XML default'))
+
+    def test_originate_rejects_bad_run_id(self):
+        for run_id in ('42,invalid', '42 ', -1, 0, False, [], {}):
+            with self.subTest(run_id=run_id):
+                _, status, fs_api = self._originate(run_id=run_id)
+                self.assertEqual(status, 400)
+                fs_api.assert_not_called()
+
+    def test_originate_enables_negotiated_media_timer(self):
+        _, status, fs_api = self._originate(run_id='42', media_watchdog=True)
+        self.assertIsNone(status)
+        self.assertIn('dograh_media_watchdog=true', fs_api.call_args[0][-1])
 
     def test_originate_uses_default_callerid(self):
         self.env['connect.freeswitch.outgoing_callerid'].create({
@@ -152,9 +165,12 @@ class TestDograhOriginateHttp(HttpCase):
             '/freeswitch/xml',
             data={'section': 'dialplan',
                   'Caller-Context': 'default',
+                  'variable_dograh_media_watchdog': 'true',
                   'Caller-Destination-Number': 'dograh_outbound'},
             headers={'Authorization': 'Basic %s' % cred})
         self.assertEqual(resp.status_code, 200)
         self.assertIn('dograh_outbound', resp.text)
         self.assertIn('uuid_audio_fork', resp.text)
         self.assertIn('${dograh_ws_url}', resp.text)
+        self.assertIn('park_timeout=1800', resp.text)
+        self.assertIn('sched_api(+30 dograh_${uuid} uuid_kill ${uuid})', resp.text)
