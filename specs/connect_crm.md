@@ -64,7 +64,7 @@ Links calls to CRM leads and UTM sources.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
+| `_match_call_records()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
 | `register_call()` | Override: after call fully ends, run `_auto_create_lead()` if configured |
 | `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config; the unknown-callers rule fires only when the call has no matched `partner` |
 | `_get_ref()` | Override: returns `crm.lead,<id>` if lead is set |
@@ -78,8 +78,8 @@ The old module hooked `on_call_status()` which fired on every status change. The
 core calls `register_call()` once when all channels have ended. Auto-create therefore
 runs at call completion, not during ringing. This is correct for answered/missed/unknown
 scenarios (all require the call to be finished). Phone→lead *matching* (attaching an
-existing lead to an active call) happens earlier in `process_call_event()` so the lead
-appears in the active-calls widget while the call is still ringing.
+existing lead to an active call) happens earlier in `_match_call_records()` so the lead
+appears on the call record while the call is still ringing.
 
 ---
 
@@ -92,7 +92,7 @@ Extends CRM leads with call tracking and phone-based matching.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `lead`) | All calls linked to this lead |
-| `connect_calls_count` | Integer | Computed, stored; count of `connect_calls` |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `mobile` | Char | Re-added plain field (Odoo 19 dropped `mobile` from `crm.lead`) |
 | `phone_normalized` | Char | Computed, stored, indexed; normalized `phone` |
 | `mobile_normalized` | Char | Computed, stored, indexed; normalized `mobile` |
@@ -103,11 +103,10 @@ Extends CRM leads with call tracking and phone-based matching.
 |--------|-------------|
 | `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
-| `_get_connect_calls_count()` | Compute: count related calls |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_lead_by_number()` | Search open leads by phone/mobile (strips, +prefix, e164 formats) |
 | `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized` |
 | `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
-| `write()` / `unlink()` | Override: clear registry cache after changes (Odoo 17+: `env.registry.clear_cache()`) |
 
 ---
 
@@ -198,7 +197,7 @@ behaviour) remains a possible future addition:
 
 | Core concept | How connect_crm uses it |
 |---|---|
-| `connect.call.process_call_event()` | Override — match phone to lead/source at call start |
+| `connect.call._match_call_records()` | Override — match phone to lead/source at call start |
 | `connect.call.register_call()` | Override — run auto-create lead logic at call end |
 | `connect.call.get_widget_fields()` | Override — exposes `lead` in active calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post summary to lead |
@@ -217,3 +216,8 @@ The active-calls popup widget has since been ported to core
 (`connect/static/src/services/active_calls/`), so that former prerequisite is
 resolved. The remaining item is tracked as a TODO and does not block
 `connect_crm`.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.
