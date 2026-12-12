@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import base64
 import logging
 import os
 import re
@@ -73,7 +74,7 @@ _NAV_SECTION_RE = re.compile(r"^(\s*)-\s+(.*):\s*$")
 _NAV_PATH_RE = re.compile(r"^[\w-]+(/[\w-]+)*\.md$")
 #: A rendered link to another Markdown page, as emitted by :mod:`.markdown`.
 _MD_LINK_RE = re.compile(
-    r'<a href="(?P<href>[^"]*\.md(?:#[^"]*)?)" target="_blank" rel="noreferrer noopener">'
+    r'<a href="(?P<href>[^"]*\.md(?:#[^"]*)?|#[^"]+)" target="_blank" rel="noreferrer noopener">'
 )
 
 #: Rendered-Markdown cache keyed by ``(filepath, strip_marker)`` -> ``(mtime, html)``.
@@ -308,7 +309,31 @@ class ConnectBook(models.AbstractModel):
         for filepath in candidates:
             if not os.path.isfile(filepath):
                 continue
-            return self._render_doc_html(filepath)
+            html = self._render_doc_html(filepath)
+            if not html or '<img ' not in html:
+                return html
+            root = os.path.realpath(os.path.join(module_path, DOCS_DIRNAME))
+
+            def embed(match):
+                # Images are delivered with their authorized page, without a
+                # public file route. Only bounded local raster files qualify.
+                relative, ext = match.groups()
+                for folder in (os.path.dirname(filepath), os.path.dirname(candidates[-1])):
+                    image = os.path.realpath(os.path.join(folder, relative))
+                    if not image.startswith(root + os.sep) or not os.path.isfile(image):
+                        continue
+                    try:
+                        with open(image, 'rb') as handle:
+                            data = handle.read(MAX_DOC_BYTES + 1)
+                    except OSError:
+                        continue
+                    if len(data) <= MAX_DOC_BYTES:
+                        mime = 'jpeg' if ext == 'jpg' else ext
+                        return '<img src="data:image/%s;base64,%s"' % (
+                            mime, base64.b64encode(data).decode('ascii'))
+                return match.group(0)
+
+            return re.sub(r'<img src="((?!/)[\w./-]+\.(png|jpe?g|gif|webp))"', embed, html)
         return None
 
     def _render_doc_html(self, filepath):
@@ -362,10 +387,12 @@ class ConnectBook(models.AbstractModel):
         base = os.path.dirname(relpath)
 
         def replace(match):
-            href = match.group("href").split("#")[0]
-            target = os.path.normpath(os.path.join(base, href)).replace(os.sep, "/")
+            href, _, fragment = match.group("href").partition("#")
+            if ":" in href or href.startswith("//"):
+                return match.group(0)
+            target = os.path.normpath(os.path.join(base, href)).replace(os.sep, "/") if href else relpath
             if not _NAV_PATH_RE.match(target):
                 return '<a href="#">'
-            return '<a href="#" data-book-page="%s/%s">' % (module_name, target)
+            return '<a href="#%s" data-book-page="%s/%s">' % (fragment, module_name, target)
 
         return _MD_LINK_RE.sub(replace, html)
