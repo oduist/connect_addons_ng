@@ -1,5 +1,6 @@
 from odoo.tests import tagged
 
+from odoo.addons.connect.models.license import set_system_param
 from .common import ConnectTestCommon
 
 
@@ -62,21 +63,21 @@ class TestSettings(ConnectTestCommon):
 
     def test_check_api_url_http(self):
         """Test check_api_url warns on HTTP."""
-        self.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(self.env,
             'connect.api_url', 'http://example.com')
         message = self.settings.check_api_url()
         self.assertIn('HTTPS', message)
 
     def test_check_api_url_localhost(self):
         """Test check_api_url warns on localhost."""
-        self.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(self.env,
             'connect.api_url', 'https://localhost:8069')
         message = self.settings.check_api_url()
         self.assertIn('Localhost', message)
 
     def test_check_api_url_valid(self):
         """Test check_api_url returns None for valid URL."""
-        self.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(self.env,
             'connect.api_url', 'https://api.example.com')
         message = self.settings.check_api_url()
         self.assertIsNone(message)

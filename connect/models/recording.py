@@ -1,6 +1,6 @@
-import base64
 import logging
 import os
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from tempfile import NamedTemporaryFile
 from urllib.parse import quote
@@ -11,6 +11,12 @@ from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
+
+# A transcript with fewer words than this is not worth summarizing: the model
+# only answers "the transcript is too short to summarize", which then lands in
+# every linked chatter as noise.
+MIN_SUMMARY_WORDS = 8
+TIMESTAMP_RE = re.compile(r'\b\d{1,2}:\d{2}:\d{2}\b')
 
 
 class Recording(models.Model):
@@ -80,8 +86,8 @@ class Recording(models.Model):
     def _fetch_media_to(self, temp_file):
         """Write this recording's audio into an open binary file object.
 
-        Seam: storage add-ons (connect_s3) override this to read the audio
-        from their own backend instead of the provider's URL.
+        Seam: storage add-ons (connect_twilio's S3 storage) override this to
+        read the audio from their own backend instead of the provider's URL.
         """
         self.ensure_one()
         if self.recording_attachment:
@@ -89,18 +95,21 @@ class Recording(models.Model):
             # store the audio bytes on the record instead of
             # exposing a public media_url (e.g. connect_infobip,
             # Asterisk or LiveKit sidecars).
-            temp_file.write(base64.b64decode(self.recording_attachment))
+            temp_file.write(self.recording_attachment.content)
             return
         # Bounded download: media_url points at the provider's
         # recording store; without a timeout a hung endpoint
         # pins the worker.
-        response = requests.get(self.media_url, stream=True, timeout=30)
+        url = self._get_media_download_url()
+        auth = self.env['connect.settings'].sudo().get_media_auth(url)
+        response = requests.get(url, auth=auth, stream=True, timeout=30)
         response.raise_for_status()
         for chunk in response.iter_content(chunk_size=8192):
             if chunk:
                 temp_file.write(chunk)
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
+        self._check_transcription_access()
         result = {}
         temp_file_path = None
         try:
@@ -109,8 +118,8 @@ class Recording(models.Model):
             # keep the original one when the filename is known.
             suffix = os.path.splitext(self.recording_filename or '')[1] or '.mp3'
             with NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
-                self._fetch_media_to(temp_file)
                 temp_file_path = temp_file.name
+                self._fetch_media_to(temp_file)
             with open(temp_file_path, 'rb') as audio_file:
                 transcript = client.audio.transcriptions.create(
                     model=self._TRANSCRIPTION_MODEL, file=audio_file,
@@ -122,7 +131,8 @@ class Recording(models.Model):
                 ts = f"{int(seconds // 3600):02d}:{int((seconds % 3600) // 60):02d}:{int(seconds % 60):02d}"
                 segments += '{} {}\n'.format(ts, s.text)
             result['transcript'] = segments
-            result.update(self.make_summary(client, summary_prompt, result['transcript']))
+            if self._is_summarizable(segments):
+                result.update(self.make_summary(client, summary_prompt, segments))
             result.setdefault('transcription_error', False)
         except Exception as e:
             logger.exception(f'Transcribe error: {e}')
@@ -212,8 +222,22 @@ class Recording(models.Model):
             logger.exception(f'Summary error: {e}')
             return {'transcription_error': str(e)}
 
-    def get_transcript(self, fail_silently=False):
+    @api.model
+    def _is_summarizable(self, transcript):
+        """True when the transcript has enough words to summarize."""
+        words = re.findall(r'\w+', TIMESTAMP_RE.sub(' ', transcript or ''))
+        return len(words) >= MIN_SUMMARY_WORDS
+
+    def _check_transcription_access(self):
         self.ensure_one()
+        if release.version_info[0] >= 18:
+            self.check_access('write')
+        else:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
+
+    def get_transcript(self, fail_silently=False):
+        self._check_transcription_access()
         openai_key = self.env['connect.settings'].sudo().get_param('openai_api_key')
         if not openai_key:
             if fail_silently:
@@ -221,7 +245,8 @@ class Recording(models.Model):
                 return False
             else:
                 raise ValidationError('OpenAI key is not set!')
-        summary_prompt = self.env['connect.settings'].get_param('summary_prompt')
+        pbx_user = self.call.answered_pbx_user or self.call.caller_pbx_user
+        summary_prompt = pbx_user.summary_prompt or self.env['connect.settings'].get_param('summary_prompt')
         if not self.media_url and not self.recording_attachment:
             raise ValidationError('Recording is not available yet!')
         self.transcribe_recording(openai_key, summary_prompt)
@@ -234,7 +259,9 @@ class Recording(models.Model):
             'transcription_price': self._format_transcription_price(
                 data.get('transcription_price')
             ),
-            'summary': data.get('summary'),
+            'summary': (
+                data.get('summary')
+                if self._is_summarizable(data.get('transcript')) else False),
             'transcription_token': False,
             'transcription_error': data.get('transcription_error'),
             'transcription_pending': False,
@@ -284,8 +311,8 @@ class Recording(models.Model):
     def _get_media_src(self, proxy_recordings):
         """Return the URL the player should point at, '' when there is none.
 
-        Seam: storage add-ons (connect_s3) override this to hand out a
-        backend-specific URL, e.g. an S3 presigned URL.
+        Seam: storage add-ons (connect_twilio's S3 storage) override this to
+        hand out a backend-specific URL, e.g. an S3 presigned URL.
         """
         self.ensure_one()
         if self.recording_attachment:
@@ -295,6 +322,18 @@ class Recording(models.Model):
                 return '/connect/recording/{}'.format(self.id)
             return self.media_url
         return ''
+
+    def _get_media_download_url(self):
+        """Return the provider URL to download this recording from now.
+
+        Called only when the audio is actually fetched (proxy playback and
+        transcription), never while rendering a list or form, so a provider
+        override may call its API here. Seam: providers whose stored link is
+        short-lived (connect_telnyx: 10-minute signed URLs) override this to
+        request a fresh link.
+        """
+        self.ensure_one()
+        return self.media_url
 
     def get_attachment_media_url(self):
         self.ensure_one()
@@ -375,9 +414,12 @@ class Recording(models.Model):
             vals = {}
             latest_transcript = recordings.filtered('transcript')[:1]
             latest_summary = recordings.filtered('summary')[:1]
-            if rec == latest_transcript:
-                vals['transcript'] = rec.transcript
-            if rec == latest_summary:
-                vals['summary'] = rec.summary
+            for field, latest in [('transcript', latest_transcript), ('summary', latest_summary)]:
+                source = field + '_recording_id'
+                if rec == latest and rec.id >= rec.call[source]:
+                    if rec.call[field] != rec[field]:
+                        vals[field] = rec[field]
+                    if rec.call[source] != rec.id:
+                        vals[source] = rec.id
             if vals:
                 rec.call.with_user(SUPERUSER_ID).write(vals)

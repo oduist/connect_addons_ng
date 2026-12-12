@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect',
-    'version': '20.0.4.4.0',
+    'version': '20.0.4.5.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Communication platform for Odoo',

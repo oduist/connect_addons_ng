@@ -58,7 +58,7 @@ class TestResPartner(ConnectTestCommon):
         """Test company partner counts include child contacts."""
         company = self.env['res.partner'].with_context(no_clear_cache=True).create({
             'name': 'Test Company',
-            'is_company': True,
+            'vat': 'BE0477472701',
         })
         child = self.env['res.partner'].with_context(no_clear_cache=True).create({
             'name': 'Employee',
@@ -66,6 +66,7 @@ class TestResPartner(ConnectTestCommon):
         })
         self._create_call(partner=child.id)
         company.invalidate_recordset()
+        self.assertTrue(company.is_company)
         self.assertEqual(company.connect_calls_count, 1)
 
     def test_connect_user_compute(self):
@@ -120,7 +121,7 @@ class TestResPartner(ConnectTestCommon):
         country_us = self.env.ref('base.us')
         company = self.env['res.partner'].with_context(no_clear_cache=True).create({
             'name': 'Parent Co',
-            'is_company': True,
+            'vat': 'BE0477472701',
             'country_id': country_us.id,
         })
         child = self.env['res.partner'].with_context(no_clear_cache=True).create({

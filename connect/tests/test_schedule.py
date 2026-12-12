@@ -25,23 +25,21 @@ class TestSchedule(ConnectTestCommon):
         for dayofweek in range(5):
             attendances.extend([
                 (0, 0, {
-                    'name': 'Morning', 'dayofweek': str(dayofweek),
+                    'dayofweek': str(dayofweek),
                     'hour_from': 8.0, 'hour_to': 12.0,
-                    'day_period': 'morning',
                 }),
                 (0, 0, {
-                    'name': 'Afternoon', 'dayofweek': str(dayofweek),
+                    'dayofweek': str(dayofweek),
                     'hour_from': 13.0, 'hour_to': 17.0,
-                    'day_period': 'afternoon',
                 }),
             ])
         cls.calendar = cls.env['resource.calendar'].create({
             'name': 'Office Hours',
-            'tz': 'Europe/Zurich',
             'attendance_ids': attendances,
         })
         cls.schedule = cls.env['connect.schedule'].create({
             'name': 'Office',
+            'tz': 'Europe/Zurich',
             'calendar_id': cls.calendar.id,
         })
 
@@ -55,6 +53,11 @@ class TestSchedule(ConnectTestCommon):
         self.assertEqual(status['source'], 'schedule')
         # Open until 12:00 local == 10:00 UTC.
         self.assertEqual(status['until'], datetime(2026, 8, 12, 10, 0))
+
+    def test_next_open_across_daylight_saving_end(self):
+        # Zurich moves from UTC+2 to UTC+1 on Sunday 25 October 2026.
+        status = self._status(datetime(2026, 10, 23, 18, 0))
+        self.assertEqual(status['next_open'], datetime(2026, 10, 26, 7, 0))
 
     def test_closed_lunch_and_evening(self):
         # Lunch break 12:30 local == 10:30 UTC.
