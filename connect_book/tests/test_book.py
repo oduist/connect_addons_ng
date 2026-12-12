@@ -3,6 +3,7 @@ import os
 import tempfile
 from unittest.mock import patch
 
+from odoo import release
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
@@ -12,6 +13,9 @@ from odoo.addons.connect_book.models.connect_book import (
     AUDIENCE_USER,
     MAX_DOC_BYTES,
 )
+
+
+GROUP_FIELD = "group_ids" if release.version_info[0] >= 19 else "groups_id"
 
 
 @tagged("post_install", "-at_install", "connect_book")
@@ -27,7 +31,7 @@ class TestConnectBook(TransactionCase):
         # role so the tests that call get_book()/get_admin_book() directly on
         # self.book behave like a real Connect administrator.
         self.env.user.write({
-            "group_ids": [(4, self.env.ref("connect.group_admin").id)]
+            GROUP_FIELD: [(4, self.env.ref("connect.group_admin").id)]
         })
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -224,7 +228,7 @@ class TestConnectBook(TransactionCase):
         user = self.env["res.users"].create({
             "name": "No Connect Role",
             "login": "no.connect.role@example.com",
-            "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
+            GROUP_FIELD: [(6, 0, [self.env.ref("base.group_user").id])],
         })
         with self.assertRaises(AccessError):
             self.env["connect.book"].with_user(user).get_book()
@@ -233,7 +237,7 @@ class TestConnectBook(TransactionCase):
         user = self.env["res.users"].create({
             "name": "Connect User",
             "login": "connect.user.admin.book@example.com",
-            "group_ids": [(6, 0, [
+            GROUP_FIELD: [(6, 0, [
                 self.env.ref("base.group_user").id,
                 self.env.ref("connect.group_user").id,
             ])],
@@ -245,7 +249,7 @@ class TestConnectBook(TransactionCase):
         user = self.env["res.users"].create({
             "name": "Connect User",
             "login": "connect.user.book@example.com",
-            "group_ids": [(6, 0, [
+            GROUP_FIELD: [(6, 0, [
                 self.env.ref("base.group_user").id,
                 self.env.ref("connect.group_user").id,
             ])],
@@ -288,3 +292,18 @@ class TestConnectBook(TransactionCase):
         self._write_doc("index.md", "# Orphan\n")
         with self._patch_path():
             self.assertEqual(self.book._collect_modules(AUDIENCE_ADMIN, "en"), [])
+
+    def test_heading_and_external_links(self):
+        for href in ("#heading", "index.md#heading", "https://example.org/index.md"):
+            source = '<a href="%s" target="_blank" rel="noreferrer noopener">Go</a>' % href
+            result = self.book._rewrite_internal_links(source, "connect", "index.md")
+            if href.startswith("https:"):
+                self.assertEqual(source, result)
+            else:
+                self.assertIn('href="#heading" data-book-page="connect/index.md"', result)
+
+    def test_embed_relative_image(self):
+        self._write_doc("admin/index.md", "![Screenshot](../images/demo.png)")
+        self._write_doc("images/demo.png", "sample")
+        result = self.book._read_module_doc(self.module_path, "admin/index.md", "en")
+        self.assertIn('src="data:image/png;base64,c2FtcGxl"', result)

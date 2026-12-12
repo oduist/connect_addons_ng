@@ -156,3 +156,8 @@ class TestMarkdown(BaseCase):
         html = md_to_html('=== "One"\n    First.\n\nAfter the tabs.\n')
         self.assertIn("</div></div>", html)
         self.assertTrue(html.rstrip().endswith("<p>After the tabs.</p>"))
+
+    def test_escaped_pipe_in_table(self):
+        result = md_to_html("| Route | Strip |\n| --- | --- |\n| " + chr(96) + r"112\|911" + chr(96) + " | 0 |")
+        self.assertIn("<code>112|911</code>", result)
+        self.assertEqual(result.count("<td>"), 2)
