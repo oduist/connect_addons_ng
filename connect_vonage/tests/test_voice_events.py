@@ -51,7 +51,7 @@ class TestVonageVoiceEvents(VonageTestCommon):
 
     def test_inbound_call_creates_channel_and_call(self):
         with self.mock_license_check():
-            self.env['connect.call'].on_voice_event(make_channel_event())
+            self.env['connect.call'].vonage_on_voice_event(make_channel_event())
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'leg-1')], limit=1)
         self.assertTrue(channel)
@@ -62,9 +62,9 @@ class TestVonageVoiceEvents(VonageTestCommon):
 
     def test_parent_resolution_by_conversation_uuid(self):
         with self.mock_license_check():
-            self.env['connect.call'].on_voice_event(
+            self.env['connect.call'].vonage_on_voice_event(
                 make_channel_event(uuid='leg-a', conversation_uuid='conv-p'))
-            self.env['connect.call'].on_voice_event(
+            self.env['connect.call'].vonage_on_voice_event(
                 make_channel_event(
                     uuid='leg-b', conversation_uuid='conv-p',
                     from_='15550001111', to='bob', direction='outbound',
@@ -86,7 +86,7 @@ class TestVonageVoiceEvents(VonageTestCommon):
             'called': '+15559998888',
         })
         with self.mock_license_check():
-            self.env['connect.call'].on_voice_event(make_channel_event(
+            self.env['connect.call'].vonage_on_voice_event(make_channel_event(
                 uuid='leg-orig', conversation_uuid='conv-o',
                 from_='', to='', status='answered', direction='inbound'))
         channel = self.env['connect.channel'].search(
@@ -98,8 +98,8 @@ class TestVonageVoiceEvents(VonageTestCommon):
 
     def test_call_completion(self):
         with self.mock_license_check():
-            self.env['connect.call'].on_voice_event(make_channel_event())
-            self.env['connect.call'].on_voice_event(make_channel_event(
+            self.env['connect.call'].vonage_on_voice_event(make_channel_event())
+            self.env['connect.call'].vonage_on_voice_event(make_channel_event(
                 status='completed', duration='42'))
         channel = self.env['connect.channel'].search([('sid', '=', 'leg-1')])
         self.assertEqual(channel.call.status, 'completed')
@@ -107,8 +107,8 @@ class TestVonageVoiceEvents(VonageTestCommon):
 
     def test_error_data_on_failed_call(self):
         with self.mock_license_check():
-            self.env['connect.call'].on_voice_event(make_channel_event())
-            self.env['connect.call'].on_voice_event(make_channel_event(
+            self.env['connect.call'].vonage_on_voice_event(make_channel_event())
+            self.env['connect.call'].vonage_on_voice_event(make_channel_event(
                 status='failed', reason='Carrier error'))
         channel = self.env['connect.channel'].search([('sid', '=', 'leg-1')])
         self.assertTrue(channel.call.has_error)
