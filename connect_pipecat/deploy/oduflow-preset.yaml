@@ -1,5 +1,5 @@
 name: pipecat-agent
-image: oduist/pipecat-agent:1.0.0
+image: oduist/pipecat-agent:1.0.1
 
 environment:
   ODOO_URL: ${ODOO_URL}
