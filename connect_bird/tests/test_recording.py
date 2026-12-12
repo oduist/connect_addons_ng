@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import base64
 from unittest.mock import patch
 
 from odoo.tests import tagged
@@ -52,7 +51,7 @@ class TestBirdRecording(BirdTestCommon):
         self.assertEqual(recording.duration, 42)
         self.assertEqual(recording.recording_filename, 'rec-1.mp3')
         self.assertEqual(
-            base64.b64decode(recording.recording_attachment), b'AUDIO')
+            recording.recording_attachment.content, b'AUDIO')
         self.assertFalse(self.call.bird_recording_pending)
 
     def test_cron_retries_until_max_attempts(self):
@@ -89,3 +88,23 @@ class TestBirdRecording(BirdTestCommon):
         self.assertIs(result, False)
         self.assertEqual(recording.media_url,
                          'https://s3.example.com/fresh?sig=new')
+
+    def test_partial_recordings_retry_and_agent_access(self):
+        agent = self._create_connect_user('bird_recording_agent')
+        self.call.write({'direction': 'incoming', 'answered_user': agent.user.id})
+        items = [
+            {'id': 'rec-first', 'status': 'available',
+             'url': 'https://media.example.com/first'},
+            {'id': 'rec-later', 'status': 'processing'},
+        ]
+        mock = BirdApiMock(default={'data': items})
+        with patch_bird_request(mock), self._patch_download() as download:
+            self.env['connect.recording']._cron_fetch_bird_recordings()
+            self.assertTrue(self.call.bird_recording_pending)
+            items[1].update(status='available', url='https://media.example.com/later')
+            self.env['connect.recording']._cron_fetch_bird_recordings()
+        self.assertEqual(download.call_count, 2)
+        self.assertFalse(self.call.bird_recording_pending)
+        records = self.env['connect.recording'].with_user(agent.user).search([
+            ('call', '=', self.call.id)])
+        self.assertEqual(set(records.mapped('sid')), {'rec-first', 'rec-later'})
