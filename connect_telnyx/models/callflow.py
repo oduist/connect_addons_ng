@@ -123,8 +123,10 @@ class CallFlow(models.Model):
             return hints
         return None
 
-    def render(self, request={}, params={}):
+    def render(self, request=None, params=None):
         self.ensure_one()
+        request = request or {}
+        params = dict(params or {})
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         voicemail_record_status_url = urljoin(api_url,
             'telnyx/webhook/vm_recordingstatus')

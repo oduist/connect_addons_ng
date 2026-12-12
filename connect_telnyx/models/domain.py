@@ -148,6 +148,10 @@ class Domain(models.Model):
         if outbound:
             create_params['outbound'] = outbound
         connection = client.credential_connections.create(**create_params)
+        if self.sid and self.sid != connection.data.id:
+            # A replacement connection cannot use the old account's credentials.
+            for user in self.env['connect.user'].search([('telnyx_domain', '=', self.id)]):
+                user._clear_telnyx_credentials(('sip', 'client'))
         self.write(
             {
                 "sid": connection.data.id,
@@ -192,8 +196,6 @@ class Domain(models.Model):
     def create_domain(self, client):
         self.ensure_one()
         try:
-            # Create app first if required.
-            self.application = self.get_domain_app()
             # Create the credential connection and set the subdomain.
             self.create_telnyx_domain(client)
         except Exception as e:
@@ -203,18 +205,33 @@ class Domain(models.Model):
                 ret = format_connect_response(e)
                 raise ValidationError(ret)
 
+    @api.constrains('application')
+    def _check_domain_application(self):
+        for rec in self:
+            if self.search_count([
+                ('application', '=', rec.application.id), ('id', '!=', rec.id),
+            ]):
+                raise ValidationError(
+                    'Each SIP domain needs a separate routing TeXML application.')
+
     @api.model_create_multi
     def create(self, vals_list):
-        rec = super().create(vals_list)
+        records = super().create(vals_list)
         if not self.env.context.get("no_telnyx_create"):
             client = self.env["connect.settings"].get_telnyx_client()
-            rec.create_domain(client)
-        return rec
+            for rec in records:
+                rec.create_domain(client)
+        return records
 
     def unlink(self):
         for rec in self:
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
+        users = self.env['connect.user'].search([('telnyx_domain', 'in', self.ids)])
+        if any(user.telnyx_sip_enabled or user.telnyx_client_enabled for user in users):
+            raise ValidationError('Disable the Telnyx phones on this domain first.')
+        for user in users:
+            user._clear_telnyx_credentials(('sip', 'client'))
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
 
@@ -329,7 +346,7 @@ class Domain(models.Model):
             return '<Response><Say>Service unavailable.</Say></Response>'
         debug(self, "Domain call to %s" % request.get("To"))
         # Create call + channel
-        self.env["connect.call"].on_telnyx_call_status(request)
+        self.env["connect.call"]._on_telnyx_call_status(request)
         to_val = request.get("To") or ''
         # Extract the dialed number from the SIP URI
         found = re.search(

@@ -243,8 +243,10 @@ export class Phone extends Component {
             }
         }
 
-        this.debounceEnterPhoneNumber = useDebounced((ev) => {
-            this._onEnterPhoneNumber(ev)
+        this.searchContacts = useDebounced((searchQuery) => {
+            if (!this.state.inCall && this.state.phoneNumber === searchQuery) {
+                this.bus.trigger('busContactSearchQuery', {searchQuery})
+            }
         }, 400)
 
         onWillStart(async () => {
@@ -495,7 +497,11 @@ export class Phone extends Component {
             return
         }
         this.lastTokenRefresh = now
-        const {token} = await this.orm.call('connect.user', 'get_telnyx_client_token')
+        const {token, error} = await this.orm.call('connect.user', 'get_telnyx_client_token')
+        if (error) {
+            this.notifyError(error)
+            return
+        }
         if (token) {
             this.token = token
             if (this.userAgent) {
@@ -717,33 +723,8 @@ export class Phone extends Component {
                 return
             }
 
-            self.state.callPhoneNumber = phoneNumber
-
-            if (callPartnerId && callPartnerId !== 'false') {
-                self.state.isPartner = true
-                self.state.callerId = {
-                    partnerId: parseInt(callPartnerId),
-                    partnerName: callCallerName,
-                    partnerIconUrl: self.computePartnerIconUrl(callPartnerId),
-                    partnerUrl: self.computePartnerUrl(callPartnerId),
-                    phoneNumber,
-                }
-            } else {
-                self.state.callerId = {phoneNumber}
-                await self.searchPartner(phoneNumber)
-            }
-
+            // Hangup can arrive while the contact lookup is in flight.
             self.state.isDisplayLastState = self.state.isDisplay
-            if (!self.state.isDisplay) {
-                self.toggleDisplay()
-            }
-            const params = self.getJsonCallData()
-            self.bc.postMessage({event: "tbcStartCall", params})
-
-            self.state.inIncoming = true
-            self.state.isDialingPanel = true
-            self.startCall()
-            // incoming call here
             session.on("accept", async function (data) {
                 // console.log('incoming -> accept: ', data)
                 self.createCallCounter(phoneNumber)
@@ -785,6 +766,38 @@ export class Phone extends Component {
                 await self.endCall()
             })
 
+            self.state.callPhoneNumber = phoneNumber
+
+            if (callPartnerId && callPartnerId !== 'false') {
+                self.state.isPartner = true
+                self.state.callerId = {
+                    partnerId: parseInt(callPartnerId),
+                    partnerName: callCallerName,
+                    partnerIconUrl: self.computePartnerIconUrl(callPartnerId),
+                    partnerUrl: self.computePartnerUrl(callPartnerId),
+                    phoneNumber,
+                }
+            } else {
+                self.state.callerId = {phoneNumber}
+                try {
+                    await self.searchPartner(phoneNumber, session)
+                } catch (error) {
+                    console.warn('Could not resolve incoming caller', error)
+                }
+                if (session.ended || self.session !== session) {
+                    return
+                }
+            }
+
+            if (!self.state.isDisplay) {
+                self.toggleDisplay()
+            }
+            const params = self.getJsonCallData()
+            self.bc.postMessage({event: "tbcStartCall", params})
+
+            self.state.inIncoming = true
+            self.state.isDialingPanel = true
+            self.startCall()
             if (autoAnswer === 'yes') {
                 // console.log('Auto Answer')
                 session.accept()
@@ -915,10 +928,11 @@ export class Phone extends Component {
         this.state.isCalls = false
         this.state.isDisplay = true
         this.state.isKeypad = false
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
     }
 
     async endCall() {
+        this.state.inCall = false
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
         this.state.isDialingPanel = false
@@ -937,14 +951,11 @@ export class Phone extends Component {
         this.state.phoneNumber = ''
         this.state.xPhoneInfoDisplay = ''
         this.phoneInput.el.value = this.state.phoneNumber
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
         this.state.activeTab = this.lastActiveTab
         if (this.lastActiveTab === this.tabs.calls) {
             this.getCalls()
         }
-        const self = this
-        setTimeout(() => self.state.inCall = false, 100)
-
         this.destroyCallCounter()
         this.sipSessions = []
         this.state.xTransferTo = ''
@@ -962,14 +973,16 @@ export class Phone extends Component {
         })
     }
 
-    async searchPartner(phoneNumber) {
+    async searchPartner(phoneNumber, session = null) {
         const partner = await this.getPartner(phoneNumber)
+        if (session && (session.ended || this.session !== session)) return
         if (partner) {
             this.state.isPartner = true
             this.state.callerId = this.computePartnerData(partner, phoneNumber)
         } else {
             this.state.isPartner = false
             const pbxUser = await this.getUser(phoneNumber)
+            if (session && (session.ended || this.session !== session)) return
             if (pbxUser) {
                 this.state.callerId = this.computeUserData(pbxUser, phoneNumber)
             } else {
@@ -1267,17 +1280,17 @@ export class Phone extends Component {
 
     _onEnterPhoneNumber(ev) {
         if (this.state.inCall) {
-            this.sendDTMF(ev.key)
-        } else {
-            if (ev.key === "Enter") {
-                this._onClickMakeCall()
-            } else {
-                this.state.phoneNumber = this.phoneInput.el.value
-                this.state.isContactList = this.state.phoneNumber !== ''
-                this.bus.trigger('busContactSetState', {isContact: true})
-                this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
-            }
+            if (this.session) this.sendDTMF(ev.key)
+            return
         }
+        this.state.phoneNumber = ev.target.value
+        if (ev.key === "Enter") {
+            this._onClickMakeCall()
+            return
+        }
+        this.state.isContactList = this.state.phoneNumber !== ''
+        this.bus.trigger('busContactSetState', {isContact: true})
+        this.searchContacts(this.state.phoneNumber)
     }
 
     _createPartner() {
