@@ -4,10 +4,11 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 18.0.1.0.0
+- **Version:** 18.0.1.0.3
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Other proprietary
+- **Post-init hook:** `post_init_hook` — stamps the module install date and refreshes the Oduist license status
 
 ## Overview
 
@@ -63,9 +64,9 @@ Links calls to CRM leads and UTM sources.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
+| `_match_call_records()` | Override: on channel event, match phone to `lead` / `source` and attach to the call record |
 | `register_call()` | Override: after call fully ends, run `_auto_create_lead()` if configured |
-| `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config |
+| `_auto_create_lead()` | Private: implements auto-creation logic based on call direction, status, and config; the unknown-callers rule fires only when the call has no matched `partner` |
 | `_get_ref()` | Override: returns `crm.lead,<id>` if lead is set |
 | `create_lead_button()` | UI action: create/link a lead from the call form |
 | `unlink_crm_lead()` | UI action: unlink the lead from this call |
@@ -77,8 +78,8 @@ The old module hooked `on_call_status()` which fired on every status change. The
 core calls `register_call()` once when all channels have ended. Auto-create therefore
 runs at call completion, not during ringing. This is correct for answered/missed/unknown
 scenarios (all require the call to be finished). Phone→lead *matching* (attaching an
-existing lead to an active call) happens earlier in `process_call_event()` so the lead
-appears in the active-calls widget while the call is still ringing.
+existing lead to an active call) happens earlier in `_match_call_records()` so the lead
+appears on the call record while the call is still ringing.
 
 ---
 
@@ -91,7 +92,8 @@ Extends CRM leads with call tracking and phone-based matching.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `lead`) | All calls linked to this lead |
-| `connect_calls_count` | Integer | Computed, stored; count of `connect_calls` |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
+| `mobile` | Char | Re-added plain field (Odoo 19 dropped `mobile` from `crm.lead`) |
 | `phone_normalized` | Char | Computed, stored, indexed; normalized `phone` |
 | `mobile_normalized` | Char | Computed, stored, indexed; normalized `mobile` |
 
@@ -101,10 +103,10 @@ Extends CRM leads with call tracking and phone-based matching.
 |--------|-------------|
 | `create_record_from_message()` | `@api.model`: create a lead from an inbound message if no existing lead matches the number |
 | `_get_phone_normalized()` | Compute: normalize phone/mobile using partner phone normalization |
-| `_get_connect_calls_count()` | Compute: count related calls |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_lead_by_number()` | Search open leads by phone/mobile (strips, +prefix, e164 formats) |
-| `create()` | Override: set `source_id` from context `call_id` if provided |
-| `write()` / `unlink()` | Override: clear registry cache after changes (Odoo 17+: `env.registry.clear_cache()`) |
+| `_search_lead_by_number()` | Private: search active leads in open (non-won) stages by `phone_normalized`/`mobile_normalized` |
+| `create()` | Override: set `source_id` from context `connect_call_id` if provided, and back-link the new lead onto that call |
 
 ---
 
@@ -151,8 +153,9 @@ File naming follows the core convention `*_views.xml`.
 - **Search:** core has no standalone search view. A new `connect.view_connect_call_search` record must be added to core `connect` first (prerequisite), then this module extends it to add lead/source search + group-by filters. Until then, search-by-lead is not available.
 
 ### utm_views.xml
-- **List extension** (`utm.utm_source_view_tree`): adds `phone` column
-- **Form extension** (`utm.utm_source_view_form`): adds `phone` field
+- **List extension** (`utm.utm_source_view_tree`): adds a plain `phone` column
+- **Form extension** (`utm.utm_source_view_form`): adds `phone` with
+  `widget="phone"`
 
 ### settings_views.xml
 - **Form extension** (`connect.connect_settings_form`): inserts "CRM" notebook page with incoming/outgoing auto-create toggles and options
@@ -162,6 +165,10 @@ File naming follows the core convention `*_views.xml`.
 ## Security (connect_crm/security/)
 
 ### webhook.xml
+
+On Odoo 18 the default user template can grant Sales Administrator to the
+service account. Installation and upgrade remove that group from the Connect
+webhook user so its lead access excludes deletion.
 
 Access rules for `connect.group_webhook`:
 
@@ -178,13 +185,13 @@ Record rule: `connect.group_webhook` can access all leads `[(1,'=',1)]`.
 
 ## Static Assets (connect_crm/static/src/)
 
-**Deferred.** The old module patched a `ConnectActiveCallsPopup` OWL component at
-`@connect/services/active_calls/active_calls_popup`. That component does not yet
-exist in the new core `connect` module (`static/src/components/` contains only
-`license_banner`). Adding the Lead column to the active-calls widget is blocked
-until the widget itself is ported to core.
-
-When it is ported, this module will add:
+**None.** `connect_crm` ships no static assets (only the Apps Store description
+under `static/description/`). The core `connect` module now ships the
+active-calls widgets (`connect/static/src/services/active_calls/*` and
+`connect/static/src/components/calls/`); the widget picks up the `lead` field
+through `get_widget_fields()`, so no client-side patch is needed here. A
+dedicated popup patch (Lead column + click-to-open, matching the legacy
+behaviour) remains a possible future addition:
 - `services/active_calls/active_calls_popup.js` — patches `ConnectActiveCallsPopup` with `_onClickLead(ev, lead)` to open the linked lead
 - `services/active_calls/active_calls_popup.xml` — extends the QWeb template with a "Lead" column
 
@@ -194,7 +201,7 @@ When it is ported, this module will add:
 
 | Core concept | How connect_crm uses it |
 |---|---|
-| `connect.call.process_call_event()` | Override — match phone to lead/source at call start |
+| `connect.call._match_call_records()` | Override — match phone to lead/source at call start |
 | `connect.call.register_call()` | Override — run auto-create lead logic at call end |
 | `connect.call.get_widget_fields()` | Override — exposes `lead` in active calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post summary to lead |
@@ -205,9 +212,16 @@ When it is ported, this module will add:
 
 ## Prerequisites in Core `connect`
 
-Two changes to core `connect` are needed before (or as part of) this port:
+One change to core `connect` is still pending:
 
-1. **Add a standalone search view** `connect.view_connect_call_search` in `connect/views/call_views.xml` so integration modules can add provider- or domain-specific filters.
-2. **Port the active-calls popup widget** from the old monolithic module to `connect/static/src/services/active_calls/` so `connect_crm` (and any other module) can extend it. This unblocks the deferred static assets above.
+1. **Add a standalone search view** `connect.view_connect_call_search` in `connect/views/call_views.xml` so integration modules can add provider- or domain-specific filters. Until then, search-by-lead is not available.
 
-Both are tracked as TODOs and do not block the core data-model port of `connect_crm`.
+The active-calls popup widget has since been ported to core
+(`connect/static/src/services/active_calls/`), so that former prerequisite is
+resolved. The remaining item is tracked as a TODO and does not block
+`connect_crm`.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.

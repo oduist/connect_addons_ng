@@ -13,7 +13,7 @@ class Lead(models.Model):
 
     connect_calls = fields.One2many('connect.call', 'lead')
     connect_calls_count = fields.Integer(
-        compute='_get_connect_calls_count', string='Calls', store=True,
+        compute='_get_connect_calls_count', string='Calls',
     )
     mobile = fields.Char()
     phone_normalized = fields.Char(
@@ -43,33 +43,16 @@ class Lead(models.Model):
             return super().create(vals_list)
         call = None
         if self.env.context.get('connect_call_id'):
-            call = self.env['connect.call'].sudo().browse(
+            call = self.env['connect.call'].browse(
                 self.env.context['connect_call_id'],
             )
-            for vals in vals_list:
-                source = self.env['utm.source'].sudo().search(
-                    [('phone', '=', call.called)], limit=1,
-                )
-                if source:
-                    vals['source_id'] = source.id
+            if call.source:
+                for vals in vals_list:
+                    vals.setdefault('source_id', call.source.id)
         recs = super().create(vals_list)
-        if call and recs:
+        if call and recs and not call.lead:
             call.lead = recs[0]
-        if recs:
-            self.env.registry.clear_cache()
         return recs
-
-    def write(self, values):
-        res = super().write(values)
-        if res:
-            self.env.registry.clear_cache()
-        return res
-
-    def unlink(self):
-        res = super().unlink()
-        if res:
-            self.env.registry.clear_cache()
-        return res
 
     @api.depends('phone', 'mobile', 'country_id', 'partner_id', 'partner_id.phone', 'partner_id.mobile')
     def _get_phone_normalized(self):
@@ -84,11 +67,12 @@ class Lead(models.Model):
                 rec.mobile_normalized = False
 
     @api.depends('connect_calls')
+    @api.depends_context('uid')
     def _get_connect_calls_count(self):
+        counts = dict(self.env['connect.call']._read_group(
+            [('lead', 'in', self.ids)], ['lead'], ['__count']))
         for rec in self:
-            rec.connect_calls_count = self.env['connect.call'].search_count(
-                [('lead', '=', rec.id)],
-            )
+            rec.connect_calls_count = counts.get(rec._origin, 0)
 
     def _search_lead_by_number(self, number):
         try:
@@ -98,6 +82,7 @@ class Lead(models.Model):
         except Exception:
             open_stages_ids = self.env['crm.stage'].sudo().search([]).ids
         domain = [
+            ('company_id', 'in', [False, self.env.company.id]),
             ('active', '=', True),
             '|',
             ('stage_id', 'in', open_stages_ids),
@@ -106,7 +91,7 @@ class Lead(models.Model):
             ('phone_normalized', '=', number),
             ('mobile_normalized', '=', number),
         ]
-        found = self.env['crm.lead'].sudo().search(domain, order='id desc')
+        found = self.search(domain, order='id desc')
         if len(found) > 1:
             logger.warning('[CONNECT_CRM] MULTIPLE LEADS FOUND BY NUMBER %s', number)
         debug(self, 'Number {} belongs to leads: {}'.format(
@@ -115,9 +100,10 @@ class Lead(models.Model):
         return found[:1]
 
     def get_lead_by_number(self, number, country=None):
+        original = number
         number = strip_number(number)
         if (not number or 'unknown' in number or number == 's'
-                or len(number) < MAX_EXTEN_LEN):
+                or len(number) <= MAX_EXTEN_LEN):
             debug(self, '{} skip search'.format(number))
             return self.env['crm.lead']
         number_plus = '+' + number
@@ -128,7 +114,7 @@ class Lead(models.Model):
         if lead:
             return lead
         e164_number = format_number(
-            self, number, country=country, format_type='e164',
+            self, original, country=country or self.env.company.country_id.code, format_type='e164',
         )
         if e164_number not in [number, number_plus]:
             lead = self._search_lead_by_number(e164_number)
