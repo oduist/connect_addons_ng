@@ -1,8 +1,8 @@
 # -*- encoding: utf-8 -*-
 
 {
-    'name': 'Connect Elevenlabs Helpdesk',
-    'version': '18.0.1.0.0',
+    'name': 'Oduist Connect ElevenLabs Helpdesk',
+    'version': '18.0.1.0.1',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'live_test_url': 'https://connect-demo-18.oduist.com/',
