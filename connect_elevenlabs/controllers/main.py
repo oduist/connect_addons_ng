@@ -17,7 +17,8 @@ POST_CALL_MAX_SKEW_SECS = 30 * 60
 
 class ConnectElevenlabsController(http.Controller):
 
-    def check_tool_token(self):
+    @staticmethod
+    def check_tool_token():
         token = http.request.httprequest.headers.get('x-elevenlabs-agent-token')
         if not token:
             logger.warning('Tool token check failed: no x-elevenlabs-agent-token header in request')
@@ -26,8 +27,8 @@ class ConnectElevenlabsController(http.Controller):
         if not expected_token:
             logger.warning('Tool token check failed: elevenlabs_agent_token is not configured in settings')
             return False
-        if token != expected_token:
-            logger.warning('Tool token check failed: token mismatch (received %s...)', token[:8])
+        if not hmac.compare_digest(token.encode(), expected_token.encode()):
+            logger.warning('Tool token check failed: token mismatch')
             return False
         logger.info('Tool token check passed')
         return True
