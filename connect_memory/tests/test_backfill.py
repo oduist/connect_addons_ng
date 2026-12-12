@@ -66,3 +66,11 @@ class TestBackfill(MemoryCommon):
                          "a cancelled job must process nothing")
         job.action_resume()
         self.assertEqual(job.state, "running")
+
+    def test_disabled_capture_pauses_history(self):
+        self._historical_message()
+        self.env['connect.settings'].sudo().set_param('memory_enabled', False)
+        job = self.env['connect.memory.backfill'].create({'date_from': date.today() - timedelta(days=1)})
+        self.assertEqual(job._process_batch(), 0)
+        self.assertFalse(job.last_message_id)
+        self.assertFalse(self._count())

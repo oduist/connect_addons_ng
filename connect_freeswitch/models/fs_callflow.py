@@ -1,5 +1,6 @@
 import logging
 import re
+from markupsafe import escape
 from odoo import fields, models, api
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,11 @@ class CallFlow(models.Model):
             ('zh-CN', 'Chinese (Mandarin)'),
         ]
 
+    def _dialplan_target(self):
+        self.ensure_one()
+        return self.exten_number or 'fs_callflow_%d' % self.id
+
+    @api.private
     def generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan XML for this callflow.
 
@@ -99,10 +105,11 @@ class CallFlow(models.Model):
         For ring groups (ring_users without gather): generates bridge to all users.
         """
         self.ensure_one()
-        number = exten.number if exten else self.exten_number or str(self.id)
+        number = exten.number if exten else self._dialplan_target()
 
         if self.gather_input and self.prompt_message and self.choices:
-            return self._generate_ivr_dialplan(number)
+            return self._generate_ivr_dialplan(
+                number, already_recording=params.get('variable_odoo_recording_state') == 'on')
         elif self.ring_users:
             return self._generate_ring_group_dialplan(number, exten)
         elif self.fs_fifo_id:
@@ -114,7 +121,7 @@ class CallFlow(models.Model):
                     '<condition field="destination_number" expression="^{number}$">'
                     '<action application="respond" data="404"/>'
                     '</condition></extension>').format(
-                        id=self.id, number=re.escape(number))
+                        id=self.id, number=escape(re.escape(number)))
 
     def _ivr_choice_data(self):
         """Build the list of {digits, dst_type, ...} dicts used by IVR templates."""
@@ -141,7 +148,7 @@ class CallFlow(models.Model):
                 })
         return choices
 
-    def _generate_ivr_dialplan(self, number):
+    def _generate_ivr_dialplan(self, number, already_recording=False):
         """Generate IVR dialplan that uses bind_digit_action so DTMF interrupts speak."""
         timeout = (self.gather_timeout or 5) * 1000
         prompt = self.prompt_message or ''
@@ -190,6 +197,8 @@ class CallFlow(models.Model):
             'number': re.escape(number),
             'lang': lang,
             'prompt': prompt,
+            'recording_url': self.env['connect.settings'].get_recording_webhook_url()
+                if self.record_calls and not already_recording else '',
             'timeout': timeout,
             'choices': choices,
             'fs_domain': fs_domain,
@@ -209,7 +218,7 @@ class CallFlow(models.Model):
         msg = (self.invalid_input_message or '').strip()
         if not msg:
             return ''
-        number = self.exten_number or str(self.id)
+        number = self._dialplan_target()
         return self.env['connect.freeswitch.template'].render(
             'dialplan_ivr_invalid', {
                 'callflow_id': self.id,
@@ -309,7 +318,7 @@ class CallFlow(models.Model):
             '<condition field="destination_number" expression="^{number}$">'
             '<action application="transfer" data="{fifo} XML default"/>'
             '</condition></extension>'
-        ).format(id=self.id, number=re.escape(number), fifo=fifo_number)
+        ).format(id=self.id, number=escape(re.escape(number)), fifo=escape(fifo_number))
 
     def _get_piper_language(self):
         """Return the BCP-47 language code used as the Piper TTS model key.

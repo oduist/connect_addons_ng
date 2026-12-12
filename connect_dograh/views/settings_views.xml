@@ -30,8 +30,9 @@
                                         and this Odoo base URL.</small>
                                     </div>
                                     <field name="dograh_account_id"/>
-                                    <field name="display_dograh_service_token"
-                                           password="1"/>
+                                    <field name="dograh_service_token"
+                                           groups="connect.group_admin"
+                                           widget="CopyClipboardChar" password="1"/>
                                 </group>
                             </group>
                         </page>

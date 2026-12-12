@@ -8,7 +8,7 @@ from elevenlabs import ElevenLabs
 from odoo import fields, models
 from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 ODUIST_MODULES.append('connect_elevenlabs')
 
@@ -59,7 +59,12 @@ class Elevenlabsettings(models.Model):
         self.elevenlabs_conversation_initiation_webhook_url = urljoin(
             api_url, 'connect_elevenlabs/conversation_initiation')
 
+    def _check_elevenlabs_admin(self):
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Only Connect administrators can manage ElevenLabs.')
+
     def get_elevenlabs_client(self):
+        self._check_elevenlabs_admin()
         # Take this using super access because nobody must be able to access it.
         # Strip stray whitespace: a leading/trailing space in the pasted key
         # makes httpx reject the xi-api-key header (LocalProtocolError:
@@ -82,11 +87,8 @@ class Elevenlabsettings(models.Model):
         url = rec.elevenlabs_conversation_initiation_webhook_url
         token = rec.elevenlabs_agent_token
         if not url or not token:
-            return
-        try:
-            client = rec.get_elevenlabs_client()
-        except ValidationError:
-            return
+            raise ValidationError('Configure the ElevenLabs webhook URL and token before syncing.')
+        client = rec.get_elevenlabs_client()
         try:
             client.conversational_ai.settings.update(
                 conversation_initiation_client_data_webhook={
@@ -98,7 +100,8 @@ class Elevenlabsettings(models.Model):
             )
             logger.info("EL initiation webhook pushed: %s", url)
         except Exception as e:
-            logger.exception("EL initiation webhook push failed: %s", e)
+            raise ValidationError('ElevenLabs did not accept the initiation webhook. '
+                                  'Check your API key and public URL, then retry SYNC.') from e
 
     def _push_elevenlabs_post_call_webhook(self):
         """Own the workspace post-call webhook so we can verify its HMAC.
@@ -118,7 +121,7 @@ class Elevenlabsettings(models.Model):
         if not api_url:
             return
         url = urljoin(api_url, 'connect_elevenlabs/post_call')
-        key = rec.get_param('elevenlabs_api_key')
+        key = (rec.get_param('elevenlabs_api_key') or '').strip()
         if not key:
             return
         base = "https://api.elevenlabs.io/v1/workspace/webhooks"
@@ -186,6 +189,7 @@ class Elevenlabsettings(models.Model):
 
 
     def elevenlabs_reset_token(self):
+        self._check_elevenlabs_admin()
         # Generate new token.
         self.set_param('elevenlabs_agent_token', str(uuid.uuid4()))
         self._push_elevenlabs_initiation_webhook()
@@ -195,6 +199,7 @@ class Elevenlabsettings(models.Model):
     def elevenlabs_sync_tools(self):
         """Sync all tools to ElevenLabs (create or update).
         System tools are excluded — they are managed via agent config (PATCH agent)."""
+        self._check_elevenlabs_admin()
         tools = self.env['connect.elevenlabs_agent_tool'].search([('tool_type', '!=', 'system')])
         for tool in tools:
             if tool.tool_id:

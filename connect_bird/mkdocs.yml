@@ -2,3 +2,4 @@
 site_name: Bird
 nav:
   - Bird Integration: admin/bird-setup.md
+  - Sending messages with Bird: user/messages.md

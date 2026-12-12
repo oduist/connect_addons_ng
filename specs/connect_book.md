@@ -259,3 +259,7 @@ The read path is exercised against a temporary module directory, with
   shipped reading nothing.
 - **`doc/tech_spec.md`.** The technical layer lives in `specs/` here, and was
   deliberately hidden from the Book there too.
+
+Relative raster images up to 1 MiB are embedded in their authorized page.
+Heading links stay in the reader, including links between pages. External
+Markdown URLs remain external. JSON routes use the series-specific request type.

@@ -67,3 +67,8 @@ order's chatter automatically.
 Automatic order matching and summary posting check the Oduist Connect Sale license
 (`check_license('connect_sale')`) silently — if it is not active, calls are still
 recorded but no order is linked and no summary is posted.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.

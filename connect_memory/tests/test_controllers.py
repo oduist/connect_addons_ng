@@ -46,7 +46,7 @@ class TestMemoryEndpoints(HttpCase):
     # outbox pull + ack round-trip
     # ------------------------------------------------------------------
     def test_outbox_fetch_and_ack_roundtrip(self):
-        row = self.env["connect.memory.outbox"].sudo().enqueue({
+        row = self.env["connect.memory.outbox"].sudo()._enqueue({
             "event_id": "evt-http-1", "dedup_key": "http-1",
             "content_hash": "sha256:h", "domain": "partner", "kind": "message",
             "scope": {"commercial_partner_id": self.customer.id}, "text": "hi",
@@ -70,7 +70,7 @@ class TestMemoryEndpoints(HttpCase):
             {"error": "missing id"})
 
     def test_inbox_claim_and_answer_roundtrip(self):
-        request = self.env["connect.memory.inbox"].sudo().submit(query="ship status?")
+        request = self.env["connect.memory.inbox"].sudo()._submit(query="ship status?")
         claimed = self._call("/connect_memory/inbox/fetch",
                              {"token": self.TOKEN, "limit": 50})
         self.assertIn(request.id, [r["id"] for r in claimed["requests"]])

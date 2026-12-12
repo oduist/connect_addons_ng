@@ -72,3 +72,7 @@ Technical ▸ System Parameters** (Connect Administrator / technical access).
     interval) so every eligible partner is revisited within the 7-day staleness
     window. Lower it if the hourly run competes with other load. Amounts are
     summed in the **company currency** (`amount_total_signed`).
+
+A customer shared by multiple companies receives separate observations in
+each company currency. The invoice threshold applies per company. Direct
+bank statement settlements count toward payment timing.

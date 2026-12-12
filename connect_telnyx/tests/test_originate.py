@@ -40,7 +40,7 @@ class TestTelnyxOriginate(TelnyxTestCommon):
 
         with patch.object(Settings, 'get_telnyx_client', autospec=True,
                           return_value=object()), patch.object(
-                              Settings, 'telnyx_api_request', autospec=True,
+                              Settings, '_telnyx_api_request', autospec=True,
                               side_effect=api_response):
             self.env['connect.settings'].originate_call(
                 '+15559998888', user=self.caller.user, **kwargs)

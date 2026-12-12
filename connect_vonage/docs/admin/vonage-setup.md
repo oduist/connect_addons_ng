@@ -72,3 +72,8 @@ are stored as recordings with source `voicemail`.
   a single endpoint).
 - WhatsApp/MMS sending, call transfer and simultaneous ring are not
   available yet (see ADR-036).
+
+If resource synchronization fails after application creation, the application
+ID and key remain saved. Correct the reported problem and run synchronization
+again. Empty IVR input follows the configured fallback. Rejected and
+undeliverable SMS appear as failed and can be retried.

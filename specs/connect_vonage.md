@@ -188,3 +188,8 @@ answers the ringing web phone).
 - Simultaneous ring, call transfer, WhatsApp/MMS send, machine
   detection, call price fetching — deferred (ADR-036).
 - Client SDK browser integration pending live verification.
+
+Sync isolates resource updates in a savepoint after application provisioning.
+Answer retries reuse the channel UUID. IVR timeouts bypass the gather prompt.
+Recording downloads prioritize the lowest `vonage_download_attempts` and
+oldest ID. Rejected and undeliverable receipts set the ledger status to failed.

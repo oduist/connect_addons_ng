@@ -160,3 +160,20 @@ instances per Dograh org.
   until the follow-up lands; callflows can still route to an agent
   extension before/after the AI leg.
 - `connect.dograh.agent` access: admin CRUD, user read, webhook read.
+
+### Media connection and call control
+
+The shared secret authorizes Dograh callbacks. Origination and dialplan
+generation are private Odoo methods. Connect admins can copy the generated
+secret on the settings form and clear it to revoke access.
+
+FreeSWITCH can answer before Dograh persists the outbound UUID. The
+provider waits briefly for the authenticated run metadata instead of
+trusting a channel ID supplied by the media client. It acknowledges the
+WebSocket through the Bearer-authenticated `POST /dograh/api/connected`
+with that UUID. Runs advertising `media_watchdog: true` arm a 30-second
+FreeSWITCH hangup task before starting the fork. The acknowledgment
+cancels this channel's task. Older overlays omit the flag and can be
+upgraded independently. The provider also requests hangup on pipeline
+exit, including unexpected disconnects. FreeSWITCH bounds parking if
+the provider dies before it can clean up.

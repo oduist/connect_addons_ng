@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "connect-asterisk-agent"
-version = "1.0.0"
+version = "2.1.2"
 description = "Asterisk AMI sidecar agent for Oduist Connect, managed from Odoo"
 requires-python = ">=3.12"
 dependencies = [

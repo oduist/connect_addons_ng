@@ -17,14 +17,14 @@ Project. It is **provider-agnostic** — it depends only on `connect.call`, not 
 `connect_twilio`, `connect_freeswitch`, `connect_asterisk`, `connect_telnyx` or
 `connect_infobip`. It works for calls originated or received through any of them,
 since all providers funnel events through the shared `connect.call` ledger and its
-`process_call_event()` hook.
+`_match_call_records()` hook.
 
 Responsibilities:
 - Link `connect.call` records to **two** possible targets: `project.task` (primary)
   or `project.project` (fallback), matching the call's partner
 - Create a new task (or open the already-linked one) directly from a call, via
   `create_task_button`
-- Show the linked task/project in the call form/list and the active-calls widget
+- Show the linked task/project in the call form and list
 - Register call summaries (OpenAI transcriptions) to the linked task or project
 - Extend `connect.recording` so recordings inherit the call's `task`/`project`
   link, giving both models a "Recorded Calls" notebook page
@@ -58,14 +58,14 @@ Links calls to tasks/projects.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: if the call has a partner and neither `task` nor `project` is set yet, looks up an open task first, falling back to a project |
+| `_match_call_records()` | Override: if the call has a partner and neither `task` nor `project` is set yet, looks up an open task first, falling back to a project |
 | `_get_ref()` | Override: returns `project.task,<id>` if `task` is set, else `project.project,<id>` if `project` is set, else falls through to `super()` |
 | `create_task_button()` | UI action: opens the linked task's form, or a blank "New Task" form pre-filled with `default_partner_id` and a `default_name` derived from the caller |
 | `unlink_task()` | UI action: clears **both** `task` and `project` on this call |
 | `get_widget_fields()` | Override: adds `'task'` and `'project'` to the active-calls widget field list |
 | `_get_registration_targets()` | Adds `task`, else `project` to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
-**`process_call_event()` lookup order (by-partner, open task first):**
+**`_match_call_records()` lookup order (by-partner, open task first):**
 
 ```python
 if not call.task and not call.project and call.partner:
@@ -108,7 +108,7 @@ Extends tasks with call tracking, recordings, and phone display.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `task`) | All calls linked to this task |
-| `connect_calls_count` | Integer | Computed, **stored** (`@api.depends('connect_calls')`); count of `connect_calls` |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `recorded_calls` | One2many → `connect.recording` (field: `task`) | Recordings whose call is linked to this task (see `recording.py` below) |
 | `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience |
 | `partner_mobile` | Char | `related='partner_id.mobile'` — same |
@@ -117,11 +117,11 @@ Extends tasks with call tracking, recordings, and phone display.
 
 | Method | Description |
 |--------|-------------|
-| `_get_connect_calls_count()` | Compute (`@api.depends('connect_calls')`): `search_count` on `connect.call` filtered by `task` |
-| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created task onto that call (`call.task = recs[0]`); clears the registry cache (`self.env.registry.clear_cache()`) when records were created |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
+| `create()` | Override (`@api.model_create_multi`): if `connect_call_id` is present in context, back-links the first created task onto that call (`call.task = recs[0]`) |
 
 There is no `get_task_by_partner()` classmethod on this model — the by-partner
-lookup lives entirely in `call.py`'s `process_call_event()` (see above).
+lookup lives entirely in `call.py`'s `_match_call_records()` (see above).
 
 ---
 
@@ -135,7 +135,7 @@ target — see Overview).
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `project`) | All calls linked to this project |
-| `connect_calls_count` | Integer | Computed, **stored** (`@api.depends('connect_calls')`); count of `connect_calls` |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `recorded_calls` | One2many → `connect.recording` (field: `project`) | Recordings whose call is linked to this project (see `recording.py` below) |
 | `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience |
 | `partner_mobile` | Char | `related='partner_id.mobile'` — same |
@@ -144,7 +144,7 @@ target — see Overview).
 
 | Method | Description |
 |--------|-------------|
-| `_get_connect_calls_count()` | Compute (`@api.depends('connect_calls')`): `search_count` on `connect.call` filtered by `project` |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 
 `project.project` has no `create()` override with a `connect_call_id` back-link —
 only tasks (the primary target) support create-from-call.
@@ -168,11 +168,11 @@ than joining through `connect_calls` → recordings each time).
 
 | Method | Description |
 |--------|-------------|
-| `create()` | Override (`@api.model_create_multi`): after creation, copies `rec.call.task` → `rec.task` if the call has a task, else `rec.call.project` → `rec.project` if the call has a project |
+| `_compute_project_links()` | Recompute both stored links when the call, task or project changes |
 
 This mirrors the call's own mutual-exclusivity: a recording gets `task` **or**
 `project`, matching whichever the parent call resolved to, never both. Both fields
-are `readonly=True` — they are derived at creation time from the call, not
+are `readonly=True` — they are derived from the current call, not
 independently editable.
 
 ---
@@ -184,7 +184,7 @@ independently editable.
 | `project.task` | ✓ | — | — | — |
 | `project.project` | ✓ | — | — | — |
 
-**Why read-only suffices:** `process_call_event()` only sets `call.task`/
+**Why read-only suffices:** `_match_call_records()` only sets `call.task`/
 `call.project` — fields on `connect.call`, already writable by the webhook user
 through core security — it only **links** existing task/project records, never
 creates them; the lookup searches run `.sudo()`, bypassing ACLs. `create_task_button()`
@@ -235,7 +235,7 @@ both models.
 
 | Core concept | How connect_project uses it |
 |---|---|
-| `connect.call.process_call_event()` | Override — match `call.partner` to an open task, else a project, at call start |
+| `connect.call._match_call_records()` | Override — match `call.partner` to an open task, else a project, at call start |
 | `connect.call.get_widget_fields()` | Override — exposes `task`/`project` in the active-calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the task or project |
 | `connect.recording` | Extended with `task`/`project` back-fill on `create()`, powering the "Recorded Calls" pages |
@@ -247,7 +247,13 @@ both models.
 
 ## Prerequisites in Core `connect`
 
-None — this bridge only relies on the standing `connect.call.process_call_event()`
+None — this bridge only relies on the standing `connect.call._match_call_records()`
 hook, `get_widget_fields()`, `register_summary_to_rec()`, `connect.recording`,
 `connect.call.partner` (already populated by core's own partner-matching) and
 `connect.settings`, all already present in core.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.
+Recordings follow changes to the task or fallback project.

@@ -334,7 +334,7 @@ class Settings(models.Model):
             self._telnyx_voice_provider(voice))
         if speed_param and voice_speed:
             payload[speed_param[0]] = {speed_param[1]: voice_speed}
-        response = self.telnyx_api_request(
+        response = self._telnyx_api_request(
             "POST", "text-to-speech/speech", payload=payload, timeout=30)
         audio = (response or {}).get("base64_audio")
         if not audio:
@@ -377,7 +377,7 @@ class Settings(models.Model):
     @api.model
     def _sync_telnyx_tts_voices(self):
         """Cache the current account catalog used by System Voice."""
-        response = self.telnyx_api_request("GET", "text-to-speech/voices")
+        response = self._telnyx_api_request("GET", "text-to-speech/voices")
         voices = response.get("voices") or response.get("data") or []
         if not isinstance(voices, list):
             voices = []
@@ -429,7 +429,7 @@ class Settings(models.Model):
         return Telnyx(api_key=api_key, public_key=public_key or None)
 
     @api.model
-    def telnyx_api_request(self, method, path, payload=None, params=None,
+    def _telnyx_api_request(self, method, path, payload=None, params=None,
                            timeout=20):
         """Call Telnyx v2 endpoints not consistently exposed by SDK releases.
 
@@ -441,6 +441,8 @@ class Settings(models.Model):
         if not api_key:
             raise ValidationError("Set Telnyx API key first!")
         url = urljoin(TELNYX_API_BASE, path.lstrip("/"))
+        if not url.startswith(TELNYX_API_BASE):
+            raise ValidationError("Expected a Telnyx API path.")
         try:
             response = requests.request(
                 method.upper(), url,
@@ -452,6 +454,7 @@ class Settings(models.Model):
                 json=payload,
                 params=params,
                 timeout=timeout,
+                allow_redirects=False,
             )
         except requests.RequestException as exc:
             raise ValidationError(
@@ -482,7 +485,7 @@ class Settings(models.Model):
             ) from exc
 
     @api.model
-    def telnyx_get_recording_download_url(self, recording_id):
+    def _telnyx_get_recording_download_url(self, recording_id):
         """Return a fresh download link for a stored Telnyx recording.
 
         Telnyx keeps the recording, but every link it hands out (webhook
@@ -490,7 +493,7 @@ class Settings(models.Model):
         10 minutes, so a link must be requested right before each download.
         Returns '' when the recording has no downloadable file.
         """
-        response = self.sudo().telnyx_api_request(
+        response = self.sudo()._telnyx_api_request(
             'GET', 'recordings/{}'.format(recording_id))
         recording = response.get('data', response) or {}
         urls = recording.get('download_urls') or {}
@@ -573,7 +576,7 @@ class Settings(models.Model):
         account_sid = self.sudo().get_param('telnyx_account_sid')
         if account_sid:
             return account_sid
-        data = (self.telnyx_api_request('GET', 'whoami') or {}).get('data') or {}
+        data = (self._telnyx_api_request('GET', 'whoami') or {}).get('data') or {}
         account_sid = data.get('organization_id') or data.get('user_id')
         if account_sid:
             self.sudo().set_param('telnyx_account_sid', account_sid)
@@ -592,7 +595,7 @@ class Settings(models.Model):
         if profile_id:
             return profile_id
         try:
-            response = self.telnyx_api_request(
+            response = self._telnyx_api_request(
                 'GET', 'outbound_voice_profiles', params={'page[size]': 20})
             for profile in response.get('data') or []:
                 if profile.get('enabled', True):
@@ -605,7 +608,7 @@ class Settings(models.Model):
                 regions = self._telnyx_local_regions()
                 if regions:
                     payload['whitelisted_destinations'] = regions
-                created = self.telnyx_api_request(
+                created = self._telnyx_api_request(
                     'POST', 'outbound_voice_profiles', payload=payload)
                 profile_id = (created.get('data') or {}).get('id')
         except Exception as e:
@@ -628,7 +631,7 @@ class Settings(models.Model):
         if not profile_id:
             return False
         try:
-            profile = (self.telnyx_api_request(
+            profile = (self._telnyx_api_request(
                 'GET', 'outbound_voice_profiles/{}'.format(profile_id)
             ).get('data') or {})
         except Exception as e:
@@ -652,7 +655,7 @@ class Settings(models.Model):
             for code in (destinations or '').replace(';', ',').split(',')
             if code.strip()
         ]
-        self.telnyx_api_request(
+        self._telnyx_api_request(
             'PATCH', 'outbound_voice_profiles/{}'.format(profile_id),
             payload={'whitelisted_destinations': regions})
         debug(self, 'Telnyx outbound destinations set to {}'.format(
@@ -676,7 +679,7 @@ class Settings(models.Model):
         if not settings.get_param('telnyx_api_key'):
             return False
         try:
-            settings.telnyx_api_request(
+            settings._telnyx_api_request(
                 'DELETE', 'ai/conversations/insights/{}'.format(insight_id))
         except Exception as e:
             # An orphaned insight is harmless; refusing the save is not.
@@ -726,7 +729,7 @@ class Settings(models.Model):
         if not profile_id:
             return True
         try:
-            profile = (self.telnyx_api_request(
+            profile = (self._telnyx_api_request(
                 'GET', 'outbound_voice_profiles/{}'.format(profile_id)
             ).get('data') or {})
         except Exception as e:
@@ -832,6 +835,9 @@ class Settings(models.Model):
             ('user', '=', connect_user.id),
             ('callflow_type', 'in', ['client', 'sip'])
         ], order='prio', limit=1)
+        if not first_flow or not connect_user[
+                'telnyx_{}_username'.format(first_flow.callflow_type)]:
+            raise ValidationError("Enable and provision a Telnyx phone first.")
         if first_flow.callflow_type == 'sip':
             to = connect_user._telnyx_credential_uri(
                 connect_user.telnyx_sip_username)
@@ -856,7 +862,8 @@ class Settings(models.Model):
         status_url = urljoin(api_url, "telnyx/webhook/callstatus")
         if exten:
             callerId = connect_user.telnyx_exten.number
-            texml = exten.render()
+            texml = exten.sudo().render(
+                request={'Caller': callerId, 'Called': number}, params={})
         else:
             default_number = self.env[
                 "connect.telnyx.outgoing_callerid"
@@ -898,7 +905,7 @@ class Settings(models.Model):
                 'RecordingStatusCallback': record_status_url,
                 'RecordingStatusCallbackEvent': 'completed',
             })
-        response = self.telnyx_api_request(
+        response = self._telnyx_api_request(
             'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
             payload=payload) or {}
         channel_sid = (response.get('sid')
@@ -998,15 +1005,12 @@ class Settings(models.Model):
                 vals['telnyx_ai_summary_instructions'])
         changed_fields = {}
         for field_name in TELNYX_PROTECTED_FIELDS:
-            if vals.get(field_name):
-                changed_fields.update(
-                    {
-                        field_name.replace("display_", ""): vals.get(
-                            field_name
-                        ),
-                        field_name: "*" * len(vals.get(field_name)),
-                    }
-                )
+            if field_name in vals:
+                secret = vals[field_name] or ""
+                if secret and not secret.strip("*"):
+                    continue
+                changed_fields[field_name.replace("display_", "")] = secret or False
+                changed_fields[field_name] = "*" * len(secret) or False
         if changed_fields:
             self.with_context(
                 skip_protected_fields=True

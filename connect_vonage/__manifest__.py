@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Vonage',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.1.1',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Vonage integration for Oduist Connect',
@@ -28,7 +28,6 @@
             'connect_vonage/static/src/js/utils.js',
             'connect_vonage/static/src/widgets/phone_field/*',
             'connect_vonage/static/src/services/actions/*',
-            'connect_vonage/static/src/services/active_calls/*',
             'connect_vonage/static/src/services/mail/*',
         ],
     },

@@ -45,7 +45,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
             'user': self.user.id,
         })
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.number'].route_call(
                 self._request()))
         self.assertIn('<Dial', result)
@@ -57,14 +57,14 @@ class TestTelnyxRouting(TelnyxTestCommon):
             'dst': 'connect.user,{}'.format(self.user.id),
         })
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.number'].route_call(
                 self._request()))
         self.assertIn('<Dial', result)
 
     def test_unconfigured_number_does_not_dial_itself(self):
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.number'].route_call(
                 self._request()))
         self.assertIn('Number not configured', result)
@@ -78,7 +78,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
             'user': self.user.id,
         })
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(
                 self._request()))
         self.assertIn('<Sip', result)
@@ -94,7 +94,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
         })
         request = self._request(To='+15550009999', Called='+15550009999')
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
         self.assertIn('Extension not found', result)
         self.assertNotIn('<Dial', result)
@@ -110,7 +110,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
             Caller='sip:{}@{}'.format(
                 self.user.telnyx_client_username, self.domain.domain_name))
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
         self.assertIn('<Number', result)
 
@@ -127,7 +127,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
             CallerId=self.user.telnyx_client_username,
         )
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
         self.assertIn('record="record-from-answer"', result)
         self.assertIn('recordingStatusCallback=', result)
@@ -148,7 +148,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
             Direction='inbound',
         )
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
         self.assertIn('<Dial', result)
         self.assertNotIn('loop', result.lower())
@@ -185,7 +185,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
             return {'data': {'organization_id': 'org-test',
                              'user_id': 'user-test'}}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response):
             account_sid = self.settings._ensure_telnyx_account_sid()
         self.assertEqual(account_sid, 'org-test')
@@ -274,7 +274,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
             self.assertEqual((method, path), ('GET', 'outbound_voice_profiles'))
             return {'data': [{'id': 'ovp-1', 'name': 'Default', 'enabled': True}]}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response):
             profile_id = self.env[
                 'connect.settings']._ensure_telnyx_outbound_voice_profile()
@@ -309,7 +309,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
         ]
         with ExitStack() as stack:
             stack.enter_context(patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response))
             stack.enter_context(patch.object(
                 Settings, '_ensure_telnyx_messaging_profile', autospec=True,
@@ -334,7 +334,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
         def api_error(_self, method, path, **kwargs):
             raise ValidationError('Telnyx API returned HTTP 403')
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_error):
             params = self.env['connect.telnyx.number'].get_number_app(
             )._texml_app_params()
@@ -350,7 +350,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
             return {'data': {'id': 'ovp-1', 'name': 'Default',
                              'whitelisted_destinations': ['US', 'CA']}}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response), patch.object(
                               Settings, '_telnyx_local_regions', autospec=True,
                               return_value=['PL']), patch.object(
@@ -370,7 +370,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
             return {'data': {'id': 'ovp-1', 'name': 'Default',
                              'whitelisted_destinations': ['US', 'CA']}}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response), patch.object(
                               Settings, '_telnyx_local_regions', autospec=True,
                               return_value=['US']), patch.object(
@@ -392,7 +392,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
             captured['payload'] = kwargs.get('payload')
             return {'data': {'id': 'ovp-1'}}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response):
             settings.search([], limit=1).write(
                 {'telnyx_outbound_destinations': 'pl , de,US'})
@@ -410,7 +410,7 @@ class TestTelnyxOutboundVoiceProfile(TelnyxTestCommon):
             captured['payload'] = kwargs.get('payload')
             return {'data': {'id': 'ovp-1'}}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response):
             settings.search([], limit=1).write(
                 {'telnyx_outbound_destinations': ''})
@@ -472,7 +472,7 @@ class TestTelnyxCredentialUri(TelnyxTestCommon):
             'CallStatus': 'initiated',
         }
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
         self.assertIn('loop', result.lower())
         self.assertNotIn('<Dial', result)
@@ -513,8 +513,13 @@ class TestTelnyxSipUriCalling(TelnyxTestCommon):
             no_telnyx_create=True).create({
                 'friendly_name': 'Uri Calling',
                 'subdomain': 'uri-calling',
-                'application': self.env[
-                    'connect.telnyx.domain'].get_domain_app().id,
+                'application': self.env['connect.telnyx.texml'].with_context(
+                    install_mode=True).create({
+                        'name': 'URI Calling Application',
+                        'code_type': 'model_method',
+                        'model': 'connect.telnyx.domain',
+                        'method': 'route_call',
+                    }).id,
             })
         domain.application.with_context(skip_telnyx_sync=True).write(
             {'sid': 'app-sid'})

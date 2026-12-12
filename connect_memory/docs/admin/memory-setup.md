@@ -71,3 +71,9 @@ Newly captured correspondence flows automatically once the switch is on. To load
   button) and create inbox questions.
 - **Connect Admins** have full access, including the backfill jobs and wizard
   (admin-only infrastructure).
+
+Only Connect administrators can read the service token. Rotate any previously
+shared value in both Odoo and the gateway. The Hindsight gateway requests only
+unassigned or Hindsight work. Abandoned claims return to the queue after
+30 minutes. Disabling capture or losing the license pauses historical replay.
+Discuss conversations and employee-only messages are excluded.

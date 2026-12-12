@@ -22,6 +22,7 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
             'telnyx_sip_cred',
             telnyx_domain=cls.domain.id,
             telnyx_sip_enabled=True,
+            telnyx_client_enabled=False,
             telnyx_sip_credential_sid='old-credential',
             telnyx_sip_username='old-username',
             telnyx_sip_password='old-password',
@@ -47,6 +48,41 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
             telephony_credentials = Credentials()
 
         return Client()
+
+    def test_disable_revokes_only_the_configured_phone(self):
+        deleted = []
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, 'get_telnyx_client', autospec=True,
+                          return_value=self._client(deleted)):
+            self.user.write({'telnyx_sip_enabled': False})
+        self.assertEqual(deleted, ['old-credential'])
+        self.assertFalse(self.user.telnyx_sip_password)
+        self.assertFalse(self.user.telnyx_sip_credential_sid)
+
+    def test_disabled_credentials_do_not_route_with_sync_off(self):
+        self.user.write({'telnyx_sip_enabled': False})
+        self.assertFalse(self.user.get_user_by_telnyx_uri(
+            'sip:old-username@sip.telnyx.com'))
+
+    def test_batch_disable_and_remove_domain_preserves_users(self):
+        other = self._create_web_phone_user('telnyx_domain_other')
+        users = self.user | other
+        users.write({'telnyx_sip_enabled': False,
+                     'telnyx_client_enabled': False,
+                     'voicemail_enabled': False})
+        self.domain.with_context(force_delete=True).unlink()
+        users.invalidate_recordset(['telnyx_domain'])
+        self.assertEqual(users.exists(), users)
+        self.assertFalse(users.mapped('telnyx_domain'))
+        self.assertFalse(self.user.telnyx_sip_credential_sid)
+
+    def test_delete_unprovisioned_user_needs_no_client(self):
+        other = self._create_connect_user(
+            'telnyx_not_provisioned', telnyx_client_enabled=False)
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, 'get_telnyx_client', autospec=True) as client:
+            other.unlink()
+        client.assert_not_called()
 
     def test_regenerate_replaces_the_credential(self):
         deleted = []

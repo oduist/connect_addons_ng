@@ -13,26 +13,26 @@
                     <t t-foreach="state.users" t-as="user" t-key="user.id">
                         <tr>
                             <td class="o_contact_avatar">
-                                <img alt="Avatar" class="o_contact_avatar" t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ user.user[0] }}"/>
+                                <img alt="Avatar" class="o_contact_avatar" t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ user.user_id }}"/>
                             </td>
                             <td class="o_contact_info">
                                 <div>
                                     <span><t t-out="user.name"/></span>
                                 </div>
                                 <div>
-                                    <span class="icon-dialer_sip o_contact_phone"><t t-out="user.vonage_exten_number"/></span>
+                                    <span class="icon-dialer_sip o_contact_phone"><t t-out="user.exten_number"/></span>
                                 </div>
                             </td>
                             <td class="o_contact_call_button">
                                 <div class="d-flex">
                                     <div style="width: 40px; height: 30px;">
-                                        <button t-if="isTransfer" t-attf-title="Transfer to {{user.vonage_exten_number}}" t-on-click="() => this._onClickMakeTransfer(user.vonage_exten_number)">
+                                        <button t-if="isTransfer" t-attf-title="Transfer to {{user.exten_number}}" t-on-click="() => this._onClickMakeTransfer(user.exten_number)">
                                             <i class="fa icon-dialer_sip"/>
                                         </button>
-                                        <button t-if="isContact" t-attf-title="Call to {{user.vonage_exten_number}}" t-on-click="() => this._onClickMakeCall(user.vonage_exten_number)">
+                                        <button t-if="isContact" t-attf-title="Call to {{user.exten_number}}" t-on-click="() => this._onClickMakeCall(user.exten_number)">
                                             <i class="fa icon-dialer_sip"/>
                                         </button>
-                                        <button t-if="isForward" t-attf-title="Forward to {{user.vonage_exten_number}}" t-on-click="() => this._onClickMakeForward(user.vonage_exten_number)">
+                                        <button t-if="isForward" t-attf-title="Forward to {{user.exten_number}}" t-on-click="() => this._onClickMakeForward(user.exten_number)">
                                             <i class="fa icon-dialer_sip"/>
                                         </button>
                                     </div>

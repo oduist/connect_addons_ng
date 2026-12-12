@@ -51,11 +51,11 @@ Platform facts confirmed live/from published references:
 
 ### 1. Target the developer platform; raw HTTP, no SDK
 
-All access goes through one helper `connect.settings.bird_request()`:
+All access goes through one helper `connect.settings._bird_request()`:
 Bearer auth, base `https://{region}.platform.bird.com/v1` with the region
 inferred from the key prefix (`bk_eu1_...` → `eu1`, override via
 `ir.config_parameter connect.bird_api_url`). Collections iterate with
-cursor pagination (`data` / `next_cursor`) via `bird_paginate()`. The SDK
+cursor pagination (`data` / `next_cursor`) via `_bird_paginate()`. The SDK
 is not used (email-only surface); no new external Python dependency
 (`httpx` already ships with core).
 
@@ -131,9 +131,28 @@ before delegating to core for deferred transcription.
   `_map_remote_template`) — they are the only places touched when live
   verification (pending an access key with sms/voice/whatsapp/webhooks
   scopes) corrects them.
-- WhatsApp free-form sends outside the 24-hour window fail server-side;
-  `send()` falls back to SMS and the composer offers approved templates.
+- WhatsApp sends require a template. The SMS dispatcher handles free-form
+  SMS where enabled by the workspace.
 - `connect.group_user` gets read access on `connect.bird.number` and
   `connect.bird.message_template` (needed by the composers);
   `connect.bird.message_configuration` and `connect.bird.webhook` are
   admin-only (owner decision).
+
+### Follow-up on RPC boundaries, reconciliation and retries
+
+Only the signed controller invokes the private event adapters. The HTTP
+transport and paginator are private because they use the workspace key.
+Sync requires a Connect administrator. Sends require a Connect user and
+the caller's permission to post to the selected record before the API
+request. The provider and product must match before threading a reply.
+
+A receipt can commit before the corresponding send is visible. Keep
+unknown receipts as external messages, mark those placeholders, and
+reconcile concurrent inserts during polling. Retrying a database
+transaction that already submitted a send could bill the customer twice.
+
+Template retries use the original product and template identity. Clear
+parameters on delivery or read, and never reconstruct a template from
+its preview. Reuse the existing template composer for
+single-contact SMS templates. Multi-recipient composition stays with
+Odoo so its rendering and exclusion rules still apply.

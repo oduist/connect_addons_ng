@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+from markupsafe import escape
 
 from odoo import api, fields, models
 
@@ -25,7 +26,7 @@ class Call(models.Model):
         return bool(room_name) and room_name.startswith(LIVEKIT_ROOM_PREFIXES)
 
     @api.model
-    def on_livekit_webhook(self, event):
+    def _on_livekit_webhook(self, event):
         """Dispatch one LiveKit webhook event (parsed JSON body).
 
         Handlers are idempotent upserts: LiveKit retries failed deliveries
@@ -42,7 +43,7 @@ class Call(models.Model):
             return False
         if etype in ('participant_joined', 'participant_left',
                      'participant_connection_aborted'):
-            channel = self.env['connect.channel'].livekit_process_event(event)
+            channel = self.env['connect.channel']._livekit_process_event(event)
             if channel:
                 self._livekit_after_channel_event(room_name, channel, event)
             return True
@@ -53,7 +54,7 @@ class Call(models.Model):
             self._livekit_on_room_finished(event)
             return True
         if etype in ('egress_started', 'egress_updated', 'egress_ended'):
-            self.env['connect.recording'].on_livekit_egress(event)
+            self.env['connect.recording']._on_livekit_egress(event)
             return True
         debug(self, 'Unhandled LiveKit event: {}'.format(etype))
         return False
@@ -79,18 +80,11 @@ class Call(models.Model):
     def _livekit_notify_did_user(self, room_name, channel, event):
         """Ring (or stop ringing) the destination user's web phone for an
         inbound DID call."""
-        number = self.env['connect.livekit.number'].get_number_for_room(
+        number = self.env['connect.livekit.number']._get_number_for_room(
             room_name)
         if not number or number.destination != 'user' or not number.user:
             return
         pbx_user = number.user
-        # Enrich the ledger: the trunk DID does not resolve to the user
-        # by URI lookup.
-        if not channel.called_pbx_user:
-            channel.sudo().write({
-                'called_pbx_user': pbx_user.id,
-                'called_user': pbx_user.user.id if pbx_user.user else False,
-            })
         if not pbx_user.user:
             return
         participant = (event.get('participant') or {})
@@ -111,7 +105,7 @@ class Call(models.Model):
             })
 
     @api.model
-    def livekit_apply_agent_transcript(self, agent, payload):
+    def _livekit_apply_agent_transcript(self, agent, payload):
         """Store an AI-agent conversation transcript delivered by the
         worker as a connect.recording (source='livekit-ai').
 
@@ -134,7 +128,7 @@ class Call(models.Model):
                 lines.append('{}: {}'.format(
                     message.get('role') or 'user', text))
         transcript = '\n'.join(lines)
-        summary = (payload.get('summary') or '').strip()
+        summary = escape((payload.get('summary') or '').strip())
         vals = {
             'sid': room_name,
             'source': 'livekit-ai',
@@ -175,7 +169,7 @@ class Call(models.Model):
             return
         room = self.env['connect.livekit.room'].sudo().search(
             [('room_name', '=', room_name)], limit=1)
-        if room:
+        if room and room.state != 'finished':
             vals = {'state': 'active'}
             if room_data.get('sid'):
                 vals['sid'] = room_data['sid']
@@ -196,7 +190,7 @@ class Call(models.Model):
             return
         # Stop a still-ringing web phone when the caller gave up.
         if room_name.startswith('did-'):
-            number = self.env['connect.livekit.number'].get_number_for_room(
+            number = self.env['connect.livekit.number']._get_number_for_room(
                 room_name)
             if number and number.destination == 'user' and number.user.user:
                 self.env['bus.bus']._sendone(
@@ -207,5 +201,12 @@ class Call(models.Model):
         open_channels = call.channels.filtered(
             lambda ch: ch.status not in CALL_END_STATUSES)
         if open_channels:
-            open_channels.write({'status': 'completed'})
+            missed = open_channels.filtered(
+                lambda ch: ch.status == 'ringing' and not ch.parent_channel)
+            if missed and not (call.channels - missed).filtered(
+                    lambda ch: ch.status in ('in-progress', 'completed')):
+                missed.write({'status': 'no-answer'})
+            else:
+                missed = self.env['connect.channel'].sudo()
+            (open_channels - missed).write({'status': 'completed'})
             self.process_call_event(open_channels[0])

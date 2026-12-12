@@ -12,7 +12,9 @@
 
 ## Account Configuration
 
-Navigate to **Connect > Telnyx > Configuration > Settings**.
+Open **Connect > Telnyx > Configuration > Settings** and save the API key
+and public key. Clearing **API Key** and saving removes the stored credential.
+To disable the key on the provider account, revoke it in the Telnyx portal.
 
 ## AI Voice Assistants
 
@@ -28,7 +30,10 @@ TeXML routing application; do not assign it directly to the assistant in
 Mission Control.
 
 The **Call with Assistant** button starts an outbound call using an existing
-owned caller ID. It never buys or assigns a number.
+owned caller ID. When a tool needs a contact and no phone number is supplied,
+Odoo looks up the customer being called. CRM tools require **Connect CRM**,
+and ticket tools require **Connect Helpdesk**. Enable the corresponding
+option on the assistant and push it again after installing the bridge.
 
 ### Receptionist routing
 
@@ -46,7 +51,8 @@ exist. With **Check Registration Before Transfer**, Odoo calls
 covers both SIP hardphones and Telnyx WebRTC SDK registrations. A registered
 device is eligible for transfer, but registration does not guarantee that the
 person will answer; busy, rejection, and no-answer remain possible. If the
-status API itself fails, Odoo keeps a configured target as an advisory fallback.
+status API fails or the shared three-second lookup budget runs out, Odoo
+keeps a configured target as a fallback.
 
 The Telnyx shared Transfer tool dials the selected credential directly and
 performs a warm transfer. Before bridging the caller, the assistant briefs the
@@ -200,6 +206,10 @@ transcription provider for this path, so the recording is never sent to
 OpenAI for a second transcription, even when global call transcription is
 enabled.
 
+Odoo waits for a matching call or conversation identifier before attaching
+the audio and transcript. A later sync can link delayed events. Reprocessing
+an unchanged conversation preserves manual corrections to the summary.
+
 The summary wording is configured in **Telnyx -> Configuration -> Settings**,
 field **AI Summary Instructions**. It is the prompt of the Telnyx conversation
 insight Odoo owns. Saving a new text deletes the current insight in Telnyx and
@@ -318,6 +328,28 @@ a user prompt, callflow prompt, or custom `<Say>` is preserved.
    web-phone destination was answered, ending that leg terminates the inbound
    call instead of starting voicemail.
 
+### Using the web phone
+
+Search contacts by name or phone number. Press **Enter** to dial the number
+currently in the input. During a call, each number key sends its own tone,
+including when you enter several digits quickly to navigate a phone menu.
+
+### Managing SIP domains and routing applications
+
+Select a separate routing TeXML application for each domain. For a second
+domain, an Odoo Settings administrator can create a **TeXML App** with a
+unique name, type **model.method**, model `connect.telnyx.domain` and method
+`route_call`. Executable TeXPy and model-method configurations require
+Settings administrator access because they run with elevated privileges.
+A Connect administrator can edit ordinary TeXML templates.
+
+Disable a user's Telnyx phones before changing their domain. With automatic
+sync enabled, disabling a phone revokes its credential. Re-enabling a
+hardphone issues a new username and password, so update the device.
+With automatic sync off, revoke any obsolete credentials in Telnyx directly.
+Before deleting a domain, disable every Telnyx phone on it and turn off delete
+protection. The shared PBX users and their other providers remain in Odoo.
+
 ### SIP username and password
 
 Both are issued by Telnyx when the credential is created, and the API
@@ -405,6 +437,11 @@ generic *"Call failed"* with the underlying cause/SIP code.
     a boolean plus a message — never the API key or raw Telnyx payloads.
 
 ## Messaging
+
+Incoming replies follow the previous conversation for the same channel and
+phone numbers. Redelivery of a saved message does not create another chatter
+entry. Use **Retry** for failed text messages. Resend WhatsApp, RCS and media
+messages from their original composer to preserve the channel and content.
 
 SMS/MMS use the **Odoo Connect** messaging profile created by the sync.
 Numbers synced from Telnyx are attached to it automatically. Incoming

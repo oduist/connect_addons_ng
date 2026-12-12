@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+from datetime import timezone
 
 from odoo import fields, models, api
 
@@ -27,8 +28,8 @@ class Recording(models.Model):
             'status',
         ]:
             data[field] = getattr(rec, field)
-            if field in ['start_time', 'date_created', 'date_updated']:
-                data[field] = data[field].utcnow()
+            if field == 'start_time' and data[field] and data[field].tzinfo:
+                data[field] = data[field].astimezone(timezone.utc).replace(tzinfo=None)
         channel = self.env['connect.channel'].search(
             [('sid', '=', rec.call_sid)]
         )
@@ -39,7 +40,7 @@ class Recording(models.Model):
     def sync(self):
         client = self.env['connect.settings'].get_client()
         for rec in self:
-            if not rec.media_url:
+            if not rec.sid or not rec.sid.startswith('RE'):
                 continue
             recording = client.recordings(rec.sid).fetch()
             data = self.prepare_data(recording)
@@ -87,5 +88,10 @@ class Recording(models.Model):
             data.update(self.prepare_data(recording))
         except Exception as e:
             logger.exception('Recording fetch error: %s', e)
-        self.create(data)
+        existing = self.search([('sid', '=', data['sid'])], limit=1)
+        if existing:
+            if not existing.media_url and data.get('media_url'):
+                existing.write(data)
+        else:
+            self.create(data)
         return True

@@ -18,6 +18,8 @@ class IrModuleModule(models.Model):
         compute="_compute_oduist_license_status",
     )
 
+    oduist_catalog_version = fields.Char(readonly=True)
+
     oduist_module_price = fields.Char(
         string="Module Price",
         readonly=True,

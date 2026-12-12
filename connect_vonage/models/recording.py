@@ -35,6 +35,7 @@ class Recording(models.Model):
     # GET). The file is downloaded into recording_attachment instead.
     vonage_recording_url = fields.Char(readonly=True)
     vonage_downloaded = fields.Boolean(default=False)
+    vonage_download_attempts = fields.Integer(default=0, copy=False)
 
     @api.model
     def vonage_on_recording_event(self, params, source=None):
@@ -129,8 +130,9 @@ class Recording(models.Model):
         pending = self.search([
             ('vonage_recording_url', '!=', False),
             ('vonage_downloaded', '=', False),
-        ], limit=limit)
+        ], order='vonage_download_attempts, id', limit=limit)
         for rec in pending:
+            rec.vonage_download_attempts += 1
             try:
                 rec._download_vonage_recording()
             except Exception:

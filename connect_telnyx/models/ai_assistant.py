@@ -2,6 +2,7 @@
 import logging
 import re
 import secrets
+from time import monotonic
 from urllib.parse import urljoin
 
 from markupsafe import escape
@@ -682,7 +683,7 @@ class TelnyxAIAssistant(models.Model):
                     ["note"],
                 ),
             ])
-        if self.enable_crm_tools and "crm.lead" in self.env:
+        if self._crm_tool_available():
             tools.append(self._webhook_tool(
                 "upsert_crm_lead",
                 "Create or update the open CRM lead for this caller.",
@@ -693,7 +694,7 @@ class TelnyxAIAssistant(models.Model):
                 },
                 ["title", "note"],
             ))
-        if self.enable_helpdesk_tools and "helpdesk.ticket" in self.env:
+        if self._helpdesk_tool_available():
             tools.append(self._webhook_tool(
                 "upsert_helpdesk_ticket",
                 "Create or update the open Helpdesk ticket for this caller.",
@@ -705,6 +706,14 @@ class TelnyxAIAssistant(models.Model):
                 ["title", "note"],
             ))
         return tools
+
+    def _crm_tool_available(self):
+        return (self.enable_crm_tools and "crm.lead" in self.env
+                and hasattr(self.env["crm.lead"], "get_lead_by_number"))
+
+    def _helpdesk_tool_available(self):
+        return (self.enable_helpdesk_tools and "helpdesk.ticket" in self.env
+                and hasattr(self.env["helpdesk.ticket"], "get_ticket_by_number"))
 
     def _effective_instructions(self):
         self.ensure_one()
@@ -796,7 +805,7 @@ class TelnyxAIAssistant(models.Model):
         if not self.transfer_tool_sid:
             return
         try:
-            self.env["connect.settings"].telnyx_api_request(
+            self.env["connect.settings"]._telnyx_api_request(
                 "DELETE", "ai/tools/{}".format(self.transfer_tool_sid))
         except ValidationError as exc:
             if "HTTP 404" not in str(exc):
@@ -812,7 +821,7 @@ class TelnyxAIAssistant(models.Model):
         payload = self._transfer_tool_payload()
         if self.transfer_tool_sid:
             try:
-                settings.telnyx_api_request(
+                settings._telnyx_api_request(
                     "PATCH", "ai/tools/{}".format(self.transfer_tool_sid),
                     payload=payload,
                 )
@@ -823,7 +832,7 @@ class TelnyxAIAssistant(models.Model):
                     skip_telnyx_ai_sync=True).transfer_tool_sid = False
                 return self._sync_transfer_tool()
             return self.transfer_tool_sid
-        data = self._unwrap(settings.telnyx_api_request(
+        data = self._unwrap(settings._telnyx_api_request(
             "POST", "ai/tools", payload=payload)) or {}
         tool_sid = data.get("id")
         if not tool_sid:
@@ -999,7 +1008,7 @@ class TelnyxAIAssistant(models.Model):
         payload = self._remote_payload()
         try:
             return self._unwrap(
-                settings.telnyx_api_request("POST", path, payload=payload))
+                settings._telnyx_api_request("POST", path, payload=payload))
         except ValidationError as e:
             message = str(e)
             if "Voice" not in message or "not found" not in message:
@@ -1016,7 +1025,7 @@ class TelnyxAIAssistant(models.Model):
                 "expressive_mode": False,
             }
             data = self._unwrap(
-                settings.telnyx_api_request("POST", path, payload=payload))
+                settings._telnyx_api_request("POST", path, payload=payload))
             self.with_context(skip_telnyx_ai_sync=True).write({
                 "voice": DEFAULT_VOICE,
                 "language_boost": False,
@@ -1077,7 +1086,7 @@ class TelnyxAIAssistant(models.Model):
                 )):
             for rec in self:
                 if rec.sid:
-                    self.env["connect.settings"].telnyx_api_request(
+                    self.env["connect.settings"]._telnyx_api_request(
                         "DELETE", "ai/assistants/{}".format(rec.sid)
                     )
                 rec._delete_transfer_tool()
@@ -1098,7 +1107,7 @@ class TelnyxAIAssistant(models.Model):
             if instructions is None:
                 instructions = settings.get_param(
                     "telnyx_ai_summary_instructions")
-            insight = self._unwrap(settings.telnyx_api_request(
+            insight = self._unwrap(settings._telnyx_api_request(
                 "POST", "ai/conversations/insights", payload={
                     "name": "Odoo Connect Summary",
                     "instructions": (
@@ -1109,7 +1118,7 @@ class TelnyxAIAssistant(models.Model):
             insight_id = insight.get("id")
             settings.set_param("telnyx_ai_summary_insight_id", insight_id)
         if not group_id:
-            group = self._unwrap(settings.telnyx_api_request(
+            group = self._unwrap(settings._telnyx_api_request(
                 "POST", "ai/conversations/insight-groups", payload={
                     "name": "Odoo Connect Summary",
                     "description": "Conversation summaries synchronized to Odoo.",
@@ -1118,7 +1127,7 @@ class TelnyxAIAssistant(models.Model):
             ))
             group_id = group.get("id")
             settings.set_param("telnyx_ai_summary_group_id", group_id)
-        settings.telnyx_api_request(
+        settings._telnyx_api_request(
             "POST",
             "ai/conversations/insight-groups/{}/insights/{}/assign".format(
                 group_id, insight_id
@@ -1128,10 +1137,11 @@ class TelnyxAIAssistant(models.Model):
 
     @api.model
     def sync(self):
-        self._ensure_summary_group()
         for rec in self.search([]):
             try:
-                rec._update_remote()
+                with self.env.cr.savepoint():
+                    self._ensure_summary_group()
+                    rec._update_remote()
             except Exception as e:
                 logger.warning(
                     "AI assistant '%s' (model %s) push failed: %s",
@@ -1204,9 +1214,12 @@ class TelnyxAIAssistant(models.Model):
         targets = []
         unavailable = []
         seen = set()
+        # Reserve part of the five-second variables webhook for Odoo work.
+        deadline = monotonic() + 3
         for label, user in self._transfer_users():
             target = user._telnyx_transfer_target(
-                check_registration=self.check_registration_before_transfer)
+                check_registration=self.check_registration_before_transfer,
+                deadline=deadline)
             if not target:
                 unavailable.append(label)
                 continue
@@ -1329,24 +1342,24 @@ class TelnyxAIAssistant(models.Model):
             partner=partner, language_code=language_code)
         return values
 
+    def _tool_phone(self, payload, call_control_id):
+        if payload.get("phone") or not call_control_id:
+            return payload.get("phone") or ""
+        channel = self.env["connect.channel"].sudo().search(
+            [("sid", "=", call_control_id)], limit=1)
+        if (channel.call.direction == "outgoing"
+                or channel.technical_direction == "outbound-api"):
+            return channel.call.called or channel.called
+        return channel.call.caller or channel.caller
+
     def _resolve_partner_match(self, payload, call_control_id=None):
         self.ensure_one()
-        phone = payload.get("phone")
-        if phone:
-            return self._strict_partner_match(phone)
-        if call_control_id:
-            channel = self.env["connect.channel"].sudo().search(
-                [("sid", "=", call_control_id)], limit=1
-            )
-            phone = channel.call.caller or channel.caller
-            if phone:
-                return self._strict_partner_match(phone)
-        return self.env["res.partner"], 0
+        return self._strict_partner_match(self._tool_phone(payload, call_control_id))
 
     def _resolve_partner(self, payload, call_control_id=None):
         return self._resolve_partner_match(payload, call_control_id)[0]
 
-    def execute_tool(self, tool_name, payload, call_control_id=None):
+    def _execute_tool(self, tool_name, payload, call_control_id=None):
         self.ensure_one()
         allowed = {
             "register_call_request", "lookup_contact", "add_contact_note",
@@ -1357,11 +1370,8 @@ class TelnyxAIAssistant(models.Model):
         if (tool_name in ("lookup_contact", "add_contact_note")
                 and not self.enable_contact_tools):
             raise ValidationError("Contact tools are disabled.")
-        partner, match_count = self._resolve_partner_match(
-            payload, call_control_id)
-        phone = payload.get("phone") or (
-            partner.phone or partner.mobile if partner else ""
-        )
+        phone = self._tool_phone(payload, call_control_id)
+        partner, match_count = self._strict_partner_match(phone)
         if tool_name == "register_call_request":
             channel = self.env["connect.channel"].sudo().search(
                 [("sid", "=", call_control_id)], limit=1
@@ -1402,7 +1412,7 @@ class TelnyxAIAssistant(models.Model):
         if not title:
             raise ValidationError("A title is required.")
         if tool_name == "upsert_crm_lead":
-            if not self.enable_crm_tools or "crm.lead" not in self.env:
+            if not self._crm_tool_available():
                 return {"ok": False, "error": "crm_not_available"}
             Lead = self.env["crm.lead"].sudo()
             lead = Lead.get_lead_by_number(phone) if phone else Lead
@@ -1415,7 +1425,7 @@ class TelnyxAIAssistant(models.Model):
             if note:
                 lead.message_post(body=escape(note), subtype_xmlid="mail.mt_note")
             return {"ok": True, "lead_id": lead.id}
-        if not self.enable_helpdesk_tools or "helpdesk.ticket" not in self.env:
+        if not self._helpdesk_tool_available():
             return {"ok": False, "error": "helpdesk_not_available"}
         Ticket = self.env["helpdesk.ticket"].sudo()
         ticket = Ticket.get_ticket_by_number(phone) if phone else Ticket

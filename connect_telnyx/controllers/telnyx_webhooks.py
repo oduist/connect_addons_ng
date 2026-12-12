@@ -68,7 +68,7 @@ class ConnectTelnyxController(Controller):
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
             return ''
-        res = request.env['connect.call'].with_user(request.env.ref("connect.user_connect_webhook")).on_telnyx_call_status(kw)
+        res = request.env['connect.call'].with_user(request.env.ref("connect.user_connect_webhook"))._on_telnyx_call_status(kw)
         return f'{res}'
 
     @route('/telnyx/webhook/number', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
@@ -116,7 +116,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return ''
         recording = request.env['connect.recording'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = recording.on_telnyx_recording_status(kw)
+        res = recording._on_telnyx_recording_status(kw)
         return f'{res}'
 
     @route('/telnyx/webhook/callaction', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
@@ -147,7 +147,7 @@ class ConnectTelnyxController(Controller):
             logger.error('Cannot parse Telnyx message webhook body!')
             return ''
         message = request.env['connect.message'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = message.telnyx_receive(event)
+        res = message._telnyx_receive(event)
         return f'{res}'
 
     @staticmethod
@@ -238,7 +238,7 @@ class ConnectTelnyxController(Controller):
             return request.make_json_response(
                 {'error': 'invalid_json'}, status=400)
         try:
-            result = assistant.execute_tool(
+            result = assistant._execute_tool(
                 tool_name, payload,
                 call_control_id=request.httprequest.headers.get(
                     'x-telnyx-call-control-id'),
@@ -263,7 +263,7 @@ class ConnectTelnyxController(Controller):
                 {'error': 'invalid_json'}, status=400)
         recording = request.env['connect.call'].with_user(
             request.env.ref('connect.user_connect_webhook')
-        ).telnyx_apply_ai_insights(payload)
+        )._telnyx_apply_ai_insights(payload)
         return request.make_json_response({
             'ok': bool(recording),
             'deferred': not bool(recording),
