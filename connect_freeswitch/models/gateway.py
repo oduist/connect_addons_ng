@@ -75,7 +75,7 @@ class FreeSwitchGateway(models.Model):
     def write(self, vals):
         result = super().write(vals)
         self._reload_sofia_profile()
-        if 'inbound_ips' in vals:
+        if 'inbound_ips' in vals or 'active' in vals:
             self._reload_acl()
         return result
 

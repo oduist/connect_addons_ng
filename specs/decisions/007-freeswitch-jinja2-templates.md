@@ -30,7 +30,7 @@ Replace all ElementTree XML generation with Jinja2 templates stored in a new Odo
 - `content` — editable Jinja2 template
 - `default_content` — factory default for reset
 - `is_customized` — computed flag (content != default_content)
-- Templates seeded via `data/fs_templates.xml` with `noupdate="1"`
+- Templates seeded via `data/fs_templates.xml` with `noupdate="0"` so upgrades refresh factory defaults. Keep edited content when it differs from the previous default. This also lets untouched templates receive fixes automatically.
 
 ### Rendering
 
@@ -47,3 +47,11 @@ Model methods changed from `generate_dialplan(self, context_el, params)` (mutati
 - "Reset to Default" button allows recovery from broken customizations
 - Template cache avoids extra DB queries on every FreeSWITCH request
 - No ElementTree dependency in the XML generation path
+
+### Internal rendering and control methods
+
+Dialplan renderers, token-bearing upload URLs, PBX command dispatch and CDR
+processing are server-only methods. Mark them private to Odoo RPC while
+keeping the Python dispatch names used by extension targets and authenticated
+controllers. Model read permissions alone cannot protect a returned XML
+string or a method that delegates to a privileged settings record.

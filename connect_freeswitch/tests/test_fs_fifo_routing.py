@@ -200,6 +200,15 @@ class TestFsQueueHandleRouting(HttpCase):
         self.assertIn('expression="^fs_fifo_%d$"' % self.fifo.id, body)
         self.assertIn('application="fifo"', body)
 
+    def test_handle_routes_to_extensionless_callflow(self):
+        flow = self.env['connect.freeswitch.callflow'].create({
+            'name': 'Fallback callflow', 'fs_fifo_id': self.fifo.id,
+        })
+        self.env.flush_all()
+        body = self._lookup_dialplan(flow._dialplan_target())
+        self.assertIn('expression="^fs_callflow_%d$"' % flow.id, body)
+        self.assertIn('data="fs_fifo_%d XML default"' % self.fifo.id, body)
+
     def test_unknown_handle_does_not_route_to_a_queue(self):
         """A stale handle must fall through the normal lookup, not crash."""
         missing = self.env['connect.fs_fifo'].search(
@@ -249,6 +258,50 @@ class TestFsQueueModFifoReload(FsFifoCommon):
             self.assertEqual(calls, [])
             self.env.cr.postcommit.run()
             self.assertIn(('reload', 'mod_fifo'), calls)
+
+    def test_member_renumbering_and_removal_refresh_consumers(self):
+        user = self._create_user_exten('fs_fifo_renumber', '8761')
+        endpoint = self.env['connect.freeswitch.endpoint'].create({
+            'name': 'Queue desk', 'auth_user': 'desk_one',
+        })
+        calls, patcher = self._patch_api()
+        with patcher:
+            self.Fifo.create({
+                'name': 'Member addresses',
+                'member_user_ids': [Command.link(user.id)],
+                'member_endpoint_ids': [Command.link(endpoint.id)],
+            })
+            self.env.cr.postcommit.run()
+            calls.clear()
+
+            user.freeswitch_exten.number = '8762'
+            self.assertEqual(calls, [])
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [('reload', 'mod_fifo')])
+            calls.clear()
+
+            endpoint.auth_user = 'desk_two'
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [('reload', 'mod_fifo')])
+            calls.clear()
+
+            endpoint.unlink()
+            user.freeswitch_exten.unlink()
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [('reload', 'mod_fifo')])
+
+    def test_nonmember_edits_skip_reload(self):
+        user = self._create_user_exten('fs_fifo_unrelated', '8763')
+        endpoint = self.env['connect.freeswitch.endpoint'].create({'name': 'Unrelated'})
+        calls, patcher = self._patch_api()
+        with patcher:
+            self._create_fifo('No members')
+            self.env.cr.postcommit.run()
+            calls.clear()
+            endpoint.auth_user = 'unrelated'
+            user.freeswitch_exten.number = '8764'
+            self.env.cr.postcommit.run()
+            self.assertEqual(calls, [])
 
     def test_max_wait_time_change_reloads(self):
         calls, patcher = self._patch_api()

@@ -102,6 +102,9 @@ export class VertoClient {
     }
 
     _setCallState(state, data) {
+        if (state === 'active' && this.currentCall && !this.currentCall.answeredAt) {
+            this.currentCall.answeredAt = Date.now();
+        }
         this.callState = state;
         this.onCallStateChange(state, data || {});
     }
@@ -237,12 +240,9 @@ export class VertoClient {
                 return;
             }
             
-            this._sendRpc('echo', {}).then(() => {
-                this.lastPong = Date.now();
-            }).catch(() => {
-                // Even an error response means the connection is alive
-                this.lastPong = Date.now();
-            });
+            // Only a received frame proves liveness. A local RPC timeout
+            // must not postpone reconnecting a dead socket.
+            this._sendRpc('echo', {}).catch(() => {});
         }, this.heartbeatInterval);
     }
     
@@ -261,7 +261,8 @@ export class VertoClient {
     }
     
     async _attemptCallRecovery() {
-        if (!this.currentCall || !this.currentCall.callId) return;
+        const call = this.currentCall;
+        if (!call || call.preparing) return;
         
         console.log('[Verto] Attempting call recovery');
         
@@ -274,7 +275,7 @@ export class VertoClient {
             });
         } catch (error) {
             console.log('[Verto] Call recovery failed, call may have ended:', error);
-            this._cleanupCall();
+            if (this.currentCall === call) this._cleanupCall();
         }
     }
 
@@ -359,7 +360,8 @@ export class VertoClient {
             console.debug(msg.method ? '[Verto] Received event' : '[Verto] Received response');
         }
         
-        if (msg.id && this.pendingRequests.has(msg.id)) {
+        this.lastPong = Date.now();
+        if (!msg.method && this.pendingRequests.has(msg.id)) {
             const { resolve, reject } = this.pendingRequests.get(msg.id);
             this.pendingRequests.delete(msg.id);
             
@@ -385,7 +387,11 @@ export class VertoClient {
         const method = msg.method;
         const params = msg.params || {};
         
-        switch (method) {
+        const callId = params.callID || params.dialogParams?.callID || params.eventData?.callID;
+        const dialogEvent = ['verto.answer', 'verto.media', 'verto.bye', 'verto.display', 'verto.event'].includes(method);
+        const stale = dialogEvent && (!this.currentCall || (callId && callId !== this.getCallId()));
+        // Acknowledge late events without applying them to a newer dialog.
+        switch (stale ? null : method) {
             case 'verto.answer':
                 this._handleAnswer(params);
                 break;
@@ -416,7 +422,7 @@ export class VertoClient {
                 }
         }
         
-        if (msg.id) {
+        if (msg.id != null) {
             this.ws.send(JSON.stringify({
                 jsonrpc: '2.0',
                 id: msg.id,
@@ -451,48 +457,20 @@ export class VertoClient {
 
         if (!params.sdp) return;
 
+        const call = this.currentCall;
+        const muted = this.isMuted();
+        this.localStream?.getTracks().forEach(track => track.stop());
+        this.peerConnection?.close();
         try {
-            await this._setupMediaForRecovery(params.sdp);
-            this._setCallState('active');
+            await this._answerOffer(call, params.sdp, muted);
         } catch (error) {
-            console.error('[Verto] Attach handling failed:', error);
-        }
-    }
-    
-    async _setupMediaForRecovery(remoteSdp) {
-        if (this.localStream) {
-            this.localStream.getTracks().forEach(track => track.stop());
-        }
-        if (this.peerConnection) {
-            this.peerConnection.close();
-        }
-        
-        this.localStream = await this._getMediaStream();
-        this.peerConnection = this._createPeerConnection();
-        
-        this.localStream.getTracks().forEach(track => {
-            this.peerConnection.addTrack(track, this.localStream);
-        });
-        
-        await this.peerConnection.setRemoteDescription({
-            type: 'offer',
-            sdp: remoteSdp
-        });
-        
-        const answer = await this.peerConnection.createAnswer();
-        await this.peerConnection.setLocalDescription(answer);
-        
-        await this._waitForIceGathering();
-        
-        await this._sendRpc('verto.answer', {
-            sessid: this.sessionId,
-            sdp: this.peerConnection.localDescription.sdp,
-            dialogParams: {
-                callID: this.currentCall.callId
+            if (this.currentCall === call) {
+                this._cleanupCall();
+                this.onError('Call recovery failed');
             }
-        });
+        }
     }
-    
+
     _handlePunt() {
         console.log('[Verto] Server punt received');
         this.intentionalDisconnect = true;
@@ -525,48 +503,60 @@ export class VertoClient {
     }
 
     async _handleAnswer(params) {
-        console.log('[Verto] Call answered');
-        
-        if (params.sdp && this.peerConnection) {
-            try {
-                await this.peerConnection.setRemoteDescription({
-                    type: 'answer',
-                    sdp: params.sdp
-                });
-                this._setCallState('active');
-            } catch (error) {
-                console.error('[Verto] Error setting remote description:', error);
+        const call = this.currentCall;
+        const pc = this.peerConnection;
+        if (!call || !pc) return;
+        try {
+            // Verto can omit the final SDP after sending early media.
+            await call.earlyMedia;
+            if (this.currentCall !== call || this.peerConnection !== pc) return;
+            if (pc.signalingState !== 'stable') {
+                const sdp = params.sdp || pc.remoteDescription?.sdp;
+                if (!sdp) throw new Error('Missing answer SDP');
+                await pc.setRemoteDescription({ type: 'answer', sdp });
+            }
+            if (this.currentCall === call) this._setCallState('active');
+        } catch (error) {
+            if (this.currentCall === call) {
+                this.onError('Could not establish call media');
+                await this.hangup();
             }
         }
     }
 
-    async _handleMedia(params) {
-        if (params.sdp && this.peerConnection) {
-            try {
-                await this.peerConnection.setRemoteDescription({
-                    type: 'answer',
-                    sdp: params.sdp
-                });
-            } catch (error) {
-                console.error('[Verto] Error setting media description:', error);
-            }
+    _handleMedia(params) {
+        const call = this.currentCall;
+        const pc = this.peerConnection;
+        if (params.sdp && call && pc && pc.signalingState !== 'stable') {
+            call.earlyMedia = pc.setRemoteDescription({ type: 'pranswer', sdp: params.sdp })
+                .catch(error => console.warn('[Verto] Early media unavailable:', error));
         }
     }
 
     _handleBye(params) {
-        console.log('[Verto] Call ended');
+        const callId = params.callID || params.dialogParams?.callID;
+        if (callId && callId !== this.getCallId()) return;
         this._cleanupCall();
     }
 
     async _handleInvite(params) {
-        console.log('[Verto] Incoming call');
         const dp = params.dialogParams || {};
+        const callId = params.callID || dp.callID;
+        if (!callId || callId === this.getCallId()) return;
+        if (this.currentCall) {
+            // One media session per softphone. Decline only the new dialog.
+            await this._sendRpc('verto.bye', {
+                sessid: this.sessionId,
+                dialogParams: { callID: callId, cause: 'USER_BUSY', causeCode: 17 },
+            }).catch(() => {});
+            return;
+        }
 
         const callerName = params.caller_id_name || dp.caller_id_name || '';
         const callerNumber = params.caller_id_number || dp.caller_id_number || '';
 
         this.currentCall = {
-            callId: params.callID || dp.callID,
+            callId,
             callerName,
             callerNumber,
             sdp: params.sdp,
@@ -582,7 +572,8 @@ export class VertoClient {
                 await this.answer();
                 return;
             } catch (error) {
-                console.error('[Verto] Auto-answer failed:', error);
+                // answer() already cleared the failed dialog.
+                return;
             }
         }
 
@@ -638,41 +629,37 @@ export class VertoClient {
         return pc;
     }
     
-    async _waitForIceGathering() {
-        return new Promise((resolve) => {
-            if (this.peerConnection.iceGatheringState === 'complete') {
-                resolve();
-                return;
-            }
-
-            let resolved = false;
+    async _waitForIceGathering(pc) {
+        if (pc.iceGatheringState === 'complete') return;
+        // Verto sends a single SDP without trickle ICE. Wait for reflexive
+        // and relay candidates even when the host candidate arrives first.
+        return new Promise(resolve => {
             const done = () => {
-                if (resolved) return;
-                resolved = true;
-                if (this.peerConnection) {
-                    this.peerConnection.onicegatheringstatechange = null;
-                    this.peerConnection.onicecandidate = null;
-                }
+                clearTimeout(timer);
+                pc.onicegatheringstatechange = null;
                 resolve();
             };
-
-            // Resolve when gathering completes naturally
-            this.peerConnection.onicegatheringstatechange = () => {
-                if (this.peerConnection?.iceGatheringState === 'complete') {
-                    done();
-                }
+            const timer = setTimeout(done, this.iceGatheringTimeout);
+            pc.onicegatheringstatechange = () => {
+                if (pc.iceGatheringState === 'complete') done();
             };
-
-            // Resolve on first ICE candidate (host candidates arrive instantly)
-            this.peerConnection.onicecandidate = (event) => {
-                if (event.candidate) {
-                    done();
-                }
-            };
-
-            // Fallback timeout
-            setTimeout(done, this.iceGatheringTimeout);
         });
+    }
+
+    async _prepareMedia(call, muted = false) {
+        const stream = await this._getMediaStream();
+        if (this.currentCall !== call) {
+            stream.getTracks().forEach(track => track.stop());
+            return null;
+        }
+        this.localStream = stream;
+        const pc = this._createPeerConnection();
+        this.peerConnection = pc;
+        for (const track of stream.getTracks()) {
+            track.enabled = !muted;
+            pc.addTrack(track, stream);
+        }
+        return pc;
     }
 
     async call(destination) {
@@ -684,30 +671,21 @@ export class VertoClient {
             throw new Error('Call already in progress');
         }
         
+        const callId = this._generateUUID();
+        const call = { callId, destination, preparing: true };
+        this.currentCall = call;
         this._setCallState('calling');
-        
         try {
-            this.localStream = await this._getMediaStream();
-            this.peerConnection = this._createPeerConnection();
-            
-            this.localStream.getTracks().forEach(track => {
-                this.peerConnection.addTrack(track, this.localStream);
-            });
-            
-            const offer = await this.peerConnection.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: false
-            });
-            await this.peerConnection.setLocalDescription(offer);
-            
-            await this._waitForIceGathering();
-            
-            const callId = this._generateUUID();
-            this.currentCall = { callId, destination };
-
+            const pc = await this._prepareMedia(call);
+            if (!pc) return;
+            const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: false });
+            await pc.setLocalDescription(offer);
+            await this._waitForIceGathering(pc);
+            if (this.currentCall !== call) return;
+            call.preparing = false;
             await this._sendRpc('verto.invite', {
                 sessid: this.sessionId,
-                sdp: this.peerConnection.localDescription.sdp,
+                sdp: pc.localDescription.sdp,
                 dialogParams: {
                     callID: callId,
                     destination_number: destination,
@@ -720,9 +698,11 @@ export class VertoClient {
                 }
             });
             
-            this._setCallState('ringing');
-            
+            if (this.currentCall === call && this.callState === 'calling') {
+                this._setCallState('ringing');
+            }
         } catch (error) {
+            if (this.currentCall !== call) return;
             console.error('[Verto] Call failed:', error);
             this._cleanupCall();
             this.onError('Call failed: ' + error.message);
@@ -730,66 +710,55 @@ export class VertoClient {
         }
     }
 
+    async _answerOffer(call, sdp, muted = false) {
+        const pc = await this._prepareMedia(call, muted);
+        if (!pc) return;
+        await pc.setRemoteDescription({ type: 'offer', sdp });
+        await pc.setLocalDescription(await pc.createAnswer());
+        await this._waitForIceGathering(pc);
+        if (this.currentCall !== call || this.peerConnection !== pc) return;
+        await this._sendRpc('verto.answer', {
+            sessid: this.sessionId,
+            sdp: pc.localDescription.sdp,
+            dialogParams: {
+                callID: call.callId,
+                caller_id_name: this.callerName,
+                caller_id_number: this.callerNumber,
+            },
+        });
+        if (this.currentCall === call) this._setCallState('active');
+    }
+
     async answer() {
-        if (!this.currentCall || !this.currentCall.incoming) {
-            throw new Error('No incoming call');
-        }
-        
+        const call = this.currentCall;
+        if (!call?.incoming) throw new Error('No incoming call');
+        if (call.answering) return;
+        call.answering = true;
         try {
-            this.localStream = await this._getMediaStream();
-            this.peerConnection = this._createPeerConnection();
-            
-            this.localStream.getTracks().forEach(track => {
-                this.peerConnection.addTrack(track, this.localStream);
-            });
-            
-            await this.peerConnection.setRemoteDescription({
-                type: 'offer',
-                sdp: this.currentCall.sdp
-            });
-            
-            const answer = await this.peerConnection.createAnswer();
-            await this.peerConnection.setLocalDescription(answer);
-            
-            await this._waitForIceGathering();
-            
-            await this._sendRpc('verto.answer', {
-                sessid: this.sessionId,
-                sdp: this.peerConnection.localDescription.sdp,
-                dialogParams: {
-                    callID: this.currentCall.callId,
-                    caller_id_name: this.callerName,
-                    caller_id_number: this.callerNumber
-                }
-            });
-            
-            this._setCallState('active');
-            
+            await this._answerOffer(call, call.sdp);
         } catch (error) {
-            console.error('[Verto] Answer failed:', error);
-            this._cleanupCall();
+            if (this.currentCall !== call) return;
+            this.hangup();
             this.onError('Answer failed: ' + error.message);
             throw error;
         }
     }
 
     async hangup() {
-        if (!this.currentCall) {
-            return;
-        }
-        
+        const call = this.currentCall;
+        if (!call) return;
+        // Cancel pending media acquisition immediately. No BYE is needed
+        // when an outgoing invite has not yet been sent.
+        this._cleanupCall();
+        if (call.preparing) return;
         try {
             await this._sendRpc('verto.bye', {
                 sessid: this.sessionId,
-                dialogParams: {
-                    callID: this.currentCall.callId
-                }
+                dialogParams: { callID: call.callId },
             });
         } catch (error) {
             console.error('[Verto] Hangup error:', error);
         }
-        
-        this._cleanupCall();
     }
 
     sendDTMF(digit) {
@@ -804,6 +773,10 @@ export class VertoClient {
                 callID: this.currentCall.callId
             }
         });
+    }
+
+    isMuted() {
+        return this.localStream?.getAudioTracks()[0]?.enabled === false;
     }
 
     toggleMute() {
