@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for coding agents working in this repository. `CLAUDE.md` imports this file.
 
 ## Project Overview
 
@@ -46,9 +46,9 @@ Config:  _name = 'connect.<provider>.<noun>' → fully owned by the provider mod
 
 **Boundary rules:**
 - Core never imports `twilio` or references Twilio-specific concepts (SIDs, TwiML)
-- OpenAI transcription (Whisper + GPT-4o summary) lives in core — it's provider-agnostic
+- OpenAI transcription (Whisper transcript + GPT summary, model set by the `openai_summary_model` setting) lives in core — it's provider-agnostic
 - `connect.message` (ledger) stays in core; `send()` is a dispatcher like `originate_call()`: provider overrides check `_get_message_provider()` for their key and fall through to `super()` (per-user `connect.user.message_provider`). sms.composer UI and message menus live in the messaging provider modules
-- `connect.settings` is a single model; each provider ships its OWN standalone settings form view + menu (opened via the parametrized `connect.settings.open_settings_form(view_xmlid, name)`) — do NOT inject notebook pages into the core form
+- `connect.settings` is a single model; provider modules ship their own settings form view + menu, opened via the parametrized `connect.settings.open_settings_form(view_xmlid, name)`
 - `connect.settings.originate_call()` is a dispatcher: provider overrides check `_get_originate_provider(user)` for their key and fall through to `super()`
 - Special webhook user (`connect.user_connect_webhook`) is defined in core data, used by all integrations
 
@@ -94,9 +94,6 @@ Config:  _name = 'connect.<provider>.<noun>' → fully owned by the provider mod
 - `specs/connect_memory_sale.md` — Memory Sale domain module spec (sale/invoice/payment events, payment digest)
 - `docs/` — User and admin documentation (MkDocs Material), see `mkdocs.yml` for structure
 
-## Development Commands
-Use oduflow to manage module development and deployment.
-
 ## Version Compatibility
 
 **Python source is identical across series branches — this is an invariant, not
@@ -109,9 +106,9 @@ invariant is worth far more than avoiding the occasional version check.
 
 Where Odoo genuinely behaves differently between versions, branch **inside the
 same file** on `release.version_info[0]` — never fork the file per series and
-never keep a series-specific copy of a `.py` file. The existing checks cover
-Html field sanitize, `check_access` methods, the `Constraint` class, and the
-`user_ids` attribute. On the `18.0` branch the `>= 19` arm is simply dead code
+never keep a series-specific copy of a `.py` file. Existing checks include, for
+example, Html field sanitize, the `Constraint` class, the `user_ids` attribute
+and `clear_cache`. On the `18.0` branch the `>= 19` arm is simply dead code
 that never runs; that is expected and acceptable noise — the price you pay to
 keep the file identical.
 
@@ -163,29 +160,16 @@ differs. Concretely:
 
 ### Bump the manifest version at most once per session / feature branch
 
-A `__manifest__.py` `version` bump represents one logical release unit
-of the module — the same unit that ships as one PR. **Bump it at most
-once per working session / feature branch, regardless of how many
-intermediate fix commits the branch contains.** Multiple bumps within
-one branch are wrong: they produce noisy history, force you to flatten
-versions before merge, and have no functional effect.
-
-Specifically:
-- Do **not** bump the version on every commit. Bug-fix commits in
-  controllers / models / data are picked up by `pull_and_apply` via
-  diff analysis (Python → restart, schema/field change → upgrade,
-  views/assets → hot-reload); none of these require the manifest to
-  change.
-- Do **not** create a standalone "chore: bump version" commit. If the
-  bump is needed for a release, fold it into the last functional
-  commit or a single cleanup commit at the end of the branch.
-- The version moves on **release boundaries**, not on commit
-  boundaries. Inside one session the bump should land once — typically
-  in the first commit that changes module behavior, or in a final
-  cleanup pass just before opening the PR.
-- If you realise mid-session that you already bumped the version,
-  leave it alone and keep working at that target version; do not bump
-  again.
+A `__manifest__.py` `version` bump marks one logical release unit of the
+module — the same unit that ships as one PR — so bump it at most once per
+working session / feature branch, however many fix commits the branch holds.
+Extra bumps add noisy history, force a flatten before merge and have no
+functional effect: the development environment applies changes from the diff
+without a manifest change (Python → restart, schema/field change → upgrade,
+views/assets → hot-reload). Fold the bump into the first commit that changes
+module behavior or into one cleanup commit just before the PR, never a
+standalone "chore: bump version" commit. If the branch already carries a bump,
+keep working at that version.
 
 ## Conventions
 
@@ -243,7 +227,7 @@ As a result, the published image tags **lag behind** the module manifest version
      ```
 4. The two images are independent — only rebuild the one whose source files actually changed in this release.
 
-### Deploying the `fs` and `firewall` services with Oduflow
+### Deploying the `fs` and `firewall` services
 
 `connect_freeswitch` generates the two service credentials automatically on
 install and repairs missing values on upgrade (ADR-045). Do not invent new
@@ -253,7 +237,7 @@ routine service update.
 Use this order:
 
 1. Install or upgrade `connect_freeswitch` before creating the services.
-2. Read the stored values with `run_odoo_shell` under `sudo()`:
+2. Read the stored values from an Odoo shell under `sudo()`:
 
    ```python
    settings = env["connect.settings"].sudo()
@@ -261,26 +245,26 @@ Use this order:
    print("AGENT_TOKEN=" + (settings.get_param("firewall_service_token") or ""))
    ```
 
-   Treat that tool output as secret material: use it only for the immediately
-   following service calls, never quote it in the final response, commit it,
+   Treat that output as secret material: use it only for the immediately
+   following service changes, never quote it in the final response, commit it,
    or write it into a repository file. If either value is empty, upgrade
    `connect_freeswitch` and read it again instead of generating a parallel
    value outside Odoo.
-3. Before changing an existing service, call `get_service_info(name)`. Use
-   `update_service`, not delete/recreate. Oduflow `env_vars` and `volumes` are
-   full replacements, so merge the new token into the complete existing set
-   and preserve image, host mode, volumes, capabilities, and unrelated env.
-4. The `fs` service must use `host_mode=true` and receive at least
+3. Update an existing service in place instead of deleting and recreating it.
+   Read its current configuration first, add the new token to the complete
+   existing set of environment variables, and keep its image, host networking,
+   volumes, capabilities and unrelated variables.
+4. The `fs` service runs with host networking and receives at least
    `ODOO_URL`, `FS_DOMAIN`, `FS_WEBHOOK_TOKEN`, and `FS_ESL_PASSWORD`. Do not
    mount anything over `/usr/local/freeswitch/etc/freeswitch`; the bootstrap
    config is owned by the image. Preserve the sounds and Traefik ACME volumes
    where configured.
-5. The `firewall` service must use `host_mode=true`, `net_admin=true`, and
-   receive `ODOO_URL`, the Odoo token as `AGENT_TOKEN`,
+5. The `firewall` service runs with host networking and the `NET_ADMIN`
+   capability, and receives `ODOO_URL`, the Odoo token as `AGENT_TOKEN`,
    `FS_ESL_HOST=127.0.0.1`, and the same `FS_ESL_PASSWORD` as `fs`. Preserve
    its cache volume and dashboard variables. Its HTTP listener stays on
    `127.0.0.1:8081` behind the host-network TLS edge.
-6. Verify with `run_service_command("fs", ...)` using the runtime ESL
+6. Verify with `fs_cli` inside the `fs` container using the runtime ESL
    password, then inspect both service logs. Confirm XML-RPC listens on
    `127.0.0.1:8080`, ESL on `127.0.0.1:8021`, the firewall reports
    `esl_connected`, and Odoo's **Check Status** succeeds through HTTPS.
@@ -290,7 +274,7 @@ documented in `connect_freeswitch/deploy/freeswitch/README.md`.
 
 ## Testing FreeSWITCH SIP Calls
 
-Use oduflow's `run_service_command` to execute `fs_cli` commands directly inside the FreeSWITCH container — no external SIP client needed.
+Run `fs_cli` commands directly inside the FreeSWITCH container — no external SIP client needed.
 
 ```bash
 # Originate a test call (echo app mirrors audio back)
@@ -303,7 +287,7 @@ fs_cli -x "sofia status profile internal"
 fs_cli -x "show calls"
 ```
 
-Use `get_service_logs` to check FreeSWITCH logs after originating calls.
+Check the FreeSWITCH container logs after originating calls.
 
 ## Decision Log (ADR)
 
@@ -392,47 +376,27 @@ When creating tests for a module that has no tests yet:
 
 ## Running Tests
 
-Use oduflow to run Odoo tests in the target environment. In the normal
-`repo_url` workflow, commit and push the branch first, then call
-`pull_and_apply`, then run tests:
+Run the tests in an Odoo environment where the module is installed: commit
+and push the branch first, update the environment from it, then run the
+tests of every module whose code or tests you changed.
 
-```bash
-oduflow run_odoo_tests connect
-oduflow run_odoo_tests connect_twilio
-oduflow run_odoo_tests connect_freeswitch
-oduflow run_odoo_tests connect_asterisk
-oduflow run_odoo_tests connect_crm
-oduflow run_odoo_tests connect_telnyx
-oduflow run_odoo_tests connect_3cx
-oduflow run_odoo_tests connect_infobip
-oduflow run_odoo_tests connect_dograh
-oduflow run_odoo_tests connect_hr
-oduflow run_odoo_tests connect_sale
-oduflow run_odoo_tests connect_account
-oduflow run_odoo_tests connect_project
-oduflow run_odoo_tests connect_memory
-oduflow run_odoo_tests connect_memory_sale
-oduflow run_odoo_tests connect_helpdesk
-```
-
-`run_odoo_tests` runs tests through Odoo's normal module test discovery, so the
-module must already be installed in the environment. If a module is not
-installed, install or upgrade it through the normal oduflow module workflow
-before testing.
+Tests run through Odoo's normal module test discovery, so the module must
+already be installed in the environment. If a module is not installed, install
+or upgrade it before testing.
 
 ## Self-driven verification of changes
 
 When a change can realistically be checked in the UI, verify it yourself — do not delegate the check to the user.
 
-### Resetting the admin password in an oduflow environment
+### Resetting the admin password
 
-Call `mcp__oduflow_velesagro__reset_admin_password` with `env_name = <current branch name>`. After reset: login `admin`, password `test`.
+Reset the admin password after creating a new environment. After reset: login `admin`, password `test`.
 
 ### UI tests via agent-browser
 
 Use the `agent-browser` skill (available locally) for scenarios like "open a form / click / type / check result". Typical cycle:
 
-1. `agent-browser open <environment URL>` — URL from the `create_environment` response or `list_environments`.
+1. `agent-browser open <environment URL>`.
 2. Log in (`admin` / `test` after password reset).
 3. `agent-browser snapshot -i` → act via `@eN` refs. After any action that changes the page (navigation, submit, opening a dialog), take a **new snapshot** — refs become stale.
 4. For elements that do not appear in the a11y snapshot (Odoo autocomplete, jQuery UI popups), use `agent-browser eval --stdin` with a short JS query.
@@ -441,4 +405,4 @@ Use the `agent-browser` skill (available locally) for scenarios like "open a for
 
 ### When a UI test does not apply
 
-Server-side / background changes with no visual effect — verify through `run_odoo_shell`, `run_odoo_tests`, `http_request_to_odoo`. Module install/upgrade logs are read directly from the response of the corresponding MCP tool; `get_environment_logs` is for runtime errors during request handling only.
+Server-side / background changes with no visual effect — verify through an Odoo shell, the module tests, or HTTP requests to Odoo. Read module install/upgrade logs from the install or upgrade output; the environment's runtime log is for errors during request handling only.
