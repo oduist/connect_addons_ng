@@ -14,12 +14,12 @@ class Recording(models.Model):
     _inherit = 'connect.recording'
 
     @api.model
-    def on_livekit_egress(self, event):
+    def _on_livekit_egress(self, event):
         """Track an egress lifecycle event in the recording ledger.
 
         The recording row is created on egress_ended with
         skip_transcription (there is no media yet); the uploader sidecar
-        delivers the file to livekit_store_recording_file() which queues
+        delivers the file to _livekit_store_recording_file() which queues
         the transcription. Both orders of arrival are safe.
         """
         info = event.get('egressInfo') or {}
@@ -100,7 +100,7 @@ class Recording(models.Model):
             started / 1e9, tz=datetime.timezone.utc).replace(tzinfo=None)
 
     @api.model
-    def livekit_store_recording_file(self, filename, data_b64):
+    def _livekit_store_recording_file(self, filename, audio):
         """Attach an uploaded egress file to its recording row.
 
         Called by the uploader sidecar route. Queues the transcription
@@ -114,14 +114,14 @@ class Recording(models.Model):
             order='id desc', limit=1)
         if rec:
             rec.with_context(tracking_disable=True).write(
-                {'recording_attachment': data_b64})
+                {'recording_attachment': audio})
         else:
             # Upload arrived before egress_ended: create a stub, the
             # webhook merges the metadata later by filename.
             rec = self.sudo().with_context(skip_transcription=True).create({
                 'source': 'livekit',
                 'recording_filename': filename,
-                'recording_attachment': data_b64,
+                'recording_attachment': audio,
             })
         if not rec.transcript and self.env[
                 'connect.settings'].sudo().get_param('transcript_calls'):
