@@ -63,7 +63,8 @@ class TestSaleCapture(TestSaleCommon):
     def test_cancel_emits_lifecycle_cancelled(self):
         order = self._make_so()
         order.action_confirm()
-        order.action_cancel()
+        order.with_context(disable_cancel_warning=True).action_cancel()
+        self.assertEqual(order.state, "cancel")
         events = self._payloads(self.partner, tags=["outcome:cancelled"])
         self.assertTrue(events)
 
