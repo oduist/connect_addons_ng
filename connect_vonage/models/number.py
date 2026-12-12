@@ -13,15 +13,23 @@ logger = logging.getLogger(__name__)
 
 
 class Number(models.Model):
-    _inherit = 'connect.number'
+    _name = 'connect.vonage.number'
+    _description = 'Vonage Phone Number'
+    _rec_name = 'phone_number'
+    _order = 'phone_number'
 
+    phone_number = fields.Char(required=True)
+    friendly_name = fields.Char()
+    destination = fields.Selection(selection=[
+        ('user', 'User'),
+        ('callflow', 'CallFlow'),
+        ('ncco', 'NCCO'),
+    ], ondelete='set null')
+    callflow = fields.Many2one('connect.vonage.callflow', ondelete='set null')
+    user = fields.Many2one('connect.user', ondelete='set null')
     country = fields.Char(readonly=True)
     features = fields.Char(readonly=True)
     ncco = fields.Many2one('connect.ncco', string='NCCO', ondelete='set null')
-    destination = fields.Selection(
-        selection_add=[('ncco', 'NCCO')],
-        ondelete={'ncco': 'set null'},
-    )
 
     def write(self, vals):
         if 'destination' in vals:
@@ -54,7 +62,7 @@ class Number(models.Model):
 
     @api.model
     def sync(self):
-        client = self.env['connect.settings'].get_client()
+        client = self.env['connect.settings'].vonage_get_client()
         vonage_numbers = []
         index = None
         while True:
@@ -110,7 +118,7 @@ class Number(models.Model):
         if self.destination == 'ncco' and self.ncco:
             return self.ncco.render(request, params)
         elif self.destination == 'user' and self.user:
-            return self.user.render(request, params)
+            return self.user.render_vonage(request, params)
         elif self.destination == 'callflow' and self.callflow:
             return self.callflow.render(request, params)
         else:
@@ -125,7 +133,7 @@ class Number(models.Model):
         event = dict(request)
         event.setdefault('status', 'started')
         event.setdefault('direction', 'inbound')
-        self.env['connect.call'].on_voice_event(event)
+        self.env['connect.call'].vonage_on_voice_event(event)
         number = self.sudo().search(
             [('phone_number', '=', to_e164(request.get('to')))], limit=1)
         if not number:
