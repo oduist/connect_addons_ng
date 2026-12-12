@@ -97,7 +97,9 @@ Settings (via `open_elevenlabs_form`).
 - `connect_elevenlabs_sale` — sale/product/partner agent tools; depends on
   `sale_management` and `website_sale` because the product listing exposes only
   published website products. `get_products` returns `product.product` variant
-  IDs for `create_order`.
+  IDs for `create_order`. Order tools bind `partner_id` to the conversation variable. Odoo computes the unit and price for each eligible variant.
+  Quotation creation requires an active partner available to the current
+  company. Order and product payloads are excluded from request logs.
 
 ## Runtime (out of scope for ephemeral env tests)
 

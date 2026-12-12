@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 
+from odoo import release
 from odoo.tests import HttpCase, tagged
 
 
@@ -22,10 +23,10 @@ class TestElevenlabsSaleTools(HttpCase):
                 'name': 'Sales Manager',
                 'login': 'elevenlabs_sale_manager',
                 'email': 'elevenlabs-sale-manager@example.com',
-                'groups_id': [(6, 0, [cls.env.ref('base.group_user').id])],
+                ('group_ids' if release.version_info[0] >= 19 else 'groups_id'): [(6, 0, [cls.env.ref('base.group_user').id])],
             })
         cls.connect_user = cls.env['connect.user'].create({
-            'user': cls.manager.id,
+            'user': cls.manager.id, 'client_enabled': False,
         })
         cls.exten = cls.env['connect.twilio.exten'].create({
             'number': '901',
@@ -77,7 +78,6 @@ class TestElevenlabsSaleTools(HttpCase):
             'order_line': [(0, 0, {
                 'product_id': self.product.id,
                 'name': self.product.get_product_multiline_description_sale(),
-                'product_uom': self.product.uom_id.id,
                 'product_uom_qty': 1,
                 'price_unit': self.product.lst_price,
             })],
@@ -96,7 +96,6 @@ class TestElevenlabsSaleTools(HttpCase):
             'order_line': [(0, 0, {
                 'product_id': self.product.id,
                 'name': self.product.get_product_multiline_description_sale(),
-                'product_uom': self.product.uom_id.id,
                 'product_uom_qty': 1,
                 'price_unit': self.product.lst_price,
             })],
@@ -108,3 +107,19 @@ class TestElevenlabsSaleTools(HttpCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(order.name, response.json()['orders'])
+
+    def test_create_order_rejects_zero_and_unpublished_products(self):
+        data = {'partner_id': self.partner.id, 'product_id': self.product.id, 'product_quantity': 0}
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/create_order', data).json())
+        self.template.is_published = False
+        data['product_quantity'] = 1
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/create_order', data).json())
+
+    def test_bad_tool_inputs_cannot_create_orders(self):
+        path = '/connect_elevenlabs_sale/create_order'
+        for invalid in ({'partner_id': 2147483647}, {'partner_id': True},
+                        {'product_id': 'bad'}, {'product_id': 2 ** 32}, {'product_quantity': True}):
+            payload = dict({'partner_id': self.partner.id, 'product_id': self.product.id}, **invalid)
+            self.assertIn('error', self._post_json(path, payload).json())
+        self.assertEqual(self._post_json(path, []).status_code, 400)
+        self.assertFalse(self.env['sale.order'].search([('partner_id', '=', self.partner.id)]))
