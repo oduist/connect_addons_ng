@@ -4,11 +4,16 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 18.0.4.2.2
+- **Version:** 18.0.4.6.0
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
-- **Python deps:** `phonenumbers`, `jinja2`, `openai` (for transcription - not Twilio-specific), `PyJWT`
+- **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific), `PyJWT`
 - **Application:** True
-- **License:** LGPL-3
+- **License:** Other proprietary
+- **post_init_hook:** `post_init_hook` — stamps the module's `create_date`
+  (trial start) and runs a non-raising `oduist.license.update_license_status()`
+- **Assets:** `web.assets_backend` bundles `static/src/components/license_banner/`,
+  `static/src/components/calls/` and `static/src/services/active_calls/` (see
+  [Frontend](#frontend-connectstaticsrc))
 
 ## Overview
 
@@ -65,6 +70,7 @@ for easy access from other models.
 |--------|-------------|
 | `get_param()` | Singleton parameter access |
 | `set_param()` | Singleton parameter write |
+| `get_media_auth(media_url)` | Credentials for the media proxy to fetch provider audio; `None` in core, overridden per provider (ADR-060) |
 | `open_settings_form(view_xmlid="connect.connect_settings_form", name="General Settings")` | UI action opening the settings singleton through the given form view. Parametrized so each provider module's Settings menu opens the same record through its own standalone view (e.g. `connect_twilio.twilio_settings_form`). |
 | `_register_hook()` | Wraps the composed `originate_call()` once per registry (base_automation technique, `functools.wraps` keeps the api decorations) so every provider calls `_remember_originate_origin()` first (ADR-065) |
 | `_remember_originate_origin(number, res_model, res_id, user)` | Store `{model, res_id, number digits, at}` on the user's `connect.user.originate_origin` when `res_model` is a mail.thread record; failures are logged, never raised |
@@ -78,6 +84,7 @@ for easy access from other models.
 | `reformat_numbers_button()` | Re-normalize partner phone numbers |
 | `action_open_system_parameters()` | UI action |
 | `get_openai_client()` | Create and return OpenAI client instance |
+| `_require_openai_key()` | Raise `ValidationError` when no OpenAI API key is configured |
 
 **Notes:**
 - `openai_api_key` and `get_openai_client()` live here because transcription is not
@@ -160,11 +167,13 @@ Order: `id desc`
 | `_get_registration_records()` | Targets plus each target's contact (`_get_record_contact()`: first `partner_id`/`partner` many2one to `res.partner`), mail.thread only, deduplicated by (model, id) |
 | `_get_origin_record()` / `_assign_originate_origin()` | Resolve the origin; claim the calling PBX user's pending origin for an outgoing call whose `called` matches (called from `process_call_event()`) |
 | `create_partner_button()` | UI: create partner from call number |
-| `transfer_button()` | UI: open transfer wizard |
+| `transfer_button()` | Legacy wizard, hidden from call history. Transfers run in the provider phone. |
 | `redial()` | Re-initiate call (calls originate on settings) |
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
-| `on_call_action()` | Generic call action handler (abstract) |
+| `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
+| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Gated on the `connect` license check |
+| `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
 ---
 
@@ -178,8 +187,9 @@ Order: `id desc`
 | Field | Type | Notes |
 |-------|------|-------|
 | `call` | Many2one | `connect.call` |
+| `sid` | Char | Provider channel SID; readonly, indexed |
 | `parent_channel` | Many2one | `connect.channel` (self-referential) |
-| `parent_sid` | Char | |
+| `parent_sid` | Char | Readonly |
 | `partner` | Many2one | `res.partner` |
 | `called` | Char | |
 | `to` | Char | |
@@ -207,12 +217,32 @@ Order: `id desc`
 | Method | Description |
 |--------|-------------|
 | `_get_channel_numbers()` | Generic regex-based number parsing. Handles phone numbers, `whatsapp:` prefix stripping, and SIP/client URIs with or without a URI scheme via `connect.user.get_user_by_uri` (ADR-051). |
+| `process_channel_event(params)` | Create or update a channel from a normalized provider event, link its parent and resolve PBX users. On **update** it protects two values the originator knows better than the webhook does — see below. |
 | `_get_duration_human()` | Human-readable duration |
 | `get_softphone_recording_state(payload)` | Provider-dispatched RPC returning runtime recording support/state for the active softphone call. |
 | `start_softphone_recording(payload)` | Provider-dispatched RPC to start recording the active softphone call. |
 | `stop_softphone_recording(payload)` | Provider-dispatched RPC to stop recording the active softphone call. |
-| `_softphone_recording_channel(payload)` | Resolve a provider channel SID and verify the requester is a participant or Connect admin. |
+| `_find_partner(caller_pbx_user, called_pbx_user, caller, called, direction)` | Resolve the external party's partner by number for the channel. |
+| `_softphone_recording_channel(payload)` | Resolve a provider channel SID and verify the requester via `_check_softphone_recording_access`. |
+| `_check_softphone_recording_access(user=None)` | Verify the requester is a call participant or Connect admin. |
 | `_check_softphone_recording_active()` | Reject runtime controls for completed/busy/failed/no-answer/canceled channels. |
+| `_dispatch_softphone_recording(payload, action)` | Shared dispatcher behind the three RPCs: routes to the provider hook `_softphone_recording_<action>_<provider>` (from `payload['provider']`), else answers unsupported. |
+| `_softphone_recording_payload(supported=True)` / `_softphone_recording_unsupported()` | Build the normalized state/support payload returned to the softphone. |
+
+**What `process_channel_event()` refuses to overwrite.** Click-to-call creates
+the outgoing leg itself and knows two things the provider's status callback for
+that same leg cannot report, because the leg is an ordinary voice call to the
+agent's browser:
+
+| Value | Webhook reports | Kept because |
+|-------|-----------------|--------------|
+| `called` | the transport target — the agent's `client:`/`sip:` URI | the dialed destination would be replaced by the agent's own extension. The URI is preserved verbatim in `to`, so nothing is lost. Updates carrying a real number still overwrite. |
+| `call_type` | `phone` | the leg carries no `whatsapp:` identity **by design** — a `whatsapp:` `From` makes Twilio report `From=None` and kill the call before the `<WhatsApp>` verb runs — so the event describes the transport, not the call. An upgrade to `whatsapp` still applies; a downgrade back to `phone` does not. |
+
+`connect.call.call_type` is taken from the **first** leg and never revisited, so
+without the second guard every outgoing WhatsApp call was recorded as an
+ordinary phone call. Inbound WhatsApp was never affected: its first leg carries
+`whatsapp:` in `Caller`.
 
 ---
 
@@ -225,8 +255,9 @@ Order: `create_date DESC`
 | Field | Type | Notes |
 |-------|------|-------|
 | `name` | Char | Computed |
-| `from_number` | Char | Required |
-| `to_number` | Char | Required |
+| `message_sid` | Char | Provider message SID |
+| `from_number` | Char | Required; `phone` widget in the message form |
+| `to_number` | Char | Required; `phone` widget in the message form |
 | `body` | Text | |
 | `num_media` | Integer | |
 | `message_type` | Char | sms/WhatsApp/mms |
@@ -287,6 +318,10 @@ Order: `id desc`
 |-------|------|-------|
 | `call` | Many2one | `connect.call` |
 | `channel` | Many2one | `connect.channel` |
+| `sid` | Char | Provider recording SID; readonly |
+| `call_sid` | Char | Provider channel SID the recording belongs to; readonly |
+| `recording_filename` | Char | Readonly; used for the download name and the Whisper file suffix |
+| `recording_attachment` | Binary | Attachment-backed audio stored on the record (providers whose downloads need API auth); readonly |
 | `partner` | Many2one | `res.partner` |
 | `caller_user` | Many2one | Related via `call.caller_user` |
 | `called_user` | Many2one | `res.users` |
@@ -314,11 +349,13 @@ Order: `id desc`
 
 | Method | Description |
 |--------|-------------|
-| `_get_recording_widget()` | HTML audio player pointing at `_get_media_src()` |
-| `_get_media_src(proxy_recordings)` | Audio source for the player: attachment URL when audio is stored on the record, else `/connect/recording/<id>` proxy or the raw `media_url`. Must not call provider APIs |
+| `_get_recording_widget()` | HTML audio player with proxy URL |
+| `_get_media_src(proxy_recordings)` | Audio source for the player: attachment URL when audio is stored on the record, else `/connect/recording/<id>` proxy or the raw `media_url` |
+| `get_attachment_media_url()` | `/web/content` URL for the stored `recording_attachment` (uses `recording_filename`) |
 | `_get_media_download_url()` | Provider URL to download the audio from now (default `media_url`). Called only by the proxy route and `_fetch_media_to`, never while rendering; providers with short-lived links override it (connect_telnyx) |
 | `_is_summarizable(transcript)` | False below `MIN_SUMMARY_WORDS` (8) words, timestamps ignored. `transcribe_recording()` skips the summary request and `update_transcript()` drops an incoming summary for such transcripts, so "too short to summarize" answers never reach a chatter |
-| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` |
+| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` with the provider’s `get_media_auth(url)` |
+| `create()` | Override: flags new recordings `transcription_pending` when `transcript_calls` is enabled (async queue, see Crons) |
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
 | `_get_list_view_summary()` | Truncated summary for list views |
 | `_get_duration_human()` | Human-readable duration |
@@ -412,6 +449,7 @@ links).
 | `_pbx_number_fields()` | Provider hook (`@api.model`): names of Char fields on connect.user holding a provider extension number. Returns `[]` in core; provider modules append their field (`twilio_exten_number`, `freeswitch_exten_number`, `asterisk_exten_number`). |
 | `get_pbx_number()` | First non-empty provider extension number of this user (iterates `_pbx_number_fields()`). Used e.g. by `connect.channel._get_channel_numbers()`. |
 | `get_user_by_exten_number()` | Lookup connect.user by extension number; searches across all `_pbx_number_fields()`, so it works with any combination of installed providers. |
+| `search_directory(query, limit=10)` | Colleague directory for the softphones: matches `name` or any `_pbx_number_fields()` extension and returns a hand-built `{id, name, user_id, exten_number}` per hit. Gated on `connect.group_user`/`group_admin`, then runs `sudo()` — the `rule_connect_user_own` record rule otherwise resolves only the caller's own record, and widening it would expose the credentials provider modules hang off this model (`connect_twilio.password`/`username`/`sid`). The payload is an explicit dict, so a new field on `connect.user` can never leak through it. See ADR-063. |
 | `get_user_by_uri()` | No-op in core (returns empty recordset). Integration modules override to lookup connect.user by SIP URI or client identity. |
 | `manage_group()` | Add/remove security groups on linked res.users |
 | `create()` / `write()` / `unlink()` | Group management side effects |
@@ -423,7 +461,10 @@ links).
 `connect.user_callflow` (+`_call`) and `connect.message_configuration` no longer
 exist in core. See `specs/connect_twilio.md`, `specs/connect_freeswitch.md` and
 `specs/connect_asterisk.md` for their per-provider successors. The
-`connect` 18.0.4.0.0 pre-migration archives the old tables as `_*_legacy`.
+`connect` 19.0.4.0.0 pre-migration archives the old tables as `_*_legacy`,
+and the 19.0.4.2.2 post-migration backfills `connect.call.transcript`/`summary`
+from each call's latest analyzed recording (so analysis survives recording
+deletion).
 
 ---
 
@@ -483,7 +524,7 @@ Order: `id desc`
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `connect_user` | Many2one | Computed |
+| `connect_user` | Many2one | Computed, `compute_sudo=True`. The compute searches `connect.user`, which only the Connect groups may read; without `compute_sudo` any internal user outside those groups hit an `AccessError` merely reading their own `res.users` record. Resolving the link is not privileged — the value is the reader's own PBX user — and `connect.user` itself stays unreadable to them |
 | `pin_code` | Char | Auto-generated on create |
 
 **Constraints:**
@@ -583,22 +624,74 @@ regeneration hooks.
 
 ---
 
+### 13. license.py - `oduist.license`
+
+Single-record license configuration and validation for Oduist modules
+(JWT tokens issued by the license server at `oduist_license_server`,
+validated RS256 against a public key stored in
+`ir.config_parameter` `oduist_license.public_key`). Uses the same
+`get_param()`/`set_param()` singleton pattern as `connect.settings`.
+
+**Fields:**
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `instance_uid` | Char | Auto-generated UUID on first create; readonly |
+| `license_token` | Text | JWT from oduist.com; Groups: `base.group_erp_manager`. Empty = 30-day trial |
+| `registration_number` | Char | From the license server |
+| `subscribe_email` | Char | |
+| `subscribe_to_security_alerts` / `subscribe_to_onboarding` / `subscribe_to_updates` | Boolean | Subscription preferences; changing them re-checks the license |
+| `name` | Char | Computed ("License Configuration") |
+| `oduist_modules` | Many2many | Computed: installed Oduist modules |
+| `all_modules_purchased` | Boolean | Computed |
+
+**Key methods:**
+
+| Method | Description |
+|--------|-------------|
+| `get_param()` / `set_param()` | Singleton parameter access (creates the record on demand) |
+| `open_license_form()` | UI action opening the singleton form |
+| `validate_token(token)` | RS256-decode the JWT and verify it matches `instance_uid` |
+| `is_trial_valid(module_name)` | 30-day trial from the module's install date (missing `create_date` counts as a full trial) |
+| `get_license_status(module_name)` | `demo` / purchased (`production`) / `trial_active` (+days left) / `trial_expired` |
+| `check_license(module_name, silent=True)` | Boolean gate used by runtime code (e.g. `process_call_event`); raises when not silent |
+| `update_license_status(raise_exc=True)` | Call the license server `/license/v1/check`, store token/registration number and per-module prices/versions |
+| `action_update_license_status()` | Button wrapper reporting the outcome as a notification |
+| `buy_all_licenses()` / `buy_licenses(module_list)` | `/license/v1/buy` — returns an `act_url` to the payment link |
+| `get_oduist_license_banner()` | Banner payload for the frontend systray item (trial_expired > trial_active > demo) |
+
+### 14. ir_module_module.py - inherits `ir.module.module`
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `oduist_license_status` | Char | Computed from `oduist.license.get_license_status()` |
+| `oduist_module_purchased` | Boolean | Computed |
+| `oduist_module_price` | Char | Readonly; written by `update_license_status()` |
+| `oduist_module_show_price` | Char | Computed (empty when purchased/demo) |
+
+`buy_oduist_license()` starts the purchase flow for the single module via
+`oduist.license.buy_licenses()`.
+
+---
+
 ## Controllers (connect/controllers/)
 
 ### main.py
 
 | Route | Method | Auth | Description |
 |-------|--------|------|-------------|
-| `/connect/transcript/<id>` | POST | - | Receive transcript callback |
-| `/connect/recording/<id>` | GET | user | Serve proxied recording audio from `_get_media_download_url()`, fetched with `connect.settings.get_media_auth()` credentials |
-| `/connect/voicemail/<id>` | GET | user | Serve proxied voicemail audio from `_get_voicemail_download_url()`, fetched with `connect.settings.get_media_auth()` credentials |
-| `/connect/<uid>/` | GET | - | Health check endpoint |
+| `/connect/transcript/<id>` | POST | public, `csrf=False` | Receive transcript callback; guarded by the recording's `transcription_token` (request rejected with 404 unless the token matches) |
+| `/connect/recording/<id>` | GET | user | Serve proxied recording audio from `_get_media_download_url()` |
+| `/connect/voicemail/<id>` | GET | user | Serve proxied voicemail audio from `_get_voicemail_download_url()` |
+| `/connect/<uid>/` | GET, POST | public, `csrf=False` | Health check endpoint |
 
 **Notes:**
-- `_serve_media()` is abstract. It needs authentication credentials from the integration
-  module to fetch the actual audio file from the provider. Core provides the routing
-  structure; integration modules override with provider-specific auth (e.g., Twilio
-  basic auth with account_sid/auth_token).
+- `_serve_media()` fetches the provider's audio and streams it to the browser. It takes
+  its credentials from `connect.settings.get_media_auth(media_url)`, which core answers
+  with `None` and provider modules override (e.g. `connect_twilio` returns
+  `(account_sid, auth_token)` for Twilio hosts only). A failed fetch answers `502` and
+  logs the upstream status: the audio element itself shows nothing but a 0-second
+  recording, so the log is the only place the cause can appear (ADR-060).
 
 ---
 
@@ -608,7 +701,7 @@ regeneration hooks.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `phone_number` | Char | Target number for transfer |
+| `phone_number` | Char | Target number for transfer; `phone` widget in the wizard |
 
 **Methods:**
 
@@ -626,31 +719,38 @@ keeps the abstract `connect.message.send()` contract.
 
 ### Groups
 
+Groups live under the **Connect** category/privilege (`groups.xml` defines
+`module_category_connect` + `module_connect_privilege`), so their display
+names are just "User", "Admin" and "Webhook":
+
 | XML ID | Name | Description |
 |--------|------|-------------|
-| `group_user` | Connect User | Basic access to calls, messages, recordings |
-| `group_admin` | Connect Admin | Full CRUD on all models |
-| `group_webhook` | Connect Webhook | Create+read access for webhook-created records |
+| `group_user` | User | Basic access to calls, messages, recordings |
+| `group_admin` | Admin | Full CRUD on all models; implies `group_user` |
+| `group_webhook` | Webhook | Read/write/create for webhook-created records (no privilege/category — internal use) |
 
 ### Access Rules
 
-All models get access rules for the three groups:
+All models get access rules for the three groups (`security/access_rules.xml`):
 
 | Model | User | Admin | Webhook |
 |-------|------|-------|---------|
-| `connect.call` | Read | Full | Create+Read |
-| `connect.channel` | Read | Full | Create+Read |
-| `connect.message` | Read | Full | Create+Read |
-| `connect.recording` | Read | Full | Create+Read |
-| `connect.user` | Read | Full | - |
-| `connect.debug` | - | Full | Create |
-| `connect.settings` | - | Full | - |
-| `connect.favorite` | Read+Write | Full | - |
+| `connect.call` | Read+Write+Create | Full | Read+Write+Create |
+| `connect.channel` | Read | Full | Read+Write+Create |
+| `connect.message` | Read+Write+Create | Full | Read+Write+Create |
+| `connect.recording` | Read | Full | Read+Write+Create |
+| `connect.user` | Read | Full | Read |
+| `connect.debug` | - | Full | Read+Create |
+| `connect.settings` | - | Read+Write+Create | - |
+| `connect.favorite` | Full | Full | - |
 | `connect.transfer_wizard` | Full | Full | - |
 | `connect.schedule` | Read | Full | Read |
 | `connect.schedule.special_day` | Read | Full | Read |
 | `connect.schedule.slot` | Read | Full | - |
 | `resource.calendar` (+attendance, +leaves) | Read | Full | - |
+
+`security/license.xml` grants `oduist.license` full CRUD to
+`base.group_system` only — no Connect group can access the license model.
 
 Access rules for the PBX configuration models live in the provider modules
 next to the models themselves (ADR-031).
@@ -684,18 +784,23 @@ non-sudo (configuration writes remain manager-only). The `debug()` helper writes
 - `connect.user_connect_webhook` - Special res.users record for webhook processing.
   This user is used by integration modules when creating records from webhook callbacks.
 
-### data/data.xml
+### data/functions.xml
 
-- Default `connect.settings` singleton record
-- Instance UID initialization
+- `<function>` call running `connect.settings.set_defaults()` on install/upgrade
+  (creates the settings singleton and installation defaults)
+
+### data/license.xml
+
+- `ir.config_parameter` `oduist_license_server` (noupdate) — license server
+  base URL, default `https://license.oduist.com`
 
 ### data/ir_cron.xml
 
-| Cron | Interval | Description |
+| Cron (XML ID) | Interval | Description |
 |------|----------|-------------|
-| Debug vacuum | Daily | Delete debug entries older than 24 hours |
-| Usage tracking | Daily | Report usage statistics to API |
-| Schedule slots | Daily | Regenerate working-schedule availability slots over the rolling horizon |
+| `vacuum_debug` | Daily | Delete debug entries older than 24 hours |
+| `cron_transcribe_recordings` | Every 2 min | Transcribe `transcription_pending` recordings |
+| `cron_generate_schedule_slots` | Daily | Regenerate working-schedule availability slots over the rolling horizon |
 
 ---
 
@@ -705,15 +810,17 @@ All models get list (tree) and form views. Key view details:
 
 | View | Notes |
 |------|-------|
-| `call_views.xml` | List + form with recording widget, durable transcript/summary, partner button, chatter |
-| `channel_views.xml` | List + form (admin menu entry) |
-| `message_views.xml` | List + form with media widget, direction/status icons (menu entry lives in connect_twilio) |
+| `call_views.xml` | Plain caller/called values in lists; form phone widgets, recording widget, durable transcript/summary, partner button, chatter |
+| `channel_views.xml` | Plain caller/called values in the list; form phone widgets for caller/called and computed numbers (admin menu entry) |
+| `message_views.xml` | Plain from/to values in the list; form phone widgets, media widget, direction/status icons (menu entry lives in connect_twilio) |
 | `recording_views.xml` | Plain caller/called values in the list with optional Partner and Users columns. Form: `summary` group on top (invisible when empty), then a notebook — **Info** (`call_info`: call, partner, users, phone-widget numbers; `call_status`: start, duration, status, transcription error) and **Details** (`recording` player, `transcript`, `technical` SIDs/media URL/source, `costs`). Named groups are the extension anchors (connect_elevenlabs) |
 | `user_views.xml` | List + form with voicemail, summary prompt, originate provider |
 | `debug_views.xml` | List (read-only) |
 | `settings.xml` | Core settings form (general, registration, transcription/OpenAI). Provider settings forms live in their own modules and open the same singleton via the parametrized `open_settings_form()`. |
-| `res_partner_views.xml` | Inherit partner form: add call/message count smart buttons |
-| `favorite_views.xml` | List + form |
+| `res_partner_views.xml` | Inherit partner form: add call/message count smart buttons, gated on `connect.group_user` |
+| `schedule_views.xml` | Working schedules, special days, slot calendar (Availability) |
+| `menu.xml` | Connect app root and shared menu skeleton |
+| `wizard/transfer_views.xml` | Transfer wizard form |
 | `license.xml` | License form + menu |
 
 ### Menu Structure
@@ -723,6 +830,16 @@ configuration; each provider module plugs its own submenu (**Twilio**,
 **FreeSWITCH**, **Asterisk**) under `menu_connect_root` at sequence 50, so
 providers appear after Calls/Users in installation order and Configuration
 (seq 100) always stays last — see `specs/architecture.md`.
+
+`menu_connect_root` is gated on `connect.group_user,connect.group_admin`
+(`group_admin` implies `group_user`; both are listed to mirror
+`connect_addons`). Children stay ungated and inherit the gate. Odoo's
+`load_menus` already pruned the app for users who can read none of the child
+actions, but that is implicit filtering, not a gate — it left Connect pages
+reachable by URL, bookmark or a restored last action. The gate does not
+suppress the `AccessError` a user without the groups gets by navigating
+straight to a Connect URL: the ACL is what answers there, and granting
+`connect.group_user` is the fix for a user who is meant to have access.
 
 ```
 Connect (root, seq 10)
@@ -770,10 +887,42 @@ sharing.
 
 ---
 
+## Tests (connect/tests/)
+
+| File | Covers |
+|------|--------|
+| `test_call.py` | Call creation, computed name/durations/ref/voicemail widgets, `_determine_direction`, `process_call_event` (create, parent linking, error data), UI button actions |
+| `test_channel.py` | Channel creation, number parsing (E.164, `whatsapp:`, SIP URIs), `process_channel_event` create/update incl. the called/call_type overwrite guards, `_find_partner` resolution |
+| `test_message.py` | Message creation, type/direction/status computation and icons, phone formatting, ref, `get_receive_message_values`, media-widget rendering and URL-scheme safety, retry |
+| `test_recording.py` | Recording lifecycle, users union, widget, analysis sync to the call, transcription (attachment and mock flows, pricing, queue/cron, deletion behavior) |
+| `test_recording_controls.py` | Softphone runtime recording RPCs: dispatch, access and active-call checks |
+| `test_recording_seams.py` | The storage and link seams providers override (`_fetch_media_to`, `_get_media_src`, `_get_media_download_url`, voicemail source/download, attachment URL) |
+| `test_res_partner.py` | Partner lookup by number, `api_get_partner`, call/message counters, `connect_user` compute |
+| `test_schedule.py` | Working-schedule evaluation engine (special days, leaves, attendances, slots) |
+| `test_settings.py` | Settings singleton `get_param`/`set_param`, defaults, `open_settings_form`, API URL validation, protected-field writes, bus notify |
+| `test_user.py` | `connect.user` creation, unique-user constraint, group management side effects, URI/extension lookups, defaults and language list |
+| `test_access_rights.py` | The User/Admin/Webhook ACLs and own-record rules on the ledger models |
+
+Shared fixtures live in `common.py`.
+
+---
+
 ## Dependencies Summary
 
 ```
 connect (core)
   depends: ['base', 'mail', 'contacts', 'sms', 'resource']
-  python:  ['phonenumbers', 'jinja2', 'openai', 'PyJWT']
+  python:  ['phonenumbers', 'jinja2', 'httpx', 'openai', 'PyJWT']
 ```
+
+### Recording retention and version metadata
+
+Manual transcription requires write access before any paid request. The
+answering PBX user's prompt takes precedence, then the calling user's prompt
+when there is no answering user, then the global prompt. On the call,
+`transcript_recording_id` and `summary_recording_id` retain the latest source
+IDs after audio deletion. Repeated synchronization skips unchanged text.
+
+License refresh stores the advertised release in
+`ir.module.module.oduist_catalog_version`. Only Odoo manages the installed
+database version in `latest_version`.
