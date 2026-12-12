@@ -255,7 +255,8 @@ class TestThreeCXWebhooks(HttpCase):
         self.assertEqual(partner.name, 'John Doe')
         self.assertEqual(partner.phone, '+15559998877')
         self.assertEqual(partner.email, 'john@example.com')
-        self.assertEqual(partner.company_name, 'ACME')
+        self.assertEqual(partner.parent_id.name, 'ACME')
+        self.assertEqual(contact['company_name'], 'ACME')
         self.assertEqual(contact['entity_type'], 'Person')
 
     def test_create_contact_requires_data(self):
