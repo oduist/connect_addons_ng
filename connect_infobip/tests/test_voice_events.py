@@ -106,7 +106,7 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
             mock_request.return_value = make_response(
                 json_data={'id': 'dlg-1', 'childCallId': 'child-1'},
                 content=b'{"id": "dlg-1"}')
-            self.env['connect.call'].on_infobip_voice_event(
+            self.env['connect.call']._on_infobip_voice_event(
                 call_received_event(), 'received')
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'call-1')], limit=1)
@@ -137,11 +137,11 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
             mock_request.return_value = make_response(
                 json_data={'id': 'dlg-1', 'childCallId': 'child-1'},
                 content=b'{"id": "dlg-1"}')
-            self.env['connect.call'].on_infobip_voice_event(
+            self.env['connect.call']._on_infobip_voice_event(
                 call_received_event(), 'received')
             # The only ring step fails -> exhausted -> answer the caller
             # to play the apology.
-            self.env['connect.call'].on_infobip_voice_event(
+            self.env['connect.call']._on_infobip_voice_event(
                 call_status_event(
                     'child-1', 'CALL_FAILED', direction='OUTBOUND',
                     error_name='NO_ANSWER',
@@ -170,9 +170,9 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
             mock_request.return_value = make_response(
                 json_data={'id': 'dlg-1', 'childCallId': 'child-1'},
                 content=b'{"id": "dlg-1"}')
-            self.env['connect.call'].on_infobip_voice_event(
+            self.env['connect.call']._on_infobip_voice_event(
                 call_received_event(), 'received')
-            self.env['connect.call'].on_infobip_voice_event(
+            self.env['connect.call']._on_infobip_voice_event(
                 call_status_event(
                     'child-1', 'CALL_FAILED', direction='OUTBOUND',
                     error_name='NO_ANSWER',
@@ -203,7 +203,7 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         self.assertEqual(self.connect_user.infobip_say_language(), 'en')
 
     def test_terminal_status_not_downgraded(self):
-        self.env['connect.call'].on_infobip_voice_event(
+        self.env['connect.call']._on_infobip_voice_event(
             call_status_event('call-5', 'CALL_FINISHED', duration=42),
             'event')
         channel = self.env['connect.channel'].search(
@@ -211,7 +211,7 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         self.assertEqual(channel.status, 'completed')
         self.assertEqual(channel.duration, 42)
         # A late RINGING replay must not resurrect the ended leg.
-        self.env['connect.call'].on_infobip_voice_event(
+        self.env['connect.call']._on_infobip_voice_event(
             call_status_event('call-5', 'CALL_RINGING',
                               timestamp='2026-07-11T09:59:00.000Z'),
             'event')
@@ -220,7 +220,7 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         self.assertEqual(channel.status, 'completed')
 
     def test_unknown_event_is_ignored(self):
-        result = self.env['connect.call'].on_infobip_voice_event(
+        result = self.env['connect.call']._on_infobip_voice_event(
             {'type': 'SOMETHING_NEW', 'callId': 'call-x'}, 'event')
         self.assertTrue(result)
 
@@ -242,7 +242,7 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
             mock_request.return_value = make_response(
                 json_data={'id': 'dlg-2', 'childCallId': 'child-2'},
                 content=b'{"id": "dlg-2"}')
-            self.env['connect.call'].on_infobip_voice_event(event, 'received')
+            self.env['connect.call']._on_infobip_voice_event(event, 'received')
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'app-1')], limit=1)
         self.assertEqual(channel.caller_pbx_user, self.connect_user)
@@ -251,3 +251,82 @@ class TestInfobipVoiceEvents(InfobipTestCommon):
         child_request = kwargs['json']['childCallRequest']
         self.assertEqual(
             child_request['endpoint']['identity'], 'ib-voiceuser2')
+
+    def test_receive_and_terminal_replays_do_not_repeat_actions(self):
+        Call = self.env['connect.call']
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={
+                'id': 'dlg-1', 'childCallId': 'child-1'})
+            for _ in range(2):
+                Call._on_infobip_voice_event(call_received_event(), 'received')
+            self.assertEqual(request.call_count, 1)
+        channel = self.env['connect.channel'].search([('sid', '=', 'call-1')])
+        self.assertEqual(channel.infobip_dialog_id, 'dlg-1')
+        with patch.object(type(Call), 'register_call') as register:
+            Call._on_infobip_voice_event(call_status_event(
+                'child-1', 'CALL_FINISHED', direction='OUTBOUND'))
+            for _ in range(2):
+                Call._on_infobip_voice_event(call_status_event(
+                    'call-1', 'CALL_FINISHED', duration=7))
+            Call._on_infobip_voice_event(call_status_event('call-1', 'CALL_RINGING'))
+            self.assertEqual(register.call_count, 1)
+        self.assertEqual(channel.caller, '15550002222')
+        self.assertEqual(channel.called, '15550001111')
+        self.assertEqual(channel.to, '15550001111')
+
+    def test_nested_failed_dialog_advances_once(self):
+        Call = self.env['connect.call']
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={
+                'id': 'dlg-1', 'childCallId': 'child-1'})
+            Call._on_infobip_voice_event(call_received_event(), 'received')
+            for _ in range(2):
+                Call._on_infobip_voice_event({
+                    'type': 'DIALOG_FAILED',
+                    'properties': {'dialog': {'id': 'dlg-1'}},
+                })
+            self.assertEqual(request.call_count, 2)
+            self.assertTrue(request.call_args.args[1].endswith('/call-1/answer'))
+
+    def test_webhook_recovers_agent_leg(self):
+        dest = '+15550009999'
+        event = call_status_event(
+            'agent-leg', 'CALL_ESTABLISHED', direction='OUTBOUND',
+            custom={'technical_direction': 'outbound-api',
+                    'caller_pbx_user_id': str(self.connect_user.id),
+                    'originate_dest': dest})
+        event['properties']['call'].update({
+            'from': '+15550001111',
+            'endpoint': {'type': 'PHONE', 'phoneNumber': '+15550004444'},
+        })
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'dlg-out'})
+            self.env['connect.call']._on_infobip_voice_event(event)
+            request.assert_called_once()
+            payload = request.call_args.kwargs['json']['childCallRequest']
+            self.assertEqual(payload['endpoint']['phoneNumber'], dest)
+            self.assertEqual(payload['from'], '+15550001111')
+        channel = self.env['connect.channel'].search([('sid', '=', 'agent-leg')])
+        self.assertEqual(channel.infobip_originate_dest, dest)
+        self.assertEqual(channel.call.called, dest)
+
+    def test_click_to_call_keeps_caller_id_on_sparse_event(self):
+        callerid = self.env['connect.infobip.outgoing_callerid'].create({
+            'number': '+15550001111', 'friendly_name': 'Main'})
+        self.connect_user.write({
+            'originate_provider': 'infobip',
+            'infobip_outgoing_callerid': callerid.id,
+        })
+        with patch(REQUESTS_PATH) as request:
+            request.return_value = make_response(json_data={'id': 'agent-1'})
+            self.settings.originate_call(
+                '+15550002222', user=self.connect_user.user)
+            channel = self.env['connect.channel'].search([('sid', '=', 'agent-1')])
+            self.assertTrue(channel.infobip_leg)
+            request.return_value = make_response(json_data={'id': 'dlg-1'})
+            self.env['connect.call']._on_infobip_voice_event(call_status_event(
+                'agent-1', 'CALL_ESTABLISHED', direction='OUTBOUND'))
+            payload = request.call_args.kwargs['json']['childCallRequest']
+            self.assertEqual(payload['from'], callerid.number)
+            self.assertEqual(channel.technical_direction, 'outbound-api')
+            self.assertEqual(channel.called, '+15550002222')

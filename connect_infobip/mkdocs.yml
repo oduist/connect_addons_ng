@@ -1,0 +1,5 @@
+# Per-module docs config, aggregated by root mkdocs.yml via mkdocs-monorepo-plugin.
+site_name: Infobip
+nav:
+  - Infobip Integration: admin/infobip-setup.md
+  - Calls and messages: user/calls-and-messages.md
