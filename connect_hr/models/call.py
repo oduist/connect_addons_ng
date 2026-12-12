@@ -1,6 +1,7 @@
 import logging
 
 from odoo import api, fields, models
+from odoo.exceptions import AccessError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -11,8 +12,10 @@ class HrCall(models.Model):
     _inherit = 'connect.call'
 
     employee = fields.Many2one('hr.employee', ondelete='set null', tracking=True)
+    employee_unlinked = fields.Boolean(copy=False)
     ref = fields.Reference(selection_add=[('hr.employee', 'Employee')])
 
+    @api.depends('employee')
     def _get_ref(self):
         for rec in self:
             if rec.employee:
@@ -20,16 +23,13 @@ class HrCall(models.Model):
             else:
                 super(HrCall, rec)._get_ref()
 
-    @api.model
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data=error_data)
-        if not call_id:
-            return call_id
+    def _match_call_records(self):
+        super()._match_call_records()
         if not self.env['oduist.license'].check_license('connect_hr', silent=True):
-            return call_id
-        call = self.browse(call_id)
+            return
+        call = self
         try:
-            if not call.employee:
+            if not call.employee_unlinked and not call.employee:
                 number = call.caller if call.direction == 'incoming' else call.called
                 employee = self.env['hr.employee'].get_employee_by_number(number)
                 if employee:
@@ -37,12 +37,16 @@ class HrCall(models.Model):
                         call.id, employee.id, employee.name))
                     call.employee = employee
         except Exception:
-            logger.exception('HR process_call_event error:')
-        return call_id
+            logger.exception('HR call matching error:')
+
+    @api.constrains('employee', 'employee_unlinked')
+    def _check_employee_assignment(self):
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Only Connect administrators can change the employee link.')
 
     def unlink_employee(self):
         self.ensure_one()
-        self.employee = False
+        self.write({'employee': False, 'employee_unlinked': True})
 
     def get_widget_fields(self):
         fields = super().get_widget_fields()
