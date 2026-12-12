@@ -132,6 +132,22 @@ unaffected.
   `canceled`, `failed`); Q.850 hangup causes are mapped in
   `connect_asterisk`, the legacy `noanswer/answered/ended` vocabulary
   disappears.
+
+## Refinement — agent trust and recovery
+
+The authenticated HTTP routes remain the public contract. The Odoo methods
+that build the AMI credential payload, submit generic agent requests and
+ingest AMI events are private server helpers. User-facing RPCs dispatch
+specific actions only. Turning off Asterisk stops call ingestion and
+origination while leaving bootstrap and diagnostics available. The agent
+refreshes the recording flag periodically and on sync, and Odoo also checks
+it on receipt. A local recording opt-out takes precedence.
+
+Only a completed AMI list response can establish that a channel disappeared.
+Persist the live channel IDs and MixMonitor paths beside the upload queue so
+a restart can recover missed hangups. Compare only channels tracked before
+the snapshot began. Odoo processes each event batch atomically so a failed
+delivery can be retried without committing partial call histories.
 - The `asterisk_plus` satellite modules (crm, helpdesk, hr, …) are not
   ported; their role belongs to future platform-agnostic `connect_*`
   modules built on the core models.

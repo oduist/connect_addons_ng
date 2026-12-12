@@ -15,6 +15,7 @@ class TestRecordingWebhook(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].set_param('asterisk_enabled', True)
         cls.env['connect.settings'].set_param(
             'asterisk_agent_token', AGENT_TOKEN)
         cls.Channel = cls.env['connect.channel']
@@ -29,7 +30,7 @@ class TestRecordingWebhook(HttpCase):
             data=data, headers=headers, timeout=30)
 
     def _new_channel(self, sid):
-        self.Channel.on_ami_new_channel({
+        self.Channel._on_ami_new_channel({
             'Event': 'Newchannel', 'Uniqueid': sid, 'Linkedid': sid,
             'Channel': 'PJSIP/trunk-9000', 'CallerIDNum': '+15550002222',
             'Exten': '101', 'ChannelStateDesc': 'Ring',
@@ -60,7 +61,7 @@ class TestRecordingWebhook(HttpCase):
         self.assertTrue(recording)
         self.assertFalse(recording.channel)
         channel = self._new_channel('uid-rec-2')
-        self.Channel.on_ami_hangup({
+        self.Channel._on_ami_hangup({
             'Event': 'Hangup', 'Uniqueid': 'uid-rec-2',
             'Linkedid': 'uid-rec-2', 'Channel': 'PJSIP/trunk-9000',
             'CallerIDNum': '+15550002222', 'Exten': '101',
@@ -80,3 +81,19 @@ class TestRecordingWebhook(HttpCase):
     def test_empty_body_rejected(self):
         self.assertEqual(self._put('uid-rec-4.wav', data=b'').status_code,
                          400)
+
+    def test_disabled_recordings_rejected(self):
+        self.env['connect.settings'].set_param('asterisk_recordings_enabled', False)
+        self.assertEqual(self._put('uid-disabled.wav').status_code, 403)
+        self.assertFalse(self.Recording.search([('call_sid', '=', 'uid-disabled')]))
+
+    def test_reupload_fills_missing_audio_only(self):
+        channel = self._new_channel('uid-refetch')
+        recording = self.Recording.create({
+            'source': 'asterisk', 'call_sid': channel.sid,
+            'call': channel.call.id, 'channel': channel.id})
+        self.assertEqual(self._put('uid-refetch.wav').status_code, 200)
+        self.assertEqual(self._put('uid-refetch.wav', b'duplicate').status_code, 200)
+        recording.invalidate_recordset()
+        self.assertEqual(recording.recording_attachment.content, WAV)
+        self.assertEqual(self.Recording.search([('call_sid', '=', channel.sid)]), recording)
