@@ -7,7 +7,7 @@
 # Apply by creating a service in oduflow with these values.
 
 name: asterisk-agent
-image: oduist/asterisk-agent:1.0.0
+image: oduist/asterisk-agent:2.1.2
 
 # Required: copy these from Odoo (Connect Settings → Asterisk).
 # Do NOT commit the actual values — they are per-installation.
