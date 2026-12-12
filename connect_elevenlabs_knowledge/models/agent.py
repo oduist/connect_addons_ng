@@ -27,55 +27,43 @@ class ElevenlabsAgent(models.Model):
                 "id": doc.knowledge_id,
             } for doc in self.knowledge_base if doc.knowledge_id and doc.state == 'active']
         return prompt_dict
-    
+
     def add_knowledge_documents(self, knowledge_ids):
         """Add knowledge documents to this agent"""
         self.ensure_one()
         if not knowledge_ids:
             return False
-        
+
         # Convert to list if single ID
         if isinstance(knowledge_ids, int):
             knowledge_ids = [knowledge_ids]
-        
+
         # Add knowledge documents
         self.write({'knowledge_base': [(4, kid) for kid in knowledge_ids]})
-        
-        # Sync with ElevenLabs
-        if not self.env.context.get('skip_elevenlabs'):
-            self.update_elevenlabs_agent()
-        
+
         logger.info(f'Added {len(knowledge_ids)} knowledge documents to agent "{self.name}"')
         return True
-    
+
     def remove_knowledge_documents(self, knowledge_ids):
         """Remove knowledge documents from this agent"""
         self.ensure_one()
         if not knowledge_ids:
             return False
-        
+
         # Convert to list if single ID
         if isinstance(knowledge_ids, int):
             knowledge_ids = [knowledge_ids]
-        
+
         # Remove knowledge documents
         self.write({'knowledge_base': [(3, kid) for kid in knowledge_ids]})
-        
-        # Sync with ElevenLabs
-        if not self.env.context.get('skip_elevenlabs'):
-            self.update_elevenlabs_agent()
-        
+
         logger.info(f'Removed {len(knowledge_ids)} knowledge documents from agent "{self.name}"')
         return True
-    
+
     def clear_knowledge_base(self):
         """Remove all knowledge documents from this agent"""
         self.ensure_one()
         self.write({'knowledge_base': [(5, 0, 0)]})
-        
-        # Sync with ElevenLabs
-        if not self.env.context.get('skip_elevenlabs'):
-            self.update_elevenlabs_agent()
-        
+
         logger.info(f'Cleared all knowledge documents from agent "{self.name}"')
         return True
