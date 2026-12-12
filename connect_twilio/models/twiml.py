@@ -174,7 +174,7 @@ class TwiML(models.Model):
             rec.voice_status_url = urljoin(api_url, 'twilio/webhook/callstatus#e={}'.format(edge))
             rec.voice_url = urljoin(api_url, 'twilio/webhook/twiml/{}#e={}'.format(rec.id, edge))
             if fallback_url:
-                rec.voice_fallback_url = urljoin(fallback_url, 'twilio/webhook/twiml#e={}'.format(edge))
+                rec.voice_fallback_url = urljoin(fallback_url, 'twilio/webhook/twiml/{}#e={}'.format(rec.id, edge))
             else:
                 rec.voice_fallback_url = ''
 
@@ -196,8 +196,8 @@ class TwiML(models.Model):
         self.ensure_one()
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
-        recording_voice_status_url = urljoin(api_url, 'app/connect/webhook/recordingstatus#e={}'.format(edge))
-        call_voice_status_url = urljoin(api_url, 'app/connect/webhook/callstatus#e={}'.format(edge))
+        recording_voice_status_url = urljoin(api_url, 'twilio/webhook/recordingstatus#e={}'.format(edge))
+        call_voice_status_url = urljoin(api_url, 'twilio/webhook/callstatus#e={}'.format(edge))
         params.update({
             'recording_voice_status_url': recording_voice_status_url,
             'call_voice_status_url': call_voice_status_url,

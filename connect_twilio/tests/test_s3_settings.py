@@ -135,3 +135,16 @@ class TestS3Settings(TransactionCase):
         # something failed.
         self.assertIn("CRdead", message)
         self.assertIn("DELETED", message)
+
+    def test_disabling_retention_preserves_other_rules(self):
+        from unittest.mock import patch
+        settings = self._settings()
+        settings.write({'aws_s3_bucket': 'retention', 'aws_region': 'us-east-1', 's3_retention_days': 0})
+        with patch.object(type(settings), '_get_s3_client') as get_client:
+            client = get_client.return_value
+            client.get_bucket_lifecycle_configuration.return_value = {
+                'Rules': [{'ID': 'customer'}, {'ID': 'connect-recordings-retention'}],
+            }
+            settings.action_provision_s3_bucket()
+            client.put_bucket_lifecycle_configuration.assert_called_once_with(
+                Bucket=settings.aws_s3_bucket_name, LifecycleConfiguration={'Rules': [{'ID': 'customer'}]})

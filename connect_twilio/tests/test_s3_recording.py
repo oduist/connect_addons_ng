@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 
 from odoo.tests import tagged
+from odoo.tools.binary import BinaryBytes
 from odoo.tests.common import TransactionCase
 
 
@@ -138,12 +139,11 @@ class TestS3Recording(TransactionCase):
         self.assertFalse(rec.recording_expired)
 
     def test_attachment_recording_never_goes_to_s3(self):
-        import base64
         from tempfile import NamedTemporaryFile
         self.settings.write({"s3_retention_days": 30})
         rec = self.env["connect.recording"].create({
             "media_url": self.S3_URL,
-            "recording_attachment": base64.b64encode(b"local-audio"),
+            "recording_attachment": BinaryBytes(b"local-audio"),
             "recording_filename": "RE1.wav",
             "start_time": datetime.now() - timedelta(days=40),
         })
