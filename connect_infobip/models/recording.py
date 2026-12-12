@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-import base64
 import json
 import logging
 
 from odoo import fields, models, api
+from odoo.tools.binary import BinaryBytes
 
 from odoo.addons.connect.models.settings import debug
 
@@ -25,7 +25,7 @@ class Recording(models.Model):
     infobip_download_attempts = fields.Integer(default=0)
 
     @api.model
-    def on_infobip_recording(self, event):
+    def _on_infobip_recording(self, event):
         """Handle CALL/DIALOG_RECORDING_FINISHED: create the recording
         rows; the actual file download happens in infobip_fetch_pending."""
         self = self.sudo()
@@ -103,11 +103,11 @@ class Recording(models.Model):
         transcript_calls = Settings.sudo().get_param('transcript_calls')
         for rec in pending:
             try:
-                data = Settings.infobip_api_request_raw(
+                data = Settings._infobip_api_request_raw(
                     'GET', '/calls/1/recordings/files/{}'.format(
                         rec.infobip_file_id))
                 rec.write({
-                    'recording_attachment': base64.b64encode(data),
+                    'recording_attachment': BinaryBytes(data),
                     'recording_filename': '{}.wav'.format(
                         rec.infobip_file_id),
                     'infobip_download_pending': False,

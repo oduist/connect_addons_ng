@@ -11,9 +11,9 @@
                 <table class="o_contact_table">
                     <!-- Users -->
                     <t t-foreach="this.state.users" t-as="user" t-key="user.id">
-                        <tr>
+                        <tr t-if="user.exten_number">
                             <td class="o_contact_avatar">
-                                <img alt="Avatar" class="o_contact_avatar" t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ user.user[0] }}"/>
+                                <img alt="Avatar" class="o_contact_avatar" t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ user.user_id }}"/>
                             </td>
                             <td class="o_contact_info">
                                 <div>

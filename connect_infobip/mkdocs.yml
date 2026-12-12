@@ -2,3 +2,4 @@
 site_name: Infobip
 nav:
   - Infobip Integration: admin/infobip-setup.md
+  - Calls and messages: user/calls-and-messages.md

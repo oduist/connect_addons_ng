@@ -27,13 +27,14 @@ patch(PhoneField.prototype, {
         this.action = useService("action")
     },
 
-    _onClickCallButton(e) {
+    async _onClickCallButton(e) {
         e.preventDefault()
         const {resModel, resId} = this.props.record.model.config
         const args = [this.props.record.data[this.props.name], resModel, resId]
         // The core connect.settings.originate_call dispatches by the
         // user's click-to-call provider.
-        this.env.model.orm.call("connect.settings", "originate_call", args, {})
+        const result = await this.env.model.orm.call("connect.settings", "originate_call", args, {})
+        if (result?.type) return this.action.doAction(result)
     },
 
     async _onClickInfobipWhatsappMessageButton(e) {
