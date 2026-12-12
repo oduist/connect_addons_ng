@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
@@ -42,17 +42,18 @@ class TestLivekitNumber(LivekitTestCommon):
 
     def test_dispatch_request_user_individual(self):
         number = self._create()
-        request = number._dispatch_rule_request()
+        request = number._dispatch_rule_request().dispatch_rule
         self.assertTrue(
             request.rule.dispatch_rule_individual.room_prefix.startswith(
                 'did-{}-'.format(number.id)))
         self.assertEqual(request.trunk_ids, ['ST_in'])
-        self.assertEqual(request.inbound_numbers, [number.phone_number])
+        self.assertEqual(request.numbers, [number.phone_number])
+        self.assertFalse(request.inbound_numbers)
 
     def test_dispatch_request_agent_has_explicit_dispatch(self):
         number = self._create(
             destination='agent', user=False, agent=self.agent.id)
-        request = number._dispatch_rule_request()
+        request = number._dispatch_rule_request().dispatch_rule
         self.assertTrue(request.room_config.agents)
         self.assertEqual(
             request.room_config.agents[0].agent_name, 'connect-livekit-agent')
@@ -61,10 +62,10 @@ class TestLivekitNumber(LivekitTestCommon):
         number = self._create()
         room_name = 'did-{}-abcd'.format(number.id)
         self.assertEqual(
-            self.env['connect.livekit.number'].get_number_for_room(room_name),
+            self.env['connect.livekit.number']._get_number_for_room(room_name),
             number)
         self.assertFalse(
-            self.env['connect.livekit.number'].get_number_for_room(
+            self.env['connect.livekit.number']._get_number_for_room(
                 'meet-x'))
 
     def test_reassign_trunk_pushes_old_and_new_trunks(self):
@@ -85,3 +86,24 @@ class TestLivekitNumber(LivekitTestCommon):
                 number.write({'trunk': new_trunk.id})
         self.assertIn(self.trunk.id, pushed)
         self.assertIn(new_trunk.id, pushed)
+
+    def test_sibling_dispatch_follows_replaced_trunk(self):
+        first = self._create()
+        self.settings.sudo().set_param('livekit_auto_sync', True)
+        requests = []
+
+        def push(path, request):
+            if path == 'sip.create_dispatch_rule':
+                requests.append(request.dispatch_rule)
+            return MagicMock(sip_trunk_id='ST_new', sip_dispatch_rule_id='SD')
+
+        with self.mock_api(side_effect=push):
+            second = self._create(phone_number='+15550000002')
+            self.assertEqual({rule.numbers[0] for rule in requests},
+                             {first.phone_number, second.phone_number})
+            self.assertTrue(all(list(rule.trunk_ids) == ['ST_new']
+                                for rule in requests))
+            requests.clear()
+            second.unlink()
+            self.assertEqual([rule.numbers[0] for rule in requests],
+                             [first.phone_number])

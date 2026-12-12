@@ -58,6 +58,9 @@ class ConnectMessage(models.Model):
                 from_number = params.get('From')
                 to_number = params.get('To')
                 values = self.get_receive_message_values(params)
+                sid = values.get('message_sid')
+                if sid and self.sudo().search_count([('message_sid', '=', sid)]):
+                    return str(MessagingResponse())
                 # Media handling
                 try:
                     if int(params.get('NumMedia', '0') or 0) > 0:
@@ -148,12 +151,17 @@ class ConnectMessage(models.Model):
                     self.env['connect.message'].sudo().create(values)
                 )
                 # Message destination handling
-                if not target_msg:
+                if not valid_target:
                     target_msg = message
                     valid_target = True
+                    # sudo: this runs as the webhook user, and the routing
+                    # configuration is deliberately admin-only, so an
+                    # unprivileged read raised AccessError and the except
+                    # below swallowed it -- the whole inbound message was
+                    # dropped with only "Error handling incoming SMS" logged.
                     config = self.env[
                         'connect.twilio.message_configuration'
-                    ].search(
+                    ].sudo().search(
                         [('number.phone_number', '=', to_number)], limit=1
                     )
                     dest_model = (
@@ -299,8 +307,16 @@ class ConnectMessage(models.Model):
                 outgoing_callerid=outgoing_callerid, **kwargs)
         self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
+        if res_model and res_id:
+            target = self.env[res_model].browse(res_id)
+            if release.version_info[0] >= 18:
+                target.check_access('write')
+            else:
+                target.check_access_rights('write')
+                target.check_access_rule('write')
+        whatsapp = bool(kwargs.get('whatsapp'))
         message_data = {
-            'message_type': 'WhatsApp',
+            'message_type': 'WhatsApp' if whatsapp else 'sms',
             'to_number': recipient,
             'body': body,
             'sender_user': sender_user.id,
@@ -317,12 +333,7 @@ class ConnectMessage(models.Model):
                     'You dont have an outgoing callerid number!'
                 )
             sender = number.number
-        message = self.client_send(
-            recipient, sender, body, whatsapp=True
-        )
-        if not message:
-            message = self.client_send(recipient, sender, body)
-            message_data.update({'message_type': 'sms'})
+        message = self.client_send(recipient, sender, body, whatsapp=whatsapp)
         if not message:
             raise ValidationError(
                 'Unexpected error! Contact admin or maintainer!'
@@ -354,7 +365,7 @@ class ConnectMessage(models.Model):
                     '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                     'Message</a></small>'.format(message.id)
                 )
-                chat_body = Markup(str(body) + '<br/>' + str(link))
+                chat_body = Markup('%s<br/>%s') % (body, link)
                 kwargs = {
                     'body': chat_body,
                     'subtype_id': mt_note,
@@ -426,6 +437,7 @@ class ConnectMessage(models.Model):
                     res_id=rec.res_id or None,
                     res_model=rec.res_model or None,
                     outgoing_callerid=rec.from_number or None,
+                    whatsapp=rec.message_type == 'WhatsApp',
                 )
             except ValidationError:
                 raise

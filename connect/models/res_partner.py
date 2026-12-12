@@ -104,22 +104,16 @@ class Partner(models.Model):
 
     @api.model
     def get_partner_by_number(self, number):
-        found = self.sudo().search([('phone_mobile_search', '=', number)])
+        if not number:
+            return self.browse()
+        operation = self.env['connect.settings'].get_param('number_search_operation') or '='
+        found = self.sudo().search([('phone_mobile_search', operation, number)])
         if not found:
-            country = self.env['res.company'].sudo().browse(1).country_id.code
-            normalized = format_number(self, number, country)
+            normalized = format_number(self, number, self.env.company.country_id.code)
             if normalized and normalized != number:
-                found = self.sudo().search(
-                    [('phone_mobile_search', '=', normalized)])
-                if not found and 'phone_sanitized' in self._fields:
-                    found = self.sudo().search(
-                        [('phone_sanitized', '=', normalized)])
-                debug(self, '{} normalized to {} for partner lookup'.format(
-                    number, normalized
-                ))
-            elif normalized and 'phone_sanitized' in self._fields:
-                found = self.sudo().search(
-                    [('phone_sanitized', '=', normalized)])
+                found = self.sudo().search([('phone_mobile_search', operation, normalized)])
+            if not found and normalized and 'phone_sanitized' in self._fields:
+                found = self.sudo().search([('phone_sanitized', operation, normalized)])
         debug(self, '{} belongs to partners: {}'.format(
             number, found.mapped('id')
         ))

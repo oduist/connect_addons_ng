@@ -12,13 +12,16 @@ patch(PhoneField.prototype, {
         this.action = useService("action")
     },
 
-    _onClickCallButton(e) {
+    async _onClickCallButton(e) {
         e.preventDefault()
         const {resModel, resId} = this.props.record.model.config
         const args = [this.props.record.data[this.props.name], resModel, resId]
         // The core connect.settings.originate_call dispatches by the
         // user's click-to-call provider.
-        this.env.model.orm.call("connect.settings", "originate_call", args, {})
+        const action = await this.env.model.orm.call("connect.settings", "originate_call", args, {})
+        if (action?.type === "ir.actions.act_url") {
+            return this.action.doAction(action)
+        }
     },
 
     async _onClickTelnyxWhatsappMessageButton(e) {

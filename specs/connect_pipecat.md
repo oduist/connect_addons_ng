@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Pipecat
 - **Technical:** `connect_pipecat`
-- **Version:** 18.0.1.0.0
+- **Version:** 18.0.1.0.1
 - **Depends:** `connect`, `connect_freeswitch`
 - **Application:** False
 - **License:** Other proprietary
@@ -73,7 +73,7 @@ closed when no token is configured. Mutating Odoo 19 routes set
 | Method and route | Purpose |
 |---|---|
 | `GET /pipecat/agent/<id>` | Active agent config and only the selected providers' credentials |
-| `POST /pipecat/call-result` | Set `connect.call.summary` and update an existing `connect.recording` transcript/summary |
+| `POST /pipecat/call-result` | Set the call transcript and summary and update the matching Pipecat recording |
 | `POST /pipecat/hangup` | Execute `uuid_kill <call_uuid>` |
 | `POST /pipecat/transfer` | Stop `uuid_audio_fork`, then execute `uuid_transfer` to `transfer_exten` |
 
@@ -107,3 +107,14 @@ No non-admin group has access to settings or stored provider secrets.
 
 DTMF, outbound campaigns, Twilio media transport and FlowManager IVR are not
 part of version 1.
+
+### Failure handling
+
+The server-only dialplan parks for at most the configured duration and uses
+the `__pipecat` recording suffix. Transfer stops the named fork, verifies
+both command responses and serializes disconnect handling with transfer.
+Control commands are not automatically replayed on transport errors.
+Call results write transcript and summary even without a recording, and only
+stop pending transcription of the matching Pipecat segment. With a successful
+transfer, the worker allows around two hours for the human leg to finish
+and its CDR to arrive. A sidecar restart ends outstanding in-memory retries.

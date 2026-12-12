@@ -101,14 +101,16 @@ class Recording(models.Model):
         # Bounded download: media_url points at the provider's
         # recording store; without a timeout a hung endpoint
         # pins the worker.
-        response = requests.get(
-            self._get_media_download_url(), stream=True, timeout=30)
+        url = self._get_media_download_url()
+        auth = self.env['connect.settings'].sudo().get_media_auth(url)
+        response = requests.get(url, auth=auth, stream=True, timeout=30)
         response.raise_for_status()
         for chunk in response.iter_content(chunk_size=8192):
             if chunk:
                 temp_file.write(chunk)
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
+        self._check_transcription_access()
         result = {}
         temp_file_path = None
         try:
@@ -117,8 +119,8 @@ class Recording(models.Model):
             # keep the original one when the filename is known.
             suffix = os.path.splitext(self.recording_filename or '')[1] or '.mp3'
             with NamedTemporaryFile(delete=False, suffix=suffix) as temp_file:
-                self._fetch_media_to(temp_file)
                 temp_file_path = temp_file.name
+                self._fetch_media_to(temp_file)
             with open(temp_file_path, 'rb') as audio_file:
                 transcript = client.audio.transcriptions.create(
                     model=self._TRANSCRIPTION_MODEL, file=audio_file,
@@ -227,8 +229,16 @@ class Recording(models.Model):
         words = re.findall(r'\w+', TIMESTAMP_RE.sub(' ', transcript or ''))
         return len(words) >= MIN_SUMMARY_WORDS
 
-    def get_transcript(self, fail_silently=False):
+    def _check_transcription_access(self):
         self.ensure_one()
+        if release.version_info[0] >= 18:
+            self.check_access('write')
+        else:
+            self.check_access_rights('write')
+            self.check_access_rule('write')
+
+    def get_transcript(self, fail_silently=False):
+        self._check_transcription_access()
         openai_key = self.env['connect.settings'].sudo().get_param('openai_api_key')
         if not openai_key:
             if fail_silently:
@@ -236,7 +246,8 @@ class Recording(models.Model):
                 return False
             else:
                 raise ValidationError('OpenAI key is not set!')
-        summary_prompt = self.env['connect.settings'].get_param('summary_prompt')
+        pbx_user = self.call.answered_pbx_user or self.call.caller_pbx_user
+        summary_prompt = pbx_user.summary_prompt or self.env['connect.settings'].get_param('summary_prompt')
         if not self.media_url and not self.recording_attachment:
             raise ValidationError('Recording is not available yet!')
         self.transcribe_recording(openai_key, summary_prompt)
@@ -404,9 +415,12 @@ class Recording(models.Model):
             vals = {}
             latest_transcript = recordings.filtered('transcript')[:1]
             latest_summary = recordings.filtered('summary')[:1]
-            if rec == latest_transcript:
-                vals['transcript'] = rec.transcript
-            if rec == latest_summary:
-                vals['summary'] = rec.summary
+            for field, latest in [('transcript', latest_transcript), ('summary', latest_summary)]:
+                source = field + '_recording_id'
+                if rec == latest and rec.id >= rec.call[source]:
+                    if rec.call[field] != rec[field]:
+                        vals[field] = rec[field]
+                    if rec.call[source] != rec.id:
+                        vals[source] = rec.id
             if vals:
                 rec.call.with_user(SUPERUSER_ID).write(vals)

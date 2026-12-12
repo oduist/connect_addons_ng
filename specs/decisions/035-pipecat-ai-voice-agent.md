@@ -61,3 +61,17 @@ Transfer is an Odoo-mediated control operation: stop the media bug, then issue
 - DTMF, outbound campaigns, Twilio transport and FlowManager IVR are deferred.
 - The vendored code has an original dual-license notice, not an MIT license;
   redistribution must be reviewed against those terms.
+
+### Failure and handoff behavior
+
+The FreeSWITCH park timer caps the wait independently of the worker session.
+A successful transfer leaves the park and is outside this timer. The worker
+suppresses the disconnect hangup while the named fork is being detached
+and only treats an acknowledged transfer as complete. Control commands
+have no automatic replay because the first transfer may already have run.
+
+The recording segment uses the FreeSWITCH `<uuid>__pipecat.wav` convention
+to separate it from human conversations and voicemail. The call itself
+receives the transcript even if audio is absent. A missing CDR is retryable
+for up to two hours after handoff. This retry runs in the sidecar process,
+so restarting the process can still lose an undelivered result.

@@ -87,12 +87,12 @@ class BirdWebhooksController(http.Controller):
             action = event_type.split('.')[-1]
             if product in ('sms', 'whatsapp'):
                 if action in ('received', 'inbound'):
-                    env['connect.message'].receive_bird(data, event_type)
+                    env['connect.message']._receive_bird(data, event_type)
                 else:
-                    env['connect.message'].update_bird_status(
+                    env['connect.message']._update_bird_status(
                         data, event_type)
             elif product == 'voice':
-                env['connect.call'].on_bird_call_event(data, event_type)
+                env['connect.call']._on_bird_call_event(data, event_type)
             else:
                 logger.info('Unhandled Bird webhook event: %s', event_type)
         except Exception:

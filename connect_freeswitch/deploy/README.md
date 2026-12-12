@@ -17,7 +17,7 @@ FreeSWITCH host:
 
 - `traefik` — TLS edge for XML-RPC (`/RPC2`) and the firewall dashboard/API (`/firewall`).
 - `fs` — `oduist/freeswitch:2.1.2`.
-- `firewall` — `oduist/freeswitch-firewall:2.1.1`.
+- `firewall` — `oduist/freeswitch-firewall:2.1.7`.
 
 Use `docker-compose.full.yml` for a local all-in-one stack that also
 starts Odoo 19 and PostgreSQL:

@@ -141,7 +141,7 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="data_type">string</field>
             <field name="required">True</field>
             <field name="value_type">dynamic_variable</field>
-            <field name="dynamic_variable">channel_sid</field>
+            <field name="dynamic_variable">sip_connect_channel_sid</field>
             <field name="tool" ref="agent_tool_transfer_to_exten"/>
         </record>
 
@@ -235,6 +235,15 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="response_timeout_secs">10</field>
         </record>
 
+        <record id="create_event_param_call_id" model="connect.agent_tool_params">
+            <field name="name">call_id</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="True"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
+            <field name="tool" ref="agent_tool_create_event"/>
+        </record>
+
         <record id="create_event_param_user_id" model="connect.agent_tool_params">
             <field name="name">user_id</field>
             <field name="data_type">integer</field>
@@ -300,16 +309,16 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="path">/connect_elevenlabs/get_meetings</field>
             <field name="method">POST</field>
             <field name="param_type">body</field>
-            <field name="body_params_description">Extract the partner/contact ID from the conversation context. The partner_id identifies the contact whose meetings should be retrieved.</field>
+            <field name="body_params_description">List appointments for the contact on this call.</field>
             <field name="response_timeout_secs">10</field>
         </record>
 
         <record id="get_meetings_param_partner_id" model="connect.agent_tool_params">
-            <field name="name">partner_id</field>
-            <field name="data_type">integer</field>
-            <field name="required">True</field>
-            <field name="value_type">description</field>
-            <field name="description">ID of the partner/contact to get meetings for</field>
+            <field name="name">call_id</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="True"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
             <field name="tool" ref="agent_tool_get_meetings"/>
         </record>
 
@@ -323,6 +332,15 @@ Call this tool when on requests like "I want to speak to a human", "Connect me w
             <field name="param_type">body</field>
             <field name="body_params_description">Extract the calendar event ID from the conversation. The caller will reference a specific meeting to cancel — use the event_id from a previous get_meetings call result.</field>
             <field name="response_timeout_secs">10</field>
+        </record>
+
+        <record id="remove_meeting_param_call_id" model="connect.agent_tool_params">
+            <field name="name">call_id</field>
+            <field name="data_type">string</field>
+            <field name="required" eval="True"/>
+            <field name="value_type">dynamic_variable</field>
+            <field name="dynamic_variable">sip_connect_call_ref</field>
+            <field name="tool" ref="agent_tool_remove_meeting"/>
         </record>
 
         <record id="remove_meeting_param_event_id" model="connect.agent_tool_params">

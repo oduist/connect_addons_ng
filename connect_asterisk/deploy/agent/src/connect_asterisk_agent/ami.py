@@ -164,13 +164,18 @@ class AMIClient:
         if pending is not None:
             if "Response" in message:
                 event_list = message.get("EventList", "")
-                if pending.collect and event_list.lower() == "start":
-                    return  # events follow; keep collecting
-                if not pending.future.done():
-                    pending.future.set_result(
-                        pending.events if pending.collect else message)
-                if not pending.collect:
+                if pending.collect:
+                    if (message.get("Response") == "Success"
+                            and event_list.lower() == "start"):
+                        return  # Wait for the explicit completion event.
+                    if not pending.future.done():
+                        pending.future.set_exception(RuntimeError(
+                            message.get("Message") or "Invalid AMI list response"))
                     self._pending.pop(action_id, None)
+                    return
+                if not pending.future.done():
+                    pending.future.set_result(message)
+                self._pending.pop(action_id, None)
                 return
             # Event that belongs to a collected response.
             if message.get("EventList", "").lower() == "complete":

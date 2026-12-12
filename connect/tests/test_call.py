@@ -184,3 +184,21 @@ class TestCall(ConnectTestCommon):
         self.assertFalse(self.call.recording)
         self.assertEqual(self.call.transcript, '')
         self.assertEqual(self.call.recording_widget, '')
+
+    def test_answered_leg_wins_over_canceled_sibling(self):
+        agent = self._create_connect_user('answered', self.admin_user)
+        parent = self._create_channel('ring-parent', status='completed')
+        child = self._create_channel('answered', status='completed',
+                                     parent_channel=parent.id, called_pbx_user=agent.id)
+        canceled = self._create_channel('canceled', status='canceled', parent_channel=parent.id)
+        with self.mock_license_check(), self.mock_connect_reload_view():
+            for leg in (parent, child, canceled):
+                self.env['connect.call'].process_call_event(leg)
+        self.assertEqual(parent.call.status, 'completed')
+        self.assertEqual(parent.call.answered_user, self.admin_user)
+
+    def test_widget_identifies_current_recipient(self):
+        self.call.called_users = self.admin_user | self.basic_user
+        result = self.call.with_user(self.basic_user).sudo().get_widget_calls(
+            [('id', '=', self.call.id)])
+        self.assertEqual(result[0]['called_users'][0], self.basic_user.id)

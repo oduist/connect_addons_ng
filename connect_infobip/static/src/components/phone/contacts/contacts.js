@@ -94,9 +94,9 @@ export class Contacts extends Component {
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]
-                phoneNumber = contact.phone ? contact.phone : contact.mobile
+                phoneNumber = contact.phone_sanitized
             } else {
-                phoneNumber = this.state.users[0].exten
+                phoneNumber = this.state.users[0].exten_number
             }
         } else {
             phoneNumber = this.searchQuery
@@ -118,7 +118,7 @@ export class Contacts extends Component {
             self.orm.searchRead(
                 "res.partner",
                 [
-                    ['phone_mobile_search', '=ilike', `%${self.searchQuery}%`],
+                    '|', ['phone_mobile_search', '=ilike', `%${self.searchQuery}%`],
                     ['name', '=ilike', `%${self.searchQuery}%`],
                 ],
                 ['id', 'name', 'email', 'phone_sanitized'],
@@ -135,17 +135,7 @@ export class Contacts extends Component {
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.extensions) return
         const self = this
         if (self.searchQuery) {
-            self.orm.searchRead(
-                "connect.user",
-                [
-                    '|', ['infobip_exten_number', '=ilike', `%${self.searchQuery}%`],
-                    ['user', '=ilike', `%${self.searchQuery}%`]
-                ],
-                ['id', 'name', 'infobip_exten_number', 'user'],
-                {order: 'infobip_exten_number asc', limit: 10}
-            ).then((records) => {
-                // Templates render user.exten_number; expose the provider field under the legacy key.
-                records.forEach((r) => { r.exten_number = r.infobip_exten_number })
+            self.orm.call("connect.user", "search_directory", [self.searchQuery]).then((records) => {
                 self.state.users = records
             })
         } else {

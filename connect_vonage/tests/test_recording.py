@@ -56,7 +56,7 @@ class TestVonageRecording(VonageTestCommon):
             })
 
     def test_on_recording_event_queues_attachment_download(self):
-        self.env['connect.recording'].on_recording_event(recording_event())
+        self.env['connect.recording'].vonage_on_recording_event(recording_event())
         rec = self.env['connect.recording'].search(
             [('sid', '=', 'rec-uuid-1')])
         self.assertFalse(rec.vonage_downloaded)
@@ -77,7 +77,7 @@ class TestVonageRecording(VonageTestCommon):
         self.assertFalse(rec.transcription_pending)
 
     def test_download_failure_then_cron_retry(self):
-        self.env['connect.recording'].on_recording_event(
+        self.env['connect.recording'].vonage_on_recording_event(
             recording_event(recording_uuid='rec-uuid-2'))
         with self.mock_vonage_client() as client:
             client.voice.download_recording.side_effect = \
@@ -96,7 +96,7 @@ class TestVonageRecording(VonageTestCommon):
             base64.b64decode(rec.recording_attachment), b'audio-bytes')
 
     def test_voicemail_recording_source(self):
-        self.env['connect.recording'].on_vm_recording_event(
+        self.env['connect.recording'].vonage_on_vm_recording_event(
             recording_event(recording_uuid='rec-vm-1'))
         rec = self.env['connect.recording'].search(
             [('sid', '=', 'rec-vm-1')])
@@ -104,8 +104,8 @@ class TestVonageRecording(VonageTestCommon):
 
     def test_recording_retry_is_idempotent(self):
         params = recording_event(recording_uuid='rec-retry-1')
-        self.env['connect.recording'].on_recording_event(params)
-        self.env['connect.recording'].on_recording_event(params)
+        self.env['connect.recording'].vonage_on_recording_event(params)
+        self.env['connect.recording'].vonage_on_recording_event(params)
         recordings = self.env['connect.recording'].search(
             [('sid', '=', 'rec-retry-1')])
         self.assertEqual(len(recordings), 1)

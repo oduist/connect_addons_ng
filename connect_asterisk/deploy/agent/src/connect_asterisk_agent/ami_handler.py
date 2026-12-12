@@ -53,8 +53,9 @@ class AMIHandler:
         trimmed["EventTime"] = time.time()
         self.odoo.enqueue_event(trimmed)
         self.forwarded_count += 1
-        if name == "Hangup" and self.recordings is not None:
+        if name == "Hangup":
             uniqueid = event.get("Uniqueid", "")
             path = self.call_state.pop_recording(uniqueid)
-            if path:
+            if path and self.recordings is not None:
                 self.recordings.schedule(uniqueid, path)
+            self.call_state.forget(uniqueid)

@@ -25,12 +25,12 @@ logger = logging.getLogger(__name__)
 # legacy asterisk_plus.event registry expressed as code strings live in
 # the handlers themselves (Local/ filter, Newstate Up, VarSet variable).
 EVENT_HANDLERS = {
-    'Newchannel': 'on_ami_new_channel',
-    'Newstate': 'on_ami_new_state',
-    'NewConnectedLine': 'on_ami_new_connected_line',
-    'Hangup': 'on_ami_hangup',
-    'OriginateResponse': 'on_ami_originate_response_failure',
-    'VarSet': 'on_ami_var_set',
+    'Newchannel': '_on_ami_new_channel',
+    'Newstate': '_on_ami_new_state',
+    'NewConnectedLine': '_on_ami_new_connected_line',
+    'Hangup': '_on_ami_hangup',
+    'OriginateResponse': '_on_ami_originate_response_failure',
+    'VarSet': '_on_ami_var_set',
 }
 
 
@@ -80,6 +80,8 @@ class AsteriskWebhooksController(http.Controller):
         with original AMI field names (Event, Uniqueid, Linkedid, ...)."""
         if not self._check_token():
             return self._unauthorized()
+        if not request.env['connect.settings'].sudo().get_param('asterisk_enabled'):
+            return self._json({'ok': True, 'processed': 0, 'disabled': True})
         try:
             payload = self._read_payload()
         except ValueError:
@@ -91,18 +93,19 @@ class AsteriskWebhooksController(http.Controller):
         webhook_user = request.env.ref('connect.user_connect_webhook')
         Channel = request.env['connect.channel'].with_user(webhook_user.id)
         processed = 0
-        for event in payload:
-            if not isinstance(event, dict):
-                continue
-            handler = EVENT_HANDLERS.get(event.get('Event'))
-            if not handler:
-                continue
-            try:
-                getattr(Channel, handler)(event)
-                processed += 1
-            except Exception:
-                logger.exception('Error processing AMI event %s (%s):',
-                                 event.get('Event'), event.get('Uniqueid'))
+        try:
+            with request.env.cr.savepoint():
+                for event in payload:
+                    if not isinstance(event, dict):
+                        continue
+                    handler = EVENT_HANDLERS.get(event.get('Event'))
+                    if not handler:
+                        continue
+                    getattr(Channel, handler)(event)
+                    processed += 1
+        except Exception:
+            logger.exception('AMI batch rolled back')
+            return self._json({'error': 'processing_failed'}, status=500)
         return self._json({'ok': True, 'processed': processed})
 
     @http.route('/asterisk/webhook/recording/<string:filename>',
@@ -119,6 +122,10 @@ class AsteriskWebhooksController(http.Controller):
         """
         if not self._check_token():
             return self._unauthorized()
+        settings = request.env['connect.settings'].sudo()
+        if (not settings.get_param('asterisk_enabled')
+                or not settings.get_param('asterisk_recordings_enabled')):
+            return Response('Recording uploads disabled', status=403)
         uniqueid = filename.rsplit('.', 1)[0] if '.' in filename else filename
         if not uniqueid:
             return Response('No UID', status=400)
@@ -130,8 +137,15 @@ class AsteriskWebhooksController(http.Controller):
             Recording = request.env['connect.recording'].with_user(
                 webhook_user.id)
             existing = Recording.sudo().search(
-                [('call_sid', '=', uniqueid)], limit=1)
+                [('call_sid', '=', uniqueid), ('source', '=', 'asterisk')], limit=1)
             if existing:
+                if not existing.with_context(bin_size=True).recording_attachment:
+                    existing.write({
+                        'recording_attachment': base64.b64encode(file_data),
+                        'recording_filename': filename,
+                        'status': 'completed',
+                    })
+                    return Response('OK', status=200)
                 logger.info(
                     'Recording for %s already exists (id=%s), skipping.',
                     uniqueid, existing.id)

@@ -42,7 +42,7 @@ class Channel(models.Model):
     conversation_uuid = fields.Char(index=True, readonly=True)
 
     @api.model
-    def on_voice_event(self, params):
+    def vonage_on_voice_event(self, params):
         """Vonage webhook adapter: map event params and delegate to core."""
         debug(self, 'On voice event: %s' % json.dumps(params, indent=2))
         generic = self._map_vonage_params(params)
@@ -125,8 +125,3 @@ class Channel(models.Model):
                 if parent:
                     generic['parent_sid'] = parent.sid
         return generic
-
-    def transfer(self, to=None):
-        self.ensure_one()
-        logger.warning(
-            'Call transfer is not implemented in the Vonage module yet.')

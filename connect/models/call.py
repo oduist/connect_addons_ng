@@ -18,6 +18,9 @@ class Call(models.Model):
     channels = fields.One2many('connect.channel', 'call', readonly=True)
     recording = fields.Many2one('connect.recording', compute='_get_recording_data')
     transcript = fields.Text(default='')
+    # Source IDs outlive automatic audio deletion.
+    transcript_recording_id = fields.Integer(copy=False, readonly=True)
+    summary_recording_id = fields.Integer(copy=False, readonly=True)
     if release.version_info[0] >= 17.0:
         recording_widget = fields.Html(compute='_get_recording_data', sanitize=False)
     else:
@@ -109,6 +112,10 @@ class Call(models.Model):
                     'origin_res_id': origin['res_id'],
                 })
 
+    def _match_call_records(self):
+        """Let bridges link existing records even on a terminal first event."""
+        self.ensure_one()
+
     def _get_registration_targets(self):
         """Records whose chatter receives this call's log and summary.
 
@@ -153,6 +160,7 @@ class Call(models.Model):
                 records.append(rec)
         return records
 
+    @api.depends('partner')
     def _get_ref(self):
         for rec in self:
             if rec.partner:
@@ -288,12 +296,14 @@ class Call(models.Model):
             logger.warning('Channel %s has no associated call.', channel.id)
             return False
 
-        # Update call status from the latest channel
-        channel.call.status = channel.call.channels.sorted(
-            key='id', reverse=True)[0].status
-        # Update call duration from the first channel
-        channel.call.duration = channel.call.channels.sorted(
-            key='id', reverse=False)[0].duration
+        # A later canceled sibling must not hide a successful ring-group leg.
+        # The inbound parent can complete even when nobody answered.
+        legs = channel.call.channels.sorted(key='id', reverse=True)
+        answered = legs.filtered(
+            lambda leg: leg.status == 'completed' and leg.parent_channel)[:1]
+        outcome = answered or legs[:1]
+        channel.call.status = outcome.status
+        channel.call.duration = legs[-1].duration
 
         # Set called from 2nd leg for click2call external calls
         if (channel.parent_channel
@@ -310,7 +320,7 @@ class Call(models.Model):
 
         # Set the answered user on completed calls
         if channel.call.status == 'completed':
-            answered_pbx_user = channel.call.channels[0].called_pbx_user
+            answered_pbx_user = outcome.called_pbx_user
             if answered_pbx_user:
                 channel.call.answered_pbx_user = answered_pbx_user
                 channel.call.answered_user = answered_pbx_user.user
@@ -333,6 +343,8 @@ class Call(models.Model):
             channel.call._assign_originate_origin()
         except Exception:
             logger.exception('Cannot assign the click-to-call origin')
+
+        channel.call.sudo()._match_call_records()
 
         # Register call when ALL channels have ended
         if channel.status in CALL_END_STATUSES:
@@ -489,7 +501,9 @@ class Call(models.Model):
         for call in calls:
             call_data = call.read(read_fields)[0]
             if call.called_users:
-                call_data.update({'called_users': list(call.called_users.read(['id', 'name'])[0].values())})
+                # Widgets expect a single [id, name] pair for direction and redial.
+                recipient = self.env.user if self.env.user in call.called_users else call.called_users[:1]
+                call_data['called_users'] = [recipient.id, recipient.name]
             payload.append(call_data)
         return payload
 

@@ -69,13 +69,13 @@ class Call(models.Model):
     )
 
     @api.model
-    def on_telnyx_call_status(self, params):
+    def _on_telnyx_call_status(self, params):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
         # Channel processing via Telnyx adapter → core
-        channel = self.env['connect.channel'].on_telnyx_call_status(params)
+        channel = self.env['connect.channel']._on_telnyx_call_status(params)
         if not channel:
-            logger.error('No channel returned from on_telnyx_call_status!')
+            logger.error('No channel returned from _on_telnyx_call_status!')
             return False
 
         # Extract Telnyx-specific error data
@@ -193,7 +193,7 @@ class Call(models.Model):
             return super()._get_voicemail_download_url()
         try:
             return self.env['connect.settings'].sudo()\
-                .telnyx_get_recording_download_url(
+                ._telnyx_get_recording_download_url(
                     self.telnyx_voicemail_recording_id)
         except Exception as e:
             logger.warning(
@@ -370,20 +370,14 @@ class Call(models.Model):
         if call_control_id:
             channel = self.env['connect.channel'].sudo().search(
                 [('sid', '=', call_control_id)], limit=1)
-            if channel.call:
+            if channel.call and not channel.call.telnyx_ai_conversation_id:
                 return channel.call
-        agent_target = metadata.get('telnyx_agent_target')
-        end_user = metadata.get('telnyx_end_user_target')
-        if agent_target and end_user:
-            return self.sudo().search([
-                '|',
-                '&', ('called', '=', agent_target), ('caller', '=', end_user),
-                '&', ('caller', '=', agent_target), ('called', '=', end_user),
-            ], order='create_date desc', limit=1)
-        return self
+        # A phone pair cannot distinguish repeated calls or providers.
+        # Let the next poll retry after the call status webhook arrives.
+        return self.browse()
 
     @api.model
-    def telnyx_sync_ai_conversation(self, conversation, summary=None):
+    def _telnyx_sync_ai_conversation(self, conversation, summary=None):
         settings = self.env['connect.settings']
         conversation_id = conversation.get('id')
         if not conversation_id:
@@ -394,14 +388,14 @@ class Call(models.Model):
         metadata = conversation.get('metadata') or {}
         assistant = self.env['connect.telnyx.ai_assistant'].sudo().search(
             [('sid', '=', metadata.get('assistant_id'))], limit=1)
-        messages_response = settings.telnyx_api_request(
+        messages_response = settings._telnyx_api_request(
             'GET', 'ai/conversations/{}/messages'.format(conversation_id)
         )
         messages = messages_response.get('data', messages_response)
         if not isinstance(messages, list):
             messages = []
         if summary is None:
-            insights_response = settings.telnyx_api_request(
+            insights_response = settings._telnyx_api_request(
                 'GET',
                 'ai/conversations/{}/conversations-insights'.format(
                     conversation_id),
@@ -432,7 +426,18 @@ class Call(models.Model):
             limit=1,
         )
         if recording:
-            recording.with_context(skip_transcription=True).write(vals)
+            # Core propagates changed analysis to the call and its chatter.
+            # Do not publish it again on subsequent polls or clear a summary
+            # while the insight endpoint still has no result.
+            # Html fields wrap plain text in a paragraph on conversion.
+            stored_summary = recording._fields['summary'].convert_to_cache(
+                summary, recording)
+            if not summary or stored_summary == recording.summary:
+                vals.pop('summary')
+            if not transcript or transcript == recording.transcript:
+                vals.pop('transcript')
+            if 'summary' in vals or 'transcript' in vals:
+                recording.with_context(skip_transcription=True).write(vals)
         else:
             recording = self.env['connect.recording'].sudo().with_context(
                 skip_transcription=True
@@ -449,12 +454,11 @@ class Call(models.Model):
             'telnyx_ai_assistant': assistant.id,
             'telnyx_ai_conversation_id': conversation_id,
             'telnyx_ai_last_sync_at': fields.Datetime.now(),
-            'summary': summary or call.summary,
         })
         return recording
 
     @api.model
-    def telnyx_apply_ai_insights(self, payload):
+    def _telnyx_apply_ai_insights(self, payload):
         data = payload.get('data') or payload
         event_payload = data.get('payload') or data
         conversation_id = (
@@ -489,11 +493,11 @@ class Call(models.Model):
                 break
         conversation_response = self.env[
             'connect.settings'
-        ].telnyx_api_request(
+        ]._telnyx_api_request(
             'GET', 'ai/conversations/{}'.format(conversation_id)
         )
         conversation = conversation_response.get('data', conversation_response)
-        return self.telnyx_sync_ai_conversation(
+        return self._telnyx_sync_ai_conversation(
             conversation, summary=summary or None)
 
     @api.model
@@ -501,7 +505,7 @@ class Call(models.Model):
         settings = self.env['connect.settings'].sudo()
         if not settings.get_param('telnyx_api_key'):
             return False
-        response = settings.telnyx_api_request(
+        response = settings._telnyx_api_request(
             'GET', 'ai/conversations', params={
                 'metadata->telnyx_conversation_channel': 'eq.phone_call',
                 'limit': limit,
@@ -512,7 +516,7 @@ class Call(models.Model):
             return False
         for conversation in conversations:
             try:
-                self.telnyx_sync_ai_conversation(conversation)
+                self._telnyx_sync_ai_conversation(conversation)
             except Exception:
                 logger.exception(
                     'Cannot sync Telnyx AI conversation %s',

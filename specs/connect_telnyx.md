@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 18.0.1.4.9
+- **Version:** 18.0.1.4.10
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `nacl` (PyNaCl)
 - **Application:** False
@@ -22,7 +22,9 @@ models: `connect.telnyx.exten`, `connect.telnyx.callflow`
 (+`_choice`), `connect.telnyx.number`,
 `connect.telnyx.outgoing_callerid`, `connect.telnyx.user_callflow`
 (+`_call`), `connect.telnyx.message_configuration`,
-`connect.telnyx.texml` and `connect.telnyx.domain`.
+`connect.telnyx.texml`, `connect.telnyx.domain`,
+`connect.telnyx.ai_assistant` and the transient
+`connect.telnyx.ai_call_wizard`.
 
 Voice is integrated through **TeXML** — Telnyx's Twilio-compatible XML
 translator: webhooks carry Twilio-shaped parameters (`CallSid`, `From`,
@@ -32,7 +34,7 @@ dependency).
 
 Everything the module contributes to the **shared** ledger models
 carries a `telnyx_` prefix (fields *and* methods:
-`on_telnyx_call_status`, `telnyx_render`, `get_telnyx_client_token`, …)
+`_on_telnyx_call_status`, `telnyx_render`, `get_telnyx_client_token`, …)
 so it co-installs with connect_twilio, which owns the unprefixed names.
 
 The exten dst-Reference mechanics, the callflow language list and the
@@ -134,8 +136,12 @@ that includes confirmed identity, reason, context and next step. The default
 so a WebRTC media path can settle. Setting it to `0` publishes `null` and
 restores immediate playback as the documented rollback for the experiment.
 The variables webhook checks each candidate's live telephony-credential
-registration status; definitely offline devices are omitted, while API errors
-fall back to the configured credential as an advisory unknown state.
+registration status with a three-second shared lookup budget. Offline devices
+are omitted. API errors or an exhausted budget leave a configured fallback.
+Only the authenticated tool controller invokes `_execute_tool()`. Its CRM
+and Helpdesk tools require the lookup methods supplied by `connect_crm` and
+`connect_helpdesk`. For an outbound call, `_tool_phone()` uses the called
+number when the tool omits a phone.
 
 The built-in Telnyx Transfer tool provides caller-side transfer progress and
 does not expose hold music. Music on hold requires a separate custom Call
@@ -170,7 +176,10 @@ Call Control IDs. Transcript, Telnyx Insight summary, and the downloaded MP3
 are stored on one idempotent `connect.recording` row with
 `source = telnyx-ai` (ADR-056). The documented insight event is resolved by
 `data.payload.call_control_id`; `data.payload.results` supplies the summary.
-The conversation batch is a repair path for delayed or missed webhooks.
+The conversation batch retries delayed or missed webhooks. A phone pair
+alone cannot authorize linking. The recording constraint propagates changed
+analysis to the call once. An unchanged poll skips the recording write.
+Summary provisioning runs inside the per-assistant sync savepoint.
 Because Telnyx has already transcribed these calls, every create/update uses
 `skip_transcription` and never queues OpenAI transcription.
 
@@ -233,7 +242,7 @@ AI-assistant synchronization failures,
 `_ensure_telnyx_messaging_profile()`, `originate_call()` (core
 dispatcher override for the `'telnyx'` key; originates via
 `POST /texml/Accounts/{sid}/Calls` with the mandatory `ApplicationSid`
-of the number application, sent through `telnyx_api_request()` with
+of the number application, sent through `_telnyx_api_request()` with
 PascalCase field names because the SDK method's signature is unstable
 across `telnyx` releases), `_sync_telnyx_tts_voices()` /
 `telnyx_sync_tts_voices()` (cache/refresh the account voice catalog),
@@ -252,14 +261,32 @@ supports it — `telnyx`/`rime` `voice_speed`, `minimax` `speed`),
 for unanswered outbound failures; verifies `GET /v2/balance` with
 `sudo` and returns `{balance_blocked, message}` — Connect groups only,
 the amount appears only for `connect.group_admin`, API errors are
-swallowed to `connect.debug`), `write()`
+swallowed to `connect.debug`),
+`_telnyx_api_request(method, path, payload=None, params=None, timeout=20)`
+(private v2 REST helper restricted to the Telnyx API base, with redirects
+disabled). Clearing the displayed API key also clears its protected value.
+The other settings helpers include
+`_ensure_telnyx_outbound_voice_profile()` (finds an enabled — or
+creates an `Odoo Connect` — outbound voice profile; Telnyx rejects any
+outbound INVITE from a connection without one),
+`_read_telnyx_outbound_destinations(profile_id=None)` (mirrors the
+profile whitelist into `telnyx_outbound_destinations`),
+`_push_telnyx_outbound_destinations(destinations)` (writes the
+admin-typed country codes onto the profile whitelist),
+`_telnyx_local_regions()` (country codes derived from owned
+numbers/caller IDs + the company country, used to seed a fresh profile
+whitelist instead of Telnyx's US/CA default),
+`compute_telnyx_sip_uri(user)` (`sip:<telnyx_uri>` for click-to-call),
+`get_telnyx_external_call_route(number, callerId, status_url)` (TeXML
+`<Dial><Number>` snippet with the call duration limit and status
+callback), `write()`
 (protected-field masking). Own standalone settings form view + menu via
 `open_settings_form()`.
 
 ### call.py - `_inherit = 'connect.call'`
 
 Fields: `telnyx_call_sid`, `telnyx_price`, `telnyx_price_unit`,
-`telnyx_is_price_fetched`. Methods: `on_telnyx_call_status()` (adapter →
+`telnyx_is_price_fetched`. Methods: `_on_telnyx_call_status()` (adapter →
 core `process_call_event`), `on_telnyx_vm_recording_status()`,
 `telnyx_on_call_action()`, `save_telnyx_call_price()`,
 `_fetch_telnyx_call_price()` (detail records),
@@ -267,24 +294,35 @@ core `process_call_event`), `on_telnyx_vm_recording_status()`,
 
 ### channel.py - `_inherit = 'connect.channel'`
 
-`on_telnyx_call_status()` maps TeXML params (Twilio-shaped) to the
-generic event dict → core `process_channel_event()`;
+`_on_telnyx_call_status()` maps TeXML params (Twilio-shaped) to the
+generic event dict → core `process_channel_event()`, retaining
+`caller_pbx_user_id` when a SIP URI is displayed as an extension number.
 `telnyx_connect_notify()` desktop notification.
 
 ### message.py - `_inherit = 'connect.message'`
 
-`telnyx_receive()` parses Telnyx v2 JSON envelopes (`message.received`,
+`_telnyx_receive()` parses Telnyx v2 JSON envelopes (`message.received`,
 `message.sent`, `message.finalized`); `send()` implements the core
 abstract contract via `client.messages.send()`;
 `telnyx_client_send()`; `_compute_direction()` override checks
-`connect.telnyx.number`. **Known limitation:** co-installing
-connect_twilio and connect_telnyx leaves the last-loaded module owning
-`send()`/`_compute_direction` until a core dispatcher hook exists
-(ADR-032 §9).
+`connect.telnyx.number` and `connect.telnyx.whatsapp_sender`. `send()`
+is co-installation safe: it guards on
+`connect.settings._get_message_provider() != 'telnyx'` and falls
+through to `super()`, so the core per-user dispatcher
+(`connect.user.message_provider`) picks the sending module. **Known
+limitation:** co-installing connect_twilio and connect_telnyx still
+leaves the last-loaded module owning `_compute_direction()` and the
+`sms.composer` override (ADR-032 §9).
+
+The webhook reads routing configuration with elevated privileges without
+granting the webhook group model access. It ignores previously saved inbound
+message IDs and matches reply threads by channel and number pair. Both
+Telnyx failure states map to `failed`. Retry uses the selected provider and
+only resends plain SMS through Telnyx.
 
 ### recording.py - `_inherit = 'connect.recording'`
 
-`on_telnyx_recording_status()` (TeXML recording callback + fetch of the
+`_on_telnyx_recording_status()` (TeXML recording callback + fetch of the
 recording resource), `telnyx_prepare_data()` (maps `download_urls`,
 `duration_millis`, and a resolvable API leg identifier), and
 `telnyx_attach_ai_audio()` (Call Recordings API lookup by `call_control_id`
@@ -294,6 +332,8 @@ in `recording_attachment` because provider download URLs expire, and the write
 is explicitly excluded from the OpenAI transcription queue. The webhook's
 TeXML `CallSid` relation remains authoritative when the recording API returns
 an unmatched UUID `call_leg_id`, so API enrichment cannot orphan the recording.
+A repeated recording callback reuses the saved Telnyx recording ID.
+Missing API download links preserve a valid webhook recording URL.
 Raw Telnyx webhook debug payloads redact `RecordingUrl` before they are stored
 in `connect.debug`.
 
@@ -304,10 +344,10 @@ handlers therefore store the recording resource ID — `telnyx_recording_id` on
 override the core seams: `_get_media_src()` / `_get_voicemail_src()` always
 return the Odoo proxy route without any API call (safe while lists render),
 and `_get_media_download_url()` / `_get_voicemail_download_url()` call
-`connect.settings.telnyx_get_recording_download_url()` (`GET
+`connect.settings._telnyx_get_recording_download_url()` (`GET
 /v2/recordings/{id}`, mp3 preferred) when the proxy or transcription actually
 fetches the audio, falling back to the stored URL if the API call fails.
-Attachment-backed (AI) recordings are untouched. Migration `18.0.1.4.7` fills
+Attachment-backed (AI) recordings are untouched. Migration `19.0.1.4.7` fills
 `telnyx_recording_id` from `sid` for older rows whose `sid` is a UUID and whose
 `media_url` is a signed S3 URL.
 
@@ -321,6 +361,7 @@ password is visible to the user for hardphone provisioning).
 | Field | Type | Notes |
 |-------|------|-------|
 | `originate_provider` | Selection | `selection_add=[('telnyx', 'Telnyx')]` |
+| `message_provider` | Selection | `selection_add=[('telnyx', 'Telnyx')]` |
 | `telnyx_exten` / `telnyx_exten_number` | M2O / related | registered in `_pbx_number_fields()` |
 | `telnyx_outgoing_callerid` | M2O | |
 | `telnyx_domain` | M2O | guarded default (install-order safe) |
@@ -332,7 +373,7 @@ password is visible to the user for hardphone provisioning).
 | `telnyx_uri` | Char | computed `<username>@sip.telnyx.com` |
 
 Methods: `_create_telnyx_credential()` / `_ensure_telnyx_credentials()`
-/ `delete_telnyx_credentials()` /
+/ `_clear_telnyx_credentials()` /
 `action_regenerate_telnyx_sip_credential()` (Telnyx issues the SIP
 username and password and accepts neither on create nor on update, so a
 rotation deletes the credential and creates a new one — the username
@@ -350,6 +391,12 @@ advisory API-error fallback); `telnyx_on_call_action()` (ADR-051: the child
 destinations hang up, explicit failure statuses advance the user callflow,
 and unknown statuses fail closed); callflow-managing constraints
 (`_manage_telnyx_*`).
+
+Only enabled Telnyx credentials qualify for outbound URI matching.
+Disabling a channel with auto-sync on revokes its remote credential.
+Changing the domain or replacing a credential connection clears obsolete
+local credentials. The domain foreign key uses `ondelete='set null'`.
+User callflow constraints process all records in a batch.
 
 ### number.py - `connect.telnyx.number`
 
@@ -442,12 +489,16 @@ Adds `RCS` to `mail.message.message_type` and
 
 ### texml.py - `connect.telnyx.texml`
 
-TeXML application management (analog of `connect.twilio.twiml`):
-`code_type` `texml`/`texpy`/`model_method`, Jinja2 rendering, `exec`
-sandbox exposing the module's TeXML builder, CRUD synced to
-`texml_applications` (`sid` = app id).
+TeXML templates render in Jinja2's sandbox. Authoring `texpy` or
+`model_method` applications requires `base.group_system` or superuser mode.
+TeXPy executes trusted Python with the TeXML builder and Odoo environment.
+CRUD synchronizes with `texml_applications` (`sid` = app id).
 
 ### domain.py - `connect.telnyx.domain`
+
+Each domain retains its selected application. A constraint prevents two
+domains sharing that application's single SIP subdomain. Disable linked
+Telnyx phones before deleting a domain. Shared PBX users survive deletion.
 
 The Twilio SIP-domain analog (ADR-032 §3). One record manages:
 
@@ -515,15 +566,31 @@ to the co-installation limitation of ADR-032 §9.
 
 ### whatsapp_composer.py - `connect.telnyx.whatsapp_composer` (ADR-033)
 
-Transient wizard: sender (default via `get_default_sender`), phone,
+Transient wizard: sender (default via `get_default_sender`), phone rendered
+with `widget="phone"`,
 approved template + variables JSON with live body preview, freeform
 body. Mirrors the Twilio composer UX.
 
 ### rcs_composer.py - `connect.telnyx.rcs_composer` (ADR-033)
 
-Transient wizard: agent (default via `get_default_agent`), phone, body,
+Transient wizard: agent (default via `get_default_agent`), phone rendered with
+`widget="phone"`, body,
 SMS-fallback toggle + fallback sender (defaults to the default outgoing
 caller ID).
+
+### ai_call_wizard.py - `connect.telnyx.ai_call_wizard`
+
+Transient wizard: `assistant` (M2O `connect.telnyx.ai_assistant`,
+required), `caller_id` (M2O `connect.telnyx.outgoing_callerid`,
+required), `to_number` (Char, required), `partner` (M2O `res.partner`,
+optional). `action_call()` validates the synced assistant/caller ID,
+normalizes the number to `+E164`, and starts an outbound AI call via
+`POST texml/ai_calls/<connection_id>` through the number-routing TeXML
+app (`get_number_app()` — no SIP domain required), passing the
+assistant SID and the partner-derived dynamic variables
+(`_partner_values()` + `odoo_partner_id`). The returned call SID is
+recorded as an `outbound-api` `connect.channel` and a desktop
+notification confirms the start.
 
 ---
 
@@ -535,8 +602,9 @@ read / admin full; `message_configuration` — admin only;
 `outgoing_callerid` webhook has **no write** row (no validation
 callback); WhatsApp senders — user R / admin CRUD / webhook R;
 WhatsApp templates and RCS agents — user R / admin CRUD; the WhatsApp
-and RCS composers — user CRUD (transients). Plus the `sms.composer`
-user grant.
+and RCS composers — user CRUD (transients); AI assistants — admin CRUD
+/ user read / webhook read; the AI call wizard — admin CRUD only
+(transient). Plus the `sms.composer` user grant.
 
 ---
 
@@ -546,20 +614,27 @@ user grant.
   `connect.telnyx.domain.route_call`), `Number Calls` app (model_method →
   `connect.telnyx.number.route_call`, the application every number is
   attached to), `Reject`, `Connection Failed`.
-- `data/ir_cron.xml` — `telnyx_fetch_call_prices_batch()` every 5 min.
+- `data/ir_cron.xml` — two 5-minute crons on `connect.call`:
+  `Fetch Call Prices from Telnyx` → `telnyx_fetch_call_prices_batch()`
+  and `Sync Telnyx AI Conversations` →
+  `telnyx_sync_ai_conversations_batch()` (the repair path for delayed
+  or missed AI conversation webhooks).
 
 ---
 
 ## Views & Menu
 
 Standalone Telnyx settings form; list/form views for numbers, extens,
-callflows, caller IDs, TeXML apps, domains, message configuration;
+callflows, caller IDs, AI assistants (`views/ai_assistant_views.xml`),
+TeXML apps, domains, message configuration;
 core user form/list extended with the Telnyx Phone tab and columns;
 `connect.call` form gets a Telnyx page. Menu: **Connect > Telnyx**
-(seq 50): Numbers, Extensions, Call Flows, Outgoing Caller IDs, TeXML
-Apps, SIP Domains, Messages (Messages, Message Configuration,
-WhatsApp Senders, WhatsApp Templates, RCS Agents — admin),
-Configuration > Settings.
+(seq 50): Numbers (10), Extensions (20), AI Assistants (20,
+`connect.group_admin` only — equal sequence falls back to id order, so
+it follows Extensions), Call Flows (30), Outgoing Caller IDs (40),
+TeXML Apps (50), SIP Domains (60), Messages (70: Messages, Message
+Configuration, WhatsApp Senders, WhatsApp Templates, RCS Agents —
+admin), Configuration (100) > Settings.
 
 ---
 

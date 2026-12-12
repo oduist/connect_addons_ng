@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*
 
 {
-    'name': 'Connect ElevenLabs',
-    'version': '18.0.1.0.1',
+    'name': 'Oduist Connect ElevenLabs',
+    'version': '18.0.1.0.2',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',
@@ -29,6 +29,7 @@
         'views/menu.xml',
         'views/call.xml',
         'views/number.xml',
+        'views/exten.xml',
         'views/settings.xml',
         'views/voice.xml',
         'views/callflow.xml',
@@ -45,7 +46,7 @@
     'installable': True,
     'application': False,
     'auto_install': False,
-    'images': ['static/description/logo.png'],
+    'images': ['static/description/icon.png'],
     'assets': {
         'web.assets_backend': [],
     },

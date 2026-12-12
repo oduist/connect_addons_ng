@@ -177,21 +177,22 @@ def build_app(
         return _entries_payload(IPSET_BLACKLIST)
 
     @app.delete("/firewall/api/bans/{ip}")
-    async def api_unban(ip: str):
+    async def api_unban(ip: str, request: Request):
         # Normalize before touching ipset: a non-IP path segment would
         # otherwise trigger a blocking DNS lookup inside the ipset CLI.
         try:
             ip, _version = normalize_entry(ip)
         except ValueError:
             return {"removed": False}
-        ok = ipset_manager.del_entry(set_for(IPSET_BANNED, ip), ip)
+        if not ipset_manager.del_entry(set_for(IPSET_BANNED, ip), ip, missing_ok=False):
+            return {"removed": False}
         odoo.enqueue_event({
             "event_type": "manual_unban_applied",
             "ip": ip,
-            "details": "from dashboard",
+            "details": "from Odoo" if _check_bearer(request, settings.agent_token) else "from dashboard",
         })
         event_bus.record({"type": "unban", "ip": ip})
-        return {"removed": bool(ok)}
+        return {"removed": True}
 
     @app.get("/firewall/api/attempts-per-minute")
     async def api_attempts():

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <!-- Odoo 18 can copy Sales Administrator from the default user template.
+         Remove that grant from the service account, including on upgrade. -->
+    <function model="res.users" name="write"
+              eval="[[ref('connect.user_connect_webhook')], {'groups_id': [(3, ref('sales_team.group_sale_manager'))]}]"/>
+
     <record id="access_crm_lead_webhook" model="ir.model.access">
         <field name="name">crm.lead webhook</field>
         <field name="model_id" ref="crm.model_crm_lead"/>

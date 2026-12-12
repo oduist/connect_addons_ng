@@ -23,7 +23,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="get_transcript" type="object" string="Transcribe"
+                    <button name="get_transcript" type="object" string="Transcribe" groups="connect.group_admin"
                             class="btn-primary" icon="fa-microphone"/>
                 </header>
                 <sheet>

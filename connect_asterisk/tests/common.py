@@ -12,6 +12,7 @@ class AsteriskTestCommon(TransactionCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].set_param('asterisk_enabled', True)
         cls.Settings = cls.env['connect.settings']
         cls.Channel = cls.env['connect.channel']
         cls.Call = cls.env['connect.call']
