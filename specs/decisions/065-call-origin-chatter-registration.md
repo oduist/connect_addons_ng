@@ -52,3 +52,11 @@ reached only the partner.
   partner-only behavior.
 - Removed methods: `register_partner_call_summary()` (core) and the six bridge
   `register_*_call_summary()` constrains.
+
+## Calls first reported at hangup
+
+A journal can send the first event after the call has already ended. Core
+therefore calls the cooperative `_match_call_records()` hook after resolving
+the origin and before registration on every event. Bridges match existing
+records here. Bridges that create records on hangup do so before delegating
+`register_call()`, so the single core post includes the new record.

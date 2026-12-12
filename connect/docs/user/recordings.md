@@ -82,7 +82,7 @@ recordings automatically when audio must not be retained.
 
 ### Manual Transcription
 
-You can manually trigger transcription by clicking the **Transcribe** button
+Connect administrators can manually trigger transcription by clicking the **Transcribe** button
 on a recording record. Once the manual attempt finishes, the recording is
 removed from the automatic queue so it is not sent to OpenAI twice.
 

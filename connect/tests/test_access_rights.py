@@ -275,3 +275,14 @@ class TestAccessRights(ConnectTestCommon):
 
     def test_connect_app_visible_to_connect_admin(self):
         self.assertTrue(self._sees_connect_app(self.connect_admin))
+
+    def test_admin_can_save_non_secret_settings(self):
+        settings = self.env['connect.settings'].with_user(self.connect_admin).search([], limit=1)
+        self.assertTrue(settings)
+        settings.write({'debug_mode': True})
+        self.assertTrue(settings.debug_mode)
+
+    def test_read_only_user_cannot_start_transcription(self):
+        rec = self.env['connect.recording'].create({'called_user': self.connect_user_user.id})
+        with self.assertRaises(AccessError):
+            rec.with_user(self.connect_user_user).get_transcript()

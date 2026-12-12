@@ -36,7 +36,7 @@
                         <button name="transfer_button" type="object"
                                 class="oe_stat_button" icon="fa-exchange"
                                 string="Transfer"
-                                invisible="status == 'completed'"/>
+                                invisible="1"/>
                     </div>
                     <group>
                         <group string="Call Info">

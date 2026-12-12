@@ -167,10 +167,11 @@ Order: `id desc`
 | `_get_registration_records()` | Targets plus each target's contact (`_get_record_contact()`: first `partner_id`/`partner` many2one to `res.partner`), mail.thread only, deduplicated by (model, id) |
 | `_get_origin_record()` / `_assign_originate_origin()` | Resolve the origin; claim the calling PBX user's pending origin for an outgoing call whose `called` matches (called from `process_call_event()`) |
 | `create_partner_button()` | UI: create partner from call number |
-| `transfer_button()` | UI: open transfer wizard |
+| `transfer_button()` | Legacy wizard, hidden from call history. Transfers run in the provider phone. |
 | `redial()` | Re-initiate call (calls originate on settings) |
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
+| `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
 | `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Gated on the `connect` license check |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
@@ -353,7 +354,7 @@ Order: `id desc`
 | `get_attachment_media_url()` | `/web/content` URL for the stored `recording_attachment` (uses `recording_filename`) |
 | `_get_media_download_url()` | Provider URL to download the audio from now (default `media_url`). Called only by the proxy route and `_fetch_media_to`, never while rendering; providers with short-lived links override it (connect_telnyx) |
 | `_is_summarizable(transcript)` | False below `MIN_SUMMARY_WORDS` (8) words, timestamps ignored. `transcribe_recording()` skips the summary request and `update_transcript()` drops an incoming summary for such transcripts, so "too short to summarize" answers never reach a chatter |
-| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` |
+| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `_get_media_download_url()` with the provider’s `get_media_auth(url)` |
 | `create()` | Override: flags new recordings `transcription_pending` when `transcript_calls` is enabled (async queue, see Crons) |
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
 | `_get_list_view_summary()` | Truncated summary for list views |
@@ -913,3 +914,15 @@ connect (core)
   depends: ['base', 'mail', 'contacts', 'sms', 'resource']
   python:  ['phonenumbers', 'jinja2', 'httpx', 'openai', 'PyJWT']
 ```
+
+### Recording retention and version metadata
+
+Manual transcription requires write access before any paid request. The
+answering PBX user's prompt takes precedence, then the calling user's prompt
+when there is no answering user, then the global prompt. On the call,
+`transcript_recording_id` and `summary_recording_id` retain the latest source
+IDs after audio deletion. Repeated synchronization skips unchanged text.
+
+License refresh stores the advertised release in
+`ir.module.module.oduist_catalog_version`. Only Odoo manages the installed
+database version in `latest_version`.
