@@ -5,6 +5,7 @@ from unittest.mock import patch
 from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import ValidationError
 
+from odoo.addons.connect.models.license import set_system_param
 from odoo.addons.connect_telnyx.models.settings import Settings
 
 
@@ -33,7 +34,7 @@ class TestTelnyxSyncErrors(TransactionCase):
         cls.Settings = cls.env['connect.settings']
         # telnyx_sync() guards on a set API key and a secure api_url.
         cls.Settings.set_param('telnyx_api_key', 'KEYtest')
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'connect.api_url', 'https://example.odoo.com')
 
     def test_not_authorized_maps_to_friendly_error(self):

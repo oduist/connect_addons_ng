@@ -50,7 +50,7 @@ class TestTelnyxSystemVoice(TelnyxTestCommon):
             ],
         }
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 return_value=response):
             self.env['connect.settings']._sync_telnyx_tts_voices()
 

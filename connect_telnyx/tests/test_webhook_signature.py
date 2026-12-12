@@ -4,6 +4,7 @@ import time
 from urllib.parse import urlencode
 
 from odoo.tests import HttpCase, new_test_user, tagged
+from odoo.addons.connect.models.license import set_system_param
 
 
 @tagged('post_install', '-at_install')
@@ -22,7 +23,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             bytes(cls.signing_key.verify_key)).decode())
         # api_url is a non-stored compute; write the backing config
         # parameter so the value survives cache invalidation.
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'connect.api_url', 'https://odoo.example.test/')
         cls.texml = cls.env['connect.telnyx.texml'].with_context(
             install_mode=True).create({

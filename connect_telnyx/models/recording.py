@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-import base64
 import logging
 
 import requests
 
 from odoo import fields, models, api
+from odoo.tools.binary import BinaryBytes
 
 from odoo.addons.connect.models.settings import debug
 
@@ -27,7 +27,7 @@ class Recording(models.Model):
         self.ensure_one()
         if self.recording_attachment or not call_control_id:
             return self
-        response = self.env['connect.settings'].sudo().telnyx_api_request(
+        response = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'recordings', params={
                 'filter[call_control_id]': call_control_id,
                 'page[size]': 10,
@@ -69,7 +69,7 @@ class Recording(models.Model):
             skip_transcription=True, tracking_disable=True,
         ).write({
             'telnyx_recording_id': recording_id,
-            'recording_attachment': base64.b64encode(bytes(audio)),
+            'recording_attachment': BinaryBytes(bytes(audio)),
             'recording_filename': '{}.{}'.format(
                 recording_id or self.sid or 'telnyx-ai', extension),
             'duration': int(
@@ -78,6 +78,33 @@ class Recording(models.Model):
             'transcription_pending': False,
         })
         return self
+
+    def _telnyx_refreshes_link(self):
+        """True when the audio stays at Telnyx behind a short-lived link."""
+        self.ensure_one()
+        return bool(
+            self.telnyx_recording_id and self.media_url
+            and not self.recording_attachment)
+
+    def _get_media_src(self, proxy_recordings):
+        # The stored media_url is a signed link valid for 10 minutes. Always
+        # point the player at the proxy route, which requests a fresh link on
+        # playback; no Telnyx API call happens while a list or form renders.
+        if self._telnyx_refreshes_link():
+            return '/connect/recording/{}'.format(self.id)
+        return super()._get_media_src(proxy_recordings)
+
+    def _get_media_download_url(self):
+        if not self._telnyx_refreshes_link():
+            return super()._get_media_download_url()
+        try:
+            return self.env['connect.settings'].sudo()\
+                ._telnyx_get_recording_download_url(self.telnyx_recording_id)
+        except Exception as e:
+            logger.warning(
+                'Cannot refresh Telnyx recording link for recording %s: %s',
+                self.id, e)
+            return super()._get_media_download_url()
 
     @api.model
     def telnyx_prepare_data(self, rec):
@@ -88,6 +115,7 @@ class Recording(models.Model):
             media_url = getattr(urls, 'mp3', None) or getattr(urls, 'wav', None) or ''
         data = {
             'sid': rec.id,
+            'telnyx_recording_id': rec.id,
             'media_url': media_url,
             'duration': int(getattr(rec, 'duration_millis', 0) or 0) // 1000,
             'source': getattr(rec, 'source', None) or '',
@@ -110,14 +138,21 @@ class Recording(models.Model):
         return data
 
     @api.model
-    def on_telnyx_recording_status(self, params):
+    def _on_telnyx_recording_status(self, params):
         self = self.sudo()
         debug(
             self,
             'On recording status: %s' % format_telnyx_debug_payload(params),
         )
+        existing = self.search([
+            ('telnyx_recording_id', '=', params['RecordingSid']),
+            ('sid', '=', params['RecordingSid']),
+        ], limit=1)
+        if existing and existing.status == 'completed' and existing.media_url:
+            return True
         data = {
             'sid': params['RecordingSid'],
+            'telnyx_recording_id': params['RecordingSid'],
             'call_sid': params['CallSid'],
             'media_url': params.get('RecordingUrl'),
             'duration': params.get('RecordingDuration'),
@@ -149,8 +184,14 @@ class Recording(models.Model):
         try:
             client = self.env['connect.settings'].get_telnyx_client()
             recording = client.recordings.retrieve(data['sid'])
-            data.update(self.telnyx_prepare_data(recording.data))
+            resource = self.telnyx_prepare_data(recording.data)
+            if not resource.get('media_url'):
+                resource.pop('media_url', None)
+            data.update(resource)
         except Exception as e:
             logger.exception('Recording fetch error: %s', e)
-        self.create(data)
+        if existing:
+            existing.write(data)
+        else:
+            self.create(data)
         return True

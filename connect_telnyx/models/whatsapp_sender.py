@@ -91,7 +91,7 @@ class TelnyxWhatsappSender(models.Model):
             # The WhatsApp resources of the Telnyx SDK prefix their paths
             # with /v2 while the client base URL already ends in /v2, so
             # these endpoints are called through the settings helper.
-            response = self.env['connect.settings'].telnyx_api_request(
+            response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'whatsapp/phone_numbers/{}/profile'.format(self.number))
             profile = response.get('data') or {}
             self.with_context(skip_telnyx_sync=True).write({
@@ -117,7 +117,7 @@ class TelnyxWhatsappSender(models.Model):
             return res
         for rec in self:
             try:
-                self.env['connect.settings'].telnyx_api_request(
+                self.env['connect.settings']._telnyx_api_request(
                     'PATCH',
                     'whatsapp/phone_numbers/{}/profile'.format(rec.number),
                     payload={
@@ -136,7 +136,7 @@ class TelnyxWhatsappSender(models.Model):
     @api.model
     def sync(self):
         try:
-            response = self.env['connect.settings'].telnyx_api_request(
+            response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'whatsapp/phone_numbers')
             items = response.get('data') or []
         except Exception as e:

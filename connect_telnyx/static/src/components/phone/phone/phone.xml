@@ -32,7 +32,7 @@
             <!--Keypad-->
             <div t-attf-class="{{this.state.isKeypad ? '' : 'o_hide'}} o_body_phone">
                 <div class="o_phone_number_content">
-                    <input class="o_phone_number_input" type="tel" t-ref="this.phoneInput" t-on-keyup="this.debounceEnterPhoneNumber" placeholder="Enter name or number" autocomplete="off"/>
+                    <input class="o_phone_number_input" type="tel" t-ref="this.phoneInput" t-on-keyup="this._onEnterPhoneNumber" placeholder="Enter name or number" autocomplete="off"/>
                     <div aria-label="Backspace" class="fa fa-long-arrow-left o_phone_number_back" role="img" title="Backspace" t-on-click="this._onClickBackSpace"/>
                 </div>
                 <div class="o_keypad" t-if="!this.state.isContactList">

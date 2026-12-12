@@ -168,7 +168,7 @@ class TestTelnyxAssistantVoice(TelnyxTestCommon):
 
         Assistant = self.Assistant.with_user(self.connect_admin)
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=fake_request):
             telnyx_sample = Assistant.telnyx_preview_voice(
                 CATALOG[0]['id'], 1.2, 'Hello there')
@@ -191,7 +191,7 @@ class TestTelnyxAssistantVoice(TelnyxTestCommon):
             return {'base64_audio': 'QUJD'}
 
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=fake_request):
             self.Assistant.with_user(self.connect_admin).telnyx_preview_voice(
                 CATALOG[0]['id'], 1.0, 'Hello, {{customer_name}}!')
