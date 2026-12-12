@@ -120,3 +120,9 @@ Frontend (`phone_service.js`) subscribes via `bus_service.subscribe("parking_sta
 
 ### Docs
 - `docs/user/parking.md`, `docs/admin/parking.md`, `docs/mkdocs.yml`
+
+## Release callbacks
+
+The release callback carries the UUID originally sent on entry. A delayed
+hangup must leave a replacement occupant in the slot. Keep accepting a
+missing UUID for calls parked before the upgrade and existing custom XML.

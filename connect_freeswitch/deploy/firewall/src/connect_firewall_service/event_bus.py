@@ -21,7 +21,7 @@ class EventBus:
     def __init__(self) -> None:
         self._ring: Deque[dict] = deque(maxlen=RING_SIZE)
         self._subscribers: set[asyncio.Queue[dict]] = set()
-        # (ip, ts) tuples — drained lazily; cheap to keep linearly.
+        # Expire old samples on ingestion even when no dashboard is open.
         self._attempts: Deque[tuple[str, float]] = deque()
         self._ip_hits: Deque[tuple[str, float]] = deque()
 
@@ -37,6 +37,8 @@ class EventBus:
         """
         if "ts" not in event:
             event = {**event, "ts": time.time()}
+        self._drain(self._attempts, ATTEMPT_WINDOW_SEC)
+        self._drain(self._ip_hits, TOP_IP_WINDOW_SEC)
         self._ring.append(event)
         ts = event["ts"]
         ip = event.get("ip")

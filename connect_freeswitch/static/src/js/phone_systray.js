@@ -93,7 +93,6 @@ export class PhoneDialpad extends Component {
 
         try {
             await this.props.vertoClient.call(this.state.number);
-            this._startDurationTimer();
         } catch (error) {
             console.error("Call failed:", error);
         }
@@ -104,7 +103,6 @@ export class PhoneDialpad extends Component {
 
         try {
             await this.props.vertoClient.answer();
-            this._startDurationTimer();
         } catch (error) {
             console.error("Answer failed:", error);
         }
@@ -114,8 +112,6 @@ export class PhoneDialpad extends Component {
         if (!this.props.vertoClient) return;
 
         await this.props.vertoClient.hangup();
-        this._stopDurationTimer();
-        this.state.callDuration = 0;
     }
 
     onToggleMute() {
@@ -149,7 +145,10 @@ export class PhoneDialpad extends Component {
 
     _syncRecordingForProps(props) {
         const callId = this.getRecordingCallId(props.vertoClient);
+        this.state.muted = props.vertoClient?.isMuted() || false;
         if (props.callState !== "active") {
+            this._stopDurationTimer();
+            this.state.callDuration = 0;
             this.lastRecordingCallId = null;
             this.state.recordingState = "off";
             this.state.recordingBusy = false;
@@ -159,6 +158,7 @@ export class PhoneDialpad extends Component {
         }
         if (callId && callId !== this.lastRecordingCallId) {
             this.lastRecordingCallId = callId;
+            this._startDurationTimer(props.vertoClient.currentCall?.answeredAt);
             this.syncRecordingState(props.vertoClient);
         }
     }
@@ -176,8 +176,9 @@ export class PhoneDialpad extends Component {
                 "get_softphone_recording_state",
                 [this._recordingPayload(vertoClient)]
             );
-            this._applyRecordingResult(result);
+            if (callId === this.lastRecordingCallId) this._applyRecordingResult(result);
         } catch (error) {
+            if (callId !== this.lastRecordingCallId) return;
             console.warn("Recording state sync failed:", error);
             this.state.recordingState = "error";
             this.state.recordingError = error.message || String(error);
@@ -212,11 +213,12 @@ export class PhoneDialpad extends Component {
         if (this.state.recordingBusy) {
             return "fa fa-spinner fa-spin";
         }
-        return this.isRecordingOn() ? "fa fa-stop-circle" : "fa fa-circle";
+        return this.isRecordingOn() ? "fa fa-stop-circle" : "fa fa-dot-circle-o";
     }
 
     async onToggleRecording() {
         if (this.isRecordingButtonDisabled()) return;
+        const callId = this.getRecordingCallId();
         const action = this.isRecordingOn() ? "stop_softphone_recording" : "start_softphone_recording";
         this.state.recordingBusy = true;
         this.state.recordingState = this.isRecordingOn() ? "stopping" : "starting";
@@ -226,9 +228,10 @@ export class PhoneDialpad extends Component {
                 action,
                 [this._recordingPayload()]
             );
-            this._applyRecordingResult(result);
+            if (callId === this.lastRecordingCallId) this._applyRecordingResult(result);
         } catch (error) {
-            this.state.recordingState = "error";
+            if (callId !== this.lastRecordingCallId) return;
+            this.state.recordingState = action === "stop_softphone_recording" ? "on" : "off";
             this.state.recordingError = error.message || String(error);
             this.state.recordingBusy = false;
             this.notification.add(this.state.recordingError, {
@@ -239,12 +242,13 @@ export class PhoneDialpad extends Component {
         }
     }
 
-    _startDurationTimer() {
-        this.state.callDuration = 0;
+    _startDurationTimer(answeredAt = Date.now()) {
         this._stopDurationTimer();
-        this.durationInterval = setInterval(() => {
-            this.state.callDuration++;
-        }, 1000);
+        const update = () => {
+            this.state.callDuration = Math.floor((Date.now() - answeredAt) / 1000);
+        };
+        update();
+        this.durationInterval = setInterval(update, 1000);
     }
 
     _stopDurationTimer() {

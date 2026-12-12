@@ -253,6 +253,7 @@ class Exten(models.Model):
             }
         }
 
+    @api.private
     def generate_dialplan(self, params):
         """Generate FreeSWITCH dialplan XML for this extension."""
         self.ensure_one()

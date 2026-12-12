@@ -2221,3 +2221,135 @@ msgstr "udp/tcp/ws si connu."
 #: model_terms:ir.ui.view,arch_db:connect_freeswitch.connect_settings_form_freeswitch
 msgid "wss://your-fs-domain:8082"
 msgstr "wss://votre-domaine-fs:8082"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Slot %s is already occupied."
+msgstr "L'emplacement %s est déjà occupé."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Call not found."
+msgstr "Appel introuvable."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Cannot find an active channel for this call. Make sure the call is still in progress."
+msgstr "Impossible de trouver un canal actif pour cet appel. Vérifiez que l'appel est toujours en cours."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "FreeSWITCH rejected the park: %s"
+msgstr "FreeSWITCH a refusé le parcage : %s"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Call Parked"
+msgstr "Appel parqué"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Call parked on slot %s"
+msgstr "Appel parqué sur l'emplacement %s"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "No channel UUID provided."
+msgstr "Aucun UUID de canal fourni."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Parking Sync"
+msgstr "Synchronisation du parcage"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "%d stale slot(s) cleared."
+msgstr "%d emplacement(s) obsolète(s) réinitialisé(s)."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "All slots in sync."
+msgstr "Tous les emplacements sont synchronisés."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Slot %s is empty."
+msgstr "L'emplacement %s est vide."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "You don't have a Connect user configured."
+msgstr "Aucun utilisateur Connect n'est configuré pour vous."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "FreeSWITCH domain is not configured."
+msgstr "Le domaine FreeSWITCH n'est pas configuré."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "You don't have any ringable endpoints."
+msgstr "Vous n'avez aucun endpoint joignable."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "FreeSWITCH rejected the unpark: %s"
+msgstr "FreeSWITCH a refusé la récupération : %s"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Retrieving Call"
+msgstr "Récupération de l'appel"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/fs_parking_slot.py:0
+msgid "Ringing your phone to pick up slot %s"
+msgstr "Votre téléphone sonne pour récupérer l'emplacement %s"
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/call.py:0
+msgid "This call is already ended."
+msgstr "Cet appel est déjà terminé."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/call.py:0
+msgid "This call is already parked on slot %s."
+msgstr "Cet appel est déjà parqué sur l'emplacement %s."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/call.py:0
+msgid "No free parking slots available. Configure additional slots under Connect → Configuration → Parking Slots."
+msgstr "Aucun emplacement de parcage libre. Configurez des emplacements supplémentaires sous Connect → Configuration → Parking Slots."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/call.py:0
+msgid "Selected parking slot is not available."
+msgstr "L'emplacement de parcage sélectionné n'est pas disponible."
+
+#. module: connect_freeswitch
+#. odoo-python
+#: code:addons/connect_freeswitch/models/call.py:0
+msgid "No free parking slots available."
+msgstr "Aucun emplacement de parcage libre."
