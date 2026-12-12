@@ -4,10 +4,15 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 18.0.2.1.0
+- **Version:** 18.0.2.1.2
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Proprietary
+- **post_init_hook:** resets the module `create_date` (trial clock),
+  refreshes `oduist.license` status and calls `setup_agent_token(env)`
+  (`__init__.py`) — an idempotent bootstrap, shared with the per-version
+  post-migration scripts, that generates the shared
+  `asterisk_agent_token` if missing
 
 ## Overview
 
@@ -88,10 +93,10 @@ sequences, `asterisk_transfer_contact_search`), status fields
 `asterisk_core_status`).
 
 Methods:
-- `asterisk_agent_request(path, payload, method, timeout, raise_exc)` —
+- `_asterisk_agent_request(path, payload, method, timeout, raise_exc)` —
   Bearer HTTP to the agent;
-- `asterisk_ami_action(action, ...)` — generic AMI action passthrough;
-- `asterisk_agent_sync(scope)` — postcommit `/sync` nudge, gated on
+- `_asterisk_ami_action(action, ...)` — generic AMI action passthrough;
+- `_asterisk_agent_sync(scope)` — postcommit `/sync` nudge, gated on
   `asterisk_enabled` (fired from `write()` on `asterisk_*` changes,
   status fields excluded);
 - `originate_call(number, res_model, res_id, user)` — override of the
@@ -101,9 +106,16 @@ Methods:
   (`technical_direction='outbound-api'`, `sid=ChannelId`) so later AMI
   events update instead of duplicate, then POSTs an AMI `Originate`
   per originate-enabled endpoint;
-- `asterisk_get_agent_config()` — payload of `/asterisk/api/config`;
+- `_asterisk_get_agent_config()` — payload of `/asterisk/api/config`;
 - `asterisk_get_phone_settings()` — JsSIP web phone configuration;
 - `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons.
+
+The agent transport, configuration builder and AMI event methods are
+private Python helpers. Only authenticated controllers and specific
+server actions invoke them. Turning off Asterisk disables new call
+processing, AMI originate and media ingestion. Bootstrap and diagnostic
+routes remain available. `asterisk_get_phone_settings().originate`
+indicates whether a form click should use the registered browser phone.
 
 ### `connect.channel` (`models/channel.py`, `_inherit`)
 
@@ -116,25 +128,32 @@ each builds a generic dict and calls core `process_channel_event` +
 
 | Handler | AMI event | Semantics |
 |---|---|---|
-| `on_ami_new_channel` | `Newchannel` | primary leg (`Uniqueid==Linkedid`) → `technical_direction='inbound'`; secondary leg → `'outbound-dial'` + `parent_sid=Linkedid`; endpoint matching via `connect.asterisk.endpoint.get_endpoint_by_channel` fills `caller_pbx_user_id`/`called_pbx_user_id`; pre-created originate legs keep `'outbound-api'`; `Local/` channels skipped |
-| `on_ami_new_state` | `Newstate` (Up only) | `status='in-progress'`, stamps `asterisk_answered` |
-| `on_ami_new_connected_line` | `NewConnectedLine` | fills missing/`s` caller/called numbers |
-| `on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
-| `on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
-| `on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
+| `_on_ami_new_channel` | `Newchannel` | primary leg (`Uniqueid==Linkedid`) → `technical_direction='inbound'`; secondary leg → `'outbound-dial'` + `parent_sid=Linkedid`; endpoint matching via `connect.asterisk.endpoint.get_endpoint_by_channel` fills `caller_pbx_user_id`/`called_pbx_user_id`; pre-created originate legs keep `'outbound-api'`; `Local/` channels skipped |
+| `_on_ami_new_state` | `Newstate` (Up only) | `status='in-progress'`, stamps `asterisk_answered` |
+| `_on_ami_new_connected_line` | `NewConnectedLine` | fills missing/`s` caller/called numbers |
+| `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
+| `_on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
+| `_on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
 
 `_asterisk_relink_orphans()` mirrors the FreeSWITCH orphan handling
 (secondary legs and recordings arriving before their parent).
+Recordings move with a child when its temporary call is removed.
+Replayed creation and answer events cannot reopen completed channels.
 
 ### `connect.asterisk.endpoint` (`models/endpoint.py`, own model — ADR-031)
 
 Standalone model (formerly a `connect.endpoint` extension): `name`
-(required), `connect_user_id` (Many2one `connect.user`, optional),
+(required; standalone and inline editors show `Endpoint Name` as the
+placeholder), `connect_user_id` (Many2one `connect.user`, optional),
 `active`, `exten_number` (plain Char — Asterisk numbering lives in the
 customer's dialplan; used as caller-id fallback for originate),
-`asterisk_channel` (dial string, format-checked, unique),
+`asterisk_channel` (dial string, format-checked, unique; the endpoint form
+and the inline editor on `connect.user` show `PJSIP/101` as the input
+placeholder),
 `asterisk_sip_user` (computed: `PJSIP/101 → 101`, stored),
-`asterisk_sip_password` (auto passphrase, `groups=connect.group_admin`,
+`asterisk_sip_password` (auto passphrase generated by
+`models/passphrase.py` — CSPRNG word+digit passphrases, a module-local
+copy of the FreeSWITCH generator; `groups=connect.group_admin`,
 regenerate button — ADR-022 style), `asterisk_sip_transport`
 (udp/tcp/webrtc), `asterisk_originate_enabled`,
 `asterisk_originate_context`, `asterisk_auto_answer_header`.
@@ -156,6 +175,8 @@ lets the dialplan resolve a DID to a Connect user. Fields:
 `asterisk_exten_number` (plain Char, registered in
 `_pbx_number_fields()` — replaces the old shared `connect.exten` link),
 `originate_provider` `selection_add` `'asterisk'`,
+`asterisk_endpoint_ids` (One2many `connect.asterisk.endpoint`) +
+`asterisk_endpoint_count` (computed),
 `asterisk_originate_vars`, web phone preferences (`phone_ring_volume`,
 `mask_call_number`, `call_popup_is_enabled/sticky`).
 `get_user_by_uri()` implements the core stub: matches
@@ -166,7 +187,8 @@ contacts search.
 ### `connect.recording` (`models/recording.py`, `_inherit`)
 
 `action_fetch_from_asterisk()` — pull-fallback button asking the agent
-to re-upload a missed recording. Creation/transcription is all core.
+to restore missing audio on an existing Asterisk recording. The action
+requires Connect Admin. Duplicate pushes only fill absent audio.
 
 ### `connect.asterisk.template` (`models/ast_template.py`, new model)
 
@@ -174,6 +196,8 @@ Jinja2 config snippets (`sip_peer_header`, `sip_peer`, `manager_conf`)
 rendered for the customer's PBX. **Access: admin CRUD only; Connect
 User and webhook groups have no access** (admin-only infrastructure
 model). Defaults in `data/ast_templates.xml`.
+When an upgrade supplies both content fields, edited snippets retain their
+custom text and receive the new reset target.
 
 ### `res.users` (`models/res_users.py`, `_inherit`)
 
@@ -189,6 +213,10 @@ model). Defaults in `data/ast_templates.xml`.
 - `PUT|POST /asterisk/webhook/recording/<filename>` — raw audio,
   `<uniqueid>.<ext>`; dedupe by `call_sid`, orphan-tolerant;
 - `POST /asterisk/webhook/heartbeat` — agent status into settings.
+
+Event batches commit together. Handler failures roll back the batch and
+return HTTP 500 for retry. A disabled integration acknowledges events
+without processing them. Disabled recording uploads return HTTP 403.
 
 ### `controllers/agent_api.py` — bootstrap & dialplan assist (Bearer + sudo)
 
@@ -218,8 +246,9 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   (`connect.favorite`, `res.partner.api_get_partner`, `connect.user`);
   the Calls history tab is imported from core
   (`@connect/components/calls/calls`, `connect.call.get_widget_calls`);
-- `widgets/phone_field/` — click-to-dial: web phone when active,
-  otherwise server-side `connect.settings.originate_call`;
+- `widgets/phone_field/` — web phone for users selecting Asterisk,
+  otherwise server-side `connect.settings.originate_call` and execution of
+  any returned Odoo action;
 - `lib/jssip.min.js`, sounds, icomoon icon font.
 
 ## Security
@@ -276,13 +305,22 @@ Python 3.12 asyncio package `connect_asterisk_agent`, image
 ActionID correlation, EventList collection), `constants.py` (event
 allowlist + guard filters), `ami_handler.py` (filter → trim → stamp
 `EventTime` → enqueue), `odoo_client.py` (batched outbox),
-`call_state.py` (in-memory registry, TTL), `recordings.py` (stability
+`call_state.py` (active channel snapshots, TTL), `recordings.py` (stability
 wait, retry, state persistence), `reconciler.py` (config pull +
 `CoreShowChannels` healing with synthetic hangups), `http_server.py`
 (FastAPI: `/originate`, `/ami_action`, `/recording_fetch`, `/sync`,
-`/healthz` liveness + `/asterisk/healthz` readiness — ADR-017),
+`/healthz` liveness + `/asterisk/healthz` readiness — ADR-017 — and
+`GET /api/status`, the diagnostics endpoint
+`connect.settings.asterisk_ping_agent()` calls),
 `__main__.py` (task supervisor). Unit tests under `deploy/agent/tests`
 (plain pytest, not the gated suite).
+
+Periodic reconciliation refreshes both config and active channels.
+Only a completed AMI list can close a channel tracked before that list
+started. Persisted channel IDs and MixMonitor paths survive restarts.
+Odoo controls uploads at runtime, subject to the local
+`RECORDINGS_ENABLED` switch. Missing and growing files retry independently
+until the upload deadline.
 
 Customer-side requirements: a `manager.conf` user with
 `read = call,dialplan,user`, `write = originate,call,reporting`; the

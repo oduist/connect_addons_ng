@@ -39,3 +39,13 @@ class TestPhoneConfig(AsteriskTestCommon):
             self.odoo_user).search_pbx_users(self.odoo_user.name)
         self.assertTrue(found)
         self.assertEqual(found[0]['name'], self.connect_user.name)
+
+    def test_directory_can_find_another_asterisk_extension(self):
+        other = new_test_user(
+            self.env, login='ast_other_directory', groups='base.group_user')
+        colleague = self.env['connect.user'].create({
+            'user': other.id, 'asterisk_exten_number': '91876'})
+        found = self.env['connect.user'].with_user(self.odoo_user).search_pbx_users('91876')
+        self.assertEqual(found[0]['id'], colleague.id)
+        self.assertEqual(found[0]['exten_number'], '91876')
+        self.assertEqual(found[0]['user'][0], other.id)

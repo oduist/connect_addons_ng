@@ -130,8 +130,10 @@ export class Phone extends Component {
         this.orm = useService('orm')
         this.action = useService('action')
         this.notification = useService("notification")
-        this.debounceEnterPhoneNumber = useDebounced(async (ev) => {
-            this._onEnterPhoneNumber(ev)
+        this.searchContacts = useDebounced((searchQuery) => {
+            if (this.state.inCall || this.state.phoneNumber !== searchQuery) return
+            this.bus.trigger('busContactSetState', {isContact: true})
+            this.bus.trigger('busContactSearchQuery', {searchQuery})
         }, 400)
 
         this.notify = (message, {title = 'Phone', sticky = null, type = 'info'}) => {
@@ -289,7 +291,7 @@ export class Phone extends Component {
                 } else if (event === 'bcAnswerCall') {
                     // console.log('bcAnswerCall', params)
                     if (self.session && params.id === self.id) {
-                        self.session.answer()
+                        self.session.answer({pcConfig: self.pcConfig})
                     }
                     localStartCall()
                     self.state.inIncoming = false
@@ -474,6 +476,9 @@ export class Phone extends Component {
             return
         }
         self.socket.via_transport = phone_sip_protocol
+        const stun = /^stuns?:/i.test(phone_stun_server)
+            ? phone_stun_server : `stun:${phone_stun_server}`
+        self.pcConfig = {iceServers: [{urls: stun}]}
         self.configuration = {
             sockets: [self.socket],
             ws_servers: phone_websocket,
@@ -483,7 +488,6 @@ export class Phone extends Component {
             password: sip_password,
             contact_uri: `sip:${sip_user}@${phone_sip_proxy}`,
             register: true,
-            stun_server: phone_stun_server,
             ...(this.phone_sip_auth_user_enabled && sip_auth_user ? { authorization_user: sip_auth_user } : {})
         }
 
@@ -745,11 +749,14 @@ export class Phone extends Component {
                 await self.failProcessing(data.cause)
                 self.session = null
                 await self.endCall()
+                if (!self.supressBroadcastChannel) self.bc.postMessage({event: "bcEndCall"})
+                self.supressBroadcastChannel = false
             }
         }
 
         const options = {
             'eventHandlers': self.eventHandlers,
+            'pcConfig': self.pcConfig,
             'mediaConstraints': {'audio': true, 'video': false}
         }
 
@@ -872,12 +879,13 @@ export class Phone extends Component {
         const self = this
         self.callDuration = 0
         self.state.callDurationTime = '00:00:00'
+        const startedAt = Date.now()
         self.callDurationTimerInstance = setInterval(() => {
-            self.callDuration += 1
+            self.callDuration = Math.floor((Date.now() - startedAt) / 1000)
             if (self.state.callerId.phoneNumber === phoneNumber) {
                 self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
             }
-        }, 2000)
+        }, 1000)
     }
 
     destroyCallCounter() {
@@ -1056,7 +1064,7 @@ export class Phone extends Component {
 
     _onClickAcceptIncoming() {
         if (this.session) {
-            this.session.answer()
+            this.session.answer({pcConfig: this.pcConfig})
         }
         const params = this.getJsonCallData()
         this.bc.postMessage({event: "bcAnswerCall", params})
@@ -1117,16 +1125,18 @@ export class Phone extends Component {
 
     _onEnterPhoneNumber(ev) {
         if (this.state.inCall) {
-            this.sendDTMF(ev.key)
+            if (this.session) {
+                this.sendDTMF(ev.key)
+            } else {
+                this.bc.postMessage({event: "bcDtmf", params: {key: ev.key}})
+            }
         } else {
+            this.state.phoneNumber = this.phoneInput.el.value
             if (ev.key === "Enter") {
                 this._onClickMakeCall()
             } else {
-                // this.phoneInput.el.value = this.phoneInput.el.value.replace(/\(|\)|-| /gm, '')
-                this.state.phoneNumber = this.phoneInput.el.value
                 this.state.isContactList = this.state.phoneNumber !== ''
-                this.bus.trigger('busContactSetState', {isContact: true})
-                this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
+                this.searchContacts(this.state.phoneNumber)
             }
         }
     }
