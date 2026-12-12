@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged, new_test_user
+from odoo.addons.connect.models.license import set_system_param
 
 
 @tagged('at_install', '-post_install')
@@ -24,7 +25,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
             })
         cls.Settings = cls.env['connect.settings']
         cls.Settings.set_param('freeswitch_webhook_token', 'fs-token-1234567890')
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'web.base.url', 'https://odoo.example.com')
 
     def _api_side_effect(self, command, args=''):
@@ -55,6 +56,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
                     'call_id': 'uuid-1',
                 })
         self.assertEqual(result['state'], 'on')
+        self.assertNotIn('fs-token-', repr(result))
         record_calls = [args for command, args in calls
                         if command == 'uuid_record']
         self.assertEqual(len(record_calls), 1)

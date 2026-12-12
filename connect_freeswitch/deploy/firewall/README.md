@@ -10,17 +10,18 @@ for the current auth model.
 ```
 docker build --platform linux/amd64 \
     --provenance=false --sbom=false \
-    -t oduist/freeswitch-firewall:2.1.1 \
+    -t oduist/freeswitch-firewall:2.1.7 \
     -t oduist/freeswitch-firewall:latest \
     .
-docker push oduist/freeswitch-firewall:2.1.1
+docker push oduist/freeswitch-firewall:2.1.7
 docker push oduist/freeswitch-firewall:latest
 ```
 
 ## Tests
 
-Unit tests for the pure helpers (IP normalization, ESL IP extraction)
-live in `tests/` and are excluded from the Docker image:
+The tests cover IP normalization, ESL event handling, settings changes,
+dashboard statistics and unban reporting. They use mock kernel commands
+and an in-process HTTP client. They live in `tests/` outside the Docker image.
 
 ```
 python -m venv .venv && . .venv/bin/activate
@@ -47,5 +48,9 @@ can manage `iptables`/`ipset` on the host kernel.
 
 The service stores the last-known runtime config at
 `/var/lib/connect-firewall/config.json` (mount a volume to persist it
-across restarts). When Odoo is unreachable at boot, the service uses
-this cache to bring the kernel rules up.
+across restarts). When Odoo is unreachable at boot, the service restores
+the cached switch and ports. Without a cached or explicit switch setting
+it leaves existing rules alone until Odoo returns a configuration.
+Timeout edits apply to new and refreshed entries. Turning the firewall
+off detaches its INPUT hooks and pauses registration processing while
+keeping the dashboard and heartbeat online.

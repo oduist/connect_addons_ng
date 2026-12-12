@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """FreeSWITCH user voicemail fallback tests."""
-import base64
 from unittest.mock import patch
 
 from odoo.tests import tagged
+from odoo.tools.binary import BinaryBytes
 from odoo.tests.common import HttpCase, TransactionCase
 
+from odoo.addons.connect.models.license import set_system_param
 from .common import FsTestCommon
 
 
@@ -13,7 +14,7 @@ from .common import FsTestCommon
 class TestUserVoicemailDialplan(FsTestCommon):
 
     def _set_webhook_config(self):
-        self.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(self.env,
             'web.base.url', 'https://odoo.example')
         self.env['connect.settings'].sudo().set_param(
             'freeswitch_webhook_token', 'test-token-test-token-test-token')
@@ -168,7 +169,7 @@ class TestVoicemailCdrLink(TransactionCase):
             'call_sid': uuid,
             'status': 'completed',
             'source': 'freeswitch_voicemail',
-            'recording_attachment': base64.b64encode(b'RIFFxxxx'),
+            'recording_attachment': BinaryBytes(b'RIFFxxxx'),
             'recording_filename': '%s.wav' % uuid,
         })
         cdr_data = {
