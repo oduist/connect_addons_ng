@@ -22,6 +22,12 @@ Each tool sends its parameters in the request **body** and has a 20-second
 response timeout. Parameters marked *dynamic* are injected automatically by
 ElevenLabs from the conversation context (they are **not** asked of the caller).
 
+**After upgrading, re-sync all five tools and their agents.** Every request
+requires the dynamic `call_id` from the conversation. The call determines
+the customer. A ticket number alone cannot select another customer’s ticket.
+For an unregistered caller, only the ticket attached to that call can be
+fetched or changed. Searching without a customer returns an empty list.
+
 ### helpdesk_create_ticket
 
 Creates a new `helpdesk.ticket`. Route: `POST /connect_elevenlabs_helpdesk/create_ticket`.
@@ -30,12 +36,13 @@ Creates a new `helpdesk.ticket`. Route: `POST /connect_elevenlabs_helpdesk/creat
 |-----------|------|----------|--------|
 | `subject` | string | yes | agent (becomes the ticket name; defaults to *"Ticket from phone call"*) |
 | `description` | string | no | agent |
-| `team_name` | string | no | agent — matched `ilike` against `helpdesk.team` names |
+| `team_name` | string | no | agent — exact team name in the current company |
+| `priority` | string | no | agent — 0 through 3 |
 | `partner_id` | integer | no | dynamic variable `partner_id` |
 | `call_id` | integer | yes | dynamic variable `call_id` |
 
-The partner is taken from `partner_id` if given, otherwise from the call's
-partner. The new ticket copies the partner's email/phone, is linked back to the
+The partner must match the call. The ticket copies the partner’s contact
+details, using the call number when there is no phone. It is linked to the
 `connect.call` (`call.ticket`), and the ticket is created with the
 `connect_call_id` context. Returns `ticket_id`, `ticket_number`, `ticket_name`.
 
@@ -46,7 +53,7 @@ Lists the caller's tickets. Route: `POST /connect_elevenlabs_helpdesk/search_tic
 | Parameter | Type | Required | Source |
 |-----------|------|----------|--------|
 | `partner_id` | integer | yes | dynamic variable `partner_id` |
-| `only_open` | boolean | no | agent — when true, filters to unfolded (open) stages |
+| `only_open` | boolean | no | agent — when true, includes open and unstaged tickets |
 
 Returns up to 10 tickets (newest first) with id, name, stage, create date and
 description.
@@ -72,7 +79,7 @@ Updates an existing ticket. Route: `POST /connect_elevenlabs_helpdesk/update_tic
 | `subject` | string | no | agent |
 | `description` | string | no | agent |
 | `priority` | string | no | agent — `0` Low, `1` Medium, `2` High, `3` Urgent |
-| `stage_name` | string | no | agent — matched `ilike` against `helpdesk.stage` names |
+| `stage_name` | string | no | agent — exact name of a stage available to the ticket’s team |
 
 At least one updatable field must be provided.
 
@@ -106,7 +113,7 @@ secret connect_elevenlabs sends when it registers the tools with ElevenLabs.
 
 `security/webhook.xml` grants the webhook identity group
 (`connect.group_webhook`) the access it needs — the controllers run under
-`sudo()`, and these ACLs back that access:
+`sudo()` after the token and call checks. The group has these separate ACLs:
 
 | Model | Read | Write | Create | Unlink |
 |-------|:----:|:-----:|:------:|:------:|
