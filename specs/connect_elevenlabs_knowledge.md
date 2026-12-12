@@ -1,0 +1,5 @@
+# ElevenLabs knowledge documents
+
+The `connect.elevenlabs_knowledge` model checks administrator CRUD permissions before making remote changes. A linked document has immutable content. Copying creates a new upload without links, status or remote identity. Renames propagate errors and deletion tolerates remote 404 responses.
+
+`sync_with_elevenlabs` follows distinct cursors until the last page, reads the document type and metadata size, and skips folders. It preserves local descriptions and does not upload imported content. File uploads use the raw content of the Odoo 20 binary field. Uploads and retries refresh agent links after activation. Changes on the agent side go through the parent model’s write hook once.

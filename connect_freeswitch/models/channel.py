@@ -94,7 +94,7 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_error', str(error))
 
     @api.model
-    def _freeswitch_recording_payload(self, call_id, state=None, path=None, error=''):
+    def _freeswitch_recording_payload(self, call_id, state=None, error=''):
         if state is None:
             live_state = self._freeswitch_getvar(
                 call_id, 'odoo_recording_state')
@@ -105,17 +105,14 @@ class Channel(models.Model):
                 and self._freeswitch_has_default_recording(call_id)
             ):
                 state = 'on'
-        if path is None:
-            path = self._freeswitch_getvar(
-                call_id, 'odoo_recording_path')
-            if not path and state == 'on':
-                path = self._freeswitch_default_recording_path(call_id)
+        # Upload URLs contain the shared webhook credential. Only the
+        # FreeSWITCH channel needs the URL, never the browser.
         return {
             'supported': True,
             'state': state,
             'recording_ref': self._freeswitch_getvar(
                 call_id, 'odoo_recording_ref'),
-            'recording_path': path or '',
+            'recording_path': '',
             'error': error or self._freeswitch_getvar(
                 call_id, 'odoo_recording_error'),
             'channel_sid': call_id,
@@ -149,7 +146,7 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_ref', recording_ref)
         self._freeswitch_setvar(call_id, 'odoo_recording_path', path)
         return self._freeswitch_recording_payload(
-            call_id, state='on', path=path)
+            call_id, state='on')
 
     @api.model
     def _softphone_recording_stop_freeswitch(self, payload):
@@ -157,7 +154,6 @@ class Channel(models.Model):
         self._freeswitch_check_access(call_id)
         path = (
             self._freeswitch_getvar(call_id, 'odoo_recording_path')
-            or (payload or {}).get('recording_path')
             or (
                 self._freeswitch_default_recording_path(call_id)
                 if self._freeswitch_has_default_recording(call_id) else ''
@@ -178,4 +174,4 @@ class Channel(models.Model):
         self._freeswitch_setvar(call_id, 'odoo_recording_ref', '')
         self._freeswitch_setvar(call_id, 'odoo_recording_path', '')
         return self._freeswitch_recording_payload(
-            call_id, state='off', path='')
+            call_id, state='off')

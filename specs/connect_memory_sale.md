@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Memory — Sale & Payment Behavior
 - **Technical:** `connect_memory_sale`
-- **Version:** 19.0.1.0.0
+- **Version:** 20.0.1.0.0
 - **Depends:** `connect_memory`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
@@ -63,7 +63,7 @@ Tracked scalars: `amount_total`, `amount_untaxed`, `currency_id`, `date_order`,
 
 ### `account.move` (extension) — models/account_move.py
 
-`action_post` → `posted` event for `out_invoice` / `out_refund` / `in_invoice` /
+`_post` (posted moves only) → `posted` event for `out_invoice` / `out_refund` / `in_invoice` /
 `in_refund` (`role` customer/vendor, `domain=account`, `kind=lifecycle`,
 `dedup_key=account.move-<id>@posted`), `data` with move type, totals, due date,
 payment state.
@@ -103,3 +103,8 @@ base module.
 
 `test_sale_capture`, `test_invoice_capture`, `test_payment_capture`,
 `test_payment_digest`.
+
+Line snapshots retain the owning order. Unchanged values are skipped and
+edits have distinct IDs. Credit offsets are excluded from payment events.
+The digest processes the oldest cursors first, groups invoices per company
+and includes statement settlements in the payment dates.

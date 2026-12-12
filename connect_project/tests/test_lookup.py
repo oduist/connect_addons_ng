@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from .common import ConnectProjectTestCommon
 
 
@@ -27,11 +29,14 @@ class TestLookup(ConnectProjectTestCommon):
             'project-pce1', caller=self.partner.phone, called='+380670000001',
             partner=self.partner.id,
         )
-        with self.mock_license_check(True), self.mock_connect_reload_view():
+        channel.status = 'completed'
+        with self.mock_license_check(True), self.mock_connect_reload_view(), \
+                patch.object(type(self.Call), 'register_call_post_message') as post:
             call_id = self.Call.process_call_event(channel)
         self.assertTrue(call_id)
         self.assertEqual(channel.call.partner, self.partner)
         self.assertEqual(channel.call.task, task)
+        self.assertIn(task, [args[0] for args, _ in post.call_args_list])
         self.assertFalse(channel.call.project)
 
     def test_incoming_call_links_project_when_no_open_task(self):

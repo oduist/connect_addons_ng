@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Shared fixtures for connect_3cx tests."""
 from odoo.tests import TransactionCase, new_test_user
+from odoo.addons.connect.models.license import set_system_param
 
 API_KEY = 'test-3cx-api-key-0123456789abcdef'
 PBX_URL = 'https://pbx.example.com'
@@ -13,7 +14,7 @@ def setup_threecx_settings(env):
     Settings.set_param('threecx_enabled', True)
     Settings.set_param('threecx_api_key', API_KEY)
     Settings.set_param('threecx_pbx_url', PBX_URL)
-    env['ir.config_parameter'].sudo().set_param('connect.api_url', ODOO_URL)
+    set_system_param(env, 'connect.api_url', ODOO_URL)
 
 
 class ThreeCXTestCommon(TransactionCase):

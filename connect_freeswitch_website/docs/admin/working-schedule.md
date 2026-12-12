@@ -85,3 +85,8 @@ Only numbers with **Use Working Schedule** enabled can be selected; the
 underlying public JSON endpoints (`/freeswitch/schedule/status/<id>`,
 `/freeswitch/schedule/opening_hours/<id>`) expose nothing else. Dates
 and times are localized in the website visitor's language.
+
+The number picker lists only phone numbers with an enabled schedule. Website
+designers can select them without direct access to PBX settings or calendars.
+Phone Status refreshes every minute while the page is open. If the next
+opening is at least a week away, the status includes the date.

@@ -29,6 +29,38 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             'is_default': True,
         })
 
+    def test_repeated_inbound_event_routes_once_as_webhook_user(self):
+        message = self.env['connect.message'].with_user(
+            self.env.ref('connect.user_connect_webhook'))
+        event = {'data': {'event_type': 'message.received', 'payload': {
+            'id': 'telnyx-retry-message', 'text': 'New enquiry',
+            'from': {'phone_number': '+15550008884'},
+            'to': [{'phone_number': self.callerid.number}],
+        }}}
+        with patch.object(type(self.env['oduist.license']), 'check_license',
+                          return_value=True):
+            message._telnyx_receive(event)
+            message._telnyx_receive(event)
+        saved = message.sudo().search([('message_sid', '=', 'telnyx-retry-message')])
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved.res_model, 'res.partner')
+        self.assertTrue(saved.res_id)
+
+    def test_delivery_failure_exposes_sms_retry(self):
+        message = self.env['connect.message'].sudo().create({
+            'message_sid': 'telnyx-failed-message', 'message_type': 'sms',
+            'from_number': self.callerid.number, 'to_number': '+15550008888',
+        })
+        with patch.object(type(self.env['oduist.license']), 'check_license',
+                          return_value=True):
+            message._telnyx_receive({'data': {
+                'event_type': 'message.finalized',
+                'payload': {'id': message.message_sid,
+                            'to': [{'status': 'delivery_failed'}]},
+            }})
+        self.assertEqual(message.status, 'failed')
+        self.assertTrue(message.has_error)
+
     def test_send_falls_back_to_the_default_caller_id(self):
         captured = {}
 
@@ -71,7 +103,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             calls.append(path)
             return {'data': []}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response):
             self.env['connect.telnyx.whatsapp_sender'].sync()
             self.env['connect.telnyx.whatsapp_template'].sync()

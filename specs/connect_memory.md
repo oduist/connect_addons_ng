@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Memory
 - **Technical:** `connect_memory`
-- **Version:** 19.0.1.0.3
+- **Version:** 20.0.1.0.4
 - **Depends:** `connect`
 - **Python deps:** none
 - **Application:** True
@@ -30,7 +30,7 @@ modules** (`connect_memory_sale`, and future `connect_memory_crm`), never here.
 Design invariants:
 - **Capture never breaks the host operation.** Every capture path is wrapped in
   `try/except` and the license gate degrades to "allow" on any error.
-- **Idempotent.** `enqueue` deduplicates on `(dedup_key, content_hash)`; an
+- **Idempotent.** `_enqueue` deduplicates on `(dedup_key, content_hash)`; an
   edit (new `content_hash`) produces a new event.
 - **Provider-neutral.** The envelope carries an optional `engine`; the sidecar,
   not Odoo, decides how to load it.
@@ -54,6 +54,7 @@ Engine-neutral domain events emitted by Odoo, pulled/acked by the sidecar.
 |-------|------|-------|
 | `event_id` | Char | Required, indexed, UUID default; `unique(event_id)` constraint |
 | `dedup_key` | Char | Indexed; stable source id, e.g. `mail.message-42-c7` |
+| `dedup_slot` | Char | Unique hash of the source and content pair for new rows, kept on success and released on failure. Only pending events accept an acknowledgement. |
 | `content_hash` | Char | `sha256:<hex>` of the event text; detects edits |
 | `domain` | Char | Required, indexed; data domain (`partner`, `sale`, `account`, …) |
 | `kind` | Char | Required; event kind (`message`, `observation`, `state_change`, `lifecycle`, …) |
@@ -68,12 +69,12 @@ Engine-neutral domain events emitted by Odoo, pulled/acked by the sidecar.
 | `last_error` | Text | Last failure detail |
 
 Methods:
-- `enqueue(envelope)` — create one row; idempotent on `(dedup_key, content_hash)`
+- `_enqueue(envelope)` — create one row; idempotent on `(dedup_key, content_hash)`
   when both are set (an existing `pending`/`sent` row is returned unchanged).
-- `fetch_batch(limit=100, domain=None, engine=None)` — return pending rows as
+- `_fetch_batch(limit=100, domain=None, engine=None)` — return pending rows as
   dicts `{id, event_id, domain, kind, payload}`; engine filter matches the
   target engine **or** rows with no engine.
-- `ack(ids, ok=True, error=None)` — mark `sent` (with `sent_at`) or `failed`
+- `_ack(ids, ok=True, error=None)` — mark `sent` (with `sent_at`) or `failed`
   (bump `attempts`, store `last_error`).
 - `_cron_vacuum_sent(days=None)` — drop the bulky `payload` of `sent` rows older
   than `memory_outbox_retention_days`, keeping the dedup tombstone; `days=0`
@@ -98,9 +99,9 @@ Questions to the engine and their answers. `_order = "id desc"`.
 | `company_id` / `requested_by` | Many2one | Defaults to current company / user |
 | `done_at` | Datetime | Set on answer |
 
-Methods: `submit(query, query_type, scope, res_model, res_id, engine)` (creates a
-`pending` request); `claim_batch(limit=20, engine=None)` (flips to `processing`,
-returns `{id, request}`); `store_answer(inbox_id, answer, ok=True)` (writes
+Methods: `_submit(query, query_type, scope, res_model, res_id, engine)` (creates a
+`pending` request); `_claim_batch(limit=20, engine=None)` (flips to `processing`,
+returns `{id, request}`); `_store_answer(inbox_id, answer, ok=True)` (writes
 `answer`/`answer_text`, sets `done`/`failed`).
 
 ### `connect.memory.mixin` (AbstractModel) — models/memory_mixin.py
@@ -141,7 +142,7 @@ Historical replay of all partners' correspondence into the outbox.
   running/done/cancelled, counters `estimate`/`processed`/`enqueued`/`skipped`).
   `_process_batch` scans `mail.message` after the cursor, replays via each
   record's `_memory_should_capture(enforce_enabled=False)` + `_memory_targets` +
-  `_memory_build_envelope`, then `enqueue` (idempotent). `_cron_run` drains up to
+  `_memory_build_envelope`, then `_enqueue` (idempotent). `_cron_run` drains up to
   `batches_per_job=10` batches per running job, committing after each to stay
   resumable. Actions: `action_run_now`, `action_cancel`, `action_resume`.
 - `connect.memory.backfill.wizard` (TransientModel) — `date_from` (default −6
@@ -229,7 +230,12 @@ computes via `sudo()`, so the field is safe for any internal user.
 External pull-based gateway (`hindsight_gateway.py`) driving the Hindsight
 engine: `Dockerfile`, `docker-compose.yml`, `requirements.txt`, `SETUP.md`,
 `README.md`, `.env.example` (+ `.gitignore` ignoring the real `.env`). It polls
-`/connect_memory/outbox/fetch`, loads events into the engine, `ack`s them, and
+`/connect_memory/outbox/fetch`, loads events into the engine, `_ack`s them, and
 answers inbox requests via `/connect_memory/inbox/*`, authenticating with the
 shared `memory_service_token`. No Docker image is built/pushed by the module;
 the real `.env` is never committed.
+
+Queue helpers are private. Claims older than 30 minutes are eligible again.
+The partner backfill cursor advances by message ID after each full batch.
+Both backfill paths require enabled, licensed capture. The gateway filters by
+engine and uses the requested recall or reflect operation.

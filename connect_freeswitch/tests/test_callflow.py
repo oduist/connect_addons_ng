@@ -4,6 +4,7 @@ suite after the provider model separation, ADR-031)."""
 from odoo.tests import tagged
 from odoo import Command
 
+from odoo.addons.connect.models.license import set_system_param
 from .common import FsTestCommon
 
 
@@ -70,7 +71,7 @@ class TestFsCallflow(FsTestCommon):
         self.assertIn('respond', xml)
 
     def _enable_voicemail(self, callflow=None):
-        self.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(self.env,
             'web.base.url', 'https://odoo.test')
         self.env['connect.settings'].sudo().set_param(
             'freeswitch_webhook_token', 'token-token-token-token-token')

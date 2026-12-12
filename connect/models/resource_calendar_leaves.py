@@ -22,19 +22,19 @@ class ResourceCalendarLeaves(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
-        self.env['connect.schedule'].regenerate_slots_for_calendars(
+        self.env['connect.schedule'].sudo().regenerate_slots_for_calendars(
             records._schedule_affected_calendars())
         return records
 
     def write(self, vals):
         calendars_before = self._schedule_affected_calendars()
         res = super().write(vals)
-        self.env['connect.schedule'].regenerate_slots_for_calendars(
+        self.env['connect.schedule'].sudo().regenerate_slots_for_calendars(
             calendars_before | self._schedule_affected_calendars())
         return res
 
     def unlink(self):
         calendars = self._schedule_affected_calendars()
         res = super().unlink()
-        self.env['connect.schedule'].regenerate_slots_for_calendars(calendars)
+        self.env['connect.schedule'].sudo().regenerate_slots_for_calendars(calendars)
         return res

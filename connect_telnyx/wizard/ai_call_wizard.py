@@ -39,7 +39,7 @@ class TelnyxAICallWizard(models.TransientModel):
             self.partner, match_count=1 if self.partner else 0)
         dynamic_variables['odoo_partner_id'] = (
             str(self.partner.id) if self.partner else '')
-        response = self.env['connect.settings'].telnyx_api_request(
+        response = self.env['connect.settings']._telnyx_api_request(
             'POST', 'texml/ai_calls/{}'.format(self._texml_connection_id()),
             payload={
                 'From': self.caller_id.number,

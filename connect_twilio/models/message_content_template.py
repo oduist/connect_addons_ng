@@ -316,7 +316,15 @@ class ConnectMessageContentTemplate(models.Model):
                     raise ValidationError('Content can be modified only when status is Unsubmitted or Rejected.')
                 if changing_category and not category_allowed:
                     raise ValidationError('Category can be modified only when status is Unsubmitted/Rejected or when Approved with Allow Category Change.')
-        return super().write(vals)
+        result = super().write(vals)
+        if (content_fields - {'category'}).intersection(vals) and 'sid' not in vals:
+            # Twilio content is immutable. Keep the remote draft intact
+            # and submit a fresh content resource for the edited version.
+            for rec in self.filtered(lambda r: r.sid and r.status == 'unsubmitted'):
+                rec.with_context(skip_check=True).write({
+                    'sid': False, 'approval_create_link': False, 'approval_fetch': False,
+                })
+        return result
 
     @api.model
     def sync(self):

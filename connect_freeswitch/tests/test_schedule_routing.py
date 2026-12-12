@@ -40,23 +40,21 @@ class TestScheduleRouting(TransactionCase):
         # clock the test runs at.
         cls.open_calendar = cls.env["resource.calendar"].create({
             "name": "Always Open",
-            "tz": "UTC",
             "attendance_ids": [
                 (0, 0, {
-                    "name": "All day", "dayofweek": str(day),
+                    "dayofweek": str(day),
                     "hour_from": 0.0, "hour_to": 24.0,
                 }) for day in range(7)
             ],
         })
         cls.closed_calendar = cls.env["resource.calendar"].create({
             "name": "Always Closed",
-            "tz": "UTC",
             "attendance_ids": [],
         })
         cls.open_schedule = cls.env["connect.schedule"].create({
-            "name": "Open Schedule", "calendar_id": cls.open_calendar.id})
+            "name": "Open Schedule", "tz": "UTC", "calendar_id": cls.open_calendar.id})
         cls.closed_schedule = cls.env["connect.schedule"].create({
-            "name": "Closed Schedule", "calendar_id": cls.closed_calendar.id})
+            "name": "Closed Schedule", "tz": "UTC", "calendar_id": cls.closed_calendar.id})
 
         cls.number = cls.Number.create({
             "phone_number": "+41215121140",

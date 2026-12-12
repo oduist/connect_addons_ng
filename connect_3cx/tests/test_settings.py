@@ -34,7 +34,7 @@ class TestThreeCXSettings(ThreeCXTestCommon):
         self.assertTrue(set(self.settings_rec.display_threecx_api_key) == {'*'})
 
     def test_crm_template_render(self):
-        xml_text = self.Settings.threecx_get_crm_template()
+        xml_text = self.Settings._threecx_get_crm_template()
         # Placeholders substituted into the parameter defaults; the
         # request URLs reference the [OdooUrl] parameter.
         self.assertIn('Default="{}"'.format(ODOO_URL), xml_text)
@@ -57,7 +57,7 @@ class TestThreeCXSettings(ThreeCXTestCommon):
     def test_crm_template_requires_key(self):
         self.Settings.set_param('threecx_api_key', False)
         with self.assertRaises(ValidationError):
-            self.Settings.threecx_get_crm_template()
+            self.Settings._threecx_get_crm_template()
 
     def test_download_template_generates_missing_key(self):
         self.Settings.set_param('threecx_api_key', False)

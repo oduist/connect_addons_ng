@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """Recording flow tests: JWT-authenticated download into the attachment
 and attachment-based transcription (ADR-036)."""
-import base64
 from unittest.mock import MagicMock, patch
 
 from odoo.tests import tagged
+from odoo.tools.binary import BinaryBytes
 
 from .common import VonageTestCommon
 
@@ -56,7 +56,7 @@ class TestVonageRecording(VonageTestCommon):
             })
 
     def test_on_recording_event_queues_attachment_download(self):
-        self.env['connect.recording'].on_recording_event(recording_event())
+        self.env['connect.recording'].vonage_on_recording_event(recording_event())
         rec = self.env['connect.recording'].search(
             [('sid', '=', 'rec-uuid-1')])
         self.assertFalse(rec.vonage_downloaded)
@@ -72,12 +72,12 @@ class TestVonageRecording(VonageTestCommon):
         self.assertFalse(rec.media_url)
         self.assertTrue(rec.vonage_downloaded)
         self.assertEqual(
-            base64.b64decode(rec.recording_attachment), b'audio-bytes')
+            rec.recording_attachment.content, b'audio-bytes')
         # Transcription is off by default in the test settings.
         self.assertFalse(rec.transcription_pending)
 
     def test_download_failure_then_cron_retry(self):
-        self.env['connect.recording'].on_recording_event(
+        self.env['connect.recording'].vonage_on_recording_event(
             recording_event(recording_uuid='rec-uuid-2'))
         with self.mock_vonage_client() as client:
             client.voice.download_recording.side_effect = \
@@ -93,10 +93,10 @@ class TestVonageRecording(VonageTestCommon):
             self.env['connect.recording']._cron_download_vonage_recordings()
         self.assertTrue(rec.vonage_downloaded)
         self.assertEqual(
-            base64.b64decode(rec.recording_attachment), b'audio-bytes')
+            rec.recording_attachment.content, b'audio-bytes')
 
     def test_voicemail_recording_source(self):
-        self.env['connect.recording'].on_vm_recording_event(
+        self.env['connect.recording'].vonage_on_vm_recording_event(
             recording_event(recording_uuid='rec-vm-1'))
         rec = self.env['connect.recording'].search(
             [('sid', '=', 'rec-vm-1')])
@@ -104,8 +104,8 @@ class TestVonageRecording(VonageTestCommon):
 
     def test_recording_retry_is_idempotent(self):
         params = recording_event(recording_uuid='rec-retry-1')
-        self.env['connect.recording'].on_recording_event(params)
-        self.env['connect.recording'].on_recording_event(params)
+        self.env['connect.recording'].vonage_on_recording_event(params)
+        self.env['connect.recording'].vonage_on_recording_event(params)
         recordings = self.env['connect.recording'].search(
             [('sid', '=', 'rec-retry-1')])
         self.assertEqual(len(recordings), 1)
@@ -115,7 +115,7 @@ class TestVonageRecording(VonageTestCommon):
             skip_transcription=True).create({
                 'sid': 'rec-tr-1',
                 'call': self.call.id,
-                'recording_attachment': base64.b64encode(b'audio-bytes'),
+                'recording_attachment': BinaryBytes(b'audio-bytes'),
                 'recording_filename': 'rec-tr-1.mp3',
                 'vonage_downloaded': True,
             })

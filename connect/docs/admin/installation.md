@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Odoo 17.0, 18.0, or 19.0
+- Odoo 20.0 for this branch
 - Python packages: `phonenumbers`, `jinja2`, `httpx`, `openai`, `PyJWT`
 - A telephony provider: Twilio account, FreeSWITCH server, or an existing Asterisk PBX (several providers can be installed side by side)
 
@@ -56,6 +56,14 @@
     Each bridge depends only on `connect` plus its own Odoo app, so they are
     independent of the telephony provider you chose above and can be combined
     freely.
+
+## Upgrading an existing Odoo 20 database
+
+Upgrade the installed Connect modules before installing additional providers.
+This makes the new module catalog fields available to the installation wizard.
+If you used the separate `connect_s3` addon, include `connect_twilio` in the
+upgrade. Its migration retains the storage settings, menu and view. Do not
+uninstall the old addon manually.
 
 ## Post-Installation
 

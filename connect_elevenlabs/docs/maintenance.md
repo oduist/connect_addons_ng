@@ -29,7 +29,7 @@ in the core settings.
 
 ## Recordings & transcription
 
-When **Transcript Provider** is set to **ElevenLabs**, `connect.recording`'s
+When enabled and **Transcript Provider** is set to **ElevenLabs**, `connect.recording`'s
 `transcribe_recording` override downloads the recording media and transcribes it
 with ElevenLabs Speech-to-Text (`speech_to_text.convert`, model `scribe_v1`,
 diarization on), then writes an OpenAI-generated summary. With any other provider
@@ -39,7 +39,10 @@ without it, the core pipeline is always used.
 Post-call webhooks additionally persist the ElevenLabs conversation transcript
 and summary directly onto a `connect.recording` (with `skip_transcription`) so
 they appear on the call form and downstream hooks (e.g. Oduist Memory) fire —
-without re-transcribing audio ElevenLabs already transcribed.
+without re-transcribing audio ElevenLabs already transcribed. The Agent
+recording player appears only when the record contains audio. Ordinary
+transcription uses the provider’s recording storage, including attachments
+and private Twilio S3 recordings.
 
 !!! note "OpenAI stays in core"
     OpenAI summarisation lives in core `connect` because it is provider-agnostic.
@@ -50,10 +53,11 @@ without re-transcribing audio ElevenLabs already transcribed.
 1. A call arrives on a Twilio number or extension routed to the agent.
 2. `connect.twilio.number.render` (or the extension `dst`) calls
    `agent.render()`, which returns TwiML: `<Dial><Sip>` to
-   `sip.rtc.elevenlabs.io`. The SIP-URI user part is the called E.164 DID if a
-   real number was hit, otherwise the agent's registered **virtual number**. The
+   `sip.rtc.elevenlabs.io`. The SIP-URI user part is the selected agent’s registered
+   **virtual number**, including for a DID routed through an IVR. The
    `connect.call` id is handed to ElevenLabs as an `X-Connect-Call-Ref` SIP
-   header, and a Twilio-acceptable caller ID is resolved (falling back to the
+   header. The original Twilio leg travels in `X-Connect-Channel-Sid` for
+   transfers. A Twilio-acceptable caller ID is resolved (falling back to the
    default outgoing caller ID).
 3. ElevenLabs calls `POST /connect_elevenlabs/conversation_initiation` (agent
    token) to fetch dynamic variables — partner data, previous-conversation

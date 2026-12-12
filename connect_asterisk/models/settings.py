@@ -2,12 +2,12 @@
 import json
 import logging
 import uuid
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 import requests
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS, debug, strip_number
 
@@ -189,12 +189,12 @@ class Settings(models.Model):
         if not self.env.context.get("skip_protected_fields"):
             if any((k.startswith("asterisk_") and k not in status_fields) or
                    k == "display_asterisk_agent_token" for k in vals):
-                self.asterisk_agent_sync()
+                self._asterisk_agent_sync()
         return res
 
     @api.model
-    def asterisk_agent_request(self, path, payload=None, method="POST",
-                               timeout=6, raise_exc=True):
+    def _asterisk_agent_request(self, path, payload=None, method="POST",
+                                timeout=6, raise_exc=True):
         """Send an authenticated HTTP request to the sidecar agent.
 
         Returns the parsed JSON response (or raw text when not JSON).
@@ -213,7 +213,7 @@ class Settings(models.Model):
         try:
             response = requests.request(
                 method,
-                urljoin(agent_url, path),
+                agent_url.rstrip("/") + "/" + path.lstrip("/"),
                 headers={"Authorization": "Bearer {}".format(token or "")},
                 json=payload,
                 timeout=timeout,
@@ -233,7 +233,7 @@ class Settings(models.Model):
             return False
 
     @api.model
-    def asterisk_ami_action(self, action, timeout=5, raise_exc=True):
+    def _asterisk_ami_action(self, action, timeout=5, raise_exc=True):
         """Execute an AMI action on Asterisk through the agent.
 
         Args:
@@ -241,12 +241,12 @@ class Settings(models.Model):
         Returns the AMI response dict (or list of events) from the agent.
         """
         debug(self, "AMI action: {}".format(json.dumps(action)))
-        return self.asterisk_agent_request(
+        return self._asterisk_agent_request(
             "/ami_action", {"action": action},
             timeout=timeout, raise_exc=raise_exc)
 
     @api.model
-    def asterisk_agent_sync(self, scope="config"):
+    def _asterisk_agent_sync(self, scope="config"):
         """Schedule a sync notification to the agent after the commit.
 
         Multiple writes inside one transaction collapse into a single
@@ -282,7 +282,9 @@ class Settings(models.Model):
     def asterisk_ping_agent(self):
         """Settings form button: check agent liveness."""
         self.ensure_one()
-        result = self.asterisk_agent_request("/api/status", method="GET")
+        if not self.env.su and not self.env.user.has_group("connect.group_admin"):
+            raise AccessError("Only Connect administrators can check agent status.")
+        result = self._asterisk_agent_request("/api/status", method="GET")
         version = result.get("version") if isinstance(result, dict) else ""
         ami_ok = result.get("ami_connected") if isinstance(result, dict) else False
         self.write({
@@ -299,7 +301,9 @@ class Settings(models.Model):
     def check_asterisk_status(self):
         """Settings form button: fetch Asterisk core status via the agent."""
         self.ensure_one()
-        result = self.asterisk_ami_action({"Action": "CoreStatus"})
+        if not self.env.su and not self.env.user.has_group("connect.group_admin"):
+            raise AccessError("Only Connect administrators can check Asterisk status.")
+        result = self._asterisk_ami_action({"Action": "CoreStatus"})
         status = "UNKNOWN"
         if isinstance(result, dict):
             response = result.get("response")
@@ -324,6 +328,8 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'asterisk':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
+        if not self.sudo().get_param("asterisk_enabled"):
+            raise ValidationError("Asterisk is disabled.")
         self.env["oduist.license"].check_license("connect", silent=False)
         number = strip_number(number)
         if not number:
@@ -378,7 +384,7 @@ class Settings(models.Model):
                 "OtherChannelId": other_channel_id,
                 "Variable": variables,
             }
-            result = self.asterisk_ami_action(action, raise_exc=False)
+            result = self._asterisk_ami_action(action, raise_exc=False)
             if result is False or (
                     isinstance(result, dict)
                     and isinstance(result.get("response"), dict)
@@ -405,7 +411,7 @@ class Settings(models.Model):
         return True
 
     @api.model
-    def asterisk_get_agent_config(self):
+    def _asterisk_get_agent_config(self):
         """Config payload served to the agent on /asterisk/api/config."""
         get_param = self.sudo().get_param
         events = get_param("asterisk_events") or DEFAULT_ASTERISK_EVENTS
@@ -418,7 +424,8 @@ class Settings(models.Model):
             },
             "events": [e.strip() for e in events.split(",") if e.strip()],
             "recordings_enabled": bool(
-                get_param("asterisk_recordings_enabled")),
+                get_param("asterisk_enabled")
+                and get_param("asterisk_recordings_enabled")),
         }
 
     @api.model
@@ -434,7 +441,13 @@ class Settings(models.Model):
         proxy = get_param("asterisk_sip_proxy")
         if not proxy and websocket:
             proxy = urlsplit(websocket).hostname or ""
+        try:
+            originate = self._get_originate_provider() == "asterisk"
+        except UserError:
+            # Several providers are installed and none is selected.
+            originate = False
         return {
+            "originate": originate,
             "phone_enabled": bool(get_param("asterisk_enabled"))
                              and bool(get_param("asterisk_phone_enabled")),
             "user_agent": {

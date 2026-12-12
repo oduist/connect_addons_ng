@@ -2,7 +2,7 @@
 
 import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
-import {Component, markup, onWillStart, proxy, signal} from "@odoo/owl";
+import {Component, markup, onWillStart, onPatched, proxy, signal} from "@odoo/owl";
 
 /**
  * The "Book" client action: a two-pane documentation viewer.
@@ -24,6 +24,7 @@ export class BookApp extends Component {
         });
         this.contentRef = signal.ref();
 
+        onPatched(() => this.scrollToHeading());
         onWillStart(async () => {
             const data = await rpc(this.constructor.endpoint);
             this.state.modules = data.modules || [];
@@ -94,6 +95,14 @@ export class BookApp extends Component {
         }
     }
 
+    scrollToHeading() {
+        if (this.heading && this.contentRef()) {
+            const target = this.contentRef().querySelector("#" + CSS.escape(this.heading));
+            target?.scrollIntoView({ block: "start" });
+            this.heading = null;
+        }
+    }
+
     onSearch(ev) {
         this.state.search = ev.target.value;
     }
@@ -113,7 +122,14 @@ export class BookApp extends Component {
             return;
         }
         ev.preventDefault();
+        const current = this.state.activeId;
         this.selectPage(anchor.dataset.bookPage);
+        if (this.state.activeId === anchor.dataset.bookPage) {
+            this.heading = anchor.getAttribute("href").slice(1);
+            if (current === this.state.activeId) {
+                this.scrollToHeading();
+            }
+        }
     }
 }
 

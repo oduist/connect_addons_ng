@@ -80,7 +80,7 @@
             <!-- Dialling something that matches nobody is still a valid thing to do -->
             <t t-if="this.isForward">
                 <div class="o_csp_sectionhead">Or dial a number</div>
-                <div class="o_csp_row" t-on-click="this._contactCall">
+                <div class="o_csp_row" t-on-click="() => this._onClickContact(this.state.searchQuery)">
                     <span class="o_csp_av"><t t-call="connect_twilio.icon_keypad"/></span>
                     <div class="o_csp_rowmain">
                         <div class="o_csp_n">Forward to what you typed</div>

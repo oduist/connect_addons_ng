@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 from datetime import datetime, timedelta, time
+from zoneinfo import ZoneInfo
 
 import pytz
 from markupsafe import Markup, escape
@@ -71,7 +72,7 @@ class Schedule(models.Model):
     @api.model
     def _get_horizon_days(self):
         try:
-            return int(get_system_param(self.env, 
+            return int(get_system_param(self.env,
                 HORIZON_PARAM, DEFAULT_HORIZON_DAYS))
         except (TypeError, ValueError):
             return DEFAULT_HORIZON_DAYS
@@ -88,7 +89,13 @@ class Schedule(models.Model):
         self.ensure_one()
         tz = self._get_tz()
         start_dt = tz.localize(datetime.combine(date_start, time.min))
-        stop_dt = start_dt + timedelta(days=days)
+        stop_dt = tz.localize(datetime.combine(date_start + timedelta(days=days), time.min))
+        # The Odoo 20 calendar attaches tzinfo directly to each local
+        # attendance. Use ZoneInfo so DST changes apply within the horizon.
+        if release.version_info[0] >= 20:
+            zone = ZoneInfo(self.tz or 'UTC')
+            start_dt = start_dt.astimezone(zone)
+            stop_dt = stop_dt.astimezone(zone)
         calendar = self.calendar_id
         attendances = calendar._attendance_intervals_batch(
             start_dt, stop_dt)[False]
@@ -121,7 +128,7 @@ class Schedule(models.Model):
         for offset in range(days):
             day = date_start + timedelta(days=offset)
             day_start = tz.localize(datetime.combine(day, time.min))
-            day_stop = day_start + timedelta(days=1)
+            day_stop = float_to_local_datetime(day, 24.0, tz)
             day_att = [(s, e) for s, e, _r in attendances
                        if s < day_stop and e > day_start]
             day_leaves = [(max(s, day_start), min(e, day_stop), r)
@@ -288,7 +295,7 @@ class Schedule(models.Model):
             for day in rec.get_day_data(today, horizon):
                 day_start = tz.localize(
                     datetime.combine(day['date'], time.min))
-                day_stop = day_start + timedelta(days=1)
+                day_stop = float_to_local_datetime(day['date'], 24.0, tz)
                 for start, stop in day['windows']:
                     vals_list.append({
                         'schedule_id': rec.id,

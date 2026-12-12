@@ -8,11 +8,11 @@ _logger = logging.getLogger(__name__)
 class AccountMove(models.Model):
     _inherit = "account.move"
 
-    def action_post(self):
-        res = super().action_post()
+    def _post(self, soft=True):
+        res = super()._post(soft=soft)
         if self.env["connect.memory.mixin"]._memory_enabled():
             try:  # capture must never break posting (ADR-009)
-                self._memory_sale_capture_posted()
+                res.filtered(lambda move: move.state == "posted")._memory_sale_capture_posted()
             except Exception:
                 _logger.exception("memory_sale: invoice post capture failed")
         return res

@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-import base64
 from unittest.mock import MagicMock, patch
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
+from odoo.addons.connect.models.license import set_system_param
 from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
 
@@ -17,7 +17,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'connect.api_url', 'https://odoo.example.test/')
         cls.env['connect.settings'].sudo().set_param(
             'telnyx_api_key', 'test-api-key')
@@ -210,7 +210,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             return {'data': {'id': self.assistant.sid, 'name': 'Support Agent',
                              'instructions': 'Help the caller.'}}
 
-        with patch.object(Settings, 'telnyx_api_request', autospec=True,
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response), patch.object(
                               CoreSettings, 'connect_notify', autospec=True):
             self.assistant._update_remote()
@@ -252,7 +252,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             'CallStatus': 'initiated',
         }
         with patch.object(
-                type(self.env['connect.call']), 'on_telnyx_call_status',
+                type(self.env['connect.call']), '_on_telnyx_call_status',
                 autospec=True):
             xml = self.domain.route_call(request)
         self.assertIn('<AIAssistant id="assistant-test"', xml)
@@ -343,7 +343,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         with patch.object(
                 type(self.env['connect.channel']), 'process_channel_event',
                 autospec=True, return_value=channel):
-            self.env['connect.call'].on_telnyx_call_status(
+            self.env['connect.call']._on_telnyx_call_status(
                 self._conversation_ended_params('greeting_error'))
 
         self.assertTrue(call.has_error)
@@ -368,7 +368,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         with patch.object(
                 type(self.env['connect.channel']), 'process_channel_event',
                 autospec=True, return_value=channel):
-            self.env['connect.call'].on_telnyx_call_status(
+            self.env['connect.call']._on_telnyx_call_status(
                 self._conversation_ended_params('user_hangup'))
 
         self.assertFalse(call.has_error)
@@ -386,7 +386,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         with patch.object(
                 assistant_model, '_update_remote', autospec=True,
                 return_value=True) as update_mock, patch.object(
-                    Settings, 'telnyx_api_request', autospec=True
+                    Settings, '_telnyx_api_request', autospec=True
                 ) as request_mock:
             self.env['connect.telnyx.ai_assistant'].sync()
         self.assertTrue(update_mock.called)
@@ -405,7 +405,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             return {}
 
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response):
             settings.set_param(
                 'telnyx_ai_summary_instructions', 'Summarize in Polish.')
@@ -435,7 +435,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         settings.set_param('telnyx_ai_summary_insight_id', False)
 
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True
+                Settings, '_telnyx_api_request', autospec=True
         ) as request_mock:
             settings.set_param(
                 'telnyx_ai_summary_instructions', 'Summarize in German.')
@@ -461,7 +461,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             return {}
 
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response):
             group_id = self.env[
                 'connect.telnyx.ai_assistant']._ensure_summary_group()
@@ -498,7 +498,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         settings.set_param('telnyx_auto_sync', False)
         try:
             with patch.object(
-                    Settings, 'telnyx_api_request', autospec=True
+                    Settings, '_telnyx_api_request', autospec=True
             ) as request_mock:
                 assistant = self.env['connect.telnyx.ai_assistant'].create({
                     'name': 'Local Draft Agent',
@@ -542,7 +542,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             return {'call_sid': 'v3:test-ai-call'}
 
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response):
             wizard.action_call()
         channel = self.env['connect.channel'].search([
@@ -553,11 +553,11 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
     def test_contact_tool_is_allowlisted(self):
         partner = self.env['res.partner'].create({
             'name': 'AI Caller', 'phone': '+15550002222'})
-        result = self.assistant.execute_tool(
+        result = self.assistant._execute_tool(
             'lookup_contact', {'phone': '+15550002222'})
         self.assertTrue(result['found'])
         self.assertEqual(result['partner_id'], partner.id)
-        result = self.assistant.execute_tool(
+        result = self.assistant._execute_tool(
             'add_contact_note', {
                 'phone': '+15550002222', 'note': 'Requested a callback.'})
         self.assertTrue(result['ok'])
@@ -578,7 +578,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             'status': 'in-progress',
             'technical_direction': 'inbound',
         })
-        result = self.assistant.execute_tool(
+        result = self.assistant._execute_tool(
             'register_call_request', {
                 'title': 'Pricing request',
                 'summary': 'Caller needs a quote for ten seats.',
@@ -598,7 +598,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             '+15550006666')
         self.assertFalse(partner)
         self.assertEqual(match_count, 2)
-        result = self.assistant.execute_tool(
+        result = self.assistant._execute_tool(
             'lookup_contact', {'phone': '+15550006666'})
         self.assertFalse(result['found'])
         self.assertTrue(result['ambiguous'])
@@ -685,7 +685,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             }}
 
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response):
             self.assistant._update_remote()
         tool_payload = next(
@@ -711,6 +711,47 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         })
         payload = self.assistant._transfer_tool_payload()
         self.assertIsNone(payload['transfer']['warm_message_delay_ms'])
+
+    def test_phone_pair_alone_cannot_identify_a_conversation(self):
+        calls = self.env['connect.call']
+        call = calls.create({
+            'caller': '+15550003333', 'called': '+15550004444',
+            'status': 'completed', 'direction': 'incoming',
+            'telnyx_ai_conversation_id': 'existing-conversation',
+        })
+        self.assertFalse(calls._telnyx_find_ai_call({
+            'id': 'delayed-conversation',
+            'metadata': {
+                'telnyx_agent_target': call.called,
+                'telnyx_end_user_target': call.caller,
+            },
+        }))
+
+    def test_outbound_contact_tool_uses_customer_number(self):
+        customer = self.env['res.partner'].create({
+            'name': 'Customer', 'phone': '+15550009991'})
+        self.env['connect.channel'].create({
+            'sid': 'v3:outbound-tool', 'caller': '+15550009992',
+            'called': customer.phone, 'technical_direction': 'outbound-api',
+            'status': 'in-progress',
+        })
+        result = self.assistant._execute_tool(
+            'lookup_contact', {}, call_control_id='v3:outbound-tool')
+        self.assertEqual(result['partner_id'], customer.id)
+
+    def test_expired_lookup_budget_preserves_transfer_fallback(self):
+        manager = self._create_web_phone_user('ai_late_manager')
+        with patch.object(type(manager), '_telnyx_registration_status') as poll:
+            target = manager._telnyx_transfer_target(deadline=0)
+        poll.assert_not_called()
+        self.assertEqual(target['registration'], 'unknown')
+
+    def test_insight_failure_does_not_abort_account_sync(self):
+        with patch.object(type(self.assistant), '_ensure_summary_group',
+                          side_effect=ValidationError('AI unavailable')), patch.object(
+                              type(self.env['connect.settings']), 'connect_notify') as notify:
+            self.assertTrue(self.assistant.sync())
+        self.assertTrue(notify.called)
 
     def test_conversation_sync_is_idempotent(self):
         call = self.env['connect.call'].create({
@@ -748,10 +789,13 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             }]}
 
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response):
-            self.env['connect.call'].telnyx_sync_ai_conversation(conversation)
-            self.env['connect.call'].telnyx_sync_ai_conversation(conversation)
+            self.env['connect.call']._telnyx_sync_ai_conversation(conversation)
+            self.assertIn('Issue resolved.', call.summary)
+            call.summary = 'Reviewed by a manager.'
+            self.env['connect.call']._telnyx_sync_ai_conversation(conversation)
+            self.assertIn('Reviewed by a manager.', call.summary)
         recordings = self.env['connect.recording'].search([
             ('sid', '=', 'conversation-test'), ('source', '=', 'telnyx-ai')])
         self.assertEqual(len(recordings), 1)
@@ -803,11 +847,11 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             },
         }
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response):
             recording = self.env[
                 'connect.call'
-            ].telnyx_apply_ai_insights(event)
+            ]._telnyx_apply_ai_insights(event)
 
         self.assertTrue(recording)
         self.assertEqual(recording.call, call)
@@ -874,15 +918,15 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         download.headers = {'Content-Length': '5'}
         download.iter_content.return_value = [b'AUDIO']
         with patch.object(
-                Settings, 'telnyx_api_request', autospec=True,
+                Settings, '_telnyx_api_request', autospec=True,
                 side_effect=api_response), patch(
                     'odoo.addons.connect_telnyx.models.recording.requests.get',
                     return_value=download,
                 ) as get_audio:
             recording = self.env[
                 'connect.call'
-            ].telnyx_sync_ai_conversation(conversation)
-            self.env['connect.call'].telnyx_sync_ai_conversation(conversation)
+            ]._telnyx_sync_ai_conversation(conversation)
+            self.env['connect.call']._telnyx_sync_ai_conversation(conversation)
 
         get_audio.assert_called_once_with(
             'https://example.test/audio.mp3', stream=True, timeout=30)
@@ -890,7 +934,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         self.assertEqual(recording.telnyx_recording_id, 'recording-audio')
         self.assertEqual(recording.recording_filename, 'recording-audio.mp3')
         self.assertEqual(
-            base64.b64decode(recording.recording_attachment), b'AUDIO')
+            recording.recording_attachment.content, b'AUDIO')
         self.assertEqual(recording.duration, 4)
         self.assertFalse(recording.media_url)
         self.assertFalse(recording.transcription_pending)

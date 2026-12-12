@@ -387,9 +387,18 @@ class TestFirewallEventUnbanAction(TransactionCase):
         """IPv6 colons must be percent-encoded in the DELETE URL path."""
         with mock.patch(
             "odoo.addons.connect_freeswitch.models.firewall.requests.delete",
-            return_value=mock.Mock(status_code=200),
+            return_value=mock.Mock(status_code=200, json=lambda: {"removed": True}),
         ) as patched:
             ok, message = self.Agent._call_service_unban("2001:db8::66")
         self.assertTrue(ok, message)
         called_url = patched.call_args[0][0]
         self.assertIn("/firewall/api/bans/2001%3Adb8%3A%3A66", called_url)
+
+    def test_unban_rejected_by_service(self):
+        with mock.patch(
+            "odoo.addons.connect_freeswitch.models.firewall.requests.delete",
+            return_value=mock.Mock(status_code=200, json=lambda: {"removed": False}),
+        ):
+            ok, message = self.Agent._call_service_unban("192.0.2.42")
+        self.assertFalse(ok)
+        self.assertTrue(message)

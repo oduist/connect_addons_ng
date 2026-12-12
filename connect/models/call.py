@@ -18,6 +18,9 @@ class Call(models.Model):
     channels = fields.One2many('connect.channel', 'call', readonly=True)
     recording = fields.Many2one('connect.recording', compute='_get_recording_data')
     transcript = fields.Text(default='')
+    # Source IDs outlive automatic audio deletion.
+    transcript_recording_id = fields.Integer(copy=False, readonly=True)
+    summary_recording_id = fields.Integer(copy=False, readonly=True)
     if release.version_info[0] >= 17.0:
         recording_widget = fields.Html(compute='_get_recording_data', sanitize=False)
     else:
@@ -55,6 +58,14 @@ class Call(models.Model):
     else:
         voicemail_widget = fields.Char(compute='_get_voicemail_widget', string='VoiceMail')
     ref = fields.Reference(selection=[('res.partner', 'Partner')], compute='_get_ref')
+    # The record a click-to-call was started from (any mail.thread model).
+    # Its chatter, and its contact's, receive the call log and the summary.
+    origin_model = fields.Char(string='Origin Model', readonly=True, index=True)
+    origin_res_id = fields.Many2oneReference(
+        string='Origin Record ID', model_field='origin_model', readonly=True)
+    origin_ref = fields.Reference(
+        string='Called From', selection='_selection_origin_models',
+        compute='_compute_origin_ref')
     has_error = fields.Boolean(index=True)
     error_code = fields.Char(readonly=True)
     error_message = fields.Text(readonly=True)
@@ -69,6 +80,87 @@ class Call(models.Model):
                 logger.exception('Call name compute error:')
                 rec.name = str(rec.id)
 
+    @api.model
+    def _selection_origin_models(self):
+        return [(m.model, m.name) for m in self.env['ir.model'].sudo().search([])]
+
+    @api.depends('origin_model', 'origin_res_id')
+    def _compute_origin_ref(self):
+        for rec in self:
+            origin = rec._get_origin_record()
+            rec.origin_ref = '{},{}'.format(origin._name, origin.id) if origin else False
+
+    def _get_origin_record(self):
+        """The click-to-call origin record, or None if unset or deleted."""
+        self.ensure_one()
+        if not (self.origin_model and self.origin_res_id) or self.origin_model not in self.env:
+            return None
+        return self.env[self.origin_model].sudo().browse(self.origin_res_id).exists() or None
+
+    def _assign_originate_origin(self):
+        """Claim the pending click-to-call origin of the calling PBX user."""
+        for call in self:
+            if call.origin_model or call.direction != 'outgoing':
+                continue
+            pbx_user = call.caller_pbx_user or call.caller_user.connect_user[:1]
+            if not pbx_user:
+                continue
+            origin = pbx_user.sudo()._pop_originate_origin(call.called)
+            if origin:
+                call.write({
+                    'origin_model': origin['model'],
+                    'origin_res_id': origin['res_id'],
+                })
+
+    def _match_call_records(self):
+        """Let bridges link existing records even on a terminal first event."""
+        self.ensure_one()
+
+    def _get_registration_targets(self):
+        """Records whose chatter receives this call's log and summary.
+
+        Core returns the click-to-call origin and the call's partner. Bridge
+        modules (connect_crm, connect_sale, ...) append their linked record.
+        Contacts of these records are added and duplicates removed by
+        _get_registration_records().
+        """
+        self.ensure_one()
+        targets = []
+        origin = self._get_origin_record()
+        if origin:
+            targets.append(origin)
+        if self.partner:
+            targets.append(self.partner)
+        return targets
+
+    @api.model
+    def _get_record_contact(self, record):
+        """The contact (res.partner) a record points to, if it has one."""
+        if record._name == 'res.partner':
+            return None
+        for fname in ('partner_id', 'partner'):
+            field = record._fields.get(fname)
+            if field and field.type == 'many2one' and field.comodel_name == 'res.partner':
+                return record[fname] or None
+        return None
+
+    def _get_registration_records(self):
+        """Registration targets plus their contacts, chatter-capable and
+        without duplicates, in a stable order."""
+        self.ensure_one()
+        records, seen = [], set()
+        for target in self._get_registration_targets():
+            for rec in (target, self._get_record_contact(target)):
+                if not rec or not hasattr(rec, 'message_post'):
+                    continue
+                key = (rec._name, rec.id)
+                if key in seen:
+                    continue
+                seen.add(key)
+                records.append(rec)
+        return records
+
+    @api.depends('partner')
     def _get_ref(self):
         for rec in self:
             if rec.partner:
@@ -93,13 +185,8 @@ class Call(models.Model):
     def _get_voicemail_widget(self):
         proxy_recordings = self.env['connect.settings'].sudo().get_param('proxy_recordings')
         for rec in self:
-            if rec.voicemail_url:
-                if rec.voicemail_url.startswith('/'):
-                    media_url = rec.voicemail_url
-                elif proxy_recordings:
-                    media_url = '/connect/voicemail/{}'.format(rec.id)
-                else:
-                    media_url = rec.voicemail_url
+            media_url = rec._get_voicemail_src(proxy_recordings)
+            if media_url:
                 # voicemail_url is webhook-supplied; escape it before it
                 # lands in the sanitize=False Html field (stored XSS).
                 rec.voicemail_widget = '<audio id="sound_file" preload="auto" ' \
@@ -108,6 +195,31 @@ class Call(models.Model):
                     '</audio>'.format(escape(media_url))
             else:
                 rec.voicemail_widget = ''
+
+    def _get_voicemail_src(self, proxy_recordings):
+        """Return the URL the voicemail player should point at, '' if none.
+
+        Runs while rendering, so it must not call provider APIs. Seam:
+        providers with short-lived links (connect_telnyx) always return the
+        proxy route, which fetches a fresh link on playback.
+        """
+        self.ensure_one()
+        if not self.voicemail_url:
+            return ''
+        if self.voicemail_url.startswith('/'):
+            return self.voicemail_url
+        if proxy_recordings:
+            return '/connect/voicemail/{}'.format(self.id)
+        return self.voicemail_url
+
+    def _get_voicemail_download_url(self):
+        """Return the provider URL to download the voicemail from now.
+
+        Called only by the proxy route on playback. Seam: see
+        connect.recording._get_media_download_url().
+        """
+        self.ensure_one()
+        return self.voicemail_url
 
     @api.depends('voicemail_url')
     def _get_voicemail_icon(self):
@@ -184,12 +296,14 @@ class Call(models.Model):
             logger.warning('Channel %s has no associated call.', channel.id)
             return False
 
-        # Update call status from the latest channel
-        channel.call.status = channel.call.channels.sorted(
-            key='id', reverse=True)[0].status
-        # Update call duration from the first channel
-        channel.call.duration = channel.call.channels.sorted(
-            key='id', reverse=False)[0].duration
+        # A later canceled sibling must not hide a successful ring-group leg.
+        # The inbound parent can complete even when nobody answered.
+        legs = channel.call.channels.sorted(key='id', reverse=True)
+        answered = legs.filtered(
+            lambda leg: leg.status == 'completed' and leg.parent_channel)[:1]
+        outcome = answered or legs[:1]
+        channel.call.status = outcome.status
+        channel.call.duration = legs[-1].duration
 
         # Set called from 2nd leg for click2call external calls
         if (channel.parent_channel
@@ -206,7 +320,7 @@ class Call(models.Model):
 
         # Set the answered user on completed calls
         if channel.call.status == 'completed':
-            answered_pbx_user = channel.call.channels[0].called_pbx_user
+            answered_pbx_user = outcome.called_pbx_user
             if answered_pbx_user:
                 channel.call.answered_pbx_user = answered_pbx_user
                 channel.call.answered_user = answered_pbx_user.user
@@ -222,6 +336,15 @@ class Call(models.Model):
                 'error_code': error_data.get('error_code'),
                 'error_message': error_data.get('error_message'),
             })
+
+        # Link an outgoing click-to-call to the record it was started from,
+        # before the call is registered in any chatter.
+        try:
+            channel.call._assign_originate_origin()
+        except Exception:
+            logger.exception('Cannot assign the click-to-call origin')
+
+        channel.call.sudo()._match_call_records()
 
         # Register call when ALL channels have ended
         if channel.status in CALL_END_STATUSES:
@@ -269,11 +392,14 @@ class Call(models.Model):
                         notify_users.append(user)
             if channel.call.partner:
                 message.insert(3, 'partner: {}, '.format(channel.call.partner.name))
+            records = channel.call._get_registration_records()
+            if records:
                 final_message = ' '.join(message)
                 if final_message.endswith(', '):
                     final_message = final_message[:-2] + '.'
-                channel.call.register_call_post_message(
-                    channel.call.partner, body=final_message, subtype_xmlid='mail.mt_note')
+                for record in records:
+                    channel.call.register_call_post_message(
+                        record, body=final_message, subtype_xmlid='mail.mt_note')
             statuses = ['completed']
             if channel.call.direction == 'incoming' and channel.call.status not in statuses and notify_users:
                 debug(self, 'Missed call notification to users: {}'.format(notify_users))
@@ -309,17 +435,21 @@ class Call(models.Model):
             logger.error('Cannot register summary: %s', e)
 
     @api.constrains('summary')
-    def register_partner_call_summary(self):
-        reload_view = False
+    def register_call_summary(self):
+        """Post the summary to every registration record (origin, partner,
+        bridge records and their contacts), once per record."""
         register_summary = self.env['connect.settings'].sudo().get_param('register_summary')
         if not register_summary:
             return
+        reload_models = set()
         for rec in self:
-            if rec.partner and rec.summary:
-                self.register_summary_to_rec(rec.partner, rec.summary)
-                reload_view = True
-        if reload_view:
-            self.env['connect.settings'].connect_reload_view('res.partner')
+            if not rec.summary:
+                continue
+            for record in rec._get_registration_records():
+                self.register_summary_to_rec(record, rec.summary)
+                reload_models.add(record._name)
+        for model in reload_models:
+            self.env['connect.settings'].connect_reload_view(model)
 
     def create_partner_button(self):
         self.ensure_one()
@@ -371,7 +501,9 @@ class Call(models.Model):
         for call in calls:
             call_data = call.read(read_fields)[0]
             if call.called_users:
-                call_data.update({'called_users': list(call.called_users.read(['id', 'name'])[0].values())})
+                # Widgets expect a single [id, name] pair for direction and redial.
+                recipient = self.env.user if self.env.user in call.called_users else call.called_users[:1]
+                call_data['called_users'] = [recipient.id, recipient.name]
             payload.append(call_data)
         return payload
 

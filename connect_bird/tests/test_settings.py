@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
-from odoo.tests import tagged
-from odoo.exceptions import ValidationError
+from odoo.tests import tagged, new_test_user
+from odoo.exceptions import AccessError, ValidationError
 
-from .common import BirdTestCommon, FakeResponse
+from odoo.addons.connect.models.license import set_system_param
+from .common import BirdTestCommon, FakeResponse, BirdApiMock, patch_bird_request
 
 
 @tagged('at_install', '-post_install')
@@ -17,7 +18,7 @@ class TestBirdSettings(BirdTestCommon):
 
     def test_bird_request_url_and_headers(self):
         with self._patch_httpx(FakeResponse(200, {'ok': True})) as req:
-            res = self.env['connect.settings'].bird_request('GET', '/numbers')
+            res = self.env['connect.settings']._bird_request('GET', '/numbers')
         self.assertEqual(res, {'ok': True})
         args, kwargs = req.call_args
         self.assertEqual(args[0], 'GET')
@@ -33,7 +34,7 @@ class TestBirdSettings(BirdTestCommon):
             content=b'x')
         with self._patch_httpx(response):
             with self.assertRaises(ValidationError):
-                self.env['connect.settings'].bird_request('POST', '/numbers')
+                self.env['connect.settings']._bird_request('POST', '/numbers')
 
     def test_bird_request_nested_error_details(self):
         # Live platform error envelope: {"error": {message, details[]}}.
@@ -45,32 +46,32 @@ class TestBirdSettings(BirdTestCommon):
         }}, content=b'x')
         with self._patch_httpx(response):
             with self.assertRaises(ValidationError) as cm:
-                self.env['connect.settings'].bird_request(
+                self.env['connect.settings']._bird_request(
                     'POST', '/sms/messages')
         self.assertIn("missing property 'to'", str(cm.exception))
 
     def test_bird_request_error_silent(self):
         response = FakeResponse(500, ValueError('no json'), content=b'oops')
         with self._patch_httpx(response):
-            res = self.env['connect.settings'].bird_request(
+            res = self.env['connect.settings']._bird_request(
                 'POST', '/numbers', raise_exc=False)
         self.assertIs(res, False)
 
     def test_bird_request_requires_credentials(self):
         self.env['connect.settings'].sudo().set_param('bird_access_key', False)
         with self.assertRaises(ValidationError):
-            self.env['connect.settings'].bird_request('GET', '/numbers')
+            self.env['connect.settings']._bird_request('GET', '/numbers')
 
     def test_base_url_override(self):
-        self.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(self.env,
             'connect.bird_api_url', 'https://mock.example.com')
         try:
             with self._patch_httpx(FakeResponse(200, {})) as req:
-                self.env['connect.settings'].bird_request('GET', '/numbers')
+                self.env['connect.settings']._bird_request('GET', '/numbers')
             self.assertEqual(
                 req.call_args[0][1], 'https://mock.example.com/v1/numbers')
         finally:
-            self.env['ir.config_parameter'].sudo().set_param(
+            set_system_param(self.env,
                 'connect.bird_api_url', '')
 
     def test_bird_paginate(self):
@@ -87,7 +88,7 @@ class TestBirdSettings(BirdTestCommon):
 
         with patch('odoo.addons.connect_bird.models.settings.httpx.request',
                    side_effect=fake_request):
-            items = list(self.env['connect.settings'].bird_paginate('/numbers'))
+            items = list(self.env['connect.settings']._bird_paginate('/numbers'))
         self.assertEqual([i['id'] for i in items], ['a', 'b', 'c'])
         self.assertEqual(calls[1].get('starting_after'), 'cur-1')
 
@@ -96,3 +97,60 @@ class TestBirdSettings(BirdTestCommon):
         rec.write({'display_bird_access_key': 'secret-key-1'})
         self.assertEqual(rec.bird_access_key, 'secret-key-1')
         self.assertEqual(rec.display_bird_access_key, '*' * len('secret-key-1'))
+
+    def test_clearing_display_fields_removes_secrets(self):
+        self.settings.write({
+            'display_bird_access_key': False,
+            'display_bird_webhook_signing_key': '',
+        })
+        self.assertFalse(self.settings.bird_access_key)
+        self.assertFalse(self.settings.bird_webhook_signing_key)
+
+    def test_partial_number_sync_does_not_remove_senders(self):
+        keep = self._make_number('+15559876', is_default=True)
+        user = self._create_connect_user('bird_partial', bird_message_number=keep.id)
+
+        def pages(payload, params):
+            if params.get('starting_after'):
+                return False
+            return {'data': [{'number': '+15559877'}], 'next_cursor': 'page2'}
+
+        mock = BirdApiMock({('GET', '/numbers'): pages})
+        with patch_bird_request(mock):
+            self.assertFalse(self.env['connect.bird.number'].sync())
+        self.assertTrue(keep.exists())
+        self.assertEqual(user.bird_message_number, keep)
+
+    def test_sync_warns_when_api_unavailable(self):
+        with patch_bird_request(BirdApiMock(default=False)), patch.object(
+                type(self.settings), 'connect_notify') as notify:
+            self.settings.sync_bird()
+        self.assertTrue(notify.call_args.kwargs['warning'])
+
+    def test_sync_is_admin_only(self):
+        user = self._create_connect_user('bird_sync_user').user
+        mock = BirdApiMock()
+        with patch_bird_request(mock):
+            for model in ('connect.bird.number', 'connect.bird.message_template'):
+                with self.assertRaises(AccessError):
+                    self.env[model].with_user(user).sync()
+            with self.assertRaises(AccessError):
+                self.settings.with_user(user).sync_bird()
+        self.assertFalse(mock.calls)
+
+    def test_private_provider_methods(self):
+        for model, methods in (
+                ('connect.settings', ['bird_request', 'bird_paginate']),
+                ('connect.message', ['receive_bird', 'update_bird_status']),
+                ('connect.call', ['on_bird_call_event']),
+                ('connect.channel', ['on_bird_call_event'])):
+            for name in methods:
+                self.assertFalse(hasattr(self.env[model], name))
+
+    def test_non_connect_sms_wizard(self):
+        other = new_test_user(self.env, login='bird_non_connect', groups='base.group_user')
+        number = self._make_number('+15559090')
+        choices = self.env['sms.composer'].with_user(other)._list_all_numbers()
+        self.assertNotIn(number.number, dict(choices))
+        with self.assertRaises(AccessError):
+            self.env['connect.message'].with_user(other).send_bird('+15550000', 'No')

@@ -1,3 +1,6 @@
+from unittest.mock import patch
+
+from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
 from .common import ConnectCrmTestCommon
@@ -5,47 +8,32 @@ from .common import ConnectCrmTestCommon
 
 @tagged('post_install', '-at_install', 'connect_crm_process_event')
 class TestProcessCallEvent(ConnectCrmTestCommon):
-    """Exercise the incremental logic added by connect_crm on top of
-    connect.call.process_call_event: source-by-called lookup and
-    lead-by-caller lookup.
-
-    We call into the CRM-specific branches directly rather than trying
-    to fabricate the whole channel/register_call path from scratch,
-    because that path is already covered by the core connect tests.
-    """
-
     def test_incoming_assigns_source_and_lead(self):
         source = self.Source.create({
             'name': 'CampaignA', 'phone': '+380440000099',
         })
         lead = self._create_lead(
             name='Caller with lead', phone='+380671313131')
-        call = self._create_call(
-            caller='+380671313131',
-            called='+380440000099',
-            direction='incoming',
-            status='completed',
-        )
-        # Mirror the CRM extension in process_call_event (without mocking
-        # the full super().process_call_event pipeline).
-        if call.direction == 'incoming' and not call.source:
-            call.source = self.Source.sudo().search(
-                [('phone', '=', call.called)], limit=1)
-        if not call.lead:
-            call.lead = self.Lead.get_lead_by_number(call.caller)
-
-        self.assertEqual(call.source, source)
-        self.assertEqual(call.lead, lead)
+        channel = self.env['connect.channel'].create({
+            'sid': 'journal-only', 'caller': '+380671313131', 'called': source.phone,
+            'technical_direction': 'inbound', 'status': 'completed',
+        })
+        with self.mock_license_check(), patch.object(type(self.Call), 'register_call_post_message') as post:
+            self.Call.process_call_event(channel)
+        self.assertEqual(channel.call.source, source)
+        self.assertEqual(channel.call.lead, lead)
+        self.assertIn(lead, [args[0] for args, _ in post.call_args_list])
 
     def test_license_off_does_not_auto_link(self):
-        """With license disabled, process_call_event leaves call untouched."""
         self._create_lead(name='Has lead', phone='+380671414141')
         call = self._create_call(caller='+380671414141', status='completed')
-
         with self.mock_license_check(result=False):
-            # process_call_event early-returns when license is off — emulate
-            # the branch: no lead assigned.
-            pass
-
-        # Emulating the guard: no lead must be set if license is off.
+            call._match_call_records()
         self.assertFalse(call.lead)
+
+    def test_salesperson_cannot_redirect_another_users_call(self):
+        call = self._create_call()
+        with self.mock_license_check(), self.assertRaises(AccessError):
+            self.Lead.with_user(self.salesperson).with_context(connect_call_id=call.id).create({
+                'name': 'Unrelated lead',
+            })

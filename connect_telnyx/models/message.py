@@ -77,7 +77,7 @@ class ConnectMessage(models.Model):
         return values
 
     @api.model
-    def telnyx_receive(self, event):
+    def _telnyx_receive(self, event):
         """Process a Telnyx messaging webhook (v2 JSON envelope)."""
         if not self.env['oduist.license'].check_license('connect', silent=True):
             return ''
@@ -89,6 +89,9 @@ class ConnectMessage(models.Model):
                 logger.info("Received Telnyx message webhook data:\n%s", payload)
                 values = self._telnyx_message_values(payload)
                 values['message_type'] = self._telnyx_message_type(payload)
+                if values['message_sid'] and self.sudo().search_count([
+                        ('message_sid', '=', values['message_sid'])]):
+                    return ''
                 from_number = values.get('from_number')
                 to_number = values.get('to_number')
                 partner = self.env['res.partner'].get_partner_by_number(
@@ -97,10 +100,12 @@ class ConnectMessage(models.Model):
                     values.update({'partner': partner.id})
                 # Determine parent and target: thread on the last message
                 # exchanged with this correspondent.
-                last_message = self.env['connect.message'].search(
+                last_message = self.sudo().search(
                     [
                         ('from_number', '=', to_number),
                         ('to_number', '=', from_number),
+                        ('message_type', '=', values['message_type']),
+                        ('res_model', '!=', False), ('res_id', '!=', False),
                     ],
                     order='create_date desc',
                     limit=1,
@@ -139,7 +144,7 @@ class ConnectMessage(models.Model):
                     valid_target = True
                     config = self.env[
                         'connect.telnyx.message_configuration'
-                    ].search(
+                    ].sudo().search(
                         [('number.phone_number', '=', to_number)], limit=1
                     )
                     dest_model = (
@@ -252,7 +257,7 @@ class ConnectMessage(models.Model):
                 )
                 if not message or not status:
                     return ''
-                message.update({'status': status})
+                message.update({'status': 'failed' if status in FAILED_STATUSES else status})
                 if status in FAILED_STATUSES:
                     errors = payload.get('errors') or []
                     error = errors[0] if errors else {}
@@ -273,7 +278,7 @@ class ConnectMessage(models.Model):
                             'connect.telnyx.whatsapp_sender'
                             if message.message_type == 'WhatsApp'
                             else 'connect.telnyx.rcs_agent')
-                        sender = self.env[sender_model].search([], limit=1)
+                        sender = self.env[sender_model].sudo().search([], limit=1)
                         if sender:
                             sender.chatter_post(
                                 message.res_model, message.res_id,
@@ -403,9 +408,14 @@ class ConnectMessage(models.Model):
         return message
 
     def action_retry(self):
+        if self.env['connect.settings']._get_message_provider() != 'telnyx':
+            return super().action_retry()
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue
+            if rec.message_type != 'sms' or rec.num_media:
+                raise ValidationError(
+                    'Resend this message from its original channel composer.')
             try:
                 self.env['connect.message'].send(
                     recipient=rec.to_number,

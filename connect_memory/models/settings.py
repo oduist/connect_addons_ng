@@ -16,7 +16,7 @@ class ConnectSettings(models.Model):
         help="When on, customer correspondence is captured into "
              "connect.memory.outbox.")
     memory_service_url = fields.Char(string="Memory service URL")
-    memory_service_token = fields.Char(string="Memory service token")
+    memory_service_token = fields.Char(string="Memory service token", groups="connect.group_admin")
     memory_default_engine = fields.Char(
         string="Default engine", default="hindsight")
     memory_outbox_retention_days = fields.Integer(

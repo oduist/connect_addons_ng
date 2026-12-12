@@ -18,7 +18,7 @@ call recordings with AI transcription.
 ## Configuration
 
 1. Install the `connect_vonage` module (requires `connect`).
-2. Open **Connect → Settings → Vonage API** and fill in:
+2. Open **Connect → Vonage → Settings** and fill in:
    - **API Key** and **API Secret** — from the Vonage Dashboard →
      **Settings** (API keys section; expand your username in the left
      sidebar → Settings). The API secret is shown only at creation.
@@ -49,12 +49,12 @@ run the sync again.
 Each Connect user needs an alphanumeric **Username**. The web phone
 (systray icon) logs into the Vonage Client SDK with a JWT minted by
 Odoo; enable/disable it per user with **Web Phone Enabled** on the
-user's Phone tab. Calls to the user ring the browser via the
+user's Vonage tab. Calls to the user ring the browser via the
 application (`app`) endpoint.
 
 ## Numbers and routing
 
-Imported numbers appear under **Connect → Numbers**. Set each number's
+Imported numbers appear under **Connect → Vonage → Numbers**. Set each number's
 **Destination**: a user, a call flow (IVR) or an **NCCO** application
 (Connect → Vonage → NCCO — static JSON, jinja2-templated JSON, Python
 or `model.method`).
@@ -72,3 +72,8 @@ are stored as recordings with source `voicemail`.
   a single endpoint).
 - WhatsApp/MMS sending, call transfer and simultaneous ring are not
   available yet (see ADR-036).
+
+If resource synchronization fails after application creation, the application
+ID and key remain saved. Correct the reported problem and run synchronization
+again. Empty IVR input follows the configured fallback. Rejected and
+undeliverable SMS appear as failed and can be retried.

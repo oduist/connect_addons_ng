@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo import release
 from odoo.tests import TransactionCase, new_test_user
+from odoo.addons.connect.models.license import set_system_param
 
 
 class TelnyxTestCommon(TransactionCase):
@@ -16,7 +17,7 @@ class TelnyxTestCommon(TransactionCase):
         # api_url is a non-stored compute: a set_param only lands in the
         # compute cache, so write the backing config parameter instead to
         # survive cache invalidation within a test.
-        cls.env['ir.config_parameter'].sudo().set_param(
+        set_system_param(cls.env,
             'connect.api_url', 'https://odoo.example.test/')
         cls.domain = cls.env['connect.telnyx.domain'].with_context(
             no_telnyx_create=True).create({

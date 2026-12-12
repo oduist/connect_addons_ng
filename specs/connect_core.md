@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.3.0
+- **Version:** 20.0.4.5.2
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific), `PyJWT`
 - **Application:** True
@@ -14,6 +14,16 @@
 - **Assets:** `web.assets_backend` bundles `static/src/components/license_banner/`,
   `static/src/components/calls/` and `static/src/services/active_calls/` (see
   [Frontend](#frontend-connectstaticsrc))
+
+## Odoo 20 upgrades with Website
+
+Website adds a required visibility column to views. When a provider upgrades
+before Website loads, new backend views cannot get its ORM default. The
+provider’s pre-migration calls `prepare_website_view_default`, which supplies
+Website’s default only if that column is required and has no database default.
+The post-migration calls `restore_website_view_default` within the same
+transaction. Any failure rolls the change back. Existing view values and
+custom defaults remain unchanged.
 
 ## Overview
 
@@ -72,6 +82,8 @@ for easy access from other models.
 | `set_param()` | Singleton parameter write |
 | `get_media_auth(media_url)` | Credentials for the media proxy to fetch provider audio; `None` in core, overridden per provider (ADR-060) |
 | `open_settings_form(view_xmlid="connect.connect_settings_form", name="General Settings")` | UI action opening the settings singleton through the given form view. Parametrized so each provider module's Settings menu opens the same record through its own standalone view (e.g. `connect_twilio.twilio_settings_form`). |
+| `_register_hook()` | Wraps the composed `originate_call()` once per registry (base_automation technique, `functools.wraps` keeps the api decorations) so every provider calls `_remember_originate_origin()` first (ADR-065) |
+| `_remember_originate_origin(number, res_model, res_id, user)` | Store `{model, res_id, number digits, at}` on the user's `connect.user.originate_origin` when `res_model` is a mail.thread record; failures are logged, never raised |
 | `originate_call(number, res_model=None, res_id=None, user=None, **kwargs)` | Click-to-call dispatcher. Resolves the provider via `_get_originate_provider()`; provider modules override and chain via `super()` — each handles the call when its key matches, otherwise falls through. The core base raises a `UserError` when no provider can handle the call. |
 | `_get_originate_provider(user=None)` | Resolve the provider key for the user: explicit `connect.user.originate_provider` → the only installed provider (single `selection_add` entry) → `UserError` (none installed, or several installed and no choice made). |
 | `_get_message_provider(user=None)` | Same resolution logic for messaging: explicit `connect.user.message_provider` → the only installed messaging provider → `UserError`. Used by provider overrides of `connect.message.send()`. |
@@ -138,6 +150,9 @@ Order: `id desc`
 | `voicemail_icon` | Html | Computed |
 | `voicemail_widget` | Html | Computed |
 | `ref` | Reference | Computed - linked business record |
+| `origin_model` | Char | Model of the record a click-to-call was started from (indexed) |
+| `origin_res_id` | Many2oneReference | Id of that record (`model_field='origin_model'`) |
+| `origin_ref` | Reference | Computed **Called From** link to the origin record (any model); shown on the call form |
 | `has_error` | Boolean | |
 | `error_code` | Char | |
 | `error_message` | Text | |
@@ -149,18 +164,24 @@ Order: `id desc`
 | `_get_name()` | Compute display name from caller/called |
 | `_get_ref()` | Compute reference to linked record |
 | `_get_recording_data()` | Compute recording/widget fields |
-| `_get_voicemail_widget()` | HTML audio player for voicemail |
+| `_get_voicemail_widget()` | HTML audio player for voicemail, pointing at `_get_voicemail_src()` |
+| `_get_voicemail_src(proxy_recordings)` | Player source: a local `/...` URL as is, else `/connect/voicemail/<id>` when proxying, else the raw `voicemail_url`. Must not call provider APIs |
+| `_get_voicemail_download_url()` | Provider URL the voicemail proxy downloads from now (default `voicemail_url`); overridden by providers with short-lived links |
 | `_get_voicemail_icon()` | Voicemail indicator icon |
 | `_get_duration_human()` | Human-readable duration string |
-| `register_call()` | Post call summary to partner chatter |
+| `register_call()` | At call end, post the call log line to every record of `_get_registration_records()` |
 | `register_call_post_message()` | Helper for chatter message creation |
 | `register_summary_to_rec()` | Write summary to linked record |
-| `register_partner_call_summary()` | Constrains: auto-register on partner change |
+| `register_call_summary()` | Constrains `summary`: when **Register Summary** is on, post the summary to every record of `_get_registration_records()` |
+| `_get_registration_targets()` | Records whose chatter gets the call log and summary: the click-to-call origin and the call's `partner`. Bridge modules append their linked record (lead, ticket, order, invoice, task/project, employee) |
+| `_get_registration_records()` | Targets plus each target's contact (`_get_record_contact()`: first `partner_id`/`partner` many2one to `res.partner`), mail.thread only, deduplicated by (model, id) |
+| `_get_origin_record()` / `_assign_originate_origin()` | Resolve the origin; claim the calling PBX user's pending origin for an outgoing call whose `called` matches (called from `process_call_event()`) |
 | `create_partner_button()` | UI: create partner from call number |
-| `transfer_button()` | UI: open transfer wizard |
+| `transfer_button()` | Legacy wizard, hidden from call history. Transfers run in the provider phone. |
 | `redial()` | Re-initiate call (calls originate on settings) |
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
+| `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
 | `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Gated on the `connect` license check |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
@@ -310,7 +331,7 @@ Order: `id desc`
 | `sid` | Char | Provider recording SID; readonly |
 | `call_sid` | Char | Provider channel SID the recording belongs to; readonly |
 | `recording_filename` | Char | Readonly; used for the download name and the Whisper file suffix |
-| `recording_attachment` | Binary | Attachment-backed audio stored on the record (providers whose downloads need API auth); readonly |
+| `recording_attachment` | Binary | Attachment-backed audio stored as an Odoo 20 BinaryValue on the record (providers whose downloads need API auth); readonly |
 | `partner` | Many2one | `res.partner` |
 | `caller_user` | Many2one | Related via `call.caller_user` |
 | `called_user` | Many2one | `res.users` |
@@ -341,7 +362,9 @@ Order: `id desc`
 | `_get_recording_widget()` | HTML audio player with proxy URL |
 | `_get_media_src(proxy_recordings)` | Audio source for the player: attachment URL when audio is stored on the record, else `/connect/recording/<id>` proxy or the raw `media_url` |
 | `get_attachment_media_url()` | `/web/content` URL for the stored `recording_attachment` (uses `recording_filename`) |
-| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: decode `recording_attachment` if present, else download `media_url` |
+| `_get_media_download_url()` | Provider URL to download the audio from now (default `media_url`). Called only by the proxy route and `_fetch_media_to`, never while rendering; providers with short-lived links override it (connect_telnyx) |
+| `_is_summarizable(transcript)` | False below `MIN_SUMMARY_WORDS` (8) words, timestamps ignored. `transcribe_recording()` skips the summary request and `update_transcript()` drops an incoming summary for such transcripts, so "too short to summarize" answers never reach a chatter |
+| `_fetch_media_to(temp_file)` | Write the audio bytes into a temp file: read `recording_attachment.content` if present, else download `_get_media_download_url()` with the provider’s `get_media_auth(url)` |
 | `create()` | Override: flags new recordings `transcription_pending` when `transcript_calls` is enabled (async queue, see Crons) |
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
 | `_get_list_view_summary()` | Truncated summary for list views |
@@ -413,6 +436,7 @@ links).
 | `name` | Char | Computed (stored) from `user.name` |
 | `user` | Many2one | `res.users`, Required, `domain=[('share','=',False)]` |
 | `record_calls` | Boolean | Default: True |
+| `originate_origin` | Char | JSON of the pending click-to-call origin (`model`, `res_id`, last 9 digits of the number, time). Written with SQL by `_set_originate_origin()` to avoid `write()` side effects; claimed and cleared by `_pop_originate_origin(number)` within 10 minutes |
 | `voicemail_enabled` | Boolean | |
 | `voicemail_prompt` | Text | Jinja2 template |
 | `missed_calls_notify` | Boolean | |
@@ -570,7 +594,7 @@ call; core owns the evaluation, the availability slots and the UI.
 |-------|------|-------|
 | `name` | Char | Required |
 | `calendar_id` | Many2one | `resource.calendar`, required, restrict; global leaves act as public holidays |
-| `tz` | Selection | Related `calendar_id.tz` |
+| `tz` | Selection | Schedule timezone on Odoo 20. Calendar intervals use ZoneInfo across daylight saving changes. |
 | `special_day_ids` | Many2many | `connect.schedule.special_day` |
 | `holiday_ids` | One2many | Related `calendar_id.global_leave_ids`, editable |
 | `slot_ids` | One2many | `connect.schedule.slot` |
@@ -667,8 +691,8 @@ validated RS256 against a public key stored in
 | Route | Method | Auth | Description |
 |-------|--------|------|-------------|
 | `/connect/transcript/<id>` | POST | public, `csrf=False` | Receive transcript callback; guarded by the recording's `transcription_token` (request rejected with 404 unless the token matches) |
-| `/connect/recording/<id>` | GET | user | Serve proxied recording audio |
-| `/connect/voicemail/<id>` | GET | user | Serve proxied voicemail audio |
+| `/connect/recording/<id>` | GET | user | Serve proxied recording audio from `_get_media_download_url()` |
+| `/connect/voicemail/<id>` | GET | user | Serve proxied voicemail audio from `_get_voicemail_download_url()` |
 | `/connect/<uid>/` | GET, POST | public, `csrf=False` | Health check endpoint |
 
 **Notes:**
@@ -799,7 +823,7 @@ All models get list (tree) and form views. Key view details:
 | `call_views.xml` | Plain caller/called values in lists; form phone widgets, recording widget, durable transcript/summary, partner button, chatter |
 | `channel_views.xml` | Plain caller/called values in the list; form phone widgets for caller/called and computed numbers (admin menu entry) |
 | `message_views.xml` | Plain from/to values in the list; form phone widgets, media widget, direction/status icons (menu entry lives in connect_twilio) |
-| `recording_views.xml` | Plain caller/called values in the list; form phone widgets, audio player, transcript, summary, and optional Partner and Users list columns |
+| `recording_views.xml` | Plain caller/called values in the list with optional Partner and Users columns. Form: `summary` group on top (invisible when empty), then a notebook — **Info** (`call_info`: call, partner, users, phone-widget numbers; `call_status`: start, duration, status, transcription error) and **Details** (`recording` player, `transcript`, `technical` SIDs/media URL/source, `costs`). Named groups are the extension anchors (connect_elevenlabs) |
 | `user_views.xml` | List + form with voicemail, summary prompt, originate provider |
 | `debug_views.xml` | List (read-only) |
 | `settings.xml` | Core settings form (general, registration, transcription/OpenAI). Provider settings forms live in their own modules and open the same singleton via the parametrized `open_settings_form()`. |
@@ -882,7 +906,7 @@ sharing.
 | `test_message.py` | Message creation, type/direction/status computation and icons, phone formatting, ref, `get_receive_message_values`, media-widget rendering and URL-scheme safety, retry |
 | `test_recording.py` | Recording lifecycle, users union, widget, analysis sync to the call, transcription (attachment and mock flows, pricing, queue/cron, deletion behavior) |
 | `test_recording_controls.py` | Softphone runtime recording RPCs: dispatch, access and active-call checks |
-| `test_recording_seams.py` | The storage seams `connect_s3` overrides (`_fetch_media_to`, `_get_media_src`, attachment URL) |
+| `test_recording_seams.py` | The storage and link seams providers override (`_fetch_media_to`, `_get_media_src`, `_get_media_download_url`, voicemail source/download, attachment URL) |
 | `test_res_partner.py` | Partner lookup by number, `api_get_partner`, call/message counters, `connect_user` compute |
 | `test_schedule.py` | Working-schedule evaluation engine (special days, leaves, attendances, slots) |
 | `test_settings.py` | Settings singleton `get_param`/`set_param`, defaults, `open_settings_form`, API URL validation, protected-field writes, bus notify |
@@ -900,3 +924,15 @@ connect (core)
   depends: ['base', 'mail', 'contacts', 'sms', 'resource']
   python:  ['phonenumbers', 'jinja2', 'httpx', 'openai', 'PyJWT']
 ```
+
+### Recording retention and version metadata
+
+Manual transcription requires write access before any paid request. The
+answering PBX user's prompt takes precedence, then the calling user's prompt
+when there is no answering user, then the global prompt. On the call,
+`transcript_recording_id` and `summary_recording_id` retain the latest source
+IDs after audio deletion. Repeated synchronization skips unchanged text.
+
+License refresh stores the advertised release in
+`ir.module.module.oduist_catalog_version`. Only Odoo manages the installed
+database version in `latest_version`.

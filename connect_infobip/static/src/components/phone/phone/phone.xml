@@ -120,9 +120,6 @@
 <!--                    <button t-if="state.phone_status === status.accepted" aria-label="Transfer" t-attf-class="flex-item{{ state.isTransfer ? ' active' : '' }} {{ state.phone_status === status.accepted ? '' : 'o_hide' }} " title="Transfer" t-on-click="_onClickTransfer">-->
 <!--                        <i class="fa fa-exchange"/>-->
 <!--                    </button>-->
-                    <button t-if="this.state.phone_status === this.status.accepted" aria-label="Forward" t-attf-class="flex-item {{ this.state.isForward ? 'active' : '' }}" title="Forward" t-on-click="this._onClickForward">
-                        <i class="fa icon-redo2"/>
-                    </button>
                     <button t-if="this.state.phone_status !== this.status.accepted" aria-label="Mute Sound" class="flex-item" t-attf-title="{{ this.state.isSoundMute ? 'Unmute Sound' : 'Mute Sound' }}" t-on-click="this._onClickSoundMute">
                         <i t-attf-class="fa {{ this.state.isSoundMute ? 'icon-volume_off' : 'icon-volume_up'}}"/>
                     </button>

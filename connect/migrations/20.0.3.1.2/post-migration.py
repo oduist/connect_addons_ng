@@ -1,6 +1,6 @@
 """Coalesce free-text callflow language values into the new Selection.
 
-Before 19.0.3.1.2 ``connect.callflow.language`` was a plain ``Char`` and could
+Before 20.0.3.1.2 ``connect.callflow.language`` was a plain ``Char`` and could
 hold anything. With this version it becomes a ``Selection``. Any value that is
 not part of the new Selection list (returned by ``_get_language_selection``)
 would make the form crash with ``ValueError`` on load, so we coalesce stray
@@ -16,10 +16,16 @@ def migrate(cr, version):
     if not version:
         return
 
+    # All pre-migrations run before any post-migration on a direct upgrade.
+    cr.execute("SELECT to_regclass('_connect_callflow_legacy'), to_regclass('connect_callflow')")
+    archived, current = cr.fetchone()
+    if not archived and not current:
+        return
+    table = '_connect_callflow_legacy' if archived else 'connect_callflow'
     cr.execute(
-        """
+        f"""
         SELECT DISTINCT language
-          FROM connect_callflow
+          FROM {table}
          WHERE language IS NOT NULL
         """
     )
@@ -45,8 +51,8 @@ def migrate(cr, version):
         len(stale), sorted(stale),
     )
     cr.execute(
-        """
-        UPDATE connect_callflow
+        f"""
+        UPDATE {table}
            SET language = 'en-US'
          WHERE language = ANY(%s)
         """,

@@ -67,10 +67,9 @@ class LivekitAgent(models.Model):
         default=True,
         help="lookup_contact and add_contact_note tools.")
     enable_crm_tools = fields.Boolean(
-        help="upsert_crm_lead (published only when CRM is installed).")
+        help="upsert_crm_lead requires Connect CRM.")
     enable_helpdesk_tools = fields.Boolean(
-        help="upsert_helpdesk_ticket (published only when Helpdesk is "
-             "installed).")
+        help="upsert_helpdesk_ticket requires Connect Helpdesk.")
     tool_token = fields.Char(
         readonly=True, copy=False,
         groups="connect.group_admin,base.group_erp_manager")
@@ -91,6 +90,7 @@ class LivekitAgent(models.Model):
         return super().create(vals_list)
 
     def action_rotate_tool_token(self):
+        self.env['connect.settings']._livekit_require_admin()
         for rec in self:
             rec.sudo().write({'tool_token': secrets.token_urlsafe(32)})
         self.env['connect.settings'].connect_notify(
@@ -112,9 +112,11 @@ class LivekitAgent(models.Model):
         tools = []
         if self.enable_contact_tools:
             tools += ['lookup_contact', 'add_contact_note']
-        if self.enable_crm_tools and 'crm.lead' in self.env:
+        if (self.enable_crm_tools and 'crm.lead' in self.env
+                and hasattr(self.env['crm.lead'], 'get_lead_by_number')):
             tools.append('upsert_crm_lead')
-        if self.enable_helpdesk_tools and 'helpdesk.ticket' in self.env:
+        if (self.enable_helpdesk_tools and 'helpdesk.ticket' in self.env
+                and hasattr(self.env['helpdesk.ticket'], 'get_ticket_by_number')):
             tools.append('upsert_helpdesk_ticket')
         return tools
 
@@ -182,7 +184,7 @@ class LivekitAgent(models.Model):
                 return channel.call.partner
         return self.env["res.partner"]
 
-    def execute_tool(self, tool_name, payload, channel_sid=None):
+    def _execute_tool(self, tool_name, payload, channel_sid=None):
         # Adaptation of the Telnyx AI assistant tool executor
         # (connect_telnyx/models/ai_assistant.py) — same allowlist and
         # capability guards, keyed by connect.channel sid.
@@ -216,7 +218,7 @@ class LivekitAgent(models.Model):
         if not title:
             raise ValidationError("A title is required.")
         if tool_name == "upsert_crm_lead":
-            if not self.enable_crm_tools or "crm.lead" not in self.env:
+            if tool_name not in self._enabled_tools():
                 return {"ok": False, "error": "crm_not_available"}
             Lead = self.env["crm.lead"].sudo()
             lead = Lead.get_lead_by_number(phone) if phone else Lead
@@ -230,7 +232,7 @@ class LivekitAgent(models.Model):
                 lead.message_post(
                     body=escape(note), subtype_xmlid="mail.mt_note")
             return {"ok": True, "lead_id": lead.id}
-        if not self.enable_helpdesk_tools or "helpdesk.ticket" not in self.env:
+        if tool_name not in self._enabled_tools():
             return {"ok": False, "error": "helpdesk_not_available"}
         Ticket = self.env["helpdesk.ticket"].sudo()
         ticket = Ticket.get_ticket_by_number(phone) if phone else Ticket

@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Helpdesk',
-    'version': '20.0.1.0.1',
+    'version': '20.0.1.0.2',
     'category': 'Phone',
     'summary': 'Helpdesk integration for Oduist Connect',
     'author': 'Oduist',

@@ -39,6 +39,18 @@ Recordings** shortly after the meeting ends. When transcription is turned on
 for your workspace, the recording is transcribed and summarized
 automatically.
 
+An organizer with access to the room form can click **Stop Recording**.
+The recording stays off when another guest joins. Click **Start Recording**
+to resume in a new recording.
+
+## Web phone calls
+
+When your administrator enables the LiveKit web phone, open the phone
+icon to dial a number. **Cancel** also works while the call is connecting.
+If the phone cannot join the call, it displays a warning and returns to
+idle. An incoming call that ends before you answer appears as unanswered
+in the call history.
+
 ## Notes
 
 - Meetings are audio + video in the browser; nothing to install.
