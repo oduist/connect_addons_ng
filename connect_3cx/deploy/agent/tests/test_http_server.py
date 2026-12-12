@@ -1,4 +1,7 @@
-"""Agent HTTP API: auth middleware and originate."""
+"""Agent HTTP API, authentication and service shutdown."""
+import asyncio
+import os
+import sys
 import time
 from unittest.mock import AsyncMock, MagicMock
 
@@ -81,3 +84,27 @@ def test_sync_triggers_reconciler(settings):
                            json={"scope": "participants"})
     assert response.status_code == 200
     reconciler.trigger.assert_called_once_with(scope="participants")
+
+
+async def test_sigterm_finishes_http_shutdown(tmp_path):
+    """A normal container stop must let the ASGI lifespan finish."""
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "connect_3cx_agent",
+        env=dict(os.environ, ODOO_URL="http://127.0.0.1:1",
+                 AGENT_TOKEN=TOKEN, PBX_URL="", RECORDINGS_ENABLED="false",
+                 HTTP_BIND_HOST="127.0.0.1", HTTP_BIND_PORT="0",
+                 STATE_PATH=str(tmp_path / "state.json"), LOG_LEVEL="INFO"),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+    )
+    try:
+        await asyncio.wait_for(
+            process.stdout.readuntil(b"Uvicorn running on"), timeout=15)
+        process.terminate()
+        output, _ = await asyncio.wait_for(process.communicate(), timeout=10)
+        assert process.returncode == 0, output
+        assert b"Application shutdown complete" in output, output
+        assert b"Traceback" not in output, output
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
