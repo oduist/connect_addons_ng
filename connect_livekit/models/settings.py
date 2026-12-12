@@ -9,7 +9,7 @@ import uuid
 from urllib.parse import urlsplit, urlunsplit
 
 from odoo import api, fields, models, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from livekit import api as lk_api
 
@@ -97,7 +97,7 @@ class Settings(models.Model):
         return api_key, api_secret
 
     @api.model
-    def livekit_api_call(self, path, request=None):
+    def _livekit_api_call(self, path, request=None):
         """Run one LiveKit server API call from synchronous Odoo code.
 
         ``path`` is ``"<service>.<method>"`` on ``livekit.api.LiveKitAPI``
@@ -132,40 +132,34 @@ class Settings(models.Model):
             ) from exc
 
     @api.model
-    def livekit_create_token(self, identity, name=None, room_name=None,
-                             ttl=3600, room_admin=False, metadata=None):
+    def _livekit_create_token(self, identity, room_name, name=None, ttl=3600):
         """Mint a LiveKit room access JWT. Pure-sync, no server round-trip."""
         api_key, api_secret = self._livekit_credentials()
         token = lk_api.AccessToken(api_key, api_secret).with_identity(identity)
         if name:
             token = token.with_name(name)
-        if metadata:
-            token = token.with_metadata(metadata)
-        grants = lk_api.VideoGrants(room_join=True)
-        if room_name:
-            grants.room = room_name
-        if room_admin:
-            grants.room_admin = True
+        grants = lk_api.VideoGrants(room_join=True, room=room_name)
         return (
             token.with_grants(grants)
             .with_ttl(datetime.timedelta(seconds=ttl))
             .to_jwt()
         )
 
+    @api.model
+    def _livekit_require_admin(self):
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Only Connect administrators can manage LiveKit.')
+
     def livekit_sync(self):
+        self._livekit_require_admin()
         api_url_check = self.check_api_url()
         if api_url_check:
             raise ValidationError(api_url_check)
         try:
             # Connectivity + credentials check.
-            self.livekit_api_call("room.list_rooms", lk_api.ListRoomsRequest())
-            # Provider config models push their LiveKit resources themselves;
-            # the guard keeps early commits of the module functional.
-            for model_name in ("connect.livekit.trunk",
-                               "connect.livekit.number",
-                               "connect.livekit.outgoing_callerid"):
-                if model_name in self.env:
-                    self.env[model_name].sync()
+            self._livekit_api_call("room.list_rooms", lk_api.ListRoomsRequest())
+            # Trunk sync includes caller IDs and dependent dispatch rules.
+            self.env["connect.livekit.trunk"].sync()
             self.connect_notify(
                 "LiveKit server synced successfully", title="Sync Complete")
         except ValidationError as e:
@@ -190,6 +184,10 @@ class Settings(models.Model):
         connect_user = user.connect_user
         if not connect_user:
             raise ValidationError('User does not have a PBX user defined!')
+        if (not connect_user.sudo().livekit_client_enabled
+                or not self.sudo().get_param('livekit_ws_url')
+                or not user.sudo().has_group('connect.group_user')):
+            raise ValidationError('LiveKit web phone is not enabled!')
         number = strip_number(number)
         if len(number) > MAX_EXTEN_LEN:
             number = '+{}'.format(number)
@@ -217,13 +215,13 @@ class Settings(models.Model):
         trunk = callerid.trunk
         if not trunk.outbound_trunk_sid:
             trunk._push_outbound()
-        if not trunk.outbound_trunk_sid:
+        if not trunk.outbound_trunk_sid or not trunk.outbound_address:
             raise ValidationError(
                 'The LiveKit outbound trunk is not configured: set the '
                 'outbound address and at least one outgoing caller ID on '
                 'trunk "{}"!'.format(trunk.name))
         room_name = 'out-{}'.format(uuid.uuid4().hex[:8])
-        self.livekit_api_call('room.create_room', lk_api.CreateRoomRequest(
+        self._livekit_api_call('room.create_room', lk_api.CreateRoomRequest(
             name=room_name,
             empty_timeout=300,
             metadata=json.dumps({
@@ -234,7 +232,7 @@ class Settings(models.Model):
         ))
         # Dial the PSTN leg; the sip.callID becomes the channel sid the
         # participant webhooks reconcile on.
-        info = self.livekit_api_call(
+        info = self._livekit_api_call(
             'sip.create_sip_participant',
             lk_api.CreateSIPParticipantRequest(
                 sip_trunk_id=trunk.outbound_trunk_sid,
@@ -295,17 +293,22 @@ class Settings(models.Model):
             debug(self, 'LiveKit originate returned no sip_call_id; the '
                         'participant webhook will create the channel.',
                   level='warning')
-        # Tell the user's web phone to join the room (private channel).
+        payload = {
+            'action': 'join',
+            'room_name': room_name,
+            'number': number,
+            'name': caller_name,
+        }
+        # A dial from the widget belongs to that tab. A regular click-to-call
+        # still relies on the user's private bus channel.
+        if kwargs.get('livekit_web_phone'):
+            return payload
         self.env['bus.bus']._sendone(
-            user.partner_id, 'connect_livekit.call', {
-                'action': 'join',
-                'room_name': room_name,
-                'number': number,
-                'name': caller_name,
-            })
+            user.partner_id, 'connect_livekit.call', payload)
         return True
 
     def action_generate_livekit_agent_token(self):
+        self._livekit_require_admin()
         self.sudo().set_param(
             "livekit_agent_token", secrets.token_urlsafe(32))
         self.connect_notify(
