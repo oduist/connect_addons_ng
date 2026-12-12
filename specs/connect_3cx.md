@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect 3CX
 - **Technical:** `connect_3cx`
-- **Version:** 19.0.1.0.0
+- **Version:** 19.0.1.0.1
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Proprietary
@@ -320,11 +320,15 @@ with a JSON runtime cache, debounced reconciler, heartbeat. Modules:
 - `http_server.py` — `/originate`, `/sync`, `/api/status`, `/healthz`,
   `/3cx/healthz` (Bearer = shared `threecx_api_key`).
 
+On SIGTERM or SIGINT the agent allows up to five seconds for HTTP requests
+to finish before stopping background tasks and closing the PBX and Odoo clients.
+
 Env bootstrap: `ODOO_URL`, `AGENT_TOKEN` (+ optional `PBX_URL`,
-`CLIENT_ID`, `CLIENT_SECRET`, `VERIFY_TLS`). Image policy: same as
-asterisk-agent (multi-arch, tag = short manifest version, rebuilt only
-when `deploy/agent/` changes); **publish only after a live-3CX smoke
-test**. Agent unit tests: `deploy/agent/tests/` (pytest, mock-based).
+`CLIENT_ID`, `CLIENT_SECRET`, `VERIFY_TLS`). Build Linux AMD64 and ARM64
+images when `deploy/agent/` changes. The first public test build uses
+`1.0.1-beta.1` and `beta` for PBX validation. **Publish the short manifest
+version and `latest` only after a live 3CX smoke test** (ADR-035).
+Agent unit tests live in `deploy/agent/tests/` (pytest, mock-based).
 
 ## Requirements on the 3CX side
 

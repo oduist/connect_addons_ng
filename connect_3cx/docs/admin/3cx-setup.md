@@ -112,7 +112,7 @@ transcription applies).
      -e AGENT_TOKEN=<API key from Connect Settings → 3CX> \
      -p 8083:8083 \
      -v connect-3cx-agent:/var/lib/connect-3cx \
-     oduist/3cx-agent:latest
+     oduist/3cx-agent:1.0.1-beta.1
    ```
 
    The agent pulls the PBX URL and the 3CX credentials from Odoo

@@ -143,6 +143,13 @@ uploads reuse the core `connect.recording` webhook-group ACLs.
   the short manifest version and multi-arch **at release time, after a
   live-3CX smoke test** — not from this branch (no live PBX available).
 
+### Public beta for PBX validation
+
+The first public test image is available for Linux AMD64 and ARM64 as
+`oduist/3cx-agent:1.0.1-beta.1` and `oduist/3cx-agent:beta`. These tags
+let operators test the same build on a dedicated PBX. The short manifest
+version and `latest` remain reserved for a release after live validation.
+
 ## Consequences
 
 - Deep tier works only on 3CX V20 AI (8SC+) with a dedicated API client

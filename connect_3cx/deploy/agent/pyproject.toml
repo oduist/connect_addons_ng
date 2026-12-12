@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "connect-3cx-agent"
-version = "1.0.0"
+version = "1.0.1"
 description = "3CX Call Control sidecar agent for Oduist Connect, managed from Odoo"
 requires-python = ">=3.12"
 dependencies = [
