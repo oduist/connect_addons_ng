@@ -1,7 +1,7 @@
 # -*- encoding: utf-8 -*-
 
 {
-    'name': 'Connect Elevenlabs Sale',
+    'name': 'Oduist Connect ElevenLabs Sale',
     'version': '18.0.1.0.0',
     'author': 'Oduist',
     'maintainer': 'Oduist',
@@ -22,6 +22,6 @@
     'installable': True,
     'application': False,
     'auto_install': False,
-    'images': ['static/description/logo.png'],
+    'images': ['static/description/icon.png'],
     'post_init_hook': 'post_init_hook',
 }
