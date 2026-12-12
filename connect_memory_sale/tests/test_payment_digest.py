@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from odoo.fields import Command
 from odoo.tests import tagged
 
+from odoo.addons.connect.models.license import set_system_param
 from odoo.addons.sale.tests.common import TestSaleCommon
 
 
@@ -14,9 +15,9 @@ class TestPaymentDigest(TestSaleCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.env["connect.settings"].sudo().set_param("memory_enabled", True)
-        cls.env["ir.config_parameter"].sudo().set_param("connect_memory_sale.digest_min_invoices", "1")
-        cls.env["ir.config_parameter"].sudo().set_param("connect_memory_sale.digest_period_months", "12")
-        cls.env["ir.config_parameter"].sudo().set_param("connect_memory_sale.digest_batch_size", "5")
+        set_system_param(cls.env, "connect_memory_sale.digest_min_invoices", "1")
+        set_system_param(cls.env, "connect_memory_sale.digest_period_months", "12")
+        set_system_param(cls.env, "connect_memory_sale.digest_batch_size", "5")
 
     def test_cron_emits_observation_for_paid_invoices(self):
         partner = self.partner
