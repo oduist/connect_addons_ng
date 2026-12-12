@@ -99,6 +99,8 @@ class CallFlow(models.Model):
         digits = (request.get('dtmf') or {}).get('digits') or ''
         speech_results = (request.get('speech') or {}).get('results') or []
         speech_text = speech_results[0].get('text') if speech_results else ''
+        if not digits and not speech_text:
+            return callflow.render(request=request, params={'timed_out': True})
         choice = callflow.choices.filtered(
             lambda x: (digits and x.choice_digits == digits) or
                 (x.speech and speech_text and x.speech in speech_text))
@@ -122,7 +124,7 @@ class CallFlow(models.Model):
         ncco = []
         if invalid_input:
             self.get_gather_invalid_input_message(ncco)
-        if self.prompt_message and self.gather_input:
+        if self.prompt_message and self.gather_input and not params.get('timed_out'):
             self.get_prompt_message(ncco, barge_in=True)
             input_action = {
                 'action': 'input',
@@ -144,7 +146,7 @@ class CallFlow(models.Model):
             ncco.append(input_action)
             debug(self, json.dumps(ncco, indent=2))
             return ncco
-        elif self.prompt_message:
+        elif self.prompt_message and not params.get('timed_out'):
             self.get_prompt_message(ncco)
         if self.ring_users:
             callerId = self.env['connect.channel']._vonage_endpoint_to_uri(

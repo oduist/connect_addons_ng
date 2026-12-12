@@ -176,3 +176,8 @@ class TestNccoRender(VonageTestCommon):
                 callflow.id, {'dtmf': {'digits': '9'}, 'uuid': 'leg-1'})
         # Invalid input message followed by the prompt+input again.
         self.assertIn('wrong input', result[0]['text'])
+
+    def test_timeout_does_not_repeat_input(self):
+        flow = self.env['connect.vonage.callflow'].create({'name': 'Timeout', 'gather_input': True})
+        actions = flow.gather_action(flow.id, {'dtmf': {'digits': ''}})
+        self.assertNotIn('input', [action['action'] for action in actions])

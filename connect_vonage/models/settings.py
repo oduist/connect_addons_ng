@@ -234,9 +234,23 @@ class Settings(models.Model):
             raise ValidationError(api_url_check)
         try:
             self.sync_vonage_application()
-            self.env['connect.user'].sync_vonage_users()
-            self.env['connect.vonage.number'].sync()
-            self.env['connect.vonage.outgoing_callerid'].sync()
+            # The application private key is returned only once. Keep it
+            # even if a subsequent resource sync needs to be retried.
+            try:
+                with self.env.cr.savepoint():
+                    self.env['connect.user'].sync_vonage_users()
+                    self.env['connect.vonage.number'].sync()
+                    self.env['connect.vonage.outgoing_callerid'].sync()
+            except Exception:
+                logger.exception('Vonage resource synchronization failed')
+                return {
+                    'type': 'ir.actions.client', 'tag': 'display_notification',
+                    'params': {
+                        'title': 'Vonage sync incomplete',
+                        'message': 'Application saved. Check the server log and retry synchronization.',
+                        'type': 'warning', 'sticky': True,
+                    },
+                }
             self.connect_notify(
                 'Vonage account synced successfully', title='Sync Complete')
         except ValidationError:

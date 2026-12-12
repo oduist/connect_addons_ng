@@ -7,7 +7,6 @@ import {Favorites} from "@connect_vonage/components/phone/favorites/favorites"
 import {Contacts} from "@connect_vonage/components/phone/contacts/contacts"
 import {dialTone, setFocus} from "@connect_vonage/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
-import {useDebounced} from "@web/core/utils/timing"
 import {user} from "@web/core/user"
 
 const uid = user.userId
@@ -226,9 +225,7 @@ export class Phone extends Component {
             }
         }
 
-        this.debounceEnterPhoneNumber = useDebounced((ev) => {
-            this._onEnterPhoneNumber(ev)
-        }, 400)
+        this.debounceEnterPhoneNumber = (ev) => this._onEnterPhoneNumber(ev)
 
         onWillStart(async () => {
             await loadJS('/connect_vonage/static/src/lib/vonageClientSDK.min.js')
@@ -610,32 +607,6 @@ export class Phone extends Component {
                 return
             }
 
-            self.state.callPhoneNumber = phoneNumber
-
-            if (callPartnerId && callPartnerId !== 'false') {
-                self.state.isPartner = true
-                self.state.callerId = {
-                    partnerId: parseInt(callPartnerId),
-                    partnerName: callCallerName,
-                    partnerIconUrl: self.computePartnerIconUrl(callPartnerId),
-                    partnerUrl: self.computePartnerUrl(callPartnerId),
-                    phoneNumber,
-                }
-            } else {
-                self.state.callerId = {phoneNumber}
-                await self.searchPartner(phoneNumber)
-            }
-
-            self.state.isDisplayLastState = self.state.isDisplay
-            if (!self.state.isDisplay) {
-                self.toggleDisplay()
-            }
-            const params = self.getJsonCallData()
-            self.bc.postMessage({event: "tbcStartCall", params})
-
-            self.state.inIncoming = true
-            self.state.isDialingPanel = true
-            self.startCall()
             // incoming call here
             session.on("accept", async function (data) {
                 // console.log('incoming -> accept: ', data)
@@ -682,6 +653,37 @@ export class Phone extends Component {
                 await self.endCall()
             })
 
+            self.state.callPhoneNumber = phoneNumber
+
+            if (callPartnerId && callPartnerId !== 'false') {
+                self.state.isPartner = true
+                self.state.callerId = {
+                    partnerId: parseInt(callPartnerId),
+                    partnerName: callCallerName,
+                    partnerIconUrl: self.computePartnerIconUrl(callPartnerId),
+                    partnerUrl: self.computePartnerUrl(callPartnerId),
+                    phoneNumber,
+                }
+            } else {
+                self.state.callerId = {phoneNumber}
+                try {
+                    await self.searchPartner(phoneNumber)
+                } catch (error) {
+                    console.warn("Caller lookup failed", error)
+                }
+                if (session.ended || self.session !== session) return
+            }
+
+            self.state.isDisplayLastState = self.state.isDisplay
+            if (!self.state.isDisplay) {
+                self.toggleDisplay()
+            }
+            const params = self.getJsonCallData()
+            self.bc.postMessage({event: "tbcStartCall", params})
+
+            self.state.inIncoming = true
+            self.state.isDialingPanel = true
+            self.startCall()
             if (autoAnswer === 'yes') {
                 // console.log('Auto Answer')
                 session.accept()
@@ -725,16 +727,23 @@ export class Phone extends Component {
         // serverCall() hits the application answer_url with from_user and
         // this custom data; connect.user.vonage_on_client_call builds the
         // outbound NCCO (ADR-036).
+        const attempt = self.pendingDial = {}
         let callId
         try {
             callId = await self.userAgent.serverCall(
                 {to: phoneNumber.replace('+', '')})
         } catch (e) {
+            if (self.pendingDial !== attempt) return
             console.error('Vonage serverCall error:', e)
             self.state.phone_status = self.status.ended
             await self.endCall()
             return
         }
+        if (self.pendingDial !== attempt || self.session) {
+            await self.userAgent.hangup(callId).catch((error) => console.warn(error))
+            return
+        }
+        self.pendingDial = null
         self.session = new VonageSession(self.userAgent, callId, phoneNumber)
 
         self.session.on("accept", async function () {
@@ -783,6 +792,7 @@ export class Phone extends Component {
     }
 
     async endCall() {
+        this.pendingDial = null
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
         this.state.isDialingPanel = false

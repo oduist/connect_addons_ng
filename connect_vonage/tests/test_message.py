@@ -144,7 +144,7 @@ class TestVonageMessage(VonageTestCommon):
             'status': 'rejected',
             'error': {'type': 1330, 'title': 'Not a mobile number'},
         })
-        self.assertEqual(message.status, 'rejected')
+        self.assertEqual(message.status, 'failed')
         self.assertTrue(message.has_error)
         self.assertEqual(message.error_message, 'Not a mobile number')
 

@@ -15,7 +15,7 @@ from vonage_users import ListUsersFilter
 from vonage_users import User as VonageUser
 
 from odoo.addons.connect.models.settings import debug
-from .settings import format_connect_response, to_e164, to_vonage_number
+from .settings import format_connect_response, lock_vonage_webhook, to_e164, to_vonage_number
 from .channel import VONAGE_FAIL_STATUSES
 
 logger = logging.getLogger(__name__)
@@ -400,16 +400,21 @@ class User(models.Model):
         if not number:
             return [{'action': 'talk', 'text': 'No destination. Goodbye!'}]
         number = to_e164(str(number))
-        # Pre-create the client leg channel.
-        self.env['connect.channel'].sudo().create({
-            'sid': params.get('uuid'),
-            'conversation_uuid': params.get('conversation_uuid'),
-            'technical_direction': 'outbound-api',
-            'caller_user': user.user.id,
-            'caller_pbx_user': user.id,
-            'caller': 'client:{}@vonage'.format(user.vonage_username),
-            'called': number,
-        })
+        channels = self.env['connect.channel'].sudo()
+        sid = params.get('uuid')
+        if not sid:
+            return [{'action': 'talk', 'text': 'Missing call ID.'}]
+        lock_vonage_webhook(self.env.cr, 'channel', sid)
+        if not channels.search_count([('sid', '=', sid)]):
+            channels.create({
+                'sid': params.get('uuid'),
+                'conversation_uuid': params.get('conversation_uuid'),
+                'technical_direction': 'outbound-api',
+                'caller_user': user.user.id,
+                'caller_pbx_user': user.id,
+                'caller': 'client:{}@vonage'.format(user.vonage_username),
+                'called': number,
+            })
         exten = self.env['connect.vonage.exten'].sudo().search(
             [('number', '=', number)], limit=1)
         if exten:

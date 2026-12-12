@@ -110,7 +110,7 @@ class ConnectMessage(models.Model):
                 values.update({'parent_message': parent_msg.id})
             message = self.env['connect.message'].sudo().create(values)
             # Message destination handling
-            if not target_msg:
+            if not valid_target:
                 target_msg = message
                 valid_target = True
                 config = self.env['connect.vonage.message_configuration'].sudo().search(
@@ -195,6 +195,7 @@ class ConnectMessage(models.Model):
         status = params.get('status')
         vals = {'status': status}
         if status in ('rejected', 'undeliverable'):
+            vals['status'] = 'failed'
             error = params.get('error') or {}
             vals.update({
                 'has_error': True,
