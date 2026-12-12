@@ -17,12 +17,12 @@ Accounting/Invoicing. It is **provider-agnostic** — it depends only on
 `connect.call`, not on `connect_twilio`, `connect_freeswitch`, `connect_asterisk`,
 `connect_telnyx` or `connect_infobip`. It works for calls originated or received
 through any of them, since all providers funnel events through the shared
-`connect.call` ledger and its `process_call_event()` hook.
+`connect.call` ledger and its `_match_call_records()` hook.
 
 Responsibilities:
 - Link `connect.call` records to `account.move` (invoice) by matching the call's
   partner against that partner's open (posted, unpaid) **customer** invoices
-- Show the linked invoice in the call form/list and the active-calls widget
+- Show the linked invoice in the call form and list
 - Register call summaries (OpenAI transcriptions) to the linked invoice's chatter
 
 Like `connect_sale`, this bridge matches **by partner**, not by phone number. Unlike
@@ -61,13 +61,13 @@ Links calls to invoices.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: if the call has a partner and no invoice yet, looks up an open customer invoice for that partner via `get_invoice_by_partner()` and links it |
+| `_match_call_records()` | Override: if the call has a partner and no invoice yet, looks up an open customer invoice for that partner via `get_invoice_by_partner()` and links it |
 | `_get_ref()` | Override: returns `account.move,<id>` if `invoice` is set, else falls through to `super()` |
 | `unlink_invoice()` | UI action: clear `invoice` on this call |
 | `get_widget_fields()` | Override: adds `'invoice'` to the active-calls widget field list |
 | `_get_registration_targets()` | Adds the linked invoice to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
-**`process_call_event()` behavior:**
+**`_match_call_records()` behavior:**
 
 ```python
 if not call.invoice and call.partner:
@@ -93,7 +93,7 @@ Extends invoices with call tracking, partner lookup, and phone display.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `invoice`) | All calls linked to this invoice |
-| `connect_calls_count` | Integer | Computed, **stored** (`@api.depends('connect_calls')`); count of `connect_calls` |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `partner_phone` | Char | `related='partner_id.phone'` — read-only display convenience on the invoice form/search |
 | `partner_mobile` | Char | `related='partner_id.mobile'` — same |
 
@@ -101,7 +101,7 @@ Extends invoices with call tracking, partner lookup, and phone display.
 
 | Method | Description |
 |--------|-------------|
-| `_get_connect_calls_count()` | Compute (`@api.depends('connect_calls')`): `search_count` on `connect.call` filtered by `invoice` |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `get_invoice_by_partner(partner)` | `@api.model` lookup: returns the most recent (`order='invoice_date desc, id desc'`, `limit=1`) invoice for `partner` where `state = 'posted'`, `move_type = 'out_invoice'`, and `payment_state != 'paid'`; runs `.sudo()` |
 
 `get_invoice_by_partner` returns an empty recordset (not `False`) on no match,
@@ -117,7 +117,7 @@ back to "any move" when touching this method.
 |-------|------|--------|-------|--------|
 | `account.move` | ✓ | — | — | — |
 
-**Why read-only suffices:** `process_call_event()` only sets `call.invoice` — a
+**Why read-only suffices:** `_match_call_records()` only sets `call.invoice` — a
 field on `connect.call`, already writable by the webhook user through core security
 — it never creates or writes `account.move` directly. `get_invoice_by_partner()`
 and `register_summary_to_rec()` both run with elevated rights (`.sudo()` /
@@ -155,7 +155,7 @@ read access is the full requirement.
 
 | Core concept | How connect_account uses it |
 |---|---|
-| `connect.call.process_call_event()` | Override — match `call.partner` to an open customer invoice at call start |
+| `connect.call._match_call_records()` | Override — match `call.partner` to an open customer invoice at call start |
 | `connect.call.get_widget_fields()` | Override — exposes `invoice` in the active-calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the invoice |
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
@@ -166,7 +166,13 @@ read access is the full requirement.
 
 ## Prerequisites in Core `connect`
 
-None — this bridge only relies on the standing `connect.call.process_call_event()`
+None — this bridge only relies on the standing `connect.call._match_call_records()`
 hook, `get_widget_fields()`, `register_summary_to_rec()`, `connect.call.partner`
 (already populated by core's own partner-matching) and `connect.settings`, all
 already present in core.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Unlinking during a call prevents later status events from restoring the link.
+Fully reversed invoices are excluded.

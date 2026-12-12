@@ -64,3 +64,9 @@ invoice's chatter automatically.
 Automatic invoice matching and summary posting check the Oduist Connect Account
 license (`check_license('connect_account')`) silently — if it is not active, calls
 are still recorded but no invoice is linked and no summary is posted.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Unlinking during a call prevents later status events from restoring the link.
+Fully reversed invoices are excluded.
