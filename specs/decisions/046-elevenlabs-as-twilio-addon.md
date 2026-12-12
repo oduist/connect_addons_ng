@@ -64,3 +64,16 @@ ticket number only selects a record inside the call partner’s tickets.
 For callers without a partner, only the ticket linked to that call can be
 used. Re-sync these five tools on upgrade. The integration token remains a
 trusted credential and should never be shared with callers.
+
+### Call routing and tool authorization
+
+Use the selected agent's registered virtual SIP identifier for every route.
+The DID identifies the inbound line and cannot distinguish two agents behind
+the same IVR. Forward the ledger reference and Twilio channel SID in the SIP
+headers so the tools also work on calls without an initiation webhook.
+
+Only relative Odoo tool paths receive the shared token. Remote management
+requires a Connect administrator, and webhook handlers enter privileged
+methods only after authentication. Calendar tools take the ledger reference
+as a dynamic value and resolve the attendee from the call. A spoken event
+number can only identify an appointment attended by that partner.

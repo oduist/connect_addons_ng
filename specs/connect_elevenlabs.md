@@ -1,7 +1,7 @@
 # connect_elevenlabs — module spec
 
 ElevenLabs Conversational-AI voice agents for Oduist Connect, as a **Twilio
-add-on** (ADR-046). Version `19.0.1.0.0`, depends `['connect', 'connect_twilio',
+add-on** (ADR-046). Version `19.0.1.0.2`, depends `['connect', 'connect_twilio',
 'calendar']`, external python `elevenlabs` (validated against SDK `2.58.0`).
 
 ## Models (owned)
@@ -74,6 +74,30 @@ add-on** (ADR-046). Version `19.0.1.0.0`, depends `['connect', 'connect_twilio',
   public user at the end of the request: the tool answers 403 and the agent
   tells the caller it cannot book. Day windows are labelled with the caller's
   local date; the event search bounds are UTC.
+
+## Security and routing changes in 1.0.2
+
+Remote operations require Connect admin rights or a privileged internal caller.
+The transfer, initiation and ingestion model methods require a privileged
+environment after controller authentication. Signed post-call processing uses
+the original ledger contact and external number before any partner lookup.
+A failed initiation webhook update aborts SYNC and rolls back the local token.
+Run SYNC after upgrading to refresh credentials and tool schemas.
+
+The agent UID identifies the virtual SIP route for every DID and extension.
+A duplicate starts without the original agent UID, virtual number or extension.
+The exported TTS model and turn timeouts come from the agent form.
+Transfer takes `channel_sid` from `sip_connect_channel_sid` via the
+`X-Connect-Channel-Sid` SIP header and requires a published extension.
+The initiation response also supplies both SIP variables for webhook calls.
+The private tool configuration builder supplies the shared header for
+relative Odoo paths only. Tools support batch creation and typed constants.
+
+Calendar tools merge overlapping events within local 08:00–18:00.
+Create/list/cancel receive `call_id` from `sip_connect_call_ref`. The call
+partner is a required attendee, and creation rejects partial overlaps.
+Transcription requires an enabled integration and uses core write checks and
+`_fetch_media_to` for provider media. Transcript-only records have no audio player.
 
 ## Security
 

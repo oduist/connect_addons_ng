@@ -72,7 +72,7 @@ filled per call by the conversation-initiation webhook (see below).
 
 | Field | Description |
 |-------|-------------|
-| **ElevenLabs Virtual Number ID** (`el_virtual_number_uid`) | Read-only. The ElevenLabs `phone_number` entity registered under the agent, used as the SIP routing identifier when no real DID is attached (e.g. an extension routed straight to the agent). |
+| **ElevenLabs Virtual Number ID** (`el_virtual_number_uid`) | Read-only. The ElevenLabs `phone_number` entity registered under the agent, used for calls from DIDs, extensions and IVRs. A duplicate agent gets its own registration. |
 | **Inbound Allowed IPs** (`el_inbound_allowed_ips`) | Comma- or newline-separated IP/CIDR list ElevenLabs will accept SIP INVITEs from. Defaults to Twilio's SIP signalling ranges. Empty allows all sources. Editing this re-syncs the virtual number's inbound trunk config. |
 
 ### Header buttons
@@ -137,7 +137,7 @@ its value comes from:
 
 Webhook tools that call Odoo automatically include the
 `x-elevenlabs-agent-token` header so the Odoo controller can authenticate the
-call.
+call. Use a relative **Path** for Odoo. Tools using an external **URL** receive no Odoo token.
 
 ### Seed tools shipped with the module
 
@@ -151,10 +151,15 @@ call.
 | `transfer_to_exten` | `/connect_elevenlabs/transfer` | Transfer the live call to a company extension (e.g. "connect me to a human"). |
 | `create_partner` | `/connect_elevenlabs/create_partner` | Create a `res.partner` for an unknown caller and link it to the call. |
 | `calendar_get_available_slots` | `/connect_elevenlabs/get_available_slots` | Free business-hours slots (08:00–18:00) for a user on a date. |
-| `calendar_create_event` | `/connect_elevenlabs/create_event` | Book a calendar event (deduped by user + start/stop). |
+| `calendar_create_event` | `/connect_elevenlabs/create_event` | Book the caller as an attendee. Existing bookings block overlapping times. |
 | `calendar_get_current_date` | `/connect_elevenlabs/get_current_date` | Current server date/time. |
 | `calendar_get_meetings` | `/connect_elevenlabs/get_meetings` | List a partner's meetings. |
 | `calendar_remove_meeting` | `/connect_elevenlabs/remove_meeting` | Cancel a meeting by event id. |
+
+Calendar booking, listing and cancellation require a call linked to a contact.
+Create the contact first for an unknown caller. The tools use the call reference
+supplied by the integration. A spoken partner ID cannot change the contact.
+Free slots are clipped to 08:00–18:00 in the requested time zone.
 
 All of these Odoo endpoints are authenticated by the agent token — see
 [Webhooks & Security](webhooks-security.md).
@@ -207,8 +212,8 @@ route:
 
     Use the **Extension** button on the agent form to create a
     `connect.twilio.exten` whose `dst` references the agent. Dialling that
-    extension routes the call to the agent. When no real DID is attached, the
-    agent's registered **virtual number** is used as the SIP identifier.
+    extension routes the call to the agent. The agent’s registered **virtual number** is the SIP identifier for both
+    extension and DID calls.
 
 === "WhatsApp calls"
 
@@ -221,4 +226,6 @@ route:
     controls which extensions the agent is told about. Only **published**
     extensions appear in the `{{available_extensions}}` dynamic variable and are
     valid targets for the `transfer_to_exten` tool. Mark the extensions you want
-    the AI to be able to transfer to as **Published**.
+    the AI to be able to transfer to as **Published for ElevenLabs** under
+    **Connect ▸ Twilio ▸ Extensions**. The user directory also excludes
+    unpublished numbers.
