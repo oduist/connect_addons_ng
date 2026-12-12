@@ -296,19 +296,8 @@ class Domain(models.Model):
                     debug(self, "Updated user {} SID: {} -> {}".format(
                         matching_user.username, old_sid, credential.sid))
                 else:
-                    # Create new user in Odoo for this credential (no Twilio sync)
-                    new_user = self.env['connect.user'].with_context(
-                        no_twilio_create=True,
-                        skip_sync=True
-                    ).create({
-                        'sid': credential.sid,
-                        'username': credential.username,
-                        'sip_enabled': True,
-                        'domain': self.id,
-                        'password': '*' * 12,  # Masked password
-                    })
-                    debug(self, "Created new user {} from Twilio credential".format(
-                        new_user.username))
+                    # A credential alone cannot identify its Odoo owner.
+                    logger.warning('No Connect user mapped to Twilio credential %s', credential.sid)
 
             # Step 3: Create missing Twilio credentials for Odoo users
             missing_in_twilio = odoo_usernames - twilio_usernames
@@ -439,7 +428,7 @@ class Domain(models.Model):
         client = self.env["connect.settings"].get_client()
         # Update only Twilio fields.
         if not (
-            set(["friendly_name", "domain_name", "subdomain", "app"]) & set(vals.keys())
+            set(["friendly_name", "domain_name", "subdomain", "application"]) & set(vals.keys())
         ):
             return super().write(vals)
         res = super().write(vals)
@@ -518,7 +507,12 @@ class Domain(models.Model):
         debug(self, "Domain call to %s" % request.get("To"))
         # Create call + channel
         self.env["connect.call"].on_call_status(request)
-        to_val = request.get("To") or ''
+        # A blind transfer points the other party's leg back at this same
+        # application with the destination in `forward_to`, so that a
+        # forwarded call is routed by exactly the rules below rather than by a
+        # parallel implementation. Everything else about the request still
+        # describes the live call, which is what the ledger wants.
+        to_val = request.get("forward_to") or request.get("To") or ''
         # Extract number for SIP or WhatsApp channels
         found = re.search(r"^sip:(.+)@(.+)\.sip\.((.+)\.)?twilio\.com", to_val)
         is_whatsapp = False
@@ -532,7 +526,15 @@ class Domain(models.Model):
         exten = self.env["connect.twilio.exten"].sudo().search([("number", "=", found_num)])
         # Do not let whatsapp calls to go for external calling
         if not exten and is_whatsapp:
-            return "<Response><Say>Oops</Say><Pause length='1'/><Say>Whatsapp Extension not found! Please create an extenstion for this Whatsapp number!</Say></Response>"
+            # Fall back to the number's own destination. An inbound WhatsApp
+            # call names one of our numbers, so it can be routed exactly like
+            # the PSTN call that reaches the same number through
+            # connect.twilio.number, without demanding a separate extension.
+            number = self.env['connect.twilio.number'].sudo().search(
+                [('phone_number', '=', found_num)], limit=1)
+            if number:
+                return number.render(request=request, params=params)
+            return "<Response><Say>Oops</Say><Pause length='1'/><Say>Whatsapp Extension not found! Please create an extension for this Whatsapp number!</Say></Response>"
         if not exten:
             # Get all extensions and match by pattern.
             # TODO: Handle bad exten numbers like 70[ that cannot be used by re.match.

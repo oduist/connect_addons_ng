@@ -97,7 +97,12 @@ class Settings(models.Model):
         Connect does not hold -- the player will report a 0-second recording
         and the proxy logs the upstream status).
         """
-        host = (urlparse(media_url or '').hostname or '').lower()
+        if not self.env.su:
+            return None
+        parsed = urlparse(media_url or '')
+        if parsed.scheme != 'https':
+            return None
+        host = (parsed.hostname or '').lower()
         if host != 'twilio.com' and not host.endswith('.twilio.com'):
             return super().get_media_auth(media_url)
         settings = self.sudo()
@@ -174,7 +179,8 @@ class Settings(models.Model):
         # other installed telephony modules when it is not Twilio.
         if self._get_originate_provider(user) != 'twilio':
             return super().originate_call(
-                number, res_model=res_model, res_id=res_id, user=user, **kwargs)
+                number, res_model=res_model, res_id=res_id, user=user,
+                whatsapp_call=whatsapp_call, **kwargs)
         self.env["oduist.license"].check_license("connect", silent=False)
         number = strip_number(number)
         if len(number) > MAX_EXTEN_LEN:
@@ -197,7 +203,7 @@ class Settings(models.Model):
         if not user.connect_user:
             raise ValidationError("User does not have a SIP username defined!")
         first_flow = self.env['connect.twilio.user_callflow'].search([
-            ('user', '=', user.id),
+            ('user', '=', user.connect_user.id),
             ('callflow_type', 'in', ['client', 'sip'])
         ], order='prio', limit=1)
         if first_flow.callflow_type == 'sip':
@@ -205,13 +211,19 @@ class Settings(models.Model):
         else:
             to = (
                 "client:{}?autoAnswer=yes&Partner={}&CallerName={}".format(
-                    self.env.user.connect_user.uri,
+                    user.connect_user.uri,
                     partner_id or '',
                     caller_name or ''
                 )
             )
         if "client:" in to:
-            to += "&From={}".format((number or '').replace("+", ""))
+            # The widget labels the call from this parameter -- and reads the
+            # whatsapp: prefix as "show the WhatsApp badge". The plus is
+            # dropped because it decodes as a space in a query string.
+            display_number = (number or '').replace("+", "")
+            if whatsapp_call:
+                display_number = "whatsapp:{}".format(display_number)
+            to += "&From={}".format(display_number)
         exten = self.env["connect.twilio.exten"].search(
             [("number", "=", number)], limit=1
         )
@@ -224,8 +236,14 @@ class Settings(models.Model):
             api_url, "twilio/webhook/callstatus#e={}".format(edge)
         )
         if exten:
-            callerId = user.connect_user.twilio_exten.number
-            twiml = exten.render()
+            # An extension-less caller must still present an identity: an
+            # empty caller ID makes Twilio substitute an arbitrary number.
+            callerId = user.connect_user.twilio_caller_id()
+            # Rendering the destination dialplan is system work: it reads the
+            # callee's connect.user, which the record rules keep private to
+            # its owner. Without sudo, calling a colleague's extension fails
+            # with an AccessError on connect.user.
+            twiml = exten.sudo().render(request={'Caller': callerId, 'Called': number})
         else:
             if whatsapp_call:
                 pbx_user = user.connect_user
@@ -259,11 +277,27 @@ class Settings(models.Model):
         record_status_url = urljoin(
             api_url, "twilio/webhook/recordingstatus#e={}".format(edge)
         )
+        # The leg created here is an ordinary voice call to the agent's
+        # browser client; only the TwiML it executes talks WhatsApp. A
+        # "whatsapp:" caller ID is meaningless as the From of that voice leg
+        # -- Twilio accepted the create but reported From=None and killed the
+        # call as busy in the same second, so the <WhatsApp> verb never ran
+        # and a WhatsApp click-to-call silently did nothing. Keep the
+        # whatsapp: identity inside <Dial callerId="...">, and present a real
+        # voice caller ID on the outer leg.
+        client_leg_caller_id = callerId
+        if whatsapp_call and str(callerId or '').startswith('whatsapp:'):
+            client_leg_caller_id = (
+                user.connect_user.twilio_outgoing_callerid.number
+                or self.env['connect.twilio.outgoing_callerid'].search(
+                    [('is_default', '=', True)], limit=1).number
+                or user.connect_user.twilio_caller_id()
+            )
         debug(self, 'Originate destination TwiML: {}'.format(twiml))
         channel = client.calls.create(
             twiml=twiml,
             to=to,
-            from_=callerId,
+            from_=client_leg_caller_id,
             status_callback=status_url,
             record=record,
             recording_channels="dual",
@@ -275,6 +309,11 @@ class Settings(models.Model):
             {
                 "sid": channel.sid,
                 "technical_direction": "outbound-api",
+                # Only this leg knows the call is WhatsApp: its From is a
+                # plain voice caller ID and its To is the agent's client:
+                # URI, so the status webhook can only report a phone leg.
+                # The ledger takes the call's type from here.
+                "call_type": 'whatsapp' if whatsapp_call else 'phone',
                 "caller_user": user.id,
                 "caller_pbx_user": user.connect_user.id,
                 "partner": partner_id,

@@ -3,7 +3,7 @@
 ## Module Info
 
 - **Part of:** `connect_twilio` (since 18.0.2.5.0). It was the separate
-  `connect_s3` module (19.0.1.0.0) until it was folded into `connect_twilio`;
+  `connect_s3` module (18.0.1.0.0) until it was folded into `connect_twilio`;
   see the amendment in ADR-060 and *Migration from connect_s3* below.
 - **Optional Python dependency:** `boto3`, imported lazily and not declared in
   `external_dependencies`: it is needed only once S3 storage is configured, and
@@ -314,3 +314,6 @@ first thing to adjust if playback 404s.
 Explicitly out of scope for this round: any call against AWS or the Twilio
 accounts API. There is therefore no end-to-end proof that a recording lands in
 the bucket and plays back — see the known limitation above.
+
+Provisioning reads lifecycle rules with `s3:GetLifecycleConfiguration` and
+updates only `connect-recordings-retention`. Zero removes the managed rule.

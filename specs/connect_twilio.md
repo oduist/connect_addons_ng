@@ -4,22 +4,24 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 18.0.2.5.0
+- **Version:** 18.0.2.5.1
 - **Depends:** `connect`
 - **Python deps:** `twilio`; optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
-- **Media credentials:** `get_media_auth()` returns the account SID/auth
-  token for `*.twilio.com` recording URLs only, so the core media proxy can
-  fetch Twilio-hosted audio and never sends the token to a bucket URL
+- **Application:** False
+- **License:** Other proprietary
+- **post_init_hook:** stamps the module install date and refreshes the Oduist
+  license status (`update_license_status`)
+- **Migrations:** `migrations/19.0.2.0.1/post-migration.py` — drops the obsolete
+  `is_default` column from `connect_twilio_number` (outbound defaults are owned
+  by `connect.twilio.outgoing_callerid`);
+  `migrations/19.0.2.5.0/pre-migration.py` — folds the former `connect_s3`
+  module into `connect_twilio` (moves its external ids, marks it uninstalled)
 - **S3 recording storage:** Twilio External S3 Storage (settings, bucket
   provisioning, Twilio AWS credential, S3 read path) lives in
   `models/s3_*.py`, `controllers/s3_media.py` and
   `views/s3_settings_views.xml`; it is specified separately in
-  [connect_twilio_s3.md](connect_twilio_s3.md). `migrations/18.0.2.5.0`
-  folds a `connect_s3` module, if one was ever installed, into
-  `connect_twilio`
-- **Application:** False
-- **License:** LGPL-3
+  [connect_twilio_s3.md](connect_twilio_s3.md)
 
 ## Overview
 
@@ -78,8 +80,10 @@ Extends core settings with Twilio API credentials, client management, and sync.
 |--------|-------------|
 | `get_client()` | Create and return Twilio REST client instance |
 | `sync()` | Full sync of all Twilio resources (numbers, callerIDs, domains, etc.) |
-| `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API |
+| `get_media_auth(media_url)` | `(account_sid, auth_token)` for `*.twilio.com` media, `None` for anything else — an External Storage bucket must not receive the Twilio token (ADR-060) |
+| `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API. The `From` of an internal originate comes from `connect.user.twilio_caller_id()` (ADR-058). With `whatsapp_call=True` the WhatsApp identity goes on the inner `<Dial callerId="whatsapp:…"><WhatsApp>`, never on the outer leg's `From` — Twilio accepts the create, reports `From=None` and ends the call as busy in the same second, so the `<WhatsApp>` verb never runs. The channel it creates records `call_type` (`whatsapp`/`phone`) explicitly, because nothing on that leg lets the status webhook infer it |
 | `get_external_call_route()` | Return TwiML route for external calls |
+| `compute_sip_uri(user)` | Return `sip:<uri>` for the current user's `connect.user` (core dispatcher hook) |
 | `get_twilio_balance()` | Fetch account balance from Twilio API |
 | `_reset_twilio_edge()` | Onchange: reset edge when region changes |
 | `write()` | Override: handle protected field masking for auth_token and api_secret |
@@ -120,19 +124,20 @@ Extends core call with Twilio CallSid tracking, pricing, and webhook handling.
 
 ### 3. channel.py - `_inherit = 'connect.channel'`
 
-Extends core channel with Twilio SID and webhook-based channel management.
-
-**Additional Fields:**
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `sid` | Char | Twilio CallSid for this call leg |
+Twilio webhook adapter for the core channel ledger. **Adds no fields** — the
+`sid` / `parent_sid` columns it fills are core `connect.channel` fields; this
+file only maps Twilio webhook params onto them and implements the Twilio
+handlers for the core softphone recording RPCs.
 
 **Additional Methods:**
 
 | Method | Description |
 |--------|-------------|
-| `on_call_status()` | Twilio webhook: create/update channel records from Twilio params |
+| `on_call_status()` | Twilio webhook: map the params via `_map_twilio_params()` and delegate to the core `process_channel_event()` |
+| `_map_twilio_params()` | Map Twilio webhook params to the generic channel event dict (SIDs, caller/called, direction, status, duration, `call_type` phone/whatsapp) |
+| `_strip_exten_plus()` | Twilio E.164-prefixes a bare extension used as caller ID (`100` comes back as `+100`); map it back when a `connect.twilio.exten` matches |
+| `_twilio_recording_call_sids()` / `_twilio_active_recording()` | Resolve which leg (this one or its parent chain) carries a live recording — see *Runtime softphone recording control* below |
+| `_softphone_recording_state_twilio()` / `_softphone_recording_start_twilio()` / `_softphone_recording_stop_twilio()` | Twilio handlers for the core softphone recording RPCs |
 | `connect_notify()` | Desktop notification for incoming SIP/Client calls |
 | `transfer()` | Channel-level transfer via Twilio API |
 
@@ -146,7 +151,7 @@ Extends core message with Twilio message handling - implements the abstract `sen
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `message_sid` | Char | Twilio MessageSid (made required in Twilio context) |
+| `message_sid` | Char | **Core field** (`connect.message`) — re-declared here as a plain Char; not required |
 | `account_sid` | Char | Twilio Account SID |
 | `messaging_service_sid` | Char | Twilio Messaging Service SID |
 
@@ -154,32 +159,27 @@ Extends core message with Twilio message handling - implements the abstract `sen
 
 | Method | Description |
 |--------|-------------|
-| `receive()` | Twilio webhook: process incoming SMS/WhatsApp messages |
+| `receive()` | Twilio webhook: process incoming SMS/WhatsApp messages. Runs as the webhook user, so the `connect.twilio.message_configuration` lookup is `sudo()`d — that model is admin-only by design, and reading it unprivileged raised an `AccessError` the handler's own `except` swallowed, silently discarding the message while still answering 200 (so Twilio never retried) |
 | `send()` | **Implements abstract:** Send message via Twilio API. Dispatch guard: when `connect.settings._get_message_provider()` is not `'twilio'`, falls through to `super()` (co-installation with other messaging providers, e.g. `connect_bird`). |
 | `client_send()` | Low-level: `client.messages.create()` wrapper |
+| `action_retry()` | Re-send `failed` messages through `send()` (same recipient/body/target, original `from_number` as caller ID); non-`failed` records are skipped |
 | `_compute_direction()` | Override: check against Twilio-owned numbers to determine direction |
 
 ---
 
 ### 5. recording.py - `_inherit = 'connect.recording'`
 
-Extends core recording with Twilio-specific SIDs and webhook handling.
-
-**Additional Fields:**
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `sid` | Char | Twilio RecordingSID |
-| `call_sid` | Char | Twilio CallSid (channel SID) |
+Twilio webhook/API adapter for the core recording ledger. **Adds no fields** —
+`sid` and `call_sid` are core `connect.recording` fields; this file fills them
+from Twilio webhook params and API fetches.
 
 **Additional Methods:**
 
 | Method | Description |
 |--------|-------------|
-| `on_recording_status()` | Twilio webhook: recording status callback |
-| `prepare_data()` | Parse Twilio webhook params into recording field values |
-| `sync()` | Sync recordings from Twilio API |
-| `create()` | Override: sets sid/call_sid from Twilio params |
+| `on_recording_status()` | Twilio webhook: build the record values from the callback params (SIDs, duration, status, channel/call/partner links), fetch the recording details from the Twilio API, then create the `connect.recording` row via the standard `create()` |
+| `prepare_data()` | Map a Twilio API recording object into recording field values (incl. channel/call resolution by `call_sid`) |
+| `sync()` | Refresh existing recording rows from the Twilio API |
 
 **Notes:**
 - Transcription methods (`transcribe_recording()`, `make_summary()`, etc.) are NOT here.
@@ -197,11 +197,56 @@ recording. Runtime state is stored on the shared channel control fields
 completed artifacts continue to enter `connect.recording` through the Twilio
 recording status webhook.
 
+Live state is read from Twilio, never inferred from configuration. When the
+channel carries no control state of its own, `_softphone_recording_state_twilio`
+calls `_twilio_active_recording()`, which walks `_twilio_recording_call_sids()`
+— this leg and then its parent chain — lists each leg's recordings and keeps
+the ones whose `status` is `in-progress`. The filtering is done here, in
+Python: `CallRecordingList.list()` filters by date only, and passing it
+`status=` raises `TypeError`. The parent hop matters because a
+callflow emits `<Dial record='record-from-answer-dual'>` on the inbound leg
+while the softphone holds the client child leg; without it a recorded callflow
+call reports `off`. `_softphone_recording_stop_twilio` resolves the same way, so
+stop targets the leg that actually carries the recording and falls back to
+`channel.sid` + `Twilio.CURRENT` only when no live recording is found. Lookup
+failures are logged and degrade to `off` rather than breaking the widget.
+
+The phone renders `off` as a purple circular badge with a white dot and `REC`
+label, and `on` as a purple `fa-stop-circle` active action; transitions use a
+spinner. The button exposes a dynamic accessible label and `aria-pressed`.
+`connect.user.record_calls=False` keeps automatic recording off but does not
+hide the manual start action, and it no longer influences the reported state.
+
+**Painting the state before Twilio can answer.** With
+`<Dial record="record-from-answer">` the recording does not exist until the far
+end picks up, and the API needs a further moment to list it, so a single sample
+at `accept` always landed in the gap and left the button offering *Start
+Recording* for a call that was being recorded. Two mechanisms cover the window:
+
+- `applyExpectedRecordingState()` paints the button at `accept` from the
+  `record_calls` value returned by `get_client_token()`. That flag is what
+  actually decides recording in every path the web phone uses — the caller's own
+  `connect.user.record_calls` for outgoing (`connect.settings.originate_call`)
+  and the callee's for incoming (the user dial TwiML and the SIP domain
+  handler) — so the widget owner's own flag governs both directions.
+- `syncRecordingState()` then polls (1.5s interval, up to a minute — `accept`
+  fires when the leg reaches Twilio, not when the far end answers, so the wait
+  is however long the phone rings) and overwrites that optimistic state only
+  once Twilio gives a real answer. An `off` with no recording reference counts
+  as *not yet settled* and keeps polling; anything else ends the loop. The
+  error state is reported only when no CallSid ever arrived.
+
+`_twilio_active_recording()` accepts the three non-terminal statuses, not just
+`in-progress`: on a live call Twilio reports a running recording as
+`processing` with `duration -1`. Twilio remains the sole authority on recording
+state — the expected state only decides what is painted before the API can
+answer.
+
 ---
 
 ### 6. user.py - `_inherit = 'connect.user'`
 
-Extends core user with Twilio SIP credentials, client tokens, and TwiML rendering.
+Extends core user with Twilio SIP credentials, client tokens, and TwiML rendering. Bulk changes to SIP, web phone and shared voicemail preferences update each user’s callflows independently.
 
 **Additional Fields:**
 
@@ -225,7 +270,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `uri` | Char | Computed: `user@domain` |
 | `connect_uri` | Char | Computed: with edge prefix |
 | `application` | Many2one | `connect.twilio.twiml` |
-| `whatsapp_sender_id` | Many2one | `connect.whatsapp_sender` |
+| `whatsapp_sender_id` | Many2one | `connect.whatsapp_sender`; selectable senders must be synchronized and `ONLINE` |
 | `twilio_edge` | Selection | Twilio edge location |
 
 **Additional Methods:**
@@ -237,19 +282,33 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `_update_sip_password()` | Update SIP password on Twilio |
 | `delete_sip_account()` | Delete SIP credential from Twilio |
 | `generate_twilio_password()` | Generate strong random password |
-| `render()` | Main TwiML rendering: dispatches to client/sip/voicemail |
-| `render_client()` | Generate TwiML `<Dial><Client>` |
+| `render()` | Main TwiML rendering: dispatches to client/sip/voicemail. With a ledger call it walks the callflows through `connect.twilio.user_callflow_call`; without one (click-to-call, rendered before the channel exists) it emits a single `<Dial>` and carries the already-dialed ids in the action URL |
+| `render_client()` | Generate TwiML `<Dial><Client>`; for a bare extension caller ID it adds a `From` `<Parameter>` (Twilio hands the callee `+101`; the web phone prefers the parameter). Other caller IDs reach the browser as Twilio's own `From` (ADR-058) |
 | `render_sip()` | Generate TwiML `<Dial><Sip>` |
 | `render_voicemail()` | Generate TwiML `<Record>` for voicemail |
 | `get_greeting_message()` / `get_voicemail_prompt()` | `<Say>` the user prompts with `language`/`voice` from `connect.user` (fallbacks `en-US` / `Woman`, ADR-037) |
-| `get_client_token()` | Generate JWT for Twilio Voice SDK |
+| `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); returns `{'token': False}` for a user outside the Connect groups |
 | `get_client_identity()` | Return SIP identity string |
+| `twilio_caller_id()` | Caller ID for calls this user places: the extension, else `twilio_outgoing_callerid`, else the default outgoing caller ID, else the client identity `client:<username>@<domain>` — an empty caller ID makes Twilio substitute an arbitrary number (ADR-058) |
 | `_get_sip_uri()` | Compute SIP URI |
 | `_manage_sip_callflow()` | Auto-manage SIP callflow entries |
 | `_manage_client_callflow()` | Auto-manage client callflow entries |
-| `create()` | Override: auto-create SIP account and extension |
+| `_manage_voicemail_enabled()` | Constrains: create/remove the `voicemail` user-callflow step when `voicemail_enabled` changes |
+| `_manage_channel_callflow()` | Shared helper: create/update/remove the SIP or client user-callflow step for the channel priority |
+| `_restrict_sip_domain_change()` | Onchange: forbid changing the SIP domain while a SIP account (SID) exists — disable SIP first |
+| `create()` | Override: when `sip_enabled` with a password, creates the SIP **credential** on Twilio and masks the password. It does **NOT** create an extension — extensions come from the manual `create_twilio_extension()` button |
+| `create_twilio_extension()` | Manual action (the **Twilio Extension** button on the user form): create/edit this user's `connect.twilio.exten` |
+| `render_voicemail_prompt()` | Render the user's `voicemail_prompt` as a Jinja2 template (`{'user': self}` context) |
+| `get_user_by_uri()` | Lookup `connect.user` by a `sip:`/`client:` URI's username; falls through to `super()` when nothing matches |
+| `_twilio_is_only_provider()` | True when no other telephony module (`connect_freeswitch`/`connect_asterisk`) is installed — drives the `client_enabled` default |
+| `_get_caller_id()` | Caller ID for a rendered dialplan: `twilio_caller_id()` of the calling user, or the raw `Caller` when it maps to no PBX user |
+| `_get_caller_name()` | Caller name for the web-phone `<Client>` parameter: the calling PBX user's name, else the `CallerName` param |
 | `write()` | Override: handle SIP credential updates |
 | `unlink()` | Override: cleanup SIP account on Twilio |
+| `on_call_action()` | `<Dial>` action webhook: records the dialed callflows, stops on a leg that was answered/canceled (`DialCallStatus`), otherwise renders the next device |
+| `_is_call_action_final()` | Whether the callflow walk must stop at this `<Dial>` action callback: terminal parent `CallStatus`, or a `DialCallStatus` other than busy/no-answer/failed |
+| `_get_dial_action_url()` / `_parse_done_callflows()` | Build/read the `done_callflows=` marker the action URL carries |
+| `_record_done_callflows()` / `_clear_done_callflows()` | Fold the marker into `connect.twilio.user_callflow_call` and drop the bookkeeping when the walk ends |
 
 ---
 
@@ -262,12 +321,13 @@ extension) with Twilio SID, webhook URLs, sync and call routing.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `phone_number` | Char | Required, `UNIQUE` |
+| `phone_number` | Char | Required (no uniqueness constraint) |
 | `friendly_name` | Char | |
 | `destination` | Selection | `user`, `callflow`, `twiml` |
 | `callflow` | Many2one | `connect.twilio.callflow` |
 | `user` | Many2one | `connect.user` |
 | `twiml` | Many2one | `connect.twilio.twiml` |
+| `is_ignored` | Boolean | "Ignored" — exclude the number from Connect routing/management |
 | `sid` | Char | Twilio Phone Number SID |
 | `voice_url` | Char | Computed webhook URL |
 | `voice_fallback_url` | Char | Computed |
@@ -299,23 +359,25 @@ Outbound caller IDs — full standalone model (formerly a
 | `name` | Char | Computed: friendly_name + number |
 | `friendly_name` | Char | Required |
 | `number` | Char | Required, `UNIQUE`, must start with `+` (E.164 constraint — duplicated in connect_freeswitch, fix both) |
-| `status` | Char | |
-| `is_default` | Boolean | Only one default allowed |
+| `callerid_type` | Selection | Required, default `outgoing_callerid`. `outgoing_callerid` ("CallerID") = a verified external number; `number` ("DID Number") = a Twilio-owned incoming phone number mirrored here as a usable caller ID |
+| `status` | Char | Validation status (`not validated` / `validated` / `validation failed`); `number`-type records skip validation |
+| `is_default` | Boolean | Only one default allowed; an `outgoing_callerid`-type record must be `validated` before it can become the default (`_check_default`) |
 | `callerid_users` | One2many | `connect.user` via `twilio_outgoing_callerid` |
-| `sid` | Char | Twilio OutgoingCallerID SID |
+| `sid` | Char | Twilio OutgoingCallerID / IncomingPhoneNumber SID |
 | `validation_code` | Char | Twilio validation code |
 
 **Additional Methods:**
 
 | Method | Description |
 |--------|-------------|
-| `sync()` | Sync outgoing caller IDs from Twilio API |
-| `sync_outgoing_callerid()` | Sync a single caller ID |
-| `validate()` | Initiate Twilio phone validation |
-| `update_status()` | Webhook: validation status callback |
-| `_change_number_friendly_name()` | Constrains: update friendly name on Twilio |
-| `create()` | Override: start Twilio validation on create |
-| `unlink()` | Override: remove from Twilio on delete |
+| `sync()` | Sync both batches: `sync_outgoing_callerid('outgoing_callerid')` then `sync_outgoing_callerid('number')` |
+| `sync_outgoing_callerid(callerid_type)` | Sync one `callerid_type` **batch** from the matching Twilio list (`outgoing_caller_ids` vs `incoming_phone_numbers`): create/update local rows, push friendly-name changes back, and remove local rows of that type whose SID is gone from Twilio |
+| `validate()` | Initiate Twilio phone validation for an `outgoing_callerid`-type record. **Requires `twilio_region == 'us1'`** — Twilio supports outgoing caller IDs in US1 only; an already-verified number is re-imported via `sync()` |
+| `update_status()` | Webhook: validation status callback — matches the number against `callerid_type = 'outgoing_callerid'` records only and sets `validated`/`validation failed` |
+| `_check_default()` | Constrains: `is_default` on an `outgoing_callerid`-type record requires `status == 'validated'` |
+| `_change_number_friendly_name()` | Constrains: push the friendly name to Twilio (`outgoing_caller_ids` for `outgoing_callerid` type, the linked `connect.twilio.number` for `number` type) |
+| `create()` | Override: new `outgoing_callerid`-type records start at `status = 'not validated'` (skipped with `skip_validation` context, e.g. during sync) |
+| `unlink()` | Override (only when `twilio_auto_sync` is on): deleting a `callerid_type = 'number'` record **raises** — Twilio numbers must be removed in the Twilio Console and re-synced; `outgoing_callerid`-type records are also deleted from Twilio |
 
 ---
 
@@ -341,6 +403,13 @@ callflow field set (name, `exten`/`exten_number` → `connect.twilio.exten`,
 | `on_call_action()` | Handle call action from gather input |
 | `create_extension()` | Create associated `connect.twilio.exten` |
 | `_get_language_selection()` | BCP-47 language list — **duplicated** with `connect.freeswitch.callflow`, `connect.telnyx.callflow` and core `connect.user`; changes must be applied to all four (ADR-031/ADR-037) |
+
+`prompt_message` is independent of `gather_input`: `render()` emits it inside
+`<Gather>` when input is enabled and as a standalone `<Say>` otherwise. The
+call-flow form therefore keeps Prompt Message visible in both modes; Gather
+Settings, Invalid Input Message and Choices remain conditional. Gather Settings
+and Invalid Input Message share a row, while Prompt Message uses a separate
+full-width section (ADR-051).
 
 `connect.twilio.callflow_choice`: `callflow` (required), `choice_digits`
 (required), `exten` (`connect.twilio.exten`, required), `speech`.
@@ -403,13 +472,22 @@ Per-user call delivery steps (SIP/client legs), formerly
 (`connect.user`), `prio`, `callflow_type`, `method`; the `_call` model links a
 `connect.call` to the step.
 
+The walk is stateful only once the ledger call exists. `connect.settings.
+originate_call()` (click-to-call) renders the dialplan *before* the channel
+is created, so `connect.user.render()` cannot log the step it used there.
+It instead appends `?done_callflows=<ids>` to the `<Dial>` action URL, and
+`on_call_action()` folds those ids into `user_callflow_call` as soon as the
+call record is available. A `<Dial>` with an action URL makes every later
+verb unreachable, so exactly one step is rendered per request.
+
 ---
 
 ### 12. message_configuration.py - `connect.twilio.message_configuration` (own model, ADR-031)
 
 Incoming-message routing, formerly core `connect.message_configuration`:
 `number` (Many2one `connect.twilio.number`, required), `destination` Selection
-(`res.partner`), `default_values` (JSON, validated by constraint). The CRM
+(`res.partner`), `default_values` (Text holding a **Python dict literal**,
+validated by a constraint via `ast.literal_eval` — not JSON). The CRM
 extension of this model lives in the auto-installed bridge module
 `connect_crm_twilio` (depends on `connect_crm` + `connect_twilio`).
 
@@ -469,7 +547,7 @@ Twilio SIP domain management for SIP trunking.
 | `cred_list_sid` | Char | Twilio Credential List SID |
 | `subdomain` | Char | SIP subdomain |
 | `domain_name` | Char | Computed full domain |
-| `edge_domains` | Char | Computed edge-specific domains |
+| `edge_domains` | Text | Computed edge-specific domains |
 | `friendly_name` | Char | |
 | `sip_registration` | Boolean | Allow SIP registration |
 | `delete_protection` | Boolean | Prevent accidental deletion |
@@ -485,10 +563,22 @@ Twilio SIP domain management for SIP trunking.
 | `create_domain()` | High-level domain creation workflow |
 | `update_twilio_domain()` | Push domain config to Twilio |
 | `sync()` | Sync SIP domains from Twilio API |
-| `route_call()` | Route incoming SIP call to user extension |
+| `route_call()` | Route incoming SIP call to user extension; inbound WhatsApp falls back to `connect.twilio.number` |
 | `originate_external_call()` | Originate outbound call via SIP domain |
 | `originate_whatsapp_call()` | Originate WhatsApp call via domain |
 | `get_domain_app()` | Get or create the domain's TwiML application |
+
+`route_call()` resolves the dialled value to `found_num` and looks it up in
+`connect.twilio.exten`. The meaning of `found_num` differs per path: on the SIP
+path it is what the softphone dialled (an outbound destination), while for an
+inbound WhatsApp call it is one of our own numbers. Because of that, only the
+WhatsApp branch falls back to `connect.twilio.number` — searching
+`phone_number` and delegating to its `render()` — so a WhatsApp call reaches
+the same user or callflow a PSTN call to that number reaches, with no separate
+extension. An extension still wins when one exists; the "Whatsapp Extension not
+found" prompt remains for a number that matches neither. The SIP path keeps its
+old behaviour: falling back there would turn dialling our own number into a
+loop back inbound instead of an outbound call. See ADR-057.
 
 ---
 
@@ -504,15 +594,13 @@ Twilio WhatsApp sender/business account management.
 | `number` | Char | WhatsApp phone number |
 | `status` | Char | |
 | `url` | Char | |
-| `offline_reasons` | Char | |
+| `offline_reasons` | Text | |
 | `number_id` | Many2one | `connect.twilio.number` |
-| `profile_name` | Char | |
+| `profile_name` | Char | Business Name |
 | `profile_about` | Char | |
+| `profile_vertical` | Char | Business vertical |
 | `profile_address` | Char | |
 | `profile_description` | Text | |
-| `profile_emails` | Char | |
-| `profile_logo_url` | Char | |
-| `profile_websites` | Char | |
 | `callback_url` | Char | Computed |
 | `status_callback_url` | Char | Computed |
 | `messaging_limit` | Char | |
@@ -526,7 +614,8 @@ Twilio WhatsApp sender/business account management.
 | Method | Description |
 |--------|-------------|
 | `sync()` | Sync WhatsApp senders from Twilio messaging API |
-| `get_default_sender()` | Return the default WhatsApp sender |
+| `action_sync()` | UI button wrapper around `sync()` |
+| `get_default_sender()` | Return an `ONLINE`, synchronized sender in user preference → global default → fallback order; unavailable preferences/defaults are skipped |
 | `send_whatsapp()` | Send WhatsApp message via Twilio API |
 | `chatter_post()` | Post WhatsApp message to partner chatter |
 | `update_message_status()` | Webhook: update message delivery status |
@@ -549,20 +638,26 @@ All routes under `/twilio/webhook/` with Twilio request signature validation.
 
 | Route | Method | Description |
 |-------|--------|-------------|
-| `/twilio/webhook/call/status` | POST | Call status callback |
-| `/twilio/webhook/call/action` | POST | Call action (gather input) |
-| `/twilio/webhook/recording/status` | POST | Recording status callback |
-| `/twilio/webhook/voicemail/status` | POST | Voicemail recording callback |
-| `/twilio/webhook/message/receive` | POST | Incoming SMS/WhatsApp |
-| `/twilio/webhook/message/status` | POST | Message delivery status |
-| `/twilio/webhook/callerid/status` | POST | Caller ID validation status |
-| `/twilio/webhook/number/<id>/voice` | POST | Inbound call to number |
-| `/twilio/webhook/twiml/<id>/voice` | POST | TwiML app voice request |
-| `/twilio/webhook/callflow/<id>/gather` | POST | Callflow gather result |
+| `/twilio/webhook/callstatus` | POST | Call status callback → `connect.call.on_call_status()` |
+| `/twilio/webhook/callaction` | POST | Call action callback → `connect.call.on_call_action()` |
+| `/twilio/webhook/<string:model_name>/call_action/<int:record_id>` | POST | Model-specific `<Dial>` action callback → `model.on_call_action(record_id, kw)`; legacy model names still arriving from stale Twilio-side URLs are remapped via `LEGACY_CALL_ACTION_MODELS` (`connect.callflow` → `connect.twilio.callflow`) |
+| `/twilio/webhook/recordingstatus` | POST | Recording status callback → `connect.recording.on_recording_status()` |
+| `/twilio/webhook/vm_recordingstatus` | POST | Voicemail recording callback → `connect.call.on_vm_recording_status()` |
+| `/twilio/webhook/message` | POST | Incoming SMS/WhatsApp → `connect.message.receive()` |
+| `/twilio/webhook/message_status` | POST | Message delivery status → `connect.whatsapp_sender.update_message_status()` |
+| `/twilio/webhook/outgoing_callerid` | POST | Caller ID validation status → `connect.twilio.outgoing_callerid.update_status()` |
+| `/twilio/webhook/number` | POST | Inbound call to a Twilio number → `connect.twilio.number.route_call()` |
+| `/twilio/webhook/twiml/<int:twiml_id>` | POST | TwiML app voice request → `connect.twilio.twiml.render()` |
+| `/twilio/webhook/callflow/<int:flow_id>/gather` | POST | Callflow gather result → `connect.twilio.callflow.gather_action()` |
+| `/twilio/webhook/domain` | POST | Inbound SIP-domain call → `connect.twilio.domain.route_call()` |
 
 **Signature validation:** All webhook routes validate the `X-Twilio-Signature` header
 using `twilio.request_validator.RequestValidator` when `twilio_verify_requests` is enabled
-in settings.
+in settings. `check_signature()` takes no arguments and validates against
+`request.httprequest.form` — the POST body only. Twilio signs the request URL
+(query string included) **plus** the POST parameters, and Odoo merges the query
+string into the route kwargs, so validating with those counts a query parameter
+twice and no URL carrying one can validate (ADR-059).
 
 ---
 
@@ -587,11 +682,11 @@ WhatsApp message sending wizard. Uses `whatsapp_sender.send_whatsapp()` to send 
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `sender_id` | Many2one | `connect.whatsapp_sender` |
-| `partner_id` | Many2one | `res.partner` |
-| `phone_number` | Char | |
+| `whatsapp_sender_id` | Many2one | `connect.whatsapp_sender` |
+| `phone` | Char | Recipient; rendered with `widget="phone"` |
 | `body` | Text | |
-| `template_id` | Many2one | `connect.message_content_template` |
+| `content_template_id` | Many2one | `connect.message_content_template` |
+| `content_variables` | Text | Template variables as JSON |
 
 ---
 
@@ -617,6 +712,8 @@ Uses core `group_webhook` for webhook access to Twilio-created records.
 | `connect.twilio.domain` | Read | Full | Read |
 | `connect.whatsapp_sender` | Read | Full | Read+Write+Create |
 | `connect.message_content_template` | Read | Full | - |
+| `connect.whatsapp_composer` | Full | Full | - |
+| `sms.composer` | Full (extra row for `connect.group_user` on the core wizard) | (Odoo base rules) | - |
 
 `connect.twilio.message_configuration` is admin-only (infrastructure/config
 model), mirroring the old core rule.
@@ -628,6 +725,18 @@ model), mirroring the old core rule.
 ---
 
 ## Data
+
+### data/twiml.xml
+
+Three seed TwiML applications (`connect.twilio.twiml`): **SIP Domain Calls**
+(`domain_route_call`), **Reject** (`twiml_reject`) and **Connection Failed**
+(`twiml_connection_failed`).
+
+### data/ir_cron.xml
+
+Scheduled job **Fetch Call Prices from Twilio** (`fetch_call_prices`) — batch
+price fetching for completed calls, effective only when the `fetch_call_prices`
+setting is enabled.
 
 ### data/whatsapp_templates.xml
 
@@ -642,6 +751,7 @@ Default WhatsApp content template: `voice_call_request` - used for voice call co
 | File | Inherits | Changes |
 |------|----------|---------|
 | `views/user_views.xml` | `connect.view_connect_user_form`, `connect.view_connect_user_tree` | Add SIP/Client phone tab, username, domain, edge, whatsapp_sender, application, twilio_exten; list adds sip_enabled/client_enabled columns |
+| `views/call_views.xml` | `connect.view_connect_call_form` | Adds a **Twilio** page to the call form: `call_sid`, `price`, `price_unit`, `price_currency`, `is_price_fetched` |
 
 ### New Views
 
@@ -659,7 +769,7 @@ Default WhatsApp content template: `voice_call_request` - used for voice call co
 | `views/whatsapp_sender_views.xml` | List + form for WhatsApp senders (profile, status, sync) |
 | `views/message_content_template_views.xml` | List + form + search for WhatsApp templates (approval workflow) |
 | `wizard/sms_composer_views.xml` | SMS composer form (moved from core) |
-| `wizard/whatsapp_composer_views.xml` | WhatsApp message sending wizard form (sender, phone, template, body) |
+| `wizard/whatsapp_composer_views.xml` | WhatsApp message sending wizard form (sender, recipient with `phone` widget, template, body) |
 
 ### Menu Items
 
@@ -693,11 +803,17 @@ Connect > Twilio (seq 50)
 
 | Path | Description |
 |------|-------------|
-| `components/phone/` | Phone UI component (dial pad, call controls, status) |
+| `components/phone/phone/` | The panel itself: screen switching, Twilio Device wiring, call state |
+| `components/phone/recents/` | Recent calls, grouped by day (Twilio's own copy — ADR-062) |
+| `components/phone/contacts/` | Search results: colleagues and customers, also the forward picker. Colleagues come from core `connect.user.search_directory()`, not a `searchRead` — see ADR-063 |
+| `components/phone/favorites/` | Favourites speed-dial grid |
+| `components/phone/tray/` | Systray toggle and hang-up button |
+| `components/phone/icons/` | Inline SVG icon set (`connect_twilio.icon_*`, called with `t-call`) |
 | `js/main.js` | Twilio Device initialization, token refresh, event handlers |
 | `js/utils.js` | Utility functions |
 | `widgets/phone_field/` | Click-to-call phone field widget |
 | `services/` | Active calls service, mail service extensions |
+| `services/errors/` | `connectAudioGestureHandler` — suppresses the Safari audio-output rejection (see below) |
 
 The phone widget uses the Twilio Voice JavaScript SDK (`@twilio/voice-sdk`) to:
 - Initialize a Twilio Device with JWT token from `connect.user.get_client_token()`
@@ -705,8 +821,240 @@ The phone widget uses the Twilio Voice JavaScript SDK (`@twilio/voice-sdk`) to:
 - Make outgoing calls (dial pad, click-to-call from partner form)
 - Show active call status (duration, caller info)
 - Transfer calls
-- Manage call hold/mute
+- Mute the microphone, and mute the ringer while idle
 - Start/stop recording for the active call through the core softphone recording RPCs
+
+#### Panel layout
+
+The panel is laid out at 380×700 and stays on **one light ground** throughout,
+idle or on a call. A single getter, `Phone.screen`, picks exactly one body
+screen; `Phone.isCallScreen` says whether a call is live, which is what hides
+the tab bar — during a call there is nowhere else to go.
+
+| `screen` | Tab bar | Shown when |
+|----------|---------|------------|
+| `incoming` | hidden | `inIncoming` — ringing, with Decline / Answer |
+| `forward` | hidden | `isForward` — the forward picker, call kept in a strip on top |
+| `dtmf` | hidden | `inCall` + `isKeypad` — the keypad again; the field shows the tones sent |
+| `incall` | hidden | `inCall` — timer, recording state, control grid, End call |
+| `recents` | shown | `isCalls` |
+| `favorites` | shown | `isFavorites` |
+| `contacts` | shown | `isContactList` — results take the keypad's place |
+| `keypad` | shown | default — dial field, keypad, and the live match under the number |
+
+`incoming` is checked first: a ringing phone is the only thing worth looking at.
+
+**Ending a call restores the screen the user was on before it started.**
+`endCall()` reads `lastActiveTab` — which the tab handlers set, and which the
+in-call controls deliberately do not touch — and puts the panel back on the
+keypad, the recent list or the favourites. There is no call-summary screen in
+between; the panel returns to work rather than reporting on itself. Because the
+tab screens are mounted by `t-if`, the one being restored mounts fresh and
+refetches in `onWillStart`, so the recent list already includes the call that
+just ended.
+
+The contact control is **Contact** when the person on the other end resolves
+to a `res.partner`, and **Create** only when nobody does. On an internal call
+no partner matches the extension, so `searchPartner()` falls through to a
+`connect.user` lookup — but a colleague has a contact too, reached through
+their `res.users`, so there is still something to open and nothing to create.
+`get_user_by_exten_number()` returns it as `partner_id` (core, so every
+provider gets it).
+
+This only ever went wrong on the caller's side: an *inbound* call carries a
+`Partner` custom parameter from the TwiML and sets `isPartner` directly, so the
+callee's panel never took the fall-through.
+
+The inbound path takes that parameter only when it is a **real numeric id**.
+`Partner` is absent, empty or non-numeric on any route that does not set it,
+and treating that as a partner put `NaN` in `partnerId` and the raw number in
+the name slot; the guard falls through to `searchPartner()` instead, which is
+the lookup that resolves the caller by number.
+
+`computeUserData()` puts that partner in `partnerId`. The field previously held
+the `connect.user` id, which would have opened an unrelated contact had
+anything followed it.
+
+A live call is told apart by the header text, the timer and the green dot, not
+by inverting the panel. `--csp-raised` (`#F0EDF3`) is the surface the call
+controls, the on-air strip and the quiet buttons sit on.
+
+#### Size and position
+
+The panel is **drawn at 380×700 and shown at nine tenths of it**, through
+`zoom: var(--csp-zoom)` on `.o_connect_softphone`. Scaling the whole thing
+keeps every proportion — type, icons, spacing, the keypad lattice — in step,
+and leaves one number to tune rather than two hundred lengths to keep aligned
+by hand. The type ramp is set a size or so larger to pay the zoom back, so the
+panel loses a tenth of its footprint on screen while a row name still reads at
+about 14px.
+
+Two calculations live in a different coordinate space because of it, and both
+divide the zoom back out:
+
+- `max-height` is `calc((100vh - 48px) / var(--csp-zoom))`. `vh` is **not**
+  rescaled inside a zoomed element — it stays the real viewport height,
+  measured in the panel's own coordinates — so the plain clamp left the panel a
+  tenth shorter than the space it had.
+- `_moveTo()` writes `left`/`top` divided by the computed zoom, because those
+  resolve in the panel's coordinates and are scaled afterwards. Without it the
+  panel lands short of the pointer, by more the further it is dragged.
+
+**The panel is kept inside the window.** `_clampToViewport()` measures the
+panel (`getBoundingClientRect()`) instead of assuming a size: it is positioned
+only from its top-left, and its height follows the window through `max-height`,
+so both far edges have to be worked out at the time. The constants this
+replaced described a 300×520 panel that has not existed since the redesign,
+which is why the phone could be dragged 80px past the right edge and 180px past
+the bottom one. The same clamp runs from three places — the drag, a `resize`
+listener, and `onPatched` when the panel is shown again, since a hidden panel
+is `display: none`, measures zero and cannot be clamped while it is away.
+
+A panel that has never been dragged has no `left`/`top` of its own and is left
+alone: it is parked on `bottom: 0`, which no resize can push off screen.
+
+The other providers' phones keep the older 300×520 chrome, where those same
+constants still describe the panel, so the drag code there is untouched.
+
+#### Recent list
+
+A row folds one ledger call into a single line: who it was with, which way it
+went, what came of it, and how long it lasted.
+
+The outcome is read from `connect.call.status` — which is copied from the last
+channel, so it carries **Twilio's** spelling — and named from the side the user
+was on. A status in the table means the two ends never spoke and the row shows
+no duration; anything else is a connected call.
+
+| `status` | Incoming | Outgoing |
+|----------|----------|----------|
+| `no-answer` / `noanswer` | Missed | No answer |
+| `busy` | Declined | Busy |
+| `rejected` | Declined | Declined |
+| `canceled` | Missed | Cancelled |
+| `failed` | Failed | Failed |
+| anything else | Incoming | Outgoing |
+
+Both spellings of the unanswered status are listed on purpose: Twilio reports
+`no-answer` and the rest of the Connect family writes `noanswer`. Matching only
+one of them makes every missed call look connected, with a `00:00` duration.
+
+Reading the same status from both sides matters just as much. Twilio reports a
+softphone **Decline** as `busy`, so one label for every unconnected call told
+the person who declined, the person who hit a busy line and the person whose
+call rang out that the call *failed* — which says the system broke when nothing
+did.
+
+Starring a row records **who** it was about, not just the number: the contact
+if there is one, otherwise the colleague on the other leg (`connect.favorite.user`),
+and only then the bare number as a plain name. This is the same precedence the
+list itself resolves the row with, and Favourites reads the name and the face
+from those two fields — so dropping the colleague turned every starred internal
+call into an anonymous extension.
+
+#### Call forward (blind transfer)
+
+`connect.channel.forward_softphone_call({provider, channel_sid, number})`
+hands the other party over to `number` and drops this leg. Core owns the
+dispatcher and the access checks; `_softphone_forward_twilio` owns the
+mechanics, exactly as the recording controls are split.
+
+The Twilio implementation redirects the **other** leg — not the softphone's —
+to the SIP domain's TwiML application, carrying the destination in a
+`forward_to` query parameter, and `connect.twilio.domain.route_call()` prefers
+`forward_to` over `To`. Routing is therefore not duplicated: an extension
+resolves to the colleague's client or SIP phone and an external number is
+dialled with the usual caller ID. Redirecting the other leg is also what makes
+it direction-agnostic — inbound, that leg is the customer; outbound, it is the
+person we called. See ADR-064.
+
+The query is inserted **before** the URL fragment: voice URLs end in
+`#e=<edge>`, so a naively appended `?forward_to=` would be swallowed by the
+fragment and never reach Twilio.
+
+Which leg moves is decided by `_forward_target_sid()`: the sibling channel from
+the ledger when there is exactly one live, otherwise Twilio is asked for our
+parent (inbound) or our live child (outbound). The ledger path costs no API
+round-trip mid-call; the fallback keeps a transfer working when a channel row
+is still in flight or a ring group left a third leg up.
+
+The caller hears `<Say>Transferring your call now.</Say>` and a one-second
+pause before the redirect, and the agent's own leg is ended afterwards — on an
+outbound call it is the leg running the `<Dial>`, which merely completes when
+the callee is redirected away and would otherwise strand the agent.
+
+#### Safari and audio output selection
+
+Safari gates `HTMLAudioElement.setSinkId()` behind a user gesture, and the
+Twilio SDK calls it from inside its own sound playback without handing the
+promise back. The rejection escapes to `window` as a `NotAllowedError`
+("A user gesture is required") and the web client raises a full error dialog
+over something harmless — the browser keeps the default output device, and
+sound works normally after the first click.
+
+`services/errors/audio_gesture_handler.js` registers
+`connectAudioGestureHandler` in the **`error_handlers`** registry at
+`sequence: 95`, ahead of core's `defaultHandler` (100) which opens the dialog;
+returning `true` breaks the handler loop. It has to be a registry entry rather
+than an `unhandledrejection` listener in the component: the web client installs
+its own listener at startup, so anything registered when the phone mounts runs
+second and cannot stop the dialog.
+
+The match is deliberately narrow — `NotAllowedError` **and** a message naming a
+user gesture or `setSinkId`. A denied microphone is also a `NotAllowedError`
+and must keep surfacing. Verified: the Safari rejection is swallowed (logged as
+a `[Connect Phone]` console warning), while a denied microphone and unrelated
+errors still raise the dialog.
+
+#### Dark theme
+
+`phone.dark.scss` is registered in **`web.assets_web_dark`**, the bundle Odoo
+serves instead of `web.assets_web` when the user's colour scheme is dark. That
+bundle `include`s the light one first, so the file is a pure override and the
+panel follows the backend theme — there is no toggle of the module's own and no
+setting to keep in sync. Dark mode itself is an Odoo **Enterprise** feature
+(Community's `ir.http.color_scheme()` always returns `light`), so on Community
+the panel is simply always light.
+
+The `web.assets_backend` globs end with
+`('remove', 'connect_twilio/static/src/**/*.dark.scss')`: without it the
+`components/phone/*/*` glob sweeps the dark override into the light bundle and
+darkens the panel for everyone.
+
+Nearly all of the theme is a token remap, because screens read
+`--csp-bg` / `--csp-fg` / `--csp-muted` / `--csp-line` and never a raw colour.
+Two tokens exist purely to survive the inversion:
+
+- `--csp-stop-ink` — the stop red **as text**, which must lift on a dark ground
+  for contrast, while `--csp-stop` stays solid because it also fills the End
+  call and Decline buttons and a lifted red there reads as washed out.
+- `--csp-elevated` — a surface that sits *above* the panel (the dial bar's
+  SMS/WhatsApp buttons), as opposed to `--csp-raised`, which sits just off it.
+
+`.o_csp_ctrl_active` is `background: var(--csp-fg); color: var(--csp-bg)`, so
+"active means inverted" holds on either ground with no dark counterpart.
+
+Colour discipline: green appears at most once per screen and only ever means
+"a call can start or is running"; red only ever ends something.
+
+**Avatars fall back to a coloured initial, never to an image file.** The path
+every module points at, `/connect/static/src/images/default_contact.jpg`, does
+not exist — core ships no `static/src/images` at all — so it renders as a
+broken image. `contactInitial()` / `contactTone()` in `js/utils.js` build a
+deterministic tile instead, which is also what the design calls for. Core
+`connect.calls` and the other providers' favourites still reference the missing
+file.
+
+**`prepareCall()` refuses an empty number.** It is the single point every dial
+converges on — keypad, contact and favourite lists, recent list, click-to-call
+from a form — and Twilio will happily accept a call with an empty `To`, ring
+nobody, and leave a nameless row in the ledger. The user gets a notification
+instead.
+
+**`Contacts` stays mounted on every screen** (hidden with `o_hide` rather than
+`t-if`). `_onClickForward()` announces the mode over the bus *before* the
+screen changes, so a component that came into existence afterwards would never
+hear the event and the forward picker would render without its search box.
 
 ---
 
@@ -720,3 +1068,14 @@ connect_twilio
 
 **Note:** `openai` is NOT a dependency of `connect_twilio`. It is a dependency of core
 `connect`, where transcription lives.
+
+### Synchronization and routing safeguards
+
+The SIP credential is provisioned after writing the new account details.
+Unmapped remote credentials require manual association. Referenced domains
+cannot be deleted. Region updates exclude ignored numbers, and sync removes
+released caller IDs locally. Click-to-call uses the PBX user's priority.
+Media credentials require an internal elevated call and HTTPS. Duplicate
+message and recording callbacks reuse the existing SID. SMS stays on SMS
+unless WhatsApp is explicitly requested. Sender sync retrieves all pages and
+preserves custom applications. Edited drafts receive a new SID on approval.

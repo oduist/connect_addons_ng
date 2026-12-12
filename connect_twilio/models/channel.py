@@ -1,16 +1,26 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 from markupsafe import escape
 
 from odoo import models, api, release
 from odoo.exceptions import UserError
 
+from twilio.twiml.voice_response import VoiceResponse
+
+from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
+from .settings import MAX_EXTEN_LEN
 
 logger = logging.getLogger(__name__)
+
+# Recording statuses that mean "audio is still being captured". Twilio's
+# terminal states are 'completed', 'absent', 'deleted' and 'stopped'; a
+# running recording shows up as 'processing' (or 'in-progress'/'paused'
+# depending on how it was started), so all three count as live.
+TWILIO_LIVE_RECORDING_STATUSES = ('in-progress', 'processing', 'paused')
 
 
 class Channel(models.Model):
@@ -22,6 +32,24 @@ class Channel(models.Model):
         debug(self, 'On channel status: %s' % json.dumps(params, indent=2))
         generic = self._map_twilio_params(params)
         return self.process_channel_event(generic)
+
+    def _strip_exten_plus(self, number):
+        """Undo the E.164 prefix Twilio puts on an extension used as caller ID.
+
+        Internal calls hand Twilio a bare extension (``100``) as the caller
+        ID, and Twilio echoes it back in its webhooks as ``+100``. Map it back
+        to the extension so the ledger shows ``100`` instead of a bogus
+        phone number.
+        """
+        if not isinstance(number, str) or not number.startswith('+'):
+            return number
+        candidate = number[1:]
+        if not candidate.isdigit() or len(candidate) > MAX_EXTEN_LEN:
+            return number
+        exten = self.env['connect.twilio.exten'].sudo().search(
+            [('number', '=', candidate)], limit=1
+        )
+        return candidate if exten else number
 
     def _map_twilio_params(self, params):
         """Map Twilio webhook params to generic channel event dict."""
@@ -46,8 +74,8 @@ class Channel(models.Model):
 
         return {
             'sid': params['CallSid'],
-            'caller': strip_whatsapp(caller_raw),
-            'called': strip_whatsapp(called_raw),
+            'caller': self._strip_exten_plus(strip_whatsapp(caller_raw)),
+            'called': self._strip_exten_plus(strip_whatsapp(called_raw)),
             'to': strip_whatsapp(to_raw),
             'technical_direction': params['Direction'],
             'status': params['CallStatus'],
@@ -56,14 +84,80 @@ class Channel(models.Model):
             'parent_sid': params.get('ParentCallSid'),
         }
 
+    def _twilio_recording_call_sids(self):
+        """Call SIDs that may carry a recording for this channel.
+
+        A callflow records on the leg that runs ``<Dial record=...>`` — the
+        parent — while manual softphone recording is created on this leg, so
+        both have to be considered before reporting a state.
+        """
+        self.ensure_one()
+        sids = []
+        channel = self
+        while channel:
+            if channel.sid and channel.sid not in sids:
+                sids.append(channel.sid)
+            parent = channel.parent_channel
+            if not parent and channel.parent_sid:
+                parent = self.sudo().search(
+                    [('sid', '=', channel.parent_sid)], limit=1)
+            if not parent or parent.sid in sids:
+                break
+            channel = parent
+        return sids
+
+    def _twilio_active_recording(self):
+        """Return ``(call_sid, recording_sid)`` of a recording running now.
+
+        Twilio is the only authority on this: recording may have been started
+        by a callflow, by the per-user Record Calls option or manually from
+        the softphone, and only the API knows which of them is live.
+        """
+        self.ensure_one()
+        try:
+            client = self.env['connect.settings'].sudo().get_client()
+        except Exception:
+            logger.exception('Twilio client unavailable for %s', self.sid)
+            return '', ''
+        for call_sid in self._twilio_recording_call_sids():
+            try:
+                # CallRecordingList.list() filters by date only. Asking it for
+                # status='in-progress' raises TypeError, and the except below
+                # swallowed it -- so a recording running on the call was never
+                # seen and the softphone button stayed idle through a call the
+                # Record Calls option was recording.
+                # ...and matching only 'in-progress' was still wrong: Twilio
+                # reports a recording that is still running as 'processing'
+                # (duration -1). Measured on a live call — recording
+                # RE4df4b06d on an in-progress call came back 'processing',
+                # and across 50 recordings on the account only 'processing'
+                # (live) and 'completed' (finished) ever appeared, so the
+                # 'in-progress' test never matched and the button stayed on
+                # "Start Recording" for the whole call.
+                recordings = [
+                    recording
+                    for recording in client.calls(call_sid).recordings.list(
+                        limit=20)
+                    if getattr(recording, 'status', '')
+                    in TWILIO_LIVE_RECORDING_STATUSES
+                ]
+            except Exception:
+                logger.exception(
+                    'Twilio recording lookup failed for %s', call_sid)
+                continue
+            if recordings:
+                return call_sid, getattr(recordings[0], 'sid', '') or ''
+        return '', ''
+
     @api.model
     def _softphone_recording_state_twilio(self, payload):
         channel = self._softphone_recording_channel(payload)
         result = channel._softphone_recording_payload()
-        if result['state'] == 'off' and not result['recording_ref']:
-            pbx_user = channel.caller_pbx_user or channel.called_pbx_user
-            if pbx_user and pbx_user.record_calls:
+        if result['state'] in ('off', '') and not result['recording_ref']:
+            call_sid, recording_sid = channel._twilio_active_recording()
+            if call_sid:
                 result['state'] = 'on'
+                result['recording_ref'] = recording_sid
         return result
 
     @api.model
@@ -114,10 +208,13 @@ class Channel(models.Model):
             'recording_state': 'stopping',
             'recording_control_error': False,
         })
-        recording_ref = channel.recording_control_ref or 'Twilio.CURRENT'
+        call_sid, recording_ref = channel._twilio_active_recording()
+        if not call_sid:
+            call_sid = channel.sid
+            recording_ref = channel.recording_control_ref or 'Twilio.CURRENT'
         try:
             self.env['connect.settings'].sudo().get_client().calls(
-                channel.sid).recordings(recording_ref).update(
+                call_sid).recordings(recording_ref).update(
                     status='stopped')
             channel.sudo().write({
                 'recording_state': 'off',
@@ -133,12 +230,128 @@ class Channel(models.Model):
             raise UserError('Could not stop recording: {}'.format(e))
         return channel._softphone_recording_payload()
 
-    def transfer(self, to=None):
-        self.ensure_one()
+    def _softphone_forward_twilio(self, payload):
+        """Blind-transfer the call this softphone leg belongs to.
+
+        The other party's leg is pointed back at the same TwiML application
+        that routes every outgoing call, with the destination carried in
+        `forward_to`. Routing is therefore not reimplemented here: an
+        extension resolves to the colleague's client or SIP phone and an
+        external number is dialled with the usual caller ID, because
+        `connect.twilio.domain.route_call()` does the deciding either way.
+
+        Redirecting the *other* leg is what makes this work in both
+        directions. On an inbound call that leg is the customer; on an
+        outbound one it is the person we called. Either way it is the party
+        who should end up talking to the forward target, and our own leg drops
+        as soon as the bridge goes away.
+        """
+        channel = self._softphone_recording_channel(payload)
+        # Same resolution and ownership checks the recording controls use:
+        # the helper answers "which live leg is this softphone on, and may
+        # this user touch it?", which is not specific to recording.
+        channel._check_softphone_recording_active()
+        number = (payload.get('number') or '').strip()
+        if not number:
+            raise UserError('No number to forward the call to.')
+
         client = self.env['connect.settings'].get_client()
-        call = client.calls(self.sid).update(
-            twiml="<Response><Say>Ahoy there</Say></Response>"
+        other_sid = channel._forward_target_sid(client)
+
+        pbx_user = (
+            channel.caller_pbx_user
+            or channel.called_pbx_user
+            or self.env.user.connect_user
         )
+        application = pbx_user.domain.application or pbx_user.application
+        if not application or not application.voice_url:
+            raise UserError(
+                'No Twilio application is configured to route the forwarded '
+                'call. Set a SIP domain application in Connect settings.')
+
+        # Announce before moving them. Being redirected mid-sentence with no
+        # warning reads as a dropped call; a short line and a beat of silence
+        # is what the other Connect generation plays here too.
+        response = VoiceResponse()
+        response.say('Transferring your call now.')
+        response.pause(length=1)
+        response.redirect(
+            self._url_with_query(application.voice_url, {'forward_to': number}),
+            method='POST',
+        )
+
+        try:
+            client.calls(other_sid).update(twiml=str(response))
+        except Exception as e:
+            logger.exception('Could not forward call %s to %s', other_sid, number)
+            raise UserError('Could not forward the call: {}'.format(e))
+
+        debug(self, 'Forwarded channel %s to %s' % (other_sid, number))
+        return {'forwarded_to': number, 'channel_sid': other_sid}
+
+    def _forward_target_sid(self, client):
+        """The SID of the leg to move: the other party on this call.
+
+        The ledger answers this without a round-trip, and answers it the same
+        way in both directions -- the sibling of the softphone's leg is the
+        customer on an inbound call and the callee on an outbound one, and is
+        never our own leg, so the `<Dial>` we are running cannot be torn down
+        underneath us.
+
+        It only answers when the ledger is complete, though. A channel row
+        still in flight, or a third leg left up by a ring group, and there is
+        no single sibling to pick. Twilio knows regardless, so fall back to
+        asking it rather than refusing a transfer the user can see is
+        possible.
+        """
+        self.ensure_one()
+        siblings = (self.call.channels - self).filtered(
+            lambda c: c.status not in CALL_END_STATUSES)
+        if len(siblings) == 1:
+            return siblings.sid
+
+        logger.info(
+            'Ledger shows %s other live legs on call %s; asking Twilio which '
+            'leg to forward', len(siblings), self.call.id)
+        try:
+            live = self._twilio_sibling_sid(client)
+        except Exception as e:
+            logger.exception('Could not ask Twilio for the other leg of %s', self.sid)
+            raise UserError('Could not work out which party to forward: {}'.format(e))
+        if not live:
+            raise UserError(
+                'This call cannot be forwarded: there is no other party on '
+                'the line.')
+        return live
+
+    def _twilio_sibling_sid(self, client):
+        """Ask Twilio for the other leg: our parent, or failing that our child.
+
+        A softphone leg is the child on an inbound call (the customer dialled
+        in and the platform dialled us) and the parent on an outbound one (we
+        dialled out), so the other party is whichever of the two we are not.
+        """
+        self.ensure_one()
+        ours = client.calls(self.sid).fetch()
+        parent_sid = getattr(ours, 'parent_call_sid', None)
+        if parent_sid:
+            return parent_sid
+        for child in client.calls.list(parent_call_sid=self.sid, limit=20):
+            if child.status not in CALL_END_STATUSES:
+                return child.sid
+        return None
+
+    @api.model
+    def _url_with_query(self, url, params):
+        """Add query parameters to a URL that may already carry a fragment.
+
+        TwiML voice URLs end in `#e=<edge>`, so appending `?x=y` naively would
+        bury the query inside the fragment and Twilio would never send it.
+        """
+        parts = urlsplit(url)
+        query = '&'.join(filter(None, [parts.query, urlencode(params)]))
+        return urlunsplit(
+            (parts.scheme, parts.netloc, parts.path, query, parts.fragment))
 
     def connect_notify(
         self, title='Connect', sticky=False, warning=False
