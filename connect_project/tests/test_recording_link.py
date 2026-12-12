@@ -24,3 +24,16 @@ class TestRecordingLink(ConnectProjectTestCommon):
         rec = self.env['connect.recording'].sudo().create({'call': call.id})
         self.assertFalse(rec.task)
         self.assertFalse(rec.project)
+
+    def test_existing_recording_follows_task_and_unlink(self):
+        project = self.Project.create({'name': 'Customer project'})
+        call = self._create_call(project=project.id)
+        rec = self.env['connect.recording'].create({'call': call.id})
+        with self.mock_license_check():
+            self.assertEqual(rec.project, project)
+            task = self.Task.with_context(connect_call_id=call.id).create({'name': 'Callback'})
+            self.assertFalse(call.project)
+            self.assertEqual(rec.task, task)
+            self.assertFalse(rec.project)
+            call.unlink_task()
+            self.assertFalse(rec.task)
