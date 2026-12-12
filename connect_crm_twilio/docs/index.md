@@ -46,3 +46,6 @@ edited (under the **Connect ▸ Twilio ▸ Messages** configuration screens).
 - Both `connect_crm` and `connect_twilio` installed and configured.
 - A configured Twilio number/messaging setup so that inbound messages reach a
   Twilio message configuration to route.
+
+Changing the destination clears the previous model’s defaults unless you
+supply new ones. Removing the bridge resets CRM routes to contacts with empty defaults.
