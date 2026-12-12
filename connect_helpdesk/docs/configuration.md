@@ -96,3 +96,8 @@ On the **Connect call** form (**Connect ▸ Calls**):
 On the **Helpdesk ticket** form the module adds a **Calls** stat button that
 opens all `connect.call` records linked to the ticket, an optional **Calls**
 column on the ticket list, and `partner_phone` as a search field.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.
