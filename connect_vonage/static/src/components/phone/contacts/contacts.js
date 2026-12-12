@@ -138,11 +138,11 @@ export class Contacts extends Component {
             self.orm.searchRead(
                 "connect.user",
                 [
-                    '|', ['exten_number', '=ilike', `%${self.searchQuery}%`],
+                    '|', ['vonage_exten_number', '=ilike', `%${self.searchQuery}%`],
                     ['user', '=ilike', `%${self.searchQuery}%`]
                 ],
-                ['id', 'name', 'exten_number', 'user'],
-                {order: 'exten_number asc', limit: 10}
+                ['id', 'name', 'vonage_exten_number', 'user'],
+                {order: 'vonage_exten_number asc', limit: 10}
             ).then((records) => {
                 self.state.users = records
             })

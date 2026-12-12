@@ -473,7 +473,7 @@ export class Phone extends Component {
             return
         }
         this.lastTokenRefresh = now
-        const token_data = await this.orm.call('connect.user', 'get_client_token')
+        const token_data = await this.orm.call('connect.user', 'vonage_get_client_token')
         if (token_data.token) {
             this.token = token_data.token
             this.tokenTtl = token_data.ttl || this.tokenTtl
@@ -723,7 +723,7 @@ export class Phone extends Component {
         self.bc.postMessage({event: "tbcSync", params: syncParams})
 
         // serverCall() hits the application answer_url with from_user and
-        // this custom data; connect.user.on_client_call builds the
+        // this custom data; connect.user.vonage_on_client_call builds the
         // outbound NCCO (ADR-036).
         let callId
         try {

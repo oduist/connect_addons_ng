@@ -58,7 +58,7 @@ class User(models.Model):
     def _twilio_is_only_provider(self):
         """True when connect_twilio is the only telephony module installed."""
         other = self.env['ir.module.module'].sudo().search_count([
-            ('name', 'in', ['connect_freeswitch', 'connect_asterisk']),
+            ('name', 'in', ['connect_freeswitch', 'connect_asterisk', 'connect_vonage']),
             ('state', '=', 'installed'),
         ])
         return not other

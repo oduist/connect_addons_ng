@@ -114,7 +114,7 @@ class Settings(models.Model):
         default=True, string='Verify Vonage Requests')
 
     @api.model
-    def get_client(self):
+    def vonage_get_client(self):
         # connect.settings is admin-only; credentials are read with sudo()
         # below, so no caller-level model access check is needed here.
         api_key = self.sudo().get_param('vonage_api_key')
@@ -137,7 +137,7 @@ class Settings(models.Model):
             raise ValidationError(format_connect_response(e))
 
     @api.model
-    def get_jwt_client(self):
+    def vonage_get_jwt_client(self):
         """JWT factory for the web phone tokens (RS256, application key)."""
         application_id = self.sudo().get_param('vonage_application_id')
         private_key = self.sudo().get_param('vonage_private_key')
@@ -204,7 +204,7 @@ class Settings(models.Model):
         The private key is returned by Vonage only on creation, so it is
         stored immediately in the protected settings fields.
         """
-        client = self.get_client()
+        client = self.vonage_get_client()
         config = self._get_application_config()
         application_id = self.sudo().get_param('vonage_application_id')
         if application_id:
@@ -223,7 +223,7 @@ class Settings(models.Model):
             debug(self, 'Vonage application {} created.'.format(app_data.id))
         return True
 
-    def sync(self):
+    def sync_vonage(self):
         if not (
             self.sudo().get_param('vonage_api_key')
             and self.sudo().get_param('vonage_api_secret')
@@ -235,8 +235,8 @@ class Settings(models.Model):
         try:
             self.sync_vonage_application()
             self.env['connect.user'].sync_vonage_users()
-            self.env['connect.number'].sync()
-            self.env['connect.outgoing_callerid'].sync()
+            self.env['connect.vonage.number'].sync()
+            self.env['connect.vonage.outgoing_callerid'].sync()
             self.connect_notify(
                 'Vonage account synced successfully', title='Sync Complete')
         except ValidationError:
@@ -250,7 +250,7 @@ class Settings(models.Model):
 
     def get_vonage_balance(self):
         try:
-            client = self.get_client()
+            client = self.vonage_get_client()
             balance = client.account.get_balance()
             value = '{:.2f} EUR'.format(float(balance.value))
             self.set_param('vonage_balance', value)
@@ -271,13 +271,17 @@ class Settings(models.Model):
         `to` field, so calls to a Client SDK user are placed through the
         HTTP client directly (JWT auth, JSON body).
         """
-        client = self.get_client()
+        client = self.vonage_get_client()
         http_client = client.voice.http_client
         return http_client.post(http_client.api_host, '/v1/calls', payload)
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None,
-                       whatsapp_call=False):
+                       whatsapp_call=False, **kwargs):
+        if self._get_originate_provider(user) != 'vonage':
+            return super().originate_call(
+                number, res_model=res_model, res_id=res_id, user=user,
+                whatsapp_call=whatsapp_call, **kwargs)
         self.env['oduist.license'].check_license('connect', silent=False)
         if whatsapp_call:
             raise ValidationError(
@@ -297,22 +301,22 @@ class Settings(models.Model):
             user = self.env.user
         if not user.connect_user:
             raise ValidationError('User does not have a PBX user defined!')
-        if not user.connect_user.username:
-            raise ValidationError('User does not have a username defined!')
+        if not user.connect_user.vonage_username:
+            raise ValidationError('User does not have a Vonage username defined!')
         api_url = self.sudo().get_param('api_url')
         event_url = urljoin(api_url, 'vonage/webhook/event')
-        callerid = user.connect_user.outgoing_callerid
+        callerid = user.connect_user.vonage_outgoing_callerid
         if not callerid:
-            callerid = self.env['connect.outgoing_callerid'].search(
+            callerid = self.env['connect.vonage.outgoing_callerid'].search(
                 [('is_default', '=', True)], limit=1)
         callerId = callerid.number
         if not callerId:
             raise ValidationError(
                 'You must configure a default number for caller ID!')
-        exten = self.env['connect.exten'].search(
+        exten = self.env['connect.vonage.exten'].search(
             [('number', '=', number)], limit=1)
         if exten:
-            ncco = exten.render()
+            ncco = exten.sudo().render()
         else:
             call_duration_limit = int(
                 self.sudo().get_param('call_duration_limit'))
@@ -337,7 +341,7 @@ class Settings(models.Model):
                 'eventMethod': 'POST',
             })
         payload = {
-            'to': [{'type': 'app', 'user': user.connect_user.username}],
+            'to': [{'type': 'app', 'user': user.connect_user.vonage_username}],
             'from': {
                 'type': 'phone',
                 'number': to_vonage_number(callerId or number),

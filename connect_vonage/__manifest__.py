@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Vonage',
-    'version': '19.0.1.0.1',
+    'version': '19.0.1.1.0',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Vonage integration for Oduist Connect',
@@ -12,6 +12,9 @@
         'views/settings_views.xml',
         'views/user_views.xml',
         'views/number_views.xml',
+        'views/callflow_views.xml',
+        'views/outgoing_callerid_views.xml',
+        'views/message_configuration_views.xml',
         'views/ncco_views.xml',
         'views/exten_views.xml',
         'views/message_views.xml',
