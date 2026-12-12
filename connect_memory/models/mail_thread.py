@@ -10,7 +10,7 @@ _logger = logging.getLogger(__name__)
 # ANY document (lead, order, shipment, invoice, ...), recording just the source
 # record. Business EVENTS (order confirmed, shipment, ticket) are emitted by the
 # domain modules (memory_sale, memory_crm, ...), not here.
-EXCLUDED_MODELS = ("mail.channel",)
+EXCLUDED_MODELS = ("mail.channel", "discuss.channel")
 
 
 class MailThread(models.AbstractModel):
@@ -62,7 +62,8 @@ class MailThread(models.AbstractModel):
             return [{"commercial": author.commercial_partner_id,
                      "direction": "in", "contacts": author}]
         targets, seen = [], {}
-        for partner in message.partner_ids:
+        recipients = message.partner_ids | message.sudo().notification_ids.res_partner_id
+        for partner in recipients:
             if not self._memory_is_external(partner):
                 continue
             cid = partner.commercial_partner_id.id
@@ -83,7 +84,7 @@ class MailThread(models.AbstractModel):
         # field-tracking, system notifications or internal log notes
         if message.message_type not in ("email", "comment"):
             return False
-        if not message.body:
+        if message.is_internal or message.subtype_id.internal or not message.body:
             return False
         note = self.env.ref("mail.mt_note", raise_if_not_found=False)
         if note and message.subtype_id == note:

@@ -4,6 +4,8 @@ import logging
 import uuid
 from datetime import timedelta
 
+from psycopg2.errors import UniqueViolation
+
 from odoo import api, fields, models, release
 
 _logger = logging.getLogger(__name__)
@@ -24,6 +26,9 @@ class MemoryOutbox(models.Model):
     dedup_key = fields.Char(
         index=True, help="Stable source id, e.g. 'mail.message-42'.")
     content_hash = fields.Char(help="Hash of the event text; detects edits.")
+    # Existing rows may contain duplicate pairs. Keep their slot NULL and
+    # retain the lookup below for tombstones from before this constraint.
+    dedup_slot = fields.Char(copy=False, readonly=True)
     domain = fields.Char(
         required=True, index=True, help="Data domain: partner, crm, sale, ...")
     kind = fields.Char(
@@ -45,12 +50,16 @@ class MemoryOutbox(models.Model):
     last_error = fields.Text()
 
     if release.version_info[0] >= 19:
+        _dedup_slot_uniq = models.Constraint(
+            "unique(dedup_slot)", "This event is already queued.",
+        )
         _event_id_uniq = models.Constraint(
             "unique(event_id)",
             "event_id must be unique.",
         )
     else:
         _sql_constraints = [
+            ("dedup_slot_uniq", "unique(dedup_slot)", "This event is already queued."),
             ("event_id_uniq", "unique(event_id)", "event_id must be unique."),
         ]
 
@@ -60,7 +69,7 @@ class MemoryOutbox(models.Model):
         return "sha256:" + digest
 
     @api.model
-    def enqueue(self, envelope):
+    def _enqueue(self, envelope):
         """Create one outbox row from an envelope dict. Idempotent on
         (dedup_key, content_hash): an identical event already pending/sent is
         skipped; a changed content_hash (edit) produces a new event."""
@@ -91,13 +100,25 @@ class MemoryOutbox(models.Model):
             "res_model": source.get("model"),
             "res_id": source.get("res_id"),
         }
-        return self.sudo().create(vals)
+        if not (dedup_key and content_hash):
+            return self.sudo().create(vals)
+        slot = self._memory_content_hash(json.dumps([dedup_key, content_hash]))
+        vals["dedup_slot"] = slot
+        try:
+            with self.env.cr.savepoint():
+                return self.sudo().create(vals)
+        except UniqueViolation as exc:
+            if exc.diag.constraint_name != self._table + "_dedup_slot_uniq":
+                raise
+            # A concurrent capture won. Its row may still be invisible in
+            # our repeatable-read snapshot. Never send a second event.
+            return self.sudo().search([("dedup_slot", "=", slot)], limit=1)
 
     # ------------------------------------------------------------------
     # Used by the HTTP pull/ack endpoints (see controllers/main.py)
     # ------------------------------------------------------------------
     @api.model
-    def fetch_batch(self, limit=100, domain=None, engine=None):
+    def _fetch_batch(self, limit=100, domain=None, engine=None):
         criteria = [("state", "=", "pending")]
         if domain:
             criteria.append(("domain", "=", domain))
@@ -113,8 +134,8 @@ class MemoryOutbox(models.Model):
         } for row in rows]
 
     @api.model
-    def ack(self, ids, ok=True, error=None):
-        rows = self.sudo().browse(ids or []).exists()
+    def _ack(self, ids, ok=True, error=None):
+        rows = self.sudo().browse(ids or []).exists().filtered(lambda r: r.state == "pending")
         if not rows:
             return 0
         if ok:
@@ -123,6 +144,7 @@ class MemoryOutbox(models.Model):
             for row in rows:
                 row.write({
                     "state": "failed",
+                    "dedup_slot": False,
                     "attempts": row.attempts + 1,
                     "last_error": error or "",
                 })
@@ -134,7 +156,7 @@ class MemoryOutbox(models.Model):
     @api.model
     def _cron_vacuum_sent(self, days=None):
         """Drop the bulky `payload` of `sent` rows older than `days`, keeping a
-        thin tombstone (dedup_key + content_hash + state) so `enqueue` keeps
+        thin tombstone (dedup_key + content_hash + state) so `_enqueue` keeps
         de-duplicating and never re-sends. The memory itself lives in the engine;
         the payload is only a transport buffer. `days=0` disables retention."""
         if days is None:

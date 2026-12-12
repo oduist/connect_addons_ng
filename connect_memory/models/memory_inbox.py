@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import timedelta
 
 from odoo import api, fields, models
 
@@ -37,7 +38,7 @@ class MemoryInbox(models.Model):
     done_at = fields.Datetime()
 
     @api.model
-    def submit(self, query, query_type="reflect", scope=None, res_model=None,
+    def _submit(self, query, query_type="reflect", scope=None, res_model=None,
                res_id=None, engine=None):
         """Create a pending request for the memory service."""
         scope = scope or {}
@@ -46,7 +47,7 @@ class MemoryInbox(models.Model):
             "query_type": query_type,
             "scope": scope,
         }
-        return self.sudo().create({
+        return self.create({
             "query": query,
             "query_type": query_type,
             "request": json.dumps(request_payload, ensure_ascii=False),
@@ -62,8 +63,10 @@ class MemoryInbox(models.Model):
     # Used by the HTTP endpoints (see controllers/main.py)
     # ------------------------------------------------------------------
     @api.model
-    def claim_batch(self, limit=20, engine=None):
-        criteria = [("state", "=", "pending")]
+    def _claim_batch(self, limit=20, engine=None):
+        stale = fields.Datetime.now() - timedelta(minutes=30)
+        criteria = ["|", ("state", "=", "pending"),
+                    "&", ("state", "=", "processing"), ("write_date", "<", stale)]
         if engine:
             criteria += ["|", ("engine", "=", engine), ("engine", "=", False)]
         rows = self.sudo().search(criteria, limit=limit, order="id asc")
@@ -74,12 +77,15 @@ class MemoryInbox(models.Model):
                 req = json.loads(row.request) if row.request else {}
             except (ValueError, TypeError):
                 req = {}
-            req.setdefault("query", row.query)
+            if not isinstance(req, dict):
+                req = {}
+            req["query"] = row.query
+            req["query_type"] = row.query_type
             result.append({"id": row.id, "request": req})
         return result
 
     @api.model
-    def store_answer(self, inbox_id, answer, ok=True):
+    def _store_answer(self, inbox_id, answer, ok=True):
         rec = self.sudo().browse(int(inbox_id)).exists()
         if not rec:
             return False
