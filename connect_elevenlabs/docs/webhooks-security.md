@@ -39,7 +39,7 @@ its two workspace webhooks differently.
 
 ### Agent token (`x-elevenlabs-agent-token`)
 
-The conversation-initiation webhook and **every server tool** are guarded by a
+The conversation-initiation webhook and **every Odoo server tool** are guarded by a
 shared secret token. ElevenLabs sends it back as the `x-elevenlabs-agent-token`
 request header on each call; the controller compares it (via `check_tool_token`)
 against the `elevenlabs_agent_token` setting and returns **401 Unauthorized** on
@@ -49,6 +49,12 @@ The token is generated on install and **rotated on every SYNC**
 (`elevenlabs_reset_token`), which then re-pushes it to the ElevenLabs workspace
 settings and to every server tool so they stay in step. Rotate it by running
 **SYNC** on the settings form.
+
+Only relative Odoo tool paths carry this token. The calendar tools take
+`call_id` from the `sip_connect_call_ref` dynamic variable. The associated
+contact must attend the requested meeting to retrieve or cancel it. The
+transfer tool gets the original Twilio SID from `sip_connect_channel_sid`
+and accepts only a published extension on an agent call.
 
 ### HMAC signature (post-call webhook)
 

@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs',
-    'version': '20.0.1.0.0',
+    'version': '20.0.1.0.2',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',
@@ -29,6 +29,7 @@
         'views/menu.xml',
         'views/call.xml',
         'views/number.xml',
+        'views/exten.xml',
         'views/settings.xml',
         'views/voice.xml',
         'views/callflow.xml',

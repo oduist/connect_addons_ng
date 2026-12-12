@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import json
 import re
 import urllib.parse
 import logging
@@ -59,7 +58,9 @@ class ElevenlabsAgentTool(models.Model):
     def get_tool_url(self):
         api_url = get_system_param(self.env, 'connect.api_url')
         if self.path:
-            # We return Odoo URL for internal tools.
+            target = urllib.parse.urlsplit(self.path)
+            if target.scheme or target.netloc or self.path.strip().startswith('//') or '\\' in self.path:
+                raise ValidationError('Use a relative Odoo path or the external URL field.')
             return urllib.parse.urljoin(api_url, self.path)
         elif self.url:
             # External URLs.
@@ -70,10 +71,10 @@ class ElevenlabsAgentTool(models.Model):
 
     @api.constrains('name')
     def _check_name(self):
-        match = re.match("^[a-zA-Z0-9_-]{1,64}$", self.name)
-        if not match:
-            raise ValidationError(
-                'Name must be less than 64 characters long and contain only alphanumerics, underscores and hyphens')
+        for rec in self:
+            if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", rec.name):
+                raise ValidationError(
+                    'Use up to 64 alphanumerics, underscores and hyphens for the tool name.')
 
     @api.constrains('response_timeout_secs')
     def _check_response_timeout_secs(self):
@@ -87,11 +88,12 @@ class ElevenlabsAgentTool(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         res = super().create(vals_list)
-        if res.tool_type != 'system' and not self.env.context.get('install_mode'):
-            res._sync_to_elevenlabs()
+        if not self.env.context.get('install_mode'):
+            for record in res.filtered(lambda tool: tool.tool_type != 'system'):
+                record._sync_to_elevenlabs()
         return res
 
-    def compute_agent_tools_config(self):
+    def _compute_agent_tools_config(self):
         """Compute tool configuration using plain dictionaries (fallback method)"""
         try:
             dynamic_variable_placeholders = {}
@@ -105,6 +107,8 @@ class ElevenlabsAgentTool(models.Model):
                         'type': param.data_type,
                         'description': param.description if param.value_type == 'description' else param.name
                     }
+                    if param.value_type == 'constant_value':
+                        parameters[param.name] = param._constant_schema()
                     if param.required:
                         required.append(param.name)
 
@@ -125,14 +129,14 @@ class ElevenlabsAgentTool(models.Model):
 
             elif self.tool_type == 'webhook':
                 # Build webhook tool configuration
-                agent_token = self.env['connect.settings'].sudo().get_param('elevenlabs_agent_token')
                 api_schema = {
                     'method': self.method,
                     'url': self.get_tool_url(),
-                    'request_headers': {
-                        'x-elevenlabs-agent-token': agent_token,
-                    },
+                    'request_headers': {},
                 }
+                if self.path:
+                    api_schema['request_headers']['x-elevenlabs-agent-token'] = (
+                        self.env['connect.settings'].sudo().get_param('elevenlabs_agent_token'))
 
                 # Add request body schema for body parameters
                 if self.param_type == 'body':
@@ -148,6 +152,8 @@ class ElevenlabsAgentTool(models.Model):
                                 dyn_name = param.dynamic_variable or param.name
                                 properties[param.name].update({'dynamic_variable': dyn_name})
                                 dynamic_variable_placeholders.update({dyn_name: "default"})
+                            elif param.value_type == 'constant_value':
+                                properties[param.name] = param._constant_schema()
                             else:
                                 properties[param.name].update({
                                     'description': param.description if param.value_type == 'description' else param.name
@@ -182,7 +188,6 @@ class ElevenlabsAgentTool(models.Model):
                 }
 
 
-            logger.info(f'Dict-based tool config: {json.dumps(tool_config, indent=2)}')
             return tool_config
 
         except Exception as e:
@@ -214,6 +219,7 @@ class ElevenlabsAgentTool(models.Model):
 
     def unlink(self):
         """Override unlink to delete tool from ElevenLabs"""
+        self.env['connect.settings']._check_elevenlabs_admin()
         for record in self:
             if record.tool_id:
                 try:
@@ -233,7 +239,7 @@ class ElevenlabsAgentTool(models.Model):
 
         try:
             # Try model-based approach first
-            tool_config = self.compute_agent_tools_config()
+            tool_config = self._compute_agent_tools_config()
 
             response = client.conversational_ai.tools.update(
                 tool_id=self.tool_id,
@@ -273,11 +279,11 @@ class ElevenlabsAgentTool(models.Model):
         """Internal method to sync tool to ElevenLabs"""
         client = self.env['connect.settings'].get_elevenlabs_client()
         try:
-            tool_config = self.compute_agent_tools_config()
+            tool_config = self._compute_agent_tools_config()
             tool = client.conversational_ai.tools.create(
                 request=ToolRequestModel(tool_config=tool_config)
             )
-            self.write({'tool_id': tool.id, 'synced': True})
+            self.with_context(skip_elevenlabs=True).write({'tool_id': tool.id, 'synced': True})
             logger.info(f'Successfully synced tool: {self.name} with ID: {tool.id}')
         except Exception as e:
             logger.error(f'Error syncing tool {self.name}: {e}')
@@ -285,6 +291,7 @@ class ElevenlabsAgentTool(models.Model):
 
     def remove_all_from_elevenlabs(self):
         """Delete all tools from ElevenLabs and mark all Odoo tools as not synced"""
+        self.env['connect.settings']._check_elevenlabs_admin()
         client = self.env['connect.settings'].get_elevenlabs_client()
         deleted_count = 0
         failed_tools = []
@@ -335,6 +342,18 @@ class ElevenlabsAgentToolparams(models.Model):
     dynamic_variable = fields.Char()
     description = fields.Text()
     tool = fields.Many2one('connect.elevenlabs_agent_tool')
+
+    def _constant_schema(self):
+        value = self.constant_value
+        if not value:
+            raise ValidationError('A constant parameter requires a value.')
+        if self.data_type == 'integer':
+            value = int(value)
+        elif self.data_type == 'boolean':
+            if value.lower() not in ('true', 'false'):
+                raise ValidationError('Boolean constants must be true or false.')
+            value = value.lower() == 'true'
+        return {'type': self.data_type, 'constant_value': value}
 
     @api.onchange('name')
     def _set_dynamic_variable(self):

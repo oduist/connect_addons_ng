@@ -2,8 +2,6 @@
 import io
 import logging
 
-import requests
-
 from odoo import api, fields, models, release
 
 logger = logging.getLogger(__name__)
@@ -24,6 +22,9 @@ class Recording(models.Model):
 
     def _elevenlabs_recording_widget(self):
         for rec in self:
+            if not rec.elevenlabs_media_file:
+                rec.elevenlabs_recording_widget = ''
+                continue
             rec.elevenlabs_recording_widget = '<audio id="sound_file" preload="auto" ' \
                 'controls="controls"> ' \
                 '<source src="/web/content?model=connect.recording&' \
@@ -51,37 +52,30 @@ class Recording(models.Model):
                 rec.list_view_summary = rec.summary
 
     def transcribe_recording(self, openai_api_key, summary_prompt):
-        if not self.env['oduist.license'].check_license('connect_elevenlabs', silent=True):
+        self._check_transcription_access()
+        settings = self.env['connect.settings'].sudo()
+        if (settings.get_param('transcript_provider') != 'elevenlabs'
+                or not settings.get_param('elevenlabs_enabled')
+                or not self.env['oduist.license'].check_license('connect_elevenlabs', silent=True)):
             return super().transcribe_recording(openai_api_key, summary_prompt)
-        transcript_provider = self.env['connect.settings'].sudo().get_param('transcript_provider')
-        if transcript_provider == 'elevenlabs':
-            client = self.env['connect.settings'].get_elevenlabs_client()
-
-            response = requests.get(self.media_url)
-            response.raise_for_status()
-            audio_file = io.BytesIO(response.content)
-
-            logger.info('Transcribe with Elevenlabs provider!')
-            result = {'transcription_error': False}
-            try:
+        result = {'transcription_error': False, 'transcription_pending': False}
+        try:
+            client = settings.get_elevenlabs_client()
+            with io.BytesIO() as audio_file:
+                self._fetch_media_to(audio_file)
+                audio_file.seek(0)
                 response = client.speech_to_text.convert(
                     file=audio_file,
                     model_id="scribe_v1",  # Model to use, for now only "scribe_v1" is supported
                     diarize=True,  # Whether to annotate who is speaking
                     tag_audio_events=False,  # Tag audio events like laughter, applause, etc.
                 )
-                logger.info(f'Transcript: {response.text}')
-                print(response)
-                result['transcript'] = response.text if response.text else ""
-                # Make a summary
-                openai_client = self.env['connect.settings'].get_openai_client()
-                result.update(self.make_summary(openai_client, summary_prompt, result['transcript']))
-            except Exception as e:
-                logger.exception(f"Transcribe error: {e}")
-                result['transcription_error'] = str(e)
-            finally:
-                result['transcription_pending'] = False
-                self.write(result)
-                self._delete_after_successful_transcription()
-        else:
-            return super().transcribe_recording(openai_api_key, summary_prompt)
+            result['transcript'] = response.text or ''
+            if self._is_summarizable(result['transcript']):
+                result.update(self.make_summary(
+                    settings.get_openai_client(), summary_prompt, result['transcript']))
+        except Exception as e:
+            logger.exception('ElevenLabs transcription failed')
+            result['transcription_error'] = str(e)
+        self.write(result)
+        self._delete_after_successful_transcription()
