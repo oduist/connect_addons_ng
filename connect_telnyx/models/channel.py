@@ -16,7 +16,7 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     @api.model
-    def on_telnyx_call_status(self, params):
+    def _on_telnyx_call_status(self, params):
         """Telnyx TeXML webhook adapter: map params and delegate to core."""
         debug(
             self,
@@ -40,6 +40,7 @@ class Channel(models.Model):
         caller = (params.get('Caller') or params.get('From')
                   or params.get('CallerId') or existing.caller)
         called = params.get('Called') or params.get('To') or existing.called
+        caller_user = self.env['connect.user']
         if caller and '@' in caller:
             # A SIP credential URI means nothing in the call history;
             # store the extension of the user it belongs to instead.
@@ -50,6 +51,7 @@ class Channel(models.Model):
         return {
             'sid': params['CallSid'],
             'caller': caller,
+            'caller_pbx_user_id': caller_user.id,
             'called': called,
             'to': params.get('To') or existing.to or called,
             'technical_direction': (

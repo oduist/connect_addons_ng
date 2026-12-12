@@ -27,7 +27,7 @@ class Recording(models.Model):
         self.ensure_one()
         if self.recording_attachment or not call_control_id:
             return self
-        response = self.env['connect.settings'].sudo().telnyx_api_request(
+        response = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'recordings', params={
                 'filter[call_control_id]': call_control_id,
                 'page[size]': 10,
@@ -99,7 +99,7 @@ class Recording(models.Model):
             return super()._get_media_download_url()
         try:
             return self.env['connect.settings'].sudo()\
-                .telnyx_get_recording_download_url(self.telnyx_recording_id)
+                ._telnyx_get_recording_download_url(self.telnyx_recording_id)
         except Exception as e:
             logger.warning(
                 'Cannot refresh Telnyx recording link for recording %s: %s',
@@ -138,12 +138,18 @@ class Recording(models.Model):
         return data
 
     @api.model
-    def on_telnyx_recording_status(self, params):
+    def _on_telnyx_recording_status(self, params):
         self = self.sudo()
         debug(
             self,
             'On recording status: %s' % format_telnyx_debug_payload(params),
         )
+        existing = self.search([
+            ('telnyx_recording_id', '=', params['RecordingSid']),
+            ('sid', '=', params['RecordingSid']),
+        ], limit=1)
+        if existing and existing.status == 'completed' and existing.media_url:
+            return True
         data = {
             'sid': params['RecordingSid'],
             'telnyx_recording_id': params['RecordingSid'],
@@ -178,8 +184,14 @@ class Recording(models.Model):
         try:
             client = self.env['connect.settings'].get_telnyx_client()
             recording = client.recordings.retrieve(data['sid'])
-            data.update(self.telnyx_prepare_data(recording.data))
+            resource = self.telnyx_prepare_data(recording.data)
+            if not resource.get('media_url'):
+                resource.pop('media_url', None)
+            data.update(resource)
         except Exception as e:
             logger.exception('Recording fetch error: %s', e)
-        self.create(data)
+        if existing:
+            existing.write(data)
+        else:
+            self.create(data)
         return True

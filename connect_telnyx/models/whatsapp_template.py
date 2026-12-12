@@ -139,7 +139,7 @@ class TelnyxWhatsappTemplate(models.Model):
         try:
             # Called through the settings helper: the SDK WhatsApp
             # resources double the /v2 path segment (see sender sync).
-            response = self.env['connect.settings'].telnyx_api_request(
+            response = self.env['connect.settings']._telnyx_api_request(
                 'POST', 'whatsapp/message_templates',
                 payload={
                     'name': self.name,
@@ -173,7 +173,7 @@ class TelnyxWhatsappTemplate(models.Model):
     @api.model
     def sync(self):
         try:
-            response = self.env['connect.settings'].telnyx_api_request(
+            response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'whatsapp/message_templates')
             items = response.get('data') or []
         except Exception as e:
