@@ -61,3 +61,8 @@ Oduist Connect HR license (`check_license('connect_hr')`). If the license is not
 active, calls are still recorded normally but no employee is linked and no summary
 is posted. The check is silent, so a missing license never raises an error during
 call ingestion.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Unlinking during a call prevents later status events from restoring the link.
