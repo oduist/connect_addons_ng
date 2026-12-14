@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+from urllib.parse import urlencode
 
 # Supress a warning message.
 import warnings
@@ -18,7 +19,7 @@ from elevenlabs.types import (
 from odoo import api, fields, models, release
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect_twilio.models.twiml import pretty_xml
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from pydantic.warnings import PydanticDeprecatedSince20
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
@@ -145,7 +146,7 @@ class ElevenlabsAgent(models.Model):
     llm = fields.Selection(
         selection=llm_list, string="LLM", default="gpt-5.2", required=True
     )
-    agent_uid = fields.Char(string="Agent ID")
+    agent_uid = fields.Char(string="Agent ID", copy=False)
     use_flash = fields.Boolean(default=True)
     output_audio_format = fields.Selection(
         [
@@ -199,14 +200,15 @@ class ElevenlabsAgent(models.Model):
     similarity_boost = fields.Float(default=0.8, required=True)
     turn_timeout = fields.Float(default=7.0, required=True)
     silence_end_call_timeout = fields.Integer(required=True, default=10)
-    exten = fields.Many2one("connect.twilio.exten", ondelete="set null", readonly=True)
+    exten = fields.Many2one("connect.twilio.exten", ondelete="set null", readonly=True, copy=False)
     exten_number = fields.Char(related="exten.number")
     el_virtual_number_uid = fields.Char(
         string="ElevenLabs Virtual Number ID",
+        copy=False,
         readonly=True,
         groups="base.group_erp_manager",
         help="ElevenLabs phone_number entity ID registered with agent_uid as "
-             "identifier — used for SIP routing when no real DID is attached.",
+             "identifier — used for SIP routing for DIDs and extensions.",
     )
     el_inbound_allowed_ips = fields.Text(
         string="Inbound Allowed IPs",
@@ -279,6 +281,7 @@ class ElevenlabsAgent(models.Model):
         return res
 
     def unlink(self):
+        self.env['connect.settings']._check_elevenlabs_admin()
         for rec in self:
             if rec.el_virtual_number_uid:
                 try:
@@ -343,9 +346,7 @@ class ElevenlabsAgent(models.Model):
     def render(self, request=None, params=None):
         """Return TwiML to route the call to this agent via ElevenLabs SIP ingress.
 
-        Identifier in the SIP URI:
-          * Called E.164 DID if the call hit a real number routed to this agent
-          * agent_uid (virtual registration) otherwise — e.g. exten-only path
+        Each agent owns its own SIP identifier, even behind an IVR or DID.
         """
         self.ensure_one()
         request = request or {}
@@ -354,14 +355,14 @@ class ElevenlabsAgent(models.Model):
         # Tag the existing connect.call so the agent shows up immediately on form.
         call_ref = ""
         call_sid = request.get("CallSid")
-        if call_sid:
+        if call_sid and (self.env.su or self.env.user.has_group("connect.group_webhook")):
             channel = self.env["connect.channel"].sudo().search(
                 [("sid", "=", call_sid)], limit=1)
             if channel and channel.call:
                 call_ref = str(channel.call.id)
                 if not channel.call.elevenlabs_agent:
                     channel.call.sudo().elevenlabs_agent = self.id
-        identifier = self._el_sip_identifier(request)
+        identifier = self.agent_uid
         if not identifier:
             response = VoiceResponse()
             response.say("ElevenLabs agent is not configured.")
@@ -375,21 +376,16 @@ class ElevenlabsAgent(models.Model):
         # caller's personal memory bank. The parent CallSid EL reports itself is
         # the child SIP leg's, which no connect.channel carries — hence this.
         if call_ref:
-            target_url += "?X-Connect-Call-Ref={}".format(call_ref)
+            target_url += "?" + urlencode({
+                "X-Connect-Call-Ref": call_ref,
+                "X-Connect-Channel-Sid": call_sid,
+            })
         response = VoiceResponse()
         dial = Dial(callerId=self._resolve_caller_id(request))
         dial.sip(target_url)
         response.append(dial)
         debug(self, pretty_xml(response))
         return response
-
-    def _el_sip_identifier(self, request):
-        """Pick the SIP-URI user part: E.164 DID if present, else agent_uid."""
-        self.ensure_one()
-        called = (request or {}).get("Called") or ""
-        if called.startswith("+") and called[1:].isdigit():
-            return called
-        return self.agent_uid or False
 
     def _resolve_caller_id(self, request):
         """Pick a Twilio-acceptable callerId for the Dial->Sip.
@@ -508,36 +504,25 @@ class ElevenlabsAgent(models.Model):
 
     @api.model
     def transfer(self, channel_sid=None, exten=None):
+        if not self.env.su:
+            raise AccessError('Transfers require an authenticated webhook.')
         logger.info(f"Transfer request: exten={exten}, channel_sid={channel_sid}")
         if not channel_sid or not exten:
             return "Not all parameters passed. You must provide channel_sid and exten (only digits)"
-        if isinstance(exten, str) and not exten.isalnum():
+        if not str(exten).strip().isdigit():
             return "Wrong extension format. Only digits, e.g. 101"
         self = self.sudo()
-        client = self.env["connect.settings"].get_client()
-        channel = self.env["connect.channel"].search([("sid", "=", channel_sid)])
+        channel = self.env["connect.channel"].search(
+            [("sid", "=", channel_sid), ("call.elevenlabs_agent", "!=", False)], limit=1)
+        if not channel:
+            return "The agent call was not found."
         exten_rec = self.env["connect.twilio.exten"].search(
-            [("number", "=", str(exten).strip())]
+            [("number", "=", str(exten).strip()), ("is_published", "=", True)], limit=1
         )
         if not exten_rec:
-            # Get all published extensions
-            published_extens = self.env['connect.twilio.exten'].search([('is_published', '=', True)])
-            if published_extens:
-                available = ", ".join(
-                    ['<{}> "{}"'.format(k.number, k.dst.display_name if k.dst else '') for k in published_extens]
-                )
-                if len(published_extens) == 1:
-                    exten_rec = published_extens[0]
-                    logger.info(
-                        "Extension %s not found, falling back to single published extension %s",
-                        exten,
-                        exten_rec.number,
-                    )
-                else:
-                    return f"Extension {exten} not found. Available extensions: {available}. Please try again with a correct number."
-            else:
-                return "There is no public extension to connect the call. Cannot transfer"
+            return "Extension unavailable. Choose a published extension."
         exten = exten_rec
+        client = self.env["connect.settings"].get_client()
         twiml = exten.render(
             {
                 "Caller": channel.caller,
@@ -546,7 +531,7 @@ class ElevenlabsAgent(models.Model):
             }
         )
         debug(self, "Transfer to: {}".format(pretty_xml(twiml)))
-        client.calls(channel_sid).update(twiml=twiml)
+        client.calls(channel_sid).update(twiml=str(twiml))
         return "Transfer Successful"
 
     @api.model
@@ -557,6 +542,8 @@ class ElevenlabsAgent(models.Model):
         dynamic_variables referenced by the agent prompt
         (`{{previous_topics}}`, `{{available_extensions}}`, etc).
         """
+        if not self.env.su:
+            raise AccessError('Call context requires an authenticated webhook.')
         agent = self.search([("agent_uid", "=", agent_uid)], limit=1) if agent_uid else self.browse()
         call = self.env["connect.call"]
         # Prefer the connect.call id handed over via the X-Connect-Call-Ref SIP
@@ -587,8 +574,13 @@ class ElevenlabsAgent(models.Model):
         if not partner and call and call.direction in ("outgoing", "internal"):
             partner = call.caller_user.partner_id
 
+        parent = call.channels.filtered(lambda leg: not leg.parent_sid)[:1] if call else False
+        channel_sid = parent.sid if parent else call_sid
         dyn = {
             "call_id": str(call.id) if call else "",
+            "sip_connect_call_ref": str(call.id) if call else "",
+            "sip_connect_channel_sid": channel_sid or "",
+            "channel_sid": channel_sid or "",
             "caller_number": caller or (call.caller if call else ""),
             "called_number": called or (call.called if call else ""),
             "partner_name": partner.name if partner else "Not registered",
@@ -604,7 +596,7 @@ class ElevenlabsAgent(models.Model):
         users = self.env["connect.user"].sudo().search([])
         dyn["users_directory"] = ", ".join(
             "{} <{}>".format(u.user.name, u.twilio_exten.number)
-            for u in users if u.user and u.twilio_exten
+            for u in users if u.user and u.twilio_exten.is_published
         )
 
         if caller and called:
@@ -682,16 +674,6 @@ class ElevenlabsAgent(models.Model):
     def _build_conversational_config(self) -> ConversationalConfig:
         """Build proper ConversationalConfig object using new API types"""
 
-        def get_model():
-            version = "2_5"
-            if self.language == "en":
-                version = "2"
-            return (
-                f"eleven_flash_v{version}"
-                if self.use_flash
-                else f"eleven_turbo_v{version}"
-            )
-
         # Build agent config - using dict due to complex nested structure
         dynamic_variable_placeholders = {}
         for tool in self.tools:
@@ -726,7 +708,7 @@ class ElevenlabsAgent(models.Model):
             "speed": self.speed,
             "stability": self.stability,
             "voice_id": self.voice.voice_id,
-            "model_id": get_model(),
+            "model_id": self.model,
         }
 
         # Build conversation config
@@ -757,6 +739,10 @@ class ElevenlabsAgent(models.Model):
             "asr": asr_dict,
             "tts": tts_dict,
             "conversation": conversation_dict,
+            "turn": {
+                "turn_timeout": self.turn_timeout,
+                "silence_end_call_timeout": self.silence_end_call_timeout,
+            },
         }
 
         if language_presets:

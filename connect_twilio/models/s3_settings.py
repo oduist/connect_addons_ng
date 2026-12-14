@@ -194,13 +194,21 @@ class Settings(models.Model):
                 ]
             },
         )
-        if self.s3_retention_days and self.s3_retention_days > 0:
-            s3.put_bucket_lifecycle_configuration(
-                Bucket=bucket,
-                LifecycleConfiguration=s3_utils.build_lifecycle_config(
-                    self.aws_s3_prefix, self.s3_retention_days
-                ),
-            )
+        try:
+            existing = s3.get_bucket_lifecycle_configuration(Bucket=bucket).get('Rules', [])
+        except ClientError as error:
+            if error.response.get('Error', {}).get('Code') != 'NoSuchLifecycleConfiguration':
+                raise ValidationError('Cannot read S3 lifecycle rules: %s' % error) from error
+            existing = []
+        rules = [rule for rule in existing if rule.get('ID') != 'connect-recordings-retention']
+        if self.s3_retention_days > 0:
+            rules.extend(s3_utils.build_lifecycle_config(
+                self.aws_s3_prefix, self.s3_retention_days)['Rules'])
+        if rules != existing:
+            if rules:
+                s3.put_bucket_lifecycle_configuration(Bucket=bucket, LifecycleConfiguration={'Rules': rules})
+            else:
+                s3.delete_bucket_lifecycle(Bucket=bucket)
         self.connect_notify(
             "S3 bucket '%s' provisioned." % bucket, notify_uid=self.env.uid
         )

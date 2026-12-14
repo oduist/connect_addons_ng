@@ -192,7 +192,7 @@ class Number(models.Model):
             'Route number call: %s'
             % format_telnyx_debug_payload(request),
         )
-        self.env['connect.call'].on_telnyx_call_status(request)
+        self.env['connect.call']._on_telnyx_call_status(request)
         return self.sudo().render_inbound(request, params=params)
 
     @api.model

@@ -5,6 +5,7 @@ from odoo.exceptions import ValidationError
 from .common import ConnectTestCommon
 
 
+USER_GROUPS_FIELD = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
 GROUP_USERS_FIELD = 'user_ids' if release.version_info[0] >= 19 else 'users'
 
 
@@ -113,7 +114,7 @@ class TestConnectUser(ConnectTestCommon):
     def test_search_directory_finds_a_colleague(self):
         """A Connect user finds someone other than themselves."""
         colleague = self._create_connect_user('directory_colleague')
-        colleague.user.group_ids = [(4, self.env.ref('connect.group_user').id)]
+        colleague.user[USER_GROUPS_FIELD] = [(4, self.env.ref('connect.group_user').id)]
         caller = self.connect_user.user
 
         result = self.env['connect.user'].with_user(caller).search_directory(
@@ -125,7 +126,7 @@ class TestConnectUser(ConnectTestCommon):
         """The rule hides the colleague from a plain search; this still finds them."""
         colleague = self._create_connect_user('directory_hidden')
         caller = self.basic_user
-        caller.group_ids = [(4, self.env.ref('connect.group_user').id)]
+        caller[USER_GROUPS_FIELD] = [(4, self.env.ref('connect.group_user').id)]
 
         hidden = self.env['connect.user'].with_user(caller).search(
             [('id', '=', colleague.id)])

@@ -297,12 +297,12 @@ class FreeSwitchParkingSlot(models.Model):
         return True
 
     @api.model
-    def on_parking_released(self, exten):
+    def on_parking_released(self, exten, uuid=None):
         """A parked channel left the lot (retrieved or hung up)."""
         slot = self.sudo().search([('exten', '=', exten)], limit=1)
         if not slot:
             return False
-        if not slot.parked_uuid:
+        if not slot.parked_uuid or (uuid and uuid != slot.parked_uuid):
             return True
         slot.write({
             'parked_uuid': False,

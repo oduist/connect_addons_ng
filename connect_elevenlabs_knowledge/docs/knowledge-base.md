@@ -37,8 +37,9 @@ button (`action_retry_creation`), which re-runs the creation call.
 ## Renaming and deleting
 
 - **Renaming**: changing **Name** on an *active* document pushes the new name to
-  ElevenLabs (`documents.update`). A failed rename is logged but does not block
-  the Odoo save.
+  ElevenLabs (`documents.update`). If the remote rename fails, Odoo keeps the
+  previous name. To replace linked content, create a new document and change
+  the agent’s links. Duplicating a document never reuses its remote ID.
 - **Deleting**: unlinking the Odoo record deletes the remote document
   (`documents.delete`). If ElevenLabs refuses because the document is still used
   by an agent, the deletion raises the ElevenLabs error message. Tick **Force
@@ -52,10 +53,10 @@ form** this add-on adds a **SYNC KNOWLEDGE** button (next to the tools sync
 button; visible only when ElevenLabs is enabled). It runs
 `action_sync_from_elevenlabs`, which lists owned documents from ElevenLabs and:
 
-- creates an Odoo record for any document not already present (defaulting the
-  type to *URL*), and
-- updates name / description / size on documents already linked by
-  `knowledge_id`.
+- reads every page and imports URL, file and text documents using their actual types
+- refreshes names and sizes by `knowledge_id` and preserves local descriptions
+
+Imported files and text are references. The sync does not download the content.
 
 Use this after importing documents directly in the ElevenLabs dashboard, or to
 reconcile Odoo with the remote knowledge base.
@@ -85,7 +86,7 @@ configuration — draft or errored documents are skipped.
 | `knowledge_id` | ElevenLabs document id (read-only) |
 | `state` | `draft` / `creating` / `active` / `error` |
 | `error_message` | Last failure detail (read-only) |
-| `description` | Free-text description (synced from ElevenLabs on import) |
+| `description` | Local free-text description |
 | `document_size` | Size in bytes (read-only, from ElevenLabs) |
 | `created_at` / `updated_at` | Timestamps (read-only) |
 | `force_delete` | Allow deletion while agents still reference the document |

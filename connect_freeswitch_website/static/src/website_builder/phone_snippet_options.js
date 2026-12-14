@@ -1,54 +1,33 @@
-import { BuilderAction } from "@html_builder/core/builder_action";
+import { onWillStart } from "@odoo/owl";
+import { useService } from "@web/core/utils/hooks";
 import { BaseOptionComponent } from "@html_builder/core/utils";
 import { Plugin } from "@html_editor/plugin";
 import { registry } from "@web/core/registry";
 
-export class PhoneStatusOption extends BaseOptionComponent {
+class PhoneOption extends BaseOptionComponent {
+    setup() {
+        super.setup();
+        const orm = useService("orm");
+        onWillStart(async () => {
+            this.numbers = await orm.call("connect.freeswitch.number", "website_schedule_numbers", []);
+        });
+    }
+}
+
+export class PhoneStatusOption extends PhoneOption {
     static template = "connect_freeswitch_website.PhoneStatusOption";
     static selector = ".s_connect_phone_status";
 }
 
-export class PhoneOpeningHoursOption extends BaseOptionComponent {
+export class PhoneOpeningHoursOption extends PhoneOption {
     static template = "connect_freeswitch_website.PhoneOpeningHoursOption";
     static selector = ".s_connect_phone_opening_hours";
 }
 
-export class ConnectPhoneNumberAction extends BuilderAction {
-    static id = "connectPhoneNumber";
-    static dependencies = ["builderActions"];
-
-    apply({ editingElement, value }) {
-        const { id } = JSON.parse(value);
-        this.dependencies.builderActions
-            .getAction("dataAttributeAction")
-            .apply({ editingElement, params: { mainParam: "numberId" }, value: id });
-    }
-
-    clean({ editingElement }) {
-        this.dependencies.builderActions
-            .getAction("dataAttributeAction")
-            .clean({ editingElement, params: { mainParam: "numberId" } });
-    }
-
-    getValue({ editingElement }) {
-        const id = this.dependencies.builderActions
-            .getAction("dataAttributeAction")
-            .getValue({ editingElement, params: { mainParam: "numberId" } });
-        if (!id) {
-            return;
-        }
-        return JSON.stringify({ id: parseInt(id) });
-    }
-}
-
 class ConnectPhoneOptionPlugin extends Plugin {
     static id = "connectPhoneOption";
-    static dependencies = ["builderActions"];
     resources = {
         builder_options: [PhoneStatusOption, PhoneOpeningHoursOption],
-        builder_actions: {
-            ConnectPhoneNumberAction,
-        },
         dropzone_selector: {
             selector: ".s_connect_phone_status, .s_connect_phone_opening_hours",
             dropNear: "p, h1, h2, h3, blockquote, .card",

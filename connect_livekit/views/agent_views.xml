@@ -63,10 +63,8 @@
                         <page string="Odoo Tools" name="odoo_tools">
                             <group>
                                 <field name="enable_contact_tools"/>
-                                <field name="enable_crm_tools"
-                                       help="Published only when CRM is installed."/>
-                                <field name="enable_helpdesk_tools"
-                                       help="Published only when Helpdesk is installed."/>
+                                <field name="enable_crm_tools"/>
+                                <field name="enable_helpdesk_tools"/>
                             </group>
                         </page>
                     </notebook>

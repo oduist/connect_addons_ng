@@ -246,7 +246,7 @@ answer.
 
 ### 6. user.py - `_inherit = 'connect.user'`
 
-Extends core user with Twilio SIP credentials, client tokens, and TwiML rendering.
+Extends core user with Twilio SIP credentials, client tokens, and TwiML rendering. Bulk changes to SIP, web phone and shared voicemail preferences update each user’s callflows independently.
 
 **Additional Fields:**
 
@@ -1068,3 +1068,14 @@ connect_twilio
 
 **Note:** `openai` is NOT a dependency of `connect_twilio`. It is a dependency of core
 `connect`, where transcription lives.
+
+### Synchronization and routing safeguards
+
+The SIP credential is provisioned after writing the new account details.
+Unmapped remote credentials require manual association. Referenced domains
+cannot be deleted. Region updates exclude ignored numbers, and sync removes
+released caller IDs locally. Click-to-call uses the PBX user's priority.
+Media credentials require an internal elevated call and HTTPS. Duplicate
+message and recording callbacks reuse the existing SID. SMS stays on SMS
+unless WhatsApp is explicitly requested. Sender sync retrieves all pages and
+preserves custom applications. Edited drafts receive a new SID on approval.

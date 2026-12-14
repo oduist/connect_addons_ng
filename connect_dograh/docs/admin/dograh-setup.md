@@ -31,7 +31,7 @@ publishes an overlay image that adds it on top of the official
 release:
 
 ```
-oduist/dograh-api:<dograh-version>-<module-version>   # e.g. 1.41.0-1.0.0
+oduist/dograh-api:<dograh-version>-<module-version>   # e.g. 1.41.0-1.0.1
 ```
 
 In Dograh's `docker-compose.yaml`, replace the API image:
@@ -39,13 +39,18 @@ In Dograh's `docker-compose.yaml`, replace the API image:
 ```yaml
 services:
   api:
-    image: oduist/dograh-api:1.41.0-1.0.0
+    image: oduist/dograh-api:1.41.0-1.0.1
 ```
 
 and start the stack as usual (`./scripts/start_docker.sh`). Sources
 for the overlay live in `connect_dograh/deploy/` (the provider package
 plus a registration script that fails the build if the Dograh base
 image is incompatible).
+
+For an existing installation, upgrade the Odoo module and rebuild or
+deploy the matching overlay. Version 1.0.1 adds outbound support for
+Dograh 1.41.0 and a media connection timeout. Allow the provider to
+POST to `/dograh/api/connected` as well as originate and hangup.
 
 !!! note "Network requirements"
     - **Odoo → Dograh API** over HTTP(S) (`/api/v1/telephony/inbound/run`,
@@ -64,7 +69,7 @@ In the Dograh UI open **Settings → Telephony** and add the
 |-------|-------|
 | Account ID | Must equal *Dograh Account ID* in Odoo (default `odoo`) |
 | Odoo URL | Your Odoo base URL, e.g. `https://odoo.example.com` |
-| Service Token | Copy from Odoo (Connect → Dograh → Settings) |
+| Service Token | Copy from Odoo (Connect → Dograh → Configuration → Settings) |
 | From Numbers | Optional caller IDs for outbound calls |
 
 Then add your agent extensions on the **Phone Numbers** page and
@@ -80,8 +85,11 @@ Open **Connect → Dograh → Configuration → Settings**:
   `https://dograh-api.example.com`.
 - **Dograh Account ID** — same value as the provider's Account ID in
   Dograh.
-- **Dograh Service Token** — generated automatically; copy it into the
-  provider configuration in Dograh.
+- **Dograh Service Token** — a Connect administrator can use the copy
+  button beside the generated token. Paste it into the provider configuration
+  in Dograh. Clearing the field and saving revokes the token in both
+  directions. To reconnect, enter a new random token of at least 24
+  letters, digits, underscores or hyphens and update Dograh to match.
 
 Use **CHECK STATUS** to verify Odoo can reach Dograh.
 
@@ -92,8 +100,18 @@ Use **CHECK STATUS** to verify Odoo can reach Dograh.
    click **Create Extension** to assign it an extension number.
 3. Add the same number on Dograh's Phone Numbers page and select the
    inbound workflow.
-4. Call the extension — the Dograh agent answers. Route a DID or IVR
-   choice to the extension to expose it externally.
+4. Call the extension to check that the agent answers. For external
+   callers, route a DID to a FreeSWITCH call flow with an IVR choice
+   pointing to the agent extension.
+
+Archiving an agent leaves its extension assigned and returns a busy
+signal to callers. Unarchive the agent to accept calls again.
+
+With the updated overlay, FreeSWITCH releases the call if Dograh does
+not acknowledge the media connection within 30 seconds. If calls end
+at that point, check the WSS address and the callback URL. The supplied
+dialplans limit all parked Dograh calls to 30 minutes. If you customized
+the dialplans, compare them with the updated defaults after upgrading.
 
 Enable **Record Calls** on the agent to record sessions through the
 standard recording webhook; recordings appear on the call form and can

@@ -4,6 +4,7 @@ import logging
 import re
 
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,12 @@ class BirdMessageTemplate(models.Model):
         help='JSON list of template variable descriptors: '
              '[{"key", "type", "required", "constraint"}].')
     body_preview = fields.Text(readonly=True)
+
+    @api.depends('name', 'locale')
+    def _compute_display_name(self):
+        for rec in self:
+            rec.display_name = ('{} ({})'.format(rec.name, rec.locale)
+                                if rec.locale else rec.name)
 
     def get_variable_keys(self):
         self.ensure_one()
@@ -110,56 +117,35 @@ class BirdMessageTemplate(models.Model):
         Tolerates missing scopes on the access key (logged, no failure).
         """
         settings = self.env['connect.settings']
-        found_any = False
+        settings._check_bird_admin()
+        complete = True
         sources = [
             ('/sms/templates', self._map_remote_sms_template, 'sms'),
             ('/whatsapp/templates', self._map_remote_whatsapp_template,
              'whatsapp'),
         ]
         for path, mapper, product in sources:
-            remote_sids = []
-            params = {'limit': 100}
-            failed = False
-            while True:
-                data = settings.bird_request(
-                    'GET', path, params=params, raise_exc=False)
-                if data is False:
-                    logger.warning(
-                        'Bird %s template sync failed; keeping existing '
-                        '%s templates.', product, product)
-                    failed = True
-                    break
-                items = data.get('data') or []
-                if items:
-                    found_any = True
-                for item in items:
-                    values = mapper(item)
-                    if not values['sid'] or not values['name']:
-                        continue
-                    remote_sids.append(values['sid'])
-                    template = self.search(
-                        [('sid', '=', values['sid'])], limit=1)
-                    if template:
-                        template.write(values)
-                    else:
-                        self.create(values)
-                cursor = data.get('next_cursor')
-                if not cursor:
-                    break
-                params['starting_after'] = cursor
-            if failed:
+            try:
+                rows = [mapper(item) for item in settings._bird_paginate(path)]
+            except ValidationError as exc:
+                logger.warning('Bird %s template sync failed: %s', product, exc)
+                complete = False
                 continue
-            if remote_sids:
-                stale = self.search([
-                    ('product', '=', product),
-                    ('sid', 'not in', remote_sids),
-                ])
-            else:
-                stale = self.search([('product', '=', product)])
-            if stale:
-                stale.unlink()
-        if not found_any:
-            logger.warning('Bird templates sync returned nothing '
-                           '(missing scopes or no templates).')
-            return True
-        return True
+            if any(not row['sid'] or not row['name'] for row in rows):
+                logger.warning('Invalid Bird %s template, preserving templates.', product)
+                complete = False
+                continue
+            remote_sids = []
+            for values in rows:
+                remote_sids.append(values['sid'])
+                template = self.search([('sid', '=', values['sid'])], limit=1)
+                if template:
+                    template.write(values)
+                else:
+                    self.create(values)
+            stale = self.search([
+                ('product', '=', product),
+                ('sid', 'not in', remote_sids),
+            ])
+            stale.unlink()
+        return complete

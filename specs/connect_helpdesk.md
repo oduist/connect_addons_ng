@@ -64,7 +64,7 @@ Links calls to helpdesk tickets.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: on channel event, match phone → ticket and attach to the call record |
+| `_match_call_records()` | Override: on channel event, match phone → ticket and attach to the call record |
 | `register_call()` | Override: after call fully ends, run `_auto_create_ticket()` if configured |
 | `_auto_create_ticket()` | Private: implements auto-creation logic by direction/status/unknown-caller |
 | `_get_ref()` | Override: returns `helpdesk.ticket,<id>` if ticket is set |
@@ -75,7 +75,7 @@ Links calls to helpdesk tickets.
 
 **Semantic note on auto-create timing:**
 Phone→ticket *matching* (attaching an existing ticket to an active call) runs
-in `process_call_event()` at call start. Auto-create of a new ticket runs in
+in `_match_call_records()` at call start. Auto-create of a new ticket runs in
 `register_call()` when the call fully ends, so answered/missed/unknown
 classification is reliable.
 
@@ -90,7 +90,7 @@ Adds phone-lookup and a back-reference to calls.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `ticket`) | All calls linked to this ticket |
-| `connect_calls_count` | Integer, stored computed | Count for stat button |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `phone_normalized` | Char, stored indexed | `+` + `strip_number(partner_phone)`; used for lookup |
 
 **Additional Methods:**
@@ -99,9 +99,9 @@ Adds phone-lookup and a back-reference to calls.
 |--------|-------------|
 | `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries `+<digits>` then raw digits |
 | `_search_ticket_by_number(number)` | Private: scoped to active records in non-folded stages |
-| `_get_connect_calls_count()` | Compute |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `_get_phone_normalized()` | Compute |
-| `create()` | Override: if `connect_call_id` in context, link the new ticket to that call; clear registry cache |
+| `create()` | Override: if `connect_call_id` in context, link the new ticket to that call |
 
 ---
 
@@ -159,3 +159,8 @@ None in this first iteration.
 The `connect_helpdesk/tests/` package exists but currently ships no tests
 (`tests/__init__.py` is empty). When tests are added, place them there and run
 via oduflow: `run_odoo_tests connect_helpdesk`.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.

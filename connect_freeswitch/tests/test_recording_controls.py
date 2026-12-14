@@ -55,6 +55,7 @@ class TestFreeSwitchRecordingControls(TransactionCase):
                     'call_id': 'uuid-1',
                 })
         self.assertEqual(result['state'], 'on')
+        self.assertNotIn('fs-token-', repr(result))
         record_calls = [args for command, args in calls
                         if command == 'uuid_record']
         self.assertEqual(len(record_calls), 1)

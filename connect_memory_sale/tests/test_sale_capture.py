@@ -22,11 +22,11 @@ class TestSaleCapture(TestSaleCommon):
     def _payloads(self, partner, **filters):
         rows = self._outbox_for(partner.commercial_partner_id)
         out = []
+        tags = filters.pop("tags", [])
         for row in rows:
             payload = json.loads(row.payload) if row.payload else {}
-            if all(t in payload.get("tags", []) for t in filters.pop("tags", [])):
-                out.append(payload)
-            elif not filters:
+            if (all(t in payload.get("tags", []) for t in tags)
+                    and all(payload.get(key) == value for key, value in filters.items())):
                 out.append(payload)
         return out
 
@@ -63,7 +63,8 @@ class TestSaleCapture(TestSaleCommon):
     def test_cancel_emits_lifecycle_cancelled(self):
         order = self._make_so()
         order.action_confirm()
-        order.action_cancel()
+        order.with_context(disable_cancel_warning=True).action_cancel()
+        self.assertEqual(order.state, "cancel")
         events = self._payloads(self.partner, tags=["outcome:cancelled"])
         self.assertTrue(events)
 
@@ -142,3 +143,14 @@ class TestSaleCapture(TestSaleCommon):
             order.order_line[0].id, {"product_uom_qty": 9.0})]})
         self.assertFalse(self._outbox_for(own.commercial_partner_id),
                          "own-company partner must never be captured")
+
+    def test_line_change_only_belongs_to_owning_order(self):
+        order = self._make_so()
+        other = self._make_so()
+        line = order.order_line[0]
+        commands = [Command.update(line.id, {'price_unit': line.price_unit + 1})]
+        snapshot = order._memory_sale_snapshot_lines(commands)
+        self.assertFalse(other._memory_sale_parse_o2m(commands, snapshot))
+        self.assertTrue(order._memory_sale_parse_o2m(commands, snapshot))
+        same = [Command.update(line.id, {'price_unit': line.price_unit})]
+        self.assertFalse(order._memory_sale_parse_o2m(same, snapshot))

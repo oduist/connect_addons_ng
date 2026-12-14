@@ -201,7 +201,7 @@ def serve_recall(cfg):
 # --------------------------------------------------------------------------
 def process_outbox(cfg):
     res = odoo_call(cfg, "/connect_memory/outbox/fetch",
-                    {"token": cfg.odoo_token, "limit": cfg.batch})
+                    {"token": cfg.odoo_token, "engine": "hindsight", "limit": cfg.batch})
     events = res.get("events", [])
     ok_ids, failed = [], []
     for ev in events:
@@ -228,7 +228,7 @@ def process_outbox(cfg):
 
 def process_inbox(cfg):
     res = odoo_call(cfg, "/connect_memory/inbox/fetch",
-                    {"token": cfg.odoo_token, "limit": 10})
+                    {"token": cfg.odoo_token, "engine": "hindsight", "limit": 10})
     requests_ = res.get("requests", [])
     done = 0
     for req in requests_:
@@ -238,8 +238,16 @@ def process_inbox(cfg):
             bank = bank_for(cfg, body.get("scope"))
             if not bank:
                 raise ValueError("no commercial_partner_id in scope")
-            ans = hs_reflect(cfg, bank, body.get("query") or "",
-                             tags=body.get("tags"))
+            if body.get("query_type") == "recall":
+                url = "%s/v1/%s/banks/%s/memories/recall" % (cfg.hs_base, cfg.tenant, bank)
+                response = requests.post(url, headers=hs_headers(cfg), timeout=120,
+                                         json={"query": body.get("query") or ""})
+                response.raise_for_status()
+                ans = response.json()
+                ans["text"] = "\n".join(item.get("text", "") for item in ans.get("results", []))
+            else:
+                ans = hs_reflect(cfg, bank, body.get("query") or "",
+                                 tags=body.get("tags"))
             odoo_call(cfg, "/connect_memory/inbox/answer",
                       {"token": cfg.odoo_token, "id": rid,
                        "answer": {"text": ans.get("text"),

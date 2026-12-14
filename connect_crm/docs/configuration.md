@@ -86,7 +86,7 @@ credited to it.
 ## Matching existing leads to live calls
 
 While a call is still active (`process_call_event()`), `connect_crm` tries to
-attach an existing **open** lead so it is visible in the active-calls widget:
+attach an existing **open** lead to the call record:
 
 - Incoming calls match on the **caller** number; outgoing calls match on the
   **called** number.
@@ -117,3 +117,8 @@ When core transcription/summarization is enabled (the **Register Summary**
 setting) and a call has both a summary and a linked lead, the summary is posted
 to that lead's chatter automatically. This is driven by a constraint on the
 call's `summary` field, so it fires as soon as the summary is written.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.

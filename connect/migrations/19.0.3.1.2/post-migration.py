@@ -16,10 +16,16 @@ def migrate(cr, version):
     if not version:
         return
 
+    # All pre-migrations run before any post-migration on a direct upgrade.
+    cr.execute("SELECT to_regclass('_connect_callflow_legacy'), to_regclass('connect_callflow')")
+    archived, current = cr.fetchone()
+    if not archived and not current:
+        return
+    table = '_connect_callflow_legacy' if archived else 'connect_callflow'
     cr.execute(
-        """
+        f"""
         SELECT DISTINCT language
-          FROM connect_callflow
+          FROM {table}
          WHERE language IS NOT NULL
         """
     )
@@ -45,8 +51,8 @@ def migrate(cr, version):
         len(stale), sorted(stale),
     )
     cr.execute(
-        """
-        UPDATE connect_callflow
+        f"""
+        UPDATE {table}
            SET language = 'en-US'
          WHERE language = ANY(%s)
         """,

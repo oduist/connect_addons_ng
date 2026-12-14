@@ -39,6 +39,10 @@ class ConnectFreeswitchWebsite(http.Controller):
         def local(dt_utc):
             return pytz.utc.localize(dt_utc).astimezone(tz)
 
+        def day_label(date):
+            pattern = 'EEEE, MMM d' if (date - today).days >= 7 else 'EEEE'
+            return format_date(env, date, date_format=pattern)
+
         status_text = ''
         if status['available'] and status['until']:
             until = local(status['until'])
@@ -48,7 +52,7 @@ class ConnectFreeswitchWebsite(http.Controller):
             else:
                 status_text = env._(
                     'available until %(day)s %(time)s',
-                    day=format_date(env, until.date(), date_format='EEEE'),
+                    day=day_label(until.date()),
                     time=time_str)
         elif not status['available'] and status['next_open']:
             next_open = local(status['next_open'])
@@ -60,8 +64,7 @@ class ConnectFreeswitchWebsite(http.Controller):
             else:
                 status_text = env._(
                     'opens %(day)s %(time)s',
-                    day=format_date(
-                        env, next_open.date(), date_format='EEEE'),
+                    day=day_label(next_open.date()),
                     time=time_str)
         return request.make_json_response({
             'available': status['available'],

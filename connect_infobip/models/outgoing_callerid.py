@@ -65,7 +65,8 @@ class OutgoingCallerID(models.Model):
 
     @api.model
     def sync(self):
-        numbers = self.env['connect.settings'].infobip_list_numbers()
+        self.env['connect.settings']._infobip_require_admin()
+        numbers = self.env['connect.settings']._infobip_list_numbers()
         seen_keys = []
         for number in numbers:
             number_key = number.get('numberKey') or number.get('key') or ''

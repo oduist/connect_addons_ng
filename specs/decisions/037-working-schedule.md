@@ -134,3 +134,11 @@ Constraints coming from the existing architecture:
 - The 18.0 backport follows the standard cross-branch rules (same
   product version tail, per-series migration folders not needed — new
   tables only).
+
+### Website editor access
+
+The editor needs only scheduled numbers and their identifiers. The options
+panel calls a designer-only method that returns those two values under the
+same eligibility conditions as the public endpoints. This removes the need
+to grant website designers general read access to PBX routing records and
+working calendars. Existing Connect permissions continue to apply separately.

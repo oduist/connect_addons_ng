@@ -373,7 +373,7 @@ class Settings(models.Model):
     def write(self, vals):
         if self.env.context.get("skip_protected_fields"):
             return super(Settings, self).write(vals)
-        if not self.openai_api_key and vals.get("display_openai_api_key"):
+        if vals.get("display_openai_api_key") and not self.sudo().openai_api_key:
             vals.update({"transcript_calls": True})
         res = super(Settings, self).write(vals)
         changed_fields = {}
@@ -391,6 +391,7 @@ class Settings(models.Model):
             self.env.registry.clear_cache()
         else:
             self.clear_caches()
+        return res
 
     @api.model
     def get_openai_client(self):

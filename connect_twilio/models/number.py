@@ -159,7 +159,7 @@ class Number(models.Model):
                     region
                 ),
             )
-            all_numbers = self.search([('sid', '!=', False)])
+            all_numbers = self.search([('sid', '!=', False), ('is_ignored', '=', False)])
             for rec in all_numbers:
                 try:
                     client.routes.v2.phone_numbers(

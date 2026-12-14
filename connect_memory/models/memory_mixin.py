@@ -53,7 +53,7 @@ class MemoryMixin(models.AbstractModel):
             return self.env["connect.memory.outbox"]
         if not self._memory_license_ok(module):
             return self.env["connect.memory.outbox"]
-        return self.env["connect.memory.outbox"].enqueue(envelope)
+        return self.env["connect.memory.outbox"]._enqueue(envelope)
 
     @tools.ormcache("date_key", "module")
     def _memory_license_check_cached(self, date_key, module):

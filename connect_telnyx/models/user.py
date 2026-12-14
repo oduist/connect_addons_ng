@@ -2,7 +2,8 @@
 import jinja2
 import logging
 import re
-from urllib.parse import urljoin
+from time import monotonic
+from urllib.parse import quote, urljoin
 
 from odoo import fields, models, api
 from odoo.exceptions import ValidationError
@@ -59,7 +60,7 @@ class User(models.Model):
     )
     telnyx_domain = fields.Many2one(
         'connect.telnyx.domain',
-        ondelete='cascade',
+        ondelete='set null',
         string='Telnyx Domain',
         default=lambda self: self._default_telnyx_domain(),
     )
@@ -142,25 +143,23 @@ class User(models.Model):
     def get_user_by_uri(self, userinfo):
         """Lookup connect.user by SIP URI using the Telnyx credential
         usernames (both hardphone and web client)."""
-        if not userinfo:
-            return super().get_user_by_uri(userinfo)
-        # Telnyx reports the calling party of a SIP call as a bare
-        # user@host URI, without the sip: scheme the web phone sends.
-        re_call_uri = re.compile(r'^(?:sip:)?([^@\s]+)@')
-        found_username = re_call_uri.search(userinfo)
-        if found_username:
-            username = found_username.group(1)
-            user = self.env['connect.user'].search([
-                '|',
-                ('telnyx_sip_username', '=', username),
-                ('telnyx_client_username', '=', username)])
-            if user:
-                debug(self, 'Found user: {} by {}.'.format(user.name, userinfo))
-                return user
-        return super().get_user_by_uri(userinfo)
+        return (self.get_user_by_telnyx_uri(userinfo)
+                or super().get_user_by_uri(userinfo))
 
+    @api.model
     def get_user_by_telnyx_uri(self, userinfo):
-        return self.get_user_by_uri(userinfo)
+        # Only enabled Telnyx phones may use the Telnyx outbound route.
+        match = re.match(r'^(?:sip:)?([^@\s]+)@', userinfo or '')
+        if not match:
+            return self.browse()
+        username = match.group(1)
+        return self.search([
+            '|',
+            '&', ('telnyx_sip_enabled', '=', True),
+                 ('telnyx_sip_username', '=', username),
+            '&', ('telnyx_client_enabled', '=', True),
+                 ('telnyx_client_username', '=', username),
+        ], limit=1)
 
     def _get_telnyx_uri(self):
         for rec in self:
@@ -241,23 +240,26 @@ class User(models.Model):
             title='Telnyx SIP Credential', sticky=True)
         return True
 
-    def delete_telnyx_credentials(self):
+    def _clear_telnyx_credentials(self, channels, revoke=False):
         self.ensure_one()
-        client = self.env['connect.settings'].get_telnyx_client()
-        for channel in ['sip', 'client']:
-            sid = self['telnyx_{}_credential_sid'.format(channel)]
-            if not sid:
-                continue
-            try:
-                client.telephony_credentials.delete(sid)
-                debug(self, 'Deleted Telnyx {} credential of user {}.'.format(
-                    channel, self.name))
-            except Exception as e:
-                if 'not found' in str(e).lower() or '404' in str(e):
-                    logger.warning(
-                        'Telnyx credential %s was not present in Telnyx.', sid)
-                else:
-                    raise ValidationError(format_connect_response(e))
+        vals = {}
+        client = None
+        for channel in channels:
+            prefix = 'telnyx_{}_'.format(channel)
+            sid = self[prefix + 'credential_sid']
+            if revoke and sid:
+                client = client or self.env['connect.settings'].get_telnyx_client()
+                try:
+                    client.telephony_credentials.delete(sid)
+                except Exception as exc:
+                    if 'not found' not in str(exc).lower() and '404' not in str(exc):
+                        raise ValidationError(format_connect_response(exc))
+            keys = ['credential_sid', 'username']
+            if channel == 'sip':
+                keys.append('password')
+            vals.update({prefix + key: False for key in keys if self[prefix + key]})
+        if vals:
+            self.with_context(skip_telnyx_sync=True).write(vals)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -270,21 +272,30 @@ class User(models.Model):
         return recs
 
     def write(self, vals):
+        if self.env.context.get('skip_telnyx_sync') or not {
+                'telnyx_domain', 'telnyx_client_enabled', 'telnyx_sip_enabled',
+        }.intersection(vals):
+            return super().write(vals)
+        previous = {rec.id: rec.telnyx_domain.id for rec in self}
         res = super().write(vals)
-        if self.env.context.get('skip_telnyx_sync'):
-            return res
-        if not (vals.get('telnyx_sip_enabled') or vals.get('telnyx_client_enabled')):
-            return res
-        if not self.env['connect.settings'].get_param('telnyx_auto_sync'):
-            return res
+        sync = self.env['connect.settings'].get_param('telnyx_auto_sync')
         for rec in self:
-            rec._ensure_telnyx_credentials()
+            moved = previous[rec.id] != rec.telnyx_domain.id
+            disabled = [
+                channel for channel in ('sip', 'client')
+                if moved or (sync and vals.get('telnyx_{}_enabled'.format(channel)) is False)
+            ]
+            if disabled:
+                rec._clear_telnyx_credentials(disabled, revoke=sync)
+            if sync and (rec.telnyx_sip_enabled or rec.telnyx_client_enabled):
+                rec._ensure_telnyx_credentials()
         return res
 
     def unlink(self):
-        for rec in self:
-            if self.env["connect.settings"].get_param("telnyx_auto_sync"):
-                rec.delete_telnyx_credentials()
+        if self.env['connect.settings'].get_param('telnyx_auto_sync'):
+            for rec in self:
+                if rec.telnyx_sip_credential_sid or rec.telnyx_client_credential_sid:
+                    rec._clear_telnyx_credentials(('sip', 'client'), revoke=True)
         return super().unlink()
 
     def telnyx_render_client(self, response, request, params):
@@ -525,24 +536,24 @@ class User(models.Model):
         """
         self.ensure_one()
         query = '&'.join(
-            '{}={}'.format(name, value)
+            '{}={}'.format(name, quote(str(value), safe=''))
             for name, value in (headers or []) if value)
         return 'sip:{}@sip.telnyx.com{}'.format(
             username, '?{}'.format(query) if query else '')
 
-    def _telnyx_registration_status(self, username):
+    def _telnyx_registration_status(self, username, timeout=1.5):
         """Return live Telnyx registration state for a telephony credential."""
         self.ensure_one()
-        return self.env['connect.settings'].sudo().telnyx_api_request(
+        return self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'sip_registration_status',
             params={
                 'credential_type': 'telephony_credential',
                 'username': username,
             },
-            timeout=1.5,
+            timeout=timeout,
         )
 
-    def _telnyx_transfer_target(self, check_registration=True):
+    def _telnyx_transfer_target(self, check_registration=True, deadline=None):
         """Select the best SIP/WebRTC credential for an AI warm transfer.
 
         A negative registration response is authoritative for that device.
@@ -571,8 +582,16 @@ class User(models.Model):
             }
         unknown = False
         for _priority, _order, channel, username in candidates:
+            remaining = deadline - monotonic() if deadline is not None else 1.5
+            if remaining <= 0:
+                return unknown or {
+                    'to': self._telnyx_credential_uri(username),
+                    'channel': channel,
+                    'registration': 'unknown',
+                }
             try:
-                status = self._telnyx_registration_status(username) or {}
+                status = self._telnyx_registration_status(
+                    username, timeout=min(remaining, 1.5)) or {}
             except Exception as exc:
                 logger.warning(
                     'Could not check Telnyx %s registration for user %s: %s',
@@ -629,20 +648,20 @@ class User(models.Model):
 
     @api.constrains('telnyx_sip_enabled', 'telnyx_sip_priority')
     def _manage_telnyx_sip_callflow(self):
-        if self.telnyx_sip_enabled:
-            self._manage_telnyx_channel_callflow('sip', True)
-        else:
-            self._manage_telnyx_channel_callflow('sip', False)
+        for rec in self:
+            rec._manage_telnyx_channel_callflow('sip', rec.telnyx_sip_enabled)
 
     @api.constrains('telnyx_client_enabled', 'telnyx_client_priority')
     def _manage_telnyx_client_callflow(self):
-        if self.telnyx_client_enabled:
-            self._manage_telnyx_channel_callflow('client', True)
-        else:
-            self._manage_telnyx_channel_callflow('client', False)
+        for rec in self:
+            rec._manage_telnyx_channel_callflow('client', rec.telnyx_client_enabled)
 
     @api.constrains('voicemail_enabled')
     def _manage_telnyx_voicemail_enabled(self):
+        for rec in self:
+            rec._update_telnyx_voicemail_callflow()
+
+    def _update_telnyx_voicemail_callflow(self):
         if self.voicemail_enabled:
             if not self.env['connect.telnyx.user_callflow'].search(
                     [('user', '=', self.id),

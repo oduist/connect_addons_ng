@@ -16,6 +16,7 @@ class HelpdeskCall(models.Model):
     )
     ref = fields.Reference(selection_add=[('helpdesk.ticket', 'Ticket')])
 
+    @api.depends('ticket')
     def _get_ref(self):
         for rec in self:
             if rec.ticket:
@@ -23,16 +24,11 @@ class HelpdeskCall(models.Model):
             else:
                 super(HelpdeskCall, rec)._get_ref()
 
-    @api.model
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data=error_data)
-        if not call_id:
-            return call_id
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            return call_id
-        call = self.browse(call_id)
+    def _match_call_records(self):
+        super()._match_call_records()
+        if not self.env['oduist.license'].check_license('connect_helpdesk', silent=True):
+            return
+        call = self
         try:
             if not call.ticket:
                 if call.direction == 'incoming':
@@ -49,20 +45,16 @@ class HelpdeskCall(models.Model):
                     ))
                     call.ticket = ticket
         except Exception:
-            logger.exception('Helpdesk process_call_event error:')
-        return call_id
+            logger.exception('Helpdesk call matching error:')
 
     def register_call(self, channel, params):
-        res = super().register_call(channel, params)
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            return res
-        try:
-            channel.call.sudo()._auto_create_ticket()
-        except Exception:
-            logger.exception('Auto create ticket error (handled):')
-        return res
+        if self.env['oduist.license'].check_license('connect_helpdesk', silent=True):
+            try:
+                with self.env.cr.savepoint():
+                    channel.call.sudo()._auto_create_ticket()
+            except Exception:
+                logger.exception('Auto create ticket error (handled):')
+        return super().register_call(channel, params)
 
     def _auto_create_ticket(self):
         self.ensure_one()
@@ -157,7 +149,7 @@ class HelpdeskCall(models.Model):
         if not self.ticket:
             ticket = self.env['helpdesk.ticket'].get_ticket_by_number(name_number)
             if ticket:
-                self.sudo().ticket = ticket
+                self.ticket = ticket
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'helpdesk.ticket',

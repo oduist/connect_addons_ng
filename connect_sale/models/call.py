@@ -14,6 +14,7 @@ class SaleCall(models.Model):
     sale_order = fields.Many2one('sale.order', ondelete='set null', tracking=True)
     ref = fields.Reference(selection_add=[('sale.order', 'Sale Order')])
 
+    @api.depends('sale_order')
     def _get_ref(self):
         for rec in self:
             if rec.sale_order:
@@ -21,14 +22,11 @@ class SaleCall(models.Model):
             else:
                 super(SaleCall, rec)._get_ref()
 
-    @api.model
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data=error_data)
-        if not call_id:
-            return call_id
+    def _match_call_records(self):
+        super()._match_call_records()
         if not self.env['oduist.license'].check_license('connect_sale', silent=True):
-            return call_id
-        call = self.browse(call_id)
+            return
+        call = self
         try:
             if not call.sale_order and call.partner:
                 order = self.env['sale.order'].get_order_by_partner(call.partner)
@@ -37,8 +35,7 @@ class SaleCall(models.Model):
                         call.id, order.id, order.name))
                     call.sale_order = order
         except Exception:
-            logger.exception('Sale process_call_event error:')
-        return call_id
+            logger.exception('Sale call matching error:')
 
     def create_sale_order_button(self):
         self.ensure_one()
@@ -48,7 +45,7 @@ class SaleCall(models.Model):
         if not self.sale_order and self.partner:
             order = self.env['sale.order'].get_order_by_partner(self.partner)
             if order:
-                self.sudo().sale_order = order
+                self.sale_order = order
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'sale.order',

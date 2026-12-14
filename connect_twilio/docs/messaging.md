@@ -102,3 +102,7 @@ literal** (e.g. `{'name': 'Inbound SMS'}`), not JSON.
     Routing incoming messages to CRM leads is handled by the auto-installed
     bridge module `connect_crm_twilio` (installed when both `connect_crm` and
     `connect_twilio` are present).
+
+SMS uses the selected SMS channel. Use the WhatsApp composer for WhatsApp.
+The 24-hour reply window applies to the selected business number. Sync reads
+all sender pages and keeps custom voice applications and excluded senders.

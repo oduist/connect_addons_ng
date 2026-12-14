@@ -1,6 +1,7 @@
 import logging
 
 from odoo import models, fields, release, api
+from odoo.exceptions import AccessError
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ class Call(models.Model):
 
     @api.model
     def create_from_elevenlabs_inbound(self, data):
+        if not self.env.su:
+            raise AccessError('Post-call ingestion requires an authenticated webhook.')
         conversation_id = data.get('conversation_id', '')
         if conversation_id:
             existing = self.sudo().search(
@@ -45,13 +48,18 @@ class Call(models.Model):
         analysis = data.get('analysis', {})
         status = 'completed' if analysis.get('call_successful') == 'success' else 'failed'
 
-        partner = self.env['res.partner'].sudo().get_partner_by_number(caller) if caller else False
         agent_id = data.get('agent_id', '')
         agent = self.env['connect.elevenlabs_agent'].sudo().search(
             [('agent_uid', '=', agent_id)], limit=1) if agent_id else False
 
         summary = analysis.get('transcript_summary', '')
         call = self._elevenlabs_existing_call(data, call_sid)
+        # A provider call already knows which side was external. On the SIP
+        # leg external_number can be our own DID.
+        external = (call.called if call.direction == 'outgoing' else call.caller) if call else caller
+        partner = call.partner if call else False
+        if not partner and external:
+            partner = self.env['res.partner'].sudo().get_partner_by_number(external)
         if call:
             # The call reached the agent through a provider leg, so the ledger
             # already holds it -- complete that record instead of logging the

@@ -26,12 +26,16 @@ Agent Token is generated automatically.
 
 | Setting | Meaning |
 |---------|---------|
-| Asterisk Enabled | Master toggle for the integration |
+| Asterisk Enabled | Allows incoming call events, recording uploads, server-side dialing and web phone registration on page load |
 | Agent URL | Where Odoo reaches the agent, e.g. `http://pbx.lan:8082` |
 | Agent Token | Shared secret; copy it into the agent's `AGENT_TOKEN` env var |
 | AMI Host/Port/User/Password | How the agent reaches Asterisk AMI |
 | Originate Context | Dialplan context for click-to-call (e.g. `from-internal`) |
 | Upload Recordings | Agent uploads MixMonitor files after hangup |
+
+When Asterisk is disabled, Odoo acknowledges and skips new event batches.
+Configuration and diagnostic requests remain available. Reload open web
+clients after changing web phone or provider settings.
 
 ## 3. Create the AMI account on the PBX
 
@@ -76,6 +80,17 @@ Topology notes:
   recordings keep flowing even when it is not.
 - Recording upload requires the monitor directory mounted into the
   agent container.
+- Keep the state volume across restarts. The agent stores active channel
+  IDs, recording paths, pending uploads and cached AMI configuration there.
+  Restrict access to this volume to the agent administrator.
+- The agent refreshes settings at startup, on sync and every minute by
+  default. Turning off **Upload Recordings** blocks uploads in Odoo
+  immediately. The agent pauses pending uploads and stops queuing new
+  files when it receives the configuration. Set `RECORDINGS_ENABLED=false`
+  in the container to disable the uploader locally even if Odoo enables it.
+- If an Asterisk recording still exists in Odoo but has no audio, a Connect
+  administrator can open it and select **Recover Asterisk Recording**.
+  The original file must still exist in the mounted monitor directory.
 
 ## 5. Map users and endpoints
 
@@ -104,6 +119,8 @@ been customized, and keeps the shipped default on a separate tab — a
 **Reset to Default** button restores it at any time. Edit these when
 your PBX needs extra pjsip wizard options or a different manager.conf
 layout; changes take effect on the next config download.
+Upgrades retain customized content. **Reset to Default** applies the latest
+shipped version of that template.
 
 ## 6. Web phone (optional)
 
@@ -132,3 +149,6 @@ salesperson) and `get_user_data_by_did` (DID → user dialstring).
   agent heartbeats every 60 s.
 - Stale active calls are healed automatically: the agent reconciles
   with `CoreShowChannels` once a minute and emits synthetic hangups.
+  A failed or incomplete channel listing leaves calls active for the next
+  check. Missing or growing recording files retry for up to 24 hours by
+  default, independently of other uploads.

@@ -78,7 +78,8 @@ Telnyx account to restore calling.
 
 ## Call Transfer
 
-During an active call:
+Use the **Transfer** control in a supported provider phone during an active call.
+The call history form does not transfer calls.
 
 1. Click **Transfer**
 2. Enter the destination number or extension

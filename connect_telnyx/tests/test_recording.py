@@ -84,11 +84,13 @@ class TestTelnyxRecording(TelnyxTestCommon):
             autospec=True,
             return_value=self._recording_client(api_url),
         ):
-            self.env['connect.recording'].on_telnyx_recording_status(params)
+            self.env['connect.recording']._on_telnyx_recording_status(params)
+            self.env['connect.recording']._on_telnyx_recording_status(params)
 
         recording = self.env['connect.recording'].search([
             ('sid', '=', 'recording-1'),
         ])
+        self.assertEqual(len(recording), 1)
         self.assertEqual(recording.call, self.call)
         self.assertEqual(recording.channel, self.channel)
         self.assertEqual(recording.call_sid, self.channel.sid)
@@ -123,7 +125,7 @@ class TestTelnyxRecording(TelnyxTestCommon):
             autospec=True,
             return_value=self.channel,
         ):
-            channel_model.on_telnyx_call_status(params)
+            channel_model._on_telnyx_call_status(params)
 
         debug_record = self.env['connect.debug'].search([
             ('message', 'ilike', 'On channel status'),
@@ -180,7 +182,7 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
 
     def _patch_api(self, **kwargs):
         return patch.object(
-            type(self.settings), 'telnyx_api_request', autospec=True,
+            type(self.settings), '_telnyx_api_request', autospec=True,
             **kwargs)
 
     def test_player_points_at_proxy_without_api_call(self):
@@ -283,7 +285,7 @@ class TestTelnyxRecordingProxy(HttpCase):
         from odoo.addons.connect.controllers.main import ConnectController
         self.authenticate('admin', 'admin')
         with patch.object(
-                type(settings), 'telnyx_get_recording_download_url',
+                type(settings), '_telnyx_get_recording_download_url',
                 autospec=True, return_value=self.FRESH_URL), \
                 patch.object(ConnectController, '_serve_media', serve):
             response = self.url_open(
