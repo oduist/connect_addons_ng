@@ -102,9 +102,9 @@ Each call record shows:
 | **Status** | Completed, busy, failed, no-answer, canceled. |
 | **Duration** | Call length in human-readable format (e.g., "2m 30s"). |
 | **Partner** | Linked contact, if recognized. |
+| **Summary** | AI-generated call summary, when available. |
+| **Transcript** | Full AI-generated transcript, when available. It is retained even when the audio recording is deleted. |
 | **Recording** | Inline audio player, if the call was recorded. |
-| **Transcript** | Full AI-generated transcript, retained even when the audio recording is deleted. |
-| **Summary** | AI-generated call summary, if transcription is enabled. |
 
 ### Where Calls Are Logged
 

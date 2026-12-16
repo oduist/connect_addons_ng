@@ -18,7 +18,7 @@
                         <field name="telnyx_ai_conversation_id"/>
                         <field name="telnyx_ai_last_sync_at"/>
                     </group>
-                    <group string="AI Transcript" invisible="not transcript">
+                    <group string="AI Transcript" invisible="not telnyx_ai_conversation_id or not transcript">
                         <field name="transcript" nolabel="1" colspan="2"/>
                     </group>
                 </page>

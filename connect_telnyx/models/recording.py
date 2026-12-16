@@ -22,6 +22,9 @@ class Recording(models.Model):
         string='Telnyx Recording ID', readonly=True, copy=False, index=True,
     )
 
+    def _uses_provider_transcript(self):
+        return self.source == 'telnyx-ai' or super()._uses_provider_transcript()
+
     def telnyx_attach_ai_audio(self, call_control_id):
         """Attach the Telnyx AI call recording without re-transcribing it."""
         self.ensure_one()
@@ -75,7 +78,6 @@ class Recording(models.Model):
             'duration': int(
                 recording.get('duration_millis') or 0) // 1000,
             'media_url': False,
-            'transcription_pending': False,
         })
         return self
 
@@ -148,7 +150,8 @@ class Recording(models.Model):
             ('telnyx_recording_id', '=', params['RecordingSid']),
             ('sid', '=', params['RecordingSid']),
         ], limit=1)
-        if existing and existing.status == 'completed' and existing.media_url:
+        if existing and (existing._uses_provider_transcript()
+                         or (existing.status == 'completed' and existing.media_url)):
             return True
         data = {
             'sid': params['RecordingSid'],

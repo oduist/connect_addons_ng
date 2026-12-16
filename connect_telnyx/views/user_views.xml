@@ -14,6 +14,9 @@
                 <field name="telnyx_client_enabled" string="Telnyx Web"/>
                 <field name="telnyx_domain" optional="hide"/>
             </xpath>
+            <xpath expr="//field[@name='voicemail_enabled']" position="replace">
+                <field name="telnyx_unavailable_action"/>
+            </xpath>
         </field>
     </record>
 
@@ -34,6 +37,19 @@
                 <field name="telnyx_exten" readonly="1"/>
                 <field name="telnyx_outgoing_callerid"/>
                 <field name="telnyx_whatsapp_sender_id"/>
+            </xpath>
+
+            <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="before">
+                <field name="telnyx_only_provider" invisible="1"/>
+                <field name="telnyx_unavailable_action"/>
+                <field name="telnyx_fallback_assistant"
+                       invisible="telnyx_unavailable_action != 'ai_assistant'"
+                       required="telnyx_unavailable_action == 'ai_assistant'"
+                       domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), ('manager', '=', id)]"
+                       options="{'no_create': True}"/>
+            </xpath>
+            <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="attributes">
+                <attribute name="invisible">telnyx_only_provider</attribute>
             </xpath>
 
             <!-- Add Phone tab with SIP/Client settings to notebook -->

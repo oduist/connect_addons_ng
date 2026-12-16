@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import base64
+import json
 import time
 from urllib.parse import urlencode
 
@@ -36,11 +37,16 @@ class TestTelnyxWebhookSignature(HttpCase):
             no_clear_cache=True, no_telnyx_create=True).create({
                 'user': odoo_user.id,
             })
+        cls.callflow = cls.env['connect.telnyx.callflow'].create({
+            'name': 'Signed salesperson fallback',
+            'prompt_message': 'Welcome to the fallback call flow.',
+            'route_to_salesperson': True,
+        })
 
-    def _post_body(self, path, body, sign=True):
+    def _post_body(self, path, body, sign=True, content_type='application/x-www-form-urlencoded'):
         body = body.encode() if isinstance(body, str) else body
         timestamp = str(int(time.time()))
-        headers = {'Content-Type': 'application/x-www-form-urlencoded'}
+        headers = {'Content-Type': content_type}
         if sign:
             signature = self.signing_key.sign(
                 timestamp.encode() + b'|' + body).signature
@@ -104,6 +110,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             '/telnyx/webhook/connect.user/call_action/{}'.format(
                 self.connect_user.id),
             '/telnyx/webhook/callaction',
+            f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -113,6 +120,65 @@ class TestTelnyxWebhookSignature(HttpCase):
                 self.assertIn('<Hangup', response.text)
                 self.assertNotIn('<Say', response.text)
                 self.assertNotIn('Invalid Telnyx request', response.text)
+
+    def test_signed_salesperson_dial_failure_returns_the_prompt(self):
+        response = self._post_body(
+            f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
+            urlencode({'CallStatus': 'in-progress', 'DialCallStatus': 'no-answer', 'From': '+12025550117'}),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(self.callflow.prompt_message, response.text)
+
+    def test_signed_salesperson_dial_failure_after_caller_hangup_only_hangs_up(self):
+        response = self._post_body(
+            f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
+            urlencode({'CallStatus': 'completed', 'DialCallStatus': 'no-answer', 'From': '+12025550117'}),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('<Hangup', response.text)
+        for verb in ('Say', 'Gather', 'Dial', 'Record'):
+            with self.subTest(verb=verb):
+                self.assertNotIn(f'<{verb}', response.text)
+
+    def test_signed_personal_assistant_variables_greet_and_disable_transfer(self):
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(
+            skip_telnyx_ai_sync=True).create({
+                'name': 'Signed personal assistant', 'sid': 'signed-personal',
+                'manager': self.connect_user.id, 'record_calls': True,
+            })
+        partner = self.env['res.partner'].create({
+            'name': 'Known caller', 'phone': '+12025550138',
+        })
+        call = self.env['connect.call'].create({
+            'caller': partner.phone, 'called': '+12025550139',
+            'direction': 'incoming', 'status': 'in-progress',
+            'telnyx_ai_assistant': assistant.id,
+            'telnyx_ai_fallback_user': self.connect_user.id,
+            'telnyx_ai_fallback_company': self.connect_user.user.company_id.id,
+        })
+        self.env['connect.channel'].create({
+            'sid': 'signed-personal-call', 'call': call.id,
+        })
+        response = self._post_body(
+            f'/telnyx/webhook/assistant/{assistant.id}/variables',
+            json.dumps({'data': {'payload': {
+                'assistant_id': assistant.sid,
+                'call_control_id': 'signed-personal-call',
+                'telnyx_conversation_id': 'signed-personal-conversation',
+                'telnyx_end_user_target': partner.phone,
+            }}}), content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200)
+        variables = response.json()['dynamic_variables']
+        greeting = variables['odoo_initial_greeting']
+        self.assertIn(partner.name, greeting)
+        self.assertIn(self.connect_user.name, greeting)
+        self.assertIn('personal AI assistant', greeting)
+        self.assertIn('What are you calling about', greeting)
+        self.assertTrue(variables['personal_assistant_fallback'])
+        self.assertFalse(variables['transfer_available'])
+        self.assertEqual(call.partner, partner)
+        self.assertEqual(call.telnyx_ai_conversation_id, 'signed-personal-conversation')
 
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made
