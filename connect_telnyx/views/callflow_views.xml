@@ -64,6 +64,9 @@
                             </field>
                         </page>
                         <page name="ring_users" string="Ring Users">
+                            <group>
+                                <field name="route_to_salesperson"/>
+                            </group>
                             <field name="ring_users">
                                 <list>
                                     <field name="user"/>

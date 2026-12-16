@@ -5,21 +5,15 @@ import re
 from time import monotonic
 from urllib.parse import quote, urljoin
 
-from odoo import fields, models, api
+from odoo import Command, fields, models, api
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
+from .utils import FAILED_DIAL_STATUSES
 
 logger = logging.getLogger(__name__)
-
-FAILED_DIAL_STATUSES = frozenset({
-    'busy',
-    'canceled',
-    'failed',
-    'no-answer',
-})
 
 
 class User(models.Model):
@@ -99,6 +93,57 @@ class User(models.Model):
     telnyx_client_credential_sid = fields.Char('Telnyx Client Credential ID', readonly=True)
     telnyx_client_username = fields.Char('Telnyx Client Username', readonly=True)
     telnyx_uri = fields.Char('Telnyx SIP URI', compute='_get_telnyx_uri')
+    telnyx_unavailable_action = fields.Selection(
+        [('voicemail', 'Voicemail'), ('ai_assistant', 'AI Assistant')],
+        string='When Unavailable',
+    )
+    telnyx_fallback_assistant = fields.Many2one(
+        'connect.telnyx.ai_assistant', string='Personal AI Assistant', ondelete='set null',
+    )
+    telnyx_only_provider = fields.Boolean(compute='_compute_telnyx_only_provider')
+
+    def _compute_telnyx_only_provider(self):
+        only_provider = self._telnyx_is_only_provider()
+        for user in self:
+            user.telnyx_only_provider = only_provider
+
+    @api.constrains('telnyx_unavailable_action', 'telnyx_fallback_assistant')
+    def _check_telnyx_fallback_assistant(self):
+        for user in self.filtered(lambda rec: rec.telnyx_unavailable_action == 'ai_assistant'):
+            if not user._telnyx_get_fallback_assistant():
+                raise ValidationError(self.env._(
+                    'Choose a published Personal Receptionist for this user with recording enabled.'
+                ))
+
+    def _telnyx_get_fallback_assistant(self):
+        self.ensure_one()
+        assistant = self.sudo().telnyx_fallback_assistant
+        return assistant.filtered(lambda rec: self.telnyx_unavailable_action == 'ai_assistant'
+                                  and rec.active and rec.sid and rec.record_calls
+                                  and rec.receptionist_mode == 'personal' and rec.manager == self)
+
+    def _telnyx_append_fallback_assistant(self, response, call):
+        self.ensure_one()
+        if not call:
+            return False
+        if call.telnyx_ai_fallback_company:
+            # A provider retry for the failed dial gets the same instruction until
+            # Telnyx confirms the conversation has actually started.
+            if call.telnyx_ai_fallback_user == self and not call.telnyx_ai_conversation_id:
+                call.telnyx_ai_assistant._append_texml_assistant(response)
+            return True
+        assistant = self._telnyx_get_fallback_assistant()
+        if not assistant:
+            return False
+        call.write({
+            'telnyx_ai_assistant': assistant.id,
+            'telnyx_ai_fallback_user': self.id,
+            'telnyx_ai_fallback_company': (call.partner.company_id or self.user.company_id).id,
+            'called_users': [Command.link(self.user.id)],
+            'called_pbx_users': [Command.link(self.id)],
+        })
+        assistant._append_texml_assistant(response)
+        return True
 
     @api.model
     def _default_telnyx_domain(self):
@@ -425,65 +470,52 @@ class User(models.Model):
         self.ensure_one()
         request = dict(request or {})
         params = dict(params or {})
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', request.get('CallSid'))], order='id desc'
-        )
-        call = channel.call
+        call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         response = VoiceResponse()
+        if call.telnyx_ai_fallback_company:
+            self._telnyx_append_fallback_assistant(response, call)
+            return response.to_xml()
+        callflows = self.env['connect.telnyx.user_callflow'].sudo().search([
+            ('user', '=', self.id), ('callflow_type', '!=', 'voicemail'),
+        ], order='prio, id')
+        # Credentials may have been cleared while their phone is still enabled.
+        callflows = callflows.filtered(lambda flow: (
+            flow.callflow_type not in ('sip', 'client')
+            or self['telnyx_{}_username'.format(flow.callflow_type)]
+        ))
         if call:
-            done_callflow_ids = (
-                self.env['connect.telnyx.user_callflow_call']
-                .sudo()
-                .search([('call', '=', call.id)])
-                .mapped('callflow')
-                .mapped('id')
-            )
-            if not done_callflow_ids and self.greeting_message:
+            attempts = self.env['connect.telnyx.user_callflow_call'].sudo()
+            done = attempts.search([
+                ('call', '=', call.id), ('callflow.user', '=', self.id),
+            ], order='id')
+            if not done and self.greeting_message:
                 self.get_telnyx_greeting_message(response)
-            next_call_flow = (
-                self.env['connect.telnyx.user_callflow']
-                .sudo()
-                .search(
-                    [
-                        ('user', '=', self.id),
-                        ('id', 'not in', done_callflow_ids),
-                    ],
-                    order='prio',
-                    limit=1,
-                )
-            )
+            dial_sid = request.get('DialCallSid')
+            replay = done.filtered(lambda attempt: dial_sid and attempt.dial_sid == dial_sid)[:1]
+            if replay:
+                next_attempt = done.filtered(lambda attempt: attempt.id > replay.id)[:1]
+                next_call_flow = next_attempt.callflow & callflows
+            else:
+                if dial_sid and done:
+                    done[-1].dial_sid = dial_sid
+                next_call_flow = (callflows - done.callflow)[:1]
             if next_call_flow:
-                self.env['connect.telnyx.user_callflow_call'].sudo().create(
-                    {
-                        'call': call.id,
-                        'callflow': next_call_flow.id,
-                    }
-                )
-                getattr(self, next_call_flow.method)(
-                    response, request, params
-                )
+                if not replay:
+                    attempts.create({'call': call.id, 'callflow': next_call_flow.id})
+                getattr(self, next_call_flow.method)(response, request, params)
                 debug(self, pretty_xml(response.to_xml()))
                 return response.to_xml()
-            else:
-                callflows = (
-                    self.env['connect.telnyx.user_callflow_call']
-                    .sudo()
-                    .search([('call', '=', call.id)])
-                )
-                callflows.sudo().unlink()
-                response.hangup()
-                return response.to_xml()
         else:
-            all_flows = (
-                self.env['connect.telnyx.user_callflow']
-                .sudo()
-                .search(
-                    [('user', '=', self.id)], order='prio'
-                )
-            )
-            for flow in all_flows:
+            for flow in callflows:
                 getattr(self, flow.method)(response, request, params)
-            return response.to_xml()
+            if callflows:
+                return response.to_xml()
+
+        if self.telnyx_unavailable_action == 'voicemail':
+            self.telnyx_render_voicemail(response, request, params)
+        elif not self._telnyx_append_fallback_assistant(response, call):
+            response.hangup()
+        return response.to_xml()
 
     @api.model
     def get_telnyx_client_token(self):
@@ -656,27 +688,6 @@ class User(models.Model):
         for rec in self:
             rec._manage_telnyx_channel_callflow('client', rec.telnyx_client_enabled)
 
-    @api.constrains('voicemail_enabled')
-    def _manage_telnyx_voicemail_enabled(self):
-        for rec in self:
-            rec._update_telnyx_voicemail_callflow()
-
-    def _update_telnyx_voicemail_callflow(self):
-        if self.voicemail_enabled:
-            if not self.env['connect.telnyx.user_callflow'].search(
-                    [('user', '=', self.id),
-                     ('callflow_type', '=', 'voicemail')]):
-                self.env['connect.telnyx.user_callflow'].create({
-                    'user': self.id,
-                    'prio': 10,
-                    'callflow_type': 'voicemail',
-                    'method': 'telnyx_render_voicemail'
-                })
-        else:
-            self.env['connect.telnyx.user_callflow'].search(
-                [('user', '=', self.id),
-                 ('callflow_type', '=', 'voicemail')]).unlink()
-
     def _manage_telnyx_channel_callflow(self, channel, enable):
         if enable:
             callflow = self.env['connect.telnyx.user_callflow'].search(
@@ -723,11 +734,12 @@ class User(models.Model):
     def telnyx_on_call_action(self, record_id, request):
         # Called by the public Dial action webhook, whose user has no
         # read access on connect.user.
-        user = self.sudo().browse(record_id)
+        user = self.sudo().browse(record_id).exists()
+        parent_status = request.get('CallStatus')
         dial_status = (
-            request.get('DialCallStatus') or request.get('CallStatus')
+            request.get('DialCallStatus') or parent_status
         )
-        if dial_status in FAILED_DIAL_STATUSES:
+        if user and parent_status not in ('completed', 'canceled') and dial_status in FAILED_DIAL_STATUSES:
             return user.telnyx_render(request)
         if dial_status != 'completed':
             logger.warning(

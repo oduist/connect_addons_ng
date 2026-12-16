@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 from urllib.parse import urljoin
 from odoo import fields, models, api
+from odoo.addons.connect.models.res_partner import strip_number
 from odoo.addons.connect.models.settings import debug
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT
 from .texml_response import Gather, VoiceResponse, Dial, pretty_xml
+from .utils import FAILED_DIAL_STATUSES, find_partner_matches
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +44,10 @@ class CallFlow(models.Model):
     invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
     gather_digits = fields.Integer(required=True, default=1)
     choices = fields.One2many('connect.telnyx.callflow_choice', 'callflow')
+    route_to_salesperson = fields.Boolean(
+        string='Route to Salesperson',
+        help='Try the caller’s assigned salesperson before playing the call flow prompt. '
+             'Resume the call flow if the salesperson cannot be reached.')
     ring_users = fields.Many2many('connect.user')
     record_calls = fields.Boolean()
     voicemail_prompt = fields.Text(
@@ -123,17 +130,88 @@ class CallFlow(models.Model):
             return hints
         return None
 
+    def _get_assigned_salesperson(self, caller_id):
+        users = self.env['connect.user'].sudo()
+        if not self.route_to_salesperson:
+            return users
+        digits = strip_number(caller_id or '')
+        if len(digits) < 3 or not digits.isascii() or not digits.isdigit():
+            return users
+        partners = find_partner_matches(
+            self.env['res.partner'].sudo(), caller_id, self.env.company.country_id.code,
+        )
+        if len(partners) != 1 or not partners.user_id:
+            return users
+        return users.search([
+            ('user', '=', partners.user_id.id),
+            ('user.active', '=', True),
+            ('user.share', '=', False),
+        ], limit=1)
+
+    def _get_ring_uris(self, users, caller_id):
+        uris = []
+        # The WebRTC SDK may strip the leading '+' from its caller number.
+        client_headers = []
+        if re.fullmatch(r'\+[1-9][0-9]{1,14}', caller_id or ''):
+            client_headers.append(('X-From', caller_id))
+        user_callflows = self.env['connect.telnyx.user_callflow'].sudo()
+        for user in users:
+            callflows = user_callflows.search([
+                ('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id),
+            ], order='prio')
+            for callflow in callflows:
+                if callflow.callflow_type == 'sip':
+                    username = user.telnyx_sip_username
+                    headers = None
+                else:
+                    username = user.telnyx_client_username
+                    headers = client_headers
+                if username:
+                    uris.append(user._telnyx_credential_uri(username, headers))
+        return uris
+
     def render(self, request=None, params=None):
         self.ensure_one()
         request = request or {}
-        params = dict(params or {})
-        api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        voicemail_record_status_url = urljoin(api_url,
-            'telnyx/webhook/vm_recordingstatus')
+        invalid_input = (params or {}).get('invalid_input')
+        if not invalid_input:
+            caller_id = request.get('Caller') or request.get('From')
+            salesperson = self._get_assigned_salesperson(caller_id)
+            uris = self._get_ring_uris(salesperson, caller_id)
+            call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+            response = VoiceResponse()
+            if uris:
+                if call and not call.telnyx_salesperson_flow:
+                    call.write({
+                        'telnyx_salesperson': salesperson.id,
+                        'telnyx_salesperson_flow': self.id,
+                    })
+                api_url = self.env['connect.settings'].sudo().get_param('api_url')
+                response.append(self._build_dial(
+                    api_url, caller_id, uris,
+                    f'telnyx/webhook/callflow/{self.id}/salesperson_action',
+                    answerOnBridge=True,
+                ))
+                debug(self, pretty_xml(str(response)))
+                return response
+            if salesperson and salesperson._telnyx_append_fallback_assistant(response, call):
+                return response
+        return self._render_standard_flow(request, invalid_input=invalid_input)
+
+    def _build_dial(self, api_url, caller_id, uris, action_path, **attrs):
+        if self.record_calls:
+            attrs.update(
+                record='record-from-answer-dual',
+                recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'),
+            )
+        dial = Dial(callerId=caller_id, action=urljoin(api_url, action_path), **attrs)
         status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
-        action_url = urljoin(api_url, 'telnyx/webhook/{}/call_action/{}'.format(self._name, self.id))
-        record_status_url = urljoin(api_url, 'telnyx/webhook/recordingstatus')
-        invalid_input = params.get('invalid_input')
+        for uri in uris:
+            dial.sip(uri, statusCallbackEvent='answered completed', statusCallback=status_url)
+        return dial
+
+    def _render_standard_flow(self, request, invalid_input=False):
+        api_url = self.env['connect.settings'].sudo().get_param('api_url')
         response = VoiceResponse()
         if invalid_input:
             self.get_gather_invalid_input_message(response)
@@ -151,34 +229,19 @@ class CallFlow(models.Model):
             response.append(gather)
         elif self.prompt_message:
             self.get_prompt_message(response)
-        if self.ring_users:
-            callerId = request.get('Caller')
-            if callerId and callerId.startswith('sip:'):
-                callerId = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
+        caller_id = request.get('Caller') or request.get('From')
+        uris = self._get_ring_uris(self.ring_users, caller_id)
+        if uris:
+            if caller_id and caller_id.startswith('sip:'):
+                caller_id = self.env['connect.telnyx.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number
-                if not callerId:
+                if not caller_id:
                     response = VoiceResponse()
                     response.say('Your must configure a default number for caller ID!')
                     return response
-            if self.record_calls:
-                dial = Dial(callerId=callerId, action=action_url,
-                    record='record-from-answer-dual', recordingStatusCallback=record_status_url)
-            else:
-                dial = Dial(callerId=callerId, action=action_url)
-            for user in self.ring_users:
-                callflows = self.env['connect.telnyx.user_callflow'].sudo().search(
-                    [('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id)], order='prio')
-                for callflow in callflows:
-                    if callflow.callflow_type == 'sip':
-                        uri = user.telnyx_sip_username
-                    else:
-                        uri = user.telnyx_client_username
-                    if not uri:
-                        continue
-                    dial.sip(user._telnyx_credential_uri(uri),
-                        statusCallbackEvent='answered completed',
-                        statusCallback=status_url)
-            response.append(dial)
+            response.append(self._build_dial(
+                api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
+            ))
         else:
             if self.voicemail_enabled and self.voicemail_prompt:
                 response.pause(length=1)
@@ -187,12 +250,31 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    recordingStatusCallback=voicemail_record_status_url)
+                    recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/vm_recordingstatus'))
             else:
                 response.say('This callflow has no actions! Goodbye!')
                 response.pause(length=1)
                 response.hangup()
         debug(self, pretty_xml(str(response)))
+        return response
+
+    @api.model
+    def _on_salesperson_call_action(self, flow_id, request):
+        parent_status = request.get('CallStatus')
+        dial_status = request.get('DialCallStatus') or parent_status
+        response = VoiceResponse()
+        # A caller hanging up can leave the salesperson leg marked no-answer.
+        # Resume the IVR only while the caller leg can still continue.
+        if parent_status not in ('completed', 'canceled') and dial_status in FAILED_DIAL_STATUSES:
+            callflow = self.sudo().browse(flow_id).exists()
+            if callflow:
+                call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+                salesperson = call.telnyx_salesperson
+                if (call.telnyx_salesperson_flow == callflow and salesperson
+                        and salesperson._telnyx_append_fallback_assistant(response, call)):
+                    return response
+                return callflow._render_standard_flow(request)
+        response.hangup()
         return response
 
     def get_prompt_message(self, response):

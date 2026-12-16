@@ -180,8 +180,11 @@ The conversation batch retries delayed or missed webhooks. A phone pair
 alone cannot authorize linking. The recording constraint propagates changed
 analysis to the call once. An unchanged poll skips the recording write.
 Summary provisioning runs inside the per-assistant sync savepoint.
-Because Telnyx has already transcribed these calls, every create/update uses
-`skip_transcription` and never queues OpenAI transcription.
+Telnyx AI conversations bypass speech-to-text. When automatic transcription
+is enabled and an OpenAI key is configured, a completed conversation with an
+eligible transcript and no Telnyx Insight summary queues summary-only work
+through the core recording cron. A Telnyx Insight takes precedence if it
+arrives later.
 
 A conversation that failed is reported as `CallStatus=conversation_ended` with
 a `Reason`, while the call leg itself still ends as `completed`.
@@ -328,8 +331,8 @@ recording resource), `telnyx_prepare_data()` (maps `download_urls`,
 `telnyx_attach_ai_audio()` (Call Recordings API lookup by `call_control_id`
 plus bounded MP3/WAV download). `telnyx_recording_id` stores the physical
 recording resource separately from the AI conversation SID. AI audio is saved
-in `recording_attachment` because provider download URLs expire, and the write
-is explicitly excluded from the OpenAI transcription queue. The webhook's
+in `recording_attachment` because provider download URLs expire. Saving the
+audio does not enqueue speech-to-text or clear pending summary work. The webhook's
 TeXML `CallSid` relation remains authoritative when the recording API returns
 an unmatched UUID `call_leg_id`, so API enrichment cannot orphan the recording.
 A repeated recording callback reuses the saved Telnyx recording ID.
@@ -435,10 +438,18 @@ constraint — copy of Twilio/FS, fix all three), `friendly_name`,
 
 ### callflow.py - `connect.telnyx.callflow` + `_choice`
 
-Full copy of the Twilio callflow (Gather/Say/Dial/Record rendering via
-the TeXML builder); optional `voice` overrides System Voice, otherwise the
-callflow follows the global setting; language list is the shared BCP-47 copy.
+The TeXML builder renders Gather, Say, Dial, and Record. The optional `voice`
+field overrides System Voice. The language list is the shared BCP-47 copy.
 Ring users dial the users' credential SIP URIs.
+
+The `route_to_salesperson` checkbox prioritizes the assigned salesperson
+before the prompt. Match the incoming phone against contacts and require a
+single match and an active internal salesperson with a dialable Telnyx
+credential. The initial [TeXML Dial](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial/index)
+uses `answerOnBridge` so an unanswered inbound leg can keep ringing.
+An unavailable destination or a failed Dial continues through the configured
+prompt, IVR, and `ring_users`. The ring group's Dial action still handles
+voicemail after an unsuccessful ring.
 
 ### exten.py - `connect.telnyx.exten`
 
@@ -545,6 +556,7 @@ error is played into a remaining live leg (ADR-053).
 | `/telnyx/webhook/callstatus` | Call status callback |
 | `/telnyx/webhook/number` | Inbound call to a number |
 | `/telnyx/webhook/callflow/<id>/gather` | Callflow gather result |
+| `/telnyx/webhook/callflow/<id>/salesperson_action` | Continue the standard call flow after a failed salesperson Dial |
 | `/telnyx/webhook/vm_recordingstatus` | Voicemail recording callback |
 | `/telnyx/webhook/<model>/call_action/<id>` | Dial action (dispatches to `telnyx_on_call_action` for `connect.user`) |
 | `/telnyx/webhook/recordingstatus` | Recording status callback |

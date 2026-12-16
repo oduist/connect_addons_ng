@@ -9,13 +9,13 @@ from markupsafe import escape
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
-from odoo.addons.connect.models.res_partner import format_number
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from .settings import (
     DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_PROVIDER_LABELS)
 from .texml_response import Connect, VoiceResponse
+from .utils import find_partner_matches
 
 logger = logging.getLogger(__name__)
 
@@ -739,6 +739,10 @@ class TelnyxAIAssistant(models.Model):
             "that person. Do not treat the identity as confirmed until the "
             "caller explicitly confirms it.\n"
             "- Never guess an identity when the contact match is ambiguous.\n"
+            "- If {{{{personal_assistant_fallback}}}} is true, ask focused "
+            "follow-up questions to clarify the request, urgency when relevant, "
+            "and the requested next step for the person you represent. "
+            "Take a message without trying to transfer the call.\n"
             "- Use the Transfer tool only for a target it currently offers. "
             "If no target is available, offer to register the request instead.\n"
             "- Use register_call_request after the caller agrees that the "
@@ -1188,10 +1192,15 @@ class TelnyxAIAssistant(models.Model):
         if not self.sid:
             return "<Response><Say>AI assistant is not synchronized.</Say></Response>"
         response = VoiceResponse()
+        self._append_texml_assistant(response)
+        return response.to_xml()
+
+    def _append_texml_assistant(self, response):
+        if not self.sid:
+            return
         connect = Connect()
         connect.ai_assistant(self.sid)
         response.append(connect)
-        return response.to_xml()
 
     def _transfer_users(self):
         self.ensure_one()
@@ -1235,14 +1244,7 @@ class TelnyxAIAssistant(models.Model):
         Partner = self.env["res.partner"].sudo()
         if not phone:
             return Partner, 0
-        found = Partner.search([("phone_mobile_search", "=", phone)])
-        country = self.env.company.country_id.code
-        normalized = format_number(Partner, phone, country)
-        if normalized and normalized != phone:
-            found |= Partner.search([
-                ("phone_mobile_search", "=", normalized)])
-        if normalized and "phone_sanitized" in Partner._fields:
-            found |= Partner.search([("phone_sanitized", "=", normalized)])
+        found = find_partner_matches(Partner, phone, self.env.company.country_id.code)
         return (found if len(found) == 1 else Partner), len(found)
 
     def _language_values(self, partner=None):
@@ -1273,10 +1275,22 @@ class TelnyxAIAssistant(models.Model):
             "language_switch_allowed": switch_allowed,
         }
 
-    def _initial_greeting(self, partner=None, language_code=None):
+    def _initial_greeting(self, partner=None, language_code=None, fallback_user=None):
         self.ensure_one()
         language_code = language_code or self.env.user.lang or "en_US"
         localized_env = self.with_context(lang=language_code).env
+        if fallback_user:
+            if partner:
+                return localized_env._(
+                    "Hello, %(customer_name)s. I'm %(user_name)s's personal AI assistant. "
+                    "What are you calling about today?",
+                    customer_name=partner.display_name, user_name=fallback_user.name,
+                )
+            return localized_env._(
+                "Hello, I'm %(user_name)s's personal AI assistant. "
+                "What are you calling about today?",
+                user_name=fallback_user.name,
+            )
         language_base = language_code.replace("-", "_").split("_", 1)[0]
         if partner:
             # Keep translatable strings literal so Odoo's extractor catalogs them.
@@ -1302,12 +1316,13 @@ class TelnyxAIAssistant(models.Model):
             return localized
         return self.greeting or localized
 
-    def _partner_values(self, partner, match_count=None):
+    def _partner_values(self, partner, match_count=None, fallback_user=None):
         self.ensure_one()
         language_values = self._language_values(partner)
         language_code = language_values["conversation_language"].replace(
             "-", "_"
         )
+        language_values["personal_assistant_fallback"] = bool(fallback_user)
         if not partner:
             count = match_count or 0
             values = {
@@ -1320,7 +1335,7 @@ class TelnyxAIAssistant(models.Model):
             }
             values.update(language_values)
             values["odoo_initial_greeting"] = self._initial_greeting(
-                language_code=language_code)
+                language_code=language_code, fallback_user=fallback_user)
             return values
         values = {
             "found": True,
@@ -1339,7 +1354,7 @@ class TelnyxAIAssistant(models.Model):
         }
         values.update(language_values)
         values["odoo_initial_greeting"] = self._initial_greeting(
-            partner=partner, language_code=language_code)
+            partner=partner, language_code=language_code, fallback_user=fallback_user)
         return values
 
     def _tool_phone(self, payload, call_control_id):

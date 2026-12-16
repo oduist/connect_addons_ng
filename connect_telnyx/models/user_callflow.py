@@ -9,6 +9,7 @@ class UserCallflowCall(models.Model):
 
     call = fields.Many2one('connect.call', required=True, ondelete='cascade')
     callflow = fields.Many2one('connect.telnyx.user_callflow', required=True, ondelete='cascade')
+    dial_sid = fields.Char()
 
 
 class UserCallflow(models.Model):

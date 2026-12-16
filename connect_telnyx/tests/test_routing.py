@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from contextlib import ExitStack
 from unittest.mock import patch
+from urllib.parse import parse_qs
+from xml.etree import ElementTree
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
@@ -9,6 +11,239 @@ from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
 
 from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestSalespersonRouting(TelnyxTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.salesperson = cls._create_web_phone_user('assigned_salesperson')
+        cls.fallback = cls._create_web_phone_user('fallback_salesperson')
+        cls.other_company = cls.env['res.company'].create({'name': 'Other sales company'})
+        cls.number = '+12025550117'
+        cls.partner = cls.env['res.partner'].create({
+            'name': 'Telnyx sales contact',
+            'phone': cls.number,
+            'company_id': cls.salesperson.user.company_id.id,
+            'user_id': cls.salesperson.user.id,
+        })
+        cls.flow = cls.env['connect.telnyx.callflow'].create({
+            'name': 'Sales routing',
+            'route_to_salesperson': True,
+            'ring_users': [(4, cls.fallback.id)],
+            'record_calls': True,
+            'voicemail_enabled': True,
+            'voicemail_prompt': 'Please leave a message.',
+        })
+
+    def _render(self, **request):
+        return ElementTree.fromstring(str(self.flow.render(request=request)))
+
+    def _assert_rings(self, response, user):
+        targets = response.findall('Dial/Sip')
+        self.assertEqual(len(targets), 1)
+        uri, _, query = targets[0].text.partition('?')
+        self.assertEqual(uri, user._telnyx_credential_uri(user.telnyx_client_username))
+        return parse_qs(query)
+
+    def test_routes_matching_caller_to_assigned_salesperson(self):
+        self.flow.gather_input = True
+        response = self._render(From=self.number)
+        self.assertEqual(self._assert_rings(response, self.salesperson), {'X-From': [self.number]})
+        self.assertEqual([element.tag for element in response], ['Dial'])
+        dial = response.find('Dial')
+        self.assertEqual(dial.get('record'), 'record-from-answer-dual')
+        self.assertEqual(dial.get('answerOnBridge'), 'true')
+        self.assertEqual(
+            dial.get('action'),
+            f'https://odoo.example.test/telnyx/webhook/callflow/{self.flow.id}/salesperson_action',
+        )
+
+    def test_failed_salesperson_dial_resumes_prompt_and_ring_users(self):
+        self.flow.gather_input = True
+        for status in ('busy', 'no-answer', 'failed', 'canceled'):
+            with self.subTest(status=status):
+                response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
+                    self.flow.id, {'DialCallStatus': status, 'CallStatus': 'in-progress', 'From': self.number},
+                )))
+                self.assertEqual(self._assert_rings(response, self.fallback), {'X-From': [self.number]})
+                self.assertEqual([element.tag for element in response], ['Gather', 'Dial'])
+                self.assertEqual(response.findtext('Gather/Say'), self.flow.prompt_message)
+                self.assertEqual(response.find('Dial').get('callerId'), self.number)
+                self.assertEqual(
+                    response.find('Dial').get('action'),
+                    'https://odoo.example.test/telnyx/webhook/connect.telnyx.callflow/'
+                    f'call_action/{self.flow.id}',
+                )
+
+    def test_completed_salesperson_dial_hangs_up_silently(self):
+        response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
+            self.flow.id, {'DialCallStatus': 'completed', 'CallStatus': 'in-progress'},
+        )))
+        self.assertEqual([element.tag for element in response], ['Hangup'])
+
+    def test_caller_hangup_skips_fallback_after_an_unanswered_dial(self):
+        self.flow.gather_input = True
+        for parent_status in ('completed', 'canceled'):
+            with self.subTest(parent_status=parent_status):
+                response = ElementTree.fromstring(str(self.flow._on_salesperson_call_action(
+                    self.flow.id, {
+                        'CallStatus': parent_status,
+                        'DialCallStatus': 'no-answer',
+                        'From': self.number,
+                    },
+                )))
+                self.assertEqual([element.tag for element in response], ['Hangup'])
+
+    def test_invalid_ivr_input_does_not_retry_salesperson(self):
+        self.flow.gather_input = True
+        response = ElementTree.fromstring(str(self.flow.gather_action(
+            self.flow.id, {'Digits': '9', 'Caller': self.number},
+        )))
+        self._assert_rings(response, self.fallback)
+        self.assertEqual(response.findtext('Say'), self.flow.invalid_input_message)
+        self.assertEqual(response.findtext('Gather/Say'), self.flow.prompt_message)
+
+    def test_uses_ring_users_when_disabled_or_no_match(self):
+        self._assert_rings(self._render(Caller='+12025550118'), self.fallback)
+        self.assertEqual(self._assert_rings(self._render(Caller='anonymous'), self.fallback), {})
+        self.flow.route_to_salesperson = False
+        self._assert_rings(self._render(Caller=self.number), self.fallback)
+
+    def test_uses_ring_users_when_two_companies_have_matching_contacts(self):
+        self.partner.copy({
+            'name': 'Second contact sharing this number',
+            'company_id': self.other_company.id,
+        })
+        self._assert_rings(self._render(Caller=self.number), self.fallback)
+
+    def test_uses_ring_users_when_salesperson_is_not_dialable(self):
+        self.salesperson.with_context(no_telnyx_create=True).telnyx_client_username = False
+        response = self._render(Caller=self.number)
+        self._assert_rings(response, self.fallback)
+        self.assertEqual([element.tag for element in response], ['Say', 'Dial'])
+        self.assertEqual(response.findtext('Say'), self.flow.prompt_message)
+
+    def test_routes_matching_contact_in_another_company(self):
+        self.partner.company_id = self.other_company
+        self._assert_rings(self._render(Caller=self.number), self.salesperson)
+
+    def test_no_answer_keeps_callflow_voicemail(self):
+        response = ElementTree.fromstring(str(self.flow.on_call_action(
+            self.flow.id, {'DialCallStatus': 'no-answer'},
+        )))
+        self.assertIsNotNone(response.find('Record'))
+
+
+@tagged('post_install', '-at_install')
+class TestPersonalAssistantFallback(TelnyxTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.owner = cls._create_web_phone_user('personal_assistant_owner')
+        cls._grant_group(cls.owner.user, 'connect.group_user')
+        cls.assistant = cls.env['connect.telnyx.ai_assistant'].with_context(
+            skip_telnyx_ai_sync=True).create({
+                'name': 'Personal receptionist', 'manager': cls.owner.id,
+                'sid': 'personal-assistant-test', 'record_calls': True,
+            })
+        cls.owner.write({
+            'telnyx_unavailable_action': 'ai_assistant',
+            'telnyx_fallback_assistant': cls.assistant.id,
+        })
+        cls.partner = cls.env['res.partner'].create({
+            'name': 'Request caller', 'phone': '+12025550127',
+            'user_id': cls.owner.user.id, 'company_id': cls.owner.user.company_id.id,
+        })
+        cls.call = cls.env['connect.call'].create({
+            'caller': cls.partner.phone, 'called': '+12025550128',
+            'partner': cls.partner.id, 'direction': 'incoming', 'status': 'in-progress',
+        })
+        cls.channel = cls.env['connect.channel'].create({
+            'sid': 'personal-assistant-call', 'call': cls.call.id, 'caller': cls.call.caller,
+            'called': cls.call.called, 'technical_direction': 'inbound',
+        })
+
+    def _request(self, **extra):
+        return {'CallSid': self.channel.sid, 'Caller': self.call.caller,
+                'CallStatus': 'in-progress', **extra}
+
+    def _assert_assistant(self, texml):
+        response = ElementTree.fromstring(str(texml))
+        self.assertEqual([element.tag for element in response], ['Connect'])
+        self.assertEqual(response.find('Connect/AIAssistant').get('id'), self.assistant.sid)
+        self.assertEqual(self.call.telnyx_ai_fallback_user, self.owner)
+        self.assertIn(self.owner.user, self.call.called_users)
+        self.assertFalse(self.call.answered_user)
+
+    def test_direct_number_exhausts_phones_and_replays_duplicate_dial_result(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'assistant-owner-sip',
+        })
+        number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': self.call.called, 'destination': 'user', 'user': self.owner.id,
+        })
+        first = ElementTree.fromstring(str(number.render(self._request())))
+        self.assertIn(self.owner.telnyx_client_username, first.findtext('Dial/Sip'))
+        client_failure = self._request(DialCallStatus='busy', DialCallSid='client-leg')
+        second = self.owner.telnyx_on_call_action(self.owner.id, client_failure)
+        self.assertIn(self.owner.telnyx_sip_username, ElementTree.fromstring(second).findtext('Dial/Sip'))
+        self.assertEqual(self.owner.telnyx_on_call_action(self.owner.id, client_failure), second)
+        self.assertFalse(self.call.telnyx_ai_fallback_user)
+        sip_failure = self._request(DialCallStatus='no-answer', DialCallSid='sip-leg')
+        self._assert_assistant(self.owner.telnyx_on_call_action(self.owner.id, sip_failure))
+        self.call.telnyx_ai_conversation_id = 'conversation-already-started'
+        self.assertIsNone(ElementTree.fromstring(
+            self.owner.telnyx_on_call_action(self.owner.id, sip_failure)).find('Connect'))
+
+    def test_salesperson_uses_the_person_who_was_rung(self):
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Personal assistant fallback', 'route_to_salesperson': True,
+        })
+        self.assertIsNotNone(ElementTree.fromstring(str(flow.render(self._request()))).find('Dial'))
+        self.partner.user_id = False
+        self._assert_assistant(flow._on_salesperson_call_action(
+            flow.id, self._request(DialCallStatus='no-answer'),
+        ))
+
+    def test_salesperson_without_credentials_uses_assistant_before_prompt(self):
+        self.owner.with_context(no_telnyx_create=True).telnyx_client_username = False
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Personal assistant without devices', 'route_to_salesperson': True,
+        })
+        self._assert_assistant(flow.render(self._request()))
+
+    def test_direct_number_can_still_leave_voicemail(self):
+        self.owner.write({'telnyx_unavailable_action': 'voicemail'})
+        self.owner.telnyx_render(self._request())
+        response = ElementTree.fromstring(self.owner.telnyx_on_call_action(
+            self.owner.id, self._request(DialCallStatus='no-answer'),
+        ))
+        self.assertIsNotNone(response.find('Record'))
+        self.assertIsNone(response.find('Connect'))
+
+    def test_personal_recording_and_call_require_contact_access(self):
+        self.owner.with_context(no_telnyx_create=True).telnyx_client_username = False
+        self._assert_assistant(self.owner.telnyx_render(self._request()))
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'call': self.call.id, 'called_user': self.owner.user.id, 'source': 'telnyx-ai',
+        })
+        owner = self.owner.user
+        self.assertTrue(self.call.with_user(owner).has_access('read'))
+        self.assertTrue(recording.with_user(owner).has_access('read'))
+        self.env['ir.rule'].create({
+            'name': 'Hide this caller from the fallback owner',
+            'model_id': self.env['ir.model']._get_id('res.partner'),
+            'domain_force': "[('id', '!=', %s)] if user.id == %s else []" % (self.partner.id, owner.id),
+        })
+        self.assertFalse(self.partner.with_user(owner).has_access('read'))
+        self.assertFalse(self.call.with_user(owner).has_access('read'))
+        self.assertFalse(recording.with_user(owner).has_access('read'))
+        self.assertFalse(self.call.with_user(owner).search([('id', '=', self.call.id)]))
+        self.assertFalse(recording.with_user(owner).search([('id', '=', recording.id)]))
 
 
 @tagged('post_install', '-at_install')
