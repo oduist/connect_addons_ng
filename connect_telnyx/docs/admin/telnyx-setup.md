@@ -16,6 +16,19 @@ Open **Connect > Telnyx > Configuration > Settings** and save the API key
 and public key. Clearing **API Key** and saving removes the stored credential.
 To disable the key on the provider account, revoke it in the Telnyx portal.
 
+## Route callers to their assigned salesperson
+
+Open **Connect > Telnyx > Call Flows** and check **Route to Salesperson** on the
+**Ring Users** tab. The caller's phone number must match one contact. Set that
+contact's **Salesperson** to an active internal user with a configured Telnyx
+SIP or Web Phone.
+
+The flow tries the salesperson before playing its prompt. If there is no
+eligible salesperson, or their phone is busy, unreachable, or unanswered,
+the flow plays its configured prompt and continues through the usual IVR and
+ring group. If the caller hangs up during the attempt, the flow ends there.
+Clear the checkbox to use the standard flow for every caller.
+
 ## AI Voice Assistants
 
 After the credentials and public HTTPS API URL are configured, open
@@ -323,10 +336,22 @@ a user prompt, callflow prompt, or custom `<Say>` is preserved.
    use them to provision a hardphone; the web phone authenticates with a
    short-lived token automatically.
 4. User destinations are tried in their configured priority order. Odoo
-   advances to the next destination or voicemail only when Telnyx reports an
+   advances to the next destination only when Telnyx reports an
    explicit unsuccessful Dial result, such as busy or no answer. Once a SIP or
    web-phone destination was answered, ending that leg terminates the inbound
-   call instead of starting voicemail.
+   call.
+
+Under **Connect → Users → Call Settings**, set **When Unavailable** to
+**Voicemail** or **AI Assistant**. Leave the field blank to end direct calls
+once the user's phones are exhausted. To use an assistant, publish a Telnyx
+**Personal Receptionist** with this user as **Manager** and enable **Record Calls**
+on the assistant. A call flow with **Route to Salesperson** uses the same
+assistant for the salesperson it tried. If the salesperson has no eligible
+assistant, the call continues to the flow's prompt.
+
+The assistant introduces itself by the user's name and asks what the caller
+needs. The assistant audio, Telnyx AI transcript, and summary are attached to
+the original call record. Access requires the call's company and caller contact.
 
 ### Using the web phone
 

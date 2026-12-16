@@ -41,8 +41,9 @@ Connect uses OpenAI for automatic call transcription and summarization.
 
     The scheduled action must be active for automatic processing. Sanitized
     development or staging databases may have scheduled actions disabled. A
-    manual transcription removes the recording from the queue, and the cron
-    skips already-transcribed recordings to avoid duplicate OpenAI requests.
+    manual transcription removes the recording from the queue. The cron can
+    summarize a Telnyx AI transcript when the Insight summary is missing. It
+    sends only the transcript text for that job and keeps the recording audio.
 
     Automatic deletion only applies to recordings linked to a call and only
     after successful transcription and summarization. Failed or unlinked

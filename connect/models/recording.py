@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 import requests
 from markupsafe import escape
+from psycopg2.errors import SerializationFailure
 from odoo import fields, models, api, release, SUPERUSER_ID
 from odoo.exceptions import ValidationError
 
@@ -58,9 +59,7 @@ class Recording(models.Model):
     transcript = fields.Text()
     transcription_token = fields.Char()
     transcription_error = fields.Char()
-    # Work-queue flag for the transcription cron. Set on create() when
-    # transcript_calls is enabled; the cron picks these up out of the
-    # request path (see _cron_transcribe_recordings).
+    # Work-queue flag for automatic transcription or summary-only processing.
     transcription_pending = fields.Boolean(default=False, copy=False)
     transcription_price = fields.Char()
     summary = fields.Html()
@@ -237,8 +236,15 @@ class Recording(models.Model):
             self.check_access_rights('write')
             self.check_access_rule('write')
 
+    def _uses_provider_transcript(self):
+        """Whether this recording receives its transcript from the provider."""
+        return False
+
     def get_transcript(self, fail_silently=False):
         self._check_transcription_access()
+        provider_transcript = self._uses_provider_transcript()
+        if provider_transcript and (self.summary or not self._is_summarizable(self.transcript)):
+            return False
         openai_key = self.env['connect.settings'].sudo().get_param('openai_api_key')
         if not openai_key:
             if fail_silently:
@@ -248,6 +254,17 @@ class Recording(models.Model):
                 raise ValidationError('OpenAI key is not set!')
         pbx_user = self.call.answered_pbx_user or self.call.caller_pbx_user
         summary_prompt = pbx_user.summary_prompt or self.env['connect.settings'].get_param('summary_prompt')
+        if provider_transcript:
+            try:
+                client = self.env['connect.settings'].get_openai_client()
+                result = self.make_summary(client, summary_prompt, self.transcript)
+            except Exception as error:
+                logger.exception('Could not summarize provider transcript for recording %s', self.id)
+                result = {'transcription_error': str(error)}
+            result.setdefault('transcription_error', False)
+            result['transcription_pending'] = False
+            self.write(result)
+            return
         if not self.media_url and not self.recording_attachment:
             raise ValidationError('Recording is not available yet!')
         self.transcribe_recording(openai_key, summary_prompt)
@@ -383,8 +400,13 @@ class Recording(models.Model):
         pending = self.search([('transcription_pending', '=', True)], limit=limit)
         for rec in pending:
             try:
-                if not rec.transcript:
+                if not rec.transcript or rec._uses_provider_transcript():
                     rec.get_transcript(fail_silently=True)
+            except SerializationFailure:
+                # A provider webhook can supply a summary while the cron is
+                # generating one. Preserve that write and let the queue retry.
+                self.env.cr.rollback()
+                continue
             except Exception:
                 logger.exception('Cron transcript error for recording %s', rec.id)
             # Clear the flag whether or not it succeeded: transcribe_recording
