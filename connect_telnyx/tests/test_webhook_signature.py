@@ -252,6 +252,33 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.partner, partner)
         self.assertEqual(call.telnyx_ai_conversation_id, 'signed-personal-conversation')
 
+    def test_assistant_variables_do_not_mix_company_contact_or_phone_history(self):
+        assistants = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True)
+        assistant = assistants.create({'name': 'Office', 'sid': 'office-ai', 'memory_enabled': True})
+        another = assistants.create({'name': 'Other', 'sid': 'other-ai'})
+        foreign = self.env['res.company'].create({'name': 'Isolated'})
+        contact = self.env['res.partner'].create({
+            'name': 'Isolated customer', 'phone': '+12025555086', 'company_id': foreign.id})
+        call = self.env['connect.call'].create({
+            'caller': contact.phone, 'direction': 'incoming', 'status': 'in-progress',
+            'telnyx_ai_assistant': assistant.id, 'routing_company_id': self.env.company.id})
+        self.env['connect.channel'].create({'sid': 'office-ai-call', 'call': call.id})
+        for actor, code in ((another, 403), (assistant, 200)):
+            response = self._post_body(
+                f'/telnyx/webhook/assistant/{actor.id}/variables',
+                json.dumps({'data': {'payload': {
+                    'assistant_id': actor.sid, 'call_control_id': 'office-ai-call',
+                    'telnyx_conversation_id': 'office-conversation',
+                    'telnyx_end_user_target': contact.phone}}}), content_type='application/json')
+            self.assertEqual(response.status_code, code)
+            self.assertNotIn(contact.name, response.text)
+        result = response.json()
+        self.assertNotIn('memory', result)
+        self.assertFalse(result['dynamic_variables']['found'])
+        self.assertFalse(result['conversation']['metadata']['odoo_partner_id'])
+        self.assertFalse(call.partner)
+        self.assertEqual(call.telnyx_ai_assistant, assistant)
+
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made
         Odoo answer 500."""

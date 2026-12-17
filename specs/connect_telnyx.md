@@ -1284,3 +1284,11 @@ only to documents in that company. `_telnyx_eligible_for_call` filters
 active employees on direct, indirect, parallel and replayed offers, including
 transfer and return paths. Verify the company at schedule, designer and
 mailbox entry. Look up personal mailboxes by owner and routing company.
+
+For a scoped voice assistant, bind the selected assistant before returning
+TeXML. Reject mismatched conversation, variable and tool updates. Limit
+dynamic variables to exact matches in the call's company and shared
+contacts. Omit phone-only memory and remove ineligible transfer labels
+as well as their addresses. Tool writes to contacts, leads, tickets and
+teams require a same-company destination. A request can still be saved
+on the call without linking a contact.

@@ -244,18 +244,20 @@ class ConnectTelnyxController(Controller):
         if payload.get('assistant_id') not in (None, assistant.sid):
             return request.make_json_response(
                 {'error': 'assistant_mismatch'}, status=403)
-        call = request.env['connect.call'].with_user(
-            request.env.ref('connect.user_connect_webhook')
-        ).telnyx_link_ai_conversation(payload)
+        calls = request.env['connect.call'].with_user(request.env.ref('connect.user_connect_webhook'))
+        call = calls.telnyx_link_ai_conversation(dict(payload, assistant_id=assistant.sid))
+        if not call and calls._telnyx_call_for_sid(payload.get('call_control_id')):
+            return request.make_json_response({'error': 'assistant_mismatch'}, status=403)
+        company = call._telnyx_route_company()
         phone = payload.get('telnyx_end_user_target')
-        partner, match_count = assistant.sudo()._strict_partner_match(phone)
+        partner, match_count = assistant.sudo()._strict_partner_match(phone, company)
         if call and partner and not call.partner:
             call.sudo().partner = partner
         fallback_user = call.telnyx_ai_fallback_user
         if fallback_user:
             transfer_targets, unavailable_targets = [], []
         else:
-            transfer_targets, unavailable_targets = assistant.sudo()._transfer_targets()
+            transfer_targets, unavailable_targets = assistant.sudo()._transfer_targets(call)
         variables = assistant._partner_values(
             partner, match_count=match_count, fallback_user=fallback_user)
         variables.update({
@@ -274,7 +276,8 @@ class ConnectTelnyxController(Controller):
                 }
             },
         }
-        if assistant.memory_enabled and phone:
+        # A phone-only history query cannot separate two companies.
+        if assistant.memory_enabled and phone and not company:
             result['memory'] = {
                 'conversation_query': (
                     'metadata->telnyx_end_user_target=eq.{}&limit=5'

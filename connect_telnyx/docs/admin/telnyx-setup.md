@@ -182,6 +182,14 @@ are stored in Odoo and published by automatic sync and **Push to Telnyx**.
   caller. It is Telnyx conversation memory and is independent of the Odoo
   `connect_memory` module.
 
+For calls assigned to a company, contact matching and transfers follow
+that company's access rules. The assistant skips the phone-only history
+query because a caller may use the same number with several companies.
+It can identify a shared contact and record a request on the call. To
+add a note to a contact, lead or ticket it needs a record owned by the
+call's company. Configure a Helpdesk team in that company before creating
+tickets from the assistant.
+
 Recording and memory are off by default. CRM and Helpdesk tools are published
 only when the matching Odoo models are installed.
 

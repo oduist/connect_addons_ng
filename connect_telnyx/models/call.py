@@ -380,7 +380,8 @@ class Call(models.Model):
             [('sid', '=', assistant_sid)], limit=1)
         call = self._telnyx_call_for_sid(call_control_id)
         if call:
-            if call.telnyx_ai_fallback_company and assistant != call.telnyx_ai_assistant:
+            if (call._telnyx_route_company() and call.telnyx_ai_assistant
+                    and assistant != call.telnyx_ai_assistant):
                 return self.browse()
             call.write({
                 'telnyx_ai_assistant': assistant.id,
@@ -444,7 +445,7 @@ class Call(models.Model):
         metadata = conversation.get('metadata') or {}
         assistant = self.env['connect.telnyx.ai_assistant'].sudo().search(
             [('sid', '=', metadata.get('assistant_id'))], limit=1)
-        if call.telnyx_ai_fallback_company:
+        if call._telnyx_route_company() and call.telnyx_ai_assistant:
             if assistant and assistant != call.telnyx_ai_assistant:
                 return False
             assistant = call.telnyx_ai_assistant
