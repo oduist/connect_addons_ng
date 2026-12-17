@@ -1,0 +1,300 @@
+"""Exact per-leg Telnyx voice costs. Raw detail records are never persisted."""
+from collections import defaultdict
+from datetime import timedelta
+from decimal import Decimal
+import logging
+
+from odoo import api, fields, models
+from odoo.exceptions import AccessError, UserError
+
+from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .number_catalog import CURRENCY, money
+
+_logger = logging.getLogger(__name__)
+ADMIN = 'connect.group_admin'
+DELAYS = (5, 15, 30, 60, 180, 360, 720, 1440)
+SIP = 'sip-trunking'
+CONTROL = 'call-control'
+PARTICIPANT = 'conference-participant'
+
+
+class IncompleteDetail(Exception):
+    """Missing, ambiguous, or inconsistent carrier data."""
+
+
+def _identifier(value):
+    if not isinstance(value, (str, int)) or not value or len(str(value)) > 200:
+        raise IncompleteDetail()
+    return str(value)
+
+
+def _records(settings, product, field, key):
+    """A filtered request must be complete and every result must match exactly."""
+    result = settings._telnyx_api_request('GET', 'detail_records', params={
+        'filter[record_type]': product, 'filter[%s]' % field: _identifier(key), 'page[size]': 50,
+    }, timeout=7)
+    rows, meta = result.get('data'), result.get('meta') or {}
+    if (not isinstance(rows, list) or not rows or meta.get('total_pages') != 1
+            or meta.get('total_results') != len(rows)
+            or any(not isinstance(row, dict) or row.get('record_type') != product
+                   or row.get(field) != key for row in rows)):
+        raise IncompleteDetail()
+    return rows
+
+
+def _single(rows):
+    if len(rows) != 1:
+        raise IncompleteDetail()
+    return rows[0]
+
+
+def _fee(row):
+    # The WebRTC view can mirror the transport charge. Read transport only
+    # once from SIP. The separately billed Voice API product can share its ID.
+    product = row['record_type']
+    ref = _identifier(row.get('uuid') if product == PARTICIPANT else row.get('id'))
+    amount = money(row.get('cost'), signed=True)
+    currency = row.get('currency') or ''
+    if amount is False or not isinstance(currency, str) or not CURRENCY.fullmatch(currency):
+        raise IncompleteDetail()
+    return {'product': product, 'id': ref, 'amount': amount, 'currency': currency,
+            'seconds': row.get('call_sec'), 'billed': row.get('billed_sec'),
+            'webrtc': bool(row.get('is_webrtc'))}
+
+
+def summarize(legs):
+    """Separate known subtotals from completeness. Never add unlike currencies."""
+    totals = defaultdict(Decimal)
+    seen = {}
+    complete = bool(legs)
+    for leg in legs:
+        if not leg.telnyx_fee_items or not leg.telnyx_fee_complete:
+            complete = False
+        for item in leg.telnyx_fee_items or []:
+            key = (item['product'], item['id'])
+            value = (item['currency'], Decimal(item['amount']))
+            if key in seen:
+                if seen[key] != value:
+                    complete = False
+                continue
+            seen[key] = value
+            totals[value[0]] += value[1]
+    return complete, dict(totals)
+
+
+def display_amounts(totals):
+    return ' + '.join('%s %s' % (format(value, 'f'), unit) for unit, value in sorted(totals.items()))
+
+
+def _check_admin(env):
+    if not env.su and not env.user.has_group(ADMIN):
+        raise AccessError('Only Connect administrators can reconcile call charges.')
+
+
+class ChargeChannel(models.Model):
+    _inherit = 'connect.channel'
+
+    telnyx_fee_items = fields.Json(groups=ADMIN, readonly=True, copy=False)
+    telnyx_fee_complete = fields.Boolean(groups=ADMIN, readonly=True, copy=False)
+    telnyx_fee_checked = fields.Datetime(groups=ADMIN, readonly=True, copy=False)
+    telnyx_fee_next = fields.Datetime(groups=ADMIN, index=True, readonly=True, copy=False)
+    telnyx_fee_tries = fields.Integer(groups=ADMIN, readonly=True, copy=False)
+    telnyx_fee_transport = fields.Char(groups=ADMIN, string='Transport', compute='_show_fees')
+    telnyx_fee_control = fields.Char(groups=ADMIN, string='Voice API', compute='_show_fees')
+    telnyx_fee_conference = fields.Char(groups=ADMIN, string='Conference', compute='_show_fees')
+    telnyx_fee_billed = fields.Char(groups=ADMIN, string='Billed seconds', compute='_show_fees')
+    telnyx_events = fields.Json(groups=ADMIN, readonly=True, copy=False)
+    telnyx_progress = fields.Char(groups=ADMIN, string='Carrier events', compute='_show_events')
+
+    @api.depends('telnyx_events', 'status')
+    def _show_events(self):
+        for leg in self:
+            leg.telnyx_progress = ' → '.join(e['status'] for e in leg.telnyx_events or []) or leg.status
+
+    @api.depends('telnyx_fee_items')
+    def _show_fees(self):
+        for leg in self:
+            by_product = defaultdict(lambda: defaultdict(Decimal))
+            billed = False
+            for item in leg.telnyx_fee_items or []:
+                by_product[item['product']][item['currency']] += Decimal(item['amount'])
+                if item['product'] == SIP and item.get('billed') is not None:
+                    billed = str(item['billed'])
+            leg.telnyx_fee_billed = billed
+            leg.telnyx_fee_transport = display_amounts(by_product[SIP])
+            leg.telnyx_fee_control = display_amounts(by_product[CONTROL])
+            leg.telnyx_fee_conference = display_amounts(by_product[PARTICIPANT])
+
+    def _queue_cost(self):
+        self.ensure_one()
+        if self.status in CALL_END_STATUSES and self.sid:
+            self.write({'telnyx_fee_complete': False, 'telnyx_fee_tries': 0,
+                        'telnyx_fee_next': fields.Datetime.now() + timedelta(minutes=2)})
+
+    def _charges_from_provider(self, settings, items):
+        self.ensure_one()
+        sip = _single(_records(settings, SIP, 'call_control_id', self.sid))
+        items.append(_fee(sip))
+        if not isinstance(sip.get('is_callcontrol'), bool):
+            raise IncompleteDetail()
+        if not sip['is_callcontrol']:
+            return
+        control = _single(_records(settings, CONTROL, 'fs_channel_id', sip.get('fs_channel_id')))
+        if sip.get('telnyx_session_id') and sip['telnyx_session_id'] != control.get('telnyx_session_id'):
+            raise IncompleteDetail()
+        items.append(_fee(control))
+        # A confirmed private transfer has exactly two remote participants.
+        # The returning party can have a new leg ID. Use the peer as anchor.
+        source = self.sudo().search([
+            ('telnyx_consult_peer', '=', self.id), ('telnyx_conference_sid', '!=', False),
+            ('telnyx_forward_status', '=', 'answered')], limit=1)
+        if not source:
+            return
+        anchor = _single(_records(settings, PARTICIPANT, 'call_leg_id', control.get('telnyx_leg_id')))
+        parties = _records(settings, PARTICIPANT, 'conference_id', anchor.get('conference_id'))
+        if (len(parties) != 2 or anchor.get('uuid') not in {p.get('uuid') for p in parties}
+                or len({p.get('uuid') for p in parties}) != 2):
+            raise IncompleteDetail()
+        fees = [_fee(party) for party in parties if party.get('is_telnyx_billable') is not False]
+        items.extend(fees)
+
+    def _refresh_cost(self, settings):
+        """Keep verified amounts on partial refresh. A later pass may fill gaps."""
+        self.ensure_one()
+        result = []
+        complete = False
+        backoff = False
+        try:
+            self._charges_from_provider(settings, result)
+            complete = True
+        except IncompleteDetail:
+            pass
+        except UserError:
+            backoff = True
+            _logger.info('Telnyx cost request deferred for channel %s', self.id)
+        attempts = 0 if complete else self.telnyx_fee_tries + 1
+        check = fields.Datetime.now()
+        due = False
+        if not complete and attempts <= len(DELAYS):
+            due = check + timedelta(minutes=DELAYS[attempts - 1])
+        values = {'telnyx_fee_tries': attempts, 'telnyx_fee_next': due, 'telnyx_fee_checked': check,
+                  'telnyx_fee_complete': complete}
+        if complete or len(result) > len(self.telnyx_fee_items or []):
+            values['telnyx_fee_items'] = result
+        self.write(values)
+        return not backoff
+
+
+class ChargeCall(models.Model):
+    _inherit = 'connect.call'
+
+    telnyx_charge_lines = fields.Many2many(
+        'connect.channel', string='Conversation charges', groups=ADMIN, compute='_cost_summary')
+    telnyx_charge_state = fields.Selection([
+        ('empty', 'No detail yet'), ('pending', 'Waiting for detail'),
+        ('partial', 'Incomplete'), ('unknown', 'Unavailable'), ('legacy', 'Legacy single-leg price'),
+        ('complete', 'Complete'), ('separate', 'Separate currencies')],
+        groups=ADMIN, compute='_cost_summary', string='Voice costs')
+    telnyx_charge_summary = fields.Char(groups=ADMIN, compute='_cost_summary', string='Known voice charges')
+
+    def _cost_legs(self):
+        """Use visible, same-company legs only, including linked consultations."""
+        self.ensure_one()
+        calls = self | self.telnyx_consultation_ids.filtered(
+            lambda child: child.company_id == self.company_id and (
+                not child.partner.company_id or child.partner.company_id == self.company_id))
+        return calls.channels.sorted('id')
+
+    @api.depends('channels.telnyx_fee_items', 'channels.telnyx_fee_next', 'channels.telnyx_fee_complete',
+                 'channels.telnyx_fee_checked', 'telnyx_consultation_ids.channels.telnyx_fee_items',
+                 'telnyx_consultation_ids.channels.telnyx_fee_complete',
+                 'telnyx_consultation_ids.channels.telnyx_fee_next', 'telnyx_price', 'telnyx_price_unit',
+                 'telnyx_is_price_fetched', 'company_id')
+    @api.depends_context('uid', 'company')
+    def _cost_summary(self):
+        for call in self:
+            legs = call._cost_legs()
+            complete, totals = summarize(legs)
+            call.telnyx_charge_lines = legs
+            if complete:
+                state = 'complete' if len(totals) == 1 else 'separate'
+            elif totals:
+                state = 'partial'
+            elif legs.filtered('telnyx_fee_next'):
+                state = 'pending'
+            elif legs.filtered('telnyx_fee_checked'):
+                state = 'unknown'
+            elif call.telnyx_is_price_fetched and call.telnyx_price_unit:
+                state = 'legacy'
+                totals = {call.telnyx_price_unit: Decimal(str(call.telnyx_price))}
+            else:
+                state = 'empty'
+            call.telnyx_charge_state = state
+            call.telnyx_charge_summary = display_amounts(totals) or False
+
+    def _roll_up_price(self):
+        """Maintain the original numeric API only for a complete single currency."""
+        self.ensure_one()
+        complete, totals = summarize(self._cost_legs())
+        single = complete and len(totals) == 1
+        values = {'telnyx_is_price_fetched': single,
+                  'telnyx_price': float(next(iter(totals.values()))) if single else False,
+                  'telnyx_price_unit': next(iter(totals)) if single else False}
+        if any(self[k] != v for k, v in values.items()):
+            self.write(values)
+
+    def _mark_cost(self, channel):
+        self.ensure_one()
+        if not channel.parent_channel and channel.sid and self.telnyx_call_sid != channel.sid:
+            self.telnyx_call_sid = channel.sid
+        if not self.env['connect.settings'].sudo().get_param('telnyx_fetch_call_prices'):
+            return
+        channel._queue_cost()
+        for call in self | self.telnyx_consult_source:
+            call._roll_up_price()
+
+    @api.model
+    def _reconcile_legs(self, legs):
+        settings = self.env['connect.settings'].sudo()
+        settings._telnyx_check_binding(required=False)
+        touched = self.browse()
+        for leg in legs:
+            if not leg.sid or leg.status not in CALL_END_STATUSES or not leg.call.telnyx_result:
+                continue
+            ok = leg._refresh_cost(settings)
+            touched |= leg.call
+            if not ok:
+                # A rate limit on one detail request can affect the whole account.
+                break
+        for call in touched | touched.telnyx_consult_source:
+            call._roll_up_price()
+        return touched
+
+    def action_refresh_voice_charges(self):
+        self.ensure_one()
+        _check_admin(self.env)
+        self.check_access('write')
+        if not self.telnyx_result:
+            raise UserError('Select a Telnyx call first.')
+        legs = self._cost_legs().filtered(lambda r: r.status in CALL_END_STATUSES)
+        if not legs:
+            raise UserError('Wait for a call leg to finish.')
+        # Refresh missing items first on long transfers. Keep HTTP requests bounded.
+        legs = legs.sorted(key=lambda leg: (leg.telnyx_fee_complete, leg.telnyx_fee_checked or fields.Datetime.to_datetime('1970-01-01'), leg.id))
+        self._reconcile_legs(legs[:6])
+        return {'type': 'ir.actions.client', 'tag': 'reload'}
+
+    @api.model
+    def telnyx_fetch_call_prices_batch(self):
+        _check_admin(self.env)
+        settings = self.env['connect.settings'].sudo()
+        if (not settings.get_param('telnyx_fetch_call_prices')
+                or settings._telnyx_binding_state() in ('moved', 'disabled')):
+            return
+        now = fields.Datetime.now()
+        legs = self.env['connect.channel'].search([
+            ('telnyx_fee_next', '!=', False), ('telnyx_fee_next', '<=', now),
+            ('status', 'in', CALL_END_STATUSES), ('call', '!=', False),
+            ('create_date', '>=', now - timedelta(days=30)),
+        ], order='telnyx_fee_next, id', limit=12)
+        self._reconcile_legs(legs)

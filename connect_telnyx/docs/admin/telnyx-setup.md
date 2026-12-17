@@ -953,3 +953,25 @@ A mailbox, published flow or AI fallback company scopes its call to that
 company. A consultation inherits the original routing company. Standard
 contact and ownership restrictions still apply to the call, channels and
 recordings.
+
+### Check the cost of a conversation
+
+Open a call's **Telnyx → Voice charges** section as a Connect administrator.
+**Refresh voice charges** reads completed legs on demand, including attached
+consultations. For ongoing collection enable **Fetch Call Prices** in
+Telnyx settings. A scheduled job reconciles short batches and backs off
+when records are missing. Repeated refreshes prioritize incomplete legs
+on long transfers.
+
+Transport includes the SIP record for a WebRTC call. The Voice API and
+private transfer participant fees are separate. Conference fees for both
+parties appear on the consulted recipient's line. **Billed seconds** can
+exceed call duration. See **Carrier events** in the optional columns to
+investigate out-of-order status delivery.
+
+A zero amount requires an explicit carrier value. An empty field means
+no corresponding charge has been verified. Incomplete amounts can change.
+Amounts in different currencies are shown separately. Legacy single-leg
+prices can be refreshed while details remain available. Recording, storage,
+AI and other services are outside the voice figure. Use the account invoice
+for settlement.

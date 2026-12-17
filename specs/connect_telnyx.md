@@ -288,12 +288,25 @@ callback), `write()`
 
 ### call.py - `_inherit = 'connect.call'`
 
-Fields: `telnyx_call_sid`, `telnyx_price`, `telnyx_price_unit`,
-`telnyx_is_price_fetched`. Methods: `_on_telnyx_call_status()` (adapter →
-core `process_call_event`), `on_telnyx_vm_recording_status()`,
-`telnyx_on_call_action()`, `save_telnyx_call_price()`,
-`_fetch_telnyx_call_price()` (detail records),
-`telnyx_fetch_call_prices_batch()` (cron).
+`_on_telnyx_call_status()` preserves the primary `telnyx_call_sid`, stages
+out-of-order children by parent SID and delegates to `process_call_event`.
+Terminal legs cannot reopen from delayed progress events. Original statuses
+and durations are retained in a bounded `telnyx_events` history on the leg.
+Voicemail and final TeXML responses use `on_telnyx_vm_recording_status()`
+and `telnyx_on_call_action()`.
+
+### charges.py — exact detail records
+
+`connect.channel.telnyx_fee_items` holds normalized SIP, Call Control and
+private conference participant detail. Match by CallSid, fs_channel_id
+and the peer's telnyx_leg_id and conference_id. Use the SIP transport
+view once for WebRTC. Product and detail ID form the deduplication key.
+`action_refresh_voice_charges` and `telnyx_fetch_call_prices_batch` require
+Connect admin. The cron retries bounded batches with backoff. The primary
+call includes same-company consultation attempts. Expose a numeric price
+only alongside a true `telnyx_is_price_fetched` and `telnyx_price_unit`
+when a single currency is complete. Legacy amounts remain labelled until
+refreshed. Mixed currencies have separate subtotals. See ADR-073.
 
 ### channel.py - `_inherit = 'connect.channel'`
 

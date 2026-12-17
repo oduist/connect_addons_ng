@@ -18,9 +18,34 @@
                         <field name="telnyx_queue_seconds" invisible="not telnyx_queue_id"/>
                         <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
-                        <field name="telnyx_price"/>
-                        <field name="telnyx_price_unit"/>
-                        <field name="telnyx_is_price_fetched"/>
+                    </group>
+                    <group string="Voice charges" groups="connect.group_admin" invisible="not telnyx_result">
+                        <group>
+                            <field name="telnyx_charge_state"/>
+                            <field name="telnyx_charge_summary" invisible="not telnyx_charge_summary"/>
+                        </group>
+                        <group>
+                            <button name="action_refresh_voice_charges" string="Refresh voice charges"
+                                    icon="fa-refresh" type="object" class="btn-secondary"/>
+                            <div colspan="2" class="text-muted">
+                                Includes consultation attempts. Excludes recording, storage and AI fees.
+                                Incomplete totals include only the amounts Telnyx reported.
+                            </div>
+                        </group>
+                        <field name="telnyx_charge_lines" nolabel="1" colspan="2" readonly="1">
+                            <list create="0" edit="0" delete="0" default_order="id asc" decoration-muted="not telnyx_fee_complete">
+                                <field name="call"/>
+                                <field name="status"/>
+                                <field name="telnyx_progress" optional="hide"/>
+                                <field name="duration"/>
+                                <field name="telnyx_fee_billed"/>
+                                <field name="telnyx_fee_transport"/>
+                                <field name="telnyx_fee_control"/>
+                                <field name="telnyx_fee_conference"/>
+                                <field name="telnyx_fee_complete" string="Complete"/>
+                                <field name="telnyx_fee_checked" optional="hide"/>
+                            </list>
+                        </field>
                     </group>
                     <group string="Consultation attempts" groups="connect.group_admin" invisible="not telnyx_consultation_ids">
                         <field name="telnyx_consultation_ids" nolabel="1" colspan="2">

@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
-from datetime import timedelta
 
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
@@ -137,14 +136,15 @@ class Call(models.Model):
         help='Telnyx TeXML CallSid for fetching cost information'
     )
     telnyx_price = fields.Float(
-        string='Telnyx Call Price', readonly=True, digits=(10, 3), aggregator=False
+        string='Telnyx Call Price', readonly=True, digits=(20, 12), aggregator=False,
+        groups='connect.group_admin', copy=False
     )
     telnyx_price_unit = fields.Char(
-        string='Telnyx Price Unit', readonly=True,
+        string='Telnyx Price Unit', readonly=True, groups='connect.group_admin', copy=False,
         help='The currency unit for call price (e.g., USD)'
     )
     telnyx_is_price_fetched = fields.Boolean(
-        string='Telnyx Price Fetched', default=False, readonly=True,
+        string='Telnyx Price Fetched', default=False, readonly=True, groups='connect.group_admin', copy=False,
         help='Indicates if call price has been fetched from Telnyx detail records'
     )
     telnyx_voicemail_recording_id = fields.Char(
@@ -162,6 +162,12 @@ class Call(models.Model):
         if not channel:
             logger.error('No channel returned from _on_telnyx_call_status!')
             return False
+        if channel.env.context.get('telnyx_replay'):
+            return channel.call.id
+        if channel.parent_sid and not channel.parent_channel and not channel.call:
+            # A Dial callback can arrive before the application's own event.
+            # Attach the child once the parent appears. Do not invent a second call.
+            return False
 
         # Extract Telnyx-specific error data
         error_data = None
@@ -177,6 +183,19 @@ class Call(models.Model):
         call_id = self.process_call_event(channel, error_data)
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True
+        if channel.call and not channel.parent_channel:
+            if channel.call.telnyx_call_sid != channel.sid:
+                channel.call.telnyx_call_sid = channel.sid
+            waiting = self.env['connect.channel'].search([
+                ('parent_sid', '=', channel.sid), ('parent_channel', '=', False),
+                ('call', '=', False), ('id', '!=', channel.id)], order='id')
+            for child in waiting:
+                child.parent_channel = channel
+                self.process_call_event(child)
+                if child.status in CALL_END_STATUSES:
+                    channel.call._mark_cost(child)
+                if channel.call.telnyx_queue_id:
+                    channel.call._queue_channel_update(child)
 
         if channel.call and channel.call.telnyx_queue_id:
             channel.call._queue_channel_update(channel)
@@ -202,10 +221,8 @@ class Call(models.Model):
         if params.get('CallStatus') in CALL_END_STATUSES:
             if channel.call and channel.call.telnyx_consult_source and not channel.parent_channel:
                 channel._consultation_finished()
-            if self.env['connect.settings'].sudo().get_param(
-                'telnyx_fetch_call_prices'
-            ):
-                self.save_telnyx_call_price(channel.call, params)
+            if channel.call:
+                channel.call._mark_cost(channel)
 
         # Error notification to caller
         if error_data and channel.call:
@@ -300,115 +317,6 @@ class Call(models.Model):
                 'Cannot refresh Telnyx voicemail link for call %s: %s',
                 self.id, e)
             return super()._get_voicemail_download_url()
-
-    def save_telnyx_call_price(self, call, params):
-        """Mark call as needing cost fetch (processed by the cron job)."""
-        try:
-            call_sid = params.get('CallSid')
-            if not call_sid:
-                debug(
-                    self,
-                    'No CallSid in webhook params, cannot store for price fetching',
-                )
-                return
-            call.write(
-                {
-                    'telnyx_call_sid': call_sid,
-                    'telnyx_is_price_fetched': False,
-                }
-            )
-            debug(
-                self,
-                'Marked call {} (CallSid: {}) for price fetching by cron job'.format(
-                    call.id, call_sid
-                ),
-            )
-        except Exception as e:
-            logger.error('Error in save_telnyx_call_price: %s', e)
-
-    def _fetch_telnyx_call_price(self, call, call_sid):
-        """Fetch call cost from Telnyx detail records (best effort,
-        ADR-032). TeXML status callbacks carry no cost data."""
-        try:
-            client = self.env['connect.settings'].get_telnyx_client()
-            records = client.detail_records.list(
-                filter={
-                    'record_type': 'voice',
-                    'leg_id': call_sid,
-                },
-                page_size=1,
-            )
-            for record in records:
-                cost = getattr(record, 'cost', None)
-                currency = getattr(record, 'currency', None) or 'USD'
-                if cost in (None, ''):
-                    continue
-                try:
-                    price_value = round(abs(float(cost)), 3)
-                except ValueError as e:
-                    logger.error(
-                        'Error converting call cost %s to float: %s', cost, e)
-                    return False
-                call.write(
-                    {
-                        'telnyx_price': price_value,
-                        'telnyx_price_unit': currency,
-                    }
-                )
-                debug(
-                    self,
-                    'Saved call cost: {:.3f} {} for call {}'.format(
-                        price_value, currency, call.id
-                    ),
-                )
-                return True
-            debug(
-                self,
-                'Call cost not yet available for {}, will be available later'.format(
-                    call_sid
-                ),
-            )
-        except Exception as e:
-            logger.error(
-                'Error fetching call cost from detail records for %s: %s',
-                call_sid, e
-            )
-        return False
-
-    @api.model
-    def telnyx_fetch_call_prices_batch(self):
-        """Cron job method to fetch costs for calls that don't have them yet"""
-        if not self.env['connect.settings'].sudo().get_param(
-            'telnyx_fetch_call_prices'
-        ):
-            debug(self, 'Telnyx call price fetching is disabled in settings')
-            return
-        calls_to_fetch = self.search(
-            [
-                ('telnyx_is_price_fetched', '=', False),
-                ('telnyx_call_sid', '!=', False),
-                ('status', 'in', CALL_END_STATUSES),
-                (
-                    'create_date',
-                    '>=',
-                    fields.Datetime.now() - timedelta(days=30),
-                ),
-            ]
-        )
-        debug(
-            self,
-            'Found {} calls needing cost fetch'.format(len(calls_to_fetch)),
-        )
-        for call in calls_to_fetch:
-            try:
-                success = self._fetch_telnyx_call_price(call, call.telnyx_call_sid)
-                if success:
-                    call.write({'telnyx_is_price_fetched': True})
-            except Exception as e:
-                logger.error(
-                    'Error fetching cost for call %s: %s', call.id, e
-                )
-        debug(self, 'Batch cost fetch completed')
 
     @api.model
     def telnyx_link_ai_conversation(self, payload):

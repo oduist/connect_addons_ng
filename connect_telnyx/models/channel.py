@@ -8,6 +8,7 @@ from odoo import fields, models, api, release
 from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .texml_response import VoiceResponse
 from .utils import dial_outcome, format_telnyx_debug_payload
@@ -107,7 +108,22 @@ class Channel(models.Model):
             'On channel status: %s' % format_telnyx_debug_payload(params),
         )
         generic = self._map_telnyx_params(params)
-        return self.process_channel_event(generic)
+        current = self.sudo().search([('sid', '=', generic['sid'])], limit=1)
+        status = generic['status']
+        progress = {'queued': 0, 'initiated': 1, 'ringing': 2, 'in-progress': 3}
+        before = current.status
+        replay = bool(current and (
+            (before in CALL_END_STATUSES and (
+                status not in CALL_END_STATUSES or (status == before and generic['duration'] <= current.duration)
+                or (before == 'completed' and status != 'completed')))
+            or (status in progress and progress.get(before, -1) > progress[status])))
+        leg = current if replay else self.process_channel_event(generic)
+        if status and status in (*CALL_END_STATUSES, *progress):
+            event = {'status': status, 'seconds': generic['duration']}
+            history = leg.sudo().telnyx_events or []
+            if event not in history:
+                leg.sudo().telnyx_events = (history + [event])[-24:]
+        return leg.with_context(telnyx_replay=replay)
 
     def _map_telnyx_params(self, params):
         """Map Telnyx TeXML webhook params (Twilio-compatible) to the

@@ -23,3 +23,4 @@ from . import test_inventory
 from . import test_number_order
 from . import test_order_requirement
 from . import test_number_lifecycle
+from . import test_charges
