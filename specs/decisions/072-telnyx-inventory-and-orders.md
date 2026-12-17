@@ -86,3 +86,15 @@ and scheduled monitoring. Do not replay old purchases or apply proposed
 webhook changes. Re-enable each opt-in separately. Require authorization
 before modifying even the first dependent carrier resource, including a
 new credential connection or outbound voice profile.
+
+## Special requests can create several number orders
+
+Telnyx reports `ordered` when a special request has generated one or
+more ordinary number orders. That status alone cannot authorize activation.
+Store the verified child order IDs and their progress on the existing
+request. Record each returned number on the existing line model with its
+own item ID and source order ID. Never submit the request a second time
+to discover the missing numbers. Poll small batches of unresolved children
+with read-only requests and allow a signed notification for a known child
+to advance the next check. Only an individually successful line may enter
+the normal inventory verification step. Keep partial outcomes visible.
