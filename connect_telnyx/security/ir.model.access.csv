@@ -15,3 +15,5 @@ access_telnyx_mailbox_user,Telnyx mailbox reader,model_connect_telnyx_mailbox,co
 access_telnyx_mailbox_admin,Telnyx mailbox admin,model_connect_telnyx_mailbox,connect.group_admin,1,1,1,1
 access_telnyx_voicemail_user,Telnyx voicemail reader,model_connect_telnyx_voicemail,connect.group_user,1,0,0,0
 access_telnyx_voicemail_admin,Telnyx voicemail admin,model_connect_telnyx_voicemail,connect.group_admin,1,1,1,1
+access_telnyx_flow_version_user,Published Telnyx call flows,model_connect_telnyx_flow_version,connect.group_user,1,0,0,0
+access_telnyx_flow_version_admin,Manage Telnyx call flows,model_connect_telnyx_flow_version,connect.group_admin,1,1,1,1

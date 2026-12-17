@@ -282,6 +282,15 @@ class CallFlow(models.Model):
 
     def render(self, request=None, params=None):
         self.ensure_one()
+        version = self.sudo().published_version_id
+        if version and not (params or {}).get('invalid_input'):
+            if len(version.graph) == 2 and any(n['type'] == 'form' for n in version.graph):
+                return self._render_form(request, params)
+            return version._enter_flow(request or {}, params)
+        return self._render_form(request, params)
+
+    def _render_form(self, request=None, params=None):
+        self.ensure_one()
         request = request or {}
         invalid_input = (params or {}).get('invalid_input')
         if not invalid_input:

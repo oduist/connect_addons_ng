@@ -207,6 +207,9 @@ class Queue(models.Model):
 
     def _route_exit(self, call, state, request):
         call._finish_queue(state)
+        branch = call._flow_queue_exit(self, state, request)
+        if branch is not None:
+            return branch
         target = self.overflow_exten if state == 'overflow' else self.timeout_exten
         if not target:
             return hangup()

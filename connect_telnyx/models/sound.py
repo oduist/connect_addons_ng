@@ -93,7 +93,11 @@ class Sound(models.Model):
         self.ensure_one()
         return (self.env['connect.telnyx.playlist.line'].sudo().search_count([('sound', '=', self.id)])
                 or self.env['connect.telnyx.mailbox'].sudo().search_count([('sound_id', '=', self.id)])
-                or self.env['connect.telnyx.callflow'].sudo().search_count([('prompt_sound', '=', self.id)]))
+                or self.env['connect.telnyx.callflow'].sudo().search_count([('prompt_sound', '=', self.id)])
+                or any(n['type'] in ('sound', 'menu') and n.get('ref') == self.id
+                       for version in self.env['connect.telnyx.callflow'].sudo().search(
+                           [('published_version_id', '!=', False)]).published_version_id
+                       for n in version.graph))
 
     @api.ondelete(at_uninstall=False)
     def _prevent_removing_sound_in_use(self):

@@ -26,3 +26,5 @@ from . import queue_agent
 from . import mailbox
 from . import mailbox_phone
 from . import consultation
+from . import flow_version
+from . import flow_router

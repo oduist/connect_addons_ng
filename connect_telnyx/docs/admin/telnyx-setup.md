@@ -789,3 +789,23 @@ channels and recordings. This list is available to administrators.
 When a conference join notification is missing, Odoo checks the participant
 list before ending a waiting leg. An uncertain transfer stays available for
 a late confirmation. Check the original line before retrying.
+
+## Call flow versions
+
+A saved draft has no effect on a live number. Publication activates a
+validated version for new calls. A call in a visual menu continues on
+the version it entered. Restoring an older publication creates another
+version. Saved drafts, other publications and call history are retained.
+The first save assigns the flow to the current company.
+
+**Form settings** runs the existing call flow form, including its IVR,
+salesperson, working hours and voicemail settings. Restoring a graph does
+not restore the contents of the form, sound files or referenced resources.
+Keep referenced resources in service while callers may still use them.
+
+Enable webhook signature verification and allow POST requests to
+`/telnyx/webhook/flow/<step>` for visual routes. A menu can retry 1–10
+times before taking its silence or invalid choice exit. Queue timeout and
+overflow exits affect calls through that node only. Contact and external
+number nodes may incur carrier charges and require a default caller ID.
+Use an international destination outside this account's DID list.

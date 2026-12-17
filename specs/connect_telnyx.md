@@ -928,3 +928,28 @@ blind and consultation transfers require an outgoing caller ID, E.164
 validation and a nonlocal destination. The RPC directory searches contacts
 using the current user's record rules. Existing employee forwarding keeps
 its one-time return behavior.
+
+### Versioned routing graphs (ADR-071)
+
+`connect.telnyx.callflow` owns its designer company, edit revision and
+published version pointer. `connect.telnyx.flow.version` stores a graph of
+up to 80 typed nodes with named exits, a separate coordinate map and the
+source publication for a rollback. Number zero is the mutable draft.
+Published versions are immutable. Checked designer commands lock the flow,
+compare the revision, validate referenced resources, reject cycles, missing
+or unreachable outputs and prevent repeated queue entry. A rollback creates
+a new publication and retains a saved draft. Raw JSON and draft access are
+admin-only. A company rule applies to everyone. Connect users can read
+published metadata and a sanitized diagram from `designer_state`.
+
+`designer_preview` evaluates schedule, menu and queue choices without side
+effects. The default Start → Form settings diagram delegates to the original
+renderer. New routes use the same calendar, employee, group, queue, mailbox,
+AI and TeXML adapters. The graph version and current cursor live on the call.
+A signed POST to `/telnyx/webhook/flow/<step>` consumes a random step bound
+to the parent SID and version under a row lock. Audio supports key skip.
+Menus support DTMF, exact spoken phrases, 1–10 tries and distinct invalid
+and silent exits. Queue timeout and overflow may continue the graph without
+changing the queue's default destinations. External calls require a default
+outbound caller ID and a non-local E.164 number. A missing resource ends
+the branch without substitution.

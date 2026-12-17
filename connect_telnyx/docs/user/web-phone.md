@@ -96,3 +96,9 @@ Use **Refresh** to check again.
 If **Phone codes** appears, dial the displayed code from your Telnyx phone.
 For example, queue 8925 uses `*71*8925` to sign in, `*72*8925` to sign out,
 `*73*8925` to take a break and `*74*8925` to resume.
+
+### Call flow versions
+
+You can view published Telnyx call flow diagrams in your selected
+companies. The diagram shows branches and node types. Phone numbers,
+contact details, private resources and draft changes stay hidden.

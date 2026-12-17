@@ -18,3 +18,4 @@ from . import test_ring_group
 from . import test_transfer
 from . import test_queue
 from . import test_mailbox
+from . import test_flow_designer

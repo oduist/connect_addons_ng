@@ -11,6 +11,7 @@
     'data': [
         'security/access_rules.xml',
         'security/ir.model.access.csv',
+        'security/flow_rules.xml',
         'views/menu.xml',
         'views/sound_views.xml',
         'security/ring_group_rules.xml',

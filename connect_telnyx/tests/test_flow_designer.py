@@ -1,0 +1,248 @@
+import base64
+from datetime import timedelta
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+from odoo import fields
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+
+from ..models.flow_graph import DEFAULT_GRAPH
+from ..models.queue_agent import SIGNED_DOMAIN
+from .common import TelnyxTestCommon
+from .test_sound import wav_data
+
+
+def route(*nodes):
+    return [{'id': 'start', 'type': 'start', 'exits': {'next': nodes[0]['id']}}, *nodes]
+
+
+END = {'id': 'end', 'type': 'hangup', 'exits': {}}
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxDesigner(TelnyxTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.settings.set_param('telnyx_verify_requests', True)
+        cls.employee = cls._create_web_phone_user('designer_employee')
+        cls._grant_group(cls.employee.user, 'connect.group_user')
+        cls.webhook = cls.env.ref('connect.user_connect_webhook')
+        cls.flow = cls.env['connect.telnyx.callflow'].create({
+            'name': 'Business hours', 'gather_input': True, 'prompt_message': 'Welcome',
+            'gather_input_type': 'dtmf speech', 'gather_attempts': 5})
+        cls.versions = cls.env['connect.telnyx.flow.version']
+        cls.group = cls.env['connect.telnyx.ring_group'].create({
+            'name': 'Operators', 'members': [(0, 0, {'employee': cls.employee.id})]})
+        cls.queue = cls.env['connect.telnyx.queue'].create({
+            'name': 'Switchboard', 'ring_group': cls.group.id, 'capacity': 1,
+            'paused': [(4, cls.employee.id)]})
+        cls.shared = cls.env['connect.telnyx.mailbox'].create({
+            'name': 'After hours', 'kind': 'shared', 'member_ids': [(4, cls.employee.user.id)]})
+        cls.sound = cls.env['connect.telnyx.sound'].create({
+            'name': 'Announcement', 'audio': base64.b64encode(wav_data())})
+        cls.calendar = cls.env['resource.calendar'].create({
+            'name': 'Night shift', 'tz': 'Europe/Zurich',
+            'attendance_ids': [(0, 0, {'name': 'Evening', 'dayofweek': '6', 'day_period': 'afternoon',
+                                      'hour_from': 22, 'hour_to': 24})]})
+        cls.hours = cls.env['connect.schedule'].create({
+            'name': 'Hours', 'calendar_id': cls.calendar.id})
+
+    def signed(self, record):
+        return record.with_user(self.webhook).sudo().with_context(telnyx_signed_domain=SIGNED_DOMAIN)
+
+    def publish(self, graph):
+        state = self.flow.designer_save(graph, {}, self.flow.designer_revision)
+        self.flow.designer_publish(state['revision'])
+        return self.flow.published_version_id
+
+    def enter(self, sid='designer-call'):
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': sid, 'caller': call.caller})
+        params = {'CallSid': sid, 'From': call.caller, 'CallStatus': 'in-progress'}
+        return call, params, str(self.signed(self.flow).render(params))
+
+    def menu(self, **kw):
+        return dict({'id': 'menu', 'type': 'menu', 'prompt': 'For support, press one',
+                     'choices': [{'key': '1', 'speech': 'Support'}], 'input': 'dtmf speech',
+                     'exits': {'key:1': 'box', 'invalid': 'end', 'silence': 'end'}}, **kw)
+
+    def box(self):
+        return {'id': 'box', 'type': 'mailbox', 'ref': self.shared.id, 'exits': {}}
+
+    def test_form_round_trip_has_identical_texml(self):
+        original = str(self.flow.render())
+        state = self.flow.designer_state()
+        self.assertFalse(state['draft'])
+        self.assertEqual(state['graph'], DEFAULT_GRAPH)
+        saved = self.flow.designer_save(state['graph'], {'start': [10, 140]}, 0)
+        self.assertFalse(self.flow.published_version_id)
+        self.assertEqual(original, str(self.flow.render()))
+        self.flow.designer_publish(saved['revision'])
+        self.assertEqual(original, str(self.flow.render()))
+        self.assertEqual(self.flow.designer_state()['layout'], {'start': [10, 140]})
+        self.assertEqual(self.flow.gather_attempts, 5)
+        self.assertEqual(self.flow.gather_input_type, 'dtmf speech')
+
+    def test_reader_only_gets_published_structure(self):
+        reader = self.flow.with_user(self.employee.user)
+        with self.assertRaises(AccessError):
+            reader.designer_state()
+        version = self.publish(route(self.menu(), self.box(), END))
+        self.flow.designer_save(DEFAULT_GRAPH, {}, self.flow.designer_revision)
+        draft = self.flow._draft_version()
+        self.assertEqual(self.versions.with_user(self.employee.user).search(
+            [('flow_id', '=', self.flow.id)]).ids, version.ids)
+        view = reader.designer_state()
+        self.assertFalse(view['editable'])
+        self.assertNotIn('prompt', str(view['graph']))
+        self.assertNotIn('ref', str(view['graph']))
+        self.assertNotIn('revision', view)
+        self.assertNotIn('models', view)
+        self.assertNotIn('graph', version.with_user(self.employee.user).fields_get())
+        for operation in (lambda: reader.designer_state(draft.id),
+                          lambda: reader.designer_save(DEFAULT_GRAPH, {}, 0),
+                          lambda: reader.designer_publish(0),
+                          lambda: reader.designer_discard(0),
+                          lambda: reader.designer_validate(DEFAULT_GRAPH, {}),
+                          lambda: draft.with_user(self.employee.user).read(['state']),
+                          lambda: version.with_user(self.employee.user).read(['graph']),
+                          lambda: self.flow.write({'published_version_id': draft.id}),
+                          lambda: version.write({'graph': DEFAULT_GRAPH}),
+                          lambda: self.versions.create({'flow_id': self.flow.id})):
+            with self.assertRaises(AccessError):
+                operation()
+        with self.assertRaises(UserError):
+            version.unlink()
+        with self.assertRaises(UserError):
+            self.flow.unlink()
+
+    def test_concurrent_save_rollback_and_invalid_draft(self):
+        first = self.publish(DEFAULT_GRAPH)
+        old_revision = self.flow.designer_revision
+        second = self.publish(route(END))
+        with self.assertRaises(UserError):
+            self.flow.designer_save(DEFAULT_GRAPH, {}, old_revision)
+        bad = route(self.menu(), END)
+        data = self.flow.designer_save(bad, {}, self.flow.designer_revision)
+        with self.assertRaises(ValidationError):
+            self.flow.designer_publish(data['revision'])
+        self.assertEqual(self.flow.published_version_id, second)
+        self.assertEqual(self.flow.designer_state()['graph'], bad)
+        restored = self.flow.designer_publish(data['revision'], first.id)
+        self.assertEqual(len(restored['versions']), 3)
+        self.assertEqual(self.flow.published_version_id.restored_from, first)
+        self.assertEqual(self.flow.published_version_id.graph, first.graph)
+        self.assertEqual(self.flow._draft_version().graph, bad)
+        self.flow.designer_discard(restored['revision'])
+        self.assertFalse(self.flow._draft_version())
+
+    def test_reject_invalid_documents_and_cycles(self):
+        for graph, layout in [([], {}), (DEFAULT_GRAPH, {'absent': [1, 2]}),
+                              (DEFAULT_GRAPH, {'start': [-1, 2]}),
+                              (DEFAULT_GRAPH + [DEFAULT_GRAPH[0]], {}),
+                              (route(dict(END, type='python')), {}),
+                              (route(dict(END, payload='arbitrary')), {}),
+                              (route(self.menu(choices='bad')), {})]:
+            with self.assertRaises(ValidationError):
+                self.flow.designer_save(graph, layout, 0)
+        cases = [
+            (route(END, self.box()), 'cannot be reached'),
+            (route(self.menu(), END), 'Connect'),
+            (route(self.menu(attempts=11), self.box(), END), 'attempts'),
+            (route(self.menu(choices=[{'key': '1'}, {'key': '1'}]), self.box(), END), 'unique'),
+            (route({'id': 'again', 'type': 'sound', 'ref': self.sound.id, 'exits': {'next': 'start'}}), 'loop'),
+            (route({'id': 'hours', 'type': 'schedule', 'ref': self.hours.id, 'day_from': 0,
+                    'exits': {'open': 'end', 'closed': 'end'}}, END), 'months'),
+            (route(dict(self.box(), ref=2147483647)), 'resource'),
+            (route({'id': 'one', 'type': 'queue', 'ref': self.queue.id,
+                    'exits': {'timeout': 'two', 'overflow': 'end'}},
+                   {'id': 'two', 'type': 'queue', 'ref': self.queue.id,
+                    'exits': {'timeout': 'end', 'overflow': 'end'}}, END), 'one queue'),
+        ]
+        for graph, issue in cases:
+            self.assertIn(issue, str(self.flow.designer_validate(graph, {})), graph)
+
+    def test_trace_calendar_and_ivr_without_dial_or_recording(self):
+        graph = route({'id': 'hours', 'type': 'schedule', 'ref': self.hours.id,
+                       'exits': {'open': 'menu', 'closed': 'end'}}, self.menu(), self.box(), END)
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=AssertionError), \
+                patch.object(type(self.shared), '_record', side_effect=AssertionError):
+            for at, answer, expected in [
+                    ('2026-03-22 20:59:00', '1', ['start', 'hours', 'end']),
+                    ('2026-03-22 21:00:00', 'support', ['start', 'hours', 'menu', 'box']),
+                    ('2026-03-29 20:00:00', '1', ['start', 'hours', 'menu', 'box']),
+                    ('2026-03-29 20:00:00', '2', ['start', 'hours', 'menu', 'end'])]:
+                result = self.flow.designer_preview(graph, {}, {'menu': answer}, at)
+                self.assertEqual(result['issues'], [])
+                self.assertEqual([item['node'] for item in result['path']], expected)
+
+    def test_live_menu_pinned_and_signed_steps_are_single_use(self):
+        old = self.publish(route(self.menu(attempts=2), self.box(), END))
+        call, request, first = self.enter()
+        token = call.telnyx_flow_cursor['token']
+        self.assertIn(token, ElementTree.fromstring(first).find('Gather').get('action'))
+        self.publish(route(END))
+        self.assertEqual(call.telnyx_flow_version, old)
+        signed = self.signed(call)
+        for obj, key, values in ((call, token, {}), (signed, token, {'CallSid': 'wrong'}),
+                                 (signed, token, {'CallStatus': 'completed'}), (signed, 'wrong', {})):
+            self.assertIn('<Hangup', str(obj._flow_step(key, dict(request, **values))))
+        retry = str(signed._flow_step(token, request))
+        self.assertIn(self.flow.silence_message, retry)
+        self.assertIn('<Gather', retry)
+        self.assertIn('<Hangup', str(signed._flow_step(token, dict(request, Digits='1'))))
+        second = call.telnyx_flow_cursor['token']
+        result = str(signed._flow_step(second, dict(request, SpeechResult='Support.')))
+        self.assertIn('<Record', result)
+        self.assertEqual(call.telnyx_mailbox_id, self.shared)
+        self.assertIn('<Hangup', str(signed._flow_step(second, dict(request, Digits='1'))))
+        self.assertIn('<Hangup', self.enter('new-call')[2])
+
+    def test_prompt_skip_and_missing_resource(self):
+        sound = {'id': 'announcement', 'type': 'sound', 'ref': self.sound.id,
+                 'skip': True, 'exits': {'next': 'box'}}
+        self.publish(route(sound, self.box()))
+        call, params, xml = self.enter()
+        self.assertIsNotNone(ElementTree.fromstring(xml).find('Gather/Play'))
+        with self.assertRaises(ValidationError):
+            self.sound.unlink()
+        response = self.signed(call)._flow_step(call.telnyx_flow_cursor['token'], dict(params, Digits='4'))
+        self.assertIn('<Record', str(response))
+        self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
+        self.assertIn('<Hangup', self.enter('unsigned')[2])
+
+    def test_queue_uses_graph_exits_and_keeps_standalone_settings(self):
+        graph = route({'id': 'wait', 'type': 'queue', 'ref': self.queue.id,
+                       'exits': {'timeout': 'box', 'overflow': 'end'}}, self.box(), END)
+        self.publish(graph)
+        call, params, first = self.enter()
+        self.assertIn('<Redirect', first)
+        other, _, response = self.enter('overflow-call')
+        self.assertEqual(other.telnyx_queue_state, 'overflow')
+        self.assertIn('<Hangup', response)
+        call.telnyx_queue_deadline = fields.Datetime.now() - timedelta(seconds=1)
+        result = self.signed(self.queue).on_call_action(self.queue.id, dict(params, step='0'))
+        self.assertIn('<Record', str(result))
+        self.assertEqual(call.telnyx_mailbox_id, self.shared)
+        self.assertEqual(call.telnyx_queue_state, 'timeout')
+        self.assertFalse(self.queue.timeout_exten)
+        self.assertFalse(other.telnyx_mailbox_id)
+
+    def test_number_and_contact_require_caller_id_and_recheck_live_target(self):
+        target = '+12025550155'
+        self.env['connect.telnyx.outgoing_callerid'].create({'number': '+12025550149', 'friendly_name': 'PBX'})
+        contact = self.env['res.partner'].create({'name': 'Design Contact', 'phone': target})
+        for i, node in enumerate([{'type': 'number', 'number': target},
+                                  {'type': 'contact', 'ref': contact.id}]):
+            self.publish(route(dict(node, id='dest', exits={})))
+            xml = self.enter('external-%d' % i)[2]
+            self.assertEqual(ElementTree.fromstring(xml).findtext('Dial/Number'), target)
+        contact.phone = False
+        self.assertIn('<Hangup', self.enter('removed')[2])
+        self.assertIn('international', str(self.flow.designer_validate(
+            route({'id': 'dest', 'type': 'number', 'number': '555123', 'exits': {}}), {})))

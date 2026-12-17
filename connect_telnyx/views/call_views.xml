@@ -9,6 +9,7 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
+                        <field name="telnyx_flow_version" invisible="not telnyx_flow_version"/>
                         <field name="telnyx_consult_source" invisible="not telnyx_consult_source"/>
                         <field name="telnyx_consultation_id" invisible="not telnyx_consultation_id or telnyx_consultation_ids"/>
                         <field name="telnyx_queue_id" invisible="not telnyx_queue_id"/>

@@ -106,6 +106,14 @@ class ConnectTelnyxController(Controller):
         return self._texml_response(
             request.env['connect.channel']._telnyx_transfer_result(channel_id, kw))
 
+    @route('/telnyx/webhook/flow/<string:step>', methods=['POST'], type='http',
+           auth='public', csrf=False, readonly=False, save_session=False)
+    def flow_step(self, step, **kw):
+        if not self.check_signature():
+            return '<Response><Hangup/></Response>'
+        result = self._domain_model('connect.call')._flow_step(step, request.httprequest.form)
+        return self._texml_response(result)
+
     @route('/telnyx/webhook/callflow/<int:flow_id>/gather', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def gather_webhook(self, flow_id, **kw):
         if not self.check_signature():
