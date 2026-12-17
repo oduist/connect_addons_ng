@@ -23,7 +23,7 @@ class TestNumberOrder(TelnyxTestCommon):
         cls.orders = cls.env[ORDER]
         cls.employee = cls._create_web_phone_user('catalog_employee')
         cls._grant_group(cls.employee.user, 'connect.group_user')
-        cls.admin = new_test_user(cls.env, login='order_manager', groups='connect.group_admin')
+        cls.admin = new_test_user(cls.env, login='order_manager', groups='base.group_user,connect.group_admin')
         cls.phones = ['+12025550101', '+12025550102']
 
     def setUp(self):
