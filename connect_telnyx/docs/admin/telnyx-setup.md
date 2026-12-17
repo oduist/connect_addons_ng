@@ -418,6 +418,10 @@ and playback always goes through Odoo regardless of **Proxy Recordings**. The
 signed URLs are also redacted from Telnyx debug payloads so temporary download
 credentials are not persisted in `connect.debug`.
 
+Connect administrators can play a recording even before Odoo links it to
+a call. Other users still need access to the recording. Personal assistant
+recordings also require access to the linked call, company and contact.
+
 Deleting a recording in the Telnyx Portal or through its API makes it
 unplayable in Odoo. Assistant recordings are different: their audio is copied
 into Odoo when the call ends (see above).

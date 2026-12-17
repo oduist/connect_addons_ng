@@ -51,6 +51,18 @@ class TestTelnyxRecording(TelnyxTestCommon):
         )
         return client
 
+    def test_unlinked_recording_keeps_core_permissions(self):
+        user = self._create_connect_user('telnyx_recording_reader').user
+        self._grant_group(user, 'connect.group_user')
+        recording = self.env['connect.recording'].with_context(
+            skip_transcription=True).create({'sid': 'unlinked-recording'})
+        domain = [('id', '=', recording.id)]
+        admin = self.env.ref('base.user_admin')
+        self.assertTrue(recording.with_user(admin).has_access('read'))
+        self.assertEqual(recording.with_user(admin).search(domain), recording)
+        self.assertFalse(recording.with_user(user).has_access('read'))
+        self.assertFalse(recording.with_user(user).search(domain))
+
     def test_debug_payload_redacts_recording_url_without_mutation(self):
         payload = {
             'CallSid': 'v3:test',

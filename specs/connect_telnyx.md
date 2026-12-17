@@ -325,6 +325,10 @@ only resends plain SMS through Telnyx.
 
 ### recording.py - `_inherit = 'connect.recording'`
 
+Recordings without a linked call keep the core recording access rules.
+For recordings linked to a personal AI fallback call, the reader must also
+have access to the call, including its company and contact.
+
 `_on_telnyx_recording_status()` (TeXML recording callback + fetch of the
 recording resource), `telnyx_prepare_data()` (maps `download_urls`,
 `duration_millis`, and a resolvable API leg identifier), and
