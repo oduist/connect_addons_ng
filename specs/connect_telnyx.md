@@ -709,6 +709,10 @@ bundle `lib/telnyx-webrtc.js`, global `TelnyxWebRTC.TelnyxRTC`):
   (`{token, sip_domain}`), registers Telnyx-unique registry keys
   (`ConnectTelnyxPhoneService`, `connectTelnyxPhoneSysTray`,
   `connectTelnyxPhone`).
+- `components/phone/phone/hold.js` — hold and resume the current WebRTC leg
+  through the SDK. Match notifications to the current session, suppress
+  concurrent commands, mute the local track on hold and preserve the
+  previous mute choice. A resume must not emit a second accept.
 - `components/phone/phone/phone.js` — `TelnyxSession` adapter exposes a
   Twilio-Device-like session API over a TelnyxRTC Call
   (`answer`/`hangup`/`muteAudio`/`dtmf`, custom X- headers →

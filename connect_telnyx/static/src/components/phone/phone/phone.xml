@@ -11,6 +11,7 @@
                     <i class="fa fa-phone" role="img"/>
                     <div class="o_header_title">
                         <b t-out="title"/>
+                        <span t-if="state.isHeld" class="ms-2 badge text-bg-warning" role="status">On hold</span>
                     </div>
                     <div aria-label="Hide" class="fa fa-window-minimize o_header_close" title="Hide" t-on-click="_onClickClose"/>
                 </div>
@@ -114,19 +115,22 @@
                     <button t-if="state.phone_status === status.accepted" aria-label="Call" t-attf-class="flex-item {{ state.isDialingPanel ? 'active' : '' }}" title="Call" t-on-click="_onClickDialingPanel">
                         <i class="icon-phone_in_talk fa"/>
                     </button>
-                    <button t-if="state.phone_status === status.accepted" aria-label="DTMF" t-attf-class="flex-item {{ state.isKeypad ? 'active' : '' }}" title="DTMF" t-on-click="_onClickKeypad">
+                    <button t-if="state.phone_status === status.accepted" aria-label="DTMF" t-att-disabled="state.isHeld or state.holdPending" t-attf-class="flex-item {{ state.isKeypad ? 'active' : '' }}" title="DTMF" t-on-click="_onClickKeypad">
                         <i class="icon-dialpad fa"/>
                     </button>
-<!--                    <button t-if="state.phone_status === status.accepted" aria-label="Transfer" t-attf-class="flex-item{{ state.isTransfer ? ' active' : '' }} {{ state.phone_status === status.accepted ? '' : 'o_hide' }} " title="Transfer" t-on-click="_onClickTransfer">-->
-<!--                        <i class="fa fa-exchange"/>-->
-<!--                    </button>-->
-                    <button t-if="state.phone_status === status.accepted" aria-label="Forward" t-attf-class="flex-item {{ state.isForward ? 'active' : '' }}" title="Forward" t-on-click="_onClickForward">
+                    <button t-if="state.phone_status === status.accepted" t-on-click="_onClickHold"
+                            t-att-disabled="state.holdPending" t-att-aria-pressed="state.isHeld ? 'true' : 'false'"
+                            t-att-aria-label="state.isHeld ? 'Resume' : 'Hold'" t-att-title="state.isHeld ? 'Resume' : 'Hold'"
+                            t-attf-class="flex-item {{ state.isHeld ? 'active' : '' }}">
+                        <i t-attf-class="fa {{ state.holdPending ? 'fa-spinner fa-spin' : state.isHeld ? 'fa-play' : 'fa-pause' }}"/>
+                    </button>
+                    <button t-if="state.phone_status === status.accepted" aria-label="Forward" t-att-disabled="state.isHeld or state.holdPending" t-attf-class="flex-item {{ state.isForward ? 'active' : '' }}" title="Forward" t-on-click="_onClickForward">
                         <i class="fa icon-redo2"/>
                     </button>
                     <button t-if="state.phone_status !== status.accepted" aria-label="Mute Sound" class="flex-item" t-attf-title="{{ state.isSoundMute ? 'Unmute Sound' : 'Mute Sound' }}" t-on-click="_onClickSoundMute">
                         <i t-attf-class="fa {{ state.isSoundMute ? 'icon-volume_off' : 'icon-volume_up'}}"/>
                     </button>
-                    <button t-if="state.phone_status === status.accepted" aria-label="Mute Microphone" t-attf-class="flex-item" t-attf-title="{{ state.isMicrophoneMute ? 'Unmute Microphone' : 'Mute Microphone' }}" t-on-click="_onClickMicrophoneMute">
+                    <button t-if="state.phone_status === status.accepted" aria-label="Mute Microphone" t-att-disabled="state.isHeld or state.holdPending" t-attf-class="flex-item" t-attf-title="{{ state.isMicrophoneMute ? 'Unmute Microphone' : 'Mute Microphone' }}" t-on-click="_onClickMicrophoneMute">
                         <i t-attf-class="fa {{ state.isMicrophoneMute ? 'icon-mic_off' : 'icon-mic' }}"/>
                     </button>
                 </div>

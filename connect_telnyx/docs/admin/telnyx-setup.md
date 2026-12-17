@@ -430,6 +430,9 @@ Search contacts by name or phone number. Press **Enter** to dial the number
 currently in the input. During a call, each number key sends its own tone,
 including when you enter several digits quickly to navigate a phone menu.
 
+Hold and resume use the existing browser session. They need no conference
+or additional phone number. See the [web phone guide](../user/web-phone.md).
+
 ### Managing SIP domains and routing applications
 
 Select a separate routing TeXML application for each domain. For a second

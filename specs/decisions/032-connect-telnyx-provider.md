@@ -141,3 +141,12 @@ decided up front:
 - Live verification against a real Telnyx account (TeXML signature
   format, subdomain routing, credential JWT) is required before release;
   install-level and UI-level checks run in the oduflow environment.
+
+## Web phone hold
+
+Use the current TelnyxRTC session's hold and unhold methods. A live test
+confirmed the held and active events without changing the parent call or
+redialling the sibling SIP device. Outgoing RTP counters continue to advance
+on hold, so mute the local audio track as well. Restore the user's prior
+microphone preference when active again. This requires neither a new
+conference nor extra PSTN legs.

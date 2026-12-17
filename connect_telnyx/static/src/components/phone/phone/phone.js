@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {syncHold, toggleHold} from "./hold"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
 import {Calls} from "@connect/components/calls/calls"
@@ -139,6 +140,8 @@ export class Phone extends Component {
             isDisplay: false,
             isDisplayLastState: false,
             isMicrophoneMute: false,
+            isHeld: false,
+            holdPending: false,
             isSoundMute: localStorage.getItem('connect_is_sound_mute') === 'true',
             isKeypad: true,
             isContacts: false,
@@ -641,7 +644,11 @@ export class Phone extends Component {
                     this._handleIncoming(call).then()
                 }
                 break
+            case 'held':
+                syncHold(this, session, true)
+                break
             case 'active':
+                if (session?.accepted && this.state.isHeld) syncHold(this, session, false)
                 if (session && !session.accepted) {
                     session.accepted = true
                     session._emit('accept', call)
@@ -932,6 +939,8 @@ export class Phone extends Component {
     }
 
     async endCall() {
+        this.state.isHeld = false
+        this.state.holdPending = false
         this.state.inCall = false
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
@@ -1183,7 +1192,17 @@ export class Phone extends Component {
         this.bus.trigger('busContactSetState', {isForward: true, isContactMode: true})
     }
 
+    _onClickHold() {
+        return toggleHold(this)
+    }
+
+    notifyHoldError() {
+        this.notification.add(_t("Could not change the hold status. Check the call and try again."),
+                              {type: "warning"})
+    }
+
     _onClickMicrophoneMute(ev) {
+        if (this.state.isHeld || this.state.holdPending) return
         if (this.session) {
             if (this.state.isMicrophoneMute) {
                 this.session.mute(false)
@@ -1270,6 +1289,7 @@ export class Phone extends Component {
     }
 
     sendDTMF(key) {
+        if (this.state.isHeld || this.state.holdPending) return
         const validDTMF = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#']
         if (validDTMF.includes(key)) {
             // dialTone(key)
