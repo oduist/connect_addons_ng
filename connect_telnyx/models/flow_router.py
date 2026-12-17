@@ -10,17 +10,10 @@ from .flow_graph import RESOURCES
 from .flow_version import ADMIN, VERSION
 from .queue_agent import SIGNED_DOMAIN
 from .ring_group import hangup
-from .schedule import _includes
+from .schedule import check_schedule
 from .texml_response import Dial, Gather, VoiceResponse
 
 _logger = logging.getLogger(__name__)
-
-
-def schedule_open(schedule, node, now):
-    local = fields.Datetime.context_timestamp(schedule.with_context(tz=schedule.tz or 'UTC'), now)
-    return (schedule.get_status(at_dt=now)['available']
-            and _includes(local.month, node.get('month_from', 1), node.get('month_to', 12))
-            and _includes(local.day, node.get('day_from', 1), node.get('day_to', 31)))
 
 
 def menu_port(node, request):
@@ -149,7 +142,8 @@ class FlowRouting(models.Model):
                 call.telnyx_flow_cursor = {'node': key, 'parent': parent.id, 'path': path}
                 return hangup()
             if kind == 'schedule':
-                key = exits['open' if schedule_open(target, node, fields.Datetime.now()) else 'closed']
+                opened, _prompt = check_schedule(target, node, fields.Datetime.now(), call, 'node')
+                key = exits['open' if opened else 'closed']
                 continue
 
             cursor = {'node': key, 'parent': parent.id, 'attempt': attempt, 'path': path}
@@ -239,7 +233,8 @@ class DesignerPreview(models.Model):
                 port = 'next'
             elif kind == 'schedule':
                 target = self.env[VERSION]._resolve(node, self)
-                port = 'open' if schedule_open(target, node, now) else 'closed'
+                opened, _prompt = check_schedule(target, node, now)
+                port = 'open' if opened else 'closed'
             elif kind == 'menu':
                 value = str(inputs.get(key) or '')
                 port = menu_port(node, {'Digits': value, 'SpeechResult': value})

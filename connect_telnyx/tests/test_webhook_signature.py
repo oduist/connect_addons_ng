@@ -133,6 +133,10 @@ class TestTelnyxWebhookSignature(HttpCase):
         call = self.env['connect.call']._telnyx_call_for_sid(sid)
         self.assertEqual(call.direction, 'incoming')
         self.assertEqual(call.called, number.phone_number)
+        self.assertEqual(call.telnyx_hours_state, 'closed')
+        self.assertEqual(call.telnyx_hours_point, 'number')
+        self.assertTrue(call.telnyx_hours_at)
+        self.assertFalse(call.telnyx_route_reason)
 
     def test_signed_direct_dial_uses_only_its_own_attempt(self):
         self.connect_user.telnyx_busy_action = 'voicemail'

@@ -6,6 +6,7 @@ from odoo import fields
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
+from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 
 
@@ -82,6 +83,42 @@ class TestTelnyxSchedule(TelnyxTestCommon):
         self.assertIsNone(self._render('2026-03-01 23:15').find('Gather'))
         self.number.day_to = 1
         self.assertIsNone(self._render('2026-02-01 23:15').find('Gather'))
+
+    def test_signed_exception_holiday_range_and_following_route(self):
+        holiday = datetime(2026, 3, 30, 4)
+        self.env['resource.calendar.leaves'].create({
+            'name': 'Office holiday', 'calendar_id': self.calendar.id,
+            'date_from': datetime(2026, 3, 29, 22), 'date_to': datetime(2026, 3, 30, 22)})
+        signed = self.number.with_user(self.env.ref('connect.user_connect_webhook')).sudo().with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+
+        def render(sid, when=holiday):
+            call = self.env['connect.call'].create({'status': 'in-progress', 'telnyx_logged': True})
+            self.env['connect.channel'].create({'sid': sid, 'call': call.id, 'status': 'in-progress'})
+            args = {'To': self.number.phone_number, 'From': '+12025550181', 'CallSid': sid}
+            with patch.object(fields.Datetime, 'now', return_value=when):
+                self.number.render(args)
+                self.assertFalse(call.telnyx_hours_state)
+                signed.render(args)
+            self.assertEqual(call.telnyx_hours_at, when)
+            return call
+
+        closed = render('check-holiday')
+        self.assertEqual(closed.telnyx_hours_state, 'holiday')
+        self.schedule.write({'special_day_ids': [(0, 0, {
+            'name': 'Emergency cover', 'date': '2026-03-30', 'work_from': 6, 'work_to': 7})]})
+        self.assertEqual(render('check-special').telnyx_hours_state, 'special_open')
+        self.assertEqual(render('check-end', datetime(2026, 3, 30, 5)).telnyx_hours_state, 'special_closed')
+        self.number.month_from = 4
+        self.assertEqual(render('check-range').telnyx_hours_state, 'range')
+        self.number.month_from = 1
+        self.flow.write({'schedule_id': self.schedule.id, 'day_from': 1, 'day_to': 19})
+        through = render('check-flow')
+        self.assertEqual((through.telnyx_hours_point, through.telnyx_hours_state), ('callflow', 'range'))
+        self.assertEqual(closed.telnyx_hours_state, 'holiday')
+        through.write({'telnyx_route_reason': 'busy', 'status': 'completed'})
+        self.assertEqual(through.telnyx_result, 'busy')
+        self.assertEqual(through.telnyx_hours_state, 'range')
 
     def test_invalid_ranges(self):
         for route in (self.number, self.flow):

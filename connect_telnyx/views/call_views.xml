@@ -9,6 +9,9 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
+                        <field name="telnyx_hours_state" invisible="not telnyx_hours_state"/>
+                        <field name="telnyx_hours_point" invisible="not telnyx_hours_state"/>
+                        <field name="telnyx_hours_at" invisible="not telnyx_hours_state"/>
                         <field name="telnyx_manual" invisible="not telnyx_manual"/>
                         <field name="telnyx_flow_version" invisible="not telnyx_flow_version"/>
                         <field name="telnyx_consult_source" invisible="not telnyx_consult_source"/>
@@ -78,9 +81,13 @@
             <filter name="recorded" position="after">
                 <separator/>
                 <filter name="telnyx" string="Telnyx" domain="[('telnyx_result','!=',False)]"/>
+                <separator/>
+                <filter name="telnyx_closed" string="Closed by schedule"
+                        domain="[('telnyx_hours_state','in',['closed','holiday','special_closed','range'])]"/>
             </filter>
             <filter name="country" position="after">
                 <filter name="telnyx_result" string="Telnyx outcome" context="{'group_by':'telnyx_result'}"/>
+                <filter name="telnyx_hours" string="Working hours decision" context="{'group_by':'telnyx_hours_state'}"/>
                 <filter name="queue" string="Telnyx queue" groups="connect.group_admin" context="{'group_by':'telnyx_queue_id'}"/>
                 <filter name="queue_state" string="Queue outcome" groups="connect.group_admin" context="{'group_by':'telnyx_queue_state'}"/>
                 <filter name="telnyx_route_reason" string="Telnyx fallback reason" context="{'group_by':'telnyx_route_reason'}"/>

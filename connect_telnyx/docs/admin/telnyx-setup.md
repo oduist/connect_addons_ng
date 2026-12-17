@@ -449,6 +449,14 @@ the calendar hours and holidays for that date. The two date ranges still
 apply. An IVR retry or an unanswered salesperson call continues in the
 original flow even if the office has just closed.
 
+On a signed call, **Telnyx → Working hours decision** in the call form
+shows the first check that took a closed branch. If every check was
+open, it shows the last one. The time displayed uses your Odoo time zone.
+The decision uses the calendar's local time. In **Call Analysis** filter
+on **Closed by schedule** or group by **Working hours decision** to see
+holidays, exceptional openings and date limits separately. The decision
+does not replace the final call outcome.
+
 ### Using the web phone
 
 Search contacts by name or phone number. Press **Enter** to dial the number

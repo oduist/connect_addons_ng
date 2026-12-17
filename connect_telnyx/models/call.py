@@ -10,6 +10,7 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .texml_response import VoiceResponse
+from .schedule import HOURS, ROUTES
 from .utils import DIAL_OUTCOMES, find_partner_matches, format_telnyx_debug_payload
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,11 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     telnyx_logged = fields.Boolean(copy=False, readonly=True)
+    telnyx_hours_state = fields.Selection(
+        HOURS, string='Working hours decision', readonly=True, copy=False, index=True,
+        help='First closed branch or, if all were open, the last schedule checked.')
+    telnyx_hours_point = fields.Selection(ROUTES, string='Schedule checked at', readonly=True, copy=False)
+    telnyx_hours_at = fields.Datetime(string='Schedule check time', readonly=True, copy=False)
 
     @api.depends('telnyx_mailbox_id.company_id', 'telnyx_flow_version.company_id', 'telnyx_ai_fallback_company')
     def _compute_call_company(self):

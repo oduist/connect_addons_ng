@@ -181,6 +181,20 @@ class TestTelnyxDesigner(TelnyxTestCommon):
                 self.assertEqual(result['issues'], [])
                 self.assertEqual([item['node'] for item in result['path']], expected)
 
+    def test_published_schedule_preserves_the_first_closed_gate(self):
+        self.publish(route(
+            {'id': 'first', 'type': 'schedule', 'ref': self.hours.id,
+             'month_from': 4, 'month_to': 9, 'exits': {'open': 'end', 'closed': 'second'}},
+            {'id': 'second', 'type': 'schedule', 'ref': self.hours.id, 'exits': {'open': 'menu', 'closed': 'end'}},
+            self.menu(), self.box(), END))
+        at = fields.Datetime.to_datetime('2026-03-29 20:00:00')
+        with patch.object(fields.Datetime, 'now', return_value=at):
+            call, _request, xml = self.enter('two-hours')
+        self.assertIn('<Gather', xml)
+        self.assertEqual(call.telnyx_hours_point, 'node')
+        self.assertEqual(call.telnyx_hours_state, 'range')
+        self.assertEqual(call.telnyx_hours_at, at)
+
     def test_foreign_published_version_never_changes_call_owner(self):
         self.publish(route(self.menu(), self.box(), END))
         other = self.env['res.company'].create({'name': 'Inbound office'})

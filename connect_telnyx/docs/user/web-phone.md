@@ -294,3 +294,13 @@ On the Telnyx dashboard select **Company totals**. You can compare queue
 volume, callers who left, timeouts, overflow and waiting time. Queues
 you belong to are named individually. The remaining activity appears in
 **Other queues**. Return to your usual dashboard to open your own calls.
+
+## Why a call took the closed route
+
+Open the call's **Telnyx** tab. **Working hours decision** shows which
+check routed the caller outside normal hours, such as a holiday, special
+hours or a month limit. A special opening can allow a call on a holiday.
+**Schedule checked at** identifies the number, call flow, schedule node,
+ring group or queue. A person can answer after a closed route transfers
+the caller. The outcome still shows who answered. Calls without a saved
+schedule check have no decision.

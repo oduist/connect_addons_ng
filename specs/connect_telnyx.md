@@ -1378,3 +1378,13 @@ Helpdesk lookup context. New leads explicitly own the route company.
 Ticket creation uses the installed Helpdesk bridge's team selection.
 Return `company_team_required` on an ambiguous or missing choice and
 leave the call intact. Never fall back to the webhook user's default team.
+
+### Schedule decision in call history
+
+`check_schedule` evaluates the existing `connect.schedule.get_status(at_dt)`
+and local month and day limits for numbers, flows, schedule nodes, groups,
+queues and the designer preview. Only signed live routes write
+`telnyx_hours_state`, `telnyx_hours_point` and `telnyx_hours_at`. Retain
+the first closed branch or the last open check. Never expose the calendar
+name or holiday text through those fields. Call Analysis groups by the
+decision independently of Telnyx outcome and employee fallback reason.
