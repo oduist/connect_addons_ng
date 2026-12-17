@@ -248,8 +248,9 @@ class TestTelnyxWebhookSignature(HttpCase):
         domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
             'friendly_name': 'Queue desk', 'subdomain': 'queue-signature',
             'sid': 'connection-queue', 'application': app.id})
-        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True,
-                                 'telnyx_client_username': 'agent-queue-test'})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True})
+        # Changing domains invalidates the previous credentials.
+        self.connect_user.telnyx_client_username = 'agent-queue-test'
         queue = self.env['connect.telnyx.queue'].create({
             'name': 'Lab', 'agent_codes': True, 'direct_agents': [(4, self.connect_user.id)]})
         self.env['connect.telnyx.exten'].create({

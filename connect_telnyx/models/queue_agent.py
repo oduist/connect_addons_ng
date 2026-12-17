@@ -126,9 +126,9 @@ class AgentDesk(models.Model):
         agent = self._my_agent()
         if not agent:
             return {'queues': [], 'devices': {}}
-        queues = self.search(['|', '|', ('ring_group.members.employee', '=', agent.id),
-                              ('extra_groups.members.employee', '=', agent.id),
-                              ('direct_agents', 'in', agent.ids)]).sudo()
+        # Apply the user's queue rules before looking at private rosters.
+        # Administrators can read all queues but participate only in their own.
+        queues = self.search([]).sudo().filtered(lambda q: agent in q._roster())
         now = fields.Datetime.now()
         result = {'queues': [], 'busy': agent in agent._queue_busy(now),
                   'dnd': agent._telnyx_dnd_active()}
