@@ -114,3 +114,14 @@ provider does not own sales or ticket defaults. Keep this policy in
 the CRM and Helpdesk bridges and reuse their scoped lookup for voice
 assistant actions. Preserve legacy behavior for calls without a route
 company.
+
+## Keep the working-hours decision separate from the outcome
+
+A closure can lead to another office, a mailbox or a successful call.
+Keep the calendar decision on the existing call independently of the
+employee result, disposition and charge. All calendar consumers use the
+same evaluation as the designer preview. On a signed live route, retain the
+first closed branch, or the most recent open check if no branch closed.
+Save only its reason, the type of route and the time of the check. Calendar
+names, holiday notes and private resource IDs do not belong in call reports.
+Existing calls without that evidence remain unclassified.
