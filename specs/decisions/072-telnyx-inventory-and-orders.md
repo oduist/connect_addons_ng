@@ -66,3 +66,23 @@ by its immutable ID. A committed claim precedes the single DELETE. An
 uncertain DELETE is reconciled from complete read-only inventories. Preserve
 the released row and order history. A new purchase of the same digits has a
 different carrier ID and must never inherit the old company's dialplan.
+
+## Restoration and deployment identity
+
+A backup restored under the same name can retain its database UUID, API
+key and public URL. Bind provisioning to the PostgreSQL database OID and
+a random deployment marker outside both the database and its filestore.
+All workers for one deployment must share the marker or use the same
+operator-provided deployment ID. The marker is a discriminator, not a
+carrier credential. Generate it atomically, never export it from the UI.
+A byte-for-byte server image including the marker and PostgreSQL cluster
+must still be neutralized before startup. A running clone cannot detect
+an identical physical image by inspecting its own contents.
+
+The first upgrade from the earlier fingerprint, movement, or a marker
+change requires local reauthorization through the existing review.
+Authorization disables paid operations, outbound automatic synchronization
+and scheduled monitoring. Do not replay old purchases or apply proposed
+webhook changes. Re-enable each opt-in separately. Require authorization
+before modifying even the first dependent carrier resource, including a
+new credential connection or outbound voice profile.
