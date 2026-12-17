@@ -1076,3 +1076,14 @@ A configured live phone keeps the **Phone checks** button available on
 registration failure. Check the HTTPS origin, sound permissions, account
 and domain, then reconnect when idle. Do not refresh an active call to
 test reconnection.
+
+## One phone across browser tabs
+
+The first Odoo tab owns the SDK and registers one web phone for the
+employee and database. Current browsers need a secure context, Web Locks
+and BroadcastChannel. Other tabs do not request client tokens. Allow
+pop-ups for the Odoo site if agents need to close their work tabs while
+talking. Only the separate phone window or first tab needs to stay open.
+An agent must allow microphone access to the site. On a browser without
+tab coordination, use one Odoo tab. Separate devices and browser profiles
+remain separate phones.

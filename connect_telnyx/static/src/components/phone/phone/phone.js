@@ -5,6 +5,7 @@ import {PhoneLines} from "./lines"
 import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
 import {MiniPhone} from "./mini"
+import {startPhoneTabs} from "./tab_controls"
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
@@ -82,7 +83,9 @@ export class Phone extends Component {
         }
         this.title = 'Connect Phone'
         this.state = useState({
+            remote: null, remoteElapsed: "", controlledBy: "",
             health: {
+                role: "connecting",
                 online: navigator.onLine, busy: false, retrying: false, status: "connecting",
                 label: _t("Connecting"), detail: "",
                 desktop: localStorage.getItem(this.alertKey) === "1" && window.Notification?.permission === "granted",
@@ -217,12 +220,22 @@ export class Phone extends Component {
             this.state.health.online = false
             if (!this.practice) this._health("offline")
         })
-        onPatched(() => this.mini.sync())
+        onPatched(() => {
+            this.mini.sync()
+            this.peers?.publish()
+        })
+        useExternalListener(window, "beforeunload", event => {
+            if (this.session && !this.practice) {
+                event.preventDefault()
+                event.returnValue = true
+            }
+        })
+        useExternalListener(window, "pagehide", () => this._leavePhone())
+        useExternalListener(window, "pageshow", event => {
+            if (event.persisted && !this.peers?.started) startPhoneTabs(this)
+        })
         onWillUnmount(() => {
-            clearTimeout(this.registrationTimer)
-            clearTimeout(this.recoveryTimer)
-            this.mini.close()
-            this.desktopAlert?.close()
+            this._leavePhone()
         })
         onWillStart(async () => {
             if (!this.practice) {
@@ -248,24 +261,10 @@ export class Phone extends Component {
 
             this.bus.addEventListener('busPhoneHangUp', ({detail}) => this._busPhoneHangUp(detail))
 
-            window.addEventListener("beforeunload", (event) => {
-                if (this.session) {
-                    event = event || window.event
-                    const message = "You're in call! Are you sure you want to close?"
-                    if (event) {
-                        event.returnValue = message
-                    }
-                    return message
-                }
-            })
-
-            window.addEventListener("pagehide", () => {
-                for (const line of this.lines.lines.values()) line.disconnect()
-            })
         })
 
         onMounted(() => {
-            this.initUserAgent()
+            startPhoneTabs(this)
             this.orm.call('connect.user', 'telnyx_countries').then(countries => {
                 this.state.countries = countries
             }).catch(() => this.notification.add(_t("Country list unavailable."), {type: 'warning'}))
@@ -308,6 +307,21 @@ export class Phone extends Component {
         })
     }
 
+    _leavePhone() {
+        clearTimeout(this.registrationTimer)
+        clearTimeout(this.recoveryTimer)
+        clearInterval(this.peerClock)
+        this.mini.close()
+        this.desktopAlert?.close()
+        this.peers?.close()
+        const client = this.userAgent
+        this.userAgent = null
+        this.sipRegistered = false
+        for (const line of [...this.lines.lines.values()]) this._disconnect(line)
+        Promise.resolve(client?.disconnect()).catch(() => {})
+        this.token = null
+    }
+
     _busPhoneToggleDisplay() {
         this.state.isDisplayLastState = !this.state.isDisplay
         this.toggleDisplay()
@@ -346,7 +360,7 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
-        if (this.session || this.state.switchPending || this.state.handoff || this.choosingDevice) return
+        if (this.session || this.state.remote || this.state.switchPending || this.state.handoff || this.choosingDevice) return
         if (!props.phone) return
         if (!this.practice && (props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
             this.choosingDevice = true
@@ -371,6 +385,15 @@ export class Phone extends Component {
         }
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
+        if (!this.peers.owner) {
+            const number = String(props.phone).replace(/[().\s-]/g, "")
+            if (!/^\+?\d{1,15}$/.test(number)) {
+                this.notification.add(_t("Use the tab with audio for service codes."), {type: "info"})
+            } else if (!["ready", "practice"].includes(this.state.health.status) || !this.peers.command("dial", number)) {
+                this.notification.add(_t("Wait for the other phone window to connect."), {type: "warning"})
+            }
+            return
+        }
         return this.makeCall(props)
     }
 
@@ -391,7 +414,12 @@ export class Phone extends Component {
     _checks() {
         this.dialog.add(PhoneChecks, {
             health: this.state.health, practice: this.practice,
-            incoming: () => { if (this.practice && !this.session) this.userAgent.incoming() },
+            incoming: () => {
+                if (!this.practice || this.session) return
+                if (this.peers.owner) this.userAgent.incoming()
+                else this.peers.command("practice")
+            },
+            separate: () => this.peers.openWindow(),
             desktop: () => this._desktopAlerts(),
             retry: () => this.updateToken(true),
         })
@@ -432,7 +460,7 @@ export class Phone extends Component {
     }
 
     async updateToken(force = false) {
-        if (this.practice || this.session || !navigator.onLine || this.state.health.retrying) return
+        if (this.practice || !this.peers?.owner || this.session || !navigator.onLine || this.state.health.retrying) return
         // TelnyxRTC has no in-place token update: fetch a fresh login
         // token and re-initialize the client.
         const now = (new Date()).getTime()
@@ -443,7 +471,7 @@ export class Phone extends Component {
         this.state.health.retrying = true
         try {
             const {token, error, sip_domain} = await this.orm.call('connect.user', 'get_telnyx_client_token')
-            if (this.session) return
+            if (this.session || !this.peers?.owner) return
             if (!token) {
                 this._health("error", error || _t("The web phone is disabled. Reload after checking your settings."))
                 return
@@ -489,6 +517,9 @@ export class Phone extends Component {
 
         const options = {
             login_token: self.token,
+            // A cancelled close prompt must not hang up the call. pagehide
+            // explicitly ends the actual media when this document leaves.
+            hangupOnBeforeUnload: false,
             ringbackFile: '/connect_telnyx/static/src/sounds/outgoing-call.mp3',
         }
         if (!self.state.isSoundMute) {
@@ -596,7 +627,7 @@ export class Phone extends Component {
 
     _onBrowserOnline() {
         this.state.health.online = true
-        if (this.practice) return
+        if (this.practice || !this.peers?.owner) return
         this._health(this.sipRegistered ? "ready" : "reconnecting")
         clearTimeout(this.recoveryTimer)
         this.recoveryTimer = setTimeout(() => {
@@ -954,6 +985,7 @@ export class Phone extends Component {
 
     async endCall() {
         this.state.health.busy = false
+        this.state.controlledBy = ""
         this.state.isHeld = false
         this.state.holdPending = false
         this.state.forwardPending = false
@@ -1070,6 +1102,11 @@ export class Phone extends Component {
 
     toggleDisplay() {
         if (this.mini.root) return this.mini.close()
+        if (this.state.remote) {
+            this.state.isDisplay = !this.state.isDisplay
+            this.bus.trigger("busTraySetState", {isDisplay: this.state.isDisplay, inCall: true})
+            return
+        }
         if (this.state.isActive) {
             this.state.isDisplay = !this.state.isDisplay
             if (this.state.inCall) {
@@ -1274,6 +1311,11 @@ export class Phone extends Component {
     }
 
     _onClickEndCall() {
+        if (this.state.remote) {
+            if (this.state.remote.mine) this.peers.command("end")
+            else this.state.isDisplay = true
+            return
+        }
         this._disconnect(this.session)
         if (!this.session && this.lastActiveTab === this.tabs.phone) setFocus(this.phoneInput.el)
     }

@@ -1133,3 +1133,14 @@ microphone level, speaker, opt-in anonymous desktop notifications and
 Document Picture-in-Picture with an in-page fallback. The SDK and media
 stay in the owner document. Incoming contact resolution uses the operator
 directory rather than service-account headers.
+
+## Multiple browser tabs (ADR-070)
+
+`telnyx_phone_context()` exposes only a per-database employee scope and
+practice flag. A Web Lock protects the single SDK owner. It obtains its
+own token. BroadcastChannel publishes minimal line state without carrier
+identifiers. The owner checks command age, generation and revision against
+the live line. A new tab can request control. A one-use invitation to a
+separate window moves the idle registration before a call. Closing a
+normal work tab does not affect that window. There is no cross-document
+media migration or automatic redial after forced media-owner closure.

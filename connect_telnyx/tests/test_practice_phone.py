@@ -59,3 +59,18 @@ class TestPracticePhone(TelnyxTestCommon):
         self.assertFalse(data['token'])
         self.assertTrue(data['error'])
         self.assertNotIn('private-provisioning-details', data['error'])
+
+    def test_tab_discovery_is_employee_scoped_without_a_token(self):
+        second = self._create_web_phone_user('other_browser')
+        other = second.with_user(second.user)
+        with patch.object(type(second), '_create_telnyx_credential') as provision, \
+                patch.object(type(self.env['connect.settings']), 'get_telnyx_client') as client:
+            info = self.operator.telnyx_phone_context()
+            self.assertTrue(info['practice'])
+            self.assertNotEqual(info['scope'], other.telnyx_phone_context()['scope'])
+            self.assertEqual(info, self.operator.telnyx_phone_context())
+            self.assertEqual(set(other.telnyx_phone_context()), {'scope', 'practice'})
+            provision.assert_not_called()
+            client.assert_not_called()
+        second.telnyx_client_enabled = False
+        self.assertFalse(other.telnyx_phone_context())

@@ -12,13 +12,20 @@
                 <div class="d-flex align-items-center gap-2">
                     <h5 class="mb-0 me-auto">Phone connection</h5>
                     <span class="fw-bold" t-esc="health.label"/>
-                    <button class="btn btn-outline-primary btn-sm" t-if="!props.practice"
+                    <button class="btn btn-outline-primary btn-sm" t-if="!props.practice and ['owner', 'window', 'single'].includes(health.role)"
                             t-att-disabled="health.busy or health.retrying or !health.online"
                             t-on-click="props.retry">Reconnect</button>
                 </div>
                 <p t-if="!health.online" class="mt-2 text-danger">Network offline. Check your connection.</p>
                 <p t-if="!secure or !supported" class="mt-2 text-danger">Use a browser with WebRTC over HTTPS.</p>
                 <p t-if="health.detail" class="mt-2 text-muted" t-esc="health.detail"/>
+                <t t-if="health.role === 'owner'">
+                    <p class="mb-2">This tab handles audio. To keep talking while closing work tabs, open a separate phone window before the call.</p>
+                    <button class="btn btn-outline-primary" t-att-disabled="health.busy or health.retrying"
+                            t-on-click="separate">Open separate phone window</button>
+                </t>
+                <p t-elif="health.role === 'window'" class="text-muted">Keep this window open while on a call.</p>
+                <p t-elif="health.role === 'single'" class="text-muted">This browser cannot share phone controls across tabs. Use one tab.</p>
                 <hr/>
                 <h5>Audio</h5>
                 <p>The check measures input locally. No audio is stored or sent.</p>

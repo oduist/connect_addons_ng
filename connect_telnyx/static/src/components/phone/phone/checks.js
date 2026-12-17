@@ -9,7 +9,7 @@ export class PhoneChecks extends Component {
     static components = { Dialog }
     static props = {
         close: Function, health: Object, retry: Function,
-        incoming: Function, desktop: Function, practice: Boolean,
+        incoming: Function, desktop: Function, practice: Boolean, separate: Function,
     }
 
     setup() {
@@ -97,5 +97,10 @@ export class PhoneChecks extends Component {
     incoming() {
         this.props.close()
         this.props.incoming()
+    }
+
+    separate() {
+        this.props.separate()
+        this.props.close()
     }
 }

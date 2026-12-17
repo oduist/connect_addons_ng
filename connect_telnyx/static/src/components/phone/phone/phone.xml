@@ -5,13 +5,15 @@
         <!-- TelnyxRTC attaches the remote audio stream to this element. -->
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
         <audio id="connect-telnyx-remote-audio-second" autoplay="autoplay"/>
-        <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone" t-ref="phone-root">
+        <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone {{state.remote ? 'o_tnx_remote_active' : ''}}"
+             t-att-data-role="state.health.role" t-ref="phone-root">
             <!--Header-->
             <div class="o_header_phone" t-ref="phone-header">
                 <div class="o_header_content">
                     <i class="fa fa-phone" role="img"/>
                     <div class="o_header_title">
-                        <b t-out="title"/>
+                        <b t-if="state.health.role === 'window'">Phone window</b>
+                        <b t-else="" t-out="title"/>
                         <span t-if="state.isHeld" class="ms-2 badge text-bg-warning" role="status">On hold</span>
                     </div>
                     <button class="o_tnx_health" title="Phone checks" aria-label="Phone checks"
@@ -25,6 +27,58 @@
                     </button>
                     <div aria-label="Hide" class="fa fa-window-minimize o_header_close" title="Hide" t-on-click="_onClickClose"/>
                 </div>
+            </div>
+            <section t-if="state.remote" class="o_tnx_remote">
+                <t t-set="line" t-value="state.remote"/>
+                <div class="d-flex align-items-center gap-2 text-muted">
+                    <i class="fa fa-volume-up" aria-hidden="true"/>
+                    <span t-if="state.health.role === 'companion'">Audio in the phone window</span>
+                    <span t-else="">Keep the tab with audio open</span>
+                </div>
+                <div class="text-center my-5">
+                    <h2 class="text-break" t-esc="line.number"/>
+                    <strong t-if="line.incoming">Incoming call</strong>
+                    <strong t-elif="line.held">On hold</strong>
+                    <strong t-elif="line.accepted">Connected</strong>
+                    <strong t-else="">Connecting</strong>
+                    <span class="ms-2" t-esc="state.remoteElapsed"/>
+                    <div class="mt-1" t-if="line.muted">Microphone muted</div>
+                </div>
+                <div class="d-grid gap-2">
+                    <button t-if="line.incoming" class="btn btn-success" t-on-click="() => this.peers.command('answer')">
+                        Answer here
+                    </button>
+                    <button t-if="!line.mine" class="btn btn-primary" t-on-click="() => this.peers.command('claim')">
+                        Move controls here
+                    </button>
+                    <t t-if="line.mine">
+                        <div t-if="line.accepted" class="d-flex gap-2">
+                            <button class="btn btn-secondary flex-grow-1" t-att-disabled="line.pending or line.held"
+                                    t-on-click="() => this.peers.command(line.muted ? 'unmute' : 'mute')">
+                                <t t-if="line.muted">Unmute</t><t t-else="">Mute</t>
+                            </button>
+                            <button class="btn btn-secondary flex-grow-1" t-att-disabled="line.pending"
+                                    t-on-click="() => this.peers.command(line.held ? 'resume' : 'hold')">
+                                <t t-if="line.held">Resume</t><t t-else="">Hold</t>
+                            </button>
+                        </div>
+                        <button t-if="line.two and !line.consultation" class="btn btn-outline-primary" t-att-disabled="line.pending"
+                                t-on-click="() => this.peers.command('switch')">
+                            <t t-if="line.waiting">Hold and answer</t><t t-else="">Switch calls</t>
+                        </button>
+                        <button class="btn btn-danger" t-on-click="() => this.peers.command('end')" t-att-disabled="line.pending">
+                            <t t-if="line.incoming">Decline</t><t t-else="">End call</t>
+                        </button>
+                        <button class="btn btn-link" t-on-click="() => this.peers.command('return')">
+                            Return controls to phone
+                        </button>
+                    </t>
+                </div>
+                <p class="text-muted text-center mt-3">Use the window with audio for the keypad and transfers.</p>
+            </section>
+            <div t-if="state.controlledBy" class="o_tnx_owner_notice">
+                <span>Controls in another tab</span>
+                <button class="btn btn-sm btn-link" t-on-click="() => this.state.controlledBy = ''">Take back</button>
             </div>
             <div t-attf-class="o_dial_panel o_phone_tabs flex-container">
                 <button aria-label="Keypad" t-attf-class="flex-item{{state.activeTab === tabs.phone ? ' active' : ''}}" title="Keypad" t-on-click="_onClickPhone">

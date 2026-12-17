@@ -34,8 +34,8 @@ export const phoneService = {
     async start(env, {orm}) {
         const pathname = document.location.pathname
         if (pathname.includes("/odoo")) {
-            const token_data = await orm.call('connect.user', 'get_telnyx_client_token')
-            if (token_data.token || token_data.practice || token_data.error) {
+            const token_data = await orm.call('connect.user', 'telnyx_phone_context')
+            if (token_data.scope) {
                 let bus = new EventBus()
                 sysTrayRegistry.add('connectTelnyxPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
                 mainComponents.add('connectTelnyxPhone', {Component: Phone, props: {bus, token_data}})

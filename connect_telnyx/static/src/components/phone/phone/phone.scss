@@ -422,3 +422,34 @@
     }
   }
 }
+
+.o_root_connect_phone {
+  .o_tnx_remote {
+    display: flex;
+    flex-direction: column;
+    padding: 18px;
+    background: white;
+    color: #333;
+    font-size: 14px;
+    height: calc(100% - 25px);
+    overflow: auto;
+  }
+  &.o_tnx_remote_active > :not(.o_header_phone):not(.o_tnx_remote) {
+    display: none !important;
+  }
+  .o_tnx_owner_notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    background: #e6f4f3;
+    color: #075f54;
+  }
+}
+
+.o_tnx_phone_window .o_root_connect_phone:not(.o_hide) {
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  max-height: calc(100dvh - 24px);
+}

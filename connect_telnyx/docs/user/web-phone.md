@@ -223,3 +223,18 @@ number or select **Simulate incoming call** in Phone checks. Practise
 answering, holding, muting, switching lines and ending a call. No carrier
 is contacted and practice calls do not enter history. Odoo edits outside
 the simulated call still save real records.
+
+## Work in several tabs
+
+Only one tab handles the sound. To answer in another Odoo tab, choose
+**Answer here**. During a call select **Move controls here** to mute,
+hold, switch lines or hang up from that tab. **Return controls to phone**
+hands control back. Use the tab with audio for transfers, service codes
+and the keypad.
+
+To keep your call while closing work tabs, open **Phone checks** on
+the tab with audio and choose **Open separate phone window** before
+dialing. Leave this small window open and work in any Odoo tab.
+Closing the tab that controls the call leaves audio active in the phone
+window. Forcing the window with audio to close ends the call. A remaining
+tab then registers for future calls. There is no automatic redial.

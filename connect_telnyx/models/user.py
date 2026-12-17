@@ -7,7 +7,7 @@ from urllib.parse import quote, urljoin
 
 from psycopg2.extensions import TransactionRollbackError
 
-from odoo import Command, fields, models, api
+from odoo import Command, fields, models, api, tools
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
@@ -699,6 +699,20 @@ class User(models.Model):
         ], order='name, id', limit=10)
         return [{'id': rec.id, 'name': rec.name, 'user_id': rec.user.id,
                  'exten_number': rec.telnyx_exten_number} for rec in records]
+
+    @api.model
+    def telnyx_phone_context(self):
+        """A tab can discover phone availability without provisioning a credential."""
+        if not (self.env.user.has_group('connect.group_user') or self.env.user.has_group('connect.group_admin')):
+            return {}
+        employee = self.search([('user', '=', self.env.uid)], limit=1)
+        if not employee or not (employee.telnyx_practice or employee.telnyx_client_enabled):
+            return {}
+        return {
+            'practice': employee.telnyx_practice,
+            'scope': tools.hmac(self.sudo().env, 'connect.telnyx.browser', (
+                self.env.cr.dbname, self.env.uid, employee.id, employee.telnyx_practice)),
+        }
 
     @api.model
     def get_telnyx_client_token(self):
