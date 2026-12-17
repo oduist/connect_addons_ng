@@ -120,6 +120,27 @@ class TestTelnyxSchedule(TelnyxTestCommon):
         self.assertEqual(through.telnyx_result, 'busy')
         self.assertEqual(through.telnyx_hours_state, 'range')
 
+    def test_busy_agent_can_still_reach_a_scheduled_fallback(self):
+        call = self.env['connect.call'].create({
+            'status': 'busy', 'telnyx_logged': True, 'telnyx_route_reason': 'busy'})
+        parent = self.env['connect.channel'].create({
+            'sid': 'office-root', 'call': call.id, 'status': 'in-progress'})
+        self.env['connect.channel'].create({
+            'sid': 'office-phone', 'parent_channel': parent.id, 'call': call.id, 'status': 'busy'})
+        self.flow.write({'schedule_id': self.schedule.id, 'closed_message': 'Office is closed.'})
+        signed = self.flow.with_user(self.env.ref('connect.user_connect_webhook')).sudo().with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        with patch.object(fields.Datetime, 'now', return_value=datetime(2026, 3, 30, 12)):
+            self.assertIn('Office is closed.', str(signed.render({'CallSid': parent.sid})))
+            self.assertEqual(call.telnyx_result, 'busy')
+            self.assertEqual(call.telnyx_hours_state, 'closed')
+            self.assertEqual(call.telnyx_hours_point, 'callflow')
+            parent.status = 'completed'
+            call.write({'status': 'in-progress', 'telnyx_hours_state': 'open', 'telnyx_hours_point': 'number'})
+            signed.render({'CallSid': parent.sid})
+            self.assertEqual(call.telnyx_hours_state, 'open')
+            self.assertEqual(call.telnyx_hours_point, 'number')
+
     def test_invalid_ranges(self):
         for route in (self.number, self.flow):
             for field, value in [('month_from', 0), ('month_to', 13),

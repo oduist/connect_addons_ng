@@ -47,13 +47,12 @@ def check_schedule(schedule, rule, now, call=None, point=None):
         reason = 'range'
     else:
         reason = 'special_open' if status.get('source') == 'special' else 'open'
-    if call:
-        # Queue and group code also imports this module.
-        from .queue_agent import SIGNED_DOMAIN
-        if (call.env.context.get('telnyx_signed_domain') is SIGNED_DOMAIN
-                and call.env.uid == call.env.ref('connect.user_connect_webhook').id
-                and call.status not in CALL_END_STATUSES
-                and (not call.telnyx_hours_state or call.telnyx_hours_state in OPEN_REASONS)):
+    if call and call._telnyx_signed_event() and (
+            not call.telnyx_hours_state or call.telnyx_hours_state in OPEN_REASONS):
+        # A failed device can set the aggregate to busy or no-answer while
+        # the caller is still on the line for the fallback destination.
+        root = call.sudo().channels.filtered(lambda leg: not (leg.parent_channel or leg.parent_sid))[:1]
+        if root and (root.status or call.status) not in CALL_END_STATUSES:
             call.sudo().with_context(tracking_disable=True).write({
                 'telnyx_hours_state': reason, 'telnyx_hours_point': point, 'telnyx_hours_at': now})
     return reason in OPEN_REASONS, status.get('prompt_message')

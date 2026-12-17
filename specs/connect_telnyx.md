@@ -1385,7 +1385,9 @@ leave the call intact. Never fall back to the webhook user's default team.
 and local month and day limits for numbers, flows, schedule nodes, groups,
 queues and the designer preview. Only signed live routes write
 `telnyx_hours_state`, `telnyx_hours_point` and `telnyx_hours_at`. Retain
-the first closed branch or the last open check. Never expose the calendar
+the first closed branch or the last open check while the parent channel
+is live. An unsuccessful child can already set the aggregate outcome to
+busy or no answer before a scheduled fallback. Never expose the calendar
 name or holiday text through those fields. Call Analysis groups by the
 decision independently of Telnyx outcome and employee fallback reason.
 

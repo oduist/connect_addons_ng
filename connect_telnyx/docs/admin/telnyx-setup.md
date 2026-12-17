@@ -457,6 +457,10 @@ original flow even if the office has just closed.
 On a signed call, **Telnyx → Working hours decision** in the call form
 shows the first check that took a closed branch. If every check was
 open, it shows the last one. The time displayed uses your Odoo time zone.
+If a busy or unanswered phone forwards to a scheduled destination, the
+call history can show both the employee outcome and the destination's
+hours. A delayed event after the caller hung up cannot change that check.
+
 The decision uses the calendar's local time. In **Call Analysis** filter
 on **Closed by schedule** or group by **Working hours decision** to see
 holidays, exceptional openings and date limits separately. The decision
