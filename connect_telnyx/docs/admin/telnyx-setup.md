@@ -690,3 +690,9 @@ setting. It has its own schedule, time limits and exits.
 - In **Telnyx → Call Analysis**, group by queue or queue outcome. Queue wait
   seconds are set when the caller leaves the queue. A scheduled action
   expires stale entries after the deadline and a 30-second grace period.
+
+### First web phone login
+
+When several tabs open the same unprovisioned web phone, the first request
+creates its Telnyx credential. Other tabs reuse the saved credential to
+request their session tokens. This does not rotate existing credentials.

@@ -5,6 +5,8 @@ import re
 from time import monotonic
 from urllib.parse import quote, urljoin
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import Command, fields, models, api
 from odoo.exceptions import ValidationError
 
@@ -285,6 +287,16 @@ class User(models.Model):
     def _create_telnyx_credential(self, channel, client=None):
         """Create one telephony credential (channel: 'sip' or 'client')."""
         self.ensure_one()
+        # Concurrent browser tabs must serialize before the external create.
+        # Let Odoo retry a stale snapshot before any remote side effect.
+        sid_field = f'telnyx_{channel}_credential_sid'
+        self.flush_recordset([sid_field])
+        self.env.cr.execute('SELECT id FROM connect_user WHERE id = %s FOR UPDATE', [self.id])
+        if not self.env.cr.fetchone():
+            raise ValidationError('The phone account no longer exists.')
+        self.invalidate_recordset([sid_field])
+        if self[sid_field]:
+            return
         if not self.telnyx_domain or not self.telnyx_domain.sid:
             raise ValidationError(
                 'The Telnyx domain is not created yet for user {}!'.format(self.name))
@@ -658,6 +670,8 @@ class User(models.Model):
                 # keeps control of the routing (ADR-032).
                 'sip_domain': user.telnyx_domain.domain_name,
             }
+        except TransactionRollbackError:
+            raise
         except Exception as e:
             logger.exception('Error getting Telnyx JWT:')
             return {'error': str(e)}

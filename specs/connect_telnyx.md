@@ -839,3 +839,8 @@ A signed POST to the existing model call-action route carries the step
 for Dial or Redirect. A replay of the preceding step renders the current
 response without moving the cursor. Channel callbacks release the
 reservation and settle the result. A cron expires abandoned entries.
+
+First-use phone provisioning locks the PBX employee row and rechecks the
+channel credential before the external create. Concurrent first-login
+requests allow PostgreSQL transaction conflicts to reach Odoo's retry
+handler before contacting Telnyx.
