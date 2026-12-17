@@ -29,6 +29,11 @@
                             <field name="name"/>
                             <field name="exten"/>
                             <field name="ring_group"/>
+                            <field name="extra_groups" widget="many2many_tags"/>
+                            <field name="direct_agents" widget="many2many_tags" options="{'no_create':True}"/>
+                            <field name="require_login"/>
+                            <field name="agent_codes"/>
+                            <field name="record_calls"/>
                             <field name="strategy"/>
                             <field name="paused" widget="many2many_tags" options="{'no_create':True}"/>
                             <field name="playlist"/>
@@ -67,4 +72,10 @@
     </record>
     <menuitem id="menu_telnyx_queues" name="Queues" parent="menu_connect_telnyx"
               action="action_telnyx_queue" sequence="32" groups="connect.group_user,connect.group_admin"/>
+    <record id="action_telnyx_my_queues" model="ir.actions.client">
+        <field name="name">My Queues</field>
+        <field name="tag">connect_telnyx.my_queues</field>
+    </record>
+    <menuitem id="menu_telnyx_my_queues" name="My Queues" parent="menu_connect_telnyx"
+              action="action_telnyx_my_queues" sequence="12" groups="connect.group_user,connect.group_admin"/>
 </odoo>

@@ -844,3 +844,18 @@ First-use phone provisioning locks the PBX employee row and rechecks the
 channel credential before the external create. Concurrent first-login
 requests allow PostgreSQL transaction conflicts to reach Odoo's retry
 handler before contacting Telnyx.
+
+### My Queues
+
+The Owl action `connect_telnyx.my_queues` uses `my_queues(check_devices)`
+and `set_my_queue_status(queue_id, state, revision, reason)`. Both resolve
+the requesting employee from the Odoo user. The latter checks membership
+again and updates only that employee's `telnyx_queue_presence` map. It
+rejects stale changes and accepts pause reasons of 1–100 characters.
+The same roster order and membership union (primary group, extra groups,
+direct agents) drive routing and access to queues and extensions.
+The desk reports only the agent's devices, state, DND and occupancy plus
+aggregate waiting counts for assigned queues. Device checks share a time
+budget. The signed domain controller marks verified requests with an
+in-process sentinel. Opt-in *71*/*72*/*73*/*74* commands use the credential
+and its SIP domain and deduplicate on `connect.call.telnyx_queue_command`.

@@ -376,6 +376,11 @@ class Domain(models.Model):
             return ("<Response><Say>Call routing loop detected. "
                     "Check the Telnyx configuration. Goodbye!</Say></Response>")
         exten = self.env["connect.telnyx.exten"].sudo().search([("number", "=", found_num)])
+        if not exten and found and found_num.startswith('*7'):
+            command = self.env['connect.telnyx.queue']._agent_dial_code(
+                found_num, found.group(2), request)
+            if command is not None:
+                return command
         if not exten:
             # Get all extensions and match by pattern.
             all_extensions = self.env["connect.telnyx.exten"].sudo().search([])

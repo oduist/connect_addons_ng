@@ -240,3 +240,37 @@ class TestTelnyxWebhookSignature(HttpCase):
             data=urlencode([('CallSid', 'unsigned')]),
             headers={'Content-Type': 'application/x-www-form-urlencoded'})
         self.assertEqual(response.status_code, 200)
+
+    def test_queue_code_requires_signed_domain_and_current_membership(self):
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Agent domain', 'code_type': 'model_method',
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
+        domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
+            'friendly_name': 'Queue desk', 'subdomain': 'queue-signature',
+            'sid': 'connection-queue', 'application': app.id})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True,
+                                 'telnyx_client_username': 'agent-queue-test'})
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Lab', 'agent_codes': True, 'direct_agents': [(4, self.connect_user.id)]})
+        self.env['connect.telnyx.exten'].create({
+            'number': '8960', 'dst': f'connect.telnyx.queue,{queue.id}'})
+
+        def dial(prefix, sid, sign=True, host=domain.domain_name, sender='agent-queue-test'):
+            return self._post_body(f'/telnyx/webhook/texml/{app.id}', urlencode({
+                'To': f'sip:*{prefix}*8960@{host}', 'From': f'sip:{sender}@sip.telnyx.com',
+                'CallSid': sid, 'CallStatus': 'initiated', 'Direction': 'inbound'}), sign=sign).text
+
+        self.assertIn('Invalid Telnyx request', dial(72, 'unsigned', sign=False))
+        self.assertIn('unavailable', dial(72, 'unknown-phone', sender='unknown'))
+        self.assertIn('unavailable', dial(72, 'wrong-domain', host='other.sip.telnyx.com'))
+        self.assertIn('Signed out.', dial(72, 'agent-out'))
+        self.assertIn('Signed in.', dial(71, 'agent-in'))
+        self.assertIn('Paused.', dial(73, 'agent-break'))
+        self.assertIn('Signed in.', dial(74, 'agent-resume'))
+        self.assertIn('Signed out.', dial(72, 'agent-out'))
+        self.connect_user.invalidate_recordset()
+        current = self.connect_user._queue_presence(queue)
+        self.assertEqual(current['state'], 'ready')
+        self.assertEqual(current['revision'], 4)
+        self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
+        self.assertIn('unavailable', dial(72, 'disabled-signatures', sign=False))

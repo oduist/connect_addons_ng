@@ -23,7 +23,6 @@ class QueueUser(models.Model):
     telnyx_reserved_call = fields.Many2one('connect.call', copy=False, readonly=True, groups=ADMIN, index=True)
     telnyx_reserved_until = fields.Datetime(copy=False, readonly=True, groups=ADMIN)
 
-
     def _set_queue_reservation(self, call_id=None, until=None):
         # A normal connect.user.write() also edits security groups. Runtime
         # reservations only touch these two columns, inside the dispatch transaction.
@@ -106,7 +105,16 @@ class Queue(models.Model):
 
     name = fields.Char(required=True)
     exten = fields.Many2one('connect.telnyx.exten', readonly=True, copy=False, ondelete='set null')
-    ring_group = fields.Many2one('connect.telnyx.ring_group', required=True, ondelete='restrict')
+    ring_group = fields.Many2one('connect.telnyx.ring_group', ondelete='restrict', groups=ADMIN,
+                                 help='First roster in the dialing order. Its recording setting is used.')
+    extra_groups = fields.Many2many('connect.telnyx.ring_group', string='Additional groups',
+                                    groups=ADMIN)
+    direct_agents = fields.Many2many('connect.user', 'connect_telnyx_queue_agents_rel',
+                                     'queue_id', 'employee_id', string='Individual agents', groups=ADMIN)
+    require_login = fields.Boolean(string='Require sign-in')
+    agent_codes = fields.Boolean(string='Enable agent dial codes')
+    record_calls = fields.Boolean(string='Record queue calls',
+                                  help='Also effective when no primary ring group is set.')
     paused = fields.Many2many('connect.user', string='Paused agents', groups=ADMIN)
     strategy = fields.Selection([
         ('all', 'Ring everyone'), ('ordered', 'In order'), ('rotate', 'Round robin'),
@@ -128,6 +136,17 @@ class Queue(models.Model):
     closed_message = fields.Text(groups=ADMIN)
     revision = fields.Integer(copy=False, readonly=True, groups=ADMIN, aggregator=False)
     last_offered = fields.Many2one('connect.user', copy=False, readonly=True, groups=ADMIN)
+
+    @api.constrains('ring_group', 'extra_groups', 'direct_agents')
+    def _check_roster(self):
+        for queue in self:
+            if not (queue.ring_group or queue.extra_groups or queue.direct_agents):
+                raise ValidationError('Assign at least one group or individual agent.')
+
+    def _roster(self):
+        self.ensure_one()
+        groups = self.ring_group | self.extra_groups
+        return groups.mapped('members.employee') | self.direct_agents
 
     @api.constrains('capacity', 'timeout', 'ring_time', 'retry', 'month_from', 'month_to',
                     'day_from', 'day_to', 'overflow_exten', 'timeout_exten', 'closed_exten', 'exten')
@@ -158,15 +177,11 @@ class Queue(models.Model):
         self.flush_recordset(['revision'])
 
     def _candidates(self, call, now):
-        users = self.ring_group.members.mapped('employee') - self.paused
-        users = users.filtered(lambda u: u.active and u.user.active and not u._telnyx_dnd_active())
-        busy = self.env['connect.channel'].search([
-            ('call', '!=', call.id), ('status', 'in', ['in-progress', 'ringing', 'initiated']),
-            ('write_date', '>', now - timedelta(hours=4)),
-            '|', ('called_pbx_user', 'in', users.ids), ('caller_pbx_user', 'in', users.ids)])
-        users -= busy.mapped('called_pbx_user') | busy.mapped('caller_pbx_user')
-        users = users.filtered(lambda u: not u.telnyx_reserved_call
-                               or not u.telnyx_reserved_until or u.telnyx_reserved_until <= now)
+        users = self._roster() - self.paused
+        users = users.filtered(lambda u: u.active and u.user.active and not u.user.share
+                               and not u._telnyx_dnd_active()
+                               and u._queue_presence(self)['state'] == 'ready')
+        users -= users._queue_busy(now, call)
         if self.strategy == 'all' or not users:
             return users
         tried = call.telnyx_queue_step.get('tried', [])
@@ -174,7 +189,7 @@ class Queue(models.Model):
         if fresh:
             users = fresh
         if self.strategy == 'rotate' and self.last_offered:
-            order = self.ring_group.members.mapped('employee').ids
+            order = self._roster().ids
             if self.last_offered.id in order:
                 pos = order.index(self.last_offered.id) + 1
                 users = self.env['connect.user'].browse(order[pos:] + order[:pos]) & users
@@ -209,7 +224,7 @@ class Queue(models.Model):
             uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'))
             if uris:
                 attrs = {}
-                if self.ring_group.record_calls:
+                if self.record_calls or self.ring_group.record_calls:
                     attrs.update(record='record-from-answer-dual',
                                  recordingStatusCallback=urljoin(base, 'telnyx/webhook/recordingstatus'))
                 response.append(adapter._build_dial(base, step['caller'], uris, path,

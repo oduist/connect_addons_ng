@@ -3,7 +3,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from .common import TelnyxTestCommon
@@ -153,3 +153,74 @@ class TestTelnyxQueue(TelnyxTestCommon):
             call._finish_queue('ended')
             groups.assert_not_called()
         self.assertFalse(self.second.telnyx_reserved_call)
+
+    def test_self_service_is_scoped_and_revision_checked(self):
+        desk = self.queue.with_user(self.first.user)
+        self.queue.require_login = True
+        row = desk.my_queues(check_devices=True)['queues'][0]
+        self.assertEqual(row['state'], 'out')
+        self.assertFalse(desk.has_access('write'))
+        self.assertNotIn('telnyx_queue_presence', self.first.with_user(self.first.user).fields_get())
+        self.assertFalse(self.queue.with_user(self.outside.user).my_queues()['queues'])
+        with self.assertRaises(AccessError):
+            self.queue.with_user(self.outside.user).set_my_queue_status(self.queue.id, 'ready', 0)
+        with self.assertRaises(AccessError):
+            self.queue.with_user(self.webhook).my_queues()
+        self.assertIn('<Pause', self.enter()[1])
+        result = desk.set_my_queue_status(self.queue.id, 'ready', 0)
+        self.assertEqual(result['queues'][0]['revision'], 1)
+        with self.assertRaises(UserError):
+            desk.set_my_queue_status(self.queue.id, 'out', 0)
+        with self.assertRaises(ValidationError):
+            desk.set_my_queue_status(self.queue.id, 'paused', 1, ' ')
+        with self.assertRaises(ValidationError):
+            desk.set_my_queue_status(self.queue.id, 'paused', 1, 'x' * 101)
+        with self.assertRaises(AccessError):
+            desk.set_my_queue_status(self.queue.id, 'ready', None)
+        self.assertIn(self.first.telnyx_client_username, self.advance(0))
+        paused = desk.set_my_queue_status(self.queue.id, 'paused', 1, '  After   call  ')
+        self.assertEqual(paused['queues'][0]['reason'], 'After call')
+        self.assertFalse(self.queue.with_user(self.second.user).my_queues()['queues'][0]['reason'])
+        self.assertTrue(self.first.telnyx_reserved_call)
+        self.assertIn('<Pause', self.advance(1, 'busy'))
+        self.assertNotIn('<Dial', self.advance(2))
+        desk.set_my_queue_status(self.queue.id, 'out', 2)
+        with self.assertRaises(UserError):
+            desk.set_my_queue_status(self.queue.id, 'paused', 3, 'Break')
+
+    def test_extra_group_and_direct_membership(self):
+        direct = self.env['connect.telnyx.queue'].create({
+            'name': 'Direct', 'direct_agents': [(4, self.outside.id)]})
+        extension = self.env['connect.telnyx.exten'].create({
+            'number': '8789', 'dst': f'connect.telnyx.queue,{direct.id}'})
+        self.assertEqual(direct._roster(), self.outside)
+        self.assertTrue(extension.with_user(self.outside.user).has_access('read'))
+        self.assertFalse(extension.with_user(self.first.user).has_access('read'))
+        direct.extra_groups = self.queue.ring_group
+        self.assertEqual(direct._roster(), self.first | self.second | self.outside)
+        self.assertTrue(extension.with_user(self.first.user).has_access('read'))
+        direct.direct_agents |= self.first
+        self.assertEqual(len(direct._roster()), 3)
+        seen = direct.with_user(self.outside.user).my_queues()['queues']
+        self.assertEqual([r['id'] for r in seen], [direct.id])
+        direct.direct_agents = self.first
+        with self.assertRaises(AccessError):
+            direct.with_user(self.outside.user).set_my_queue_status(direct.id, 'out', 0)
+
+    def test_admin_pause_and_dnd_take_priority(self):
+        self.queue.paused = self.first
+        self.second.telnyx_dnd_until = fields.Datetime.now() + timedelta(minutes=10)
+        desk = self.queue.with_user(self.first.user)
+        row = desk.set_my_queue_status(self.queue.id, 'ready', 0)['queues'][0]
+        self.assertTrue(row['admin_paused'])
+        self.assertTrue(self.queue.with_user(self.second.user).my_queues()['dnd'])
+        self.assertIn('<Pause', self.enter()[1])
+        self.assertFalse(self.first.telnyx_reserved_call)
+
+    def test_device_status_does_not_expose_credentials(self):
+        self.registration.return_value = {'registered': False, 'sip_username': 'private'}
+        desk = self.queue.with_user(self.first.user)
+        self.assertEqual(desk.my_queues(True)['devices'], {'client': 'offline'})
+        self.registration.side_effect = ValidationError('Unavailable')
+        self.assertEqual(desk.my_queues(True)['devices'], {'client': 'unknown'})
+        self.assertNotIn('devices', desk.my_queues())

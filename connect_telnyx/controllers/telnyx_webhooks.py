@@ -9,6 +9,8 @@ from telnyx.lib.webhook_verification import (
     WebhookVerificationError,
 )
 
+from ..models.queue_agent import SIGNED_DOMAIN
+
 logger = logging.getLogger(__name__)
 
 MAX_AI_WEBHOOK_BYTES = 64 * 1024
@@ -55,12 +57,21 @@ class ConnectTelnyxController(Controller):
                 request.httprequest.content_type, len(body))
             return False
 
+    @staticmethod
+    def _domain_model(name):
+        model = request.env[name].with_user(request.env.ref('connect.user_connect_webhook'))
+        # Called only after check_signature. Unsigned compatibility mode must
+        # never authorize a personal status change through the SIP domain.
+        if request.env['connect.settings'].sudo().get_param('telnyx_verify_requests'):
+            return model.with_context(telnyx_signed_domain=SIGNED_DOMAIN)
+        return model
+
     @route('/telnyx/webhook/domain', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def domain_webhook(self, **kw):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
-        domain = request.env['connect.telnyx.domain'].with_user(request.env.ref("connect.user_connect_webhook"))
+        domain = self._domain_model('connect.telnyx.domain')
         res = domain.route_call(kw)
         return self._texml_response(res)
 
@@ -149,7 +160,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
-        texml = request.env['connect.telnyx.texml'].with_user(request.env.ref("connect.user_connect_webhook"))
+        texml = self._domain_model('connect.telnyx.texml')
         res = texml.browse(texml_id).render(kw)
         return self._texml_response(res)
 

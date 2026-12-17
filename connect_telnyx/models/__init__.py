@@ -22,3 +22,4 @@ from . import ai_assistant
 from . import sound
 from . import ring_group
 from . import queue
+from . import queue_agent

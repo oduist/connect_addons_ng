@@ -42,6 +42,7 @@
         'web.assets_backend': [
             'connect_telnyx/static/src/icomoon/style.css',
             'connect_telnyx/static/src/components/phone/*/*',
+            'connect_telnyx/static/src/components/queues/*',
             'connect_telnyx/static/src/js/main.js',
             'connect_telnyx/static/src/js/utils.js',
             'connect_telnyx/static/src/widgets/phone_field/*',

@@ -33,3 +33,27 @@ statement and ORM cache invalidation. The normal PBX-user write also
 modifies security groups and invalidates the registry. Neither side effect
 belongs in a live call. Save eligible device-flow IDs for replay so that
 an offline device is not reintroduced when constructing Dial.
+
+## Personal availability and service codes
+
+An agent may belong through an ordered group, an additional group or a
+direct assignment. Apply that union to both queue and extension record rules.
+Roster details, administrator pauses, waiting caller identities and other
+employees' personal states remain private. Self-service returns an aggregate
+count and the caller's own information only. Connect User retains read-only
+access to its own groups and queues.
+
+Personal state belongs to the PBX employee, per queue. Store a small map on
+the employee with state, bounded reason, time and revision. A narrow command
+resolves the current employee on the server and checks current membership.
+It updates only that employee's presence column. The browser sends the
+observed revision so a stale tab cannot overwrite a more recent change.
+Existing queues start ready. A queue can require explicit sign-in. An
+administrator's pause, DND and active calls always take precedence. An offer
+already in progress may still be answered.
+
+Optional *71*, *72*, *73* and *74* prefixes followed by the queue extension
+allow the same operations on a phone. They require a signed SIP domain
+webhook for an enabled employee on that domain. Do not treat caller ID
+digits or an unsigned request as proof of identity. Process a code only
+once per parent call, even if a duplicate arrives after a later action.

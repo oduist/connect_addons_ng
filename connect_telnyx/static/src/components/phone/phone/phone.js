@@ -878,7 +878,7 @@ export class Phone extends Component {
     async makeCall(props) {
         const self = this
         let phoneNumber = props.phone
-        if (phoneNumber.length > 8 && phoneNumber[0] !== '+') {
+        if (/^[0-9]{9,}$/.test(phoneNumber)) {
             phoneNumber = `+${phoneNumber}`
         }
         self.startCall()

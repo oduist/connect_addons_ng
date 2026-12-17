@@ -50,3 +50,20 @@ Open **Telnyx → Queues** to see queues that use your ring groups.
 You can read their extension, schedule, strategy and time limits. Answer
 offers like other calls. Do Not Disturb skips new offers. An administrator
 can pause you in a specific queue. Callers may hear music between attempts.
+
+### Sign in and pause
+
+Open **Telnyx → My Queues**. Each row shows your participation, the number
+of waiting callers and the queue capacity. Choose **Sign in** to receive
+offers or **Sign out** to stop them. For a temporary break, select
+**Pause**, enter a short reason and select **Start pause**. Use **Resume**
+when you return. The reason is visible to you and administrators.
+
+A signed-in phone can still be busy, offline, on Do Not Disturb or paused
+by an administrator. The desk checks registration on opening and periodically
+while visible. **Unknown** means the provider could not confirm registration.
+Use **Refresh** to check again.
+
+If **Phone codes** appears, dial the displayed code from your Telnyx phone.
+For example, queue 8925 uses `*71*8925` to sign in, `*72*8925` to sign out,
+`*73*8925` to take a break and `*74*8925` to resume.

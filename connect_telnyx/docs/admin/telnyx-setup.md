@@ -696,3 +696,22 @@ setting. It has its own schedule, time limits and exits.
 When several tabs open the same unprovisioned web phone, the first request
 creates its Telnyx credential. Other tabs reuse the saved credential to
 request their session tokens. This does not rotate existing credentials.
+
+### Agent access and sign-in
+
+A queue accepts a primary ring group, additional groups and individual
+agents. The first occurrence of each employee wins in this order. A primary
+group is optional. Its recording flag or **Record queue calls** enables
+recording. Assignments grant read access to that queue and extension only.
+The member list and administrator pauses are private.
+
+Existing members start signed in. Enable **Require sign-in** to start new
+members signed out. A saved personal choice persists across restarts. A
+personal sign-in never cancels an administrative pause. A new status takes
+effect for the next offer. An existing ringing call can still be answered.
+
+**Enable agent dial codes** requires a numeric queue extension, working
+domain routing, signed requests and a registered employee phone. Exact
+extensions take precedence. Codes are listed in **My Queues**. Leave the
+option off if your dial plan uses these prefixes. Each code starts a
+short phone call, subject to your provider's rates.
