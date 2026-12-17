@@ -21,9 +21,10 @@
                 <button aria-label="Keypad" t-attf-class="flex-item{{state.activeTab === tabs.phone ? ' active' : ''}}" title="Keypad" t-on-click="_onClickPhone">
                     <i class="fa fa-mobile"/>
                 </button>
-                <!--<button aria-label="Contacts" t-attf-class="flex-item{{state.activeTab === tabs.contacts ? ' active' : ''}}" title="Contacts" t-on-click="_onClickContacts">-->
-                <!--    <i class="fa fa-address-book"/>-->
-                <!--</button>-->
+                <button aria-label="Contacts" t-attf-class="flex-item{{state.activeTab === tabs.contacts ? ' active' : ''}}"
+                        title="Contacts" t-on-click="_onClickContacts">
+                    <i class="fa fa-address-book"/>
+                </button>
                 <button aria-label="Favorites" t-attf-class="flex-item{{state.activeTab === tabs.favorites ? ' active' : ''}}" title="Favorites" t-on-click="_onClickFavorites">
                     <i class="fa fa-star"/>
                 </button>
@@ -81,23 +82,65 @@
             </div>
             <!--Keypad-->
             <div t-attf-class="{{state.isKeypad ? '' : 'o_hide'}} o_body_phone">
-                <div class="o_phone_number_content">
-                    <input class="o_phone_number_input" type="tel" t-ref="connect-phone-input" t-on-keyup="_onEnterPhoneNumber" placeholder="Enter name or number" autocomplete="off"/>
-                    <div aria-label="Backspace" class="fa fa-long-arrow-left o_phone_number_back" role="img" title="Backspace" t-on-click="_onClickBackSpace"/>
+                <div class="o_phone_number_content d-flex align-items-center gap-1">
+                    <select t-if="!state.inCall" class="o_tnx_country" aria-label="Dialing country" t-on-change="_countryChanged"
+                            title="Country for national numbers">
+                        <option value="">Intl</option>
+                        <option t-foreach="state.countries" t-as="c" t-key="c.code"
+                                t-att-value="c.code" t-att-selected="c.code === state.country">
+                            <t t-esc="c.code"/> +<t t-esc="c.prefix"/> · <t t-esc="c.name"/>
+                        </option>
+                    </select>
+                    <input class="o_phone_number_input" type="tel" t-ref="connect-phone-input" t-on-keyup="_onEnterPhoneNumber"
+                           t-on-input="_updateQuery" placeholder="Enter name or number" autocomplete="off" maxlength="60"/>
+                    <button class="btn btn-link px-1" title="Number details" aria-label="Number details"
+                            t-if="!state.inCall and state.phoneNumber and showDigits and !state.phoneNumber.startsWith('*')"
+                            t-on-click="() => this._showNumberCard(state.phoneNumber, false, state.country)">
+                        <i class="fa fa-info-circle"/>
+                    </button>
+                    <button aria-label="Backspace" class="btn btn-link px-1" title="Backspace" t-on-click="_onClickBackSpace">
+                        <i class="fa fa-long-arrow-left"/>
+                    </button>
                 </div>
-                <div class="o_keypad" t-if="!state.isContactList">
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">1</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">2</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">3</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">4</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">5</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">6</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">7</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">8</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">9</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">*</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">0</button>
-                    <button class="o_keypad_button" t-on-click="_onClickKeypadButton">#</button>
+                <small class="text-muted px-2" t-if="!state.inCall and state.country and state.normalized and state.normalized !== state.phoneNumber"
+                       t-esc="state.normalized"/>
+                <div t-attf-class="o_keypad {{ state.isContactList and !state.inCall ? 'o_tnx_small_keys' : '' }}" t-if="showDigits">
+                    <button class="o_keypad_button" data-key="1" aria-label="1" t-on-click="_onClickKeypadButton">
+                        <span>1</span><small></small>
+                    </button>
+                    <button class="o_keypad_button" data-key="2" aria-label="2" t-on-click="_onClickKeypadButton">
+                        <span>2</span><small>ABC</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="3" aria-label="3" t-on-click="_onClickKeypadButton">
+                        <span>3</span><small>DEF</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="4" aria-label="4" t-on-click="_onClickKeypadButton">
+                        <span>4</span><small>GHI</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="5" aria-label="5" t-on-click="_onClickKeypadButton">
+                        <span>5</span><small>JKL</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="6" aria-label="6" t-on-click="_onClickKeypadButton">
+                        <span>6</span><small>MNO</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="7" aria-label="7" t-on-click="_onClickKeypadButton">
+                        <span>7</span><small>PQRS</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="8" aria-label="8" t-on-click="_onClickKeypadButton">
+                        <span>8</span><small>TUV</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="9" aria-label="9" t-on-click="_onClickKeypadButton">
+                        <span>9</span><small>WXYZ</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="*" aria-label="*" t-on-click="_onClickKeypadButton">
+                        <span>*</span><small></small>
+                    </button>
+                    <button class="o_keypad_button" data-key="0" aria-label="0" t-on-click="_onClickKeypadButton">
+                        <span>0</span><small>+</small>
+                    </button>
+                    <button class="o_keypad_button" data-key="#" aria-label="#" t-on-click="_onClickKeypadButton">
+                        <span>#</span><small></small>
+                    </button>
                 </div>
             </div>
             <!--Dial panel-->
@@ -122,6 +165,10 @@
                             </button>
                         </div>
                     </t>
+                    <button t-if="state.callerId.phoneNumber and !state.otherLine and !state.showSecondDial"
+                            class="btn btn-link btn-sm" t-on-click="() => this._showNumberCard(state.callerId.phoneNumber)">
+                        <i class="fa fa-info-circle me-1"/>Number details
+                    </button>
                     <div t-if="state.xTransferPartner" class="o_partner_link" t-on-click="() => this._openPartner(state.xTransferPartner.partnerId)">
                         <span class="o_partner_name"><i class="fa fa-arrow-down"/></span>
                         <img alt="Avatar" class="o_partner_avatar" t-if="state.xTransferPartner.partnerId" t-att-src="state.xTransferPartner.partnerIconUrl"/>
@@ -135,7 +182,7 @@
                 </div>
             </div>
             <!--Contacts-->
-            <div t-attf-class="{{ state.isContacts || state.isContactList ? '' : 'o_hide' }} o_body_phone">
+            <div t-attf-class="{{ state.isContacts || state.isContactList ? '' : 'o_hide' }} o_body_phone o_tnx_results">
                 <Contacts bus="bus" isTransfer="state.isTransfer" isForward="state.isForward"/>
             </div>
             <!--Favorites-->

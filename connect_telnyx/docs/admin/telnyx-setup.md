@@ -1028,3 +1028,12 @@ on their own account in a selected company. Telnyx calls the chosen
 handset before connecting the destination. Check the outgoing caller ID,
 voice profile, number application and applicable carrier charges before
 using callbacks. Device selection grants no management rights.
+
+## Phone directory
+
+The web phone indexes contact and PBX names for numeric T9 search.
+Allow time on the first upgrade to compute the stored keys for large
+directories. Search respects contact rules and limits colleague extensions
+to active internal users in selected companies. A presence label describes
+Odoo activity. It is independent of SIP registration. The number card
+uses the current employee's document, composer and call history access.

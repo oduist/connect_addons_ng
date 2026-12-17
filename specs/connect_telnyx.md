@@ -1074,3 +1074,15 @@ the same list server-side and refuses revoked or unrelated selections.
 Without a selection the first provisioned priority step is used. On mobile,
 phone fields respect the click-to-call provider. The Telnyx keypad
 offers WebRTC, SIP callback and an optional native tel link.
+
+### Operator directory (ADR-075)
+
+`res.partner` and `connect.user` carry a stored trigram-indexed
+`telnyx_t9` derived from the name. `telnyx_directory` limits the result
+to ten employees and ten accessible contacts. The extension projection
+includes Odoo presence, with DND and active calls taking precedence.
+`telnyx_countries` and `telnyx_normal_number` provide explicit regional
+formatting through phonenumbers. `telnyx_caller` and
+`telnyx_number_card` resolve contacts as the operator. The card lists
+up to twelve exact-number conversations and opens normal Odoo forms and
+composers. No directory search calls the carrier.

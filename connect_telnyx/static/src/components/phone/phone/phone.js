@@ -7,6 +7,7 @@ import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
 import {Calls} from "@connect/components/calls/calls"
 import {Favorites} from "@connect_telnyx/components/phone/favorites/favorites"
+import {NumberCard} from "@connect_telnyx/components/phone/contacts/number_card"
 import {Contacts} from "@connect_telnyx/components/phone/contacts/contacts"
 import {setFocus} from "@connect_telnyx/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
@@ -104,6 +105,10 @@ export class Phone extends Component {
             isContactList: false,
             isWhatsapp: false,
             phoneNumber: '',
+            countries: [],
+            country: '',
+            normalized: '',
+            pendingNumber: false,
             callPhoneNumber: '',
             contact_search_query: '',
             user_search_query: '',
@@ -190,13 +195,19 @@ export class Phone extends Component {
 
         this.searchContacts = useDebounced((searchQuery) => {
             if (!this.state.inCall && this.state.phoneNumber === searchQuery) {
-                this.bus.trigger('busContactSearchQuery', {searchQuery})
+                this.bus.trigger('busContactSearchQuery', {searchQuery, country: this.state.country})
             }
-        }, 400)
+        }, 220)
 
         onWillStart(async () => {
             await loadJS('/connect_telnyx/static/src/lib/telnyx-webrtc.js')
 
+            this.bus.addEventListener('busTelnyxCard', ({detail}) => this._showNumberCard(detail.number, detail.partner))
+            this.bus.addEventListener('busTelnyxNormalized', ({detail}) => {
+                if (detail.query === this.state.phoneNumber && detail.country === this.state.country) {
+                    this.state.normalized = detail.number || ''
+                }
+            })
             // EVENTS
             this.bus.addEventListener('busPhoneMakeCall', ({detail}) => this.prepareCall(detail))
 
@@ -226,6 +237,9 @@ export class Phone extends Component {
 
         onMounted(() => {
             this.initUserAgent()
+            this.orm.call('connect.user', 'telnyx_countries').then(countries => {
+                this.state.countries = countries
+            }).catch(() => this.notification.add(_t("Country list unavailable."), {type: 'warning'}))
 
             const self = this
             const phoneRoot = this.phoneRoot.el
@@ -254,9 +268,9 @@ export class Phone extends Component {
                     const cy = document.documentElement.clientHeight
 
                     let left = px < 10 ? 0 : px
-                    left = left + 310 > cx ? cx - 300 : left
+                    left = Math.max(0, Math.min(left, cx - phoneRoot.offsetWidth))
                     let top = py < 10 ? 0 : py
-                    top = top + 530 > cy ? cy - 520 : top
+                    top = Math.max(0, Math.min(top, cy - phoneRoot.offsetHeight))
 
                     phoneRoot.style.left = left + "px"
                     phoneRoot.style.top = top + "px"
@@ -865,9 +879,7 @@ export class Phone extends Component {
 
     async _resolveCaller(line) {
         try {
-            const partner = await this.getPartner(line.number)
-            if (line.ended) return
-            const employee = partner ? null : await this.getUser(line.number)
+            const {partner, employee} = await this.orm.call('connect.user', 'telnyx_caller', [line.number])
             if (line.ended) return
             line.isPartner = Boolean(partner)
             line.callerId = partner ? this.computePartnerData(partner, line.number) :
@@ -879,11 +891,6 @@ export class Phone extends Component {
         } catch {
             // The number is sufficient for call control if the directory is unavailable.
         }
-    }
-
-    async getPartner(phoneNumber) {
-        const partner = await this.orm.call("res.partner", 'api_get_partner', [phoneNumber])
-        return partner.id ? partner : false
     }
 
     computePartnerData(partner, phoneNumber) {
@@ -902,10 +909,6 @@ export class Phone extends Component {
 
     computePartnerIconUrl(partnerId) {
         return `/web/image?model=res.partner&field=avatar_128&id=${partnerId}`
-    }
-
-    async getUser(phoneNumber) {
-        return await this.orm.call("connect.user", 'get_user_by_exten_number', [phoneNumber])
     }
 
     computeUserData(user, phoneNumber) {
@@ -963,22 +966,51 @@ export class Phone extends Component {
         this.bus.trigger('busCallsGetCalls')
     }
 
-    _choosePhone() {
-        if (this.state.phoneNumber) {
-            return this.prepareCall({phone: this.state.phoneNumber.replace(/[\s().-]/g, ''), choose: true})
-        }
-        this.phoneInput.el?.focus()
-        this.notification.add(_t("Enter a number first."), {type: 'info'})
+    async _showNumberCard(number, partner = false, country = '') {
+        if (!number || String(number).startsWith('*')) return
+        const card = await this.orm.call('connect.user', 'telnyx_number_card', [number, partner, country])
+        const displayed = this.state.isDisplay
+        this.state.isDisplay = false
+        this.dialog.add(NumberCard, {card, busy: Boolean(this.session),
+            call: phone => this.prepareCall({phone}),
+        }, {onClose: () => { if (!this.state.inIncoming) this.state.isDisplay = displayed }})
     }
 
-    _onClickMakeCall(ev) {
-        if (this.state.phoneNumber) {
-            this.state.callPhoneNumber = this.state.phoneNumber.replace(/\(|\)|-| /gm, '')
-            this.state.phoneNumber = ''
-            this.phoneInput.el.value = this.state.phoneNumber
-            this.prepareCall({phone: this.state.callPhoneNumber})
-        } else {
-            this.notify("The phone call has no number!", {sticky: false})
+    _countryChanged(event) {
+        this.state.country = event.target.value
+        this._updateQuery()
+    }
+
+    _choosePhone() {
+        return this._dialInput(true)
+    }
+
+    _onClickMakeCall() {
+        return this._dialInput(false)
+    }
+
+    async _dialInput(choose) {
+        const input = this.state.phoneNumber
+        if (this.state.pendingNumber || this.session) return
+        if (!input || /[^+0-9*#().\s-]/.test(input)) {
+            this.phoneInput.el?.focus()
+            this.notification.add(_t("Enter a number or choose a contact."), {type: 'info'})
+            return
+        }
+        this.state.pendingNumber = true
+        try {
+            const phone = await this.orm.call('connect.user', 'telnyx_normal_number', [input, this.state.country])
+            if (this.session || input !== this.state.phoneNumber) return
+            this.state.callPhoneNumber = phone
+            await this.prepareCall({phone, choose})
+            if (this.session && input === this.state.phoneNumber) {
+                this.state.phoneNumber = ''
+                this.phoneInput.el.value = ''
+            }
+        } catch (error) {
+            this.notification.add(error.data?.message || _t("The number could not be dialed."), {type: 'warning'})
+        } finally {
+            this.state.pendingNumber = false
         }
     }
 
@@ -1130,23 +1162,33 @@ export class Phone extends Component {
     }
 
     _onClickKeypadButton(ev) {
+        const key = ev.currentTarget.dataset.key
         if (this.state.inCall) {
-            this.sendDTMF(ev.currentTarget.textContent)
+            this.sendDTMF(key)
         } else {
-            this.state.phoneNumber += ev.currentTarget.textContent
-            this.phoneInput.el.value = this.state.phoneNumber
+            this.phoneInput.el.value += key
+            this._updateQuery()
         }
         this.phoneInput.el.focus()
     }
 
-    _onClickBackSpace(ev) {
+    _onClickBackSpace() {
         setFocus(this.phoneInput.el)
-        this.state.phoneNumber = this.state.phoneNumber.slice(0, -1)
-        this.phoneInput.el.value = this.state.phoneNumber
-        if (this.state.isContactList) {
-            this.bus.trigger('busContactSearchQuery', {searchQuery: this.phoneInput.el.value})
-        }
-        if (this.state.phoneNumber === '') this.state.isContactList = false
+        this.phoneInput.el.value = this.phoneInput.el.value.slice(0, -1)
+        this._updateQuery()
+    }
+
+    _updateQuery() {
+        if (this.state.inCall) return
+        const number = this.state.phoneNumber = this.phoneInput.el.value
+        this.state.normalized = ''
+        this.state.isContactList = number.length > 0 && !number.startsWith('*')
+        this.bus.trigger('busContactSetState', {isContact: true})
+        if (this.state.isContactList) this.searchContacts(number)
+    }
+
+    get showDigits() {
+        return this.state.inCall || !/[^+0-9*#().\s-]/.test(this.state.phoneNumber)
     }
 
     sendDTMF(key) {
@@ -1164,14 +1206,8 @@ export class Phone extends Component {
             if (this.session) this.sendDTMF(ev.key)
             return
         }
-        this.state.phoneNumber = ev.target.value
-        if (ev.key === "Enter") {
-            this._onClickMakeCall()
-            return
-        }
-        this.state.isContactList = this.state.phoneNumber !== ''
-        this.bus.trigger('busContactSetState', {isContact: true})
-        this.searchContacts(this.state.phoneNumber)
+        if (this.state.phoneNumber !== ev.target.value) this._updateQuery()
+        if (ev.key === "Enter") return this._onClickMakeCall()
     }
 
     _createPartner() {

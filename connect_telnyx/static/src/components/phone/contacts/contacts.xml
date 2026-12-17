@@ -11,7 +11,7 @@
                 <table class="o_contact_table">
                     <!-- Users -->
                     <t t-foreach="state.users" t-as="user" t-key="user.id">
-                        <tr>
+                        <tr class="o_tnx_directory_user">
                             <td class="o_contact_avatar">
                                 <img alt="Avatar" class="o_contact_avatar" t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ user.user[0] }}"/>
                             </td>
@@ -21,6 +21,8 @@
                                 </div>
                                 <div>
                                     <span class="icon-dialer_sip o_contact_phone"><t t-out="user.exten_number"/></span>
+                                    <small t-if="user.status_label" t-attf-class="d-block o_tnx_status text-truncate o_tnx_{{user.status}}"
+                                           t-esc="user.status_label"/>
                                 </div>
                             </td>
                             <td class="o_contact_call_button">
@@ -46,7 +48,7 @@
                             <td class="o_contact_avatar" t-on-click="() => this._openPartner(partner.id)">
                                 <img alt="Avatar" class="o_contact_avatar" t-attf-src="/web/image?model=res.partner&amp;field=avatar_128&amp;id={{ partner.id }}"/>
                             </td>
-                            <td class="o_contact_info" t-on-click="() => this._openPartner(partner.id)">
+                            <td class="o_contact_info" t-on-click="() => this._showCard(partner)" title="Number details">
                                 <div>
                                     <span><t t-out="partner.name"/></span>
                                     <div t-if="partner.phone_sanitized">

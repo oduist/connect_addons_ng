@@ -138,3 +138,23 @@ or touch screen the keypad and the Telnyx call action in a record
 offer a choice for each call. **Mobile dialer** opens the system dialer
 for public numbers. Those calls use your mobile plan and do not pass
 through Connect. Dial queue and mailbox codes in the web phone.
+
+## Find a contact or extension
+
+Open **Keypad** and type a name, extension or phone number. On the keypad
+use one digit per letter for T9 name matching. For example, enter
+`2264553` for Camille. Tap the phone icon beside a match to call it.
+The **Contacts** tab gives more space for search. A colleague can be on a
+call, on Do Not Disturb, or have no phone. An Odoo presence label describes
+the session and does not guarantee a handset is online.
+
+Use the country selector for a national number. Check the international
+preview before calling. **Intl** keeps the usual dialing rules. Extensions,
+international numbers starting with + or 00 and star codes keep their own
+routes.
+
+Select **Number details** next to a number or during a call. A contact name
+in search opens the same card. You can open a recent conversation, open
+or create a contact, and prepare email or SMS where available. Review the
+recipient and sender before sending. The card only shows the calls and
+contacts you can access.

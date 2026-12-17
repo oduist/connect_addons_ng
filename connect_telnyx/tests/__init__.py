@@ -26,3 +26,4 @@ from . import test_number_lifecycle
 from . import test_charges
 from . import test_dashboard
 from . import test_device
+from . import test_directory
