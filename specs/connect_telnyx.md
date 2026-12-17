@@ -399,6 +399,18 @@ destinations hang up, explicit failure statuses advance the user callflow,
 and unknown statuses fail closed); callflow-managing constraints
 (`_manage_telnyx_*`).
 
+The three `telnyx_{busy,no_answer,unreachable}_action` selections default to
+`default` (inherit `telnyx_unavailable_action` on direct calls). Overrides
+select voicemail, the validated personal assistant, a corresponding
+`telnyx_*_exten` destination or hangup. Direct Dial action URLs carry
+`attempt_id`, scoped to the call and user. Older URLs use `DialCallSid`.
+Each `connect.telnyx.user_callflow_call` stores its outcome. After all phones
+are exhausted, no-answer takes precedence over busy, then unreachable
+(failed or canceled child on a live parent, or no usable device). Replays
+reuse a pending attempt. A completed child or ended parent stops routing.
+Forwarding preserves the parent SID, clears child fields and guards against
+synchronous loops and returning to an exhausted user. See ADR-051.
+
 Only enabled Telnyx credentials qualify for outbound URI matching.
 Disabling a channel with auto-sync on revokes its remote credential.
 Changing the domain or replacing a credential connection clears obsolete
@@ -467,11 +479,12 @@ Ring users dial the users' credential SIP URIs.
 
 The `route_to_salesperson` checkbox prioritizes the assigned salesperson
 before the prompt. Match the incoming phone against contacts and require a
-single match and an active internal salesperson with a dialable Telnyx
-credential. The initial [TeXML Dial](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial/index)
+single match and an active internal salesperson. Missing credentials
+immediately select the unreachable rule. The initial [TeXML Dial](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial/index)
 uses `answerOnBridge` so an unanswered inbound leg can keep ringing.
-An unavailable destination or a failed Dial continues through the configured
-prompt, IVR, and `ring_users`. The ring group's Dial action still handles
+The combined Dial result selects the original salesperson’s override.
+By default, an eligible personal AI default takes the call, otherwise
+routing resumes the prompt, IVR and `ring_users`. The ring group's Dial action still handles
 voicemail after an unsuccessful ring.
 
 ### exten.py - `connect.telnyx.exten`
@@ -579,7 +592,7 @@ error is played into a remaining live leg (ADR-053).
 | `/telnyx/webhook/callstatus` | Call status callback |
 | `/telnyx/webhook/number` | Inbound call to a number |
 | `/telnyx/webhook/callflow/<id>/gather` | Callflow gather result |
-| `/telnyx/webhook/callflow/<id>/salesperson_action` | Continue the standard call flow after a failed salesperson Dial |
+| `/telnyx/webhook/callflow/<id>/salesperson_action` | Apply the salesperson rule or resume the standard flow |
 | `/telnyx/webhook/vm_recordingstatus` | Voicemail recording callback |
 | `/telnyx/webhook/<model>/call_action/<id>` | Dial action (dispatches to `telnyx_on_call_action` for `connect.user`) |
 | `/telnyx/webhook/recordingstatus` | Recording status callback |

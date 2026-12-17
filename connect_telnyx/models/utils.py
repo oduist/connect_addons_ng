@@ -4,7 +4,20 @@ from odoo.addons.connect.models.res_partner import format_number
 
 
 REDACTED = '[redacted]'
-FAILED_DIAL_STATUSES = frozenset({'busy', 'canceled', 'failed', 'no-answer'})
+DIAL_OUTCOMES = [('no_answer', 'No answer'), ('busy', 'Busy'), ('unreachable', 'Unreachable')]
+
+
+def dial_outcome(request):
+    """Only explicit child failures can continue a live call."""
+    parent = request.get('CallStatus')
+    if parent in ('completed', 'canceled'):
+        return None
+    return {
+        'busy': 'busy',
+        'no-answer': 'no_answer',
+        'failed': 'unreachable',
+        'canceled': 'unreachable',
+    }.get(request.get('DialCallStatus') or parent)
 
 
 def redact_telnyx_debug_payload(payload):

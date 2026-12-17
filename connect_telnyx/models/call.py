@@ -50,6 +50,12 @@ class Call(models.Model):
             return self.browse()
         return self.env['connect.channel'].sudo().search([('sid', '=', sid)], limit=1).call
 
+    def _telnyx_dial_ended(self, parent_sid):
+        # The aggregate status can be "canceled" because of a single child.
+        return bool(self and (self.answered_user or self.channels.filtered(
+            lambda leg: (leg.sid == parent_sid and leg.status in ('completed', 'canceled'))
+            or (leg.parent_channel and leg.status == 'completed'))))
+
     def _get_registration_records(self):
         self.ensure_one()
         if not self.telnyx_ai_fallback_company:

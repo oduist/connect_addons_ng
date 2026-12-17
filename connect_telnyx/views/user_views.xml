@@ -42,9 +42,27 @@
             <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="before">
                 <field name="telnyx_only_provider" invisible="1"/>
                 <field name="telnyx_unavailable_action"/>
+                <field name="telnyx_busy_action"/>
+                <field name="telnyx_busy_exten"
+                       invisible="telnyx_busy_action != 'extension'"
+                       required="telnyx_busy_action == 'extension'"
+                       domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]"
+                       options="{'no_create': True}"/>
+                <field name="telnyx_no_answer_action"/>
+                <field name="telnyx_no_answer_exten"
+                       invisible="telnyx_no_answer_action != 'extension'"
+                       required="telnyx_no_answer_action == 'extension'"
+                       domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]"
+                       options="{'no_create': True}"/>
+                <field name="telnyx_unreachable_action"/>
+                <field name="telnyx_unreachable_exten"
+                       invisible="telnyx_unreachable_action != 'extension'"
+                       required="telnyx_unreachable_action == 'extension'"
+                       domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]"
+                       options="{'no_create': True}"/>
                 <field name="telnyx_fallback_assistant"
-                       invisible="telnyx_unavailable_action != 'ai_assistant'"
-                       required="telnyx_unavailable_action == 'ai_assistant'"
+                       invisible="'ai_assistant' not in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
+                       required="'ai_assistant' in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
                        domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), ('manager', '=', id)]"
                        options="{'no_create': True}"/>
             </xpath>

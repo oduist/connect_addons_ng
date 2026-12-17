@@ -100,6 +100,29 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.direction, 'incoming')
         self.assertEqual(call.called, number.phone_number)
 
+    def test_signed_direct_dial_uses_only_its_own_attempt(self):
+        self.connect_user.telnyx_busy_action = 'voicemail'
+        call = self.env['connect.call'].create({
+            'caller': '+12025550183', 'called': '+12025550184',
+            'status': 'in-progress', 'direction': 'incoming',
+        })
+        channel = self.env['connect.channel'].create({
+            'sid': 'signed-parent', 'call': call.id, 'caller': call.caller,
+            'called': call.called, 'technical_direction': 'inbound',
+        })
+        device = self.env['connect.telnyx.user_callflow'].create({
+            'user': self.connect_user.id, 'callflow_type': 'client', 'method': 'telnyx_render_client',
+        })
+        attempt = self.env['connect.telnyx.user_callflow_call'].create({
+            'call': call.id, 'callflow': device.id,
+        })
+        path = f'/telnyx/webhook/connect.user/call_action/{self.connect_user.id}'
+        body = urlencode({'CallSid': channel.sid, 'CallStatus': 'in-progress', 'DialCallStatus': 'busy'})
+        for key, tag in [(attempt.id + 1, 'Hangup'), (attempt.id, 'Record'), (attempt.id, 'Record')]:
+            response = self._post_body(f'{path}?attempt_id={key}', body)
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNotNone(ElementTree.fromstring(response.content).find(tag))
+
     def test_signed_complex_form_uses_original_raw_body(self):
         parts = [
             'AccountSid=0c1d2e3f-4a5b-678c-9d0e-1f2a3b4c5d6e',

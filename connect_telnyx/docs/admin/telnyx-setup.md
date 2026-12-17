@@ -23,10 +23,11 @@ Open **Connect > Telnyx > Call Flows** and check **Route to Salesperson** on the
 contact's **Salesperson** to an active internal user with a configured Telnyx
 SIP or Web Phone.
 
-The flow tries the salesperson before playing its prompt. If there is no
-eligible salesperson, or their phone is busy, unreachable, or unanswered,
-the flow plays its configured prompt and continues through the usual IVR and
-ring group. If the caller hangs up during the attempt, the flow ends there.
+The flow tries the salesperson before playing its prompt. It rings their
+phones together and uses the single result returned by Telnyx. The
+[employee rules](#route-unsuccessful-employee-calls) can handle that result.
+Otherwise the flow continues through the prompt, IVR and ring group. Group
+calls always use the flow’s own rules. A caller hangup ends the attempt.
 Clear the checkbox to use the standard flow for every caller.
 
 ## AI Voice Assistants
@@ -341,13 +342,34 @@ a user prompt, callflow prompt, or custom `<Say>` is preserved.
    web-phone destination was answered, ending that leg terminates the inbound
    call.
 
-Under **Connect → Users → Call Settings**, set **When Unavailable** to
-**Voicemail** or **AI Assistant**. Leave the field blank to end direct calls
-once the user's phones are exhausted. To use an assistant, publish a Telnyx
-**Personal Receptionist** with this user as **Manager** and enable **Record Calls**
-on the assistant. A call flow with **Route to Salesperson** uses the same
-assistant for the salesperson it tried. If the salesperson has no eligible
-assistant, the call continues to the flow's prompt.
+### Route unsuccessful employee calls
+
+Open **Connect → Users → Call Settings**. Set a separate action for each outcome.
+
+| Setting | When it applies | Example |
+|---|---|---|
+| When Busy | Telnyx reports busy | Forward to a colleague’s extension |
+| On No Answer | A phone rang without an answer | Record voicemail |
+| When Unreachable | No configured device can be dialled, or the attempt failed or was canceled while the caller stayed on the line | Connect a personal AI assistant |
+
+For direct calls, Odoo tries all eligible devices in priority order first.
+If devices report different results, **On No Answer** takes precedence over
+**When Busy**, followed by **When Unreachable**. A failed attempt alone
+does not establish that the employee is offline.
+
+Choose **Use default**, **Voicemail**, **AI Assistant**, **Extension** or
+**Hang up** for each rule. For **Extension**, select a different configured
+Telnyx extension in **Forward to**. Avoid forwarding back to the same user.
+
+**Use default** preserves existing settings. Direct calls follow **Telnyx
+Default Action** (formerly **When Unavailable**). A blank default ends
+the direct call. Salesperson calls resume the original flow unless the
+default selects an eligible AI assistant. Select **Voicemail** explicitly
+on a rule to use the employee’s mailbox instead of resuming the flow.
+
+For **AI Assistant**, publish a Telnyx **Personal Receptionist** with this
+user as **Manager**, enable **Record Calls** and select it under **Personal
+AI Assistant**. All AI rules for the user share this assistant.
 
 The assistant introduces itself by the user's name and asks what the caller
 needs. The assistant audio, Telnyx AI transcript, and summary are attached to

@@ -11,9 +11,18 @@ from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.settings import debug
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
-from .utils import FAILED_DIAL_STATUSES
+from .utils import DIAL_OUTCOMES, dial_outcome
 
 logger = logging.getLogger(__name__)
+
+
+FALLBACK_ACTIONS = [
+    ('default', 'Use default'),
+    ('voicemail', 'Voicemail'),
+    ('ai_assistant', 'AI Assistant'),
+    ('extension', 'Extension'),
+    ('hangup', 'Hang up'),
+]
 
 
 class User(models.Model):
@@ -95,8 +104,22 @@ class User(models.Model):
     telnyx_uri = fields.Char('Telnyx SIP URI', compute='_get_telnyx_uri')
     telnyx_unavailable_action = fields.Selection(
         [('voicemail', 'Voicemail'), ('ai_assistant', 'AI Assistant')],
-        string='When Unavailable',
+        string='Telnyx Default Action',
+        help='For direct calls, leave blank to hang up. Salesperson calls resume the call '
+             'flow unless a personal AI assistant is selected.',
     )
+    telnyx_busy_action = fields.Selection(
+        FALLBACK_ACTIONS, string='When Busy', required=True, default='default')
+    telnyx_busy_exten = fields.Many2one(
+        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+    telnyx_no_answer_action = fields.Selection(
+        FALLBACK_ACTIONS, string='On No Answer', required=True, default='default')
+    telnyx_no_answer_exten = fields.Many2one(
+        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+    telnyx_unreachable_action = fields.Selection(
+        FALLBACK_ACTIONS, string='When Unreachable', required=True, default='default')
+    telnyx_unreachable_exten = fields.Many2one(
+        'connect.telnyx.exten', string='Forward to', ondelete='set null')
     telnyx_fallback_assistant = fields.Many2one(
         'connect.telnyx.ai_assistant', string='Personal AI Assistant', ondelete='set null',
     )
@@ -107,10 +130,24 @@ class User(models.Model):
         for user in self:
             user.telnyx_only_provider = only_provider
 
-    @api.constrains('telnyx_unavailable_action', 'telnyx_fallback_assistant')
-    def _check_telnyx_fallback_assistant(self):
-        for user in self.filtered(lambda rec: rec.telnyx_unavailable_action == 'ai_assistant'):
-            if not user._telnyx_get_fallback_assistant():
+    @api.constrains('telnyx_unavailable_action', 'telnyx_fallback_assistant',
+                    'telnyx_busy_action', 'telnyx_busy_exten',
+                    'telnyx_no_answer_action', 'telnyx_no_answer_exten',
+                    'telnyx_unreachable_action', 'telnyx_unreachable_exten')
+    def _check_telnyx_fallback_actions(self):
+        for user in self:
+            actions = [user.telnyx_unavailable_action]
+            for reason, _label in DIAL_OUTCOMES:
+                action = user[f'telnyx_{reason}_action']
+                actions.append(action)
+                if action == 'extension':
+                    exten = user[f'telnyx_{reason}_exten']
+                    target = exten and exten._stored_dst()
+                    if not target or target == user:
+                        raise ValidationError(self.env._(
+                            'Choose a configured extension that does not point back to this user.'
+                        ))
+            if 'ai_assistant' in actions and not user._telnyx_get_fallback_assistant():
                 raise ValidationError(self.env._(
                     'Choose a published Personal Receptionist for this user with recording enabled.'
                 ))
@@ -118,8 +155,7 @@ class User(models.Model):
     def _telnyx_get_fallback_assistant(self):
         self.ensure_one()
         assistant = self.sudo().telnyx_fallback_assistant
-        return assistant.filtered(lambda rec: self.telnyx_unavailable_action == 'ai_assistant'
-                                  and rec.active and rec.sid and rec.record_calls
+        return assistant.filtered(lambda rec: rec.active and rec.sid and rec.record_calls
                                   and rec.receptionist_mode == 'personal' and rec.manager == self)
 
     def _telnyx_append_fallback_assistant(self, response, call):
@@ -430,7 +466,7 @@ class User(models.Model):
     def telnyx_render_voicemail_prompt(self):
         self.ensure_one()
         environment = jinja2.Environment()
-        template = environment.from_string(self.voicemail_prompt)
+        template = environment.from_string(self.voicemail_prompt or '')
         return template.render({'user': self})
 
     def get_telnyx_greeting_message(self, response):
@@ -466,14 +502,51 @@ class User(models.Model):
             recordingStatusCallback=voicemail_record_status_url,
         )
 
-    def telnyx_render(self, request={}, params={}):
+    def _telnyx_fallback(self, response, call, reason, request, *, salesperson=False):
+        """Return TeXML, or None to resume the salesperson's original flow."""
+        self.ensure_one()
+        action = self[f'telnyx_{reason}_action']
+        if action == 'default':
+            action = self.telnyx_unavailable_action
+            if salesperson and action != 'ai_assistant':
+                return None
+        if action == 'voicemail':
+            self.telnyx_render_voicemail(response, request, {})
+        elif action == 'ai_assistant':
+            if not self._telnyx_append_fallback_assistant(response, call):
+                if salesperson:
+                    return None
+                response.hangup()
+        elif action == 'extension':
+            exten = self[f'telnyx_{reason}_exten']
+            path = self.env.context.get('telnyx_forward_path', ())
+            if exten and exten._stored_dst() and self.id not in path and len(path) < 32:
+                # The destination starts its own Dial sequence on the same parent.
+                parent = {k: v for k, v in request.items()
+                          if not k.startswith('Dial') and k != 'attempt_id'}
+                return str(exten.with_context(
+                    telnyx_forward_path=path + (self.id,)).render(request=parent))
+            response.hangup()
+        else:
+            response.hangup()
+        return response.to_xml()
+
+    def telnyx_render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
         params = dict(params or {})
+        reason = params.get('dial_outcome')
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         response = VoiceResponse()
+        if self.id in self.env.context.get('telnyx_forward_path', ()) or (
+                reason and call._telnyx_dial_ended(request.get('CallSid'))):
+            response.hangup()
+            return response.to_xml()
         if call.telnyx_ai_fallback_company:
             self._telnyx_append_fallback_assistant(response, call)
+            return response.to_xml()
+        if reason and request.get('attempt_id') and not call:
+            response.hangup()
             return response.to_xml()
         callflows = self.env['connect.telnyx.user_callflow'].sudo().search([
             ('user', '=', self.id), ('callflow_type', '!=', 'voicemail'),
@@ -488,34 +561,49 @@ class User(models.Model):
             done = attempts.search([
                 ('call', '=', call.id), ('callflow.user', '=', self.id),
             ], order='id')
-            if not done and self.greeting_message:
+            if reason and (done or request.get('attempt_id')):
+                sid = request.get('DialCallSid') or request.get('DialCallSidLegacy')
+                key = request.get('attempt_id')
+                if key:
+                    attempt = done.filtered(lambda item: str(item.id) == str(key))
+                else:
+                    attempt = done.filtered(lambda item: sid and item.dial_sid == sid) or done[-1]
+                if not attempt or (attempt.dial_sid and sid and attempt.dial_sid != sid):
+                    response.hangup()
+                    return response.to_xml()
+                if not attempt.outcome:
+                    attempt.write({'dial_sid': sid, 'outcome': reason})
+                elif attempt != done[-1] and done[-1].outcome:
+                    # An older retry must not restart a finished next leg.
+                    response.hangup()
+                    return response.to_xml()
+            elif not done and not reason and self.greeting_message:
                 self.get_telnyx_greeting_message(response)
-            dial_sid = request.get('DialCallSid')
-            replay = done.filtered(lambda attempt: dial_sid and attempt.dial_sid == dial_sid)[:1]
-            if replay:
-                next_attempt = done.filtered(lambda attempt: attempt.id > replay.id)[:1]
-                next_call_flow = next_attempt.callflow & callflows
-            else:
-                if dial_sid and done:
-                    done[-1].dial_sid = dial_sid
-                next_call_flow = (callflows - done.callflow)[:1]
-            if next_call_flow:
-                if not replay:
-                    attempts.create({'call': call.id, 'callflow': next_call_flow.id})
-                getattr(self, next_call_flow.method)(response, request, params)
+
+            pending = done.filtered(lambda item: not item.outcome)[:1]
+            if not pending and (not reason or done):
+                next_flow = (callflows - done.callflow)[:1]
+                if next_flow:
+                    pending = attempts.create({'call': call.id, 'callflow': next_flow.id})
+            if pending and pending.callflow in callflows:
+                api_url = self.env['connect.settings'].sudo().get_param('api_url')
+                params.setdefault('dial_action_url', urljoin(
+                    api_url, f'telnyx/webhook/connect.user/call_action/{self.id}?attempt_id={pending.id}'))
+                getattr(self, pending.callflow.method)(response, request, params)
                 debug(self, pretty_xml(response.to_xml()))
                 return response.to_xml()
-        else:
+            if done and not reason:
+                # Forwarding back to an already exhausted employee across webhooks.
+                response.hangup()
+                return response.to_xml()
+            outcomes = set(done.mapped('outcome'))
+            reason = next((key for key, _label in DIAL_OUTCOMES if key in outcomes), reason)
+        elif not reason:
             for flow in callflows:
                 getattr(self, flow.method)(response, request, params)
             if callflows:
                 return response.to_xml()
-
-        if self.telnyx_unavailable_action == 'voicemail':
-            self.telnyx_render_voicemail(response, request, params)
-        elif not self._telnyx_append_fallback_assistant(response, call):
-            response.hangup()
-        return response.to_xml()
+        return self._telnyx_fallback(response, call, reason or 'unreachable', request)
 
     @api.model
     def get_telnyx_client_token(self):
@@ -735,12 +823,10 @@ class User(models.Model):
         # Called by the public Dial action webhook, whose user has no
         # read access on connect.user.
         user = self.sudo().browse(record_id).exists()
-        parent_status = request.get('CallStatus')
-        dial_status = (
-            request.get('DialCallStatus') or parent_status
-        )
-        if user and parent_status not in ('completed', 'canceled') and dial_status in FAILED_DIAL_STATUSES:
-            return user.telnyx_render(request)
+        reason = dial_outcome(request)
+        if user and reason:
+            return user.telnyx_render(request, {'dial_outcome': reason})
+        dial_status = request.get('DialCallStatus') or request.get('CallStatus')
         if dial_status != 'completed':
             logger.warning(
                 'Ending Telnyx user call action %s with unexpected Dial '

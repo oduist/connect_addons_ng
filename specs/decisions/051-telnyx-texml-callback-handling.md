@@ -154,3 +154,22 @@ generated `<Dial>` omitted `record` and the call was never recorded.
   selection and recording policy cannot disagree about the originating user.
 - No schema or data migration is required by any of these rules. Existing
   malformed call records are not rewritten.
+
+## Employee routing after an unsuccessful Dial
+
+Keep the existing per-device attempts for direct calls and store the outcome
+on each attempt. A phone that rang without an answer takes precedence over a
+busy phone, which takes precedence over an unreachable one. Otherwise, a
+disconnected last device would mask the result on a reachable phone. A
+failed or canceled child leg on a live parent means unreachable for this
+attempt only. No registration lookup is required in the webhook.
+
+A salesperson Dial rings devices together and uses its single Dial result.
+Apply overrides to the salesperson originally rung. Inherit the existing
+direct-call action or salesperson continuation when there is no override.
+Group calls still belong to the flow because their result cannot identify
+one employee. Never advance on an answered leg or after caller hangup.
+
+Include the attempt ID in the direct Dial action URL so a retry without a
+child SID can still be correlated. Accept it only within the call and user
+already selected by the webhook. Older URLs continue to use the child SID.

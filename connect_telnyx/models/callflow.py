@@ -9,7 +9,7 @@ from odoo.addons.connect.models.settings import debug
 from .schedule import check_ranges, render_closed
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT
 from .texml_response import Gather, VoiceResponse, Dial, pretty_xml
-from .utils import FAILED_DIAL_STATUSES, find_partner_matches
+from .utils import dial_outcome, find_partner_matches
 
 logger = logging.getLogger(__name__)
 
@@ -209,8 +209,12 @@ class CallFlow(models.Model):
                 return closed
             caller_id = request.get('Caller') or request.get('From')
             salesperson = self._get_assigned_salesperson(caller_id)
-            uris = self._get_ring_uris(salesperson, caller_id)
             call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+            path = self.env.context.get('telnyx_forward_path', ())
+            if path and (salesperson.id in path or call.telnyx_salesperson_flow):
+                # A forwarded call must not start another salesperson loop.
+                return self._render_standard_flow(request)
+            uris = self._get_ring_uris(salesperson, caller_id)
             response = VoiceResponse()
             if uris:
                 if call and not call.telnyx_salesperson_flow:
@@ -226,8 +230,11 @@ class CallFlow(models.Model):
                 ))
                 debug(self, pretty_xml(str(response)))
                 return response
-            if salesperson and salesperson._telnyx_append_fallback_assistant(response, call):
-                return response
+            if salesperson:
+                fallback = salesperson._telnyx_fallback(
+                    response, call, 'unreachable', request, salesperson=True)
+                if fallback is not None:
+                    return fallback
         return self._render_standard_flow(request, invalid_input=invalid_input)
 
     def _build_dial(self, api_url, caller_id, uris, action_path, **attrs):
@@ -292,20 +299,21 @@ class CallFlow(models.Model):
 
     @api.model
     def _on_salesperson_call_action(self, flow_id, request):
-        parent_status = request.get('CallStatus')
-        dial_status = request.get('DialCallStatus') or parent_status
         response = VoiceResponse()
-        # A caller hanging up can leave the salesperson leg marked no-answer.
-        # Resume the IVR only while the caller leg can still continue.
-        if parent_status not in ('completed', 'canceled') and dial_status in FAILED_DIAL_STATUSES:
-            callflow = self.sudo().browse(flow_id).exists()
-            if callflow:
-                call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
-                salesperson = call.telnyx_salesperson
-                if (call.telnyx_salesperson_flow == callflow and salesperson
-                        and salesperson._telnyx_append_fallback_assistant(response, call)):
-                    return response
-                return callflow._render_standard_flow(request)
+        reason = dial_outcome(request)
+        callflow = self.sudo().browse(flow_id).exists()
+        if reason and callflow:
+            call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+            if call._telnyx_dial_ended(request.get('CallSid')):
+                response.hangup()
+                return response
+            salesperson = call.telnyx_salesperson
+            if call.telnyx_salesperson_flow == callflow and salesperson:
+                fallback = salesperson._telnyx_fallback(
+                    response, call, reason, request, salesperson=True)
+                if fallback is not None:
+                    return fallback
+            return callflow._render_standard_flow(request)
         response.hangup()
         return response
 

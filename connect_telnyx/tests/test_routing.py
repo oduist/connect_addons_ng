@@ -199,6 +199,118 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertIsNone(ElementTree.fromstring(
             self.owner.telnyx_on_call_action(self.owner.id, sip_failure)).find('Connect'))
 
+    def test_outcome_override_beats_default_and_only_unreachable_uses_ai(self):
+        self.owner.write({
+            'telnyx_unavailable_action': 'voicemail',
+            'telnyx_busy_action': 'hangup',
+            'telnyx_unreachable_action': 'ai_assistant',
+        })
+        self.owner.telnyx_render(self._request())
+        result = self.owner.telnyx_on_call_action(
+            self.owner.id, self._request(DialCallStatus='failed'))
+        self._assert_assistant(result)
+
+    def test_no_answer_wins_even_if_last_phone_failed_and_sid_missing(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
+            'telnyx_no_answer_action': 'voicemail', 'telnyx_unreachable_action': 'hangup',
+        })
+        first = ElementTree.fromstring(self.owner.telnyx_render(self._request()))
+        def callback(xml, status):
+            query = xml.find('Dial').get('action').split('?')[1]
+            return self.owner.telnyx_on_call_action(self.owner.id, self._request(
+                DialCallStatus=status, attempt_id=parse_qs(query)['attempt_id'][0]))
+        second = callback(first, 'no-answer')
+        self.assertIn('other-device', second)
+        self.assertEqual(callback(first, 'no-answer'), second)
+        last = callback(ElementTree.fromstring(second), 'failed')
+        self.assertIn('<Record', last)
+        self.assertEqual(callback(ElementTree.fromstring(second), 'failed'), last)
+        self.assertIn('<Hangup', callback(first, 'no-answer'))
+        self.assertFalse(self.call.telnyx_ai_fallback_user)
+
+    def test_busy_wins_over_canceled_child_on_live_parent(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
+            'telnyx_busy_action': 'voicemail', 'telnyx_unreachable_action': 'hangup',
+        })
+        self.owner.telnyx_render(self._request())
+        self.call.status = 'canceled'
+        self.assertIn('<Dial', self.owner.telnyx_on_call_action(self.owner.id, self._request(
+            DialCallStatus='canceled', DialCallSid='failed-web')))
+        self.assertIn('<Record', self.owner.telnyx_on_call_action(self.owner.id, self._request(
+            DialCallStatus='busy', DialCallSid='busy-sip')))
+
+    def test_no_phones_and_forward_loop(self):
+        other = self._create_web_phone_user('other_employee')
+        for user, number in [(self.owner, '4301'), (other, '4302')]:
+            self.env['connect.telnyx.exten'].create({
+                'number': number, 'dst': f'connect.user,{user.id}',
+            })
+            user.with_context(no_telnyx_create=True).telnyx_client_username = False
+        self.owner.write({'telnyx_unreachable_action': 'extension',
+                          'telnyx_unreachable_exten': other.telnyx_exten.id})
+        other.telnyx_unreachable_action = 'voicemail'
+        self.assertIn('<Record', self.owner.telnyx_render(self._request()))
+        other.write({'telnyx_unreachable_action': 'extension',
+                     'telnyx_unreachable_exten': self.owner.telnyx_exten.id})
+        self.assertIn('<Hangup', self.owner.telnyx_render(self._request()))
+
+    def test_forward_starts_fresh_attempt_and_never_rings_exhausted_owner(self):
+        other = self._create_web_phone_user('second_employee')
+        for user, number in [(self.owner, '4303'), (other, '4304')]:
+            self.env['connect.telnyx.exten'].create({
+                'number': number, 'dst': f'connect.user,{user.id}',
+            })
+        for user, dest in [(self.owner, other), (other, self.owner)]:
+            user.write({'telnyx_busy_action': 'extension', 'telnyx_busy_exten': dest.telnyx_exten.id})
+        self.owner.telnyx_render(self._request())
+        request = self._request(DialCallStatus='busy', DialCallSid='original')
+        forwarded = self.owner.telnyx_on_call_action(self.owner.id, request)
+        self.assertIn(other.telnyx_client_username, forwarded)
+        self.assertEqual(self.owner.telnyx_on_call_action(self.owner.id, request), forwarded)
+        result = other.telnyx_on_call_action(other.id, self._request(
+            DialCallStatus='busy', DialCallSid='forwarded'))
+        self.assertIn('<Hangup', result)
+
+    def test_invalid_fallback_settings(self):
+        for vals in [
+            {'telnyx_busy_action': 'extension'},
+            {'telnyx_no_answer_action': 'ai_assistant', 'telnyx_unavailable_action': False,
+             'telnyx_fallback_assistant': False},
+        ]:
+            with self.subTest(vals=vals), self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.owner.write(vals)
+
+    def test_salesperson_uses_override_before_default_flow(self):
+        self.owner.write({
+            'telnyx_unavailable_action': 'voicemail', 'telnyx_busy_action': 'hangup',
+            'telnyx_no_answer_action': 'voicemail', 'telnyx_unreachable_action': 'voicemail',
+        })
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Sales overrides', 'route_to_salesperson': True,
+            'prompt_message': 'Main menu',
+        })
+        self.assertIn('<Dial', str(flow.render(self._request())))
+        self.partner.user_id = False
+        for status, tag in [('busy', '<Hangup'), ('no-answer', '<Record'), ('failed', '<Record')]:
+            result = str(flow._on_salesperson_call_action(flow.id, self._request(DialCallStatus=status)))
+            self.assertIn(tag, result)
+            self.assertNotIn('Main menu', result)
+        self.owner.telnyx_no_answer_action = 'default'
+        self.assertIn('Main menu', str(flow._on_salesperson_call_action(
+            flow.id, self._request(DialCallStatus='no-answer'))))
+
+    def test_stale_callback_after_parent_hangup_or_answer(self):
+        self.owner.telnyx_render(self._request())
+        self.channel.status = 'completed'
+        request = self._request(DialCallStatus='busy')
+        self.assertIn('<Hangup', self.owner.telnyx_on_call_action(self.owner.id, request))
+        self.channel.status = 'in-progress'
+        self.call.answered_user = self.owner.user
+        self.assertIn('<Hangup', self.owner.telnyx_on_call_action(self.owner.id, request))
+        self.assertFalse(self.call.telnyx_ai_fallback_user)
+
     def test_salesperson_uses_the_person_who_was_rung(self):
         flow = self.env['connect.telnyx.callflow'].create({
             'name': 'Personal assistant fallback', 'route_to_salesperson': True,
