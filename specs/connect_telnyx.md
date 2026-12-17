@@ -433,6 +433,25 @@ blocked as loops. Call-progress mapping retains the initial channel parties,
 direction, parent, status and duration when a later callback omits them
 (ADR-051).
 
+### Working hours on numbers and call flows
+
+Both models own optional `schedule_id` (core `connect.schedule`),
+`closed_exten` (Telnyx extension), `closed_message` and inclusive integer
+limits `month_from` / `month_to` (1–12), `day_from` / `day_to` (1–31).
+The defaults cover all dates. A decreasing range wraps across the year
+or month boundary. No schedule preserves the existing route.
+
+`models/schedule.py::render_closed` evaluates `get_status(at_dt)` and both
+date ranges at the same instant in the calendar time zone. Only an open
+route continues to the number destination (including a matching extension)
+or the call flow's salesperson and IVR. A closed route renders the closed
+extension or says the holiday prompt or local message and hangs up. Missing
+messages yield a bare Hangup. A flow constraint rejects closed-route loops.
+The render context also stops cycles introduced later by extension edits
+and limits each closed chain to 32 hops. No webhook parameters control that
+guard. IVR retries and salesperson callbacks stay within the original flow.
+Schedule-only number writes issue no provider updates. See ADR-037.
+
 ### outgoing_callerid.py - `connect.telnyx.outgoing_callerid`
 
 Owned numbers only (no Telnyx validation API): `number` (E.164

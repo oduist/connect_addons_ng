@@ -7,6 +7,7 @@
             <list>
                 <field name="name"/>
                 <field name="exten_number" string="Extension"/>
+                <field name="schedule_id" optional="hide"/>
             </list>
         </field>
     </record>
@@ -35,6 +36,33 @@
                         <group string="Voicemail">
                             <field name="voicemail_enabled"/>
                             <field name="voicemail_prompt" invisible="not voicemail_enabled"/>
+                        </group>
+                    </group>
+                    <group string="Working Hours">
+                        <group>
+                            <field name="schedule_id" placeholder="Always open"/>
+                            <label for="month_from" string="Months" invisible="not schedule_id"/>
+                            <div class="o_row" invisible="not schedule_id">
+                                <field name="month_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="month_to" class="oe_inline"/>
+                            </div>
+                            <label for="day_from" string="Days of Month" invisible="not schedule_id"/>
+                            <div class="o_row" invisible="not schedule_id">
+                                <field name="day_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="day_to" class="oe_inline"/>
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="not schedule_id">
+                                Open during calendar hours within both ranges.
+                                Use 11 to 2 for November through February.
+                            </div>
+                        </group>
+                        <group string="When Closed" invisible="not schedule_id">
+                            <field name="closed_exten" domain="[('model', '!=', False)]"
+                                   placeholder="Play a message and hang up"/>
+                            <field name="closed_message" invisible="closed_exten"
+                                   placeholder="Leave empty to hang up silently"/>
                         </group>
                     </group>
                     <group string="Gather Settings" invisible="not gather_input">

@@ -3,8 +3,10 @@ import logging
 import re
 from urllib.parse import urljoin
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 from odoo.addons.connect.models.res_partner import strip_number
 from odoo.addons.connect.models.settings import debug
+from .schedule import check_ranges, render_closed
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT
 from .texml_response import Gather, VoiceResponse, Dial, pretty_xml
 from .utils import FAILED_DIAL_STATUSES, find_partner_matches
@@ -58,6 +60,33 @@ class CallFlow(models.Model):
         help='Enable callflow voicemail after no callflow action handles the '
              'caller. Requires a voicemail prompt.')
     gather_action_url = fields.Char(compute='_get_gather_action_url')
+
+    schedule_id = fields.Many2one(
+        'connect.schedule', string='Working Schedule', ondelete='restrict',
+        help='Leave empty to use the normal route at all times.')
+    month_from = fields.Integer(default=1, required=True)
+    month_to = fields.Integer(default=12, required=True)
+    day_from = fields.Integer(default=1, required=True)
+    day_to = fields.Integer(default=31, required=True)
+    closed_exten = fields.Many2one(
+        'connect.telnyx.exten', string='Closed Extension', ondelete='restrict',
+        help='Leave empty to play the holiday or closed message and hang up.')
+    closed_message = fields.Text(
+        help='A holiday message takes priority. Leave empty to hang up silently.')
+
+    @api.constrains('month_from', 'month_to', 'day_from', 'day_to')
+    def _check_schedule_ranges(self):
+        check_ranges(self)
+
+    @api.constrains('schedule_id', 'closed_exten')
+    def _check_closed_route(self):
+        for flow in self:
+            seen = set()
+            while flow and flow.schedule_id and flow.closed_exten.model == self._name:
+                if flow.id in seen:
+                    raise ValidationError('The closed extension leads back to the same call flow.')
+                seen.add(flow.id)
+                flow = flow.closed_exten._stored_dst()
 
     def create_extension(self):
         self.ensure_one()
@@ -175,6 +204,9 @@ class CallFlow(models.Model):
         request = request or {}
         invalid_input = (params or {}).get('invalid_input')
         if not invalid_input:
+            closed = render_closed(self, request, params)
+            if closed is not None:
+                return closed
             caller_id = request.get('Caller') or request.get('From')
             salesperson = self._get_assigned_salesperson(caller_id)
             uris = self._get_ring_uris(salesperson, caller_id)

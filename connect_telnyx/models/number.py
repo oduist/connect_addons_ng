@@ -5,6 +5,7 @@ from odoo import fields, models, api
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
+from .schedule import check_ranges, render_closed
 from .settings import format_connect_response
 from .utils import format_telnyx_debug_payload
 
@@ -36,6 +37,23 @@ class Number(models.Model):
         'connect.telnyx.ai_assistant', string='AI Assistant',
         ondelete='set null',
     )
+
+    schedule_id = fields.Many2one(
+        'connect.schedule', string='Working Schedule', ondelete='restrict',
+        help='Leave empty to use the normal route at all times.')
+    month_from = fields.Integer(default=1, required=True)
+    month_to = fields.Integer(default=12, required=True)
+    day_from = fields.Integer(default=1, required=True)
+    day_to = fields.Integer(default=31, required=True)
+    closed_exten = fields.Many2one(
+        'connect.telnyx.exten', string='Closed Extension', ondelete='restrict',
+        help='Leave empty to play the holiday or closed message and hang up.')
+    closed_message = fields.Text(
+        help='A holiday message takes priority. Leave empty to hang up silently.')
+
+    @api.constrains('month_from', 'month_to', 'day_from', 'day_to')
+    def _check_schedule_ranges(self):
+        check_ranges(self)
 
     @api.model
     def get_number_app(self):
@@ -118,6 +136,9 @@ class Number(models.Model):
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
+        if vals.keys() <= {'schedule_id', 'month_from', 'month_to', 'day_from',
+                           'day_to', 'closed_exten', 'closed_message'}:
+            return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
         client = self.env['connect.settings'].get_telnyx_client()
@@ -174,6 +195,11 @@ class Number(models.Model):
         self.ensure_one()
         if not self.env["oduist.license"].check_license('connect'):
             return '<Response><Say>Service unavailable.</Say></Response>'
+        closed = render_closed(self, request, params)
+        if closed is not None:
+            return closed
+        if not self.destination:
+            return self._render_matching_extension(self.phone_number, request, params)
         if self.destination == 'texml' and self.texml:
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
@@ -206,14 +232,17 @@ class Number(models.Model):
         """
         dialed = request.get('Called') or request.get('To') or ''
         number = self.sudo().search([('phone_number', '=', dialed)], limit=1)
-        if number and number.destination:
+        if number:
             return number.render(request=request, params=params)
+        return number._render_matching_extension(dialed, request, params)
+
+    def _render_matching_extension(self, dialed, request, params):
         # Numbers may also be routed through an extension carrying the
         # number itself, the way SIP subdomain calls are.
         exten = self.env['connect.telnyx.exten'].sudo().search(
             [('number', '=', dialed)], limit=1)
         if exten:
             return exten.render(request=request, params=params)
-        if not number:
+        if not self:
             return '<Response><Say>Number not found. Goodbye!</Say></Response>'
-        return number.render(request=request, params=params)
+        return '<Response><Say>Number not configured. Goodbye!</Say></Response>'

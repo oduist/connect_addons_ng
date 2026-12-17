@@ -353,6 +353,31 @@ The assistant introduces itself by the user's name and asks what the caller
 needs. The assistant audio, Telnyx AI transcript, and summary are attached to
 the original call record. Access requires the call's company and caller contact.
 
+### Route calls by working hours
+
+1. In **Connect → Configuration → Working Schedules**, choose a calendar
+   with the correct time zone. Add public holidays and special working days
+   as needed. For a night shift, enter one interval ending at midnight and
+   another starting at midnight on the following day.
+2. Open **Connect → Telnyx → Numbers** or **Call Flows**. Under **Working
+   Hours**, select the **Working Schedule**. With no schedule the normal
+   route always applies. Saving the schedule needs no Telnyx sync.
+3. Keep **Months** at 1 through 12 and **Days of Month** at 1 through 31
+   for year-round service. Both ranges include their endpoints and use
+   local dates. For a winter service use 11 through 2. A day range of 25
+   through 5 covers the end of one month and the start of the next.
+4. Choose a **Closed Extension** for a user, another flow, an AI assistant
+   or a TeXML app. Otherwise Odoo plays the holiday message if present,
+   or the **Closed Message**, then hangs up. With both messages empty it
+   hangs up silently.
+
+The number is checked first. When open it continues to its normal destination.
+A call flow applies its own schedule before trying a salesperson or playing
+its menu, including when dialled by extension. A special working day replaces
+the calendar hours and holidays for that date. The two date ranges still
+apply. An IVR retry or an unanswered salesperson call continues in the
+original flow even if the office has just closed.
+
 ### Using the web phone
 
 Search contacts by name or phone number. Press **Enter** to dial the number
