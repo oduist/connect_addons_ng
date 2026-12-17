@@ -881,3 +881,5 @@ GET `/telnyx/mailbox/message/<id>/audio` checks the message as the current
 user, refreshes the provider URL, streams into a bounded buffer and serves
 private, uncached audio with HTTP range support. The call widget and email
 never receive the signed media URL.
+The general recording callback ignores mailbox legs and their recording IDs,
+including deliveries before the private voicemail callback.

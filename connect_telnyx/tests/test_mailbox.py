@@ -93,7 +93,7 @@ class TestTelnyxMailbox(TelnyxTestCommon):
             second.write({'company_id': self.env.company.id})
 
     def test_config_checks(self):
-        for values in ({'kind': 'shared'}, {'owner_id': self.first.user.id, 'kind': 'shared'},
+        for values in ({'kind': 'shared'}, {'owner_id': self.other.user.id, 'kind': 'shared'},
                        {'owner_id': self.other.user.id, 'max_seconds': 0},
                        {'owner_id': self.other.user.id, 'greeting': ' '}):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():

@@ -294,6 +294,8 @@ class TestTelnyxWebhookSignature(HttpCase):
         data = urlencode({'CallSid': sid, 'RecordingSid': 'vm_test_1', 'RecordingDuration': '9',
                           'RecordingStatus': 'completed', 'mailbox_id': '0'})
         self._post_body(path, data, sign=False)
+        self._post_body('/telnyx/webhook/recordingstatus', data)
+        self.assertFalse(self.env['connect.recording'].search([('sid', '=', 'vm_test_1')]))
         self.assertFalse(self.env['connect.telnyx.voicemail'].search([('call_id', '=', call.id)]))
         for _ in range(2):
             self.assertEqual(self._post_body(path, data).status_code, 200)

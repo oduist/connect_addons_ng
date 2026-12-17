@@ -146,6 +146,13 @@ class Recording(models.Model):
             self,
             'On recording status: %s' % format_telnyx_debug_payload(params),
         )
+        # Signed TeXML callbacks cover the body, but not the destination URL.
+        # A mailbox event must never be copied into the shared call ledger.
+        call = self.env['connect.call']._telnyx_call_for_sid(params.get('CallSid'))
+        if ((call and call.telnyx_mailbox_sid == params.get('CallSid'))
+                or self.env['connect.telnyx.voicemail'].search_count([
+                    ('recording_id', '=', params.get('RecordingSid'))], limit=1)):
+            return True
         existing = self.search([
             ('telnyx_recording_id', '=', params['RecordingSid']),
             ('sid', '=', params['RecordingSid']),
