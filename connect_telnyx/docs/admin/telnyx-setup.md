@@ -728,12 +728,15 @@ Open the queue and choose **Waiting calls**. The list shows callers
 visible in your selected companies, time spent in the queue and the time
 left. A Connect administrator can select a free agent for a waiting
 caller and choose **Offer call**. This may put the selected call ahead
-of others for one attempt. It never interrupts a call that is ringing.
+of others for one attempt. You can try the same agent again after a
+missed call. It never interrupts a call that is ringing.
 
 **Offer requested** means Odoo reserved the agent for the next queue
 check. Allow one retry interval plus provider latency. **Ringing** means
 Odoo sent the dialing instructions. The employee still needs to answer
-the phone. If the agent becomes unavailable, normal distribution resumes.
+the phone. If the agent becomes unavailable or the next check arrives
+more than five seconds after the retry interval, the reservation expires
+and normal distribution resumes.
 The list refreshes automatically. A new attempt clears an obsolete
 selection. Offers stop in the last five seconds of the wait.
 

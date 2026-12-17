@@ -876,7 +876,9 @@ available member. It serializes on the queue revision and bounds the
 employee reservation by the deadline and retry interval plus five seconds.
 The next Redirect consumes the choice once. Recheck availability and
 registration. On failure release the reservation and apply FIFO. A manual
-offer does not move the round-robin cursor. The standard child callback
+offer can retry an eligible agent from the current attempt history without
+moving the round-robin cursor. A late callback cannot clear another
+call's reservation. The standard child callback
 settles the answer and strategy scores. Agent read rights do not change.
 
 ### My Queues

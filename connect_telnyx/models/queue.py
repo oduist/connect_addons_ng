@@ -198,8 +198,7 @@ class Queue(models.Model):
                                and u._queue_presence(self)['state'] == 'ready')
         return users - users._queue_busy(now, call)
 
-    def _candidates(self, call, now):
-        users = self._ready_agents(now, call)
+    def _candidates(self, call, users):
         if self.strategy == 'all' or not users:
             return users
         tried = call.telnyx_queue_step.get('tried', [])
@@ -347,9 +346,11 @@ class Queue(models.Model):
         if not wait and remaining >= 5:
             first = self._waiting(now).filtered(lambda c: c.telnyx_queue_state == 'waiting')[:1]
             if first == call or target:
-                users = self._candidates(call, now)
-                target &= users
-                users = target | users if first == call else target
+                # A deliberate second offer may target a previously tried
+                # agent. The automatic rotation still prefers fresh agents.
+                ready = self._ready_agents(now, call)
+                target &= ready
+                users = target | self._candidates(call, ready) if first == call else target
                 adapter = self.env['connect.telnyx.callflow']
                 agents = self.env['connect.user']
                 deadline = monotonic() + REGISTRATION_BUDGET

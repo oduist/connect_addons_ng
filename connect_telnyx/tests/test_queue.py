@@ -218,6 +218,9 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertEqual(call.telnyx_queue_agent, self.first)
 
     def test_dispatch_one_waiting_call_to_selected_employee(self):
+        clock = patch.object(fields.Datetime, 'now', return_value=fields.Datetime.now())
+        clock.start()
+        self.addCleanup(clock.stop)
         self.queue.write({'strategy': 'all', 'paused': [(6, 0, (self.first | self.second).ids)]})
         first, _ = self.enter('queue-a')
         second, _ = self.enter('queue-b')
@@ -246,6 +249,37 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertEqual(self.second.telnyx_reserved_call, second)
         with self.assertRaises(UserError):
             self.queue.offer_waiting_call(first.id, 1, self.second.id)
+
+    def test_expired_offer_yields_to_fifo_and_a_new_reservation(self):
+        self.queue.paused = self.first | self.second
+        first, _ = self.enter('queue-a')
+        second, _ = self.enter('queue-b')
+        self.queue.paused = self.first
+        now = fields.Datetime.now()
+        with patch.object(fields.Datetime, 'now', return_value=now):
+            self.queue.offer_waiting_call(second.id, 0, self.second.id)
+            self.assertEqual(self.second.telnyx_reserved_until, now + timedelta(seconds=self.queue.retry + 5))
+        after = now + timedelta(seconds=self.queue.retry + 6)
+        with patch.object(fields.Datetime, 'now', return_value=after):
+            self.assertIn(self.second.telnyx_client_username, self.advance(0))
+            self.assertEqual(self.second.telnyx_reserved_call, first)
+            self.assertIn('<Pause', self.advance(0, sid='queue-b'))
+            self.assertNotIn('offer', second.telnyx_queue_step)
+            self.assertEqual(self.second.telnyx_reserved_call, first)
+
+    def test_dispatch_can_retry_an_available_agent_outside_rotation(self):
+        self.queue.strategy = 'rotate'
+        call, xml = self.enter()
+        self.assertIn(self.first.telnyx_client_username, xml)
+        self.assertIn('<Redirect', self.advance(0, 'no-answer'))
+        self.assertEqual(call.telnyx_queue_step['tried'], [self.first.id])
+        with patch.object(fields.Datetime, 'now', return_value=fields.Datetime.now()):
+            self.queue.offer_waiting_call(call.id, 1, self.first.id)
+            self.assertIn(self.first.telnyx_client_username, self.advance(1))
+        self.assertEqual(call.telnyx_queue_step['agents'], [self.first.id])
+        self.assertEqual(self.queue.last_offered, self.first)
+        self.assertIn('<Redirect', self.advance(2, 'no-answer'))
+        self.assertIn(self.second.telnyx_client_username, self.advance(3))
 
     def test_dispatch_respects_absence_timeout_and_cancel(self):
         self.queue.write({'strategy': 'rotate', 'paused': [(6, 0, (self.first | self.second).ids)]})
