@@ -1195,3 +1195,27 @@ private response supports byte ranges and bypasses caches. A failed
 archive read falls back to the existing protected provider endpoint.
 Transcription uses the same verified bytes via the core media hook.
 Telnyx continues to own the original.
+
+## Transcription and private results (ADR-079)
+
+`models/analysis.py` extends the existing settings and recording models.
+`telnyx_analysis_mode` is company-dependent (legacy, manual, off).
+The company is resolved from the call, channel, partner, called user or
+current company. A neutralized or moved installation disallows processing.
+A Telnyx recording ID or source `telnyx-ai` identifies managed records.
+`telnyx_private_analysis` is captured in `telnyx_analysis_restricted`
+before core constraints execute. Private siblings are excluded both as
+publishers and as candidates for the latest shareable results on a call.
+
+Only administrators with recording write access can invoke
+`action_telnyx_request_analysis`. It sets `telnyx_analysis_requested` and
+the core pending flag. The authorization expires when the flag clears.
+`telnyx_analysis_state` controls the available actions. A job rechecks
+company policy, reuses available transcripts and never sends assistant
+audio for recognition. The assistant importer can still store insights.
+A late provider result wins over a local summary attempt.
+
+Private cleanup removes the local link and attachment, preserves the
+restricted row, and marks `telnyx_media_purged` to prevent reattachment.
+The storage worker observes the additional archive opt-in. The original
+at Telnyx is untouched. No new models or groups are required.

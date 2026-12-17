@@ -221,3 +221,25 @@ class TestRecordingArchive(TelnyxTestCommon):
             with self.assertRaises(UserError):
                 self.real_source(self.rec)
             fetch.assert_not_called()
+
+    def test_private_archive_cleanup_keeps_restricted_results(self):
+        self.settings.telnyx_private_analysis = True
+        self.rid = str(uuid4())
+        self.rec = self.recordings.create({
+            'call': self.call.id, 'channel': self.channel.id, 'call_sid': self.channel.sid,
+            'sid': self.rid, 'telnyx_recording_id': self.rid, 'telnyx_callback_key': self.rid,
+            'called_user': self.actor.user.id, 'status': 'completed', 'media_url': '/connect/recording/1',
+        })
+        self.queue()
+        self.rec._cron_telnyx_archive()
+        self.rec.transcript = 'Only visible to the recording owner and admins.'
+        self.settings.delete_recording_after_transcription = True
+        self.settings.telnyx_archive_cleanup = True
+        self.rec._delete_after_successful_transcription()
+        self.assertEqual(self.rec.telnyx_archive_state, 'removing')
+        self.rec._cron_telnyx_archive()
+        self.assertFalse(self.blob.data)
+        self.assertTrue(self.rec.telnyx_media_purged)
+        self.assertFalse(self.rec.media_url)
+        self.assertTrue(self.rec.transcript)
+        self.assertFalse(self.call.transcript)

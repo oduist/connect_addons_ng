@@ -1152,3 +1152,37 @@ takes effect only with **Also delete archived copies after transcription**.
 After successful analysis Odoo waits for confirmed cloud removal before
 deleting the Odoo recording. The transcript and summary remain on the call.
 This never orders deletion of the carrier's original.
+
+## Control transcription by company
+
+Select the company in Odoo, then open **Telnyx → Settings → Recordings**.
+Recording the audio and processing it with OpenAI are separate choices.
+
+| Telnyx transcription and summaries | Effect |
+|---|---|
+| Use Connect settings | Default. Follow **Transcribe Calls** for automatic jobs. An administrator may request a job manually. |
+| Administrator requests only | Keep automatic jobs off. An administrator opens the recording and confirms a request. |
+| No OpenAI processing | Block new requests and skip outstanding jobs when the worker picks them up. |
+
+The worker rechecks the recording company's policy. A neutralized database
+or a changed account binding blocks new analysis. Changing the policy
+cannot recall a request already sent. Telnyx assistant transcripts and
+insights are imported in every mode.
+
+**Keep results on the recording only** applies when a recording is created.
+Its text and summary are visible to the recording's authorized readers.
+They stay out of call history, contact chatter and linked documents. A later
+change to the setting cannot republish private results or retract earlier
+copies. Enable this setting before the first call that needs it.
+
+From **Connect → Calls → Recordings**, use **Queue transcription** for
+audio or **Queue summary** for an existing transcript. Confirm possible
+OpenAI charges. The Connect transcription job must be active. After a
+failure, fix the cause and choose **Retry analysis**. An existing transcript
+is reused. Short transcripts under eight words need no summary. A result
+already provided by the assistant takes precedence.
+
+After successful processing, **Delete Recording After Transcription**
+can remove the Odoo audio and preserve private text on the recording.
+An archived copy requires the additional archive cleanup setting. Keep
+the retention policy for the original at Telnyx configured separately.

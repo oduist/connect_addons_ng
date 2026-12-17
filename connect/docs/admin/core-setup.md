@@ -33,8 +33,8 @@ Connect uses OpenAI for automatic call transcription and summarization.
     3. Audio is sent to OpenAI Whisper API for speech-to-text
     4. The estimated Whisper cost is stored from OpenAI's processed duration
     5. The transcript is sent to the selected summary model with the summary prompt
-    6. The transcript and summary are saved permanently on the call record
-    7. If **Delete Recording After Transcription** is enabled, the successfully processed Odoo recording is deleted
+    6. Shareable transcripts and summaries are saved on the call
+    7. If **Delete Recording After Transcription** is enabled, cleanup follows the recording storage policy
     8. If enabled, the summary is posted to the same chatters as the call log
        (see *Calls → Where calls are logged*). Very short transcripts
        (under eight words) are not summarized.
@@ -47,8 +47,12 @@ Connect uses OpenAI for automatic call transcription and summarization.
 
     Automatic deletion only applies to recordings linked to a call and only
     after successful transcription and summarization. Failed or unlinked
-    recordings are kept. This setting removes the Odoo row and any Odoo-managed
-    attachment; configure provider-side audio retention separately.
+    recordings are kept. A provider can keep private results on the recording
+    while clearing the audio. Configure provider retention separately.
+
+    A failed job displays the processing step and error type. Check media
+    access, credentials and service availability before requesting a retry.
+    Exception messages can contain private text and are omitted.
 
 
 ## PBX Users

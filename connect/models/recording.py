@@ -59,7 +59,7 @@ class Recording(models.Model):
     else:
         recording_widget = fields.Char(compute='_get_recording_widget', string='Recording')
     transcript = fields.Text()
-    transcription_token = fields.Char()
+    transcription_token = fields.Char(groups='connect.group_admin,connect.group_webhook', copy=False)
     transcription_error = fields.Char()
     # Work-queue flag for automatic transcription or summary-only processing.
     transcription_pending = fields.Boolean(default=False, copy=False)
@@ -103,6 +103,8 @@ class Recording(models.Model):
         # recording store; without a timeout a hung endpoint
         # pins the worker.
         url = self._get_media_download_url()
+        if not url:
+            raise ValidationError('The recording is temporarily unavailable.')
         auth = self.env['connect.settings'].sudo().get_media_auth(url)
         response = requests.get(url, auth=auth, stream=True, timeout=30)
         response.raise_for_status()
@@ -142,9 +144,8 @@ class Recording(models.Model):
             if self._is_summarizable(segments):
                 result.update(self.make_summary(client, summary_prompt, segments))
             result.setdefault('transcription_error', False)
-        except Exception as e:
-            logger.exception(f'Transcribe error: {e}')
-            result['transcription_error'] = str(e)
+        except Exception as error:
+            result['transcription_error'] = self._analysis_error('Transcription', error)
         finally:
             # NamedTemporaryFile(delete=False) is not auto-removed; drop the
             # downloaded audio so /tmp does not grow without bound.
@@ -230,9 +231,14 @@ class Recording(models.Model):
             response = client.chat.completions.create(**completion_params)
             logger.info('%s', response.usage)
             return {'summary': response.choices[0].message.content.strip('\n\n')}
-        except Exception as e:
-            logger.exception(f'Summary error: {e}')
-            return {'transcription_error': str(e)}
+        except Exception as error:
+            return {'transcription_error': self._analysis_error('Summary', error)}
+
+    def _analysis_error(self, operation, error):
+        # Exception messages may contain a signed URL, a prompt or private text.
+        message = '%s failed (%s)' % (operation, type(error).__name__)
+        logger.warning('%s for recording %s', message, self.id)
+        return message
 
     @api.model
     def _is_summarizable(self, transcript):
@@ -252,10 +258,14 @@ class Recording(models.Model):
         """Whether this recording receives its transcript from the provider."""
         return False
 
+    def _summary_only(self):
+        """Do not send the recording to speech recognition."""
+        return self._uses_provider_transcript()
+
     def get_transcript(self, fail_silently=False):
         self._check_transcription_access()
-        provider_transcript = self._uses_provider_transcript()
-        if provider_transcript and (self.summary or not self._is_summarizable(self.transcript)):
+        summary_only = self._summary_only()
+        if summary_only and (self.summary or not self._is_summarizable(self.transcript)):
             return False
         openai_key = self.env['connect.settings'].sudo().get_param('openai_api_key')
         if not openai_key:
@@ -266,13 +276,15 @@ class Recording(models.Model):
                 raise ValidationError('OpenAI key is not set!')
         pbx_user = self.call.answered_pbx_user or self.call.caller_pbx_user
         summary_prompt = pbx_user.summary_prompt or self.env['connect.settings'].get_param('summary_prompt')
-        if provider_transcript:
+        if summary_only:
             try:
                 client = self.env['connect.settings'].get_openai_client()
                 result = self.make_summary(client, summary_prompt, self.transcript)
             except Exception as error:
-                logger.exception('Could not summarize provider transcript for recording %s', self.id)
-                result = {'transcription_error': str(error)}
+                result = {'transcription_error': self._analysis_error('Summary', error)}
+            if self.summary:
+                # Keep an insight delivered by the provider during a retry.
+                return False
             result.setdefault('transcription_error', False)
             result['transcription_pending'] = False
             self.write(result)
@@ -320,6 +332,10 @@ class Recording(models.Model):
         )
         if not delete_recording:
             return False
+        return self._remove_processed_audio()
+
+    def _remove_processed_audio(self):
+        """Providers may need to preserve the record that owns the results."""
         self.unlink()
         return True
 
@@ -384,6 +400,10 @@ class Recording(models.Model):
         self._sync_analysis_to_call()
         return super().unlink()
 
+    def _auto_transcribe(self):
+        """Provider policy can further restrict the global opt-in."""
+        return not self.transcript
+
     @api.model_create_multi
     def create(self, vals_list):
         if self.env.context.get('skip_transcription'):
@@ -398,7 +418,7 @@ class Recording(models.Model):
             # duplicate processing) and was only survivable via a
             # mid-create cr.commit() that broke the caller transaction's
             # atomicity. The flag is the cron's work queue instead.
-            recs.filtered(lambda r: not r.transcript).transcription_pending = True
+            recs.filtered(lambda r: r._auto_transcribe()).transcription_pending = True
         return recs
 
     @api.model
@@ -412,7 +432,7 @@ class Recording(models.Model):
         pending = self.search([('transcription_pending', '=', True)], limit=limit)
         for rec in pending:
             try:
-                if not rec.transcript or rec._uses_provider_transcript():
+                if not rec.transcript or rec._summary_only():
                     rec.get_transcript(fail_silently=True)
             except SerializationFailure:
                 # A provider webhook can supply a summary while the cron is
@@ -440,12 +460,16 @@ class Recording(models.Model):
             else:
                 record.duration_human = "00:00"
 
+    def _shareable_analysis(self):
+        """Only these recordings can publish results on the linked call."""
+        return self
+
     @api.constrains('call', 'transcript', 'summary')
     def _sync_analysis_to_call(self):
-        for rec in self.filtered('call'):
+        for rec in self._shareable_analysis().filtered('call'):
             recordings = self.search(
                 [('call', '=', rec.call.id)], order='id desc'
-            )
+            )._shareable_analysis()
             vals = {}
             latest_transcript = recordings.filtered('transcript')[:1]
             latest_summary = recordings.filtered('summary')[:1]

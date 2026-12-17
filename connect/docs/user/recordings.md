@@ -66,7 +66,7 @@ When transcription is enabled, recordings are automatically processed:
 
 ### Viewing Transcripts
 
-The linked call keeps the transcript and summary permanently. A retained
+The linked call keeps shareable transcripts and summaries. Private results stay on the recording. A retained
 recording record opens with the **Summary** at the top (shown once there is
 one) and two tabs below it:
 
@@ -75,14 +75,14 @@ one) and two tabs below it:
 | **Info** | The call, contact, caller and called users and numbers, start time, duration, status, and the transcription error if transcription failed. |
 | **Details** | The audio player, the full **Transcript**, and technical data: channel, SIDs, media URL, source, recording price, and **Transcription Price** (estimated Whisper speech-to-text cost in USD, based on OpenAI's processed duration). |
 
-The transcript and summary remain available on the linked call even if the
+Shared results remain available on the linked call even if the
 recording is later deleted. The price remains on retained recording records.
 Administrators can configure Connect to delete successfully processed
 recordings automatically when audio must not be retained.
 
 ### Manual Transcription
 
-Connect administrators can manually trigger transcription by clicking the **Transcribe** button
+Where supported, Connect administrators can request transcription with **Transcribe** or queue it for processing
 on a recording record. Once the manual attempt finishes, the recording is
 removed from the automatic queue so it is not sent to OpenAI twice.
 

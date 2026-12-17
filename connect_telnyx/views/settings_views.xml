@@ -76,9 +76,22 @@
                             </group>
                         </page>
                         <page string="Recordings" name="telnyx_recordings" groups="connect.group_admin">
-                            <group string="Private archive">
+                            <group string="Transcription and summaries">
                                 <group>
                                     <field name="telnyx_archive_company_id" options="{'no_open': True}"/>
+                                    <field name="telnyx_analysis_mode" required="1"/>
+                                    <field name="telnyx_private_analysis"/>
+                                </group>
+                                <div class="text-muted">
+                                    <p>This policy controls OpenAI requests. Telnyx assistant transcripts
+                                       and insights are still imported. Existing text is never transcribed again.</p>
+                                    <p>Private results stay on new recordings. They are visible to recording
+                                       owners and administrators. Earlier results already shared with a call
+                                       or business document keep their original permissions.</p>
+                                </div>
+                            </group>
+                            <group string="Private archive">
+                                <group>
                                     <field name="telnyx_archive_project" readonly="telnyx_archive_enabled"
                                            placeholder="my-google-project"/>
                                     <field name="telnyx_archive_bucket" readonly="telnyx_archive_enabled"

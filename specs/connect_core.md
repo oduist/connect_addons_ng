@@ -338,7 +338,7 @@ Order: `id desc`
 | `status` | Char | |
 | `recording_widget` | Html | Computed audio player |
 | `transcript` | Text | Provider-compatible copy synchronized to `call.transcript` |
-| `transcription_token` | Char | |
+| `transcription_token` | Char | Non-copyable. Administrator and webhook groups only |
 | `transcription_error` | Char | |
 | `transcription_price` | Char | Estimated Whisper cost in USD, stored with up to six decimal places |
 | `transcription_pending` | Boolean | Work-queue flag; set on create when `transcript_calls` is on, cleared after manual, callback, or cron processing |
@@ -359,7 +359,12 @@ Order: `id desc`
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
 | `_get_list_view_summary()` | Truncated summary for list views |
 | `_get_duration_human()` | Human-readable duration |
-| `_sync_analysis_to_call()` | Constrains: sync transcript and summary to the call ledger |
+| `_auto_transcribe()` | Apply provider limits after the global opt-in and before scheduling |
+| `_summary_only()` | Permit a missing summary without downloading or transcribing audio |
+| `_shareable_analysis()` | Recordings allowed to publish on their call. Providers may restrict this set |
+| `_sync_analysis_to_call()` | Synchronize only shareable results to the ledger on create, update and before deletion |
+| `_analysis_error()` | Store the failed step and exception class without raw prompts, credentials or URLs |
+| `_remove_processed_audio()` | Delete the row by default. Providers may preserve protected text while removing media |
 | `unlink()` | Preserve the latest recording analysis on its call before deletion |
 | `_delete_after_successful_transcription()` | Delete a successfully processed linked recording when automatic deletion is enabled |
 | `_format_transcription_price()` | Normalize estimated or callback-provided prices without losing sub-cent values |

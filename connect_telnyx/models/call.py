@@ -469,6 +469,7 @@ class Call(models.Model):
             and not recording.transcription_pending
             and not recording.transcription_error
             and recording._is_summarizable(recording.transcript)
+            and recording._telnyx_analysis_mode() == 'legacy'
             and settings.sudo().get_param('transcript_calls')
             and settings.sudo().get_param('openai_api_key')
         ):
@@ -476,11 +477,9 @@ class Call(models.Model):
         call_control_id = metadata.get('call_control_id') or channel.sid
         try:
             recording.telnyx_attach_ai_audio(call_control_id)
-        except Exception:
-            logger.exception(
-                'Cannot attach Telnyx AI audio for conversation %s',
-                conversation_id,
-            )
+        except Exception as error:
+            logger.warning('Cannot attach Telnyx AI audio to recording %s (%s)',
+                           recording.id, type(error).__name__)
         call.write({
             'telnyx_ai_assistant': assistant.id,
             'telnyx_ai_conversation_id': conversation_id,

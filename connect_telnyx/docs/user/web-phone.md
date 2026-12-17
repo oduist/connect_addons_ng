@@ -267,3 +267,12 @@ Open a recording from your call history as usual. If your company keeps
 a private cloud copy, Odoo plays it with your existing call permissions.
 You do not need a Google account or a bucket link. If the copy is temporarily
 unavailable, Odoo tries the original recording at Telnyx.
+
+### Private transcripts
+
+In **Connect → Calls → Recordings**, open your recording. **Private results**
+means you can read the summary there and the transcript under **Details**.
+Odoo does not copy those results to the shared call, contact or related
+documents. Other people who received the ring may have access to the call
+without access to the recording. A removal notice means the audio was
+cleared from Odoo after processing. The text is still available.

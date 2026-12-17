@@ -6,7 +6,7 @@ keeps getting the documented fallbacks.
 """
 import base64
 from tempfile import NamedTemporaryFile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import TransactionCase
@@ -97,6 +97,16 @@ class TestRecordingSeams(TransactionCase):
         old.write({'transcript': 'old', 'summary': 'old summary'})
         self.assertEqual(call.transcript, 'new')
         self.assertIn('new summary', call.summary)
+
+
+    def test_failed_summary_keeps_private_content_out_of_error(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({})
+        client = MagicMock()
+        client.chat.completions.create.side_effect = ValueError('confidential text')
+        with self.assertLogs('odoo.addons.connect.models.recording', level='WARNING') as logs:
+            result = recording.make_summary(client, 'prompt', 'confidential text')
+        self.assertNotIn('confidential', str(logs.output))
+        self.assertEqual(result['transcription_error'], 'Summary failed (ValueError)')
 
 
 @tagged('post_install', '-at_install')

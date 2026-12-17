@@ -193,7 +193,7 @@ class ArchiveRecording(models.Model):
             gcs.remove(destination)
             self._archive_write('removed')
             if self.telnyx_archive_purge:
-                self.unlink()
+                self._remove_processed_audio()
         elif self.telnyx_archive_state == 'pending':
             if (not settings.telnyx_archive_enabled or not settings._archive_valid()
                     or settings.telnyx_archive_bucket != destination['bucket']

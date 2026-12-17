@@ -42,7 +42,7 @@ class Recording(models.Model):
     def telnyx_attach_ai_audio(self, call_control_id):
         """Attach the Telnyx AI call recording without re-transcribing it."""
         self.ensure_one()
-        if self.recording_attachment or not call_control_id:
+        if self.telnyx_media_purged or self.recording_attachment or not call_control_id:
             return self
         response = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'recordings', params={
@@ -174,7 +174,7 @@ class Recording(models.Model):
                 ('recording_id', '=', rid)], limit=1)):
             return True
         existing = self.search([('telnyx_recording_id', '=', rid)], limit=1)
-        if existing and (existing._uses_provider_transcript() or existing.channel != channel
+        if existing and (existing.telnyx_media_purged or existing._uses_provider_transcript() or existing.channel != channel
                          or existing.status == 'completed' and existing.media_url):
             return True
         channel._telnyx_recording_event(rid, status)

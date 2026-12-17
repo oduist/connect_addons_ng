@@ -5,6 +5,31 @@
         <field name="model">connect.recording</field>
         <field name="inherit_id" ref="connect.view_connect_recording_form"/>
         <field name="arch" type="xml">
+            <button name="get_transcript" position="attributes">
+                <attribute name="invisible">telnyx_analysis_state</attribute>
+            </button>
+            <button name="get_transcript" position="after">
+                <button name="action_telnyx_request_analysis" type="object" string="Queue transcription"
+                        groups="connect.group_admin" class="btn-primary" invisible="telnyx_analysis_state != 'transcribe'"
+                        confirm="Send the audio to OpenAI for transcription and, if long enough, a summary? Usage charges may apply."/>
+                <button name="action_telnyx_request_analysis" type="object" string="Queue summary"
+                        groups="connect.group_admin" class="btn-primary" invisible="telnyx_analysis_state != 'summarize'"
+                        confirm="Send the existing transcript to OpenAI for a summary? Usage charges may apply."/>
+                <button name="action_telnyx_request_analysis" type="object" string="Retry analysis"
+                        groups="connect.group_admin" class="btn-primary" invisible="telnyx_analysis_state != 'retry'"
+                        confirm="Retry the failed OpenAI step? If a transcript exists, only the summary will be requested. Usage charges may apply."/>
+            </button>
+            <xpath expr="//group[@name='summary']" position="before">
+                <field name="telnyx_analysis_restricted" invisible="1"/>
+                <field name="telnyx_media_purged" invisible="1"/>
+                <div class="alert alert-info" role="status" invisible="not telnyx_analysis_restricted">
+                    Private results. The transcript and summary stay on this recording.
+                    <span invisible="not telnyx_media_purged">The audio was removed from Odoo after processing.</span>
+                </div>
+            </xpath>
+            <field name="transcription_error" position="before">
+                <field name="telnyx_analysis_state" groups="connect.group_admin" invisible="not telnyx_analysis_state"/>
+            </field>
             <xpath expr="//group[@name='call_status']" position="after">
                 <group groups="connect.group_admin" invisible="not telnyx_archive_state" string="Private archive">
                     <field name="telnyx_archive_state"/>
