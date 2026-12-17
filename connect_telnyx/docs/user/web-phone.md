@@ -102,3 +102,7 @@ For example, queue 8925 uses `*71*8925` to sign in, `*72*8925` to sign out,
 You can view published Telnyx call flow diagrams in your selected
 companies. The diagram shows branches and node types. Phone numbers,
 contact details, private resources and draft changes stay hidden.
+
+Open **Telnyx → Call Flows**, choose a flow and click **Flow Designer**.
+Use the version list to switch between publications. Select a card to
+inspect its connections. Use **Fit to view** to see all branches.

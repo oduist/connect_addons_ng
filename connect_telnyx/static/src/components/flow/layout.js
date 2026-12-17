@@ -1,0 +1,83 @@
+/** @odoo-module **/
+
+export const WIDTH = 190
+export const HEAD = 62
+export const ROW = 27
+
+export function ports(node, publishedView = false) {
+    if (publishedView) return Object.keys(node.exits)
+    switch (node.type) {
+        case "start":
+        case "sound":
+            return ["next"]
+        case "schedule":
+            return ["open", "closed"]
+        case "menu":
+            return [...(node.choices || []).map(c => "key:" + c.key), "invalid", "silence"]
+        case "queue":
+            return ["timeout", "overflow"]
+        default:
+            return []
+    }
+}
+
+export function newNode(type, id) {
+    const node = { id, type, exits: {} }
+    if (type === "menu") {
+        Object.assign(node, {
+            choices: [{key: "1", speech: ""}], input: "dtmf", timeout: 5, attempts: 1, digits: 1, prompt: "",
+        })
+    } else if (type === "schedule") {
+        Object.assign(node, {month_from: 1, month_to: 12, day_from: 1, day_to: 31})
+    }
+    return node
+}
+
+export function removeNode(graph, id) {
+    if (id === "start") return graph
+    return graph.filter(n => n.id !== id).map(node => ({
+        ...node, exits: Object.fromEntries(Object.entries(node.exits).filter(([, to]) => to !== id)),
+    }))
+}
+
+// Topological ranks keep converging paths in one column. Invalid drafts
+// can have cycles and disconnected nodes, so always place leftovers.
+export function arrange(graph) {
+    const byId = new Map(graph.map(n => [n.id, n]))
+    const counts = new Map(graph.map(n => [n.id, 0]))
+    const ranks = new Map(graph.map(n => [n.id, n.type === "start" ? 0 : 1]))
+    for (const n of graph) {
+        for (const id of Object.values(n.exits)) {
+            if (counts.has(id)) counts.set(id, counts.get(id) + 1)
+        }
+    }
+    const queue = graph.filter(n => counts.get(n.id) === 0)
+    while (queue.length) {
+        const node = queue.shift()
+        for (const id of Object.values(node.exits)) {
+            if (!counts.has(id)) continue
+            ranks.set(id, Math.max(ranks.get(id), ranks.get(node.id) + 1))
+            counts.set(id, counts.get(id) - 1)
+            if (counts.get(id) === 0) queue.push(byId.get(id))
+        }
+    }
+    const y = new Map(), layout = {}
+    for (const n of graph) {
+        const rank = ranks.get(n.id)
+        const top = y.get(rank) || 66
+        layout[n.id] = [Math.min(11800, 50 + rank * (WIDTH + 78)), Math.min(11800, top)]
+        const rows = Math.max(ports(n).length, Object.keys(n.exits).length)
+        y.set(rank, top + HEAD + ROW * rows + 52)
+    }
+    return layout
+}
+
+export function connector(from, to, row) {
+    const x = from[0] + WIDTH
+    const y = from[1] + HEAD + ROW * (row + 0.5)
+    const end = to[0] - 6, top = to[1] + HEAD / 2
+    const bend = Math.max(40, Math.round((end - x) * 0.5))
+    if (end - x >= 30) return `M${x},${y} C${x+bend},${y} ${end-bend},${top} ${end},${top}`
+    const via = Math.max(9, Math.min(from[1], to[1]) - 24 - row * 4)
+    return `M${x},${y} C${x+48},${y} ${x+48},${via} ${x},${via} H${end} C${end-40},${via} ${end-40},${top} ${end},${top}`
+}

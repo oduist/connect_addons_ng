@@ -8,6 +8,7 @@
                 <field name="name"/>
                 <field name="exten_number" string="Extension"/>
                 <field name="schedule_id" optional="hide"/>
+                <field name="published_version_id" optional="show" options="{'no_open': True}"/>
             </list>
         </field>
     </record>
@@ -17,11 +18,18 @@
         <field name="model">connect.telnyx.callflow</field>
         <field name="arch" type="xml">
             <form>
+                <header>
+                    <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"/>
+                    <field name="published_version_id" readonly="1" invisible="not published_version_id" options="{'no_open': True}"/>
+                </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="create_extension" type="object"
                                 class="oe_stat_button" icon="fa-phone"
                                 string="Extension"/>
+                    </div>
+                    <div class="alert alert-info" role="status" groups="connect.group_admin" invisible="not published_version_id">
+                        A published diagram routes new calls. These settings run when a caller reaches Form settings.
                     </div>
                     <group>
                         <group string="General">

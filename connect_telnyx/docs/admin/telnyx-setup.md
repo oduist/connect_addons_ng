@@ -809,3 +809,26 @@ times before taking its silence or invalid choice exit. Queue timeout and
 overflow exits affect calls through that node only. Contact and external
 number nodes may incur carrier charges and require a default caller ID.
 Use an international destination outside this account's DID list.
+
+### Build and test a diagram
+
+1. Save a call flow and open **Flow Designer**. The first diagram runs the
+   existing form. Select **Form settings** and remove it to design a new
+   path. Removing the node keeps the original form intact.
+2. Select **Start** and add a **Schedule**. Use **Choose** to link an
+   existing calendar or **Create** to open its Odoo form. Select **Open**
+   on the node, then add an **IVR menu**. Configure the prompt, choices
+   and attempts. For speech, enter one distinct phrase per key.
+3. Click an exit, then click the destination card or add a new node.
+   The **Connections** lists do the same thing. Connect the menu choice
+   to a **Queue**. Route its **Timeout** exit to a shared **Mailbox**.
+   Connect **Overflow**, the schedule’s **Closed** exit and the menu’s
+   **Silence** and **Invalid input** exits as appropriate.
+4. Drag cards to move them or use **Arrange nodes** and **Fit to view**.
+   **Undo** and **Redo** apply to unsaved changes. **Check** highlights
+   incomplete connections. **Preview** accepts a local date and time,
+   menu answer and simulated queue result. Select **Trace path** to see
+   which nodes a caller would reach. External destinations are never dialed.
+5. **Save draft**, check the diagram and select **Publish**. Confirm the
+   change. Select a past version from the version list and choose
+   **Restore version** to use it for new calls.

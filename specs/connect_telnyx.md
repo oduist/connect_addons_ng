@@ -953,3 +953,9 @@ and silent exits. Queue timeout and overflow may continue the graph without
 changing the queue's default destinations. External calls require a default
 outbound caller ID and a non-local E.164 number. A missing resource ends
 the branch without substitution.
+
+The `connect_telnyx.flow_designer` Owl action draws editable nodes and
+SVG connectors, with a synchronized connection inspector and standard
+Odoo record selection and creation dialogs. Client undo/redo snapshots
+include graph, labels and layout. User views receive no resource labels or
+raw node configuration and render server-provided public ports only.
