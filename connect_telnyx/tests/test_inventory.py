@@ -100,6 +100,9 @@ class TestTelnyxInventory(TelnyxTestCommon):
             send.assert_not_called()
 
     def test_admin_only_and_local_writes_do_not_touch_carrier(self):
+        form = self.settings.search([], limit=1)
+        self.assertEqual(form.action_telnyx_review_sync()['tag'], 'connect_telnyx.sync_review')
+        self.assertNotEqual(getattr(type(form).action_telnyx_review_sync, '_api', None), 'model')
         reader = self.settings.with_user(self.employee.user)
         with self.assertRaises(AccessError):
             reader.telnyx_review_sync()

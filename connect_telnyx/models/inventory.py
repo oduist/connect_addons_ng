@@ -186,7 +186,6 @@ class InventorySettings(models.Model):
         self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected).telnyx_sync()
         return True
 
-    @api.model
     def action_telnyx_review_sync(self):
         self._telnyx_require_admin()
         return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.sync_review',
