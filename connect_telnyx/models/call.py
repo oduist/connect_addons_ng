@@ -181,7 +181,10 @@ class Call(models.Model):
         if (channel.call
                 and channel.call.direction == 'incoming'
                 and params.get('CallStatus') == 'initiated'
-                and params.get('To', '').startswith('sip:')):
+                and params.get('To', '').startswith('sip:') and channel.called_user
+                and not channel.call.channels.filtered(
+                    lambda ch: ch.id < channel.id and ch.called_user == channel.called_user
+                    and ch.status not in CALL_END_STATUSES)):
             channel.telnyx_connect_notify()
 
         # Cost fetching on call end

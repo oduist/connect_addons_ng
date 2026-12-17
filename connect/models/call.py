@@ -311,7 +311,13 @@ class Call(models.Model):
         legs = channel.call.channels.sorted(key='id', reverse=True)
         answered = legs.filtered(
             lambda leg: leg.status == 'completed' and leg.parent_channel)[:1]
-        outcome = answered or legs[:1]
+        # A parallel device can decline or time out during a live conversation.
+        # An active parent alone can mean an IVR has answered the call.
+        connected = legs.filtered(
+            lambda leg: leg.status == 'in-progress' and leg.parent_channel)[:1]
+        ringing = legs.filtered(lambda leg: leg.parent_channel and leg.status in ('initiated', 'ringing')
+                                and leg.parent_channel.status not in CALL_END_STATUSES)[:1]
+        outcome = connected or answered or ringing or legs[:1]
         channel.call.status = outcome.status
         channel.call.duration = legs[-1].duration
 

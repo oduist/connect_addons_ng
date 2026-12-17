@@ -91,3 +91,30 @@ test('a late hold cannot trigger a new call after the caller hangs up', async ()
     assert.equal(p.session, null)
     assert.equal(p.state.switchPending, false)
 })
+
+test('answer a separate inbound dialog while preserving duplicate detection', async () => {
+    const p = setup()
+    const first = p.session
+    const next = p.lines.attach(call(2), '1002')
+    const client = {}
+    const competing = call(3)
+    for (const line of [first, next]) {
+        Object.assign(line.call, {direction: 'inbound', session: client,
+                                  telnyxIDs: {telnyxSessionId: 'session' + line.call.id}})
+    }
+    const original = () => [first.call, next.call, competing]
+    next.call._getSessionInboundAnswerCalls = original
+    next.call.answer = () => {
+        assert.deepEqual(next.call._getSessionInboundAnswerCalls(), [next.call, competing])
+        return true
+    }
+    await assert.rejects(next.accept(first))
+    await toggleHold(p)
+    assert.equal(await next.accept(first), true)
+    assert.equal(next.call._getSessionInboundAnswerCalls, original)
+    next.call.answer = () => { throw Error('microphone') }
+    await assert.rejects(next.accept(first), /microphone/)
+    assert.equal(next.call._getSessionInboundAnswerCalls, original)
+    next.call.telnyxIDs = first.call.telnyxIDs
+    await assert.rejects(next.accept(first), /distinguish/)
+})

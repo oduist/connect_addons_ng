@@ -937,3 +937,8 @@ record rules apply to all aggregations. The pivot counts call IDs, sums
 seconds). `contact_country` follows the current partner country and
 `recording_ids` is the inverse of `connect.recording.call`. The calendar
 uses `create_date`. Providers extend the search view for their own outcomes.
+
+When several devices ring together, a connected child leg takes priority
+over a declined or timed-out sibling in the live call status. A ringing
+child remains visible during an active parent call. A completed child
+takes priority over failed legs once the conversation has ended.

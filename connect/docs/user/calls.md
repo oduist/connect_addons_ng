@@ -99,7 +99,7 @@ Each call record shows:
 | **Direction** | Incoming, outgoing, or internal. |
 | **Call Type** | Phone or WhatsApp. Hidden by default in the list — switch it on from the column picker at the right end of the header row; the choice is remembered. |
 | **Caller / Called** | Phone numbers or extension names. On an outgoing click-to-call, **Called** is the number you dialed, not the extension the system rang to reach you. |
-| **Status** | Completed, busy, failed, no-answer, canceled. |
+| **Status** | Ringing, in progress, completed, busy, failed, no-answer or canceled. A second device declining does not end a live conversation. |
 | **Duration** | Call length in human-readable format (e.g., "2m 30s"). |
 | **Partner** | Linked contact, if recognized. |
 | **Summary** | AI-generated call summary, when available. |

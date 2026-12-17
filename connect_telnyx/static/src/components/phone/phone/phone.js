@@ -462,6 +462,7 @@ export class Phone extends Component {
                 break
             case 'active':
                 if (!line.accepted) {
+                    clearTimeout(line.answerTimeout)
                     line.accepted = true
                     line.started = Date.now()
                     if (line === this.session) {
@@ -1000,10 +1001,13 @@ export class Phone extends Component {
         const line = this.session
         this.state.inIncoming = false
         this.state.phone_status = this.status.connecting
-        Promise.resolve(line.accept()).catch(error => {
-            this.notifyError(this.getTelnyxErrorMessage(error))
+        const failed = () => {
+            if (line.ended || line.accepted) return
+            this.notification.add(_t("Could not answer the call. Check the phone connection."), {type: 'warning'})
             this._disconnect(line)
-        })
+        }
+        line.answerTimeout = setTimeout(failed, 10000)
+        line.accept(this.lines.other).catch(failed)
     }
 
     _onClickRejectIncoming() {

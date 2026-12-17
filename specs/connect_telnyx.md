@@ -713,14 +713,13 @@ bundle `lib/telnyx-webrtc.js`, global `TelnyxWebRTC.TelnyxRTC`):
   through the SDK. Match notifications to the current session, suppress
   concurrent commands, mute the local track on hold and preserve the
   previous mute choice. A resume must not emit a second accept.
-- `components/phone/phone/phone.js` — `TelnyxSession` adapter exposes a
-  Twilio-Device-like session API over a TelnyxRTC Call
-  (`answer`/`hangup`/`muteAudio`/`dtmf`, custom X- headers →
-  `customParameters`); `telnyx.notification` `callUpdate` states drive
-  the `accept`/`disconnect`/`cancel` handlers. Outgoing calls dial
-  `sip:<number>@<subdomain>.sip.telnyx.com` so Odoo routes them. Token
-  refresh re-initializes the client. Remote audio attaches to
-  `#connect-telnyx-remote-audio`. Unanswered outbound failures raise a
+- `components/phone/phone/phone.js` and `lines.js` keep two SDK calls,
+  each with an audio element, session identity and local mute choice.
+  Outgoing calls dial `sip:<number>@<subdomain>.sip.telnyx.com` so Odoo
+  routes them. The second inbound answer is gated by a confirmed hold
+  and distinct session IDs as described in ADR-070. A failed answer
+  expires after ten seconds. Simultaneous SIP and browser ringing sends
+  one notification per employee. Unanswered outbound failures raise a
   warning notification with the mapped hangup cause (busy / rejected /
   number not found / generic `cause` + SIP code; user-initiated
   `ORIGINATOR_CANCEL`/`NORMAL_CLEARING` stay silent); the ambiguous

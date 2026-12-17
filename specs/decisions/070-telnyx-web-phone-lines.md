@@ -25,3 +25,14 @@ a successful handoff. Preserve the two original call and channel records
 to retain costs, recordings and participant access. Redialling an employee
 after a private consultation is a new call and must not be presented as a
 completed consultation. Keep blind transfer available separately.
+
+## Two incoming calls
+
+The bundled SDK's duplicate answer check treats an established **held**
+inbound call as a competing answer, even for an unrelated SIP dialog.
+Keep the vendored library unchanged. During an explicit hold-and-answer,
+exclude just the known held line from the new call's instance-local
+candidate list while answering. Require distinct provider session IDs,
+the same client and a confirmed hold. Leave every other candidate and
+the SDK's peer check intact. If the SDK interface changes or the call
+does not connect, return to the original line.

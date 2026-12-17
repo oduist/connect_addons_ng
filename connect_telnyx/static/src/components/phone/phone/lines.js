@@ -45,8 +45,31 @@ export class TelnyxLine {
         }
     }
 
-    accept() {
-        return this.call.answer()
+    async accept(other) {
+        const call = this.call
+        if (!other?.incoming || other.ended) return call.answer()
+        const previous = other.call
+        const remote = call.telnyxIDs?.telnyxSessionId
+        const held = previous.telnyxIDs?.telnyxSessionId
+        if (!other.accepted || !other.held || previous.state !== 'held' ||
+            !call.session || call.session !== previous.session || !remote || !held || remote === held) {
+            throw new Error('Cannot distinguish the two incoming calls.')
+        }
+        // ADR-070. The vendored SDK treats even an unrelated held inbound
+        // dialog as a duplicate answer. Narrow its candidate list for the
+        // duration of this answer only, keeping every other duplicate check.
+        const candidates = call._getSessionInboundAnswerCalls
+        if (typeof candidates !== 'function') return call.answer()
+        const own = Object.hasOwn(call, '_getSessionInboundAnswerCalls')
+        call._getSessionInboundAnswerCalls = function () {
+            return candidates.call(this).filter(item => item !== previous || previous.state !== 'held')
+        }
+        try {
+            return await call.answer()
+        } finally {
+            if (own) call._getSessionInboundAnswerCalls = candidates
+            else delete call._getSessionInboundAnswerCalls
+        }
     }
 
     disconnect() {
@@ -99,6 +122,7 @@ export class PhoneLines {
 
     remove(line) {
         if (this.lines.get(line.call.id) !== line) return false
+        clearTimeout(line.answerTimeout)
         line.ended = true
         line.setOutput(false)
         line.audio.srcObject = null

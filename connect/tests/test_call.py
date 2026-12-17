@@ -198,6 +198,22 @@ class TestCall(ConnectTestCommon):
         self.assertEqual(parent.call.status, 'completed')
         self.assertEqual(parent.call.answered_user, self.admin_user)
 
+    def test_live_device_wins_over_a_failed_sibling(self):
+        parent = self._create_channel('parallel-parent', status='in-progress')
+        phone = self._create_channel('parallel-phone', status='ringing', parent_channel=parent.id)
+        sibling = self._create_channel('parallel-sibling', status='busy', parent_channel=parent.id)
+        with self.mock_license_check(), self.mock_connect_reload_view():
+            for leg in (parent, phone, sibling):
+                self.env['connect.call'].process_call_event(leg)
+            self.assertEqual(parent.call.status, 'ringing')
+            phone.status = 'in-progress'
+            self.env['connect.call'].process_call_event(phone)
+            self.env['connect.call'].process_call_event(sibling)
+            self.assertEqual(parent.call.status, 'in-progress')
+            phone.status = 'completed'
+            self.env['connect.call'].process_call_event(phone)
+            self.assertEqual(parent.call.status, 'completed')
+
     def test_widget_identifies_current_recipient(self):
         self.call.called_users = self.admin_user | self.basic_user
         result = self.call.with_user(self.basic_user).sudo().get_widget_calls(
