@@ -46,3 +46,23 @@ route only after the employee answers. WebRTC remains the desktop
 dialer default. Mobile users explicitly choose an available method,
 including the native dialer for a public number. Native calls leave
 Odoo and do not imply carrier history or recording in Connect.
+
+## Company boundaries for paired phones
+
+A user allowed in two companies can have a desk phone for one company
+and a second device for the other. User membership alone cannot decide
+which device may receive caller information. A call with a routing company
+may ring only additional devices in that company. Apply the same rule to
+availability checks, queue retries, group calls, AI and human transfers.
+The primary SIP and browser credentials continue to belong to the employee.
+Preserve existing behavior when a call has no explicit company.
+
+A call placed from a managed SIP identity inherits the company's assignment
+from the verified device. A callback requested through Odoo uses the company
+of its managed phone or its originating document. Reject conflicting
+assignments before calling the carrier. Choose the routing company in Odoo
+before rendering inline extension instructions and preserve it on the
+outbound channel until a call exists. Never accept a company ID from the
+phone, SIP headers or query parameters. Employee access stays read-only,
+restricted to personal device rows in active companies. Setup and
+revocation are administrator actions.
