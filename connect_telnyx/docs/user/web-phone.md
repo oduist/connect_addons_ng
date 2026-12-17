@@ -43,3 +43,10 @@ Group by **Telnyx fallback reason** to see why the last personal rule ran.
 Do Not Disturb uses Busy. A later answer can change the outcome while the
 original reason remains in the call form. Older calls may have no stored
 reason. The history's original call status stays visible.
+
+## My queues
+
+Open **Telnyx → Queues** to see queues that use your ring groups.
+You can read their extension, schedule, strategy and time limits. Answer
+offers like other calls. Do Not Disturb skips new offers. An administrator
+can pause you in a specific queue. Callers may hear music between attempts.

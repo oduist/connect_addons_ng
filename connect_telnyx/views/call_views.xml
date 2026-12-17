@@ -9,6 +9,10 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
+                        <field name="telnyx_queue_id" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_queue_state" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_queue_agent" invisible="not telnyx_queue_id"/>
+                        <field name="telnyx_queue_seconds" invisible="not telnyx_queue_id"/>
                         <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
                         <field name="telnyx_price"/>
@@ -38,6 +42,8 @@
             </filter>
             <filter name="country" position="after">
                 <filter name="telnyx_result" string="Telnyx outcome" context="{'group_by':'telnyx_result'}"/>
+                <filter name="queue" string="Telnyx queue" groups="connect.group_admin" context="{'group_by':'telnyx_queue_id'}"/>
+                <filter name="queue_state" string="Queue outcome" groups="connect.group_admin" context="{'group_by':'telnyx_queue_state'}"/>
                 <filter name="telnyx_route_reason" string="Telnyx fallback reason" context="{'group_by':'telnyx_route_reason'}"/>
             </filter>
         </field>

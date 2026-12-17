@@ -825,3 +825,17 @@ fallback and device outcomes, then the original status. Late events
 recompute the result without adding rows. `telnyx_route_reason` stores the
 last personal fallback independently. Admin-only `telnyx_attempt_ids`
 links existing device attempts. The price field has no default aggregation.
+
+### Persistent queues (ADR-068)
+
+`connect.telnyx.queue` is a number destination and an extension target.
+Read-only membership follows its ring group, including the extension rule.
+The queue uses the group's membership and recording policy, its own
+schedule, capacity, six strategies, retry interval, optional WAV playlist,
+timeout and overflow routes. Admin-only call fields hold queue, state,
+step, deadline, entry time, wait seconds, agent and last activity.
+`connect.user` holds a bounded reservation for a call across queues.
+A signed POST to the existing model call-action route carries the step
+for Dial or Redirect. A replay of the preceding step renders the current
+response without moving the cursor. Channel callbacks release the
+reservation and settle the result. A cron expires abandoned entries.

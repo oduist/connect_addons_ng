@@ -51,6 +51,7 @@ class Sound(models.Model):
         'telnyx_system_voice', TELNYX_SYSTEM_VOICE_DEFAULT))
     audio = fields.Binary(attachment=True)
     filename = fields.Char()
+    wav_seconds = fields.Float(compute='_compute_file', store=True, aggregator=False)
     checksum = fields.Char(compute='_compute_file', store=True)
     extension = fields.Char(compute='_compute_file', store=True)
     preview = fields.Html(compute='_compute_preview', sanitize=False)
@@ -60,6 +61,11 @@ class Sound(models.Model):
         for rec in self.with_context(bin_size=False):
             rec.extension, rec.checksum = (validate_audio(rec.audio, rec.source == 'tts')
                                            if rec.audio else (False, False))
+
+            rec.wav_seconds = 0
+            if rec.extension == 'wav':
+                with wave.open(io.BytesIO(base64.b64decode(rec.audio)), 'rb') as wav:
+                    rec.wav_seconds = wav.getnframes() / wav.getframerate()
 
     @api.depends('checksum')
     def _compute_preview(self):

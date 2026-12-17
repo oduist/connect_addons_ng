@@ -16,6 +16,7 @@ class Exten(models.Model):
 
     name = fields.Char(compute='_get_name', copy=False)
     number = fields.Char('Extension Number', required=True, copy=False)
+    queues = fields.One2many('connect.telnyx.queue', 'exten', readonly=True)
     ring_groups = fields.One2many('connect.telnyx.ring_group', 'exten', readonly=True)
     model = fields.Char('AppModel')
     model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
@@ -28,6 +29,7 @@ class Exten(models.Model):
             ('connect.user', 'User'),
             ('connect.telnyx.callflow', 'Call Flow'),
             ('connect.telnyx.ring_group', 'Ring Group'),
+            ('connect.telnyx.queue', 'Queue'),
             ('connect.telnyx.texml', 'TeXML'),
             ('connect.telnyx.ai_assistant', 'AI Assistant'),
         ],

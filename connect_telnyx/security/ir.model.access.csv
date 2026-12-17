@@ -9,3 +9,5 @@ access_telnyx_ring_group_user,Telnyx ring_group user,model_connect_telnyx_ring_g
 access_telnyx_ring_group_admin,Telnyx ring_group admin,model_connect_telnyx_ring_group,connect.group_admin,1,1,1,1
 access_telnyx_ring_group_member_user,Telnyx ring_group_member user,model_connect_telnyx_ring_group_member,connect.group_user,1,0,0,0
 access_telnyx_ring_group_member_admin,Telnyx ring_group_member admin,model_connect_telnyx_ring_group_member,connect.group_admin,1,1,1,1
+access_telnyx_queue_user,Telnyx queue user,model_connect_telnyx_queue,connect.group_user,1,0,0,0
+access_telnyx_queue_admin,Telnyx queue admin,model_connect_telnyx_queue,connect.group_admin,1,1,1,1

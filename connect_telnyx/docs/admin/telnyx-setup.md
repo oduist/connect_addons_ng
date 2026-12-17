@@ -665,3 +665,28 @@ The Telnyx report follows the same access and company filters as Connect
 Call Analysis. It works with price collection disabled. No price total is
 calculated across currencies. Historical calls without identifiable Telnyx
 data are excluded. Fallback reasons are captured on new personal routes.
+
+### Queues
+
+Create a **Ring Group** with the employees in the desired order. Open
+**Telnyx → Queues**, select the group, set the strategy and limits and save.
+Use **Extension** to make the queue available to a menu. A DID can also
+route directly to **Queue**. The queue uses the group's members and recording
+setting. It has its own schedule, time limits and exits.
+
+- **Ring everyone** offers all available phones together. **In order** moves
+  through the roster before trying the same agent again. **Round robin**
+  remembers the last offer between calls. **Longest idle** and **Fewest
+  answered** use answered queue calls in the retained history. **Random**
+  shuffles eligible agents.
+- **Paused agents** excludes those employees from future offers. An existing
+  offer can still be answered. Do Not Disturb also skips the employee.
+- Capacity includes ringing callers. Overflow and timeout can use different
+  extensions. Empty exits hang up. One call can enter one queue.
+- Between attempts the caller hears one successive WAV track from the
+  playlist, then a pause. Use short clips that fit the retry interval.
+  Longer clips and MP3 tracks are skipped. The deadline is checked on
+  callbacks. Provider setup and callback delays can extend wall-clock time.
+- In **Telnyx → Call Analysis**, group by queue or queue outcome. Queue wait
+  seconds are set when the caller leaves the queue. A scheduled action
+  expires stale entries after the deadline and a 30-second grace period.

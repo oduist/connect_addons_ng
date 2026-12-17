@@ -1,0 +1,314 @@
+"""Persistent Telnyx queues. One TeXML response advances at most one step."""
+from datetime import timedelta
+import random
+from time import monotonic
+from urllib.parse import urljoin
+
+from odoo import api, fields, models
+from odoo.exceptions import AccessError, ValidationError
+
+from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .ring_group import hangup
+from .schedule import check_ranges, render_closed
+from .texml_response import VoiceResponse
+from .utils import REGISTRATION_BUDGET, dial_outcome
+
+ADMIN = 'connect.group_admin'
+OPEN = ('waiting', 'ringing')
+
+
+class QueueUser(models.Model):
+    _inherit = 'connect.user'
+
+    telnyx_reserved_call = fields.Many2one('connect.call', copy=False, readonly=True, groups=ADMIN)
+    telnyx_reserved_until = fields.Datetime(copy=False, readonly=True, groups=ADMIN)
+
+
+class QueueCall(models.Model):
+    _inherit = 'connect.call'
+
+    telnyx_queue_id = fields.Many2one('connect.telnyx.queue', index=True, copy=False,
+                                     groups=ADMIN, readonly=True, string='Telnyx queue')
+    telnyx_queue_step = fields.Json(groups=ADMIN, copy=False, readonly=True)
+    telnyx_queue_state = fields.Selection([
+        ('waiting', 'Waiting'), ('ringing', 'Ringing'), ('answered', 'Answered'),
+        ('timeout', 'Timed out'), ('overflow', 'Overflow'), ('ended', 'Ended before answer'),
+    ], groups=ADMIN, copy=False, readonly=True, string='Queue outcome')
+    telnyx_queue_start = fields.Datetime(groups=ADMIN, copy=False, readonly=True)
+    telnyx_queue_deadline = fields.Datetime(groups=ADMIN, copy=False, readonly=True, index=True)
+    telnyx_queue_agent = fields.Many2one('connect.user', groups=ADMIN, copy=False, readonly=True)
+    telnyx_queue_seconds = fields.Integer(groups=ADMIN, copy=False, readonly=True,
+                                          string='Queue wait (seconds)')
+
+    telnyx_queue_last_active = fields.Datetime(groups=ADMIN, copy=False, readonly=True)
+
+    @api.model
+    def _expire_telnyx_queues(self):
+        for call in self.sudo().search([
+                ('telnyx_queue_state', 'in', OPEN),
+                ('telnyx_queue_deadline', '<', fields.Datetime.now() - timedelta(seconds=30))
+        ], limit=200):
+            call._finish_queue('timeout')
+
+    def _release_queue_agents(self):
+        agents = self.env['connect.user'].with_context(active_test=False).search([
+            ('telnyx_reserved_call', 'in', self.ids)])
+        if agents:
+            agents.write({'telnyx_reserved_call': False, 'telnyx_reserved_until': False})
+
+    def _finish_queue(self, state, agent=None):
+        self.ensure_one()
+        if self.telnyx_queue_state not in OPEN:
+            return
+        self._release_queue_agents()
+        end = min(fields.Datetime.now(), self.telnyx_queue_deadline)
+        self.write({
+            'telnyx_queue_last_active': end, 'telnyx_queue_state': state, 'telnyx_queue_agent': agent.id if agent else False,
+            'telnyx_queue_seconds': max(0, int((end - self.telnyx_queue_start).total_seconds())),
+        })
+
+    def _queue_channel_update(self, channel):
+        self.ensure_one()
+        if (self.telnyx_queue_state == 'answered' and channel.status == 'completed'
+                and channel.called_pbx_user == self.telnyx_queue_agent
+                and channel.parent_channel.id == self.telnyx_queue_step['parent']):
+            self.telnyx_queue_last_active = channel.write_date
+        if self.telnyx_queue_state not in OPEN:
+            return
+        step = self.telnyx_queue_step
+        if channel.id == step['parent'] and channel.status in CALL_END_STATUSES:
+            self._finish_queue('ended')
+        elif (channel.parent_channel.id == step['parent']
+              and channel.status in ('in-progress', 'completed')
+              and channel.called_pbx_user.id in step['agents']):
+            self._finish_queue('answered', channel.called_pbx_user)
+
+
+class Queue(models.Model):
+    _name = 'connect.telnyx.queue'
+    _description = 'Telnyx Queue'
+    _order = 'name, id'
+
+    name = fields.Char(required=True)
+    exten = fields.Many2one('connect.telnyx.exten', readonly=True, copy=False, ondelete='set null')
+    ring_group = fields.Many2one('connect.telnyx.ring_group', required=True, ondelete='restrict')
+    paused = fields.Many2many('connect.user', string='Paused agents', groups=ADMIN)
+    strategy = fields.Selection([
+        ('all', 'Ring everyone'), ('ordered', 'In order'), ('rotate', 'Round robin'),
+        ('idle', 'Longest idle'), ('fewest', 'Fewest answered'), ('random', 'Random'),
+    ], required=True, default='ordered')
+    capacity = fields.Integer(string='Maximum waiting', required=True, default=10)
+    timeout = fields.Integer(string='Maximum wait (seconds)', required=True, default=60)
+    ring_time = fields.Integer(string='Ring time (seconds)', required=True, default=12)
+    retry = fields.Integer(string='Retry interval (seconds)', required=True, default=5)
+    playlist = fields.Many2one('connect.telnyx.playlist', ondelete='restrict', groups=ADMIN)
+    overflow_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
+    timeout_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
+    schedule_id = fields.Many2one('connect.schedule', string='Working Schedule', ondelete='restrict')
+    month_from = fields.Integer(default=1, required=True)
+    month_to = fields.Integer(default=12, required=True)
+    day_from = fields.Integer(default=1, required=True)
+    day_to = fields.Integer(default=31, required=True)
+    closed_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
+    closed_message = fields.Text(groups=ADMIN)
+    revision = fields.Integer(copy=False, readonly=True, groups=ADMIN, aggregator=False)
+    last_offered = fields.Many2one('connect.user', copy=False, readonly=True, groups=ADMIN)
+
+    @api.constrains('capacity', 'timeout', 'ring_time', 'retry', 'month_from', 'month_to',
+                    'day_from', 'day_to', 'overflow_exten', 'timeout_exten', 'closed_exten', 'exten')
+    def _check_queue(self):
+        check_ranges(self)
+        for queue in self:
+            if not (1 <= queue.capacity <= 100 and 5 <= queue.timeout <= 1800
+                    and 5 <= queue.ring_time <= 120 and 1 <= queue.retry <= 60):
+                raise ValidationError('Use 1–100 callers, 5–1800 seconds total, '
+                                      '5–120 seconds ringing and 1–60 seconds between attempts.')
+            for exten in queue.overflow_exten | queue.timeout_exten | queue.closed_exten:
+                if not exten._stored_dst() or exten._stored_dst()._name == self._name:
+                    raise ValidationError('Choose a configured destination outside queues.')
+
+    def create_extension(self):
+        self.ensure_one()
+        self.check_access('write')
+        return self.env['connect.telnyx.exten'].create_extension(self, self._name)
+
+    def _waiting(self, now):
+        return self.env['connect.call'].search([
+            ('telnyx_queue_id', '=', self.id), ('telnyx_queue_state', 'in', OPEN),
+            ('telnyx_queue_deadline', '>', now)], order='telnyx_queue_start, id')
+
+    def _advance_revision(self):
+        # Serialize admission and dispatch under Odoo's transaction retry.
+        self.revision += 1
+        self.flush_recordset(['revision'])
+
+    def _candidates(self, call, now):
+        users = self.ring_group.members.mapped('employee') - self.paused
+        users = users.filtered(lambda u: u.active and u.user.active and not u._telnyx_dnd_active())
+        busy = self.env['connect.channel'].search([
+            ('call', '!=', call.id), ('status', 'in', ['in-progress', 'ringing', 'initiated']),
+            ('write_date', '>', now - timedelta(hours=4)),
+            '|', ('called_pbx_user', 'in', users.ids), ('caller_pbx_user', 'in', users.ids)])
+        users -= busy.mapped('called_pbx_user') | busy.mapped('caller_pbx_user')
+        users = users.filtered(lambda u: not u.telnyx_reserved_call
+                               or not u.telnyx_reserved_until or u.telnyx_reserved_until <= now)
+        if self.strategy == 'all' or not users:
+            return users
+        tried = call.telnyx_queue_step.get('tried', [])
+        fresh = users.filtered(lambda u: u.id not in tried)
+        if fresh:
+            users = fresh
+        if self.strategy == 'rotate' and self.last_offered:
+            order = self.ring_group.members.mapped('employee').ids
+            if self.last_offered.id in order:
+                pos = order.index(self.last_offered.id) + 1
+                users = self.env['connect.user'].browse(order[pos:] + order[:pos]) & users
+        elif self.strategy in ('idle', 'fewest'):
+            rows = self.env['connect.call']._read_group([
+                ('telnyx_queue_id', '=', self.id), ('telnyx_queue_state', '=', 'answered'),
+                ('telnyx_queue_agent', 'in', users.ids)], ['telnyx_queue_agent'],
+                ['__count', 'telnyx_queue_last_active:max'])
+            scores = {agent.id: (count if self.strategy == 'fewest' else last)
+                      for agent, count, last in rows}
+            users = users.sorted(key=lambda u: (u.id in scores, scores.get(u.id)))
+        elif self.strategy == 'random':
+            users = users.browse(random.sample(users.ids, len(users)))
+        return users
+
+    def _route_exit(self, call, state, request):
+        call._finish_queue(state)
+        target = self.overflow_exten if state == 'overflow' else self.timeout_exten
+        if not target:
+            return hangup()
+        clean = {k: v for k, v in request.items() if not k.startswith('Dial') and k != 'step'}
+        return target.render(request=clean)
+
+    def _response(self, call, request):
+        step = call.telnyx_queue_step
+        base = self.env['connect.settings'].get_param('api_url')
+        path = f'telnyx/webhook/{self._name}/call_action/{self.id}?step={step["index"]}'
+        response = VoiceResponse()
+        if step['agents']:
+            adapter = self.env['connect.telnyx.callflow']
+            users = self.env['connect.user'].browse(step['agents']).exists()
+            uris = adapter._get_ring_uris(users, step['caller'])
+            if uris:
+                attrs = {}
+                if self.ring_group.record_calls:
+                    attrs.update(record='record-from-answer-dual',
+                                 recordingStatusCallback=urljoin(base, 'telnyx/webhook/recordingstatus'))
+                response.append(adapter._build_dial(base, step['caller'], uris, path,
+                                                    timeout=step['seconds'], **attrs))
+                return response
+            return hangup()
+        seconds = step['seconds']
+        if self.playlist.lines:
+            lines = self.playlist.lines
+            sound = lines[step['track'] % len(lines)].sound
+            if sound.wav_seconds and sound.wav_seconds <= seconds:
+                sound._play(response)
+                seconds -= int(sound.wav_seconds)
+        if seconds:
+            response.pause(length=seconds)
+        response.redirect(urljoin(base, path), method='POST')
+        return response
+
+    def _dispatch(self, call, request, wait=False):
+        now = fields.Datetime.now()
+        remaining = int((call.telnyx_queue_deadline - now).total_seconds())
+        if remaining <= 0:
+            return self._route_exit(call, 'timeout', request)
+        step = dict(call.telnyx_queue_step)
+        step.update(index=step['index'] + 1, seconds=min(remaining, self.retry), agents=[])
+        if not wait and remaining >= 5:
+            first = self._waiting(now).filtered(lambda c: c.telnyx_queue_state == 'waiting')[:1]
+            if first == call:
+                users = self._candidates(call, now)
+                adapter = self.env['connect.telnyx.callflow']
+                agents = self.env['connect.user']
+                deadline = monotonic() + REGISTRATION_BUDGET
+                for user in users:
+                    if adapter._get_ring_uris(user, step['caller'], check_registration=True,
+                                              deadline=deadline):
+                        agents |= user
+                        if self.strategy != 'all':
+                            break
+                if agents:
+                    if self.strategy == 'rotate':
+                        self.last_offered = agents[0]
+                    seconds = min(remaining, self.ring_time)
+                    agents.write({'telnyx_reserved_call': call.id,
+                                  'telnyx_reserved_until': now + timedelta(seconds=seconds + 5)})
+                    agents.flush_recordset(['telnyx_reserved_call', 'telnyx_reserved_until'])
+                    tried = step.get('tried', [])
+                    step.update(agents=agents.ids, seconds=seconds,
+                                tried=([] if agents[0].id in tried else tried) + agents.ids)
+        if not step['agents']:
+            step['track'] += 1
+        call.write({'telnyx_queue_step': step,
+                    'telnyx_queue_state': 'ringing' if step['agents'] else 'waiting'})
+        return self._response(call, request)
+
+    def render(self, request=None, params=None):
+        self.ensure_one()
+        self.check_access('write')
+        request = request or {}
+        call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+        if not call or call._telnyx_dial_ended(request.get('CallSid')):
+            return hangup()
+        if call.telnyx_queue_id:
+            if call.telnyx_queue_id == self and call.telnyx_queue_state in OPEN:
+                return self._response(call, request)
+            return hangup()
+        closed = render_closed(self, request, params)
+        if closed is not None:
+            return closed
+        caller = self.env['connect.user']._telnyx_caller(request)
+        if not caller or '@' in caller:
+            caller = self.env['connect.telnyx.outgoing_callerid'].search(
+                [('is_default', '=', True)], limit=1).number
+        parent = call.channels.filtered(lambda c: c.sid == request['CallSid'] and not c.parent_channel)
+        if not caller or not parent:
+            return hangup()
+        self._advance_revision()
+        now = fields.Datetime.now()
+        full = len(self._waiting(now)) >= self.capacity
+        call.write({'telnyx_queue_id': self.id, 'telnyx_queue_start': now,
+                    'telnyx_queue_deadline': now + timedelta(seconds=self.timeout),
+                    'telnyx_queue_state': 'waiting',
+                    'telnyx_queue_step': {'parent': parent.id, 'caller': caller, 'index': -1,
+                                          'agents': [], 'track': -1}})
+        if full:
+            return self._route_exit(call, 'overflow', request)
+        return self._dispatch(call, request)
+
+    @api.model
+    def on_call_action(self, record_id, request):
+        if not (self.env.su or self.env.user.has_group('connect.group_webhook')
+                or self.env.user.has_group(ADMIN)):
+            raise AccessError('Only Telnyx routing can advance the queue.')
+        queue = self.sudo().browse(record_id).exists()
+        call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+        if not queue or call.telnyx_queue_id != queue or call.telnyx_queue_state not in OPEN:
+            return hangup()
+        step = call.telnyx_queue_step
+        parent = self.env['connect.channel'].sudo().browse(step['parent']).exists()
+        if not parent or parent.sid != request.get('CallSid'):
+            return hangup()
+        if (request.get('CallStatus') in CALL_END_STATUSES
+                or call._telnyx_dial_ended(parent.sid)):
+            call._finish_queue('ended')
+            return hangup()
+        key = str(request.get('step', ''))
+        if key != str(step['index']):
+            if step['index'] > 0 and key == str(step['index'] - 1):
+                return queue._response(call, request)
+            return hangup()
+        ringing = bool(step['agents'])
+        if ringing and not dial_outcome(request):
+            call._finish_queue('answered' if request.get('DialCallStatus') == 'completed' else 'ended')
+            return hangup()
+        queue._advance_revision()
+        if ringing:
+            call._release_queue_agents()
+        return queue._dispatch(call, request, wait=ringing)

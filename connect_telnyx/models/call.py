@@ -167,6 +167,9 @@ class Call(models.Model):
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True
 
+        if channel.call and channel.call.telnyx_queue_id:
+            channel.call._queue_channel_update(channel)
+
         conversation_id = params.get('ConversationId')
         if channel.call and conversation_id:
             channel.call.write({

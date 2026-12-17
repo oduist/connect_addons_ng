@@ -15,6 +15,7 @@
         'views/sound_views.xml',
         'security/ring_group_rules.xml',
         'views/ring_group_views.xml',
+        'views/queue_views.xml',
         'views/settings_views.xml',
         'views/ai_assistant_views.xml',
         'views/texml_views.xml',

@@ -33,6 +33,7 @@
                         <group string="Routing">
                             <field name="destination"/>
                             <field name="user" invisible="destination != 'user'"/>
+                            <field name="queue" invisible="destination != 'queue'" required="destination == 'queue'"/>
                             <field name="ring_group" invisible="destination != 'ring_group'"
                                    required="destination == 'ring_group'"/>
                             <field name="callflow" invisible="destination != 'callflow'"/>

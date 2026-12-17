@@ -24,6 +24,7 @@ class Number(models.Model):
         ('user', 'User'),
         ('callflow', 'CallFlow'),
         ('ring_group', 'Ring Group'),
+        ('queue', 'Queue'),
         ('texml', 'TeXML'),
         ('ai_assistant', 'AI Assistant'),
     ], ondelete='set null')
@@ -39,6 +40,7 @@ class Number(models.Model):
         ondelete='set null',
     )
 
+    queue = fields.Many2one('connect.telnyx.queue', ondelete='restrict', groups='connect.group_admin')
     ring_group = fields.Many2one('connect.telnyx.ring_group', ondelete='restrict',
                                  groups='connect.group_admin')
     schedule_id = fields.Many2one(
@@ -135,7 +137,7 @@ class Number(models.Model):
 
     def write(self, vals):
         if 'destination' in vals:
-            for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group']:
+            for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group', 'queue']:
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
@@ -207,6 +209,8 @@ class Number(models.Model):
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
             return self.user.telnyx_render(request)
+        elif self.destination == 'queue' and self.queue:
+            return self.queue.render(request)
         elif self.destination == 'ring_group' and self.ring_group:
             return self.ring_group.render(request)
         elif self.destination == 'callflow' and self.callflow:

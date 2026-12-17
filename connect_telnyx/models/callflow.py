@@ -247,9 +247,9 @@ class CallFlow(models.Model):
             ('user.share', '=', False),
         ], limit=1)
 
-    def _get_ring_uris(self, users, caller_id, *, check_registration=False):
+    def _get_ring_uris(self, users, caller_id, *, check_registration=False, deadline=None):
         uris = []
-        deadline = monotonic() + REGISTRATION_BUDGET
+        deadline = deadline or monotonic() + REGISTRATION_BUDGET
         # The WebRTC SDK may strip the leading '+' from its caller number.
         client_headers = []
         if re.fullmatch(r'\+[1-9][0-9]{1,14}', caller_id or ''):
