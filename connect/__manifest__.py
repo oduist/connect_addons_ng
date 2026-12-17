@@ -38,6 +38,7 @@
         'web.assets_backend': [
             '/connect/static/src/components/license_banner/*',
             '/connect/static/src/components/calls/*',
+            '/connect/static/src/components/dashboard/*',
             '/connect/static/src/services/active_calls/*',
         ],
     },

@@ -975,3 +975,13 @@ Amounts in different currencies are shown separately. Legacy single-leg
 prices can be refreshed while details remain available. Recording, storage,
 AI and other services are outside the voice figure. Use the account invoice
 for settlement.
+
+### Queue dashboard
+
+**Telnyx → Call Dashboard** uses only Telnyx conversations. Connect
+administrators also see queue activity with a queue filter. Select counts
+to inspect their history. Calls left unanswered in the queue include
+callers who left, timeouts and overflow. A later fallback can still handle
+the conversation. Average wait uses completed waits and excludes overflow
+and callers still waiting. The table compares periods and shows the
+longest completed wait. Employee dashboards omit the queue aggregates.

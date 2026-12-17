@@ -106,3 +106,9 @@ contact details, private resources and draft changes stay hidden.
 Open **Telnyx → Call Flows**, choose a flow and click **Flow Designer**.
 Use the version list to switch between publications. Select a card to
 inspect its connections. Use **Fit to view** to see all branches.
+
+### Your conversation statistics
+
+**Telnyx → Call Dashboard** compares your visible conversations with the
+previous period. The original conversation includes related consultations.
+Use **Filters** to narrow the results or open the calls behind an indicator.

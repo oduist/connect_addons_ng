@@ -952,3 +952,13 @@ Global rules restrict the records and private contacts to selected companies
 in addition to group rules. Unassigned records keep their ownership rules.
 Recording and transcription prices require Connect admin or webhook rights.
 See ADR-073.
+
+### Conversation dashboard
+
+`connect.call.call_dashboard(scope, start, end, filters, days)` returns
+current and adjacent previous periods, local-day aggregates, counts,
+leader rankings and list domains. It validates filters, limits ranges to
+366 local dates and uses ORM access rules throughout. The stored
+`is_call_attempt` and `handled_call` booleans let adapters refine counting.
+The `connect.call_dashboard` client action and registry support optional
+provider panels. See ADR-073.

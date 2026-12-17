@@ -41,3 +41,14 @@ Limit retries, back off on missing rows and rate limits, and support manual
 reconciliation of an individual call. A late terminal callback schedules
 a new read of its own leg. Duplicate or stale callbacks cannot reopen a
 finished call. These are service detail records, not an invoice.
+
+## Reporting
+
+Expose a provider-neutral call dashboard using the viewer's record rules
+and local calendar days. Group on call rows. A stored attempt flag excludes
+consultations from conversation counts while detailed lists retain the
+individual rows. Compare equal-length adjacent calendar periods. Count an
+employee answer or completed outbound connection as handled. Provider
+adapters can refine that criterion and provide their own panels or filters.
+Only Telnyx administrators receive queue aggregates. Distinguish abandoned
+calls from overflow and timeouts even if another destination handled them.

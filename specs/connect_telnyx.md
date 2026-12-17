@@ -1032,3 +1032,9 @@ See ADR-073.
 The charge rollup also reads the original forward-only consultation pointer.
 A completed transfer with a known peer and joined stage can be reconciled
 without a conference SID when the participant's detail ID identifies it.
+
+The dashboard adapter identifies consultations through the forward and
+reverse relations and limits the Telnyx scope to recognized conversations.
+Only Connect administrators receive queue aggregates or can filter by
+queue. Average waits exclude active and overflow outcomes. The Owl panel
+registers in `connect.call_dashboard`.

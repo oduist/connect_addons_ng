@@ -177,3 +177,23 @@ Duration includes any waiting time included in the provider's call duration.
 Your selected companies and your role determine which calls and recordings
 you can open. When you change companies the list and reports update together.
 Employees can play their permitted recordings without seeing service costs.
+
+### Call dashboard
+
+Open **Connect → Calls → Call Dashboard**. Choose Today, 7, 30 or 90 days,
+or open **Filters** and apply inclusive start and end dates. Odoo compares
+the same number of preceding local dates. The range includes today even
+if it has not ended. Select direction, status, employee, contact, contact
+country or recordings. Clear filters to keep the period and remove filters.
+
+Select a metric to compare the daily trend with the previous period.
+Move across the chart or use the arrow keys to inspect a day and press
+Enter to see its calls. **View calls** opens the selected metric for the
+whole period. Select an employee or country to see its conversations.
+
+A related attempt such as a consultation stays in the detailed history.
+The dashboard counts its original conversation once. Handled calls include
+answered employee calls and completed outgoing calls. Employee rankings
+use the caller for outgoing calls and the answering employee for other
+directions. Duration uses the original call and can include waiting time.
+Records without an employee or country still contribute to the totals.

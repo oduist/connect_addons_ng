@@ -1,0 +1,79 @@
+"""Telnyx report adapter. No queue metadata is sent to ordinary employees."""
+from odoo import api, fields, models
+from odoo.exceptions import AccessError, ValidationError
+
+from .queue import ADMIN, OPEN
+
+
+class Dashboard(models.Model):
+    _inherit = 'connect.call'
+
+    telnyx_last_consulted_by = fields.One2many(
+        'connect.call', 'telnyx_consultation_id', groups=ADMIN, readonly=True)
+
+    @api.depends('telnyx_consult_source', 'telnyx_last_consulted_by')
+    def _compute_call_attempt(self):
+        super()._compute_call_attempt()
+        for call in self:
+            if call.telnyx_consult_source or call.telnyx_last_consulted_by:
+                call.is_call_attempt = True
+
+    @api.depends('telnyx_result', 'telnyx_queue_state')
+    def _compute_handled_call(self):
+        super()._compute_handled_call()
+        for call in self:
+            if call.telnyx_result:
+                call.handled_call = bool(
+                    call.answered_user or call.telnyx_queue_state == 'answered'
+                    or call.telnyx_result in ('answered', 'transferred')
+                    or (call.direction == 'outgoing' and call.telnyx_result == 'completed'))
+
+    @api.model
+    def _dashboard_domain(self, scope, filters):
+        if scope != 'telnyx':
+            return super()._dashboard_domain(scope, filters)
+        queue = filters.pop('queue', False)
+        domain = super()._dashboard_domain('all', filters) + [('telnyx_result', '!=', False)]
+        if queue:
+            if not (self.env.su or self.env.user.has_group(ADMIN)):
+                raise AccessError('Queue statistics require Connect administrator access.')
+            if type(queue) is not int or queue < 1:
+                raise ValidationError('Select a queue.')
+            domain.append(('telnyx_queue_id', '=', queue))
+        return domain
+
+    @api.model
+    def _queue_summary(self, domain):
+        by_queue = {}
+        for queue, state, volume, wait, longest in self._read_group(
+                domain + [('telnyx_queue_id', '!=', False)], ['telnyx_queue_id', 'telnyx_queue_state'],
+                ['__count', 'telnyx_queue_seconds:sum', 'telnyx_queue_seconds:max']):
+            row = by_queue.setdefault(queue.id, {
+                'id': queue.id, 'name': queue.name, 'total': 0, 'answered': 0, 'timeout': 0, 'ended': 0,
+                'overflow': 0, 'open': 0, 'lost': 0, 'wait': 0, 'finished': 0, 'longest': 0,
+                'capacity': queue.capacity, 'filter': [('telnyx_queue_id', '=', queue.id)]})
+            row['total'] += volume
+            if state in OPEN:
+                row['open'] += volume
+            elif state in ('answered', 'ended', 'timeout', 'overflow'):
+                row[state] += volume
+                if state != 'answered':
+                    row['lost'] += volume
+                if state != 'overflow':
+                    row['finished'] += volume
+                    row['wait'] += wait or 0
+                    row['longest'] = max(row['longest'], longest or 0)
+        rows = list(by_queue.values())
+        overall = {key: sum(row[key] for row in rows) for key in
+                   ('total', 'answered', 'ended', 'timeout', 'overflow', 'lost', 'open', 'finished', 'wait')}
+        for row in [overall, *rows]:
+            row['average'] = round(row['wait'] / row['finished'], 1) if row['finished'] else None
+        return {'summary': overall, 'rows': sorted(rows, key=lambda row: (-row['total'], row['name']))}
+
+    @api.model
+    def _dashboard_extra(self, scope, current, previous):
+        result = super()._dashboard_extra(scope, current, previous)
+        if scope == 'telnyx' and (self.env.su or self.env.user.has_group(ADMIN)):
+            result['queues'] = self._queue_summary(current)
+            result['previous'] = self._queue_summary(previous)['summary']
+        return result

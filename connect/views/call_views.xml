@@ -117,6 +117,8 @@
                 <field name="status"/>
                 <field name="contact_country"/>
                 <filter name="period" string="Call date" date="create_date"/>
+                <filter name="conversation" string="Conversations" domain="[('is_call_attempt','=',False)]"/>
+                <filter name="handled" string="Handled" domain="[('handled_call','=',True)]"/>
                 <separator/>
                 <filter name="incoming" string="Incoming" domain="[('direction','=','incoming')]"/>
                 <filter name="outgoing" string="Outgoing" domain="[('direction','=','outgoing')]"/>
@@ -180,4 +182,10 @@
     </record>
     <menuitem id="menu_call_report" name="Call Analysis" parent="menu_connect_calls"
               action="action_call_report" sequence="40"/>
+    <record id="action_call_dashboard" model="ir.actions.client">
+        <field name="name">Call Dashboard</field>
+        <field name="tag">connect.call_dashboard</field>
+    </record>
+    <menuitem id="menu_call_dashboard" name="Call Dashboard" parent="menu_connect_calls"
+              action="action_call_dashboard" sequence="39" groups="connect.group_user,connect.group_admin"/>
 </odoo>

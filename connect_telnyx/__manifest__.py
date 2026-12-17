@@ -50,6 +50,7 @@
             'connect_telnyx/static/src/components/queues/*',
             'connect_telnyx/static/src/components/flow/*',
             'connect_telnyx/static/src/components/inventory/*',
+            'connect_telnyx/static/src/components/dashboard/*',
             'connect_telnyx/static/src/js/main.js',
             'connect_telnyx/static/src/js/utils.js',
             'connect_telnyx/static/src/widgets/phone_field/*',

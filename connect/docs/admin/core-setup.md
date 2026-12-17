@@ -123,3 +123,10 @@ Call Analysis uses the existing call history permissions. Its menu action
 includes unassigned calls, shared contacts and contacts in the selected
 companies. This filter uses the contact's current company. It does not
 establish ownership for historical calls without a company-specific contact.
+
+### Call dashboard
+
+The dashboard uses standard Connect permissions, selected companies and
+the user's time zone. No scheduled refresh or additional database is
+required. Comparisons use local dates and the creation time of the
+conversation. Link employees and set contact countries for the rankings.

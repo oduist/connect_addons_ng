@@ -96,4 +96,11 @@
     </record>
     <menuitem id="menu_telnyx_report" name="Call Analysis" parent="menu_connect_telnyx"
               action="action_telnyx_report" sequence="65"/>
+    <record id="action_telnyx_dashboard" model="ir.actions.client">
+        <field name="name">Telnyx Dashboard</field>
+        <field name="tag">connect.call_dashboard</field>
+        <field name="params" eval="{'scope': 'telnyx'}"/>
+    </record>
+    <menuitem id="menu_telnyx_dashboard" name="Call Dashboard" parent="menu_connect_telnyx"
+              action="action_telnyx_dashboard" sequence="64" groups="connect.group_user,connect.group_admin"/>
 </odoo>
