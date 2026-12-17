@@ -96,7 +96,7 @@ export class Contacts extends Component {
                 const contact = this.state.partners[0]
                 phoneNumber = contact.phone ? contact.phone : contact.mobile
             } else {
-                phoneNumber = this.state.users[0].exten
+                phoneNumber = this.state.users[0].exten_number
             }
         } else {
             phoneNumber = this.searchQuery
@@ -112,6 +112,7 @@ export class Contacts extends Component {
     }
 
     searchPartner() {
+        if (this.isForward) return
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.partners) return
         const self = this
         if (self.searchQuery) {
@@ -132,6 +133,19 @@ export class Contacts extends Component {
     }
 
     searchUser() {
+        if (this.isForward) {
+            const query = this.searchQuery
+            this.state.users = []
+            if (query) {
+                this.orm.call('connect.user', 'telnyx_transfer_directory', [query]).then(records => {
+                    if (this.isForward && this.searchQuery === query) {
+                        this.state.users = records.filter(r => r.exten_number).map(
+                            r => ({...r, user: [r.user_id]}))
+                    }
+                })
+            }
+            return
+        }
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.extensions) return
         const self = this
         if (self.searchQuery) {
@@ -162,7 +176,7 @@ export class Contacts extends Component {
     }
 
     _onClickMakeForward(phoneNumber) {
-        this.bus.trigger('busPhoneMakeForward', phoneNumber.replace('+', ''))
+        this.bus.trigger('busPhoneMakeForward', phoneNumber)
     }
 
     _openPartner(id) {

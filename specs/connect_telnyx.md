@@ -802,3 +802,14 @@ stores an admin-only per-group order, cursor and deadline. The signed
 continues on explicit failure only. Parallel mode issues a single Dial.
 The final extension runs on timeout or exhaustion. Working schedules and
 closed routes reuse the number and call flow engine.
+
+## Incoming employee transfer (ADR-032)
+
+`connect.channel._softphone_forward_telnyx` uses the core forward dispatcher
+to match the SDK's call control ID to the operator leg and replace the
+parent TeXML via the account Calls API. Enforce current ownership, active
+incoming bridge and a same-scope Telnyx employee extension. The picker
+uses `connect.user.telnyx_transfer_directory` without exposing credentials.
+Store `telnyx_forward_to` and `telnyx_forward_status` on the source
+channel. Signed POST `/telnyx/webhook/transfer/<channel_id>` checks the
+parent SID and processes at most one return Dial after explicit failure.

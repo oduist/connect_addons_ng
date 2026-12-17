@@ -648,3 +648,13 @@ Assign the group directly to a number or use **Extension** on the group to
 make it available to IVR choices. In **Call Flows → Ring Users**, selecting
 a group replaces the ring list and uses the group's unanswered route.
 Clear the group to restore the previous ring list and voicemail behavior.
+
+## Incoming web phone transfers
+
+Assign a different Telnyx extension to each recipient. The operator can
+select employees in their active companies. The transfer rings the
+recipient’s available phones together and returns to the original web
+phone once on a failed Dial. Keep the signed transfer webhook reachable
+on the same API host. The recipient’s recording setting applies to the
+new Dial. An external number, group or menu cannot be entered as an
+employee transfer. See [Transfer an incoming call](../user/web-phone.md#transfer-an-incoming-call).

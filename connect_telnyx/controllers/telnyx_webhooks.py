@@ -79,6 +79,14 @@ class ConnectTelnyxController(Controller):
         res = request.env['connect.telnyx.number'].with_user(request.env.ref("connect.user_connect_webhook")).route_call(kw)
         return self._texml_response(res)
 
+    @route('/telnyx/webhook/transfer/<int:channel_id>', methods=['POST'],
+           type='http', auth='public', csrf=False, readonly=False)
+    def transfer_result(self, channel_id, **kw):
+        if not self.check_signature():
+            return self._texml_response('<Response><Hangup/></Response>')
+        return self._texml_response(
+            request.env['connect.channel']._telnyx_transfer_result(channel_id, kw))
+
     @route('/telnyx/webhook/callflow/<int:flow_id>/gather', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def gather_webhook(self, flow_id, **kw):
         if not self.check_signature():

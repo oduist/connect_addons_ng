@@ -15,3 +15,4 @@ from . import test_webhook_signature
 from . import test_sound
 from . import test_ivr
 from . import test_ring_group
+from . import test_transfer

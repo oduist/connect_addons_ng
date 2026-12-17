@@ -142,6 +142,8 @@ export class Phone extends Component {
             isMicrophoneMute: false,
             isHeld: false,
             holdPending: false,
+            forwardPending: false,
+            canForward: false,
             isSoundMute: localStorage.getItem('connect_is_sound_mute') === 'true',
             isKeypad: true,
             isContacts: false,
@@ -467,15 +469,30 @@ export class Phone extends Component {
     }
 
     async _busPhoneMakeForward(phoneNumber) {
-        if (this.session) {
-            // TODO: fix forward
-            // this.session.sendDTMF(`${this.attended_transfer_sequence}${phoneNumber}#`)
+        const session = this.session
+        if (!session?.accepted || session.ended || this.state.isHeld || this.state.holdPending || this.state.forwardPending) return
+        const sid = session.call.telnyxIDs?.telnyxCallControlId
+        if (!sid || session.call.direction !== 'inbound' || !phoneNumber) {
+            this.notifyError(_t("Select an employee extension during an incoming call."))
+            return
         }
-        this.bc.postMessage({event: "tbcForward", params: {phoneNumber}})
-        this.state.isDialingPanel = true
-        // this.state.isCallForwarded = true
-        this.state.isForward = false
-        this.state.isContacts = false
+        this.state.forwardPending = true
+        try {
+            await this.orm.call('connect.channel', 'forward_softphone_call', [{
+                provider: 'telnyx', channel_sid: sid, number: phoneNumber,
+            }])
+        } catch (error) {
+            if (session === this.session && !session.ended) {
+                this.notifyError(error.data?.message || _t("Could not confirm transfer. Check the call."))
+            }
+        } finally {
+            if (session === this.session) {
+                this.state.forwardPending = false
+                this.state.isDialingPanel = true
+                this.state.isForward = false
+                this.state.isContacts = false
+            }
+        }
     }
 
     async prepareCall(props) {
@@ -651,6 +668,7 @@ export class Phone extends Component {
                 if (session?.accepted && this.state.isHeld) syncHold(this, session, false)
                 if (session && !session.accepted) {
                     session.accepted = true
+                    this.state.canForward = call.direction === 'inbound' && Boolean(call.telnyxIDs?.telnyxCallControlId)
                     session._emit('accept', call)
                 }
                 break
@@ -941,6 +959,8 @@ export class Phone extends Component {
     async endCall() {
         this.state.isHeld = false
         this.state.holdPending = false
+        this.state.forwardPending = false
+        this.state.canForward = false
         this.state.inCall = false
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
@@ -1183,7 +1203,10 @@ export class Phone extends Component {
     }
 
     _onClickForward(ev) {
-        if (this.state.isForward) return
+        if (this.state.isForward) {
+            this._onClickDialingPanel()
+            return
+        }
         this.state.isTransfer = false
         this.state.isKeypad = false
         this.state.isDialingPanel = false

@@ -608,6 +608,23 @@ class User(models.Model):
         return self._telnyx_fallback(response, call, reason or 'unreachable', request)
 
     @api.model
+    def telnyx_transfer_directory(self, query):
+        """Keep the extension provider-specific when several PBXs are installed."""
+        if not (self.env.user.has_group('connect.group_user')
+                or self.env.user.has_group('connect.group_admin')):
+            raise ValidationError('Only Connect users can search the transfer directory.')
+        query = (query or '').strip()
+        if not query:
+            return []
+        records = self.sudo().search([
+            ('user', '!=', self.env.uid), ('user.active', '=', True), ('user.share', '=', False),
+            ('user.company_id', 'in', self.env.companies.ids), ('telnyx_exten_number', '!=', False),
+            '|', ('name', 'ilike', query), ('telnyx_exten_number', 'ilike', query),
+        ], order='name, id', limit=10)
+        return [{'id': rec.id, 'name': rec.name, 'user_id': rec.user.id,
+                 'exten_number': rec.telnyx_exten_number} for rec in records]
+
+    @api.model
     def get_telnyx_client_token(self):
         try:
             has_user_group = self.env.user.has_group('connect.group_user')

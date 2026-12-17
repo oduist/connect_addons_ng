@@ -161,6 +161,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             '/telnyx/webhook/connect.user/call_action/{}'.format(
                 self.connect_user.id),
             '/telnyx/webhook/callaction',
+            '/telnyx/webhook/transfer/123',
             f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
         ]
         for path in paths:
