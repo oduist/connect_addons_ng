@@ -37,6 +37,8 @@ def redact_telnyx_debug_payload(payload):
         return redacted
     if isinstance(payload, (list, tuple)):
         return [redact_telnyx_debug_payload(value) for value in payload]
+    if isinstance(payload, str) and '*97*' in payload:
+        return REDACTED
     return payload
 
 

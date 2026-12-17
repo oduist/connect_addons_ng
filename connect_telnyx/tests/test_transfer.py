@@ -240,3 +240,84 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             self.assertEqual(dial.findtext('Number'), '+12025550148')
             self.assertEqual(dial.get('callerId'), cid.number)
             send.assert_called_once()
+
+    def test_multiple_consultations_keep_history_and_ignore_old_end(self):
+        from ..models.utils import format_telnyx_debug_payload
+        service, webhook, payload, data = self._prepare_pair()
+        self.assertNotIn(payload['code'], format_telnyx_debug_payload(data))
+        self.assertFalse(self.channels._map_telnyx_params(data)['to'])
+        self.target.telnyx_dnd_until = fields.Datetime.now() + timedelta(days=1)
+        self.assertIn('<Hangup', webhook._dial_consultation(payload['code'], self.domain.subdomain, data))
+        first = self.call.telnyx_consultation_id
+        self.assertEqual(first.called, '8250')
+        self.assertEqual(first.telnyx_route_reason, 'busy')
+        self.assertEqual(first.telnyx_consult_source, self.call)
+        finished = dict(data, CallStatus='completed')
+        self.call._on_telnyx_call_status(finished)
+        self.assertEqual(first.telnyx_result, 'busy')
+        self.target.telnyx_dnd_until = False
+        service, webhook, payload, second = self._prepare_pair()
+        second['CallSid'] = 'v3:retry'
+        self.assertIn('<Dial', webhook._dial_consultation(payload['code'], self.domain.subdomain, second))
+        self.assertEqual(self.call.telnyx_consultation_ids, first | self.call.telnyx_consultation_id)
+        self.call._on_telnyx_call_status(finished)
+        self.assertEqual(service.telnyx_consultation_status(payload), 'dialing')
+        self.call._on_telnyx_call_status(dict(second, CallStatus='completed'))
+        self.assertEqual(service.telnyx_consultation_status(payload), 'canceled')
+        self.assertEqual(self.call.status, 'in-progress')
+
+    def test_unreachable_consultation_has_real_extension(self):
+        service, webhook, payload, data = self._prepare_pair()
+        with patch.object(type(self.channels), '_telnyx_transfer_dial', return_value=None):
+            self.assertIn('<Hangup', webhook._dial_consultation(payload['code'], self.domain.subdomain, data))
+        self.call._on_telnyx_call_status(dict(data, CallStatus='completed'))
+        attempt = self.call.telnyx_consultation_ids
+        self.assertEqual(attempt.called, '8250')
+        self.assertEqual(attempt.telnyx_result, 'unreachable')
+        self.assertEqual(service.telnyx_consultation_status(payload), 'failed')
+
+    def _waiting_for_caller(self):
+        service, webhook, payload, peer = self._connected_pair()
+        event = {'FriendlyName': '', 'CallSid': peer.sid,
+                 'StatusCallbackEvent': 'participant-join', 'ConferenceSid': 'conf-19'}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={}):
+            service.telnyx_complete_consultation(payload)
+            event['FriendlyName'] = self.child.telnyx_consult_room
+            webhook._consultation_event(self.child.id, event)
+            webhook._consultation_event(self.child.id, dict(event, ConferenceSid='wrong', CallSid=self.parent.sid))
+        self.assertEqual(service.telnyx_consultation_status(payload), 'joining')
+        self.child.telnyx_consult_deadline = fields.Datetime.now() - timedelta(seconds=1)
+        return service, webhook, payload, peer, event
+
+    def test_missing_join_verified_connect_does_not_hang_up(self):
+        service, webhook, payload, peer, event = self._waiting_for_caller()
+        parties = [{'conference_sid': 'conf-19', 'call_sid': ch.sid, 'status': 'connected'}
+                   for ch in [peer, self.parent]]
+        with patch.object(type(self.settings), '_telnyx_api_request',
+                          return_value={'participants': parties}) as send:
+            self.assertEqual(service.telnyx_consultation_status(payload), 'connected')
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0], 'GET')
+            self.assertIn('/Conferences/conf-19/Participants', send.call_args.args[1])
+            self.assertEqual(self.child.telnyx_forward_status, 'answered')
+
+    def test_incomplete_room_releases_only_confirmed_lone_participant(self):
+        service, webhook, payload, peer, event = self._waiting_for_caller()
+        parties = [{'conference_sid': 'conf-19', 'call_sid': peer.sid, 'status': 'connected'}]
+        with patch.object(type(self.settings), '_telnyx_api_request',
+                          return_value={'participants': parties}) as send:
+            self.assertEqual(service.telnyx_consultation_status(payload), 'failed')
+            self.assertEqual(send.call_count, 2)
+            self.assertIn('v3%3Apeer', send.call_args.args[1])
+            self.assertIn('<Hangup', send.call_args.kwargs['payload']['Texml'])
+
+    def test_uncertain_handoff_preserves_legs_and_accepts_late_confirmation(self):
+        service, webhook, payload, peer, event = self._waiting_for_caller()
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=UserError('timeout')) as send:
+            for _ in range(3):
+                self.child.telnyx_consult_deadline = fields.Datetime.now() - timedelta(seconds=1)
+                self.channels._expire_telnyx_consultations()
+            self.assertEqual(service.telnyx_consultation_status(payload), 'uncertain')
+            self.assertEqual([c.args[0] for c in send.call_args_list], ['GET'] * 3)
+            webhook._consultation_event(self.child.id, dict(event, CallSid=self.parent.sid))
+            self.assertEqual(service.telnyx_consultation_status(payload), 'connected')

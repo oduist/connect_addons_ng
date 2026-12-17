@@ -124,9 +124,10 @@ class Channel(models.Model):
         caller = (params.get('Caller') or params.get('From')
                   or params.get('CallerId') or existing.caller)
         called = params.get('Called') or params.get('To') or existing.called
-        if existing and '*97*' in (called or ''):
-            called = existing.called
-            params = dict(params, To=existing.to or called)
+        destination = params.get('To') or existing.to or called
+        if '*97*' in (called or '') or '*97*' in (destination or ''):
+            called = existing.called if existing and '*97*' not in (existing.called or '') else False
+            destination = called
         caller_user = self.env['connect.user']
         if caller and '@' in caller:
             # A SIP credential URI means nothing in the call history;
@@ -140,7 +141,7 @@ class Channel(models.Model):
             'caller': caller,
             'caller_pbx_user_id': caller_user.id,
             'called': called,
-            'to': params.get('To') or existing.to or called,
+            'to': destination,
             'technical_direction': (
                 params.get('Direction') or existing.technical_direction),
             'status': params.get('CallStatus') or existing.status,

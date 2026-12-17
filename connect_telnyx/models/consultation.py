@@ -15,7 +15,7 @@ from .texml_response import Dial, VoiceResponse
 _logger = logging.getLogger(__name__)
 ADMIN = 'connect.group_admin'
 CODE = re.compile(r'\*97\*([0-9]{15})')
-IDLE = ('failed', 'ended')
+IDLE = ('failed', 'ended', 'canceled')
 
 
 class ConsultUser(models.Model):
@@ -43,8 +43,14 @@ class ConsultUser(models.Model):
 class ConsultCall(models.Model):
     _inherit = 'connect.call'
 
-    telnyx_consultation_id = fields.Many2one('connect.call', string='Consultation', groups=ADMIN,
+    telnyx_consultation_id = fields.Many2one('connect.call', string='Last consultation', groups=ADMIN,
                                              readonly=True, copy=False, ondelete='set null')
+    telnyx_consult_source = fields.Many2one(
+        'connect.call', string='Original call', groups=ADMIN, readonly=True,
+        copy=False, ondelete='set null', index=True)
+    telnyx_consultation_ids = fields.One2many(
+        'connect.call', 'telnyx_consult_source', string='Consultation attempts',
+        groups=ADMIN, readonly=True, copy=False)
 
 
 class ConsultChannel(models.Model):
@@ -56,10 +62,13 @@ class ConsultChannel(models.Model):
     telnyx_consult_parent = fields.Many2one('connect.channel', groups=ADMIN, readonly=True, copy=False)
     telnyx_consult_peer = fields.Many2one('connect.channel', groups=ADMIN, readonly=True, copy=False)
     telnyx_consult_room = fields.Char(groups=ADMIN, readonly=True, copy=False)
+    telnyx_conference_sid = fields.Char(groups=ADMIN, readonly=True, copy=False)
+    telnyx_consult_checks = fields.Integer(groups=ADMIN, readonly=True, copy=False)
     telnyx_consult_stage = fields.Selection([
         ('dialing', 'Dialing'), ('waiting', 'Waiting for recipient'),
         ('joining', 'Connecting caller'), ('connected', 'Connected'),
-        ('ended', 'Ended'), ('failed', 'Failed'),
+        ('ended', 'Ended'), ('failed', 'Failed'), ('canceled', 'Canceled'),
+        ('uncertain', 'Awaiting confirmation'),
     ], groups=ADMIN, readonly=True, copy=False, index=True)
 
     def _active_operator(self):
@@ -146,6 +155,8 @@ class ConsultChannel(models.Model):
         elif not source._external_transfer_cid(number):
             return False
         source._consult_lock()
+        if not source._active_operator() or source.telnyx_forward_status:
+            return False
         if source.telnyx_consult_stage == 'dialing' and source.telnyx_consult_parent.status == 'in-progress':
             raise UserError('Finish the existing consultation first.')
         for _ in range(5):
@@ -158,7 +169,8 @@ class ConsultChannel(models.Model):
         source.write({'telnyx_consult_code': code, 'telnyx_consult_number': number,
                       'telnyx_consult_deadline': fields.Datetime.now() + timedelta(seconds=45),
                       'telnyx_consult_stage': 'dialing', 'telnyx_consult_parent': False,
-                      'telnyx_consult_peer': False, 'telnyx_consult_room': False})
+                      'telnyx_consult_peer': False, 'telnyx_consult_room': False,
+                      'telnyx_conference_sid': False, 'telnyx_consult_checks': 0})
         return code
 
     @api.model
@@ -190,16 +202,31 @@ class ConsultChannel(models.Model):
             response = source._external_transfer_dial(number, consulting=True)
         else:
             return hangup.to_xml()
-        if not response:
-            return hangup.to_xml()
         # Preserve the selected extension in the history, not the routing code.
         self.env['connect.call']._on_telnyx_call_status(dict(request, Called=number, To=number))
         parent = self.sudo().search([('sid', '=', request['CallSid'])], limit=1)
-        if not parent or parent.caller_pbx_user != actor or parent.call == source.call:
+        if (not parent or not parent.call or parent.caller_pbx_user != actor
+                or parent.call == source.call or parent.call.telnyx_consult_source):
             return hangup.to_xml()
         source.telnyx_consult_parent = parent
         source.call.telnyx_consultation_id = parent.call
+        parent.call.telnyx_consult_source = source.call
+        if not response:
+            parent.call.telnyx_route_reason = 'busy' if target._telnyx_dnd_active() else 'unreachable'
+            source.telnyx_consult_stage = 'failed'
+            return hangup.to_xml()
         return response.to_xml()
+
+    def _consultation_finished(self):
+        """Only the current attempt may clear an unconfirmed consultation."""
+        self.ensure_one()
+        origin = self.call.telnyx_consult_source
+        if not origin or self.parent_channel:
+            return
+        for source in origin.channels.filtered(lambda ch: ch.telnyx_consult_parent == self):
+            source._consult_lock()
+            if source.telnyx_consult_parent == self and source.telnyx_consult_stage == 'dialing':
+                source.telnyx_consult_stage = 'canceled'
 
     def _live_consult_peer(self):
         self.ensure_one()
@@ -268,7 +295,8 @@ class ConsultChannel(models.Model):
         source = self._owned_consultation(payload, active=True)
         source._consult_lock()
         peer = source._live_consult_peer()
-        if (not peer or source.telnyx_consult_stage != 'dialing'
+        if (not peer or source.telnyx_consult_stage != 'dialing' or source.telnyx_forward_status
+                or not source._active_operator()
                 or not source.env['connect.settings'].get_param('telnyx_verify_requests')):
             raise UserError('Wait for the selected recipient to answer.')
         source.write({'telnyx_consult_room': 'connect-' + uuid4().hex,
@@ -289,19 +317,53 @@ class ConsultChannel(models.Model):
         if (self.telnyx_consult_stage not in ('waiting', 'joining')
                 or self.telnyx_consult_deadline >= fields.Datetime.now()):
             return
+        if self.telnyx_consult_stage == 'joining':
+            return self._check_conference()
         self._cancel_conference()
 
-    def _cancel_conference(self):
-        # Only the peer was invited. A caller in an uncertain transition
-        # must not be disconnected by a timeout or a duplicate event.
-        if self.telnyx_consult_stage == 'waiting' and self.telnyx_consult_peer:
+    def _check_conference(self):
+        """A missing join event does not prove that the caller is still held."""
+        sid = self.telnyx_conference_sid
+        settings = self.env['connect.settings'].sudo()
+        parties = []
+        if sid:
+            try:
+                account = settings._ensure_telnyx_account_sid()
+                path = (f'texml/Accounts/{quote(account, safe="")}/Conferences/'
+                        f'{quote(sid, safe="")}/Participants')
+                parties = settings._telnyx_api_request('GET', path, timeout=4).get('participants') or []
+            except UserError:
+                _logger.warning('Unable to verify conference for channel %s', self.id)
+        live = {item.get('call_sid') for item in parties if item.get('status') == 'connected'
+                and item.get('conference_sid') == sid}
+        if live == {self.parent_channel.sid, self.telnyx_consult_peer.sid}:
+            self.write({'telnyx_consult_stage': 'connected', 'telnyx_forward_status': 'answered'})
+        elif (len(parties) == 1 and live == {self.telnyx_consult_peer.sid}
+              and self._active_operator()):
+            self._cancel_conference(lone_peer=True)
+        elif self.telnyx_consult_checks < 2:
+            self.write({'telnyx_consult_checks': self.telnyx_consult_checks + 1,
+                        'telnyx_consult_deadline': fields.Datetime.now() + timedelta(seconds=30)})
+        else:
+            self.telnyx_consult_stage = 'uncertain'
+            _logger.warning('No confirmation of conference participants for channel %s', self.id)
+
+    def _cancel_conference(self, lone_peer=False):
+        if (self.telnyx_consult_stage == 'waiting' or lone_peer) and self.telnyx_consult_peer:
             hangup = VoiceResponse()
             hangup.hangup()
             try:
                 self._replace_leg(self.telnyx_consult_peer, hangup)
             except UserError:
                 _logger.warning('Could not end waiting consultation peer of channel %s', self.id)
-        self.write({'telnyx_consult_stage': 'failed', 'telnyx_forward_status': 'ended'})
+        self._fail_consultation()
+
+    def _fail_consultation(self):
+        # A fresh attempt is safe only while the original bridge is intact.
+        retry = self._active_operator() and self.telnyx_consult_stage == 'waiting'
+        self.write({'telnyx_consult_stage': 'failed',
+                    'telnyx_forward_status': False if retry else 'ended',
+                    'telnyx_forward_to': False if retry else self.telnyx_forward_to})
 
     @api.model
     def _consultation_event(self, source_id, params):
@@ -320,27 +382,29 @@ class ConsultChannel(models.Model):
         stage = source.telnyx_consult_stage
         peer = source.telnyx_consult_peer
         parent = source.parent_channel
-        if not parent or not peer or stage in IDLE:
+        conference = params.get('ConferenceSid')
+        if (not parent or not peer or stage in IDLE
+                or (source.telnyx_conference_sid and conference and conference != source.telnyx_conference_sid)):
             return
         if event == 'participant-join' and stage == 'waiting' and sid == peer.sid:
             if (source.telnyx_consult_deadline < fields.Datetime.now()
                     or parent.status != 'in-progress' or source.status != 'in-progress'):
                 source._cancel_conference()
                 return
-            source.telnyx_consult_stage = 'joining'
+            source.write({'telnyx_consult_stage': 'joining', 'telnyx_conference_sid': conference or False})
             source.flush_recordset()
             try:
                 source._replace_leg(parent, source._conference_texml(recipient=False))
             except UserError:
                 _logger.warning('Caller update not confirmed for channel %s', source.id)
-        elif event == 'participant-join' and stage == 'joining' and sid == parent.sid:
+        elif event == 'participant-join' and stage in ('joining', 'uncertain') and sid == parent.sid:
             source.write({'telnyx_consult_stage': 'connected', 'telnyx_forward_status': 'answered'})
         elif event == 'conference-end' or (
                 event == 'participant-leave' and sid in (parent.sid, peer.sid)):
             if stage == 'connected':
                 source.telnyx_consult_stage = 'ended'
             else:
-                source.write({'telnyx_consult_stage': 'failed', 'telnyx_forward_status': 'ended'})
+                source._fail_consultation()
 
     @api.model
     def _expire_telnyx_consultations(self):

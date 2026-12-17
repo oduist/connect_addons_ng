@@ -913,7 +913,13 @@ answered child. `telnyx_complete_consultation` moves the recipient into
 a unique room capped at two participants. Signed participant join events
 on `/telnyx/webhook/consultation/<channel>` advance the locked transfer
 from waiting to joining to connected. The original conversation retains
-its channels and an admin-only link to the consultation. The browser
+its channels and an admin-only list of consultation attempts through
+`telnyx_consult_source`. Only the current parent can cancel a dialing
+attempt. The target extension is retained even on DND or no device.
+An absent caller join triggers a bounded lookup by signed conference SID.
+A verified pair confirms the transfer. Only a lone peer with the operator
+still connected can be released. Inconclusive responses preserve both
+legs and still accept a signed late join. The browser
 resumes a held line on cancellation, but suppresses that behavior during
 a confirmed handoff. Pending transfers expire through polling and cron.
 

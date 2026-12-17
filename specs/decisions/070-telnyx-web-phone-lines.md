@@ -57,3 +57,9 @@ before moving the caller, release the waiting recipient and resume the
 operator's original line. Never repeat a redirect on duplicate callbacks.
 The extra conference and PSTN legs may cost money. External transfers
 require a separately enabled employee setting and a configured caller ID.
+
+Retain an inverse link from each consultation attempt to its original
+call. A new attempt replaces the active channel pointer but must not hide
+an earlier attempt. On a missing second join, use the signed conference
+identifier to check participant state. End only a confirmed lone peer.
+An inconclusive response must never interrupt two possibly connected legs.

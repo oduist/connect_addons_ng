@@ -783,4 +783,9 @@ Keep **Expire pending Telnyx transfers** enabled to release stale invitations.
 default. Set a Telnyx caller ID on the employee or a default outbound ID.
 External destinations must be international numbers outside your local
 Telnyx number list. Contact lookup respects the operator's Odoo permissions.
-The Telnyx page on the call links to the consultation for administrators.
+The Telnyx tab on the original call lists every consultation attempt with
+its destination, outcome and duration. Open an attempt to see its own
+channels and recordings. This list is available to administrators.
+When a conference join notification is missing, Odoo checks the participant
+list before ending a waiting leg. An uncertain transfer stays available for
+a late confirmation. Check the original line before retrying.

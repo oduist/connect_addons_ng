@@ -9,7 +9,8 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
-                        <field name="telnyx_consultation_id" invisible="not telnyx_consultation_id"/>
+                        <field name="telnyx_consult_source" invisible="not telnyx_consult_source"/>
+                        <field name="telnyx_consultation_id" invisible="not telnyx_consultation_id or telnyx_consultation_ids"/>
                         <field name="telnyx_queue_id" invisible="not telnyx_queue_id"/>
                         <field name="telnyx_queue_state" invisible="not telnyx_queue_id"/>
                         <field name="telnyx_queue_agent" invisible="not telnyx_queue_id"/>
@@ -19,6 +20,16 @@
                         <field name="telnyx_price"/>
                         <field name="telnyx_price_unit"/>
                         <field name="telnyx_is_price_fetched"/>
+                    </group>
+                    <group string="Consultation attempts" groups="connect.group_admin" invisible="not telnyx_consultation_ids">
+                        <field name="telnyx_consultation_ids" nolabel="1" colspan="2">
+                            <list create="0" delete="0" edit="0" default_order="id asc">
+                                <field name="create_date"/>
+                                <field name="called"/>
+                                <field name="telnyx_result"/>
+                                <field name="duration"/>
+                            </list>
+                        </field>
                     </group>
                     <group string="AI Assistant" invisible="not telnyx_ai_assistant">
                         <field name="telnyx_ai_assistant"/>

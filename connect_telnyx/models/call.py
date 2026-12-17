@@ -189,6 +189,8 @@ class Call(models.Model):
 
         # Cost fetching on call end
         if params.get('CallStatus') in CALL_END_STATUSES:
+            if channel.call and channel.call.telnyx_consult_source and not channel.parent_channel:
+                channel._consultation_finished()
             if self.env['connect.settings'].sudo().get_param(
                 'telnyx_fetch_call_prices'
             ):

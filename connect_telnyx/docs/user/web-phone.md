@@ -50,8 +50,9 @@ or enter a full number starting with +. External calls can incur charges.
 
 On an incoming customer call, use **Second call** and dial the colleague.
 The first caller is held during the private conversation. **Cancel** ends
-the consultation and takes you back to the customer. If the recipient
-does not answer, the phone returns to the caller automatically.
+the consultation and takes you back to the customer. The phone returns
+to the customer automatically when the recipient is busy, unavailable
+or does not answer. You can try another colleague on the same call.
 
 Wait until **Complete transfer** becomes available and confirm only after
 the colleague agrees. Odoo connects the two parties without ringing again.
