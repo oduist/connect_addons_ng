@@ -14,4 +14,7 @@ class Partner(models.Model):
             'bridge': 'connect_project', 'model': 'project.task', 'sequence': 60,
             'label': self.env._('Tasks'), 'create': self.env._('New task'),
         }
+        # The standard task form writes role_ids even when the field is hidden.
+        if 'project.role' in self.env and not self.env['project.role'].has_access('read'):
+            types['tasks']['create'] = False
         return types

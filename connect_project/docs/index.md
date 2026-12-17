@@ -58,6 +58,9 @@ From `__manifest__.py`:
 
 ## Projects and Tasks in the phone
 
+The standard Odoo 19 task form also requires read access to project roles.
+Give the employee Project User access to enable the **New task** shortcut.
+
 A compatible Connect phone shows Projects and Tasks under **Number details** for
 the exact customer. The count includes readable records
 in selected companies and shared records. Allow creation in Odoo to enable **New project** and **New task**.

@@ -1,10 +1,18 @@
 from unittest.mock import patch
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import TransactionCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
 class TestProjectPhoneDocuments(TransactionCase):
+
+    def test_creation_requires_access_to_native_form_dependencies(self):
+        if 'project.role' not in self.env:
+            self.skipTest('Project roles are not installed')
+        user = new_test_user(self.env, login='project_phone_reader', groups='base.group_user,connect.group_user')
+        contact = user.partner_id.with_user(user)
+        self.assertFalse(contact._connect_document_types()['tasks']['create'])
+        self.assertFalse(contact._connect_contact_documents('tasks'))
 
     def test_exact_contact_documents(self):
         contact = self.env['res.partner'].create({
