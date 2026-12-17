@@ -57,3 +57,22 @@ allow the same operations on a phone. They require a signed SIP domain
 webhook for an enabled employee on that domain. Do not treat caller ID
 digits or an unsigned request as proof of identity. Process a code only
 once per parent call, even if a duplicate arrives after a later action.
+
+## Targeted offers for waiting callers
+
+A dispatcher needs to send a particular waiting conversation to a specific
+agent. The running TeXML parent already owns the media, timeout and queue
+exit. Moving it to a second carrier queue would create another source of
+truth for hangup, membership and timeout. Use the existing wait callback
+to deliver a single addressed offer. This trades an immediate bridge for
+up to one retry interval plus provider latency.
+
+Only a Connect administrator with access to both queue and call can request
+an offer. Do not expose waiting callers to employees or supervisors. Reserve
+the selected agent until the next callback within a bounded interval.
+Recheck the call, company, employee, sign-in, pause, active traffic and
+registration at dispatch. The explicit choice may bypass FIFO for that
+one offer. If it expires or the phone is unavailable, release it and
+resume the ordinary strategy. Do not interrupt an existing ringing offer
+or advance the round-robin cursor for a manual selection. An answer still
+uses the normal channel evidence.
