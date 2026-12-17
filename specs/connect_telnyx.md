@@ -224,8 +224,8 @@ already have an explicit voice (ADR-052).
 | `telnyx_messaging_profile_id` | Char | Readonly, set by sync |
 | `telnyx_outbound_voice_profile_id` | Char | Readonly; the profile every connection and TeXML app must carry to dial out |
 | `telnyx_outbound_destinations` | Char | Comma-separated ISO country codes; written straight onto the profile whitelist (empty = all) |
-| `telnyx_balance` | Char | Readonly |
-| `telnyx_auto_sync` | Boolean | Default: True |
+| `telnyx_balance` | Char | Last known balance. Administrators only |
+| `telnyx_auto_sync` | Boolean | Off by default and reset on reauthorization |
 | `telnyx_verify_requests` | Boolean | Default: True |
 | `telnyx_fetch_call_prices` | Boolean | |
 | `telnyx_system_voice_language` | Selection | Dynamic language filter built from the cached catalog; default `en-US` |
@@ -1219,3 +1219,27 @@ Private cleanup removes the local link and attachment, preserves the
 restricted row, and marks `telnyx_media_purged` to prevent reattachment.
 The storage worker observes the additional archive opt-in. The original
 at Telnyx is untouched. No new models or groups are required.
+
+## Deployment binding and account checks (ADR-072 and ADR-080)
+
+The signed installation now includes the PostgreSQL database OID and an
+atomic deployment marker outside the database and filestore. A shared
+`CONNECT_TELNYX_DEPLOYMENT_ID` may replace the local marker. The registry
+caches these physical identifiers. Binding changes invalidate signed
+previews, provisioning, SIP credential operations, phone tokens and queued
+purchases. Authorization is a local write and clears monitoring, sync,
+old check results and paid operations. Neutralization also clears old
+analysis jobs. Restoring a complete physical image requires neutralization.
+
+`account_monitor.py` extends the settings singleton. All monetary values
+and check results are restricted to Connect administrators. Manual
+`action_telnyx_check_account` and opt-in `_cron_telnyx_monitor` compare
+`available_credit` against `telnyx_minimum_credit` (default 5), verification
+configuration and the read-only ADR-072 snapshot. Count each changed
+resource once, omit ignored DIDs, and never apply changes. Unknown credit
+does not establish an exhausted balance. Preserve `telnyx_checked_at`,
+`telnyx_available_credit`, `telnyx_balance`, `telnyx_issue_types` and a
+sanitized explanation in `telnyx_issues`. When `telnyx_monitor_account`
+is on, the half-hour check sends a generic Odoo partner bus notification
+to active Connect administrators on transitions. A manual check does not
+broadcast. No messages, documents or credentials appear in alerts.

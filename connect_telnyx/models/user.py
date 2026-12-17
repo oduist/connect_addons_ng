@@ -345,6 +345,7 @@ class User(models.Model):
         if not self.telnyx_domain or not self.telnyx_domain.sid:
             raise ValidationError(
                 'The Telnyx domain is not created yet for user {}!'.format(self.name))
+        self.env['connect.settings']._telnyx_check_binding()
         client = client or self.env['connect.settings'].get_telnyx_client()
         try:
             credential = client.telephony_credentials.create(
@@ -391,6 +392,7 @@ class User(models.Model):
             raise ValidationError(
                 'Enable the Telnyx SIP phone for user {} first!'.format(
                     self.name))
+        self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
         old_sid = self.telnyx_sip_credential_sid
         if old_sid:
@@ -421,6 +423,7 @@ class User(models.Model):
             prefix = 'telnyx_{}_'.format(channel)
             sid = self[prefix + 'credential_sid']
             if revoke and sid:
+                self.env['connect.settings']._telnyx_check_binding()
                 client = client or self.env['connect.settings'].get_telnyx_client()
                 try:
                     client.telephony_credentials.delete(sid)
@@ -731,6 +734,7 @@ class User(models.Model):
                     self.env.user.id,
                 )
                 return {'token': False}
+            self.env['connect.settings']._telnyx_check_binding()
             if not user.telnyx_client_credential_sid:
                 if not user.telnyx_domain:
                     logger.info(

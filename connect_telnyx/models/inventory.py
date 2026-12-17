@@ -1,7 +1,10 @@
 """Read-only Telnyx route preview and explicit database binding."""
 import hashlib
 import json
+import os
+from pathlib import Path
 import secrets
+from tempfile import NamedTemporaryFile
 import time
 from urllib.parse import urljoin, urlsplit
 
@@ -13,10 +16,42 @@ CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
 
 
+def deployment_id(data_dir):
+    """Keep deployment identity outside database backups and the filestore."""
+    override = os.getenv('CONNECT_TELNYX_DEPLOYMENT_ID', '').strip()
+    if override:
+        return override
+    directory = Path(data_dir)
+    marker = directory / '.connect-telnyx-instance'
+    try:
+        if not marker.exists():
+            directory.mkdir(parents=True, exist_ok=True)
+            # A second worker may be starting at the same time. Only publish
+            # a complete value, and never replace the first worker's marker.
+            with NamedTemporaryFile(dir=directory, mode='w') as new:
+                new.write(secrets.token_hex(32))
+                new.flush()
+                try:
+                    os.link(new.name, marker)
+                except FileExistsError:
+                    pass
+        value = marker.read_text(encoding='ascii').strip()
+        if len(value) != 64 or not value.isalnum():
+            raise ValueError()
+        return value
+    except (OSError, ValueError) as error:
+        raise UserError('Cannot read the Telnyx deployment marker. Check the Odoo data directory '
+                        'or set CONNECT_TELNYX_DEPLOYMENT_ID on every worker.') from error
+
+
 def _location(value):
     """Review routing destinations without exposing URL credentials or queries."""
     parsed = urlsplit(value or '')
-    return (parsed.hostname or '') + parsed.path if parsed.hostname else ''
+    if not parsed.hostname:
+        return ''
+    scheme = '' if parsed.scheme == 'https' else parsed.scheme + '://'
+    port = ':%s' % parsed.port if parsed.port and parsed.port != 443 else ''
+    return scheme + parsed.hostname + port + parsed.path
 
 
 class InventorySettings(models.Model):
@@ -38,10 +73,16 @@ class InventorySettings(models.Model):
     def _telnyx_installation_key(self):
         config = self.env['ir.config_parameter'].sudo()
         key = self.sudo().get_param('telnyx_api_key') or ''
-        identity = (self.env.cr.dbname, config.get_param('database.uuid'),
+        identity = (self._telnyx_deployment(), self.env.cr.dbname, config.get_param('database.uuid'),
                     (config.get_param('connect.api_url') or '').rstrip('/'),
                     hashlib.sha256(key.encode()).hexdigest())
         return tools.hmac(self.sudo().env, 'connect.telnyx.installation', identity)
+
+    @api.model
+    @tools.ormcache('self.env.cr.dbname')
+    def _telnyx_deployment(self):
+        self.env.cr.execute('SELECT oid FROM pg_database WHERE datname=current_database()')
+        return (self.env.cr.fetchone()[0], deployment_id(tools.config['data_dir']))
 
     @api.model
     def _telnyx_binding_state(self):
@@ -178,7 +219,12 @@ class InventorySettings(models.Model):
             if plan['binding'] == 'ready':
                 return False
             self.env['ir.config_parameter'].sudo().set_param(BINDING, self._telnyx_installation_key())
-            self.sudo().set_param('telnyx_allow_orders', False)
+            self.sudo().search([], limit=1).write({
+                'telnyx_allow_orders': False, 'telnyx_auto_sync': False,
+                'telnyx_monitor_account': False, 'telnyx_balance': False,
+                'telnyx_available_credit': False, 'telnyx_checked_at': False,
+                'telnyx_issues': False, 'telnyx_issue_types': False,
+            })
             if not self.sudo().get_param('telnyx_account_sid'):
                 self.sudo().set_param('telnyx_account_sid', plan['account'])
             return True

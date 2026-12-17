@@ -270,7 +270,7 @@ numbers is missing from it.
 | **System Voice Language** | Language filter for the system voice catalog. Default: English (United States). |
 | **System Voice Provider** | Provider filter for the system voice catalog. Default: Amazon Web Services. |
 | **System Voice** | Default TeXML `<Say>` voice, selected from voices matching the language and provider. Search by voice name, gender, or Telnyx ID. User and callflow voice overrides still win. Default: Joanna (`Polly.Joanna`). |
-| **Auto Sync** | Automatically push changes to Telnyx when creating/updating records in Odoo. |
+| **Sync carrier changes on save** | Opt in to automatic carrier updates from supported forms on an authorized installation. Leave it off when sharing a test account. |
 | **Verify Telnyx Requests** | Validate the `telnyx-signature-ed25519` header on incoming webhooks. Recommended for production. |
 | **Fetch Call Prices** | Retrieve call cost from Telnyx detail records after each call completes (best effort). |
 
@@ -1186,3 +1186,45 @@ After successful processing, **Delete Recording After Transcription**
 can remove the Odoo audio and preserve private text on the recording.
 An archived copy requires the additional archive cleanup setting. Keep
 the retention policy for the original at Telnyx configured separately.
+
+## Account checks and recovery
+
+Open **Telnyx → Settings → Telnyx API**. **Check balance and routes**
+reads account balance, available credit, phone numbers, TeXML applications
+and messaging profiles. It also checks the webhook verification setting.
+Review the last check time and any warnings. **Review and sync account**
+shows the individual changes. A check never applies changes.
+
+The warning threshold is in the account currency and compares **available
+credit**, which can differ from the account balance. Zero disables early
+warnings. Exhausted credit is still reported. Unavailable data is displayed
+as unknown. **Monitor account every 30 minutes** is off by default. When
+enabled, active Connect administrators receive an in-app notification on a
+change of issue type and once on recovery. Offline administrators can
+read the last result in Settings. No email is sent.
+
+### Moving or restoring a database
+
+1. Neutralize a test copy before starting workers. Keep outgoing connections
+   disabled while restoring. A full machine image including PostgreSQL and
+   the Odoo data directory can duplicate every local identity check.
+2. Keep the **Connect API URL**, Telnyx API key and account consistent.
+   The database name, UUID, PostgreSQL OID and deployment identity all
+   participate in the binding. Odoo creates a private marker named
+   `.connect-telnyx-instance` in its data directory, outside the filestore.
+   Persist it across restarts. Multiple machines serving the same database
+   need a shared directory or one stable `CONNECT_TELNYX_DEPLOYMENT_ID`
+   in every worker environment. Use a distinct value on other installations.
+   Restart all workers after changing it.
+3. After the first upgrade to this binding, a move or a key change, use
+   **Review and sync account**. Verify the account, public address, applications
+   and numbers. Choose **Authorize database** to restore the local binding.
+   This resets automatic synchronization, monitoring and paid number operations.
+   Recheck pending orders against the portal and verify private storage again.
+4. Only use **Apply sync** after reviewing the proposed webhook and number
+   changes. Shared applications can route calls from other installations.
+   Enable automatic updates or monitoring separately if needed.
+
+A neutralized copy cannot be authorized through the review screen. Start
+a new authorized installation for live operation. No pending order is
+automatically resubmitted after changing deployment identity.

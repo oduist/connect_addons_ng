@@ -20,21 +20,43 @@
                                             <a href="https://portal.telnyx.com/" target="_blank">your Mission Control Portal</a>
                                         </strong></small>
                                     </div>
-                                    <field name="telnyx_auto_sync" groups="base.group_no_one"/>
                                     <field name="display_telnyx_api_key" string="API Key" password="1"/>
                                     <field name="telnyx_public_key" string="Public Key"
                                            help="The Ed25519 public key from Mission Control (Account &gt; Keys &amp; Credentials &gt; Public Key), used to verify webhook signatures."/>
                                     <field name="telnyx_account_sid" string="Account SID"
                                            help="The TeXML Account SID (your Telnyx account ID) from Mission Control. Required for click-to-call."/>
                                     <field name="telnyx_installation_state" string="Provisioning"/>
+                                    <field name="telnyx_auto_sync" string="Sync carrier changes on save"
+                                           readonly="telnyx_installation_state != 'ready'"/>
                                     <field name="telnyx_allow_orders" readonly="telnyx_installation_state != 'ready'"/>
                                     <button colspan="2" name="action_telnyx_review_sync" type="object"
                                             string="Review and sync account" class="btn btn-primary"/>
                                 </group>
-                                <group string="Balance">
-                                    <field name="telnyx_balance" string="Current Balance" readonly="1"/>
-                                    <button class="btn btn-info" colspan="2" name="get_telnyx_balance"
-                                            type="object" string="GET TELNYX BALANCE"/>
+                                <group string="Account checks" groups="connect.group_admin">
+                                    <field name="telnyx_checked_at"/>
+                                    <field name="telnyx_balance" string="Account balance"/>
+                                    <field name="telnyx_available_credit"/>
+                                    <field name="telnyx_minimum_credit"/>
+                                    <field name="telnyx_monitor_account" readonly="telnyx_installation_state != 'ready'"/>
+                                    <div class="alert alert-warning mb-0" role="alert" colspan="2"
+                                         invisible="telnyx_installation_state == 'ready'">
+                                        Review the account and authorize this installation before checking it.
+                                    </div>
+                                    <div class="alert alert-warning mb-0" role="alert" colspan="2"
+                                         invisible="not telnyx_issues or telnyx_installation_state != 'ready'">
+                                        <field name="telnyx_issues" nolabel="1"/>
+                                    </div>
+                                    <div class="text-success" colspan="2"
+                                         invisible="not telnyx_checked_at or telnyx_issues or telnyx_installation_state != 'ready'">
+                                        <i class="fa fa-check me-1" title="Checked"/> No issues at the last check.
+                                    </div>
+                                    <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_account"
+                                            type="object" string="Check balance and routes"
+                                            invisible="telnyx_installation_state != 'ready'"/>
+                                    <small class="text-muted" colspan="2">
+                                        Checks are read-only. Alerts appear in Odoo for Connect administrators.
+                                        The threshold uses the account currency.
+                                    </small>
                                 </group>
                             </group>
                             <group>

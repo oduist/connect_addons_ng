@@ -134,6 +134,7 @@ class Domain(models.Model):
 
     def create_telnyx_domain(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         username, password = self._generate_connection_credentials(self.subdomain)
         create_params = {
             'connection_name': self.friendly_name,
@@ -237,6 +238,7 @@ class Domain(models.Model):
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
 
+        self.env['connect.settings']._telnyx_check_binding()
         client = self.env["connect.settings"].get_telnyx_client()
         for rec in self:
             try:
@@ -257,6 +259,7 @@ class Domain(models.Model):
 
     def update_telnyx_domain(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         try:
             update_params = {
                 'connection_name': self.friendly_name,

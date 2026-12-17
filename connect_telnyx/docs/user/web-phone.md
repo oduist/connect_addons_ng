@@ -276,3 +276,11 @@ Odoo does not copy those results to the shared call, contact or related
 documents. Other people who received the ring may have access to the call
 without access to the recording. A removal notice means the audio was
 cleared from Odoo after processing. The text is still available.
+
+### When a call fails
+
+If Telnyx confirms exhausted credit, the phone advises you to contact
+your administrator. It does not disclose the amount. An unavailable
+balance check leaves the original call error in place. If the phone
+cannot register after a database move, ask a Connect administrator to
+review the account binding before retrying.

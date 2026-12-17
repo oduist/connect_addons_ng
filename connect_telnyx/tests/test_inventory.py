@@ -44,6 +44,8 @@ class TestTelnyxInventory(TelnyxTestCommon):
     def test_preview_authorize_and_sync_are_distinct(self):
         self.config.set_param(BINDING, False)
         self.settings.set_param('telnyx_allow_orders', True)
+        self.settings.set_param('telnyx_auto_sync', True)
+        self.settings.set_param('telnyx_monitor_account', True)
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
                 patch.object(type(self.settings), 'telnyx_sync') as sync:
             review = self.settings.telnyx_review_sync()
@@ -55,6 +57,8 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.settings.telnyx_confirm_sync(review['when'], review['signature'], 'authorize')
             sync.assert_not_called()
             self.assertFalse(self.settings.get_param('telnyx_allow_orders'))
+            self.assertFalse(self.settings.get_param('telnyx_auto_sync'))
+            self.assertFalse(self.settings.get_param('telnyx_monitor_account'))
             review = self.settings.telnyx_review_sync()
             self.assertEqual(review['binding'], 'ready')
             self.settings.telnyx_confirm_sync(review['when'], review['signature'], 'apply')

@@ -42,7 +42,7 @@ export class TelnyxSyncReview extends Component {
         this.dialog.add(ConfirmationDialog, {
             title: approve ? _t("Authorize this database") : _t("Apply reviewed changes"),
             body: approve ?
-                _t("Authorize provisioning for this database and API URL? This saves a local binding. Paid number operations stay off.") :
+                _t("Authorize provisioning for this database and API URL? This saves a local binding. Automatic sync, periodic checks and paid number operations will be switched off.") :
                 _t("Update the account routes shown below? This can redirect calls and messages from another installation. Ignored numbers keep their assignments."),
             confirmLabel: approve ? _t("Authorize") : _t("Apply changes"),
             confirm: () => this.refresh(action),

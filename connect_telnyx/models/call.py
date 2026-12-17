@@ -533,7 +533,7 @@ class Call(models.Model):
     @api.model
     def telnyx_sync_ai_conversations_batch(self, limit=50):
         settings = self.env['connect.settings'].sudo()
-        if not settings.get_param('telnyx_api_key'):
+        if not settings.get_param('telnyx_api_key') or settings._telnyx_binding_state() != 'ready':
             return False
         response = settings._telnyx_api_request(
             'GET', 'ai/conversations', params={

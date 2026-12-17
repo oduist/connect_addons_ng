@@ -9,7 +9,7 @@ import requests
 from babel.core import Locale, UnknownLocaleError
 
 from odoo import fields, models, api, release
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from telnyx import Telnyx
 
 from odoo.addons.connect.models.license import ODUIST_MODULES
@@ -137,8 +137,8 @@ class Settings(models.Model):
              "Telnyx and recreates it, so past summaries keep the wording "
              "they were generated with.",
     )
-    telnyx_balance = fields.Char(readonly=True)
-    telnyx_auto_sync = fields.Boolean(default=True)
+    telnyx_balance = fields.Char(readonly=True, groups='connect.group_admin')
+    telnyx_auto_sync = fields.Boolean(default=False)
     telnyx_verify_requests = fields.Boolean(
         default=True, string="Verify Telnyx Requests"
     )
@@ -464,7 +464,8 @@ class Settings(models.Model):
         if method.upper() not in ('GET', 'HEAD'):
             provisioning = path.lstrip('/').startswith((
                 'phone_numbers', 'number_orders', 'advanced_orders', 'messaging_profiles',
-                'texml_applications', 'ai/assistants', 'requirement_groups', 'documents', 'addresses',
+                'texml_applications', 'ai/', 'requirement_groups', 'documents', 'addresses',
+                'whatsapp/', 'credential_connections', 'telephony_credentials', 'outbound_voice_profiles',
                 'external_requirements', 'number_order_phone_numbers', 'sub_number_orders'))
             self._telnyx_check_binding(required=provisioning)
         api_key = self.sudo().get_param("telnyx_api_key")
@@ -1012,17 +1013,17 @@ class Settings(models.Model):
         try:
             client = self.sudo().get_telnyx_client()
             data = client.balance.retrieve().data
-            available = float(getattr(data, 'available_credit', 0) or 0)
-            if available > 0:
+            from .number_catalog import money
+            value = money(getattr(data, 'available_credit', None), signed=True)
+            if value is False or float(value) > 0:
                 return {'balance_blocked': False}
-            debug(self, 'Call failure (cause: {}, SIP {}) matches blocked '
-                  'balance: {}'.format(cause, sip_code, available))
+            debug(self, 'A call failure coincides with exhausted account credit.')
             if has_admin_group:
                 message = (
                     'The Telnyx account balance is exhausted (available '
                     'credit: {} {}). Calls are blocked until the account '
                     'is topped up.'.format(
-                        getattr(data, 'available_credit', available),
+                        value,
                         getattr(data, 'currency', 'USD')))
             else:
                 message = (
@@ -1030,29 +1031,20 @@ class Settings(models.Model):
                     'calls are blocked. Please contact your administrator.')
             return {'balance_blocked': True, 'message': message}
         except Exception as e:
-            debug(self, 'telnyx_check_call_failure: {}'.format(e),
+            debug(self, 'telnyx_check_call_failure: {}'.format(type(e).__name__),
                   level='error')
             return {'balance_blocked': False}
 
     def get_telnyx_balance(self):
-        """Fetch current Telnyx account balance"""
+        """Refresh only account credit. No subscriber data in notifications."""
+        self._telnyx_require_admin()
+        self._telnyx_check_binding()
         try:
-            client = self.get_telnyx_client()
-            balance_item = client.balance.retrieve()
-            data = balance_item.data
-            balance = "{} {}".format(
-                getattr(data, 'balance', '0.00'),
-                getattr(data, 'currency', 'USD'),
-            )
-            self.set_param('telnyx_balance', balance)
-            self.connect_notify(
-                "Telnyx Balance: {}".format(balance), title="Balance Update"
-            )
-            return balance
-        except Exception as e:
-            error_msg = "Failed to fetch Telnyx balance: {}".format(str(e))
-            self.connect_notify(error_msg, title="Balance Error", warning=True)
-            raise ValidationError(error_msg)
+            values, _available = self._telnyx_credit_values()
+        except (UserError, KeyError, TypeError, ValueError):
+            raise ValidationError('Cannot read the Telnyx balance. Check account access.') from None
+        self.search([], limit=1).write(values)
+        return values['telnyx_balance']
 
     def write(self, vals):
         if self.env.context.get("skip_protected_fields"):
@@ -1083,3 +1075,4 @@ class Settings(models.Model):
             self.env.registry.clear_cache()
         else:
             self.clear_caches()
+        return res
