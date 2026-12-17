@@ -247,7 +247,8 @@ class CallFlow(models.Model):
             ('user.share', '=', False),
         ], limit=1)
 
-    def _get_ring_uris(self, users, caller_id, *, check_registration=False, deadline=None):
+    def _get_ring_uris(self, users, caller_id, *, check_registration=False, deadline=None,
+                       selected_flows=None, allowed_flows=None):
         uris = []
         deadline = deadline or monotonic() + REGISTRATION_BUDGET
         # The WebRTC SDK may strip the leading '+' from its caller number.
@@ -262,14 +263,20 @@ class CallFlow(models.Model):
                 ('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id),
             ], order='prio')
             for callflow in callflows:
+                if allowed_flows is not None and callflow.id not in allowed_flows:
+                    continue
                 if callflow.callflow_type == 'sip':
                     username = user.telnyx_sip_username
                     headers = None
                 else:
                     username = user.telnyx_client_username
                     headers = client_headers
-                if username and not (check_registration and user._telnyx_device_offline(username, deadline)):
-                    uris.append(user._telnyx_credential_uri(username, headers))
+                if not username or (check_registration and user._telnyx_device_offline(
+                        username, deadline, force=selected_flows is not None)):
+                    continue
+                uris.append(user._telnyx_credential_uri(username, headers))
+                if selected_flows is not None:
+                    selected_flows.append(callflow.id)
         return uris
 
     def render(self, request=None, params=None):

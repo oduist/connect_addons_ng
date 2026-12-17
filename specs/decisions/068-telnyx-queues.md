@@ -27,3 +27,9 @@ No background thread or parked HTTP request is needed. This design offers
 the oldest waiting caller first at callback boundaries. It does not provide
 provider-side dequeue, live barge-in, or continuous music during Dial.
 The report and queue history use the same call ID even after a fallback.
+
+The reservation updates just the two lease columns with a parameterized
+statement and ORM cache invalidation. The normal PBX-user write also
+modifies security groups and invalidates the registry. Neither side effect
+belongs in a live call. Save eligible device-flow IDs for replay so that
+an offline device is not reintroduced when constructing Dial.

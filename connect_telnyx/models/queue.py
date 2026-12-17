@@ -20,8 +20,22 @@ OPEN = ('waiting', 'ringing')
 class QueueUser(models.Model):
     _inherit = 'connect.user'
 
-    telnyx_reserved_call = fields.Many2one('connect.call', copy=False, readonly=True, groups=ADMIN)
+    telnyx_reserved_call = fields.Many2one('connect.call', copy=False, readonly=True, groups=ADMIN, index=True)
     telnyx_reserved_until = fields.Datetime(copy=False, readonly=True, groups=ADMIN)
+
+
+    def _set_queue_reservation(self, call_id=None, until=None):
+        # A normal connect.user.write() also edits security groups. Runtime
+        # reservations only touch these two columns, inside the dispatch transaction.
+        self.check_access('write')
+        columns = ['telnyx_reserved_call', 'telnyx_reserved_until']
+        self.flush_recordset(columns)
+        self.env.cr.execute("""
+            UPDATE connect_user SET telnyx_reserved_call = %s, telnyx_reserved_until = %s
+            WHERE id IN %s
+        """, [call_id, until, tuple(self.ids)])
+        self.invalidate_recordset(columns)
+        self.modified(columns)
 
 
 class QueueCall(models.Model):
@@ -54,7 +68,7 @@ class QueueCall(models.Model):
         agents = self.env['connect.user'].with_context(active_test=False).search([
             ('telnyx_reserved_call', 'in', self.ids)])
         if agents:
-            agents.write({'telnyx_reserved_call': False, 'telnyx_reserved_until': False})
+            agents._set_queue_reservation()
 
     def _finish_queue(self, state, agent=None):
         self.ensure_one()
@@ -63,7 +77,8 @@ class QueueCall(models.Model):
         self._release_queue_agents()
         end = min(fields.Datetime.now(), self.telnyx_queue_deadline)
         self.write({
-            'telnyx_queue_last_active': end, 'telnyx_queue_state': state, 'telnyx_queue_agent': agent.id if agent else False,
+            'telnyx_queue_last_active': end, 'telnyx_queue_state': state,
+            'telnyx_queue_agent': agent.id if agent else False,
             'telnyx_queue_seconds': max(0, int((end - self.telnyx_queue_start).total_seconds())),
         })
 
@@ -183,7 +198,7 @@ class Queue(models.Model):
         clean = {k: v for k, v in request.items() if not k.startswith('Dial') and k != 'step'}
         return target.render(request=clean)
 
-    def _response(self, call, request):
+    def _response(self, call):
         step = call.telnyx_queue_step
         base = self.env['connect.settings'].get_param('api_url')
         path = f'telnyx/webhook/{self._name}/call_action/{self.id}?step={step["index"]}'
@@ -191,7 +206,7 @@ class Queue(models.Model):
         if step['agents']:
             adapter = self.env['connect.telnyx.callflow']
             users = self.env['connect.user'].browse(step['agents']).exists()
-            uris = adapter._get_ring_uris(users, step['caller'])
+            uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'))
             if uris:
                 attrs = {}
                 if self.ring_group.record_calls:
@@ -227,9 +242,10 @@ class Queue(models.Model):
                 adapter = self.env['connect.telnyx.callflow']
                 agents = self.env['connect.user']
                 deadline = monotonic() + REGISTRATION_BUDGET
+                flows = []
                 for user in users:
                     if adapter._get_ring_uris(user, step['caller'], check_registration=True,
-                                              deadline=deadline):
+                                              deadline=deadline, selected_flows=flows):
                         agents |= user
                         if self.strategy != 'all':
                             break
@@ -237,17 +253,15 @@ class Queue(models.Model):
                     if self.strategy == 'rotate':
                         self.last_offered = agents[0]
                     seconds = min(remaining, self.ring_time)
-                    agents.write({'telnyx_reserved_call': call.id,
-                                  'telnyx_reserved_until': now + timedelta(seconds=seconds + 5)})
-                    agents.flush_recordset(['telnyx_reserved_call', 'telnyx_reserved_until'])
+                    agents._set_queue_reservation(call.id, now + timedelta(seconds=seconds + 5))
                     tried = step.get('tried', [])
-                    step.update(agents=agents.ids, seconds=seconds,
+                    step.update(agents=agents.ids, seconds=seconds, flows=flows,
                                 tried=([] if agents[0].id in tried else tried) + agents.ids)
         if not step['agents']:
             step['track'] += 1
         call.write({'telnyx_queue_step': step,
                     'telnyx_queue_state': 'ringing' if step['agents'] else 'waiting'})
-        return self._response(call, request)
+        return self._response(call)
 
     def render(self, request=None, params=None):
         self.ensure_one()
@@ -257,8 +271,11 @@ class Queue(models.Model):
         if not call or call._telnyx_dial_ended(request.get('CallSid')):
             return hangup()
         if call.telnyx_queue_id:
-            if call.telnyx_queue_id == self and call.telnyx_queue_state in OPEN:
-                return self._response(call, request)
+            if (call.telnyx_queue_id == self and call.telnyx_queue_state in OPEN
+                    and call.telnyx_queue_deadline > fields.Datetime.now()
+                    and call.telnyx_queue_step['parent'] in call.channels.filtered(
+                        lambda c: c.sid == request['CallSid']).ids):
+                return self._response(call)
             return hangup()
         closed = render_closed(self, request, params)
         if closed is not None:
@@ -289,7 +306,7 @@ class Queue(models.Model):
             raise AccessError('Only Telnyx routing can advance the queue.')
         queue = self.sudo().browse(record_id).exists()
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
-        if not queue or call.telnyx_queue_id != queue or call.telnyx_queue_state not in OPEN:
+        if not queue or not call or call.telnyx_queue_id != queue or call.telnyx_queue_state not in OPEN:
             return hangup()
         step = call.telnyx_queue_step
         parent = self.env['connect.channel'].sudo().browse(step['parent']).exists()
@@ -301,8 +318,9 @@ class Queue(models.Model):
             return hangup()
         key = str(request.get('step', ''))
         if key != str(step['index']):
-            if step['index'] > 0 and key == str(step['index'] - 1):
-                return queue._response(call, request)
+            if (step['index'] > 0 and key == str(step['index'] - 1)
+                    and call.telnyx_queue_deadline > fields.Datetime.now()):
+                return queue._response(call)
             return hangup()
         ringing = bool(step['agents'])
         if ringing and not dial_outcome(request):

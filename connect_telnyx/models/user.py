@@ -694,10 +694,10 @@ class User(models.Model):
             timeout=timeout,
         )
 
-    def _telnyx_device_offline(self, username, deadline):
+    def _telnyx_device_offline(self, username, deadline, *, force=False):
         """An unknown registration must never suppress a configured phone."""
         self.ensure_one()
-        if all(self[f'telnyx_{key}_action'] == 'default' for key, _label in DIAL_OUTCOMES):
+        if not force and all(self[f'telnyx_{key}_action'] == 'default' for key, _label in DIAL_OUTCOMES):
             return False
         remaining = deadline - monotonic()
         if remaining <= 0:

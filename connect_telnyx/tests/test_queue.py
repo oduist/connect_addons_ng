@@ -27,6 +27,13 @@ class TestTelnyxQueue(TelnyxTestCommon):
             'number': '8769', 'dst': f'connect.telnyx.queue,{cls.queue.id}'})
         cls.webhook = cls.env.ref('connect.user_connect_webhook')
 
+    def setUp(self):
+        super().setUp()
+        check = patch.object(type(self.first), '_telnyx_registration_status',
+                             return_value={'registered': True})
+        self.registration = check.start()
+        self.addCleanup(check.stop)
+
     def enter(self, sid='queue-a'):
         call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
         self.env['connect.channel'].create({
@@ -134,3 +141,15 @@ class TestTelnyxQueue(TelnyxTestCommon):
         for vals in [{'retry': 0}, {'capacity': 0}, {'ring_time': 4}, {'timeout_exten': self.ext.id}]:
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.queue.write(vals)
+
+    def test_skip_offline_without_group_writes(self):
+        self.queue.strategy = 'all'
+        self.registration.side_effect = [{'registered': False}, {'registered': True}]
+        with patch.object(type(self.first), 'manage_group') as groups:
+            call, xml = self.enter()
+            self.assertNotIn(self.first.telnyx_client_username, xml)
+            self.assertIn(self.second.telnyx_client_username, xml)
+            self.assertEqual(call.telnyx_queue_step['agents'], [self.second.id])
+            call._finish_queue('ended')
+            groups.assert_not_called()
+        self.assertFalse(self.second.telnyx_reserved_call)
