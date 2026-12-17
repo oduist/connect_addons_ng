@@ -63,3 +63,29 @@ call. A new attempt replaces the active channel pointer but must not hide
 an earlier attempt. On a missing second join, use the signed conference
 identifier to check participant state. End only a confirmed lone peer.
 An inconclusive response must never interrupt two possibly connected legs.
+
+## Multiple Odoo tabs and a separate phone window
+
+The media connection belongs to a document. Destroying that document
+destroys its microphone and peer connection. No supported SDK API
+transfers a live peer connection to a different document. Sharing tokens
+or copying the SDK's recovery storage between tabs is unacceptable. A
+carrier conference would add chargeable legs and change transfer semantics.
+
+One Web Lock elects the browser phone for the signed-in employee and
+database. Request a carrier token only after gaining the lock. Other tabs
+use a same-origin BroadcastChannel scoped to that employee to display
+minimal call state and move the controls. Bind commands to an owner
+generation, call revision and a short lifetime. Never broadcast a token,
+SIP address, provider identifier, contact record, media or in-call digits.
+Keep transfer and mailbox keypad actions on the media owner. Promote
+another tab when the owner disappears. Without both APIs use the
+single-document phone with an explicit limitation.
+
+Provide an opt-in independent phone window. Open it from a user gesture
+before a call, move the idle registration only after the new window is
+ready, then leave it in charge of the media. Any normal Odoo tab can now
+control the call and close without disconnecting the other party. Guard
+the actual media window against closing while busy. A forced close of
+the media owner still ends the call. A surviving tab registers for the
+next call. Never redial a caller automatically after an unload.
