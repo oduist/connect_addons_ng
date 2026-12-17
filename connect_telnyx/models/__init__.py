@@ -28,3 +28,4 @@ from . import mailbox_phone
 from . import consultation
 from . import flow_version
 from . import flow_router
+from . import inventory

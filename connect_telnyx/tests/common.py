@@ -18,6 +18,8 @@ class TelnyxTestCommon(TransactionCase):
         # survive cache invalidation within a test.
         cls.env['ir.config_parameter'].sudo().set_param(
             'connect.api_url', 'https://odoo.example.test/')
+        cls.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
         routing_app = cls.env['connect.telnyx.texml'].with_context(
             install_mode=True).create({
                 'name': 'Test Domain Routing',

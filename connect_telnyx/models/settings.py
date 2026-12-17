@@ -420,6 +420,7 @@ class Settings(models.Model):
 
     @api.model
     def get_telnyx_client(self):
+        self._telnyx_check_binding(required=False)
         # connect.settings is admin-only; credentials are read with sudo()
         # below, so no caller-level model access check is needed here.
         api_key = self.sudo().get_param("telnyx_api_key")
@@ -437,6 +438,11 @@ class Settings(models.Model):
         returned value is the decoded JSON body; callers normalize the few
         endpoints that wrap their result in ``data`` themselves.
         """
+        if method.upper() not in ('GET', 'HEAD'):
+            provisioning = path.lstrip('/').startswith((
+                'phone_numbers', 'number_orders', 'advanced_orders', 'messaging_profiles',
+                'texml_applications', 'ai/assistants', 'requirement_groups', 'documents', 'addresses'))
+            self._telnyx_check_binding(required=provisioning)
         api_key = self.sudo().get_param("telnyx_api_key")
         if not api_key:
             raise ValidationError("Set Telnyx API key first!")
@@ -500,6 +506,11 @@ class Settings(models.Model):
         return urls.get('mp3') or urls.get('wav') or ''
 
     def telnyx_sync(self):
+        from .inventory import CONFIRMED_SYNC
+        self._telnyx_require_admin()
+        if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
+            return self.action_telnyx_review_sync()
+        self._telnyx_check_binding()
         if not self.sudo().get_param("telnyx_api_key"):
             raise ValidationError("You must set the Telnyx API key!")
         api_url_check = self.check_api_url()
@@ -754,6 +765,7 @@ class Settings(models.Model):
 
     def _ensure_telnyx_messaging_profile(self):
         """Get or create the messaging profile used for Odoo messaging."""
+        self._telnyx_check_binding()
         client = self.get_telnyx_client()
         api_url = self.sudo().get_param('api_url')
         webhook_url = urljoin(api_url, 'telnyx/webhook/message')

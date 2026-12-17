@@ -19,6 +19,7 @@ class Number(models.Model):
     _order = 'phone_number'
 
     phone_number = fields.Char(required=True)
+    active = fields.Boolean(default=True)
     friendly_name = fields.Char()
     destination = fields.Selection(selection=[
         ('user', 'User'),
@@ -98,12 +99,13 @@ class Number(models.Model):
         number (ADR-032).
         """
         self.ensure_one()
-        if self.is_ignored:
+        if self.is_ignored or not self.active:
             debug(
                 self,
                 'Ignoring number {} update.'.format(self.phone_number),
             )
             return
+        self.env['connect.settings']._telnyx_check_binding()
         app = self.get_number_app()
         if not app.sid:
             app.update_telnyx_app(client)
@@ -143,23 +145,38 @@ class Number(models.Model):
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
-        if vals.keys() <= {'schedule_id', 'month_from', 'month_to', 'day_from',
-                           'day_to', 'closed_exten', 'closed_message'}:
+        # Local routing and scheduling do not change the carrier binding.
+        if not {'friendly_name', 'is_ignored'}.intersection(vals) or self.env.context.get('skip_telnyx_sync'):
             return res
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self:
-            if not self.env.context.get('skip_telnyx_sync'):
-                rec.update_telnyx_number(client)
+            rec.update_telnyx_number(client)
         return res
 
     @api.model
     def sync(self):
+        from .inventory import CONFIRMED_SYNC
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
+            return settings.action_telnyx_review_sync()
+        settings._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
         numbers = list(client.phone_numbers.list())
+        reviewed = self.env.context.get('telnyx_reviewed_numbers')
+        if reviewed is not None and set(reviewed) != {(n.id, n.phone_number) for n in numbers}:
+            raise ValidationError('The Telnyx inventory changed during sync. Review the numbers again.')
+        local = self.with_context(active_test=False, skip_telnyx_sync=True)
         for number in numbers:
-            rec = self.search([('sid', '=', number.id)])
+            rec = local.search([('sid', '=', number.id)], limit=1)
+            if not rec:
+                rec = local.search([('phone_number', '=', number.phone_number)], limit=1)
+            if rec and rec.is_ignored:
+                continue
+            if rec and (not rec.active or rec.sid != number.id):
+                rec.write({'active': True, 'sid': number.id})
             if not rec:
                 rec = self.with_context(skip_telnyx_sync=True).create(
                     {
@@ -177,11 +194,12 @@ class Number(models.Model):
                 )
             else:
                 rec.update_telnyx_number(client)
-        # Remove numbers that exist only in Odoo
+        # Retain routing history for released DIDs and leave ignored rows alone.
         numbers_to_remove = self.search(
             [
                 ('sid', 'not in', [k.id for k in numbers]),
                 ('sid', '!=', False),
+                ('is_ignored', '=', False),
             ]
         )
         if numbers_to_remove:
@@ -190,7 +208,7 @@ class Number(models.Model):
                     [k.phone_number for k in numbers_to_remove]
                 )
             )
-            numbers_to_remove.unlink()
+            numbers_to_remove.with_context(skip_telnyx_sync=True).write({'active': False})
             self.env['connect.settings'].connect_notify(
                 title="Telnyx Sync",
                 warning=True,

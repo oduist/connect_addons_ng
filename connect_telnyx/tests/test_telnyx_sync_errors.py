@@ -35,6 +35,8 @@ class TestTelnyxSyncErrors(TransactionCase):
         cls.Settings.set_param('telnyx_api_key', 'KEYtest')
         cls.env['ir.config_parameter'].sudo().set_param(
             'connect.api_url', 'https://example.odoo.com')
+        cls.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', cls.Settings._telnyx_installation_key())
 
     def test_not_authorized_maps_to_friendly_error(self):
         # A 403 raised anywhere in the sync (here: the first sub-step) must

@@ -1,0 +1,193 @@
+"""Read-only Telnyx route preview and explicit database binding."""
+import hashlib
+import json
+import secrets
+import time
+from urllib.parse import urljoin, urlsplit
+
+from odoo import api, fields, models, tools
+from odoo.exceptions import AccessError, UserError, ValidationError
+
+BINDING = 'connect_telnyx.provisioning_binding'
+CONFIRMED_SYNC = object()
+ADMIN = 'connect.group_admin'
+
+
+def _location(value):
+    """Review routing destinations without exposing URL credentials or queries."""
+    parsed = urlsplit(value or '')
+    return (parsed.hostname or '') + parsed.path if parsed.hostname else ''
+
+
+class InventorySettings(models.Model):
+    _inherit = 'connect.settings'
+
+    telnyx_allow_orders = fields.Boolean(
+        string='Allow paid number operations', default=False, groups=ADMIN,
+        help='Enable explicit order and release confirmations. Each request still requires review.')
+    telnyx_installation_state = fields.Selection(
+        [('ready', 'Authorized'), ('unbound', 'Review required'), ('moved', 'Database or settings changed'),
+         ('disabled', 'Neutralized database')], compute='_compute_installation_state', groups=ADMIN)
+
+    @api.model
+    def _telnyx_require_admin(self):
+        if not (self.env.su or self.env.user.has_group(ADMIN)):
+            raise AccessError('Only Connect administrators can manage Telnyx inventory.')
+
+    @api.model
+    def _telnyx_installation_key(self):
+        config = self.env['ir.config_parameter'].sudo()
+        key = self.sudo().get_param('telnyx_api_key') or ''
+        identity = (self.env.cr.dbname, config.get_param('database.uuid'),
+                    (config.get_param('connect.api_url') or '').rstrip('/'),
+                    hashlib.sha256(key.encode()).hexdigest())
+        return tools.hmac(self.sudo().env, 'connect.telnyx.installation', identity)
+
+    @api.model
+    def _telnyx_binding_state(self):
+        config = self.env['ir.config_parameter'].sudo()
+        if str(config.get_param('database.is_neutralized')).lower() in ('true', '1', 'yes', 'on'):
+            return 'disabled'
+        saved = config.get_param(BINDING)
+        if not saved:
+            return 'unbound'
+        return 'ready' if secrets.compare_digest(saved, self._telnyx_installation_key()) else 'moved'
+
+    def _compute_installation_state(self):
+        state = self._telnyx_binding_state()
+        for rec in self:
+            rec.telnyx_installation_state = state
+
+    @api.model
+    def _telnyx_check_binding(self, required=True):
+        state = self._telnyx_binding_state()
+        if state == 'disabled':
+            raise UserError('Telnyx provisioning is disabled on a neutralized database.')
+        if state == 'moved' or (required and state != 'ready'):
+            raise UserError('Review the Telnyx account and authorize this database before making changes.')
+
+    @api.model
+    def _telnyx_identity(self):
+        profile = self._telnyx_api_request('GET', 'whoami', timeout=8).get('data') or {}
+        account = str(profile.get('organization_id') or profile.get('user_id') or '')
+        expected = self.sudo().get_param('telnyx_account_sid')
+        if not account or (expected and account != expected):
+            raise UserError('The API key does not match the configured TeXML account. Review the credentials.')
+        return account
+
+    @api.model
+    def _telnyx_inventory(self, path):
+        """Refuse incomplete pages. They must never trigger archival or reassignment."""
+        result = {}
+        for page in range(1, 101):
+            response = self._telnyx_api_request(
+                'GET', path, params={'page[number]': page, 'page[size]': 100}, timeout=12)
+            rows, meta = response.get('data'), response.get('meta') or {}
+            if not isinstance(rows, list) or not isinstance(meta.get('total_pages'), int):
+                break
+            for row in rows:
+                if not row.get('id') or row['id'] in result:
+                    raise UserError('Inconsistent Telnyx inventory. Refresh and retry.')
+                result[row['id']] = row
+            if page >= meta['total_pages']:
+                if meta.get('total_results', len(result)) == len(result):
+                    return result
+                break
+        raise UserError('Telnyx returned an incomplete inventory. No changes were made.')
+
+    @api.model
+    def _telnyx_sync_snapshot(self):
+        self._telnyx_require_admin()
+        url = self.env['ir.config_parameter'].sudo().get_param('connect.api_url') or ''
+        if (urlsplit(url).scheme != 'https' or not urlsplit(url).hostname or self.check_api_url()
+                or urlsplit(url).username or urlsplit(url).query or urlsplit(url).fragment):
+            raise ValidationError('Configure a public HTTPS Connect API URL before sync.')
+        if self._telnyx_binding_state() == 'disabled':
+            raise UserError('This database is neutralized.')
+        account = self._telnyx_identity()
+        inventory = self._telnyx_inventory('phone_numbers')
+        applications = self._telnyx_inventory('texml_applications')
+        profiles = self._telnyx_inventory('messaging_profiles')
+        numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
+        by_id = {n.sid: n for n in numbers if n.sid}
+        by_phone = {n.phone_number: n for n in numbers}
+        apps = self.env['connect.telnyx.texml'].search([], order='id')
+        number_app = apps.filtered(lambda a: a.code_type == 'model_method'
+                                   and a.model == 'connect.telnyx.number' and a.method == 'route_call')[:1]
+        profile = self.sudo().get_param('telnyx_messaging_profile_id')
+        if profile not in profiles:
+            profile = next((p['id'] for p in profiles.values() if p.get('name') == 'Odoo Connect'), False)
+        voice = number_app.sid or next((a['id'] for a in applications.values()
+                                         if a.get('friendly_name') == 'Number Calls'), False)
+        services = []
+        for app in apps:
+            remote = applications.get(app.sid) or next((a for a in applications.values()
+                                                       if a.get('friendly_name') == app.name), {})
+            services.append({'name': app.name, 'before': _location(remote.get('voice_url')),
+                             'after': _location(app.voice_url), 'id': remote.get('id') or '',
+                             'status': _location(remote.get('status_callback')),
+                             'next_status': _location(app.voice_status_url)})
+        services.append({'name': 'Messaging', 'id': profile or '',
+                         'before': _location(profiles.get(profile, {}).get('webhook_url')),
+                         'after': _location(urljoin(url, 'telnyx/webhook/message'))})
+        rows = []
+        for sid, remote in sorted(inventory.items()):
+            phone = remote['phone_number']
+            current = by_id.get(sid) or by_phone.get(phone)
+            skip = bool(current and current.is_ignored)
+            connection = remote.get('connection_id') or ''
+            messaging = remote.get('messaging_profile_id') or ''
+            rows.append({'id': sid, 'phone': phone, 'ignored': skip,
+                         'before': connection, 'after': connection if skip else (voice or 'Create Number Calls'),
+                         'profile': messaging, 'next_profile': messaging if skip else (profile or 'Create Odoo Connect'),
+                         'action': 'Ignored' if skip else 'Update' if current else 'Import'})
+        phones = {row['phone'] for row in rows}
+        for n in numbers.filtered(lambda r: r.active and r.sid and r.sid not in inventory
+                                  and r.phone_number not in phones):
+            rows.append({'id': n.sid, 'phone': n.phone_number, 'ignored': n.is_ignored,
+                         'action': 'Ignored' if n.is_ignored else 'Archive'})
+        domains = self.env['connect.telnyx.domain'].search([], order='id')
+        assistants = self.env['connect.telnyx.ai_assistant'].search([], order='id')
+        return {'database': self.env.cr.dbname, 'url': url, 'account': account,
+                'binding': self._telnyx_binding_state(), 'rows': rows, 'services': services,
+                'domains': domains.mapped('subdomain'), 'assistants': assistants.mapped('name')}
+
+    @api.model
+    def _telnyx_plan_signature(self, snapshot, when):
+        body = json.dumps(snapshot, sort_keys=True, ensure_ascii=True)
+        return tools.hmac(self.sudo().env, 'connect.telnyx.review',
+                          (self._telnyx_installation_key(), self.env.uid, body, when))
+
+    @api.model
+    def telnyx_review_sync(self):
+        plan = self._telnyx_sync_snapshot()
+        when = int(time.time())
+        return dict(plan, when=when, signature=self._telnyx_plan_signature(plan, when))
+
+    @api.model
+    def telnyx_confirm_sync(self, when, signature, action):
+        self._telnyx_require_admin()
+        if (type(when) is not int or not 0 <= time.time() - when <= 300 or not isinstance(signature, str)
+                or not signature.isascii() or action not in ('authorize', 'apply')):
+            raise UserError('Refresh the Telnyx review before continuing.')
+        plan = self._telnyx_sync_snapshot()
+        if not secrets.compare_digest(signature, self._telnyx_plan_signature(plan, when)):
+            raise UserError('The Telnyx routes have changed. Refresh and review the new plan.')
+        if action == 'authorize':
+            if plan['binding'] == 'ready':
+                return False
+            self.env['ir.config_parameter'].sudo().set_param(BINDING, self._telnyx_installation_key())
+            self.sudo().set_param('telnyx_allow_orders', False)
+            if not self.sudo().get_param('telnyx_account_sid'):
+                self.sudo().set_param('telnyx_account_sid', plan['account'])
+            return True
+        self._telnyx_check_binding()
+        expected = tuple((row['id'], row['phone']) for row in plan['rows'] if 'before' in row)
+        self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected).telnyx_sync()
+        return True
+
+    @api.model
+    def action_telnyx_review_sync(self):
+        self._telnyx_require_admin()
+        return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.sync_review',
+                'name': 'Review Telnyx routes'}

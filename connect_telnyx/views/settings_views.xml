@@ -26,8 +26,9 @@
                                            help="The Ed25519 public key from Mission Control (Account &gt; Keys &amp; Credentials &gt; Public Key), used to verify webhook signatures."/>
                                     <field name="telnyx_account_sid" string="Account SID"
                                            help="The TeXML Account SID (your Telnyx account ID) from Mission Control. Required for click-to-call."/>
-                                    <button colspan="2" name="telnyx_sync" type="object"
-                                            string="SYNC TELNYX ACCOUNT" class="btn btn-primary"/>
+                                    <field name="telnyx_installation_state" string="Provisioning"/>
+                                    <button colspan="2" name="action_telnyx_review_sync" type="object"
+                                            string="Review and sync account" class="btn btn-primary"/>
                                 </group>
                                 <group string="Balance">
                                     <field name="telnyx_balance" string="Current Balance" readonly="1"/>

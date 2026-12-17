@@ -959,3 +959,16 @@ SVG connectors, with a synchronized connection inspector and standard
 Odoo record selection and creation dialogs. Client undo/redo snapshots
 include graph, labels and layout. User views receive no resource labels or
 raw node configuration and render server-provided public ports only.
+
+### Number management and provisioning (ADR-072)
+
+Connect administrators start with `telnyx_review_sync`. It reads account
+identity and complete paginated carrier inventories, returning proposed
+assignments and a signed five-minute review bound to the user and
+installation. Authorization updates only local state. Applying checks the
+snapshot again before running account sync. Automatic updates guard the
+database name, UUID, API key and Connect webhook base. A neutralized
+database cannot be authorized. A clone with identical identity needs
+Odoo neutralization before startup. Contact-center routing edits stay local.
+DIDs missing from a complete inventory are archived. Ignored rows keep
+their assignments, including when a remote number disappears.

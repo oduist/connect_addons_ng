@@ -1,0 +1,40 @@
+# 072 — Telnyx number inventory and orders
+
+## Problem
+
+The existing Sync updates carrier resources while discovering numbers.
+A restored database can still have credentials, application IDs and the
+original webhooks. A missed response after ordering is different from a
+rejected order. Retrying a purchase blindly could incur a second charge.
+
+## Decision
+
+Keep all configuration and order records in connect_telnyx. Establish an
+explicit administrative binding for provisioning to the Odoo database
+name, database UUID, public Connect URL and API key. Verify the carrier
+account identity. Neutralized databases may not provision resources.
+Moving or rotating requires reviewing the new binding. A route preview
+is a read-only inventory snapshot. Sign and recheck it at apply time.
+Preserve ignored DIDs and avoid silently deleting routes absent from the
+remote snapshot. Local PBX routing changes need no carrier updates.
+
+Only Connect administrators in the order company have access to orders,
+their lines, documents, requirements, requests and event histories. Never
+grant Connect users access. Expose read-only catalog searches, then freeze
+the chosen inventory and exact carrier pricing in a server-side cart.
+Separate the administrative switch for paid operations from activation of
+webhooks. Require a deliberate confirmation of the quoted basket and its
+currency, validate again and reserve each DID against duplicate submission.
+
+Persist the purchase intent and a unique customer reference before the
+carrier request. Claim a confirmed job transactionally before issuing at
+most one purchase POST. An interrupted or uncertain attempt may only be
+reconciled by reference or ID. Its state is never a reason to issue a
+second order. Track each number and preserve history independently of the
+owned DID row. External actions are administrator-only and simulated in
+tests. No real purchase, paid special request or release is needed.
+
+Documents and address details do not belong in chatter, webhook logs,
+exception text or order snapshots. Restrict retention and grant no public
+file routes. Signed order events are hints to reconcile known orders
+against the carrier API, not authority to authorize a purchase or release.

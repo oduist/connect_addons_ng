@@ -289,7 +289,24 @@ AI assistants use the same catalog without the basic TeXML voices (`man`,
 
 ### Sync
 
-Click **SYNC TELNYX ACCOUNT** to import and wire up Telnyx resources:
+Click **Review and sync account**. The first screen lists current and
+proposed voice and messaging assignments, application URLs and the target
+database. Check shared webhooks before continuing. **Authorize database**
+only saves the local binding. **Apply sync** is a separate confirmation.
+The review expires after five minutes and is checked again on submission.
+
+Repeat authorization after a move, a database rename, an API key rotation
+or a public Connect URL change. Verify the configured account SID before
+switching accounts. Keep copies neutralized. A neutralized installation
+cannot provision resources. A byte-identical copy with unchanged database
+name, UUID, credentials and URL must be neutralized before startup.
+
+Mark DIDs as **Ignored** to keep their existing assignments. This does not
+isolate a shared application webhook. Missing numbers are archived with
+their configuration. Changing an employee, schedule or other local routing
+destination does not initiate a carrier update.
+
+The confirmed sync imports and configures the following resources.
 
 - TeXML applications (created for each Odoo TeXML app)
 - SIP domains (credential connections + the routing TeXML app subdomain)

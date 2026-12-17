@@ -107,6 +107,7 @@ class Domain(models.Model):
     def _set_app_subdomain(self, client, subdomain=None):
         """Push the SIP subdomain onto the routing TeXML application."""
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         app = self.application
         if not app.sid:
             app.update_telnyx_app(client)
@@ -310,6 +311,8 @@ class Domain(models.Model):
         3. Update what exists in both
         """
         client = self.env["connect.settings"].get_telnyx_client()
+        self.env['connect.settings']._telnyx_require_admin()
+        self.env['connect.settings']._telnyx_check_binding()
         telnyx_records = list(client.credential_connections.list())
         telnyx_sids = set([k.id for k in telnyx_records])
         odoo_records = self.search([])
