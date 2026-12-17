@@ -31,14 +31,15 @@ class Call(models.Model):
 
     telnyx_logged = fields.Boolean(copy=False, readonly=True)
     telnyx_route_reason = fields.Selection(
-        DIAL_OUTCOMES, string='Telnyx fallback reason', readonly=True, copy=False)
+        [*DIAL_OUTCOMES, ('paused', 'Incoming calls paused')],
+        string='Telnyx fallback reason', readonly=True, copy=False)
     telnyx_attempt_ids = fields.One2many(
         'connect.telnyx.user_callflow_call', 'call', readonly=True, groups='connect.group_admin')
     telnyx_result = fields.Selection([
         ('active', 'In progress'), ('transferred', 'Transferred'),
         ('returned', 'Return attempted'), ('answered', 'Employee answered'),
         ('voicemail', 'Voicemail'), ('assistant', 'AI conversation'),
-        *DIAL_OUTCOMES, ('canceled', 'Canceled'), ('failed', 'Failed'),
+        *DIAL_OUTCOMES, ('paused', 'Incoming calls paused'), ('canceled', 'Canceled'), ('failed', 'Failed'),
         ('completed', 'Completed without employee attribution'),
     ], compute='_compute_telnyx_result', store=True, index=True, string='Telnyx outcome')
 

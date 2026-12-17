@@ -933,7 +933,8 @@ portal for direct correspondence. When the request is fulfilled, choose
 **Numbers → Pause incoming calls** rejects new calls in Odoo while
 preserving the routing configuration. **Resume incoming calls** restores
 the same routing. The pause does not affect outgoing calls, messages,
-other applications or carrier billing.
+other applications or carrier billing. The Telnyx outcome reads **Incoming
+calls paused** even if the carrier reports a no-answer status.
 
 Release is permanent. First pause the number and remove dependencies,
 including inbound routes, schedule, caller ID assignments, emergency

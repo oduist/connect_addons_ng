@@ -86,9 +86,14 @@ class TestNumberLifecycle(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             self.number.write({'inbound_paused': True})
         self.number.action_pause_inbound()
+        call = self.env['connect.call'].create({'direction': 'incoming', 'status': 'no-answer', 'telnyx_logged': True})
+        self.env['connect.channel'].create({'sid': 'paused-38', 'called': self.phone,
+                                            'call': call.id, 'status': 'no-answer'})
         with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
                 patch.object(type(self.domain.application), 'render', return_value='normal route') as render:
-            self.assertIn('<Reject', self.did.render_inbound({'To': self.phone}))
+            self.assertIn('<Reject', self.did.render_inbound({'To': self.phone, 'CallSid': 'paused-38'}))
+            self.assertEqual(call.telnyx_result, 'paused')
+            self.assertEqual(call.status, 'no-answer')
             render.assert_not_called()
             self.number.action_resume_inbound()
             self.assertEqual(self.did.render_inbound({'To': self.phone}), 'normal route')

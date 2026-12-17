@@ -220,6 +220,9 @@ class Number(models.Model):
     def render(self, request={}, params={}):
         self.ensure_one()
         if self.inbound_paused or self.released_at or not self.active:
+            call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+            if call and not call.telnyx_route_reason:
+                call.telnyx_route_reason = 'paused'
             return '<Response><Reject reason="rejected"/></Response>'
         if not self.env["oduist.license"].check_license('connect'):
             return '<Response><Say>Service unavailable.</Say></Response>'

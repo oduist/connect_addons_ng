@@ -1008,3 +1008,6 @@ deletion lock prevent release. A single DELETE is followed by read-only
 reconciliation after uncertainty. A released DID is immutable and archived.
 Sync skips pending releases and never restores a released route to a new
 carrier ID for the same digits. See ADR-072.
+
+Paused inbound DIDs mark the call's Telnyx outcome and route reason as
+`paused`. The carrier's original channel state is kept for diagnostics.
