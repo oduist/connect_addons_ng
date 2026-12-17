@@ -155,7 +155,13 @@ export class CallAgenda extends Component {
                 this.notify.add(_t("Calling your selected phone. Answer to connect."), {type: "info"})
                 this.watchCall(row.id, row.call?.id)
             } else {
-                if (command === "finish") delete this.state.drafts[row.id]
+                if (command === "finish") {
+                    // The next render can precede the refresh RPC. Remove the
+                    // completed selection together with its editor state.
+                    this.state.rows = this.state.rows.filter(item => item.id !== row.id)
+                    this.select(this.state.rows[0])
+                    delete this.state.drafts[row.id]
+                }
                 this.notify.add(command === "finish" ? _t("Activity completed.") : _t("Call rescheduled."), {type: "success"})
                 await this.load()
             }
