@@ -594,3 +594,23 @@ configurable sender number. Incoming RCS messages arrive as
 - Outbound PSTN calls from SIP hardphones go directly through the credential
   connection. Internal assistant extensions use the configured Odoo SIP
   subdomain and TeXML router.
+
+## Reusable audio
+
+Open **Telnyx → Sounds**. Upload a complete 16-bit PCM WAV file up to
+10 MiB, mono or stereo, 8 to 48 kHz. Alternatively choose **Text to speech**,
+enter a Telnyx voice ID and up to 200 characters, then select **Generate
+Speech**. The provider may charge for generation. Editing the text alone
+keeps the previous audio until you generate again. Regenerating or replacing
+a file affects every linked call flow.
+
+Under **Playlists**, add saved sounds and drag rows into playback order.
+You can repeat a track. Under **Call Flows → Greeting**, choose an **Intro
+Playlist** to play once before the menu and a **Prompt Sound** to replace
+the spoken prompt. An invalid selection repeats the prompt only. The
+playlist does not change the music supplied during WebRTC hold.
+
+Allow HTTPS GET on the Odoo API host under `/telnyx/media/sound/`.
+Telnyx receives a signed link valid for 15 minutes. Keep the public
+endpoint accessible without an interactive login. Avoid logging URL query
+strings at the proxy. Remove references before deleting a sound or playlist.

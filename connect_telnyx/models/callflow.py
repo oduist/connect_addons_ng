@@ -44,6 +44,8 @@ class CallFlow(models.Model):
     prompt_message = fields.Text('Prompt Message',
         default='Welcome to our company! Please enter the extension number of person '
                 'you wish to dial or wait 5 seconds till I start connecting your call')
+    intro_playlist = fields.Many2one('connect.telnyx.playlist', string='Intro Playlist', ondelete='restrict')
+    prompt_sound = fields.Many2one('connect.telnyx.sound', string='Prompt Sound', ondelete='restrict')
     invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
     gather_digits = fields.Integer(required=True, default=1)
     choices = fields.One2many('connect.telnyx.callflow_choice', 'callflow')
@@ -74,6 +76,12 @@ class CallFlow(models.Model):
         help='Leave empty to play the holiday or closed message and hang up.')
     closed_message = fields.Text(
         help='A holiday message takes priority. Leave empty to hang up silently.')
+
+    @api.constrains('prompt_sound')
+    def _check_prompt_sound(self):
+        for flow in self:
+            if flow.prompt_sound and not flow.prompt_sound.checksum:
+                raise ValidationError('Generate or upload audio before using this sound.')
 
     @api.constrains('month_from', 'month_to', 'day_from', 'day_to')
     def _check_schedule_ranges(self):
@@ -259,7 +267,10 @@ class CallFlow(models.Model):
         response = VoiceResponse()
         if invalid_input:
             self.get_gather_invalid_input_message(response)
-        if self.prompt_message and self.gather_input:
+        elif self.intro_playlist:
+            self.intro_playlist._play(response)
+        has_prompt = self.prompt_sound or self.prompt_message
+        if has_prompt and self.gather_input:
             gather = Gather(
                 action=self.gather_action_url,
                 method='POST',
@@ -271,7 +282,7 @@ class CallFlow(models.Model):
             )
             self.get_prompt_message(gather)
             response.append(gather)
-        elif self.prompt_message:
+        elif has_prompt:
             self.get_prompt_message(response)
         caller_id = request.get('Caller') or request.get('From')
         uris = self._get_ring_uris(self.ring_users, caller_id)
@@ -323,6 +334,9 @@ class CallFlow(models.Model):
         return response
 
     def get_prompt_message(self, response):
+        if self.prompt_sound:
+            self.prompt_sound._play(response)
+            return
         debug(self, 'Saying prompt message for Call Flow {}'.format(self.name))
         response.say(
             self.prompt_message, language=self.language,

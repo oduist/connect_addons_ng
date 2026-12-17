@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_telnyx_sound_user,Telnyx sound user,model_connect_telnyx_sound,connect.group_user,1,0,0,0
+access_telnyx_sound_admin,Telnyx sound admin,model_connect_telnyx_sound,connect.group_admin,1,1,1,1
+access_telnyx_playlist_user,Telnyx playlist user,model_connect_telnyx_playlist,connect.group_user,1,0,0,0
+access_telnyx_playlist_admin,Telnyx playlist admin,model_connect_telnyx_playlist,connect.group_admin,1,1,1,1
+access_telnyx_playlist_line_user,Telnyx playlist_line user,model_connect_telnyx_playlist_line,connect.group_user,1,0,0,0
+access_telnyx_playlist_line_admin,Telnyx playlist_line admin,model_connect_telnyx_playlist_line,connect.group_admin,1,1,1,1

@@ -124,6 +124,7 @@ class Connect(TeXML):
 
 
 def pretty_xml(content):
+    content = re.sub(r'media_sig=[a-f0-9]{64}', 'media_sig=REDACTED', str(content))
     try:
         dom = parseString(str(content))
         pretty_content = dom.toprettyxml()

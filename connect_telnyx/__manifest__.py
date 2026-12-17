@@ -10,7 +10,9 @@
     },
     'data': [
         'security/access_rules.xml',
+        'security/ir.model.access.csv',
         'views/menu.xml',
+        'views/sound_views.xml',
         'views/settings_views.xml',
         'views/ai_assistant_views.xml',
         'views/texml_views.xml',

@@ -4,3 +4,4 @@ nav:
   - Telnyx Integration: admin/telnyx-setup.md
   - User Guide:
       - Hold and resume: user/web-phone.md
+      - Listen to sounds: user/sounds.md

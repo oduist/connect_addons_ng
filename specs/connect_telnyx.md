@@ -761,3 +761,18 @@ connect_telnyx
   depends: ['connect']
   python:  ['telnyx', 'nacl']
 ```
+
+## Sound library (ADR-066)
+
+`connect.telnyx.sound` stores uploaded PCM WAV or explicitly generated
+Telnyx speech (200 characters maximum). `connect.telnyx.playlist` contains
+ordered `connect.telnyx.playlist.line` records. Connect User reads all three
+and plays the stored attachments. Connect Admin manages them and can call
+`action_generate`. The latter checks write rights before sending text to
+the speech service. No synthesis occurs on playback.
+
+`intro_playlist` is played once on standard flow entry. `prompt_sound`
+replaces `prompt_message` in and outside Gather, including retries. Links
+use GET `/telnyx/media/sound/<id>.<extension>` with a 15-minute HMAC
+bound to the saved audio checksum. Invalid links return 404. Restrict
+deletion of referenced sounds and playlists. Keep hold controls independent.
