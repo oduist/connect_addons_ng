@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="telnyx_recording_form_archive" model="ir.ui.view">
+        <field name="name">connect.recording.form.telnyx.archive</field>
+        <field name="model">connect.recording</field>
+        <field name="inherit_id" ref="connect.view_connect_recording_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='call_status']" position="after">
+                <group groups="connect.group_admin" invisible="not telnyx_archive_state" string="Private archive">
+                    <field name="telnyx_archive_state"/>
+                    <field name="telnyx_archive_error" invisible="not telnyx_archive_error"/>
+                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary"
+                            string="Retry copy" invisible="telnyx_archive_state != 'failed'"/>
+                    <button name="action_telnyx_retry_archive" type="object" class="btn-secondary"
+                            string="Retry removal" invisible="telnyx_archive_state != 'blocked'"
+                            confirm="Retry removal of this exact Google Cloud Storage copy?"/>
+                    <button name="action_telnyx_remove_archive" type="object" class="btn-outline-danger"
+                            string="Remove cloud copy" invisible="telnyx_archive_state != 'stored'"
+                            confirm="Remove this copy from Google Cloud Storage? The Telnyx original and the Odoo history are retained."/>
+                </group>
+            </xpath>
+        </field>
+    </record>
+    <record id="telnyx_recording_list_archive" model="ir.ui.view">
+        <field name="name">connect.recording.list.telnyx.archive</field>
+        <field name="model">connect.recording</field>
+        <field name="inherit_id" ref="connect.view_connect_recording_tree"/>
+        <field name="arch" type="xml">
+            <field name="duration_human" position="after">
+                <field name="telnyx_archive_state" optional="hide" groups="connect.group_admin"
+                       decoration-danger="telnyx_archive_state in ('failed','blocked')"
+                       decoration-success="telnyx_archive_state == 'stored'"/>
+            </field>
+        </field>
+    </record>
+</odoo>

@@ -33,6 +33,7 @@
         'views/number_views.xml',
         'views/order_views.xml',
         'views/call_views.xml',
+        'views/recording_views.xml',
         'views/message_views.xml',
         'views/message_configuration_views.xml',
         'views/outgoing_callerid_views.xml',

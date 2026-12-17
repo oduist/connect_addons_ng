@@ -217,8 +217,10 @@ class Recording(models.Model):
         else:
             try:
                 with self.env.cr.savepoint():
-                    self.create(data)
+                    existing = self.create(data)
             except UniqueViolation as exc:
                 if not exc.diag.constraint_name.endswith('telnyx_callback_unique'):
                     raise
+                return True
+        existing._queue_telnyx_archive()
         return True

@@ -260,3 +260,10 @@ of a transfer has its own channel. Check the indicator again after switching.
 recording and confirmation is pending. **Recording status unknown** means
 the phone could not confirm what happened. Treat the line as potentially
 recorded and tell your administrator. Avoid starting another recording.
+
+### Listen to an archived call
+
+Open a recording from your call history as usual. If your company keeps
+a private cloud copy, Odoo plays it with your existing call permissions.
+You do not need a Google account or a bucket link. If the copy is temporarily
+unavailable, Odoo tries the original recording at Telnyx.

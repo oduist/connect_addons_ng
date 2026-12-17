@@ -39,3 +39,4 @@ from . import device
 from . import directory
 from . import agenda
 from . import recording_control
+from . import recording_archive

@@ -1172,3 +1172,28 @@ and availability reach peer tabs. Automatic in-progress events do not
 create media. The completed recording callback uses only the signed form,
 keeps the original call/leg and deduplicates new recordings by unique
 `telnyx_callback_key`. A ringing sibling has no right to the media.
+
+## Company recording archives (ADR-078)
+
+The optional GCS adapter is confined to `connect_telnyx`. Company-dependent
+settings on the existing singleton select the project, private bucket,
+new-call archiving and post-transcription cleanup. Verification writes a
+small probe and pins approval to the database installation and company.
+The SDK uses worker ADC. No Google credentials are stored in the database.
+
+Only new, linked, non-AI and non-mailbox TeXML completions enqueue a copy.
+A private signed JSON reference on `connect.recording` pins the company,
+database, recording, randomly generated object name, project and bucket.
+The worker locks rows with SKIP LOCKED, checks the exact carrier media ID
+and channel before downloading up to 100 MiB, creates with generation
+precondition zero, compares SHA-256 on read-back and pins the generation.
+Failures are sanitized and require an administrator retry. Removal requires
+that generation and explicit administrator intent. The usual unlink is
+blocked until removal. Both deletion settings are required for automatic
+cleanup after a successful transcription.
+
+GET `/telnyx/recording/<id>/audio` first searches as the employee. The
+private response supports byte ranges and bypasses caches. A failed
+archive read falls back to the existing protected provider endpoint.
+Transcription uses the same verified bytes via the core media hook.
+Telnyx continues to own the original.

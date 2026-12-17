@@ -75,6 +75,32 @@
                                 </group>
                             </group>
                         </page>
+                        <page string="Recordings" name="telnyx_recordings" groups="connect.group_admin">
+                            <group string="Private archive">
+                                <group>
+                                    <field name="telnyx_archive_company_id" options="{'no_open': True}"/>
+                                    <field name="telnyx_archive_project" readonly="telnyx_archive_enabled"
+                                           placeholder="my-google-project"/>
+                                    <field name="telnyx_archive_bucket" readonly="telnyx_archive_enabled"
+                                           placeholder="private-calls-bucket"/>
+                                    <field name="telnyx_archive_verified"/>
+                                    <button name="action_telnyx_verify_archive" type="object" class="btn-secondary"
+                                            string="Verify bucket" colspan="2"
+                                            confirm="Create, read and delete a small test file in this bucket? The file contains no call audio."/>
+                                    <field name="telnyx_archive_enabled"
+                                           readonly="not telnyx_archive_verified and not telnyx_archive_enabled"/>
+                                    <field name="telnyx_archive_cleanup" invisible="not telnyx_archive_enabled"/>
+                                </group>
+                                <div class="text-muted">
+                                    <p>Telnyx keeps the original recording. Optionally copy new conversations from this company
+                                       to a private Google Cloud Storage bucket.</p>
+                                    <p>Configure Application Default Credentials on the Odoo workers. Verify the destination
+                                       before enabling the archive. Existing copies stay in their original bucket.</p>
+                                    <p>Archived recordings are retained unless both automatic deletion after transcription
+                                       in Connect and deletion of archived copies here are enabled.</p>
+                                </div>
+                            </group>
+                        </page>
                         <page string="Development" groups="base.group_no_one" name="telnyx_dev">
                             <group>
                                 <group>

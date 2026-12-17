@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <data noupdate="1">
+        <record id="telnyx_archive_conversations" model="ir.cron">
+            <field name="name">Process private Telnyx recording copies</field>
+            <field name="interval_number">2</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_recording"/>
+            <field name="code">model._cron_telnyx_archive()</field>
+            <field name="state">code</field>
+        </record>
         <record id="telnyx_expire_number_requirements" model="ir.cron">
             <field name="name">Erase expired Telnyx order inputs</field>
             <field name="interval_number">1</field>

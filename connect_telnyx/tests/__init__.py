@@ -30,3 +30,4 @@ from . import test_directory
 from . import test_agenda
 from . import test_practice_phone
 from . import test_recording_control
+from . import test_recording_archive

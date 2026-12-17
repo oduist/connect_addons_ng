@@ -1112,3 +1112,41 @@ policy requests capture and cannot guarantee that the carrier will deliver
 a file. Test delivery and arrange appropriate caller notices before use.
 The manual start requests a beep. If confirmation is lost, check the
 current call and recordings in Telnyx before taking further action.
+
+## Keep a private Google Cloud Storage copy
+
+Telnyx remains the original store. For an optional second copy, open
+**Telnyx → Settings → Recordings**. Check **Current company** first.
+Only newly completed Telnyx conversations assigned to that company
+are eligible. Mailboxes, assistant recordings, other providers, unassigned
+calls and historical imports are excluded.
+
+1. Prepare a dedicated private bucket for the company. Use a simple name
+   without dots. Install `google-cloud-storage` 3.x on every web and cron
+   worker and configure [Application Default Credentials](https://cloud.google.com/storage/docs/authentication).
+   Grant object create, read and delete only on that bucket. Keep credentials
+   outside Odoo. Test the bucket retention settings before enabling deletion.
+2. Authorize the Telnyx installation under **Review and sync account**.
+   Enter the Google project ID and bucket, save, then **Verify bucket**.
+   This creates, reads and deletes a small test file. No audio is sent.
+3. Enable **Archive new conversations** and save. Restoring a database or
+   changing its credentials or callback URL can invalidate the authorization.
+   Review the installation again before resuming.
+4. In **Recordings**, show the optional **Google Cloud Storage** column.
+   A background worker processes up to four items every two minutes.
+   Each file is limited to 100 MiB. On failure check the original audio,
+   worker credentials and verified destination, then **Retry copy**.
+   An item already queued for a different bucket cannot silently change
+   destination. Restore the original verified settings before retrying.
+
+Disable the archive before changing the destination. Existing copies keep
+their own bucket and generation. **Remove cloud copy** removes just that
+generation. Retry a failed removal once access is restored. The Telnyx
+original and Odoo history are retained. The provider's retention settings,
+bucket versioning, soft delete and lifecycle rules still apply.
+
+For archived recordings Connect's **Delete recording after transcription**
+takes effect only with **Also delete archived copies after transcription**.
+After successful analysis Odoo waits for confirmed cloud removal before
+deleting the Odoo recording. The transcript and summary remain on the call.
+This never orders deletion of the carrier's original.
