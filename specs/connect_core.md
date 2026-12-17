@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.3.0
+- **Version:** 19.0.4.5.3
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific), `PyJWT`
 - **Application:** True
@@ -957,6 +957,11 @@ recording fields follow the parent call or available contact and employee.
 Global rules restrict the records and private contacts to selected companies
 in addition to group rules. Unassigned records keep their ownership rules.
 Recording and transcription prices require Connect admin or webhook rights.
+`_routed_business_model` limits optional bridge searches to the explicit
+routing company and the `connect_scoped_call` context. It preserves the
+caller's access rights. `_routed_assignee` checks active internal employee
+membership. `_check_routed_document` rejects shared or foreign documents
+and documents with customers owned by another company.
 See ADR-073.
 
 ### Conversation dashboard

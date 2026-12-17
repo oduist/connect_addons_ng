@@ -96,3 +96,10 @@ is created only when you save it. Each application checks your rights.
 The optional Recruitment and Subscriptions extensions add applications and
 recurring orders to this list. Employee entries use the work contact and
 can only be opened. Creating an employee remains an HR workflow.
+
+## Calls assigned to a company
+
+When you open or create a lead or a ticket from a company call, choose a
+record in that company. The customer contact can be shared. If Helpdesk
+offers several teams and no default applies, choose the team that should
+receive the request. The call stays in your history while you decide.

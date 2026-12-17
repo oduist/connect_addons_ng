@@ -1,6 +1,7 @@
 import logging
 from markupsafe import escape
 from odoo import fields, models, api, release, SUPERUSER_ID
+from odoo.exceptions import AccessError, ValidationError
 from .settings import debug
 
 logger = logging.getLogger(__name__)
@@ -130,6 +131,35 @@ class Call(models.Model):
     def _match_call_records(self):
         """Let bridges link existing records even on a terminal first event."""
         self.ensure_one()
+
+    def _routed_business_model(self, model):
+        """Scope optional business bridges even when a webhook runs as sudo."""
+        self.ensure_one()
+        self.check_access('read')
+        company = self.sudo().routing_company_id
+        if not company:
+            return self.env[model]
+        if not self.env.su and company.id not in self.env.companies.ids:
+            raise AccessError('Select the company that owns this call.')
+        return self.env[model].with_context(allowed_company_ids=[company.id], connect_scoped_call=True)
+
+    def _routed_assignee(self, user_id):
+        company = self.sudo().routing_company_id
+        if not company or not user_id:
+            return user_id
+        user = self.env['res.users'].sudo().browse(user_id)
+        if user.active and not user.share and company in user.company_ids:
+            return user_id
+        return False
+
+    def _check_routed_document(self, document):
+        company = self.sudo().routing_company_id
+        if not company or not document:
+            return
+        record = document.sudo()
+        if (record.company_id != company or
+                (record.partner_id.company_id and record.partner_id.company_id != company)):
+            raise ValidationError('Select a record in the company that owns this call.')
 
     def _get_registration_targets(self):
         """Records whose chatter receives this call's log and summary.

@@ -1402,7 +1402,7 @@ class TelnyxAIAssistant(models.Model):
         if company:
             if call.telnyx_ai_assistant != self:
                 return {"ok": False, "error": "call_not_found"}
-            self = self.sudo().with_context(allowed_company_ids=[company.id])
+            self = self.sudo().with_context(allowed_company_ids=[company.id], connect_scoped_call=True)
         phone = self._tool_phone(payload, call_control_id)
         partner, match_count = self._strict_partner_match(phone, company)
         if tool_name == "register_call_request":
@@ -1452,7 +1452,7 @@ class TelnyxAIAssistant(models.Model):
                     "name": title,
                     "phone": phone,
                     "partner_id": partner.id if partner else False,
-                    **({"company_id": company.id} if company else {}),
+                    **({"company_id": company.id, "user_id": False} if company else {}),
                 })
             if note:
                 lead.message_post(body=escape(note), subtype_xmlid="mail.mt_note")
@@ -1466,12 +1466,10 @@ class TelnyxAIAssistant(models.Model):
         if not ticket:
             values = {}
             if company:
-                team = self.env['connect.settings'].get_param('auto_create_tickets_team')
+                team = Ticket._connect_routing_team(company)
                 if not team:
-                    team = self.env['helpdesk.team'].browse(Ticket.default_get(['team_id']).get('team_id'))
-                if not team or team.company_id != company:
                     return {"ok": False, "error": "company_team_required"}
-                values['team_id'] = team.id
+                values.update(team_id=team.id, user_id=False)
             ticket = Ticket.create({
                 **values,
                 "name": title,

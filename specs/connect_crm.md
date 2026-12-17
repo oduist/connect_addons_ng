@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 19.0.1.0.2
+- **Version:** 19.0.1.0.4
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Other proprietary
@@ -228,3 +228,12 @@ Creating a linked record requires access to the call and preserves an existing l
 Native creation uses the contact as the default customer and requires create permission.
 The shared resolver applies entitlement, field permissions, record rules
 and active companies before counting or opening.
+
+### Calls with a routing company
+
+Use `_routed_business_model` for call lookup and auto-creation. A scoped
+lookup requires an exact company match and a shared or local customer.
+Assign the routing company explicitly even for an unassigned new lead.
+`_routed_assignee` excludes an ineligible default salesperson. Manual
+creation passes the company in the form context. A company constraint
+checks the link itself. Existing unscoped phone lookups are unchanged.

@@ -91,6 +91,9 @@ class Lead(models.Model):
             ('phone_normalized', '=', number),
             ('mobile_normalized', '=', number),
         ]
+        if self.env.context.get('connect_scoped_call'):
+            domain.extend([('company_id', '=', self.env.company.id), '|',
+                           ('partner_id', '=', False), ('partner_id.company_id', 'in', [False, self.env.company.id])])
         found = self.search(domain, order='id desc')
         if len(found) > 1:
             logger.warning('[CONNECT_CRM] MULTIPLE LEADS FOUND BY NUMBER %s', number)

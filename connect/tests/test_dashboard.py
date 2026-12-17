@@ -14,6 +14,23 @@ class TestCallDashboard(ConnectTestCommon):
         cls.calls = cls.env['connect.call'].with_user(cls.viewer).with_context(tz='Europe/Warsaw')
         cls.partner.country_id = cls.env.ref('base.pl')
 
+    def test_explicit_route_limits_business_actions_and_assignees(self):
+        office = self.env['res.company'].create({'name': 'Partner service office'})
+        call = self._create_call(routing_company_id=office.id)
+        records = call._routed_business_model('res.partner')
+        self.assertEqual(records.env.company, office)
+        self.assertEqual(records.env.companies, office)
+        self.assertTrue(records.env.context.get('connect_scoped_call'))
+        self.assertFalse(call._routed_assignee(self.viewer.id))
+        with self.assertRaises(AccessError):
+            call.with_user(self.viewer)._routed_business_model('res.partner')
+        self.viewer.write({'company_ids': [(4, office.id)]})
+        self.assertEqual(call._routed_assignee(self.viewer.id), self.viewer.id)
+        self.viewer.active = False
+        self.assertFalse(call._routed_assignee(self.viewer.id))
+        legacy = self._create_call()
+        self.assertEqual(legacy._routed_business_model('res.partner').env.company, self.env.company)
+
     def at(self, instant, **kw):
         values = {'caller_user': self.viewer.id, 'partner': self.partner.id,
                   'status': 'completed', 'duration': 20, 'direction': 'outgoing'}

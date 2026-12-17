@@ -1019,6 +1019,39 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
 @tagged('post_install', '-at_install')
 class TestTelnyxAICompany(TelnyxAssistantCommon):
 
+    def test_installed_business_tools_respect_company_and_team(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).write({
+            'enable_crm_tools': True, 'enable_helpdesk_tools': True})
+        office = self.env['res.company'].create({'name': 'Voice service company'})
+        call = self.env['connect.call'].create({
+            'caller': '+12025555086', 'status': 'in-progress', 'direction': 'incoming',
+            'telnyx_ai_assistant': self.assistant.id, 'routing_company_id': office.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'office-business', 'call': call.id, 'caller': call.caller, 'status': 'in-progress'})
+        payload = {'title': 'Customer request', 'note': 'Reply in this company'}
+        upsert = self.assistant._execute_tool
+        lead = upsert('upsert_crm_lead', payload, channel.sid)
+        if self.assistant._crm_tool_available():
+            self.assertTrue(lead['ok'])
+            self.assertEqual(self.env['crm.lead'].browse(lead['lead_id']).company_id, office)
+            self.assertEqual(upsert('upsert_crm_lead', payload, channel.sid)['lead_id'], lead['lead_id'])
+        else:
+            self.assertEqual(lead['error'], 'crm_not_available')
+        if not self.assistant._helpdesk_tool_available():
+            self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['error'], 'helpdesk_not_available')
+            return
+        teams = self.env['helpdesk.team']
+        local = teams.create({'name': 'Voice support', 'company_id': office.id})
+        teams.create({'name': 'Other local team', 'company_id': office.id})
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('auto_create_tickets_team', False)
+        self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['error'], 'company_team_required')
+        settings.set_param('auto_create_tickets_team', local.id)
+        result = upsert('upsert_helpdesk_ticket', payload, channel.sid)
+        self.assertTrue(result['ok'])
+        self.assertEqual(self.env['helpdesk.ticket'].browse(result['ticket_id']).team_id, local)
+        self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['ticket_id'], result['ticket_id'])
+
     def test_company_scoped_tools_and_transfer_targets(self):
         office = self.env['res.company'].create({'name': 'Customer service branch'})
         partner = self.env['res.partner'].create({

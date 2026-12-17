@@ -141,3 +141,11 @@ on each request, including requests for a portion of the audio. Preserve
 the private, no-store response headers through any reverse proxy. Provider
 download failures log the response status or error type without signed links.
 Explicit downloads can remain on the listener's device.
+
+## Automatic lead and ticket ownership
+
+An explicit routing company on a call limits automatic CRM and Helpdesk
+links to records in that company. The customer may be a shared contact.
+An employee outside the company cannot become the fallback assignee.
+Review the default Helpdesk team if tickets are missing for routed calls
+in an installation with multiple support teams.

@@ -101,3 +101,16 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
+
+## Company-specific routes
+
+For a call with an explicit company, use a **Default Helpdesk Team** in
+that company. When the default is missing, inactive or belongs elsewhere,
+Connect uses the only active team of that company. If no team qualifies
+or several qualify, Connect keeps the call without creating a ticket.
+An operator can select the right team from the call. A default assignee
+outside the company is omitted.
+
+An existing ticket has to belong to the same company. The customer
+contact can be shared. Calls without a routing company retain their
+existing behavior.

@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.4.9
+- **Version:** 19.0.1.5.0
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `nacl` (PyNaCl)
 - **Application:** False
@@ -1370,3 +1370,11 @@ Replay builds artificial addresses,
 assigns fresh call and channel IDs, sends each event twice and checks the
 ledger with two different completion orders. This is a regression test
 of the event adapter. It does not open a media session.
+
+### Routed business actions
+
+An assistant tool with a verified company call uses the scoped CRM and
+Helpdesk lookup context. New leads explicitly own the route company.
+Ticket creation uses the installed Helpdesk bridge's team selection.
+Return `company_team_required` on an ambiguous or missing choice and
+leave the call intact. Never fall back to the webhook user's default team.

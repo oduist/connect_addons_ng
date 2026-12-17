@@ -1354,3 +1354,10 @@ is linked automatically. A shared contact can still identify a caller.
 Company-specific call notes and summaries stay off shared contact and
 shared document chatter. Look for them in the call or a linked document
 owned by the same company.
+
+For calls with an inbound company, CRM and Helpdesk search for documents
+in that company. New leads have the same owner even when the caller
+is unknown. If the configured Helpdesk team cannot take the call, Connect
+can use a single active team of that company. Where several teams qualify,
+select the right team manually. The same restriction applies to assistant
+tools. An assistant cannot choose between several unconfigured teams.
