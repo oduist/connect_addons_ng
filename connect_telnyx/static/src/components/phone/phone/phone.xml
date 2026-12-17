@@ -4,6 +4,7 @@
     <t t-name="connect_telnyx.phone" owl="1">
         <!-- TelnyxRTC attaches the remote audio stream to this element. -->
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
+        <audio id="connect-telnyx-remote-audio-second" autoplay="autoplay"/>
         <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone" t-ref="phone-root">
             <!--Header-->
             <div class="o_header_phone" t-ref="phone-header">
@@ -30,6 +31,43 @@
                     <i class="fa fa-history"/>
                 </button>
             </div>
+            <div t-if="state.otherLine" class="o_tnx_waiting">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="fa fa-phone" aria-hidden="true"/>
+                    <span class="text-truncate fw-bold" t-out="state.otherLine.number"/>
+                    <span class="ms-auto" t-if="state.otherLine.waiting">Incoming</span>
+                    <span class="ms-auto text-nowrap" t-else="">On hold · <t t-out="state.otherLine.elapsed"/></span>
+                </div>
+                <div class="d-flex gap-2 mt-2">
+                    <button class="btn btn-primary btn-sm flex-grow-1" t-on-click="_switchLine"
+                            t-att-disabled="state.switchPending or state.holdPending or state.phone_status !== status.accepted">
+                        <t t-if="state.otherLine.waiting">Hold and answer</t>
+                        <t t-else="">Switch calls</t>
+                    </button>
+                    <button t-if="state.otherLine.waiting" class="btn btn-sm btn-outline-danger"
+                            t-on-click="() => this._disconnect(this.lines.other)" t-att-disabled="state.switchPending">
+                        Decline
+                    </button>
+                </div>
+            </div>
+            <div t-if="state.showSecondDial" class="o_tnx_waiting">
+                <label for="tnx_second_number" class="fw-bold mb-1">Call a second person</label>
+                <div class="d-flex gap-1">
+                    <input id="tnx_second_number" type="text" class="form-control" autocomplete="off"
+                           placeholder="Name, extension or +number" t-on-input="_searchSecond"
+                           t-on-keydown="(event) => event.key === 'Enter' and this._dialSecond()"/>
+                    <button class="btn btn-primary" title="Hold and dial" aria-label="Hold and dial"
+                            t-att-disabled="!state.secondNumber or state.switchPending" t-on-click="() => this._dialSecond()">
+                        <i class="fa fa-phone"/>
+                    </button>
+                </div>
+                <button t-foreach="state.choices" t-as="choice" t-key="choice.id"
+                        class="btn btn-link btn-sm d-flex gap-2 w-100 px-0" t-att-disabled="state.switchPending"
+                        t-on-click="() => this._dialSecond(choice.exten_number)">
+                    <span class="text-truncate" t-out="choice.name"/>
+                    <span class="ms-auto" t-out="choice.exten_number"/>
+                </button>
+            </div>
             <!--Keypad-->
             <div t-attf-class="{{state.isKeypad ? '' : 'o_hide'}} o_body_phone">
                 <div class="o_phone_number_content">
@@ -53,18 +91,13 @@
             </div>
             <!--Dial panel-->
             <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone">
-                <div class="o_phone_call_details flex-column">
+                <div t-attf-class="o_phone_call_details flex-column {{ state.otherLine or state.showSecondDial ? 'o_tnx_compact' : '' }}">
                     <t t-if="state.isPartner">
                         <div class="o_partner_link" t-on-click="() => this._openPartner(state.callerId.partnerId)">
                             <img alt="Avatar" class="o_partner_avatar" t-if="state.callerId.partnerId" t-att-src="state.callerId.partnerIconUrl"/>
                             <span class="o_partner_name"><t t-out="state.callerId.partnerName"/></span>
                             <span class="o_partner_name"><i t-if="state.isWhatsapp" class="fa fa-whatsapp custom-whatsapp"/><t t-out="state.callerId.phoneNumber"/></span>
                             <span class="o_partner_name"><t t-out="state.callDurationTime"/></span>
-                        </div>
-                        <div t-if="state.isCallForwarded" class="text-center mt-1" title="Cancel Forward">
-                            <button class="btn p-3 border rounded-circle" t-on-click="_cancelForward">
-                                <i aria-label="Customer" class="fa fa-fw fa-lg icon-enlarge2"/>
-                            </button>
                         </div>
                     </t>
                     <t t-else="">
@@ -75,11 +108,6 @@
                         <div class="text-center" title="Customer">
                             <button class="btn p-3 border rounded-circle" t-on-click="_createPartner">
                                 <i aria-label="Customer" class="fa fa-fw fa-lg fa-user-plus"/>
-                            </button>
-                        </div>
-                        <div t-if="state.isCallForwarded" class="text-center mt-1" title="Cancel Forward">
-                            <button class="btn p-3 border rounded-circle" t-on-click="_cancelForward">
-                                <i aria-label="Customer" class="fa fa-fw fa-lg icon-enlarge2"/>
                             </button>
                         </div>
                     </t>
@@ -119,10 +147,16 @@
                         <i class="icon-dialpad fa"/>
                     </button>
                     <button t-if="state.phone_status === status.accepted" t-on-click="_onClickHold"
-                            t-att-disabled="state.holdPending or state.forwardPending" t-att-aria-pressed="state.isHeld ? 'true' : 'false'"
+                            t-att-disabled="state.holdPending or state.forwardPending or state.switchPending" t-att-aria-pressed="state.isHeld ? 'true' : 'false'"
                             t-att-aria-label="state.isHeld ? 'Resume' : 'Hold'" t-att-title="state.isHeld ? 'Resume' : 'Hold'"
                             t-attf-class="flex-item {{ state.isHeld ? 'active' : '' }}">
                         <i t-attf-class="fa {{ state.holdPending ? 'fa-spinner fa-spin' : state.isHeld ? 'fa-play' : 'fa-pause' }}"/>
+                    </button>
+                    <button t-if="state.phone_status === status.accepted and !state.otherLine"
+                            aria-label="Second call" title="Second call" t-on-click="_showSecondDial"
+                            t-att-disabled="state.holdPending or state.forwardPending or state.switchPending"
+                            t-attf-class="flex-item {{ state.showSecondDial ? 'active' : '' }}">
+                        <i class="fa fa-plus"/>
                     </button>
                     <button t-if="state.phone_status === status.accepted and state.canForward" aria-label="Forward" t-att-disabled="state.isHeld or state.holdPending or state.forwardPending" t-attf-class="flex-item {{ state.isForward ? 'active' : '' }}" title="Forward" t-on-click="_onClickForward">
                         <i class="fa icon-redo2"/>
@@ -146,8 +180,8 @@
                     <button aria-label="Take call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Accept" t-on-click="_onClickAcceptIncoming">
                         <i class="icon-call call"/>
                     </button>
-                    <button aria-label="Reject call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Reject">
-                        <i class="icon-call_end reject-call" t-on-click="_onClickRejectIncoming"/>
+                    <button aria-label="Reject call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Reject" t-on-click="_onClickRejectIncoming">
+                        <i class="icon-call_end reject-call"/>
                     </button>
                 </div>
             </div>

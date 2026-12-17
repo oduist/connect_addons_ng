@@ -760,3 +760,10 @@ Change the PIN when a team changes. Leave the field blank to keep it.
 **Disable telephone access** revokes telephone playback without affecting
 the inbox in Odoo. Three wrong entries on the same employee account lock
 that account out of this mailbox for five minutes.
+
+## Web phone call waiting
+
+The phone can hold one conversation while making or taking a second call
+on the same Telnyx client. Both calls use the configured SIP domain.
+The second line requires simultaneous calls on the connection and consumes
+a separate call leg. Normal outbound routing rules and charges apply.

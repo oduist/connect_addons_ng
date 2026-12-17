@@ -12,6 +12,20 @@ button to unmute it. **End Call** also works while on hold.
 If the phone reports a failed request, check the **On hold** indicator
 before speaking or trying again.
 
+## Use a second line
+
+During a conversation, choose **Second call** (+). Enter an employee name,
+extension or international number. Select an employee or press **Hold and dial**.
+Wait for the other party to answer. **Switch calls** puts the current party
+on hold before returning to the other one. Each line keeps its own timer
+and microphone mute setting.
+
+If another person calls while you are talking, select **Hold and answer** or
+**Decline**. A third call is declined while both lines are occupied. **End Call**
+hangs up the current line and restores the remaining conversation. If the
+second call cannot connect, check the first line's hold indicator before
+speaking.
+
 ## My ring groups
 
 Open **Telnyx → Ring Groups** to see groups you belong to, their extensions,

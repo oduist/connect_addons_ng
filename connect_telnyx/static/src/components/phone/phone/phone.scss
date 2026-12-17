@@ -318,3 +318,27 @@
     width: 60px;
   }
 }
+.o_root_connect_phone {
+  .o_tnx_waiting {
+    background: #f5f4f7;
+    border-bottom: 1px solid #ddd8df;
+    padding: .7rem .85rem;
+    color: #473b4b;
+    font-size: .9rem;
+  }
+
+  .o_body_phone .o_phone_call_details.o_tnx_compact {
+    height: auto;
+    min-height: 150px;
+    padding-block: 1rem;
+
+    .o_partner_avatar {
+      width: 58px;
+      height: 58px;
+    }
+
+    .o_partner_name {
+      font-size: 15px;
+    }
+  }
+}

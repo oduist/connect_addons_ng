@@ -892,3 +892,13 @@ windows. Never record DTMF in debug payloads. The signed POST callback
 expiry, PIN revision and membership, then reads at most ten inbox messages.
 Changing the PIN or removing an assignment invalidates further playback.
 No phone command modifies or deletes messages.
+
+### Two WebRTC lines (ADR-070)
+
+`PhoneLines` maps SDK call IDs to persistent line objects and a distinct
+remote media element for each line. Only the foreground line can send
+DTMF and microphone audio. `withHeldLine` gates dialing, taking a waiting
+call and swapping lines on the SDK hold result. Hangup, delayed identity
+lookups and duplicate destroy events affect only their originating line.
+A rejected waiting call leaves the current speaker connected. A third
+offer is declined. Removing an active line resumes the survivor.

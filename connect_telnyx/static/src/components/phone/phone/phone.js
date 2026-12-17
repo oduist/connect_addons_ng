@@ -1,12 +1,13 @@
 /** @odoo-module **/
 "use strict"
-import {syncHold, toggleHold} from "./hold"
+import {syncHold, toggleHold, withHeldLine} from "./hold"
+import {PhoneLines} from "./lines"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
 import {Calls} from "@connect/components/calls/calls"
 import {Favorites} from "@connect_telnyx/components/phone/favorites/favorites"
 import {Contacts} from "@connect_telnyx/components/phone/contacts/contacts"
-import {dialTone, setFocus} from "@connect_telnyx/js/utils"
+import {setFocus} from "@connect_telnyx/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
 import {user} from "@web/core/user"
@@ -33,70 +34,6 @@ const TELNYX_CONNECTION_LOST_ERRORS = [
     46002, // INVALID_CREDENTIALS
     46003, // AUTHENTICATION_REQUIRED
 ]
-
-// Thin adapter exposing a Twilio-Device-like session API on top of a
-// TelnyxRTC Call, so the phone logic ported from connect_twilio stays
-// close to the original.
-class TelnyxSession {
-    constructor(call) {
-        this.call = call
-        this.handlers = {}
-        this.accepted = false
-        this.ended = false
-        this.customParameters = new Map()
-        const headers = (call.options && call.options.customHeaders) || []
-        for (const header of headers) {
-            const name = (header.name || '').replace(/^[xX]-/, '')
-            this.customParameters.set(name, header.value)
-        }
-        const remoteNumber = call.options ? (call.options.remoteCallerNumber || '') : ''
-        this.parameters = {From: remoteNumber}
-    }
-
-    on(event, callback) {
-        this.handlers[event] = callback
-    }
-
-    _emit(event, data) {
-        if (this.handlers[event]) this.handlers[event](data)
-    }
-
-    accept() {
-        this.call.answer()
-    }
-
-    reject() {
-        this.call.hangup()
-    }
-
-    disconnect() {
-        this.call.hangup()
-    }
-
-    mute(flag = true) {
-        if (flag) {
-            this.call.muteAudio()
-        } else {
-            this.call.unmuteAudio()
-        }
-    }
-
-    unmute() {
-        this.call.unmuteAudio()
-    }
-
-    sendDigits(key) {
-        this.call.dtmf(key)
-    }
-
-    sendDTMF(sequence) {
-        this.call.dtmf(sequence)
-    }
-
-    refer(destination) {
-        console.warn('Transfer is not supported by the Telnyx web phone yet.', destination)
-    }
-}
 
 export class Phone extends Component {
     static template = 'connect_telnyx.phone'
@@ -152,7 +89,11 @@ export class Phone extends Component {
             isPartner: false,
             isTransfer: false,
             isForward: false,
-            isCallForwarded: false,
+            otherLine: null,
+            switchPending: false,
+            showSecondDial: false,
+            secondNumber: '',
+            choices: [],
             isDialingPanel: false,
             inCall: false,
             inIncoming: false,
@@ -183,29 +124,18 @@ export class Phone extends Component {
         this.user = uid
         this.sipRegistered = false
         this.lastActiveTab = this.tabs.phone
-        this.session = null
+        this.lines = new PhoneLines()
         this.userAgent = null
         this.call_id = null
         this.call_popup_is_enabled = false
         this.call_popup_is_sticky = false
         this.phone_ring_volume = 70
-        this.attended_transfer_sequence = '*7'
-        this.disconnect_call_sequence = '**'
         // Move Phone
         this.mousePosition = {}
         this.offset = [0, 0]
         this.isDown = false
         this.phoneRoot = useRef("phone-root")
         this.phoneHeader = useRef("phone-header")
-        // BroadcastChannel
-        this.bc = new BroadcastChannel("connect")
-        this.contactSearch = 'all'
-        this.id = Math.floor(Math.random() * 1000000)
-        this.windows = [this.id]
-        this.sipSessions = []
-        this.suppressBroadcastChannel = false
-        // TelnyxRTC call id -> TelnyxSession adapter
-        this.telnyxSessions = {}
         this.lastTokenRefresh = 0
         // Set while the phone rebuilds its client after losing the
         // connection; cleared when the client is ready again.
@@ -214,6 +144,10 @@ export class Phone extends Component {
         this.closeConnectionError = null
         // Sticky errors on screen, by message: the same one is not stacked.
         this.shownErrors = new Map()
+    }
+
+    get session() {
+        return this.lines.active
     }
 
     setup() {
@@ -279,19 +213,15 @@ export class Phone extends Component {
                 }
             })
 
-            window.addEventListener("unload", (event) => {
-                if (this.session) {
-                    const params = {id: this.id, action: 'pop'}
-                    this.bc.postMessage({event: 'tbcSipSession', params})
-                    this.bc.postMessage({event: "tbcCloseTab", params: {id: this.id}})
-                    this.session.disconnect()
-                }
+            window.addEventListener("pagehide", () => {
+                for (const line of this.lines.lines.values()) line.disconnect()
             })
         })
 
         onMounted(() => {
             this.initUserAgent()
 
+            const self = this
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
                 self.isDown = true
@@ -326,136 +256,6 @@ export class Phone extends Component {
                     phoneRoot.style.top = top + "px"
                 }
             }, true)
-            // BroadcastChannel Events
-            const self = this
-            this.bc.onmessage = ({data: {event, params}}) => {
-                return
-                // console.log('tbc.onMessage', {event, params})
-                const localStartCall = () => {
-                    if (self.session) return
-                    // console.log('tbcStartCall -> ... INIT')
-                    const {callerId, isPartner} = params
-                    self.state.isPartner = isPartner
-                    self.state.callerId = callerId
-
-                    self.state.inIncoming = true
-                    self.state.isDialingPanel = true
-                    self.startCall()
-                }
-                if (event === 'tbcStartCall') {
-                    // console.log('tbcStartCall', params)
-                    if (!self.session && !self.state.inIncoming) {
-                        self.state.isDisplayLastState = self.state.isDisplay
-                    }
-                    localStartCall()
-                    if (self.id === self.windows.at(-1) && !self.session) {
-                        const ringParams = {id: self.sipSessions[0]}
-                        self.bc.postMessage({event: "tbcRing", params: ringParams})
-                    }
-                } else if (event === 'tbcAnswerCall') {
-                    // console.log('tbcAnswerCall', params)
-                    if (self.session && params.id === self.id) {
-                        self.session.accept()
-                    }
-                    localStartCall()
-                    self.state.inIncoming = false
-                    self.state.phone_status = self.status.accepted
-                    if (self.session) {
-                        setTimeout(() => {
-                            localStartCall()
-                            self.state.inIncoming = false
-                            self.state.phone_status = self.status.accepted
-                        }, 500)
-                    }
-
-                } else if (event === "tbcEndCall") {
-                    // console.log("tbcEndCall")
-                    if (self.session) {
-                        self.suppressBroadcastChannel = true
-                        self.session.disconnect()
-                    }
-                    self.state.phone_status = self.status.ended
-                    self.endCall().then()
-                } else if (event === 'tbcNewTab') {
-                    // console.log('tbcNewTab', params)
-                    self.windows.push(params.id)
-                    if (self.session) {
-                        const syncParams = self.getJsonCallData()
-                        self.bc.postMessage({event: "tbcSync", params: syncParams})
-                    }
-                } else if (event === 'tbcCloseTab') {
-                    // console.log('tbcCloseTab', params)
-                    const index = self.windows.indexOf(params.id)
-                    if (index > -1) {
-                        self.windows.splice(index, 1)
-                        if (self.id === self.windows.at(-1)) {
-                            self.userAgent.connect()
-                        }
-                    }
-                } else if (event === 'tbcDtmf') {
-                    // console.log('tbcDtmf', params)
-                    if (self.session) {
-                        self.sendDTMF(params.key)
-                    }
-                } else if (event === 'tbcTransfer') {
-                    // console.log('tbcTransfer', params)
-                    if (self.session) {
-                        self.session.refer(params.phoneNumber)
-                    }
-                } else if (event === 'tbcForward') {
-                    // console.log('tbcForward', params)
-                    this.state.isCallForwarded = true
-                    if (self.session) {
-                        this.session.sendDTMF(`${this.attended_transfer_sequence}${params.phoneNumber}#`)
-                    }
-                } else if (event === 'tbcMicrophoneMute') {
-                    // console.log('tbcMicrophoneMute')
-                    if (self.session) {
-                        if (params.mute === true) {
-                            self.session.mute()
-                        } else {
-                            self.session.unmute()
-                        }
-                    }
-                    self.state.isMicrophoneMute = params.mute
-                } else if (event === 'tbcSoundMute') {
-                    // console.log('tbcSoundMute')
-                    self.state.isSoundMute = params.mute
-                    self.setIncomingVolume()
-                } else if (event === 'tbcCancelForward') {
-                    // console.log('tbcCancelForward')
-                    self._cancelForward()
-                } else if (event === 'tbcSync') {
-                    // console.log('tbcSync', params)
-                    if (self.state.inCall === false) {
-                        self.state.callerId = params.callerId
-                        self.state.isPartner = params.isPartner
-                        self.state.inCall = true
-                        self.state.phone_status = params.phoneStatus
-                        self.startCall()
-                    }
-                } else if (event === 'tbcSipSession') {
-                    // console.log('tbcSipSession', params)
-                    const {action} = params
-                    if (action === 'push') {
-                        self.sipSessions.push(params.id)
-                    } else if (action === 'clear') {
-                        self.sipSessions = []
-                    } else if (action === 'pop') {
-                        const index = self.sipSessions.indexOf(params.id)
-                        if (index > -1) {
-                            self.sipSessions.splice(index, 1)
-                        }
-                        if (self.sipSessions.length === 0) {
-                            self.state.phone_status = self.status.ended
-                            self.endCall().then()
-                        }
-                    }
-                } else if (event === 'tbcRing') {
-                    // if (params.id === self.id) self.incomingPlayer.play().catch()
-                }
-            }
-            this.bc.postMessage({event: "tbcNewTab", params: {id: this.id}})
         })
     }
 
@@ -470,7 +270,8 @@ export class Phone extends Component {
 
     async _busPhoneMakeForward(phoneNumber) {
         const session = this.session
-        if (!session?.accepted || session.ended || this.state.isHeld || this.state.holdPending || this.state.forwardPending) return
+        if (!session?.accepted || session.ended || this.state.isHeld || this.state.holdPending ||
+            this.state.forwardPending || this.state.switchPending || this.lines.other) return
         const sid = session.call.telnyxIDs?.telnyxCallControlId
         if (!sid || session.call.direction !== 'inbound' || !phoneNumber) {
             this.notifyError(_t("Select an employee extension during an incoming call."))
@@ -496,12 +297,10 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
-        if (!this.state.inCall) {
-            this.state.isContactList = false
-            this.state.callPhoneNumber = props.phone
-            await this.searchPartner(props.phone)
-            this.makeCall(props)
-        }
+        if (this.session || this.state.switchPending) return
+        this.state.isContactList = false
+        this.state.isDisplayLastState = this.state.isDisplay
+        return this.makeCall(props)
     }
 
     async setCallStatus(status) {
@@ -593,7 +392,7 @@ export class Phone extends Component {
             this.notifyError(message)
         }
         // An unusable microphone is not fixed by a fresh token.
-        if (envelope && envelope.recoverable !== false) {
+        if (!isCallError && envelope && envelope.recoverable !== false) {
             this.updateToken().catch((refreshError) => {
                 console.error('Telnyx token refresh failed:', refreshError)
             })
@@ -650,44 +449,130 @@ export class Phone extends Component {
     }
 
     _onTelnyxNotification(notification) {
-        if (notification.type !== 'callUpdate' || !notification.call) {
+        if (notification.type !== 'callUpdate' || !notification.call) return
+        const call = notification.call
+        const line = this.lines.lines.get(call.id)
+        if (!line) {
+            if (call.state === 'ringing' && call.direction === 'inbound') this._handleIncoming(call)
             return
         }
-        const call = notification.call
-        const session = this.telnyxSessions[call.id]
         switch (call.state) {
-            case 'ringing':
-                if (call.direction === 'inbound' && !session) {
-                    this._handleIncoming(call).then()
-                }
-                break
             case 'held':
-                syncHold(this, session, true)
+                syncHold(this, line, true)
                 break
             case 'active':
-                if (session?.accepted && this.state.isHeld) syncHold(this, session, false)
-                if (session && !session.accepted) {
-                    session.accepted = true
-                    this.state.canForward = call.direction === 'inbound' && Boolean(call.telnyxIDs?.telnyxCallControlId)
-                    session._emit('accept', call)
+                if (!line.accepted) {
+                    line.accepted = true
+                    line.started = Date.now()
+                    if (line === this.session) {
+                        this.state.inIncoming = false
+                        this.state.phone_status = this.status.accepted
+                        this.createCallCounter()
+                        this.setCallStatus('Answered')
+                    }
                 }
+                syncHold(this, line, false)
+                this._showLines()
                 break
             case 'hangup':
             case 'destroy':
-                if (session && !session.ended) {
-                    session.ended = true
-                    delete this.telnyxSessions[call.id]
-                    if (session.accepted) {
-                        session._emit('disconnect', call)
-                    } else {
-                        if (call.direction === 'outbound') {
-                            this._notifyCallFailure(call).catch(() => {})
-                        }
-                        session._emit('cancel', call)
-                    }
-                }
+                if (!line.accepted && !line.incoming) this._notifyCallFailure(call).catch(() => {})
+                this._finishLine(line)
                 break
         }
+    }
+
+    _showLines() {
+        const second = this.lines.other
+        this.state.otherLine = second ? {
+            number: second.number, waiting: !second.accepted, elapsed: second.elapsed,
+        } : null
+        this.state.canForward = Boolean(this.session?.accepted && this.session.incoming &&
+                                        this.session.sid && !second)
+    }
+
+    _activate(line) {
+        if (!this.lines.select(line)) return false
+        this.destroyCallCounter()
+        Object.assign(this.state, {
+            isContactList: false, isForward: false, isTransfer: false,
+            holdPending: false, forwardPending: false, showSecondDial: false, choices: [],
+            isHeld: line.held, isMicrophoneMute: line.micMuted,
+            callerId: line.callerId, callPhoneNumber: line.number, isPartner: line.isPartner,
+            inIncoming: line.incoming && !line.accepted,
+            phone_status: line.accepted ? this.status.accepted :
+                line.incoming ? this.status.incoming : this.status.outgoing,
+        })
+        this.startCall()
+        if (line.accepted) this.createCallCounter()
+        this._showLines()
+        return true
+    }
+
+    _finishLine(line) {
+        const active = this.session === line
+        if (!this.lines.remove(line)) return
+        if (!active) {
+            this._showLines()
+            return
+        }
+        const survivor = this.lines.other
+        if (survivor && this._activate(survivor)) {
+            if (survivor.accepted && survivor.held) toggleHold(this)
+            return
+        }
+        this.state.phone_status = this.status.ended
+        this.endCall()
+    }
+
+    _disconnect(line) {
+        if (!line || line.ended) return
+        line.disconnect()
+        this._finishLine(line)
+    }
+
+    _switchLine() {
+        const next = this.lines.other
+        if (!next) return
+        return withHeldLine(this, async () => {
+            if (next !== this.lines.other || !this._activate(next)) return
+            if (next.accepted) {
+                if (next.held) await toggleHold(this)
+                else syncHold(this, next, false)
+            } else {
+                this._onClickAcceptIncoming()
+            }
+        })
+    }
+
+    _showSecondDial() {
+        if (this.lines.other || this.state.switchPending) return
+        this._onClickDialingPanel()
+        this.state.showSecondDial = !this.state.showSecondDial
+        this.state.secondNumber = ''
+        this.state.choices = []
+    }
+
+    async _searchSecond(event) {
+        const query = event.target.value.trim()
+        this.state.secondNumber = query
+        this.state.choices = []
+        if (!query || !this.state.showSecondDial) return
+        const choices = await this.orm.call('connect.user', 'telnyx_transfer_directory', [query])
+        if (query === this.state.secondNumber && this.state.showSecondDial) {
+            this.state.choices = choices.slice(0, 3)
+        }
+    }
+
+    _dialSecond(number) {
+        const phone = String(number || this.state.secondNumber).replace(/[() -]/g, '')
+        if (!/^(?:[+][1-9][0-9]{6,14}|[0-9]{1,15})$/.test(phone) || this.lines.other) {
+            this.notification.add(_t("Enter an extension or a full international number."), {type: 'warning'})
+            return
+        }
+        return withHeldLine(this, () => {
+            if (!this.lines.other) this.makeCall({phone})
+        })
     }
 
     async _notifyCallFailure(call) {
@@ -725,126 +610,39 @@ export class Phone extends Component {
         }
     }
 
-    async _handleIncoming(call) {
-        const self = this
-        const session = new TelnyxSession(call)
-
-        {
-            self.state.isContactList = false
-            let phoneNumber = session.customParameters.get('From')
-            phoneNumber = phoneNumber ? phoneNumber : session.parameters.From
-            const callCallerName = session.customParameters.get('CallerName')
-            const callPartnerId = session.customParameters.get('Partner')
-            const autoAnswer = session.customParameters.get('autoAnswer')
-
-            if (self.session === null) {
-                self.session = session
-                self.telnyxSessions[call.id] = session
-                self.sipSessions.push(self.id)
-                const params = {id: self.id, action: 'push'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-            } else {
-                session.reject()
-                return
-            }
-
-            // Hangup can arrive while the contact lookup is in flight.
-            self.state.isDisplayLastState = self.state.isDisplay
-            session.on("accept", async function (data) {
-                // console.log('incoming -> accept: ', data)
-                self.createCallCounter(phoneNumber)
-                self.state.phone_status = self.status.accepted
-                await self.setCallStatus("Answered")
-            })
-            session.on("disconnect", async function (data) {
-                // console.log('incoming -> ended: ', data)
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                await self.endCall()
-                self.session = null
-                if (self.suppressBroadcastChannel) {
-                    self.suppressBroadcastChannel = false
-                } else {
-                    self.bc.postMessage({event: "tbcEndCall"})
-                }
-            })
-            session.on("cancel", async function (data) {
-                // console.log('incoming -> failed: ', data)
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
-            session.on("reject", async function (data) {
-                // console.log('incoming -> reject')
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Rejected")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
-
-            self.state.callPhoneNumber = phoneNumber
-
-            if (callPartnerId && callPartnerId !== 'false') {
-                self.state.isPartner = true
-                self.state.callerId = {
-                    partnerId: parseInt(callPartnerId),
-                    partnerName: callCallerName,
-                    partnerIconUrl: self.computePartnerIconUrl(callPartnerId),
-                    partnerUrl: self.computePartnerUrl(callPartnerId),
-                    phoneNumber,
-                }
-            } else {
-                self.state.callerId = {phoneNumber}
-                try {
-                    await self.searchPartner(phoneNumber, session)
-                } catch (error) {
-                    console.warn('Could not resolve incoming caller', error)
-                }
-                if (session.ended || self.session !== session) {
-                    return
-                }
-            }
-
-            if (!self.state.isDisplay) {
-                self.toggleDisplay()
-            }
-            const params = self.getJsonCallData()
-            self.bc.postMessage({event: "tbcStartCall", params})
-
-            self.state.inIncoming = true
-            self.state.isDialingPanel = true
-            self.startCall()
-            if (autoAnswer === 'yes') {
-                // console.log('Auto Answer')
-                session.accept()
-                self.state.phone_status = self.status.accepted
-                self.state.inIncoming = false
-                self.startCall()
+    _handleIncoming(call) {
+        if (this.lines.full || this.state.switchPending || this.state.forwardPending ||
+            (this.session && !this.session.accepted)) {
+            call.hangup()
+            return
+        }
+        const line = this.lines.attach(call)
+        if (!line) return
+        const partner = Number(line.headers.get('Partner'))
+        if (Number.isInteger(partner) && partner > 0) {
+            line.isPartner = true
+            line.callerId = {
+                partnerId: partner, partnerName: line.headers.get('CallerName'),
+                partnerIconUrl: this.computePartnerIconUrl(partner),
+                partnerUrl: this.computePartnerUrl(partner), phoneNumber: line.number,
             }
         }
+        if (this.session) {
+            this.state.showSecondDial = false
+            this.state.isDisplay = true
+            this._onClickDialingPanel()
+            this._showLines()
+        } else {
+            this.state.isDisplayLastState = this.state.isDisplay
+            this._activate(line)
+            if (line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
+        }
+        if (!line.isPartner) this._resolveCaller(line)
     }
 
     setIncomingVolume() {
         // TelnyxRTC configures the ringtone at client construction time;
         // the mute preference is applied on the next client init.
-    }
-
-    getJsonCallData() {
-        return {
-            id: this.session ? this.id : this.sipSessions[0],
-            isPartner: this.state.isPartner,
-            phoneStatus: this.state.phone_status,
-            callerId: JSON.parse(JSON.stringify(this.state.callerId)),
-        }
     }
 
     _unwrapTelnyxError(error) {
@@ -875,74 +673,28 @@ export class Phone extends Component {
             : _t("The phone call could not be started.")
     }
 
-    async makeCall(props) {
-        const self = this
-        let phoneNumber = props.phone
-        if (/^[0-9]{9,}$/.test(phoneNumber)) {
-            phoneNumber = `+${phoneNumber}`
-        }
-        self.startCall()
-
-        const syncParams = self.getJsonCallData()
-        self.bc.postMessage({event: "tbcSync", params: syncParams})
-
-        // Route the call through the domain's SIP subdomain so Odoo keeps
-        // control of the routing (extensions, caller ID) — ADR-032.
-        let destination = phoneNumber
-        if (self.sipDomain && !phoneNumber.startsWith('sip:')) {
-            destination = `sip:${phoneNumber}@${self.sipDomain}`
-        }
-        let call
+    makeCall(props) {
+        if (this.lines.full || (this.session && !this.session.held)) return
+        let phone = String(props.phone)
+        if (/^[0-9]{9,}$/.test(phone)) phone = '+' + phone
+        const destination = this.sipDomain && !phone.startsWith('sip:')
+            ? 'sip:' + phone + '@' + this.sipDomain : phone
         try {
-            call = self.userAgent.newCall({
-                destinationNumber: destination,
-                audio: true,
-                video: false,
+            const call = this.userAgent.newCall({
+                destinationNumber: destination, audio: true, video: false,
+                remoteElement: this.lines.nextAudioId(),
             })
+            const line = this.lines.attach(call, phone)
+            if (!line || !this._activate(line)) {
+                if (line) this.lines.remove(line)
+                call.hangup()
+                return
+            }
+            this._resolveCaller(line)
         } catch (error) {
-            // Without this the widget stays stuck in the "in call" state
-            // and the user sees nothing at all — the usual case being a
-            // microphone the browser refuses to hand over.
-            console.error('Telnyx call could not be started:', error)
-            self.notifyError(self.getTelnyxErrorMessage(error))
-            await self.endCall()
-            return
+            this.notifyError(this.getTelnyxErrorMessage(error))
+            if (!this.session) this.endCall()
         }
-        self.session = new TelnyxSession(call)
-        self.telnyxSessions[call.id] = self.session
-
-        self.session.on("accept", async function () {
-            // console.log('outgoing -> accepted: ', data)
-            self.createCallCounter(phoneNumber)
-            self.state.phone_status = self.status.accepted
-            await self.setCallStatus("Answered")
-            const params = self.getJsonCallData()
-            self.bc.postMessage({event: "tbcAnswerCall", params})
-        })
-        self.session.on("disconnect", async function () {
-            // console.log('outgoing -> ended: ', data)
-            self.state.phone_status = self.status.ended
-            await self.setCallStatus('Disconnect')
-            await self.endCall()
-            self.session = null
-            if (self.suppressBroadcastChannel) {
-                self.suppressBroadcastChannel = false
-            } else {
-                self.bc.postMessage({event: "tbcEndCall"})
-            }
-        })
-        self.session.on("cancel", async function () {
-            // console.log('outgoing -> ended: ', data)
-            self.state.phone_status = self.status.ended
-            await self.setCallStatus('Cancel')
-            await self.endCall()
-            self.session = null
-            if (self.suppressBroadcastChannel) {
-                self.suppressBroadcastChannel = false
-            } else {
-                self.bc.postMessage({event: "tbcEndCall"})
-            }
-        })
     }
 
     startCall() {
@@ -972,7 +724,9 @@ export class Phone extends Component {
         this.state.isCalls = this.lastActiveTab === this.tabs.calls
         this.state.isTransfer = false
         this.state.isForward = false
-        this.state.isCallForwarded = false
+        this.state.otherLine = null
+        this.state.showSecondDial = false
+        this.state.choices = []
         this.state.isMicrophoneMute = false
         this.state.isPartner = false
         this.state.isWhatsapp = false
@@ -986,7 +740,6 @@ export class Phone extends Component {
             this.getCalls()
         }
         this.destroyCallCounter()
-        this.sipSessions = []
         this.state.xTransferTo = ''
         this.state.xTransferInfo = ''
         this.state.xTransferPartner = false
@@ -1002,23 +755,22 @@ export class Phone extends Component {
         })
     }
 
-    async searchPartner(phoneNumber, session = null) {
-        const partner = await this.getPartner(phoneNumber)
-        if (session && (session.ended || this.session !== session)) return
-        if (partner) {
-            this.state.isPartner = true
-            this.state.callerId = this.computePartnerData(partner, phoneNumber)
-        } else {
-            this.state.isPartner = false
-            const pbxUser = await this.getUser(phoneNumber)
-            if (session && (session.ended || this.session !== session)) return
-            if (pbxUser) {
-                this.state.callerId = this.computeUserData(pbxUser, phoneNumber)
-            } else {
-                this.state.callerId = {phoneNumber}
+    async _resolveCaller(line) {
+        try {
+            const partner = await this.getPartner(line.number)
+            if (line.ended) return
+            const employee = partner ? null : await this.getUser(line.number)
+            if (line.ended) return
+            line.isPartner = Boolean(partner)
+            line.callerId = partner ? this.computePartnerData(partner, line.number) :
+                employee ? this.computeUserData(employee, line.number) : {phoneNumber: line.number}
+            if (this.session === line) {
+                this.state.isPartner = line.isPartner
+                this.state.callerId = line.callerId
             }
+        } catch {
+            // The number is sufficient for call control if the directory is unavailable.
         }
-        return partner
     }
 
     async getPartner(phoneNumber) {
@@ -1061,16 +813,14 @@ export class Phone extends Component {
         return `/web/image?model=res.users&field=avatar_128&id=${userId}`
     }
 
-    createCallCounter(phoneNumber) {
-        const self = this
-        self.callDuration = 0
-        self.state.callDurationTime = '00:00:00'
-        self.callDurationTimerInstance = setInterval(() => {
-            self.callDuration += 1
-            if (self.state.callerId.phoneNumber === phoneNumber) {
-                self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
-            }
-        }, 1000)
+    createCallCounter() {
+        this.destroyCallCounter()
+        const tick = () => {
+            this.state.callDurationTime = this.session?.elapsed || ''
+            if (this.state.otherLine) this.state.otherLine.elapsed = this.lines.other?.elapsed || ''
+        }
+        tick()
+        this.callDurationTimerInstance = setInterval(tick, 1000)
     }
 
     destroyCallCounter() {
@@ -1182,6 +932,7 @@ export class Phone extends Component {
     }
 
     _onClickKeypad(ev) {
+        this.state.showSecondDial = false
         this.state.activeTab = this.tabs.phone
         this.state.isContacts = false
         this.state.isTransfer = false
@@ -1203,6 +954,7 @@ export class Phone extends Component {
     }
 
     _onClickForward(ev) {
+        this.state.showSecondDial = false
         if (this.state.isForward) {
             this._onClickDialingPanel()
             return
@@ -1216,6 +968,7 @@ export class Phone extends Component {
     }
 
     _onClickHold() {
+        if (this.state.switchPending || this.state.forwardPending) return
         return toggleHold(this)
     }
 
@@ -1224,78 +977,44 @@ export class Phone extends Component {
                               {type: "warning"})
     }
 
-    _onClickMicrophoneMute(ev) {
-        if (this.state.isHeld || this.state.holdPending) return
-        if (this.session) {
-            if (this.state.isMicrophoneMute) {
-                this.session.mute(false)
-            } else {
-                this.session.mute(true)
-            }
-        }
-        this.state.isMicrophoneMute = !this.state.isMicrophoneMute
-        this.bc.postMessage({event: "tbcMicrophoneMute", params: {mute: this.state.isMicrophoneMute}})
+    _onClickMicrophoneMute() {
+        if (!this.session || this.state.isHeld || this.state.holdPending || this.state.switchPending) return
+        this.session.micMuted = !this.state.isMicrophoneMute
+        this.session.mute(this.session.micMuted)
+        this.state.isMicrophoneMute = this.session.micMuted
     }
 
-    _onClickSoundMute(ev) {
+    _onClickSoundMute() {
         this.state.isSoundMute = !this.state.isSoundMute
-        localStorage.setItem('connect_is_sound_mute', `${this.state.isSoundMute}`)
-        this.bc.postMessage({event: "tbcSoundMute", params: {mute: this.state.isSoundMute}})
+        localStorage.setItem('connect_is_sound_mute', String(this.state.isSoundMute))
         this.setIncomingVolume()
     }
 
-
-    async _onClickEndCall(ev) {
-        if (this.session) {
-            this.suppressBroadcastChannel = true
-            this.session.disconnect()
-        }
-        this.bc.postMessage({event: "tbcEndCall"})
-        this.state.phone_status = this.status.ended
-        await this.endCall()
-        if (this.lastActiveTab === this.tabs.phone) {
-            setFocus(this.phoneInput.el)
-        }
+    _onClickEndCall() {
+        this._disconnect(this.session)
+        if (!this.session && this.lastActiveTab === this.tabs.phone) setFocus(this.phoneInput.el)
     }
 
-    _onClickAcceptIncoming(ev) {
-        if (this.session) {
-            this.session.accept()
-        }
-        const params = this.getJsonCallData()
-        this.bc.postMessage({event: "tbcAnswerCall", params})
-        this.state.phone_status = this.status.accepted
+    _onClickAcceptIncoming() {
+        if (!this.session || !this.state.inIncoming) return
+        const line = this.session
         this.state.inIncoming = false
-        this.startCall()
+        this.state.phone_status = this.status.connecting
+        Promise.resolve(line.accept()).catch(error => {
+            this.notifyError(this.getTelnyxErrorMessage(error))
+            this._disconnect(line)
+        })
     }
 
-    async _onClickRejectIncoming(ev) {
-        if (this.session) {
-            this.suppressBroadcastChannel = true
-            this.session.reject()
-        }
-        this.bc.postMessage({event: "tbcEndCall"})
-        this.state.inIncoming = false
-        await this.endCall()
-        if (this.lastActiveTab === this.tabs.phone) {
-            setFocus(this.phoneInput.el)
-        }
-    }
-
-    _onClickClose(ev) {
-        this.state.isDisplayLastState = !this.state.isDisplay
-        this.toggleDisplay()
+    _onClickRejectIncoming() {
+        this._disconnect(this.session)
     }
 
     _onClickKeypadButton(ev) {
         if (this.state.inCall) {
-            if (this.session) {
-                this.sendDTMF(ev.target.textContent)
-            } else {
-                this.bc.postMessage({event: "tbcDtmf", params: {key: ev.target.textContent}})
-            }
+            this.sendDTMF(ev.currentTarget.textContent)
         } else {
-            this.state.phoneNumber += ev.target.textContent
+            this.state.phoneNumber += ev.currentTarget.textContent
             this.phoneInput.el.value = this.state.phoneNumber
         }
         this.phoneInput.el.focus()
@@ -1312,10 +1031,9 @@ export class Phone extends Component {
     }
 
     sendDTMF(key) {
-        if (this.state.isHeld || this.state.holdPending) return
+        if (!this.session?.accepted || this.state.isHeld || this.state.holdPending || this.state.switchPending) return
         const validDTMF = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '#']
         if (validDTMF.includes(key)) {
-            // dialTone(key)
             this.session.sendDigits(key)
         }
     }
@@ -1323,6 +1041,7 @@ export class Phone extends Component {
 
     _onEnterPhoneNumber(ev) {
         if (this.state.inCall) {
+            ev.target.value = ''
             if (this.session) this.sendDTMF(ev.key)
             return
         }
@@ -1349,14 +1068,5 @@ export class Phone extends Component {
             type: 'ir.actions.act_window',
             views: [[false, 'form']],
         })
-    }
-
-    _cancelForward() {
-        this.state.isCallForwarded = false
-        if (this.session) {
-            this.session.sendDTMF(this.disconnect_call_sequence)
-        } else {
-            this.bc.postMessage({event: "tbcCancelForward"})
-        }
     }
 }
