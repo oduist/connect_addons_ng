@@ -75,3 +75,21 @@ This preserves the existing recording, charge, message, document and
 queue permissions for a supervisor who also uses the phone as an operator.
 Granting broader read access on the ledger itself would expose callers,
 transcripts and business links through ordinary Odoo search and export.
+
+## Keep the inbound company through indirect destinations
+
+The initial check on a number cannot cover later changes to an extension,
+a queue roster, a published route, a personal mailbox or an employee's
+allowed companies. Each callback recovers the owner from the existing call.
+Prefer the original routing company, then the pinned flow company. Recheck
+employees before offering a call, including transfer and return paths. Skip
+ineligible people in a mixed group. Stop a route to an incompatible mailbox
+or flow before starting media. Keep the legacy behavior on unassigned calls.
+
+A company-scoped call may recognize a shared contact or a contact in its
+own company. Restrict exact matches before deciding whether the result is
+unique. Shared chatter and phone-only assistant memory can be read from
+other companies. Do not copy company-scoped calls or summaries to shared
+chatter, use phone-only memory or let an assistant write a shared contact
+note. Scope assistant variables, transfer targets and business tools to the
+same call. The employee's default company is not evidence of call ownership.
