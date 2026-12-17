@@ -1109,6 +1109,9 @@ Odoo activity creation and is omitted when creating a To Do is unavailable.
 
 ## Business actions on a number card (ADR-076)
 
+A contact lacking an international phone number can also appear in directory
+results if its Phone field exactly matches an accessible Telnyx extension.
+
 `telnyx_number_card` adds permitted document type, label, count and
 creation title from the exact selected contact. `telnyx_contact_action`
 resolves one bridge key again and returns a single visible ID, a domain

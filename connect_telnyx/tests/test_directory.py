@@ -52,6 +52,14 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         self.assertEqual(result['normalized'], self.number)
         self.assertIn(self.contact.id, [item['id'] for item in result['partners']])
 
+    def test_internal_contact_requires_a_visible_extension(self):
+        office, invalid = self.env['res.partner'].create([
+            {'name': 'Lab desk', 'phone': '8296'}, {'name': 'Lab desk unknown', 'phone': 'not dialable'}])
+        for query in ('Lab desk', '8296', '5223375'):
+            rows = {r['id']: r['phone_sanitized'] for r in self.directory.telnyx_directory(query)['partners']}
+            self.assertEqual(rows.get(office.id), '8296')
+            self.assertNotIn(invalid.id, rows)
+
     def test_projection_is_separate_from_private_user_configuration(self):
         self.assertFalse(self.directory.search([('id', '=', self.peer.id)]))
         result = self.directory.telnyx_directory('2264553')

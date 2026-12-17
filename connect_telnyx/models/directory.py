@@ -144,6 +144,21 @@ class Directory(models.Model):
                 match = ['|', ('phone_sanitized', '=', normalized)] + match
             rows = partners.search([('phone_sanitized', '!=', False)] + match, order='name, id', limit=10)
             result['partners'] = rows.read(['name', 'phone_sanitized'])
+            if len(rows) < 10:
+                # Odoo leaves phone_sanitized empty for internal extensions.
+                local = partners.search([
+                    ('phone_sanitized', '=', False), ('phone', '!=', False),
+                ] + _match_name_or_number(query, 'phone'), order='name, id', limit=32)
+                extensions = self.env['connect.telnyx.exten'].search([
+                    ('number', 'in', [p.phone for p in local if re.fullmatch(r'[0-9]{1,15}', p.phone or '')]),
+                ])
+                numbers = set(extensions.mapped('number'))
+                for person in local:
+                    if person.phone in numbers:
+                        result['partners'].append({
+                            'id': person.id, 'name': person.name, 'phone_sanitized': person.phone})
+                        if len(result['partners']) == 10:
+                            break
         return result
 
     @api.model

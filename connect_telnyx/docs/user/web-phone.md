@@ -189,6 +189,9 @@ source document.
 
 ## Open a related record during a call
 
+You can find a contact by name or T9 even when their Phone field contains
+only a visible internal extension.
+
 In **Number details**, check the customer's name. Under **Related records**
 choose CRM, tickets, sales, projects, tasks, employees, applications or
 subscriptions. You see the actions you have access to. A single record
