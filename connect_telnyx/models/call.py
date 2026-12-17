@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import re
 
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
@@ -285,22 +286,25 @@ class Call(models.Model):
             if channel.call.telnyx_mailbox_id:
                 channel.call._handle_mailbox_callback(params)
                 return True
-            channel.call.write(
-                {
-                    'voicemail_url': params.get('RecordingUrl'),
-                    'voicemail_duration': int(
-                        params.get('RecordingDuration')
-                    ),
-                    'telnyx_voicemail_recording_id': params.get(
-                        'RecordingSid'),
-                }
-            )
+            rid = params.get('RecordingSid')
+            if (not re.fullmatch(r'[A-Za-z0-9_:-]{1,256}', rid or '')
+                    or params.get('RecordingStatus', 'completed') != 'completed'
+                    or self.env['connect.telnyx.voicemail'].sudo().search_count([
+                        ('recording_id', '=', rid)], limit=1)):
+                return True
+            try:
+                duration = max(0, int(params.get('RecordingDuration') or 0))
+            except (TypeError, ValueError):
+                return True
+            channel.call.write({
+                'voicemail_url': '/connect/voicemail/%d' % channel.call.id,
+                'voicemail_duration': duration,
+                'telnyx_voicemail_recording_id': rid,
+            })
         return True
 
     def _get_voicemail_src(self, proxy_recordings):
-        # The stored RecordingUrl expires after 10 minutes. Always point the
-        # player at the proxy route, which requests a fresh link on playback;
-        # no Telnyx API call happens while the call is rendered.
+        # Resolve the current download link only when playback starts.
         if self.telnyx_voicemail_recording_id and self.voicemail_url:
             return '/connect/voicemail/{}'.format(self.id)
         return super()._get_voicemail_src(proxy_recordings)
@@ -315,8 +319,8 @@ class Call(models.Model):
         except Exception as e:
             logger.warning(
                 'Cannot refresh Telnyx voicemail link for call %s: %s',
-                self.id, e)
-            return super()._get_voicemail_download_url()
+                self.id, type(e).__name__)
+            return self.voicemail_url if (self.voicemail_url or '').startswith('https://') else ''
 
     @api.model
     def telnyx_link_ai_conversation(self, payload):

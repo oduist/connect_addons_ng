@@ -10,7 +10,7 @@ If call recording is enabled for your account, calls are automatically recorded.
 
 ### Playback
 
-Click the play button on any recording to listen in your browser. You can also download recordings for offline access.
+Click the play button on any recording to listen in your browser. When Odoo serves the audio, you can seek within the recording. Downloads use a generic filename. Keep any local copy private.
 
 Caller and called numbers use the standard phone control on the **Info** tab of
 an individual recording form, so a dialable number can be used for click-to-call there. The

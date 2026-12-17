@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -194,11 +193,9 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
             get.assert_not_called()
             self.assertEqual(self.rpc.get_softphone_recording_state(self.payload)['state'], 'on')
             self.assertFalse(self.rpc.get_softphone_recording_state(self.payload)['supported'])
-            get.return_value.recordings.retrieve.return_value = SimpleNamespace(
-                data=SimpleNamespace(id=self.rid, download_urls=SimpleNamespace(mp3='https://example.test/a')))
             for status in ('completed', 'completed', 'in-progress'):
                 recordings._on_telnyx_recording_status(dict(event, RecordingStatus=status))
-            get.assert_called_once()
+            get.assert_not_called()
             recording = recordings.search([('telnyx_recording_id', '=', self.rid)])
             self.assertEqual(len(recording), 1)
             self.assertEqual(recording.called_user, self.actor.user)

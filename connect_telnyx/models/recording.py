@@ -103,9 +103,7 @@ class Recording(models.Model):
             and not self.recording_attachment)
 
     def _get_media_src(self, proxy_recordings):
-        # The stored media_url is a signed link valid for 10 minutes. Always
-        # point the player at the proxy route, which requests a fresh link on
-        # playback; no Telnyx API call happens while a list or form renders.
+        # Do not request a provider URL while a list or form renders.
         if self._telnyx_refreshes_link():
             return '/connect/recording/{}'.format(self.id)
         return super()._get_media_src(proxy_recordings)
@@ -119,8 +117,9 @@ class Recording(models.Model):
         except Exception as e:
             logger.warning(
                 'Cannot refresh Telnyx recording link for recording %s: %s',
-                self.id, e)
-            return super()._get_media_download_url()
+                self.id, type(e).__name__)
+            # Older imports can still have a direct URL.
+            return self.media_url if self.media_url.startswith('https://') else ''
 
     @api.model
     def telnyx_prepare_data(self, rec):
@@ -198,20 +197,9 @@ class Recording(models.Model):
             'call_sid': sid, 'channel': channel.id, 'call': call.id,
             'partner': call.partner.id, 'called_user': called.id,
             'caller_number': call.caller, 'called_number': call.called,
-            'media_url': params.get('RecordingUrl'), 'duration': duration, 'status': status,
+            'media_url': False, 'duration': duration, 'status': status,
+            'source': params.get('RecordingSource') or 'call',
         }
-        try:
-            client = self.env['connect.settings'].get_telnyx_client()
-            recording = client.recordings.retrieve(rid)
-            resource = self.telnyx_prepare_data(recording.data)
-            # API leg UUIDs may differ from TeXML SIDs. Keep the signed
-            # callback's identity and use the API only for media metadata.
-            if resource['sid'] == rid:
-                for key in ('media_url', 'duration', 'source'):
-                    if resource.get(key):
-                        data[key] = resource[key]
-        except Exception:
-            logger.warning('No Telnyx recording metadata for channel %s', channel.id)
         if existing:
             existing.write(data)
         else:
@@ -222,5 +210,8 @@ class Recording(models.Model):
                 if not exc.diag.constraint_name.endswith('telnyx_callback_unique'):
                     raise
                 return True
+        # Signed download URLs are short-lived credentials. Persist only
+        # the authenticated Odoo path and resolve the resource on demand.
+        existing.media_url = '/connect/recording/%d' % existing.id
         existing._queue_telnyx_archive()
         return True

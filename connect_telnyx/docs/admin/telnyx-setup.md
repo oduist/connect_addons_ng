@@ -505,9 +505,11 @@ Telnyx recording ID and requests a fresh link from the Telnyx API each time
 the audio is played or sent for transcription. Lists and forms only show a
 player that points at Odoo (`/connect/recording/<id>`,
 `/connect/voicemail/<id>`), so opening a call list makes no Telnyx API calls,
-and playback always goes through Odoo regardless of **Proxy Recordings**. The
-signed URLs are also redacted from Telnyx debug payloads so temporary download
-credentials are not persisted in `connect.debug`.
+and playback always goes through Odoo regardless of **Proxy Recordings**. New
+recordings show the protected Odoo address in **Media URL**. A recording
+callback no longer needs to contact Telnyx. Old entries may still have an
+expired provider link. If the recording API is unavailable, retry playback
+after recovery. Debug output omits signed URLs.
 
 Connect administrators can play a recording even before Odoo links it to
 a call. Other users still need access to the recording. Personal assistant

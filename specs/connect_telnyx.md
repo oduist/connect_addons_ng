@@ -342,18 +342,16 @@ Recordings without a linked call keep the core recording access rules.
 For recordings linked to a personal AI fallback call, the reader must also
 have access to the call, including its company and contact.
 
-`_on_telnyx_recording_status()` (TeXML recording callback + fetch of the
-recording resource), `telnyx_prepare_data()` (maps `download_urls`,
-`duration_millis`, and a resolvable API leg identifier), and
-`telnyx_attach_ai_audio()` (Call Recordings API lookup by `call_control_id`
-plus bounded MP3/WAV download). `telnyx_recording_id` stores the physical
-recording resource separately from the AI conversation SID. AI audio is saved
-in `recording_attachment` because provider download URLs expire. Saving the
-audio does not enqueue speech-to-text or clear pending summary work. The webhook's
-TeXML `CallSid` relation remains authoritative when the recording API returns
-an unmatched UUID `call_leg_id`, so API enrichment cannot orphan the recording.
-A repeated recording callback reuses the saved Telnyx recording ID.
-Missing API download links preserve a valid webhook recording URL.
+`_on_telnyx_recording_status()` consumes the signed form's recording SID,
+call SID, duration and source without fetching a recording. The same SID
+cannot be reassigned to another channel. Call audio and legacy voicemail
+store the protected Odoo playback path instead of a temporary credential.
+`telnyx_prepare_data()` maps legacy API resources for import.
+`telnyx_attach_ai_audio()` looks up by `call_control_id` and performs a
+bounded MP3/WAV download. `telnyx_recording_id` stores the physical
+recording resource separately from the AI conversation SID. AI audio is
+stored in `recording_attachment`. Saving the audio neither enqueues
+speech-to-text nor clears pending summary work.
 Raw Telnyx webhook debug payloads redact `RecordingUrl` before they are stored
 in `connect.debug`.
 
@@ -366,7 +364,7 @@ return the Odoo proxy route without any API call (safe while lists render),
 and `_get_media_download_url()` / `_get_voicemail_download_url()` call
 `connect.settings._telnyx_get_recording_download_url()` (`GET
 /v2/recordings/{id}`, mp3 preferred) when the proxy or transcription actually
-fetches the audio, falling back to the stored URL if the API call fails.
+fetches the audio. Only historical HTTPS links can serve as fallbacks.
 Attachment-backed (AI) recordings are untouched. Migration `19.0.1.4.7` fills
 `telnyx_recording_id` from `sid` for older rows whose `sid` is a UUID and whose
 `media_url` is a signed S3 URL.

@@ -136,7 +136,8 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
-        self._domain_model('connect.call').on_telnyx_vm_recording_status(kw)
+        self._domain_model('connect.call').on_telnyx_vm_recording_status(
+            request.httprequest.form.to_dict())
         return ''
 
     @route('/telnyx/webhook/<string:model_name>/call_action/<int:record_id>', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)

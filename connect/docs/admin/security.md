@@ -128,3 +128,11 @@ Allow access to the relevant application as well as Connect. Counts use
 the current employee's read permissions and record rules. Selecting a
 company narrows the search to that company and shared records. Creating
 a document requires separate creation access and normal form validation.
+
+## Audio playback
+
+The standard Odoo recording and voicemail proxy checks the reader's access
+on each request, including requests for a portion of the audio. Preserve
+the private, no-store response headers through any reverse proxy. Provider
+download failures log the response status or error type without signed links.
+Explicit downloads can remain on the listener's device.

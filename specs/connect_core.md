@@ -689,9 +689,10 @@ validated RS256 against a public key stored in
 - `_serve_media()` fetches the provider's audio and streams it to the browser. It takes
   its credentials from `connect.settings.get_media_auth(media_url)`, which core answers
   with `None` and provider modules override (e.g. `connect_twilio` returns
-  `(account_sid, auth_token)` for Twilio hosts only). A failed fetch answers `502` and
-  logs the upstream status: the audio element itself shows nothing but a 0-second
-  recording, so the log is the only place the cause can appear (ADR-060).
+  `(account_sid, auth_token)` for Twilio hosts only). The proxy supports HTTP range responses,
+  enforces private, non-cacheable responses and uses a generic audio filename.
+  Failed downloads return `502` and log the upstream status or exception class
+  without provider credentials or URLs (ADR-060).
 
 ---
 
