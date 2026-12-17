@@ -5,7 +5,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
 from .number_catalog import NUMBER, TYPES
-from .number_order import INTERNAL, LINE, ORDER, REF, _internal
+from .number_order import INTERNAL, LINE, ORDER, REF, _internal, _order_rows
 
 DID = 'connect.telnyx.number'
 CALLER = 'connect.telnyx.outgoing_callerid'
@@ -156,6 +156,7 @@ class OrderLifecycle(models.Model):
     _inherit = ORDER
 
     child_refs = fields.Json(readonly=True, copy=False, groups=ADMIN)
+    child_progress = fields.Json(readonly=True, copy=False, groups=ADMIN)
     absence_checks = fields.Integer(readonly=True, copy=False)
     absence_checked = fields.Datetime(readonly=True, copy=False)
 
@@ -204,9 +205,15 @@ class OrderLifecycle(models.Model):
         return True
 
     def _link_special_orders(self, data):
-        refs = data.get('orders') or []
-        if isinstance(refs, list) and all(isinstance(ref, str) and REF.fullmatch(ref) for ref in refs):
-            self._change(child_refs=sorted(set(refs)))
+        refs = data.get('orders', [])
+        if (not isinstance(refs, list) or len(refs) > self.quantity
+                or not all(isinstance(ref, str) and REF.fullmatch(ref) for ref in refs)
+                or len(set(refs)) != len(refs) or data['id'] in refs):
+            return False
+        if not set(self.child_refs or []).issubset(refs):
+            return False
+        self._change(child_refs=sorted(refs))
+        return True
 
     def _carrier_settings(self):
         settings = self.env['connect.settings']
@@ -217,24 +224,85 @@ class OrderLifecycle(models.Model):
 
     def action_collect_special(self):
         self._lock()
-        if self.mode != 'special' or self.state != 'succeeded' or not self.child_refs:
-            raise UserError('Wait for a fulfilled request with linked carrier orders.')
-        settings = self._carrier_settings()
-        numbers = {}
-        for ref in self.child_refs:
-            child = settings._telnyx_api_request('GET', 'number_orders/' + ref).get('data') or {}
-            if child.get('id') != ref:
-                raise UserError('The linked order could not be verified.')
-            for row in child.get('phone_numbers') or []:
-                phone = row.get('phone_number') or ''
-                if row.get('status') == 'success' and NUMBER.fullmatch(phone):
-                    numbers[phone] = row.get('id')
-        if len(numbers) > self.quantity:
-            raise UserError('Review this result in the carrier portal.')
-        existing = self.line_ids.mapped('phone')
-        self._change(line_ids=[(0, 0, {'phone': phone, 'carrier_id': ref, 'carrier_status': 'success'})
-                               for phone, ref in numbers.items() if phone not in existing])
+        if (self.mode != 'special' or self.carrier_status != 'ordered' or not self.child_refs
+                or self.state not in ('submitted', 'partial', 'requirements', 'succeeded', 'review')):
+            raise UserError('Wait for the carrier to provide linked number orders.')
+        self._collect_linked_orders(self._carrier_settings())
         return self._open()
+
+    def _collect_linked_orders(self, settings):
+        """Check up to four unresolved orders. Never issue another purchase."""
+        self.ensure_one()
+        progress = dict(self.child_progress or {})
+        existing = {line.phone: line for line in self.line_ids}
+        items = {line.carrier_id: line.phone for line in self.line_ids if line.carrier_id}
+        pending = [ref for ref in self.child_refs if progress.get(ref, {}).get('state') not in ('success', 'failure')]
+        if not pending and len(existing) < self.quantity and all(
+                progress[ref]['state'] == 'success' for ref in self.child_refs):
+            # More children may appear after the first fulfillment.
+            if not self._apply_result(self._lookup(settings)):
+                raise UserError('Recheck the original special request in the carrier portal.')
+            pending = [ref for ref in self.child_refs if ref not in progress]
+        if not pending:
+            return
+        pending.sort(key=lambda ref: progress.get(ref, {}).get('checks', 0))
+        changes = {}
+        for ref in pending[:4]:
+            if not isinstance(ref, str) or not REF.fullmatch(ref):
+                raise UserError('Check the linked order identifiers in the carrier portal.')
+            response = settings._telnyx_api_request('GET', 'number_orders/' + ref)
+            child = response.get('data', response) if isinstance(response, dict) else None
+            rows = _order_rows(child, self) if isinstance(child, dict) else None
+            if (rows is None or child.get('id') != ref
+                    or child.get('status') not in (None, 'pending', 'success', 'failure')):
+                raise UserError('The linked order could not be verified.')
+            outcomes = set()
+            for phone, row in rows.items():
+                status = row['status']
+                item_id = row['id']
+                line = existing.get(phone)
+                if (phone in changes or items.get(item_id, phone) != phone
+                        or line and ((line.linked_order_id and line.linked_order_id != ref)
+                                     or (line.carrier_id and line.carrier_id != item_id)
+                                     or (line.carrier_status in ('success', 'failure')
+                                         and line.carrier_status != status))):
+                    raise UserError('Review the linked numbers and their statuses in the carrier portal.')
+                items[item_id] = phone
+                changes[phone] = {'phone': phone, 'linked_order_id': ref, 'carrier_id': item_id,
+                                  'carrier_status': status, 'suborder_id': row.get('sub_number_order_id') or False,
+                                  'requirement_status': row.get('requirements_status') or False}
+                outcomes.add(status)
+            if any(line.linked_order_id == ref and line.phone not in rows for line in self.line_ids):
+                raise UserError('A previously linked number is missing from this carrier result.')
+            if 'pending' in outcomes or child.get('status') == 'pending':
+                needs = child.get('requirements_met') is False or any(
+                    r['status'] == 'pending' and r.get('requirements_met') is False for r in rows.values())
+                state = 'requirements' if needs else 'pending'
+            elif child.get('status') == 'failure' or 'failure' in outcomes:
+                state = 'failure'
+            else:
+                state = 'success' if outcomes else 'pending'
+            progress[ref] = {'state': state, 'checks': progress.get(ref, {}).get('checks', 0) + 1}
+        if len(set(existing) | set(changes)) > self.quantity:
+            raise UserError('Review this result in the carrier portal.')
+        self._change(child_progress=progress, line_ids=[
+            (1, existing[phone].id, values) if phone in existing else (0, 0, values)
+            for phone, values in changes.items()])
+        statuses = {progress.get(ref, {}).get('state') for ref in self.child_refs}
+        complete = statuses <= {'success', 'failure'} and (
+            'failure' in statuses or len(self.line_ids) == self.quantity)
+        delivered = len(self.line_ids.filtered(lambda line: line.carrier_status == 'success'))
+        if complete and delivered == self.quantity and statuses == {'success'}:
+            state = 'succeeded'
+        elif delivered:
+            state = 'partial'
+        elif complete:
+            state = 'failed'
+        else:
+            state = 'requirements' if 'requirements' in statuses else 'submitted'
+        self._log(state if state != self.state else 'checked')
+        delay = 0 if None in statuses else 15
+        self._change(state=state, next_check=False if complete else fields.Datetime.now() + timedelta(minutes=delay))
 
 
 class OrderNumber(models.Model):

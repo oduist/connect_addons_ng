@@ -127,8 +127,8 @@
                     <button name="action_confirm" type="object" string="Release number" class="btn-danger"
                             invisible="mode != 'release' or state != 'quoted' or not operations_enabled"
                             confirm="Permanently release this number at Telnyx? You may lose the number. Charges already incurred still apply."/>
-                    <button name="action_collect_special" type="object" string="Get fulfilled numbers"
-                            invisible="mode != 'special' or state != 'succeeded'"/>
+                    <button name="action_collect_special" type="object" string="Check linked orders"
+                            invisible="mode != 'special' or carrier_status != 'ordered' or not child_refs or state not in ('submitted','partial','requirements','review')"/>
                     <button name="action_confirm" type="object" string="Confirm purchase" class="btn-primary"
                             invisible="mode != 'purchase' or state != 'quoted' or not operations_enabled"
                             confirm="Submit this order to Telnyx? One-time and recurring charges apply."/>
@@ -136,7 +136,7 @@
                             invisible="mode != 'special' or state != 'quoted' or not operations_enabled"
                             confirm="Submit this request to Telnyx? Additional fees and recurring charges may apply."/>
                     <button name="action_reconcile" type="object" string="Check carrier status"
-                            invisible="state not in ('sending','review','submitted','requirements','partial')"/>
+                            invisible="state not in ('sending','review','submitted','requirements','partial') or (mode == 'special' and carrier_status == 'ordered' and child_refs)"/>
                     <button name="action_cancel" type="object" string="Cancel request" invisible="state not in ('quoted','changed','confirmed')"
                             confirm="Cancel this request before submission? The history will remain available."/>
                     <field name="state" widget="statusbar" statusbar_visible="quoted,confirmed,submitted,succeeded"/>
@@ -158,6 +158,22 @@
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="state not in ('sending','review')">
                         Submission may already have reached Telnyx. Check carrier status using this reference before taking further action.
+                    </div>
+                    <field name="child_refs" invisible="1"/>
+                    <div class="alert alert-info" role="status" invisible="mode != 'special' or carrier_status != 'hold'">
+                        Telnyx is waiting for more numbers. Odoo will check again. Keep this request open.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="mode != 'special' or carrier_status != 'exception'">
+                        Telnyx needs a correction. Review the carrier comment in History, the documents and the request in Mission Control.
+                    </div>
+                    <div class="alert alert-info" role="status"
+                         invisible="mode != 'special' or carrier_status != 'ordered' or state in ('succeeded','failed') or not child_refs">
+                        Telnyx has placed the number orders. Check each number below for its own status and document requirements.
+                        Only successful numbers are ready for setup.
+                    </div>
+                    <div class="alert alert-info" role="status"
+                         invisible="mode != 'special' or carrier_status != 'ordered' or child_refs">
+                        Telnyx has accepted the request. Odoo is waiting for linked order IDs. Use Check carrier status to refresh.
                     </div>
                     <group>
                         <group string="Request">
@@ -193,6 +209,7 @@
                                     <field name="monthly"/>
                                     <field name="currency"/>
                                     <field name="carrier_status"/>
+                                    <field name="linked_order_id" column_invisible="parent.mode != 'special'"/>
                                     <field name="requirement_status"/>
                                     <field name="number_id"/>
                                     <button name="action_setup" type="object" string="Set up"

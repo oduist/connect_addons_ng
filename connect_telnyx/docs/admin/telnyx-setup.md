@@ -938,8 +938,11 @@ for a specific geographic number. Use the carrier portal if unsupported.
    details in the carrier portal, replace affected inputs and resend the
    group. Unchanged values come from the original carrier group.
 4. For an action requirement, open the row and choose **Open verification**.
-   The Onfido link is fetched on demand. Use the carrier portal when several
-   suborders need separate checks or an unfamiliar verification service is used.
+   The Onfido link is fetched on demand. If the order summary omits a
+   suborder identifier, Odoo checks each pending number against its own
+   carrier order first. Use the carrier portal when more than four numbers
+   need this extra lookup, several suborders need separate checks or an
+   unfamiliar verification service is used.
 
 **Erase local inputs** clears unsent answers and files. An hourly job
 clears inputs older than seven days. Neutralizing a copy also clears
@@ -959,8 +962,19 @@ the account, app or profile has changed. Ignored numbers are skipped.
 
 Special requests have a **History** tab for local follow-up notes and
 changed carrier comments. Local notes are never sent. Use the carrier
-portal for direct correspondence. When the request is fulfilled, choose
-**Get fulfilled numbers** to retrieve its successful lines.
+portal for direct correspondence. **Check carrier status** refreshes a
+pending request. A hold means Telnyx is waiting for inventory. An exception
+requires attention in the portal or a correction to the documents.
+
+When Telnyx reports `ordered`, it has created separate number orders.
+Odoo waits for their identifiers and checks up to four open orders per
+pass. Choose **Check linked orders** to refresh them manually. Each
+number has its own status and document requirements. A partially fulfilled
+request can include ready, pending and failed numbers. Use **Set up** on
+individual successful lines. **Apply to pending order** links documents
+to the pending numbers. If an identifier or the number count is inconsistent,
+review the request in the portal before proceeding. A status check never
+repeats the purchase.
 
 **Numbers → Pause incoming calls** rejects new calls in Odoo while
 preserving the routing configuration. **Resume incoming calls** restores

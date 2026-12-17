@@ -11,7 +11,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
-from .number_catalog import FEATURES, TYPES, money
+from .number_catalog import FEATURES, NUMBER, TYPES, money
 from .queue_agent import SIGNED_DOMAIN
 
 _logger = logging.getLogger(__name__)
@@ -46,12 +46,45 @@ EVENTS = [
     ('release', 'Release requested'), ('import', 'Active number linked'),
     ('route', 'Carrier routing applied'), ('caller', 'Default caller ID selected'),
     ('note', 'Case note'), ('reply', 'Carrier comment'),
+    ('hold', 'Waiting for carrier inventory'), ('exception', 'Carrier needs attention'),
+    ('ordered', 'Checking linked orders'),
 ]
 
 
 def _internal(env):
     if env.context.get('telnyx_order_internal') is not INTERNAL:
         raise AccessError('Use the number order actions to change this record.')
+
+
+def _order_rows(data, order):
+    """Validate the entire response before changing any number or reservation."""
+    phones = data.get('phone_numbers', [])
+    if not isinstance(phones, list):
+        return None
+    count = data.get('phone_numbers_count', len(phones))
+    if type(count) is not int or count != len(phones) or count > order.quantity:
+        return None
+    rows = {}
+    items = set()
+    for row in phones:
+        if not isinstance(row, dict):
+            return None
+        phone = row.get('phone_number')
+        item = row.get('id')
+        suborder = row.get('sub_number_order_id')
+        requirements = row.get('requirements_status')
+        if (not isinstance(phone, str) or not NUMBER.fullmatch(phone) or phone in rows
+                or not isinstance(item, str) or not REF.fullmatch(item) or item in items
+                or row.get('status') not in ('success', 'failure', 'pending')
+                or row.get('phone_number_type', order.kind) != order.kind
+                or row.get('country_iso_alpha2', order.country) != order.country
+                or row.get('country_code', order.country) != order.country
+                or (suborder is not None and (not isinstance(suborder, str) or not REF.fullmatch(suborder)))
+                or (requirements is not None and (not isinstance(requirements, str) or not REF.fullmatch(requirements)))):
+            return None
+        rows[phone] = row
+        items.add(item)
+    return rows
 
 
 class OrderLine(models.Model):
@@ -71,6 +104,7 @@ class OrderLine(models.Model):
     carrier_status = fields.Char()
     requirement_status = fields.Char()
     suborder_id = fields.Char(readonly=True)
+    linked_order_id = fields.Char(string='Linked number order', readonly=True)
     reserved_phone = fields.Char(index=True, copy=False)
     number_id = fields.Many2one('connect.telnyx.number', ondelete='set null', copy=False)
 
@@ -416,33 +450,41 @@ class NumberOrder(models.Model):
     def _apply_result(self, data):
         if self.mode == 'release':
             return self._apply_release(data)
-        if (not isinstance(data, dict) or not REF.fullmatch(str(data.get('id') or ''))
+        if (not isinstance(data, dict) or not isinstance(data.get('id'), str) or not REF.fullmatch(data['id'])
                 or (self.carrier_id and self.carrier_id != data['id'])
                 or data.get('customer_reference') != self.reference):
             return False
         status = data.get('status')
         if self.mode == 'special':
-            if status not in ('pending', 'processing', 'ordered', 'rejected', 'canceled'):
+            if (status not in ('pending', 'processing', 'hold', 'exception', 'ordered',
+                               'rejected', 'failed', 'canceled')
+                    or data.get('quantity', self.quantity) != self.quantity
+                    or data.get('country_code', self.country) != self.country
+                    or data.get('phone_number_type', self.kind) != self.kind
+                    or (self.child_refs and status != 'ordered')):
                 return False
-            state = {'ordered': 'succeeded', 'rejected': 'failed', 'canceled': 'failed'}.get(status, 'submitted')
+            if status == 'ordered' and not self._link_special_orders(data):
+                return False
+            state = 'failed' if status in ('rejected', 'failed', 'canceled') else 'submitted'
+            if status == 'ordered' and self.line_ids.filtered(lambda line: line.carrier_status == 'success'):
+                state = 'partial'
+            if status != self.carrier_status and status in ('hold', 'exception', 'ordered'):
+                self._log(status)
             comment = data.get('comments')
             if (isinstance(comment, str) and comment.strip() and comment != self.comments
                     and comment[:255] not in self.event_ids.filtered(lambda e: e.kind == 'reply').mapped('note')):
                 self._log('reply', note=comment[:255])
-            if state == 'succeeded':
-                self._link_special_orders(data)
         else:
             if status not in ('pending', 'success', 'failure'):
                 return False
-            rows = {r.get('phone_number'): r for r in data.get('phone_numbers') or []}
-            if (not set(rows).issubset(set(self.line_ids.mapped('phone')))
-                    or len(rows) != len(data.get('phone_numbers') or [])):
+            rows = _order_rows(data, self)
+            if (rows is None or not set(rows).issubset(self.line_ids.mapped('phone'))
+                    or any(line.carrier_id and line.phone in rows and rows[line.phone]['id'] != line.carrier_id
+                           for line in self.line_ids)):
                 return False
             for line in self.line_ids:
                 item = rows.get(line.phone) or {}
                 outcome = item.get('status') or ('failure' if status == 'failure' else 'pending')
-                if outcome not in ('pending', 'success', 'failure'):
-                    return False
                 if line.carrier_status in ('success', 'failure') and outcome != line.carrier_status:
                     continue
                 values = {'carrier_status': outcome, 'carrier_id': item.get('id') or line.carrier_id,
@@ -466,9 +508,13 @@ class NumberOrder(models.Model):
             self._log(state)
         else:
             self._log('checked')
-        done = state in FINAL or (state == 'partial' and 'pending' not in self.line_ids.mapped('carrier_status'))
+        done = state in FINAL or (self.mode == 'purchase' and state == 'partial'
+                                  and 'pending' not in self.line_ids.mapped('carrier_status'))
+        delay = 360 if status == 'hold' else 15
+        if status == 'ordered' and self.child_refs:
+            delay = 0
         self._change(carrier_id=data['id'], carrier_status=status, state=state,
-                     next_check=False if done else fields.Datetime.now() + timedelta(minutes=15))
+                     next_check=False if done else fields.Datetime.now() + timedelta(minutes=delay))
         return True
 
     def _lookup(self, settings):
@@ -492,9 +538,11 @@ class NumberOrder(models.Model):
         if self.customer_account != settings._telnyx_identity():
             raise UserError('Review the account before checking this order.')
         try:
-            result = self._lookup(settings)
-            if not self._apply_result(result):
-                self._mark_review()
+            with self.env.cr.savepoint():
+                if self.mode == 'special' and self.carrier_status == 'ordered' and self.child_refs:
+                    self._collect_linked_orders(settings)
+                elif not self._apply_result(self._lookup(settings)):
+                    self._mark_review()
         except (UserError, TypeError, KeyError, ValueError, AttributeError):
             self._mark_review()
         self._change(checks=self.checks + 1)
@@ -516,6 +564,10 @@ class NumberOrder(models.Model):
         order = self.sudo().search([('carrier_id', '=', payload['id']), ('mode', '=', 'purchase'),
                                     ('state', 'in', POLL)], limit=1)
         if not order:
+            order = self.sudo().search([
+                ('mode', '=', 'special'), ('carrier_status', '=', 'ordered'),
+                ('state', 'in', POLL)]).filtered(lambda item: payload['id'] in (item.child_refs or []))
+        if len(order) != 1:
             return
         order._lock()
         if order.env[EVENT].search_count([('provider_event', '=', data['id'])], limit=1):

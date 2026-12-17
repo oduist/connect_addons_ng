@@ -8,6 +8,7 @@ from odoo.tests import new_test_user, tagged
 
 from ..models.number_lifecycle import CALLER, DID
 from ..models.number_order import ORDER
+from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 
 
@@ -35,6 +36,8 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.inventory = [self.remote]
         self.deleted = []
         self.updated = []
+        self.details = {}
+        self.reads = []
         self.lost = False
         mock = patch.object(type(self.s), '_telnyx_api_request', side_effect=self.carrier)
         mock.start()
@@ -48,6 +51,9 @@ class TestNumberLifecycle(TelnyxTestCommon):
                 return {'data': self.remote}
             if path == 'phone_numbers':
                 return {'data': self.inventory, 'meta': {'total_pages': 1, 'total_results': len(self.inventory)}}
+            if path in self.details:
+                self.reads.append(path)
+                return {'data': self.details[path]}
             if path == 'number_orders/child-1':
                 return {'data': {'id': 'child-1', 'phone_numbers': [
                     {'id': 'item-1', 'status': 'success', 'phone_number': self.phone}]}}
@@ -215,10 +221,151 @@ class TestNumberLifecycle(TelnyxTestCommon):
         data = {'id': 'adv-1', 'customer_reference': order.reference,
                 'status': 'ordered', 'orders': ['child-1'], 'comments': 'Available'}
         self.assertTrue(order._apply_result(data))
+        self.assertEqual(order.state, 'submitted')
+        self.assertFalse(order.line_ids)
         order.action_collect_special()
         order.action_collect_special()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertFalse(order.next_check)
+        self.assertEqual(order.line_ids.linked_order_id, 'child-1')
         self.assertEqual(order.line_ids.phone, self.phone)
         self.assertEqual(order.event_ids.filtered(lambda e: e.kind == 'reply').note, 'Available')
         order.line_ids.action_setup()
         self.assertEqual(order.line_ids.number_id.id, self.number.id)
+        self.assertFalse(self.updated or self.deleted)
+
+    def special(self, quantity=2):
+        order = self.orders.browse(self.orders.create_request('US', 'local', quantity)['res_id'])
+        order._change(customer_account='org-life', state='submitted')
+        return order, {'id': 'adv-1', 'customer_reference': order.reference,
+                       'status': 'ordered', 'orders': ['child-%s' % (i + 1) for i in range(quantity)]}
+
+    def child(self, index, state, **values):
+        ref = 'child-%s' % index
+        line = {'id': 'item-%s' % index, 'phone_number': '+120255500%02d' % (37 + index),
+                'status': state, **values}
+        self.details['number_orders/' + ref] = {
+            'id': ref, 'phone_numbers_count': 1, 'phone_numbers': [line], 'status': state}
+        return line
+
+    def test_inventory_hold_exception_and_failure(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(dict(data, status='hold', orders=[])))
+        self.assertEqual(order.state, 'submitted')
+        self.assertGreater(order.next_check, fields.Datetime.now() + timedelta(hours=5))
+        self.details['advanced_orders/adv-1'] = dict(data, status='exception', orders=[], comments='Check address')
+        order.action_reconcile()
+        order.action_reconcile()
+        self.assertEqual(order.carrier_status, 'exception')
+        self.assertEqual(order.event_ids.filtered(lambda e: e.kind == 'reply').note, 'Check address')
+        self.assertEqual(order.event_ids.mapped('kind').count('exception'), 1)
+        self.details['advanced_orders/adv-1']['status'] = 'failed'
+        order.action_reconcile()
+        self.assertEqual(order.state, 'failed')
+        self.assertFalse(order.next_check or order.line_ids or self.updated or self.deleted)
+
+    def test_partial_delivery_and_signed_child_notification(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(data))
+        self.child(1, 'success')
+        self.child(2, 'pending', requirements_met=False, requirements_status='requirement-info-pending')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertEqual(order.child_progress['child-2']['state'], 'requirements')
+        self.assertTrue(order.next_check)
+        fulfilled, pending = order.line_ids
+        with self.assertRaises(UserError):
+            pending.action_setup()
+        fulfilled.action_setup()
+        self.assertEqual(fulfilled.number_id, self.number)
+        service = self.orders.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        event = {'data': {'id': 'child-event', 'event_type': 'number_order.complete',
+                          'payload': {'id': 'another-order', 'status': 'success'}}}
+        service._on_order_notification(event)
+        self.assertNotIn('callback', order.event_ids.mapped('kind'))
+        event['data']['payload']['id'] = 'child-2'
+        self.orders._on_order_notification(event)
+        self.assertNotIn('callback', order.event_ids.mapped('kind'))
+        service._on_order_notification(event)
+        service._on_order_notification(event)
+        self.assertEqual(order.event_ids.mapped('kind').count('callback'), 1)
+        self.assertEqual(order.checks, 0)
+        self.assertLessEqual(order.next_check, fields.Datetime.now())
+        self.assertEqual(pending.carrier_status, 'pending')
+        self.child(2, 'failure')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertEqual(pending.carrier_status, 'failure')
+        self.assertEqual(fulfilled.number_id, self.number)
+        self.assertFalse(order.next_check or self.updated or self.deleted)
+        self.assertEqual(self.reads, ['number_orders/child-1', 'number_orders/child-2', 'number_orders/child-2'])
+
+    def test_batches_are_fair_and_only_successful_lines_complete(self):
+        order, data = self.special(6)
+        self.assertTrue(order._apply_result(data))
+        for i in range(1, 7):
+            self.child(i, 'pending', requirements_met=False)
+        order.action_reconcile()
+        self.assertEqual(order.state, 'requirements')
+        self.assertEqual(len(order.line_ids), 4)
+        self.assertEqual(len(self.reads), 4)
+        for i in range(1, 7):
+            self.child(i, 'success')
+        order.action_reconcile()
+        self.assertEqual(len(self.reads), 8)
+        self.assertEqual(self.reads[4:6], ['number_orders/child-5', 'number_orders/child-6'])
+        self.assertEqual(order.state, 'partial')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertEqual(len(order.line_ids), 6)
+        self.assertEqual(len(self.reads), 10)
+        self.assertFalse(order.next_check)
+
+    def test_delayed_child_list_remains_open(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(dict(data, orders=[])))
+        self.assertEqual(order.state, 'submitted')
+        self.assertTrue(order.next_check)
+        self.details['advanced_orders/adv-1'] = dict(data, orders=['child-1'])
+        order.action_reconcile()
+        order.action_reconcile()
+        self.assertEqual(order.state, 'partial')
+        self.assertTrue(order.next_check)
+        self.details['advanced_orders/adv-1'] = data
+        self.child(2, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertFalse(order.next_check)
+
+    def test_invalid_or_reassigned_lines_do_not_replace_known_results(self):
+        order, data = self.special()
+        for refs in (['child-1'] * 2, ['adv-1'], ['../child-1'], ['a', 'b', 'c'], False, [{}]):
+            self.assertFalse(order._apply_result(dict(data, orders=refs)))
+        self.assertFalse(order._apply_result(dict(data, country_code='PL')))
+        self.assertFalse(order.child_refs)
+        self.assertTrue(order._apply_result(data))
+        self.child(1, 'pending')
+        self.child(2, 'pending')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'submitted')
+        one, two = order.line_ids
+        self.child(1, 'success')
+        other = self.details['number_orders/child-2']
+        row = other['phone_numbers'][0]
+        for invalid in [None, dict(other, id='unknown'), dict(other, phone_numbers_count=2),
+                        dict(other, phone_numbers=[], phone_numbers_count=0),
+                        *[dict(other, phone_numbers=[item]) for item in (
+                            None, dict(row, country_iso_alpha2='PL'), dict(row, phone_number=1),
+                            dict(row, id=one.carrier_id), dict(row, id='replacement'),
+                            dict(row, phone_number=one.phone), dict(row, status='unknown'))]]:
+            self.details['number_orders/child-2'] = invalid
+            order.action_reconcile()
+            self.assertEqual(order.state, 'review')
+            self.assertEqual(one.carrier_status, 'pending')
+            self.assertEqual(two.carrier_id, 'item-2')
+            self.assertEqual(len(order.line_ids), 2)
+        self.child(2, 'success')
+        order.action_reconcile()
+        self.assertEqual(order.state, 'succeeded')
         self.assertFalse(self.updated or self.deleted)

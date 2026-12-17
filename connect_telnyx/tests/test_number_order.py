@@ -213,6 +213,23 @@ class TestNumberOrder(TelnyxTestCommon):
         self.assertEqual(len(self.posts), 1)
         self.assertFalse(order._claim())
 
+    def test_invalid_second_item_cannot_release_first_reservation(self):
+        order = self.cart()
+        self.confirm(order)
+        self.assertTrue(order._claim())
+        data = self.result(order, ['failure', 'pending'])
+        first, second = data['phone_numbers']
+        for invalid in [None, dict(second, status='unknown'), dict(second, id=first['id']),
+                        dict(second, phone_number=first['phone_number']), dict(second, country_code='PL')]:
+            self.assertFalse(order._apply_result(dict(data, phone_numbers=[first, invalid])))
+            self.assertEqual(order.line_ids.mapped('reserved_phone'), self.phones)
+            self.assertFalse(order.line_ids.filtered('carrier_status'))
+        self.assertFalse(order._apply_result(dict(data, phone_numbers_count=1)))
+        self.assertTrue(order._apply_result(data))
+        self.assertFalse(order.line_ids[0].reserved_phone)
+        self.assertEqual(order.line_ids[1].reserved_phone, self.phones[1])
+        self.assertEqual(order.state, 'partial')
+
     def test_signed_webhook_only_requests_a_read(self):
         order = self.cart()
         self.confirm(order)

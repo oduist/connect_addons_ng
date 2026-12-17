@@ -217,17 +217,34 @@ class Requirement(models.Model):
         self.check_access('read')
         return self._open()
 
+    def _verification_suborder(self, settings):
+        """Only the individual number resource is guaranteed to identify the suborder."""
+        lines = self.order_id.line_ids.filtered(lambda r: r.carrier_status == 'pending')
+        missing = lines.filtered(lambda r: not r.suborder_id)
+        suborders = set((lines - missing).mapped('suborder_id'))
+        if not lines or len(missing) > 4 or len(suborders) > 1:
+            raise UserError('Check the suborders in the carrier portal before starting verification.')
+        for line in missing:
+            path = 'number_order_phone_numbers/' + _identifier(line.carrier_id)
+            data = _request(settings, 'GET', path)
+            order = line.linked_order_id if self.order_id.mode == 'special' else self.order_id.carrier_id
+            if (not order or not isinstance(data, dict) or data.get('id') != line.carrier_id
+                    or data.get('order_request_id') != order or data.get('phone_number') != line.phone
+                    or data.get('status') != 'pending' or data.get('country_code') != self.order_id.country
+                    or data.get('phone_number_type') != self.order_id.kind):
+                raise UserError('Check the pending number and its order in the carrier portal.')
+            suborders.add(_identifier(data.get('sub_number_order_id')))
+        if len(suborders) != 1:
+            raise UserError('Check the suborders in the carrier portal before starting verification.')
+        return _identifier(suborders.pop())
+
     def action_verification(self):
         self._lock_input()
         if self.kind != 'action' or not self.order_id.carrier_id:
             raise UserError('Verification is available on submitted orders only.')
-        lines = self.order_id.line_ids.filtered(lambda r: r.carrier_status == 'pending')
-        suborders = set(lines.mapped('suborder_id'))
-        if len(suborders) != 1 or False in suborders:
-            raise UserError('Check the suborders in the carrier portal before starting verification.')
-        path = 'external_requirements/%s/sub_number_orders/%s' % (
-            _identifier(self.requirement_ref), _identifier(suborders.pop()))
         settings = self.order_id._document_settings()
+        path = 'external_requirements/%s/sub_number_orders/%s' % (
+            _identifier(self.requirement_ref), self._verification_suborder(settings))
         result = _request(settings, 'GET', path)
         if result.get('regulatory_requirement_id') != self.requirement_ref:
             raise UserError('The carrier verification does not match this requirement.')
@@ -420,7 +437,7 @@ class OrderRequirements(models.Model):
                 or not self.group_ref):
             raise UserError('Choose an active carrier order with a requirement group.')
         self._check_requirements(settings)
-        if self.mode == 'special':
+        if self.mode == 'special' and self.carrier_status != 'ordered':
             _request(settings, 'PATCH', 'advanced_orders/%s/requirement_group' % _identifier(self.carrier_id),
                      self._submission()[1])
         else:

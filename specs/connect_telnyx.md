@@ -1032,12 +1032,27 @@ An address must validate before registration. Local files are binary
 columns without attachments. Inputs expire after seven days, are cleared
 on successful transmission and are removed from neutralized copies.
 Identity URLs are returned as actions. They never enter event history.
+When the summary omits the suborder, verification can resolve up to four
+missing IDs via `GET number_order_phone_numbers/{item}`. The pending status,
+item, phone, source order, type and country must match. Only a single
+unambiguous suborder allows the identity workflow to continue.
 Per-row statuses and carrier references remain available after erasure.
 See ADR-072.
 
 Order line setup links a verified active DID. Voice and messaging PATCH
 actions require a fresh matching preview. Special requests retain child
-order IDs and local correspondence. `connect.telnyx.number.inbound_paused`
+order IDs and local correspondence. The `hold` and `exception` statuses
+stay open. An `ordered` special request waits for the generated number
+orders. The worker polls up to four unresolved orders per pass, least
+checked first. `child_progress` stores only check counts and states, with
+`linked_order_id` and item ID on each line. A signed notification for
+a known child can advance the next check. Only individually successful
+lines can be activated. Pending lines accept a requirement group by item
+ID. The whole batch must pass identity, country, type and count checks
+before an update can change a line or release a reservation. Later child
+orders can fill the outstanding quantity without another purchase.
+
+`connect.telnyx.number.inbound_paused`
 rejects inbound calls before schedule or extension fallback. Release uses
 an order with mode release and a separate unique claim keyed by the carrier
 ID. Active calls, caller IDs, messaging, routing, emergency settings and a

@@ -35,6 +35,7 @@ class TestNumberRequirements(TelnyxTestCommon):
         self.posts = []
         self.valid = True
         self.link = False
+        self.item = {}
         mock = patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier)
         mock.start()
         self.addCleanup(mock.stop)
@@ -54,6 +55,8 @@ class TestNumberRequirements(TelnyxTestCommon):
                 return {'data': []}
             if path == 'requirement_groups/group-1':
                 return self.group
+            if path == 'number_order_phone_numbers/line-1':
+                return {'data': self.item}
             if path == 'external_requirements/action-id/sub_number_orders/sub-1':
                 return {'data': {'regulatory_requirement_id': 'action-id',
                                  'fields_required': [{'name': 'first_name'}, {'name': 'last_name'}],
@@ -166,6 +169,38 @@ class TestNumberRequirements(TelnyxTestCommon):
         self.assertEqual(self.posts[-1][2], {'requirement_group_id': 'group-1'})
         self.assertIn('correction', self.order.event_ids.mapped('kind'))
         self.assertNotIn('restricted example', str(self.order.event_ids.read()))
+
+    def test_generated_orders_attach_documents_only_to_pending_numbers(self):
+        self.complete()
+        self.group['status'] = 'approved'
+        self.mark_pending()
+        self.order._change(mode='special', quantity=2, carrier_status='ordered', child_refs=['child-1', 'child-2'],
+                           line_ids=[(0, 0, {'phone': '+48225000102', 'carrier_status': 'success',
+                                            'carrier_id': 'line-2', 'linked_order_id': 'child-2'})])
+        self.posts.clear()
+        self.order.action_link_group()
+        self.assertEqual(self.posts, [('POST', 'number_order_phone_numbers/line-1/requirement_group',
+                                       {'requirement_group_id': 'group-1'})])
+
+    def test_external_verification_resolves_the_verified_number_item(self):
+        self.mark_pending()
+        self.order._change(mode='special', carrier_status='ordered', child_refs=['child-1'])
+        self.order.line_ids.with_context(telnyx_order_internal=INTERNAL).write({
+            'linked_order_id': 'child-1', 'suborder_id': False})
+        expected = {'id': 'line-1', 'order_request_id': 'child-1', 'sub_number_order_id': 'sub-1',
+                    'status': 'pending', 'country_code': 'PL', 'phone_number_type': 'local',
+                    'phone_number': self.order.line_ids.phone}
+        self.identity.write({'first_name': 'Example', 'last_name': 'User'})
+        for field in ('id', 'order_request_id', 'phone_number', 'country_code', 'phone_number_type', 'status'):
+            self.item = dict(expected, **{field: 'another'})
+            with self.assertRaises(UserError):
+                self.identity.action_verification()
+        self.assertFalse(self.posts)
+        self.item = expected
+        result = self.identity.action_verification()
+        self.assertEqual(result['url'], self.link)
+        self.assertEqual(len(self.posts), 1)
+        self.assertEqual(self.posts[0][1], 'external_requirements/action-id/sub_number_orders/sub-1')
 
     def test_external_verification_is_ephemeral(self):
         self.mark_pending()
