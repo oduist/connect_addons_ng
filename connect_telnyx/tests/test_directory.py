@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from ..models.directory import _t9
 from .common import TelnyxTestCommon
@@ -87,5 +87,7 @@ class TestTelnyxDirectory(TelnyxTestCommon):
     def test_non_operator_and_blank_query(self):
         self.assertFalse(self.directory.telnyx_directory('*72*2688')['users'])
         self.assertFalse(self.directory.telnyx_directory('  ')['partners'])
+        # Creating a PBX profile automatically grants Connect User.
+        outside = new_test_user(self.env, login='directory_no_phone')
         with self.assertRaises(AccessError):
-            self.env['connect.user'].with_user(self.peer.user).telnyx_directory('8296')
+            self.env['connect.user'].with_user(outside).telnyx_directory('8296')

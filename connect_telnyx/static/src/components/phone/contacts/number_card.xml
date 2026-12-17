@@ -19,11 +19,11 @@
                             t-on-click="() => this.open('res.partner', card.partner.id)">Open contact</button>
                     <button t-elif="card.create" class="btn btn-secondary"
                             t-on-click="() => this.open('res.partner', false, {default_phone: card.number})">Create contact</button>
-                    <button t-if="card.mail" class="btn btn-secondary" t-on-click="() => this.compose(false)">
-                        <i class="fa fa-envelope-o me-1"/>Email
+                    <button t-if="card.mail" class="btn btn-secondary" t-on-click="() => this.compose(false)" aria-label="Email">
+                        <i class="fa fa-envelope-o me-1" aria-hidden="true"/>Email
                     </button>
-                    <button t-if="card.sms" class="btn btn-secondary" t-on-click="() => this.compose(true)">
-                        <i class="fa fa-comment-o me-1"/>SMS
+                    <button t-if="card.sms" class="btn btn-secondary" t-on-click="() => this.compose(true)" aria-label="SMS">
+                        <i class="fa fa-comment-o me-1" aria-hidden="true"/>SMS
                     </button>
                 </div>
                 <h5 class="mt-4">Recent calls with this number</h5>
