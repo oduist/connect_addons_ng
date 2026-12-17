@@ -929,7 +929,8 @@ new series of read-only checks. You can still check an order manually.
 A signed `number_order.complete` or `advanced_order.status_update` event
 schedules a fresh status check. Only the API response changes fulfillment.
 A signed `advanced_order.new_comment` adds a notice to **History**. The notice
-contains no comment text. Read the thread in Mission Control. Repeated
+contains no comment text. Open **History → Telnyx correspondence** to
+check the current thread. Repeated
 events with the same ID add only one entry.
 
 ### Number documents and corrections
@@ -982,11 +983,26 @@ voice and messaging destinations and their proposed replacements. Apply
 each change separately within ten minutes of the preview. Refresh if
 the account, app or profile has changed. Ignored numbers are skipped.
 
-Special requests have a **History** tab for local follow-up notes and
-changed carrier comments. Local notes are never sent. Use the carrier
-portal for direct correspondence. **Check carrier status** refreshes a
-pending request. A hold means Telnyx is waiting for inventory. An exception
-requires attention in the portal or a correction to the documents.
+Use **Check carrier status** to refresh a pending special request. A hold
+means Telnyx is waiting for inventory. An exception requires attention in
+the portal or a correction to the documents.
+
+On the **History** tab, **Save local note** keeps a note in Odoo.
+**Telnyx correspondence** opens the carrier conversation on demand. Only
+Connect administrators in the order company have access. The
+[advanced order guide](https://developers.telnyx.com/docs/numbers/phone-numbers/advanced-orders)
+describes the comments service. If the account does not support this
+request type or the conversation cannot be verified, use Mission Control.
+
+On an open request with number operations enabled, enter a short reply,
+choose **Review reply** and confirm **Send to Telnyx**. The reply goes to
+the carrier. Keep personal information and document contents out of it.
+If the conversation changes, refresh and read it again before replying.
+Odoo keeps delivery events. Reply text and author email addresses stay
+out of the local journal. If the result is uncertain, check Mission
+Control. After a minute refresh the conversation and choose **Confirm
+manual review**. This permits another reply without resending the previous
+one. If the conversation remains unavailable, continue in the portal.
 
 When Telnyx reports `ordered`, it has created separate number orders.
 Odoo waits for their identifiers and checks up to four open orders per

@@ -44,6 +44,8 @@ EVENTS = [
     ('partial', 'Partial fulfillment'), ('succeeded', 'Completed'), ('failed', 'Failed'),
     ('callback', 'Signed status notification'), ('checked', 'Reconciled with carrier'),
     ('comment_notice', 'New comment in Mission Control'),
+    ('comment_attempt', 'Reply submission started'), ('comment_sent', 'Reply accepted by Telnyx'),
+    ('comment_review', 'Reply delivery checked in Mission Control'),
     ('requirements_loaded', 'Country requirements checked'), ('proof', 'Supporting item registered'),
     ('group', 'Requirement group sent'), ('preapproval', 'Pre-approval requested'),
     ('correction', 'Correction requested'), ('group_status', 'Requirement group checked'),

@@ -466,7 +466,7 @@ class Settings(models.Model):
                 'phone_numbers', 'number_orders', 'advanced_orders', 'messaging_profiles',
                 'texml_applications', 'ai/', 'requirement_groups', 'documents', 'addresses',
                 'whatsapp/', 'credential_connections', 'telephony_credentials', 'outbound_voice_profiles',
-                'external_requirements', 'number_order_phone_numbers', 'sub_number_orders'))
+                'external_requirements', 'number_order_phone_numbers', 'sub_number_orders', 'comments'))
             self._telnyx_check_binding(required=provisioning)
         api_key = self.sudo().get_param("telnyx_api_key")
         if not api_key:

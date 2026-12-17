@@ -261,9 +261,16 @@
                             </field>
                         </page>
                         <page name="history" string="History">
-                            <group string="Correspondence" invisible="mode != 'special'">
+                            <group string="Special request" invisible="mode != 'special'">
+                                <button name="action_carrier_comments" type="object" string="Telnyx correspondence"
+                                        class="btn btn-secondary" colspan="2"
+                                        invisible="not carrier_id or state not in ('submitted','requirements','partial','review','succeeded','failed')"/>
+                                <div class="alert alert-warning" role="alert" colspan="2" invisible="not reply_pending_at">
+                                    Check the last reply in Mission Control before sending another one.
+                                </div>
+                                <field name="reply_pending_at" invisible="not reply_pending_at"/>
                                 <field name="case_note" placeholder="Local follow-up only. Do not include personal data or document contents."/>
-                                <button name="action_add_note" type="object" string="Save note"/>
+                                <button name="action_add_note" type="object" string="Save local note"/>
                             </group>
                             <group>
                                 <group>

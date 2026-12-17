@@ -1064,6 +1064,18 @@ ID. The whole batch must pass identity, country, type and count checks
 before an update can change a line or release a reservation. Later child
 orders can fill the outstanding quantity without another purchase.
 
+Special order correspondence uses `GET /comments` with both the exact
+`advanced_number_order` record type and the carrier ID. Return only validated
+rows for the current company administrator and keep contact addresses out
+of the result. Unsupported or incomplete threads use the portal fallback.
+A reply requires a five-minute signature covering the current thread,
+administrator, request, deployment and revision. Recheck the open request,
+account and order switch. Commit a new `reply_revision` and
+`reply_pending_at` before one POST. Clear the claim on a matching receipt.
+An uncertain result blocks all automated resubmission. An administrator
+can confirm a portal check after one minute. Keep reply text out of event
+history, and never use a local note as an outgoing message.
+
 `connect.telnyx.number.inbound_paused`
 rejects inbound calls before schedule or extension fallback. Release uses
 an order with mode release and a separate unique claim keyed by the carrier
