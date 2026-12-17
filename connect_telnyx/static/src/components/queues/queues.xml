@@ -10,7 +10,7 @@
                     </div>
                     <button class="btn btn-secondary" t-on-click="() => this.refresh(true)"
                             t-att-disabled="state.pending or state.loading">
-                        <i t-attf-class="fa fa-refresh me-2 {{ state.loading ? 'fa-spin' : '' }}"/>Refresh
+                        <i aria-hidden="true" t-attf-class="fa fa-refresh me-2 {{ state.loading ? 'fa-spin' : '' }}"/>Refresh
                     </button>
                 </header>
                 <div t-if="state.stale" class="alert alert-warning" role="alert">
@@ -64,7 +64,7 @@
                                     <button t-if="q.state === 'ready'" class="btn btn-secondary"
                                             t-att-disabled="state.pending or state.stale"
                                             t-on-click="() => { state.edit = q.id; state.reason = '' }">
-                                        <i class="fa fa-pause me-2"/>Pause
+                                        <i class="fa fa-pause me-2" aria-hidden="true"/>Pause
                                     </button>
                                     <button t-if="q.state !== 'out'" class="btn btn-outline-secondary"
                                             t-att-disabled="state.pending or state.stale"

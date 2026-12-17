@@ -715,3 +715,9 @@ domain routing, signed requests and a registered employee phone. Exact
 extensions take precedence. Codes are listed in **My Queues**. Leave the
 option off if your dial plan uses these prefixes. Each code starts a
 short phone call, subject to your provider's rates.
+
+If both codes and ordinary extension calls fail before Odoo receives a
+webhook, inspect the test connection's outbound voice profile and its
+TeXML application's SIP subdomain. The domain application and Number Calls
+application are separate. A working inbound DID alone does not confirm
+that phones on the SIP domain can dial extensions.
