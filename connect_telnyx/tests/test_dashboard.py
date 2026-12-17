@@ -71,7 +71,8 @@ class TestCallDashboard(TelnyxTestCommon):
         self.env.cr.execute("UPDATE connect_call SET create_date='2034-05-01 12:00:00' WHERE id IN %s",
                             [tuple(rows.ids)])
         rows.invalidate_recordset(['create_date'])
-        viewer = rows.with_user(manager.user).with_context(tz='UTC', allowed_company_ids=[self.env.company.id])
+        viewer = self.env['connect.call'].with_user(manager.user).with_context(
+            tz='UTC', allowed_company_ids=[self.env.company.id])
         opts = {'scope': 'telnyx', 'company_report': True, 'start': '2034-05-01', 'end': '2034-05-01'}
         report = viewer.call_dashboard(**opts)
         self.assertEqual(report['current']['summary']['total'], 3)
@@ -84,6 +85,8 @@ class TestCallDashboard(TelnyxTestCommon):
         self.assertTrue(all('filter' not in row and 'capacity' not in row for row in queue['rows']))
         self.assertFalse(hidden.with_user(manager.user).has_access('read'))
         self.assertFalse(rows[0].with_user(manager.user).has_access('read'))
+        with self.assertRaises(AccessError):
+            rows.with_user(manager.user).read(['caller', 'called', 'summary'])
         with self.assertRaises(AccessError):
             viewer.call_dashboard(filters={'queue': hidden.id}, **opts)
 
