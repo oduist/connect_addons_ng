@@ -865,6 +865,20 @@ channel credential before the external create. Concurrent first-login
 requests allow PostgreSQL transaction conflicts to reach Odoo's retry
 handler before contacting Telnyx.
 
+### Dispatching a waiting call
+
+The admin-only `connect_telnyx.dispatch_board` client action calls
+`dispatch_board()` under the administrator's ordinary call rules. It
+exposes only the queue, visible caller, wait, remaining time and eligible
+employees. `offer_waiting_call(call_id, index, agent_id)` requires write
+access to the queue and call, a live parent, an exact waiting step and an
+available member. It serializes on the queue revision and bounds the
+employee reservation by the deadline and retry interval plus five seconds.
+The next Redirect consumes the choice once. Recheck availability and
+registration. On failure release the reservation and apply FIFO. A manual
+offer does not move the round-robin cursor. The standard child callback
+settles the answer and strategy scores. Agent read rights do not change.
+
 ### My Queues
 
 The Owl action `connect_telnyx.my_queues` uses `my_queues(check_devices)`

@@ -217,6 +217,83 @@ class TestTelnyxQueue(TelnyxTestCommon):
         call._queue_channel_update(leg)
         self.assertEqual(call.telnyx_queue_agent, self.first)
 
+    def test_dispatch_one_waiting_call_to_selected_employee(self):
+        self.queue.write({'strategy': 'all', 'paused': [(6, 0, (self.first | self.second).ids)]})
+        first, _ = self.enter('queue-a')
+        second, _ = self.enter('queue-b')
+        self.queue.paused = False
+        board = self.queue.dispatch_board()
+        self.assertEqual([r['id'] for r in board['rows']], [first.id, second.id])
+        self.assertEqual({a['id'] for a in board['rows'][1]['agents']}, {self.first.id, self.second.id})
+        self.assertTrue(self.queue.offer_waiting_call(second.id, 0, self.second.id))
+        self.assertEqual(self.second.telnyx_reserved_call, second)
+        self.assertEqual(self.queue.dispatch_board()['rows'][1]['state'], 'requested')
+        with self.assertRaises(UserError):
+            self.queue.offer_waiting_call(second.id, 0, self.first.id)
+        with self.assertRaises(UserError):
+            self.queue.offer_waiting_call(first.id, 0, self.second.id)
+        offer = self.advance(0, sid='queue-b')
+        self.assertIn(self.second.telnyx_client_username, offer)
+        self.assertNotIn(self.first.telnyx_client_username, offer)
+        self.assertEqual(second.telnyx_queue_step['agents'], [self.second.id])
+        self.assertNotIn('offer', second.telnyx_queue_step)
+        self.assertEqual(self.advance(0, sid='queue-b'), offer)
+        self.assertEqual(first.telnyx_queue_state, 'waiting')
+        next_offer = self.advance(0)
+        self.assertIn(self.first.telnyx_client_username, next_offer)
+        self.assertNotIn(self.second.telnyx_client_username, next_offer)
+        self.assertEqual(self.first.telnyx_reserved_call, first)
+        self.assertEqual(self.second.telnyx_reserved_call, second)
+        with self.assertRaises(UserError):
+            self.queue.offer_waiting_call(first.id, 1, self.second.id)
+
+    def test_dispatch_respects_absence_timeout_and_cancel(self):
+        self.queue.write({'strategy': 'rotate', 'paused': [(6, 0, (self.first | self.second).ids)]})
+        call, _ = self.enter()
+        self.queue.paused = False
+        self.queue.offer_waiting_call(call.id, 0, self.second.id)
+        self.queue.paused = self.second
+        self.assertIn(self.first.telnyx_client_username, self.advance(0))
+        self.assertFalse(self.second.telnyx_reserved_call)
+        self.assertEqual(self.queue.last_offered, self.first)
+        self.assertIn('<Redirect', self.advance(1, 'busy'))
+        self.queue.paused = False
+        self.queue.offer_waiting_call(call.id, 2, self.second.id)
+        self.assertIn(self.second.telnyx_client_username, self.advance(2))
+        self.assertEqual(self.queue.last_offered, self.first)
+        self.assertIn('<Redirect', self.advance(3, 'no-answer'))
+        self.queue.offer_waiting_call(call.id, 4, self.second.id)
+        call.channels.status = 'canceled'
+        call._queue_channel_update(call.channels)
+        self.assertFalse(self.second.telnyx_reserved_call)
+        self.assertFalse(self.queue.dispatch_board()['rows'])
+        self.assertIn('<Hangup', self.advance(4))
+
+    def test_dispatch_access_and_stale_board(self):
+        self.queue.paused = self.first | self.second
+        call, _ = self.enter()
+        for user in (self.first.user, self.outside.user, self.webhook):
+            desk = self.queue.with_user(user)
+            for operation in (desk.dispatch_board, desk.action_dispatch_board,
+                              lambda: desk.offer_waiting_call(call.id, 0, self.first.id)):
+                with self.assertRaises(AccessError):
+                    operation()
+        self.assertIn('<Redirect', self.advance(0))
+        self.queue.paused = self.first
+        for index, employee in ((0, self.second), (1, self.first), (1, self.outside)):
+            with self.assertRaises(UserError):
+                self.queue.offer_waiting_call(call.id, index, employee.id)
+        with self.assertRaises(ValidationError):
+            self.queue.offer_waiting_call(call.id, True, self.second.id)
+        another = self.env['connect.telnyx.queue'].create({
+            'name': 'Different queue', 'direct_agents': [(4, self.second.id)]})
+        with self.assertRaises(AccessError):
+            another.offer_waiting_call(call.id, 1, self.second.id)
+        call.telnyx_queue_deadline = fields.Datetime.now() + timedelta(seconds=3)
+        with self.assertRaises(UserError):
+            self.queue.offer_waiting_call(call.id, 1, self.second.id)
+        self.assertFalse(self.second.telnyx_reserved_call)
+
     def test_round_robin_random_and_stale(self):
         self.queue.strategy = 'rotate'
         call, xml = self.enter()

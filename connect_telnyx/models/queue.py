@@ -5,7 +5,7 @@ from time import monotonic
 from urllib.parse import urljoin
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .ring_group import hangup
@@ -189,12 +189,17 @@ class Queue(models.Model):
         self.revision += 1
         self.flush_recordset(['revision'])
 
-    def _candidates(self, call, now):
-        users = (self._roster() - self.paused)._telnyx_eligible_for_call(call)
+    def _ready_agents(self, now, call=None):
+        users = self._roster() - self.paused
+        if call:
+            users = users._telnyx_eligible_for_call(call)
         users = users.filtered(lambda u: u.active and u.user.active and not u.user.share
                                and not u._telnyx_dnd_active()
                                and u._queue_presence(self)['state'] == 'ready')
-        users -= users._queue_busy(now, call)
+        return users - users._queue_busy(now, call)
+
+    def _candidates(self, call, now):
+        users = self._ready_agents(now, call)
         if self.strategy == 'all' or not users:
             return users
         tried = call.telnyx_queue_step.get('tried', [])
@@ -217,6 +222,74 @@ class Queue(models.Model):
         elif self.strategy == 'random':
             users = users.browse(random.sample(users.ids, len(users)))
         return users
+
+    def _check_dispatch_access(self):
+        self.ensure_one()
+        if not (self.env.su or self.env.user.has_group(ADMIN)):
+            raise AccessError('Only a Connect administrator can dispatch waiting calls.')
+        self.check_access('write')
+
+    def action_dispatch_board(self):
+        self._check_dispatch_access()
+        return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.dispatch_board',
+                'name': self.name, 'params': {'queue_id': self.id}}
+
+    def _dispatch_agents(self, now):
+        # Check occupancy across all calls without disclosing any hidden calls.
+        eligible = self.sudo()._ready_agents(now)
+        return self.env['connect.user'].search([
+            ('id', 'in', eligible.ids), ('user.company_ids', 'in', self.env.companies.ids)])
+
+    @staticmethod
+    def _can_offer(call, now):
+        step = call.telnyx_queue_step or {}
+        if (call.telnyx_queue_state != 'waiting' or not step or step.get('offer')
+                or call.telnyx_queue_deadline < now + timedelta(seconds=5)):
+            return False
+        parent = call.channels.filtered(lambda leg: leg.id == step.get('parent'))
+        return bool(parent and parent.status not in CALL_END_STATUSES
+                    and not call._telnyx_dial_ended(parent.sid))
+
+    def dispatch_board(self):
+        self._check_dispatch_access()
+        now = fields.Datetime.now()
+        # The administrator's normal company and call rules still apply.
+        waiting = self._waiting(now)
+        agents = self._dispatch_agents(now) if waiting else self.env['connect.user']
+        rows = []
+        for call in waiting:
+            step = call.telnyx_queue_step or {}
+            candidates = agents._telnyx_eligible_for_call(call) if self._can_offer(call, now) else agents.browse()
+            rows.append({
+                'id': call.id, 'index': step.get('index'), 'caller': call.caller or '',
+                'state': 'requested' if step.get('offer') else call.telnyx_queue_state,
+                'wait': max(0, int((now - call.telnyx_queue_start).total_seconds())),
+                'remaining': max(0, int((call.telnyx_queue_deadline - now).total_seconds())),
+                'agents': [{'id': a.id, 'name': a.display_name} for a in candidates],
+            })
+        return {'name': self.name, 'rows': rows, 'interval': self.retry}
+
+    def offer_waiting_call(self, call_id, index, agent_id):
+        """One targeted offer on the next Redirect, never an unsolicited outbound call."""
+        self._check_dispatch_access()
+        if any(type(key) is not int for key in (call_id, index, agent_id)):
+            raise ValidationError('Select a waiting caller and a free agent.')
+        call = self.env['connect.call'].search([
+            ('id', '=', call_id), ('telnyx_queue_id', '=', self.id)], limit=1)
+        if not call:
+            raise AccessError('This call is not available in the selected queue.')
+        call.check_access('write')
+        now = fields.Datetime.now()
+        if not self._can_offer(call, now) or call.telnyx_queue_step['index'] != index:
+            raise UserError('This offer is no longer available. Refresh the waiting list.')
+        agent = self._dispatch_agents(now).filtered(lambda a: a.id == agent_id)._telnyx_eligible_for_call(call)
+        if not agent:
+            raise UserError('Select an available agent in the same company.')
+        self._advance_revision()
+        until = min(call.telnyx_queue_deadline, now + timedelta(seconds=self.retry + 5))
+        agent.sudo()._set_queue_reservation(call.id, until)
+        call.telnyx_queue_step = dict(call.telnyx_queue_step, offer=agent.id)
+        return True
 
     def _route_exit(self, call, state, request):
         call._finish_queue(state)
@@ -262,11 +335,21 @@ class Queue(models.Model):
         if remaining <= 0:
             return self._route_exit(call, 'timeout', request)
         step = dict(call.telnyx_queue_step)
+        requested = step.pop('offer', None)
+        target = self.env['connect.user']
+        if requested:
+            agent = target.browse(requested).exists()
+            if (agent and agent.telnyx_reserved_call == call and agent.telnyx_reserved_until
+                    and agent.telnyx_reserved_until > now):
+                target = agent
+            call._release_queue_agents()
         step.update(index=step['index'] + 1, seconds=min(remaining, self.retry), agents=[])
         if not wait and remaining >= 5:
             first = self._waiting(now).filtered(lambda c: c.telnyx_queue_state == 'waiting')[:1]
-            if first == call:
+            if first == call or target:
                 users = self._candidates(call, now)
+                target &= users
+                users = target | users if first == call else target
                 adapter = self.env['connect.telnyx.callflow']
                 agents = self.env['connect.user']
                 deadline = monotonic() + REGISTRATION_BUDGET
@@ -275,10 +358,10 @@ class Queue(models.Model):
                     if adapter._get_ring_uris(user, step['caller'], check_registration=True,
                                               deadline=deadline, selected_flows=flows):
                         agents |= user
-                        if self.strategy != 'all':
+                        if user == target or self.strategy != 'all':
                             break
                 if agents:
-                    if self.strategy == 'rotate':
+                    if self.strategy == 'rotate' and agents != target:
                         self.last_offered = agents[0]
                     seconds = min(remaining, self.ring_time)
                     agents._set_queue_reservation(call.id, now + timedelta(seconds=seconds + 5))

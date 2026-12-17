@@ -20,8 +20,10 @@
         <field name="arch" type="xml">
             <form>
                 <header>
+                    <button name="action_dispatch_board" type="object" string="Waiting calls"
+                            class="btn-primary" groups="connect.group_admin" invisible="not id"/>
                     <button name="create_extension" type="object" string="Extension"
-                            class="btn-primary" groups="connect.group_admin"/>
+                            groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <group>

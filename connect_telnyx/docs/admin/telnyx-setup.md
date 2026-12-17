@@ -722,6 +722,21 @@ setting. It has its own schedule, time limits and exits.
   matching phone event arrives. An answer on a timeout or overflow route
   stays separate from the queue's own result.
 
+### Offer a waiting call to one agent
+
+Open the queue and choose **Waiting calls**. The list shows callers
+visible in your selected companies, time spent in the queue and the time
+left. A Connect administrator can select a free agent for a waiting
+caller and choose **Offer call**. This may put the selected call ahead
+of others for one attempt. It never interrupts a call that is ringing.
+
+**Offer requested** means Odoo reserved the agent for the next queue
+check. Allow one retry interval plus provider latency. **Ringing** means
+Odoo sent the dialing instructions. The employee still needs to answer
+the phone. If the agent becomes unavailable, normal distribution resumes.
+The list refreshes automatically. A new attempt clears an obsolete
+selection. Offers stop in the last five seconds of the wait.
+
 ### First web phone login
 
 When several tabs open the same unprovisioned web phone, the first request
