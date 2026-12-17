@@ -1048,3 +1048,13 @@ models are installed. The assigned employee needs access to the source
 record and the usual activity permissions. The agenda grants no additional
 business access. The provider callback uses the exact selected source for
 the call log even when several documents share a number.
+
+## Enable related records in the phone
+
+Install the Connect bridges for the applications you use. CRM, Helpdesk,
+Sale, Project and HR each expose actions on the number card. The optional
+`connect_hr_recruitment` and `connect_sale_subscription` add applications
+and subscriptions. Helpdesk and Subscriptions require Odoo Enterprise.
+Check the document's customer or work contact, employee access and selected
+companies if records are missing. A matching telephone number alone never
+adds a business record to the list.

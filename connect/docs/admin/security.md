@@ -120,3 +120,11 @@ The click-to-call source is recorded only for a readable document.
 The raw origin model and ID are restricted to Connect administrators
 and webhook processing. The **Called From** reference checks source
 document access for the current viewer.
+
+## Document counts in phone cards
+
+A contact card only shows business actions supplied by installed bridges.
+Allow access to the relevant application as well as Connect. Counts use
+the current employee's read permissions and record rules. Selecting a
+company narrows the search to that company and shared records. Creating
+a document requires separate creation access and normal form validation.

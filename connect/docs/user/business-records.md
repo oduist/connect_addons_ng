@@ -84,3 +84,15 @@ working.
 
 **Called From** opens the record where the call started. It is hidden
 if you no longer have permission to read that record.
+
+## Open documents from the phone
+
+In a phone that supports **Number details**, select the right person before
+opening **Related records**. The counters cover that exact contact in your
+selected companies. Open a single result directly or select from a list.
+Use the plus button to start a document in its normal Odoo form. A document
+is created only when you save it. Each application checks your rights.
+
+The optional Recruitment and Subscriptions extensions add applications and
+recurring orders to this list. Employee entries use the work contact and
+can only be opened. Creating an employee remains an HR workflow.

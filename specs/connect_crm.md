@@ -221,3 +221,10 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
+
+## Contact document bridge (ADR-076)
+
+`res.partner._connect_document_types()` adds `crm` for `crm.lead.partner_id`.
+Native creation uses the contact as the default customer and requires create permission.
+The shared resolver applies entitlement, field permissions, record rules
+and active companies before counting or opening.

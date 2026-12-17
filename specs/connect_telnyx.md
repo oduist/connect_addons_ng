@@ -1106,3 +1106,12 @@ Direction, result, duration, number and escaped summary are validated.
 
 The follow-up option uses the same source-document permission check as
 Odoo activity creation and is omitted when creating a To Do is unavailable.
+
+## Business actions on a number card (ADR-076)
+
+`telnyx_number_card` adds permitted document type, label, count and
+creation title from the exact selected contact. `telnyx_contact_action`
+resolves one bridge key again and returns a single visible ID, a domain
+for the native selection dialog or context for the creation form. Unknown
+keys, stale contacts and forbidden actions raise the same access error.
+The frontend uses normal Odoo views and reloads the card after closing.

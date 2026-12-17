@@ -53,3 +53,9 @@ From `__manifest__.py`:
     This bridge adds **no menu of its own**. Linked calls surface on the existing
     **Connect** call views and through the **Calls** smart button on each employee
     form. Configuration lives on the shared Connect settings.
+
+## Employees in the phone
+
+A compatible Connect phone shows Employees under **Number details** for
+the exact employee work contact. The count includes readable records
+in selected companies and shared records. This shortcut opens existing employee records only.

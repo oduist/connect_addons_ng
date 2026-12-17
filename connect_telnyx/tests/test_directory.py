@@ -91,3 +91,33 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         outside = new_test_user(self.env, login='directory_no_phone')
         with self.assertRaises(AccessError):
             self.env['connect.user'].with_user(outside).telnyx_directory('8296')
+
+    def test_native_document_actions_recheck_rules_and_creation_rights(self):
+        from unittest.mock import patch
+
+        spec = {'bridge': 'connect', 'model': 'res.partner', 'link': 'parent_id',
+                'label': 'Contacts', 'sequence': 1}
+        child = self.env['res.partner'].create({'name': 'Visible child', 'parent_id': self.contact.id})
+        action = self.directory.telnyx_contact_action
+        with patch.object(type(self.contact), '_connect_document_types', return_value={'children': spec}), \
+                patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
+            row, = self.directory.telnyx_number_card(self.number)['documents']
+            self.assertEqual(set(row), {'key', 'count', 'create', 'label'})
+            self.assertEqual(row['count'], 1)
+            self.assertFalse(row['create'])
+            self.assertEqual(action(self.contact.id, 'children'), {'model': 'res.partner', 'id': child.id})
+            with self.assertRaises(AccessError):
+                action(self.contact.id, 'children', True)
+            with self.assertRaises(AccessError):
+                action(self.contact.id, 'connect.settings')
+            self.env['res.partner'].create({'name': 'Second child', 'parent_id': self.contact.id})
+            self.assertIn('domain', action(self.contact.id, 'children'))
+            self.env['ir.rule'].create({
+                'name': 'Withdraw document access', 'model_id': self.env['ir.model']._get_id('res.partner'),
+                'domain_force': str([('parent_id', '!=', self.contact.id)]),
+            })
+            self.assertFalse(self.directory.telnyx_number_card(self.number)['documents'])
+            with self.assertRaises(AccessError):
+                action(self.contact.id, 'children')
+            with self.assertRaises(AccessError):
+                action(self.contact.id, None)

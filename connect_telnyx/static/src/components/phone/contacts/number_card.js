@@ -3,6 +3,7 @@
 import { Component, useState } from "@odoo/owl"
 import { ManualCall } from "@connect_telnyx/components/agenda/agenda"
 import { Dialog } from "@web/core/dialog/dialog"
+import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog"
 import { useService } from "@web/core/utils/hooks"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { _t } from "@web/core/l10n/translation"
@@ -44,6 +45,20 @@ export class NumberCard extends Component {
     manual() {
         const {number, partner} = this.state.card
         this.dialog.add(ManualCall, {number, partnerId: partner?.id, saved: () => this.reload()})
+    }
+
+    async documentAction(doc, create = false) {
+        const {id} = this.state.card.partner
+        const action = await this.orm.call("connect.user", "telnyx_contact_action", [id, doc.key, create])
+        if (action.domain) {
+            this.dialog.add(SelectCreateDialog, {
+                title: doc.label, resModel: action.model, domain: action.domain, context: {active_test: true},
+                multiSelect: false, noCreate: true,
+                onSelected: ([key]) => { this.open(action.model, key) },
+            })
+        } else {
+            return this.open(action.model, action.id, action.context)
+        }
     }
 
     compose(sms) {

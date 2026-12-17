@@ -186,3 +186,15 @@ activity has changed in another window, refresh before continuing.
 
 The follow-up checkbox appears when you can create activities on the
 source document.
+
+## Open a related record during a call
+
+In **Number details**, check the customer's name. Under **Related records**
+choose CRM, tickets, sales, projects, tasks, employees, applications or
+subscriptions. You see the actions you have access to. A single record
+opens immediately. For several matches, select one from the list.
+
+Select **+** beside the count or **New opportunity**, **New task** or
+another available action to open a form for that contact. Save or discard
+it to return to the phone. Employee records are available for viewing
+through HR. The counters refresh after you close a form.

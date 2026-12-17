@@ -195,5 +195,34 @@ class Directory(models.Model):
             'create': not partner and partners.has_access('create'),
             'mail': bool(partner and partner.email and self.env['mail.compose.message'].has_access('create')),
             'sms': bool(partner and self.env['sms.composer'].has_access('create')),
+            'documents': [
+                {key: doc[key] for key in ('key', 'count', 'create', 'label')}
+                for doc in partner._connect_contact_documents()
+            ] if partner else [],
             'recent': recent.read(['direction', 'create_date', 'duration_human', 'status']),
         }
+
+    @api.model
+    def telnyx_contact_action(self, partner_id, key, create=False):
+        """Only native actions for the explicit contact and an installed bridge."""
+        self._telnyx_operator()
+        unavailable = self.env._('This action is no longer available for the selected contact.')
+        if type(partner_id) is not int or not isinstance(key, str) or type(create) is not bool:
+            raise AccessError(unavailable)
+        partner = self.env['res.partner'].search([('id', '=', partner_id)], limit=1)
+        docs = partner._connect_contact_documents(key) if partner else []
+        if len(docs) != 1:
+            raise AccessError(unavailable)
+        doc, = docs
+        if create:
+            if not doc['create']:
+                raise AccessError(unavailable)
+            return {'model': doc['model'], 'context': doc['context']}
+        if not doc['count']:
+            raise AccessError(unavailable)
+        if doc['count'] == 1:
+            record = self.env[doc['model']].with_context(active_test=True).search(doc['domain'], limit=1)
+            if not record:
+                raise AccessError(unavailable)
+            return {'model': doc['model'], 'id': record.id}
+        return {'model': doc['model'], 'domain': doc['domain']}

@@ -27,6 +27,24 @@
                         <i class="fa fa-comment-o me-1" aria-hidden="true"/>SMS
                     </button>
                 </div>
+                <section t-if="card.documents.length" class="o_tnx_documents">
+                    <h5 class="mt-4">Related records</h5>
+                    <div class="d-flex flex-wrap gap-2">
+                        <div t-foreach="card.documents" t-as="doc" t-key="doc.key" class="btn-group">
+                            <button t-if="doc.count" t-att-data-open="doc.key" class="btn btn-outline-secondary"
+                                    t-on-click="() => this.documentAction(doc)">
+                                <span t-esc="doc.label"/>
+                                <span class="badge rounded-pill bg-primary ms-2" t-esc="doc.count"/>
+                            </button>
+                            <button t-if="doc.create" t-att-data-create="doc.key" class="btn btn-outline-primary"
+                                    t-att-title="doc.create" t-att-aria-label="doc.create"
+                                    t-on-click="() => this.documentAction(doc, true)">
+                                <i class="fa fa-plus" aria-hidden="true"/>
+                                <span t-if="!doc.count" class="ms-1" t-esc="doc.create"/>
+                            </button>
+                        </div>
+                    </div>
+                </section>
                 <h5 class="mt-4">Recent calls with this number</h5>
                 <p t-if="!card.recent.length" class="text-muted">No calls to display.</p>
                 <div class="list-group list-group-flush">
