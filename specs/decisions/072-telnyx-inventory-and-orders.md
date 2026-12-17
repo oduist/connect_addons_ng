@@ -98,3 +98,30 @@ to discover the missing numbers. Poll small batches of unresolved children
 with read-only requests and allow a signed notification for a known child
 to advance the next check. Only an individually successful line may enter
 the normal inventory verification step. Keep partial outcomes visible.
+
+## Order notifications and correspondence
+
+The notification profile is an account-wide resource. Changes could
+redirect updates about orders from another database. Offer an explicit
+read-only check against the precise HTTPS endpoint, channel and enabled
+account conditions. Leave subscription changes to the account owner in
+Mission Control. A matched setting establishes configuration only.
+Continue bounded polling independently of notification delivery.
+
+Accept signed `advanced_order.status_update` and `advanced_order.new_comment`
+on the order callback alongside `number_order.complete`. Match one existing
+request and deduplicate by the event identifier. A status notification
+wakes reconciliation without replacing the order state. A comment creates
+a journal marker without copying its payload or reopening completed orders.
+
+The special request guide documents `advanced_number_order` for the
+Comments API. Some versions of its schema list only suborders and
+requirement groups. Check read support for the exact order before offering
+a reply and keep the portal available when it cannot be verified. Display
+the current thread on demand to administrators of the order company.
+Keep local case notes separate. A reply is an explicit external action
+with its own confirmation, an authorized installation and an enabled
+order switch. Commit a claim before one send attempt. On ambiguous
+delivery require a manual check and acknowledgment before another send.
+Keep message bodies, author addresses and drafts out of the local
+journal and chatter. No background job sends messages.
