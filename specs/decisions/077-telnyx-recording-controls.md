@@ -41,3 +41,14 @@ dual-channel audio on the same pair of endpoints.
 References include [Dial](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial),
 [start](https://developers.telnyx.com/api-reference/texml-rest-commands/request-recording-for-a-call)
 and [update](https://developers.telnyx.com/api-reference/texml-rest-commands/update-recording-on-a-call).
+
+## Keep signed links out of the employee record
+
+The generic recording form includes the media URL. A temporary provider
+link there would remain usable outside Odoo until expiry, even after a
+company or permission change. For new Telnyx conversations and legacy
+voicemail with a recording SID, store the protected Odoo playback path.
+The signed webhook is sufficient for identity and duration. Resolve the
+provider link only at playback, archive copy or transcription. Preserve
+the old fallback for historical rows that still contain an HTTPS URL.
+Never send a relative Odoo path back to a server-side media downloader.
