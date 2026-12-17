@@ -88,7 +88,7 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.rows[0]['currency'] = 'PLN'
         self.refresh()
         self.assertEqual(self.call.telnyx_charge_state, 'separate')
-        self.assertIn('0.0040 PLN', self.call.telnyx_charge_summary)
+        self.assertIn('0.004 PLN', self.call.telnyx_charge_summary)
         self.assertIn('0.001 USD', self.call.telnyx_charge_summary)
         self.assertFalse(self.call.telnyx_price_unit)
         self.assertFalse(self.call.telnyx_is_price_fetched)
@@ -137,6 +137,13 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.assertAlmostEqual(self.call.telnyx_price, 0.0096)
         self.assertEqual(peer.telnyx_fee_conference, '0.004 USD')
         self.assertTrue(consult.telnyx_is_price_fetched)
+        # The first deployment only kept the forward pointer and join stage.
+        self.call.telnyx_consultation_id = consult
+        consult.telnyx_consult_source = False
+        self.child.write({'telnyx_conference_sid': False, 'telnyx_consult_stage': 'ended'})
+        self.refresh()
+        self.assertEqual(len(self.call.telnyx_charge_lines), 3)
+        self.assertEqual(self.call.telnyx_charge_summary, '0.0096 USD')
         self.rows.pop()
         self.refresh()
         self.assertEqual(self.call.telnyx_charge_state, 'partial')

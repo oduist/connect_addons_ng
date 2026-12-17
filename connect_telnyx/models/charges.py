@@ -83,7 +83,7 @@ def summarize(legs):
 
 
 def display_amounts(totals):
-    return ' + '.join('%s %s' % (format(value, 'f'), unit) for unit, value in sorted(totals.items()))
+    return ' + '.join('%s %s' % (format(value.normalize(), 'f'), unit) for unit, value in sorted(totals.items()))
 
 
 def _check_admin(env):
@@ -146,8 +146,9 @@ class ChargeChannel(models.Model):
         # A confirmed private transfer has exactly two remote participants.
         # The returning party can have a new leg ID. Use the peer as anchor.
         source = self.sudo().search([
-            ('telnyx_consult_peer', '=', self.id), ('telnyx_conference_sid', '!=', False),
-            ('telnyx_forward_status', '=', 'answered')], limit=1)
+            ('telnyx_consult_peer', '=', self.id), ('telnyx_forward_status', '=', 'answered'),
+            '|', ('telnyx_conference_sid', '!=', False), ('telnyx_consult_stage', 'in', ('connected', 'ended'))],
+            limit=1)
         if not source:
             return
         anchor = _single(_records(settings, PARTICIPANT, 'call_leg_id', control.get('telnyx_leg_id')))
@@ -200,7 +201,11 @@ class ChargeCall(models.Model):
     def _cost_legs(self):
         """Use visible, same-company legs only, including linked consultations."""
         self.ensure_one()
-        calls = self | self.telnyx_consultation_ids.filtered(
+        # Older transfers kept just a forward link to the last consultation.
+        children = self.telnyx_consultation_ids
+        if self.telnyx_consultation_id and self.telnyx_consultation_id not in children:
+            children |= self.search([('id', '=', self.telnyx_consultation_id.id)])
+        calls = self | children.filtered(
             lambda child: child.company_id == self.company_id and (
                 not child.partner.company_id or child.partner.company_id == self.company_id))
         return calls.channels.sorted('id')
@@ -209,6 +214,8 @@ class ChargeCall(models.Model):
                  'channels.telnyx_fee_checked', 'telnyx_consultation_ids.channels.telnyx_fee_items',
                  'telnyx_consultation_ids.channels.telnyx_fee_complete',
                  'telnyx_consultation_ids.channels.telnyx_fee_next', 'telnyx_price', 'telnyx_price_unit',
+                 'telnyx_consultation_id.channels.telnyx_fee_items',
+                 'telnyx_consultation_id.channels.telnyx_fee_complete',
                  'telnyx_is_price_fetched', 'company_id')
     @api.depends_context('uid', 'company')
     def _cost_summary(self):
@@ -280,7 +287,8 @@ class ChargeCall(models.Model):
         if not legs:
             raise UserError('Wait for a call leg to finish.')
         # Refresh missing items first on long transfers. Keep HTTP requests bounded.
-        legs = legs.sorted(key=lambda leg: (leg.telnyx_fee_complete, leg.telnyx_fee_checked or fields.Datetime.to_datetime('1970-01-01'), leg.id))
+        epoch = fields.Datetime.to_datetime('1970-01-01')
+        legs = legs.sorted(key=lambda leg: (leg.telnyx_fee_complete, leg.telnyx_fee_checked or epoch, leg.id))
         self._reconcile_legs(legs[:6])
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 

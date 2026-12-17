@@ -1028,3 +1028,7 @@ Paused inbound DIDs mark the call's Telnyx outcome and route reason as
 The Telnyx call company override derives scope from the mailbox, published
 flow or AI fallback. A consultation receives the original routing company.
 See ADR-073.
+
+The charge rollup also reads the original forward-only consultation pointer.
+A completed transfer with a known peer and joined stage can be reconciled
+without a conference SID when the participant's detail ID identifies it.
