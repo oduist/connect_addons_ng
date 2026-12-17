@@ -67,13 +67,13 @@ class Employee(models.Model):
         for flow in flows:
             if flow.callflow_type == 'client':
                 if self.telnyx_client_enabled and self.telnyx_client_username:
-                    methods['client'] = (self.env._('Web phone'), self.telnyx_client_username)
+                    methods['client'] = (self.env._('Web phone'), self.telnyx_client_username, False)
                 continue
             if self.telnyx_sip_enabled and self.telnyx_sip_username:
-                methods['sip'] = (self.env._('Primary SIP phone'), self.telnyx_sip_username)
+                methods['sip'] = (self.env._('Primary SIP phone'), self.telnyx_sip_username, False)
             for device in self._telnyx_devices():
                 if device.company_id.id in self.env.companies.ids:
-                    methods[f'device-{device.id}'] = (device.name, device.username)
+                    methods[f'device-{device.id}'] = (device.name, device.username, device.company_id.id)
         return methods
 
     @api.model
@@ -84,7 +84,7 @@ class Employee(models.Model):
         if not employee or (respect_provider and
                             self.env['connect.settings']._get_originate_provider() != 'telnyx'):
             return []
-        return [{'id': key, 'name': label} for key, (label, _) in employee._telnyx_call_methods().items()]
+        return [{'id': key, 'name': values[0]} for key, values in employee._telnyx_call_methods().items()]
 
 
 class Device(models.Model):

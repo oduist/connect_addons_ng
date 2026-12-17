@@ -310,19 +310,31 @@ class User(models.Model):
             return self.browse()
         return self.search([('id', '=', device.employee_id.id)], limit=1)
 
-    def _telnyx_devices(self):
+    def _telnyx_devices(self, company=None):
         self.ensure_one()
-        return self.env['connect.telnyx.device'].sudo().search([
-            ('employee_id', '=', self.id), ('state', '=', 'active')], order='id').filtered(
-                lambda device: device._usable())
+        domain = [('employee_id', '=', self.id), ('state', '=', 'active')]
+        if company:
+            domain.append(('company_id', '=', company.id))
+        return self.env['connect.telnyx.device'].sudo().search(domain, order='id').filtered(
+            lambda device: device._usable())
 
-    def _telnyx_usernames(self, channel):
+    def _telnyx_device_company(self, caller):
+        """Resolve only a managed device on this already identified employee."""
+        self.ensure_one()
+        match = re.match(r'^(?:sip:)?([^@\s]+)@', caller or '')
+        if match and match[1] not in (self.telnyx_client_username, self.telnyx_sip_username):
+            devices = self._telnyx_devices().filtered(lambda d: d.username == match[1])
+            if len(devices) == 1:
+                return devices.company_id
+        return self.env['res.company']
+
+    def _telnyx_usernames(self, channel, company=None):
         self.ensure_one()
         result = []
         if self[f'telnyx_{channel}_enabled'] and self[f'telnyx_{channel}_username']:
             result.append(self[f'telnyx_{channel}_username'])
         if channel == 'sip':
-            result.extend(self._telnyx_devices().mapped('username'))
+            result.extend(self._telnyx_devices(company).mapped('username'))
         return result
 
     def _check_linked_telnyx_devices(self):
@@ -505,6 +517,8 @@ class User(models.Model):
 
     def _telnyx_dial_phones(self, response, request, params, devices, timeout):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
+        call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+        company = call._telnyx_route_company()
         attrs = self.env['connect.settings']._telnyx_dial_recording(
             self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer')
         dial = Dial(
@@ -513,7 +527,7 @@ class User(models.Model):
                 api_url, f'telnyx/webhook/connect.user/call_action/{self.id}'), **attrs)
         for device in devices:
             uris = ([self._telnyx_client_uri(request, params)] if device == 'client' else [
-                self._telnyx_credential_uri(username) for username in self._telnyx_usernames('sip')])
+                self._telnyx_credential_uri(username) for username in self._telnyx_usernames('sip', company)])
             for uri in uris:
                 dial.sip(uri, statusCallbackEvent='initiated answered completed',
                          statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'))
@@ -656,9 +670,10 @@ class User(models.Model):
             ('user', '=', self.id), ('callflow_type', '!=', 'voicemail'),
         ], order='prio, id')
         # Credentials may have been cleared while their phone is still enabled.
+        company = call._telnyx_route_company()
         callflows = callflows.filtered(lambda flow: (
             flow.callflow_type not in ('sip', 'client')
-            or self._telnyx_usernames(flow.callflow_type)
+            or self._telnyx_usernames(flow.callflow_type, company)
         ))
         if call:
             attempts = self.env['connect.telnyx.user_callflow_call'].sudo()
@@ -827,7 +842,7 @@ class User(models.Model):
             return False
         return status.get('registered') is False or state in ('not_registered', 'unregistered')
 
-    def _telnyx_transfer_target(self, check_registration=True, deadline=None):
+    def _telnyx_transfer_target(self, check_registration=True, deadline=None, company=None):
         """Select the best SIP/WebRTC credential for an AI warm transfer.
 
         A negative registration response is authoritative for that device.
@@ -840,7 +855,7 @@ class User(models.Model):
         candidates = []
         for order, channel in enumerate(('client', 'sip')):
             priority = int(self['telnyx_{}_priority'.format(channel)] or 99)
-            for username in self._telnyx_usernames(channel):
+            for username in self._telnyx_usernames(channel, company):
                 candidates.append((priority, order, channel, username))
         candidates.sort(key=lambda item: item[:2])
         if not candidates:

@@ -106,7 +106,7 @@ class RingGroup(models.Model):
             eligible = [line for line in selected if line.employee.active and line.employee.user.active
                         and line.employee._telnyx_eligible_for_call(call)]
             users = self.env['connect.user'].browse([line.employee.id for line in eligible])
-            uris = adapter._get_ring_uris(users, caller)
+            uris = adapter._get_ring_uris(users, caller, company=call._telnyx_route_company())
             if uris:
                 timeout = remaining if step['parallel'] else min(remaining, eligible[0].timeout)
                 if not replay:

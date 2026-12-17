@@ -121,8 +121,10 @@ pairs each phone with Linphone. Bring an empty Linphone profile to setup
 and check registration in the app after scanning the code. Answer a test
 call and check audio in both directions.
 
-The additional phones ring together during your SIP step. The browser
-and primary desk phone keep their own logins. If a phone is lost,
+When a call belongs to a company, only your additional phones for that
+company ring during the SIP step. For calls without an assigned company,
+all your additional phones can ring. The browser and primary desk phone
+keep their own logins. If a phone is lost,
 replaced or no longer needed, give its name to your administrator for
 revocation. Deleting the local app alone leaves its login active.
 
@@ -131,7 +133,8 @@ revocation. Deleting the local app alone leaves its login active.
 Type the number on the keypad and click **Call using** (the phone with
 a down arrow). Select the web phone, primary SIP phone or an active
 additional phone. Answer the selected handset to connect to the
-destination. If a device has been revoked, choose another phone.
+destination. For a document assigned to a company, choose a phone for
+the same company. If a device has been revoked, choose another phone.
 
 The standard desktop call button still uses the browser. On a small
 or touch screen the keypad and the Telnyx call action in a record

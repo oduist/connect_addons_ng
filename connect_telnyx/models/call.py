@@ -13,6 +13,7 @@ from .texml_response import VoiceResponse
 from .utils import DIAL_OUTCOMES, find_partner_matches, format_telnyx_debug_payload
 
 logger = logging.getLogger(__name__)
+_INLINE_ROUTE = object()
 
 # Telnyx ends an AI conversation with a reason instead of an error code, and
 # a failed conversation still reports the call itself as completed. Without
@@ -115,8 +116,18 @@ class Call(models.Model):
             lambda leg: (leg.sid == parent_sid and leg.status in ('completed', 'canceled'))
             or (leg.parent_channel and leg.status == 'completed'))))
 
+    @api.model
+    def _telnyx_inline_route(self, extension, company, caller):
+        """Click-to-call prepares inline TeXML before the carrier issues its CallSid."""
+        target = extension.sudo()
+        if company:
+            target = target.with_context(allowed_company_ids=[company.id], telnyx_inline_route=_INLINE_ROUTE)
+        return target.render(request={'Caller': caller, 'Called': extension.number}, params={})
+
     def _telnyx_route_company(self):
         """Return the explicit owner of this route, never an inferred employee company."""
+        if not self and self.env.context.get('telnyx_inline_route') is _INLINE_ROUTE:
+            return self.env.company
         call = self.sudo()
         return (call.routing_company_id or call.telnyx_flow_version.company_id
                 or call.telnyx_mailbox_id.company_id or call.telnyx_ai_fallback_company)
@@ -167,14 +178,16 @@ class Call(models.Model):
 
     @api.model
     def _telnyx_company_event(self, channel):
-        """Snapshot DID ownership at call creation. Never retag an existing call."""
+        """Snapshot DID, device or document ownership once, at call creation."""
         existing = channel.call or channel.parent_channel.call
         company = existing._telnyx_route_company()
-        if (not existing and not channel.parent_sid and not channel.caller_pbx_user
-                and channel.technical_direction == 'inbound' and channel.called):
-            number = self.env['connect.telnyx.number'].sudo().search([
-                ('phone_number', '=', channel.called)], limit=1)
-            company = number.routing_company_id
+        if not existing and not channel.parent_sid:
+            if channel.caller_pbx_user:
+                company = channel.telnyx_origin_company_id
+            elif channel.technical_direction == 'inbound' and channel.called:
+                number = self.env['connect.telnyx.number'].sudo().search([
+                    ('phone_number', '=', channel.called)], limit=1)
+                company = number.routing_company_id
         if not company:
             return self, channel
         scoped = self.with_context(allowed_company_ids=[company.id], default_routing_company_id=company.id,
@@ -184,9 +197,17 @@ class Call(models.Model):
         # Resolve the original caller only once, before matching business
         # documents. A late device callback must not change that decision.
         partner = channel.partner
-        if not existing and channel.caller:
-            matches = find_partner_matches(scoped.env['res.partner'], channel.caller,
-                                           company.country_id.code, company)
+        # A callback may already carry the contact selected in a permitted document.
+        selected = channel.caller_pbx_user and channel.technical_direction == 'outbound-api' and partner
+        if not existing and not selected:
+            party = channel.caller
+            if channel.caller_pbx_user:
+                party = (channel.called or '').removeprefix('sip:').partition('@')[0]
+                if not re.fullmatch(r'\+?[0-9]{5,15}', party):
+                    party = False
+            matches = scoped.env['res.partner']
+            if party:
+                matches = find_partner_matches(matches, party, company.country_id.code, company)
             partner = matches if len(matches) == 1 else matches.browse()
         elif channel.parent_channel and existing.direction == 'incoming':
             partner = existing.partner

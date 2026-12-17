@@ -866,11 +866,19 @@ class Settings(models.Model):
             if len(number) > MAX_EXTEN_LEN:
                 number = '+' + number
         obj = self.env[res_model].browse(res_id).exists() if res_model and res_id else False
+        company = self.env['res.company'].browse(methods[method][2])
         if res_model and res_id:
             if not obj:
                 raise ValidationError('The source record no longer exists.')
             obj.ensure_one()
             obj.check_access('read')
+            if ('company_id' in obj._fields and obj._fields['company_id'].type == 'many2one'
+                    and obj._fields['company_id'].comodel_name == 'res.company' and obj.company_id):
+                if company and company != obj.company_id:
+                    raise ValidationError('Choose a phone that belongs to the company of this document.')
+                company = obj.company_id
+        if company and (company not in self.env.companies or company not in user.sudo().company_ids):
+            raise AccessError('Select a phone and document in an active company of the employee.')
         self.env["oduist.license"].check_license("connect", silent=False)
         account_sid = self._ensure_telnyx_account_sid()
         if not account_sid:
@@ -890,8 +898,8 @@ class Settings(models.Model):
             caller_name = obj.partner.display_name
         if partner_id:
             contact = self.env['res.partner'].with_user(user).with_context(
-                allowed_company_ids=[user.company_id.id]).browse(partner_id)
-            if not contact.has_access('read'):
+                allowed_company_ids=[(company or user.company_id).id]).browse(partner_id)
+            if not contact.has_access('read') or (company and contact.company_id and contact.company_id != company):
                 partner_id = False
                 caller_name = ''
         if method != 'client':
@@ -914,8 +922,7 @@ class Settings(models.Model):
         status_url = urljoin(api_url, "telnyx/webhook/callstatus")
         if exten:
             callerId = connect_user.telnyx_exten.number
-            texml = exten.sudo().render(
-                request={'Caller': callerId, 'Called': number}, params={})
+            texml = self.env['connect.call']._telnyx_inline_route(exten, company, callerId)
         else:
             default_number = self.env[
                 "connect.telnyx.outgoing_callerid"
@@ -977,6 +984,7 @@ class Settings(models.Model):
                 {
                     "sid": channel_sid,
                     "technical_direction": "outbound-api",
+                    "telnyx_origin_company_id": company.id,
                     "telnyx_agenda_source": agenda,
                     "telnyx_capture_policy": policy,
                     "telnyx_browser_callback": method == 'client',

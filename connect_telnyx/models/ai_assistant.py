@@ -1239,7 +1239,7 @@ class TelnyxAIAssistant(models.Model):
                 continue
             target = user._telnyx_transfer_target(
                 check_registration=self.check_registration_before_transfer,
-                deadline=deadline)
+                deadline=deadline, company=call._telnyx_route_company() if call else None)
             if not target:
                 unavailable.append(label)
                 continue

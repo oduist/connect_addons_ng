@@ -309,7 +309,8 @@ class Queue(models.Model):
         if step['agents']:
             adapter = self.env['connect.telnyx.callflow']
             users = self.env['connect.user'].browse(step['agents']).exists()._telnyx_eligible_for_call(call)
-            uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'))
+            uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'),
+                                          company=call._telnyx_route_company())
             if uris:
                 response.append(adapter._build_dial(
                     base, step['caller'], uris, path, timeout=step['seconds'],
@@ -354,10 +355,11 @@ class Queue(models.Model):
                 adapter = self.env['connect.telnyx.callflow']
                 agents = self.env['connect.user']
                 deadline = monotonic() + REGISTRATION_BUDGET
+                company = call._telnyx_route_company()
                 flows = []
                 for user in users:
                     if adapter._get_ring_uris(user, step['caller'], check_registration=True,
-                                              deadline=deadline, selected_flows=flows):
+                                              deadline=deadline, selected_flows=flows, company=company):
                         agents |= user
                         if user == target or self.strategy != 'all':
                             break

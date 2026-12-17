@@ -181,6 +181,120 @@ class TestTelnyxDevice(TelnyxTestCommon):
                 ['sip:separate@sip.telnyx.com'])
             self.assertEqual(selected, [flow.id])
 
+    def _second_office(self):
+        office = self.env['res.company'].create({'name': 'Second office for paired phones'})
+        self.second.user.write({'company_ids': [(4, office.id)]})
+        self._activate(self.other)
+        self.second.write({'telnyx_client_enabled': False})
+        return office
+
+    def _office_phone(self, office):
+        phone = self.devices.sudo().create({
+            'name': 'Office phone', 'employee_id': self.second.id, 'company_id': office.id})
+        self.carrier.create.return_value.data = Mock(id='office-id', sip_username='office', sip_password='test')
+        self._activate(phone)
+        return phone
+
+    def test_scoped_calls_only_reach_the_company_phone(self):
+        office = self._second_office()
+        call = self.env['connect.call'].create({
+            'routing_company_id': office.id, 'status': 'in-progress', 'direction': 'incoming',
+            'caller': '+12025550129'})
+        parent = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'office-ring', 'status': 'in-progress', 'caller': call.caller})
+        source = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'office-agent', 'parent_channel': parent.id, 'called_pbx_user': self.first.id})
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Office queue', 'direct_agents': [(4, self.second.id)]})
+        group = self.env['connect.telnyx.ring_group'].create({
+            'name': 'Office group', 'members': [(0, 0, {'employee': self.second.id})]})
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Office menu', 'ring_users': [(4, self.second.id)]})
+        ai = self.env['connect.telnyx.ai_assistant'].new({
+            'transfer_enabled': True, 'receptionist_mode': 'personal', 'manager': self.second.id,
+            'check_registration_before_transfer': False})
+        request = {'CallSid': parent.sid, 'From': call.caller}
+        with patch.object(type(self.second), '_telnyx_registration_status',
+                          return_value={'registered': True}) as registration:
+            self.assertFalse(source._telnyx_transfer_dial(self.second))
+            self.assertFalse(ai._transfer_targets(call)[0])
+            self.assertNotIn('<Dial', self.second.telnyx_render(request))
+            self.assertNotIn('<Dial', str(flow.render(request)))
+            self.assertIn('<Pause', str(queue.render(request)))
+            self.assertFalse(self.second.telnyx_reserved_call)
+            registration.assert_not_called()
+            self._office_phone(office)
+            self.assertCountEqual(self.second._telnyx_usernames('sip'), ['office', 'separate'])
+            self.assertEqual(self.second._telnyx_usernames('sip', self.env.company), ['separate'])
+            queue_xml = queue.on_call_action(queue.id, dict(request, step='0', CallStatus='in-progress'))
+            for xml in (self.second.telnyx_render(request), str(flow.render(request)), str(group.render(request)),
+                        str(source._telnyx_transfer_dial(self.second)), str(queue_xml), str(queue.render(request)),
+                        ai._transfer_targets(call)[0][0]['to']):
+                self.assertIn('sip:office@sip.telnyx.com', xml)
+                self.assertNotIn('sip:separate@', xml)
+            self.assertTrue(registration.called)
+            self.assertEqual({args.args[0] for args in registration.call_args_list}, {'office'})
+
+    def test_paired_sip_origin_keeps_its_company_and_contact(self):
+        office = self._second_office()
+        self._office_phone(office)
+        local = self.env['res.partner'].create({
+            'name': 'Second office customer', 'company_id': office.id, 'phone': '+12025550165'})
+        local.copy({'name': 'Other customer', 'company_id': self.env.company.id})
+        calls = self.env['connect.call']
+        data = {'CallSid': 'managed-source', 'CallStatus': 'ringing', 'Direction': 'inbound',
+                'From': 'sip:office@sip.telnyx.com', 'To': local.phone,
+                'routing_company_id': self.env.company.id}
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
+                patch.object(type(calls), 'register_call'):
+            call = calls.browse(calls._on_telnyx_call_status(data))
+            self.assertEqual(call.routing_company_id, office)
+            self.assertEqual(call.channels.telnyx_origin_company_id, office)
+            self.assertEqual(call.partner, local)
+            self.assertEqual(call.channels.caller_pbx_user, self.second)
+            calls._on_telnyx_call_status(dict(data, From='sip:separate@sip.telnyx.com', CallStatus='in-progress'))
+            self.assertEqual(call.routing_company_id, office)
+            self.assertEqual(call.channels.telnyx_origin_company_id, office)
+            primary = calls.browse(calls._on_telnyx_call_status(dict(
+                data, From='sip:primary@sip.telnyx.com', CallSid='primary-source')))
+            self.assertFalse(primary.routing_company_id)
+
+    def test_click_to_call_checks_document_and_device_before_originating(self):
+        office = self._second_office()
+        device = self._office_phone(office)
+        self.settings.set_param('telnyx_account_sid', 'account')
+        self.env['connect.telnyx.number'].get_number_app().with_context(
+            skip_telnyx_sync=True).write({'sid': 'app'})
+        self.second.originate_provider = 'telnyx'
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550001346', 'friendly_name': 'Outbound test', 'is_default': True})
+        local = self.env['res.partner'].create({
+            'name': 'Office customer', 'company_id': office.id, 'phone': '+12025550167'})
+        calls = self.env['connect.call']
+        settings = self.settings.with_user(self.second.user).with_context(
+            allowed_company_ids=[self.env.company.id, office.id])
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'callback-office'}) as api:
+            with self.assertRaisesRegex(ValidationError, 'company'):
+                settings.originate_call(local.phone, local._name, local.id, telnyx_method=f'device-{self.other.id}')
+            api.assert_not_called()
+            settings.originate_call(local.phone, local._name, local.id, telnyx_method=f'device-{device.id}')
+            self.assertEqual(api.call_args.kwargs['payload']['To'], 'sip:office@sip.telnyx.com')
+            api.assert_called_once()
+        channel = self.env['connect.channel'].search([('sid', '=', 'callback-office')])
+        self.assertEqual(channel.telnyx_origin_company_id, office)
+        with patch.object(type(calls), 'register_call'):
+            call = calls.browse(calls._on_telnyx_call_status({
+                'CallSid': channel.sid, 'Direction': 'outbound-api', 'CallStatus': 'ringing',
+                'From': '+15550001346', 'To': 'sip:office@sip.telnyx.com'}))
+        self.assertEqual(call.company_id, office)
+        self.assertEqual(call.routing_company_id, office)
+        self.assertEqual(call.partner, local)
+        ext = self.env['connect.telnyx.exten'].create({
+            'number': '8585', 'dst': 'connect.user,%s' % self.second.id})
+        response = str(calls._telnyx_inline_route(ext, office, '123'))
+        self.assertIn('sip:office@sip.telnyx.com', response)
+        self.assertNotIn('sip:separate@', response)
+
     def test_ambiguous_enrollment_requires_check_without_duplicate(self):
         self.carrier.create.side_effect = TimeoutError()
         self.phone.action_invite()

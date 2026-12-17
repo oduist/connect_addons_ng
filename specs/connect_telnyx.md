@@ -1105,7 +1105,15 @@ Neutralization invalidates all local links without modifying Telnyx.
 
 Active phones extend the SIP ring step, group and queue URI collection,
 credential identity lookup, transfer selection and click-to-call.
-Confirmed offline status requires all SIP phones to be offline. Revoking
+For a company-scoped call, filter managed SIP credentials by the route
+owner before registration checks and again when creating the Dial.
+Confirmed offline status requires all eligible SIP phones to be offline.
+`connect.channel.telnyx_origin_company_id` is an admin-only snapshot of
+the managed SIP origin or click-to-call device or source document.
+Reject mixed-company requests before the API call. For inline extension
+rendering before a CallSid exists, an internal context marker carries
+the checked company to `_telnyx_route_company()`. Later callbacks inherit
+the stored call company. Unassigned calls preserve legacy behavior. Revoking
 a phone excludes it immediately from routing and preserves the primary
 SIP, browser and other additional credentials.
 

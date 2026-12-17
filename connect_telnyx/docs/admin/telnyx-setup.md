@@ -1057,6 +1057,17 @@ and browser are outside this limit.
    **Revoke**. The carrier removes just this credential. Remove the account
    from the handset if available. Create a fresh setup for a replacement.
 
+For an employee working in several companies, assign each additional
+phone to the company it serves. Direct calls, groups, queues and transfers
+with an assigned routing company only use that company's additional phones.
+The browser and primary SIP login remain personal. Without an assigned
+company the SIP step still includes all of the employee's usable phones.
+
+Calls placed from an additional phone belong to its company. When calling
+from an Odoo document, the phone and document must have compatible
+companies. If the document identifies a company, Odoo also uses it for
+click-to-call through the primary phone or browser.
+
 An unused code reserves a place until expiration. An interrupted or
 ambiguous setup also reserves a place. Check its unique reference in
 Telnyx. After one minute **Revoke** looks for a matching credential on

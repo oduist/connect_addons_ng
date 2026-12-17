@@ -251,7 +251,7 @@ class CallFlow(models.Model):
         ], limit=1)
 
     def _get_ring_uris(self, users, caller_id, *, check_registration=False, deadline=None,
-                       selected_flows=None, allowed_flows=None):
+                       selected_flows=None, allowed_flows=None, company=None):
         uris = []
         deadline = deadline or monotonic() + REGISTRATION_BUDGET
         # The WebRTC SDK may strip the leading '+' from its caller number.
@@ -270,7 +270,7 @@ class CallFlow(models.Model):
                     continue
                 kind = callflow.callflow_type
                 headers = client_headers if kind == 'client' else None
-                phones = user._telnyx_usernames(kind)
+                phones = user._telnyx_usernames(kind, company)
                 if check_registration:
                     phones = [username for username in phones if not user._telnyx_device_offline(
                         username, deadline, force=selected_flows is not None)]
@@ -303,7 +303,8 @@ class CallFlow(models.Model):
             if path and (salesperson.id in path or call.telnyx_salesperson_flow):
                 # A forwarded call must not start another salesperson loop.
                 return self._render_standard_flow(request)
-            uris = self._get_ring_uris(salesperson, caller_id, check_registration=bool(call))
+            uris = self._get_ring_uris(salesperson, caller_id, check_registration=bool(call),
+                                       company=call._telnyx_route_company())
             response = VoiceResponse()
             if uris:
                 if call and not call.telnyx_salesperson_flow:
@@ -373,7 +374,8 @@ class CallFlow(models.Model):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         caller_id = request.get('Caller') or request.get('From')
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
-        uris = self._get_ring_uris(self.ring_users._telnyx_eligible_for_call(call), caller_id)
+        uris = self._get_ring_uris(self.ring_users._telnyx_eligible_for_call(call), caller_id,
+                                   company=call._telnyx_route_company())
         if uris:
             if caller_id and caller_id.startswith('sip:'):
                 caller_id = self.env['connect.telnyx.outgoing_callerid'].sudo().search(

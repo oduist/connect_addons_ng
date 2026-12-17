@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
+    telnyx_origin_company_id = fields.Many2one(
+        'res.company', readonly=True, copy=False, groups='connect.group_admin', ondelete='restrict')
     telnyx_forward_to = fields.Char(string='Transferred to', readonly=True, copy=False)
     telnyx_forward_status = fields.Selection([
         ('requested', 'Requested'), ('returned', 'Returned to operator'),
@@ -61,11 +63,12 @@ class Channel(models.Model):
             action = 'telnyx/webhook/callaction'
             timeout = employee.telnyx_client_ring_timeout
         else:
-            uris = adapter._get_ring_uris(employee, parent.caller, check_registration=True)
+            company = self.call._telnyx_route_company()
+            uris = adapter._get_ring_uris(employee, parent.caller, check_registration=True, company=company)
             action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
             timeout = employee.telnyx_parallel_timeout
             if len(uris) == 1:
-                sip = [employee._telnyx_credential_uri(name) for name in employee._telnyx_usernames('sip')]
+                sip = [employee._telnyx_credential_uri(name) for name in employee._telnyx_usernames('sip', company)]
                 timeout = (employee.telnyx_sip_ring_timeout if uris[0] in sip
                            else employee.telnyx_client_ring_timeout)
         if not uris:
@@ -116,6 +119,13 @@ class Channel(models.Model):
                 or (before == 'completed' and status != 'completed')))
             or (status in progress and progress.get(before, -1) > progress[status])))
         leg = current if replay else self.process_channel_event(generic)
+        if (not replay and not leg.parent_sid and not leg.call and not leg.sudo().telnyx_origin_company_id
+                and generic['caller_pbx_user_id'] and generic['technical_direction'] == 'inbound'):
+            employee = leg.sudo().caller_pbx_user
+            if employee and employee.id == generic['caller_pbx_user_id']:
+                company = employee._telnyx_device_company(employee._telnyx_caller(params))
+                if company:
+                    leg.sudo().telnyx_origin_company_id = company
         leg.sudo()._telnyx_capture_leg(params)
         if status and status in (*CALL_END_STATUSES, *progress):
             event = {'status': status, 'seconds': generic['duration']}
