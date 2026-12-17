@@ -750,3 +750,13 @@ Administrators can change shared membership. Create another mailbox to
 change the company, type or personal owner after the first call. Removing
 a message in Odoo does not delete media from Telnyx. Keep the provider's
 recording retention period consistent with your access policy.
+
+### Telephone retrieval
+
+Assign a numeric extension to the mailbox, then enter a new six-digit
+telephone PIN. Give it only to assigned readers. The domain application
+must accept only your own Telnyx connections and verify signatures.
+Change the PIN when a team changes. Leave the field blank to keep it.
+**Disable telephone access** revokes telephone playback without affecting
+the inbox in Odoo. Three wrong entries on the same employee account lock
+that account out of this mailbox for five minutes.

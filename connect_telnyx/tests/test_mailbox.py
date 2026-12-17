@@ -163,3 +163,51 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
         self.assertNotIn('<Record', str(self.signed(self.ext).render(self.payload)))
         self.assertFalse(self.call.telnyx_mailbox_id)
+
+    def test_phone_pin_storage_and_lockout(self):
+        from ..models.utils import REDACTED, redact_telnyx_debug_payload
+        self.assertEqual(redact_telnyx_debug_payload({'Digits': '020304'})['Digits'], REDACTED)
+        for pin in ('123', 'aaaaaa', '٠١٢٣٤٥'):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.shared.write({'phone_pin': pin})
+        with self.assertRaises(AccessError):
+            self.shared.with_user(self.first.user).action_disable_phone()
+        self.shared.write({'phone_pin': '020304'})
+        self.assertTrue(self.shared.phone_enabled)
+        self.assertFalse(self.shared.phone_pin)
+        self.assertNotIn('020304', self.shared.sudo().pin_digest)
+        with self.assertRaises(AccessError):
+            self.shared.with_user(self.first.user).pin_digest
+        other = self.boxes.create({'name': 'Staff', 'owner_id': self.other.user.id, 'phone_pin': '020304'})
+        self.assertNotEqual(other.sudo().pin_digest, self.shared.sudo().pin_digest)
+        for _ in range(3):
+            self.assertFalse(self.shared.sudo()._verify_pin(self.first.user.id, '010203'))
+        self.assertTrue(self.shared.sudo()._blocked(self.first.user.id))
+        self.assertFalse(self.shared.sudo()._verify_pin(self.first.user.id, '020304'))
+        self.assertTrue(self.shared.sudo()._verify_pin(self.second.user.id, '020304'))
+        self.shared.write({'phone_pin': '030405'})
+        self.assertFalse(self.shared.sudo()._blocked(self.first.user.id))
+        self.shared.action_disable_phone()
+        self.assertFalse(self.shared.phone_enabled)
+
+    def test_phone_checks_membership_and_session_expiry(self):
+        self.shared.write({'phone_pin': '020304'})
+        self.call.caller_pbx_user = self.first
+        request = {'CallSid': self.channel.sid, 'Direction': 'inbound',
+                   'From': 'sip:%s@sip.telnyx.com' % self.first.telnyx_client_username}
+        model = self.signed(self.boxes)
+        for params in (dict(request, Direction='outbound'), dict(request, ParentCallSid='parent'),
+                       dict(request, From='sip:outside@sip.telnyx.com')):
+            self.assertNotIn('Gather', model._mailbox_dial_code('*98*8766', self.domain.subdomain, params))
+        self.assertNotIn('Gather', model._mailbox_dial_code('*98*8766', 'wrong', request))
+        self.assertNotIn('Gather', self.boxes._mailbox_dial_code('*98*8766', self.domain.subdomain, request))
+        self.assertIn('Gather', model._mailbox_dial_code('*98*8766', self.domain.subdomain, request))
+        self.assertNotIn('Gather', model._mailbox_dial_code('*98*8766', self.domain.subdomain, request))
+        self.call.telnyx_vm_session = dict(self.call.telnyx_vm_session, expires=1)
+        self.assertNotIn('Gather', model._listen(1, dict(request, Digits='010203')))
+        self.assertFalse(self.shared.sudo().pin_failures)
+        self.call.telnyx_vm_session = False
+        self.assertIn('Gather', model._mailbox_dial_code('*98*8766', self.domain.subdomain, request))
+        self.shared.member_ids = self.second.user
+        self.assertIn('unavailable', model._listen(1, dict(request, Digits='020304')))
+        self.assertEqual(self.call.telnyx_vm_session, {'done': True})

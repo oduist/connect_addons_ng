@@ -5,6 +5,8 @@ import requests
 from odoo.http import Controller, request, route
 from odoo.exceptions import AccessError
 
+from .telnyx_webhooks import ConnectTelnyxController
+
 _logger = logging.getLogger(__name__)
 MAX_AUDIO = 64 * 1024 * 1024
 
@@ -42,3 +44,13 @@ class MailboxController(Controller):
         response.make_conditional(request.httprequest.environ, accept_ranges=True,
                                   complete_length=len(data))
         return response
+
+    @route('/telnyx/webhook/mailbox/listen/<int:step>', methods=['POST'],
+           type='http', auth='public', csrf=False, readonly=False, save_session=False)
+    def mailbox_listen(self, step, **kw):
+        if not ConnectTelnyxController.check_signature():
+            return '<Response><Hangup/></Response>'
+        boxes = ConnectTelnyxController._domain_model('connect.telnyx.mailbox')
+        # Only the signed form body can supply the call ID and digits.
+        result = boxes._listen(step, request.httprequest.form)
+        return ConnectTelnyxController._texml_response(result)

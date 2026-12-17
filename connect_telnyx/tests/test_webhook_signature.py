@@ -304,3 +304,46 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(msg.mailbox_id, box)
         self.assertEqual(msg.duration, 9)
         self.assertFalse(call.voicemail_url)
+
+    def test_mailbox_signed_pin_and_single_use_session(self):
+        from unittest.mock import patch
+        from odoo import release
+        field = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
+        self.connect_user.user.write({field: [(4, self.env.ref('connect.group_user').id)]})
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Voicemail domain', 'code_type': 'model_method',
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
+        domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
+            'friendly_name': 'Voicemail desk', 'subdomain': 'vm-signature',
+            'sid': 'connection-voicemail', 'application': app.id})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True})
+        self.connect_user.telnyx_client_username = 'voicemail-test'
+        box = self.env['connect.telnyx.mailbox'].create({
+            'name': 'Personal phone', 'owner_id': self.connect_user.user.id, 'phone_pin': '010203'})
+        self.env['connect.telnyx.exten'].create({
+            'number': '8960', 'dst': f'connect.telnyx.mailbox,{box.id}'})
+        self.env['connect.telnyx.voicemail'].create({
+            'mailbox_id': box.id, 'recording_id': 'test-mailbox-phone'})
+        request = {'To': f'sip:*98*8960@{domain.domain_name}', 'From': 'sip:voicemail-test@sip.telnyx.com',
+                   'CallSid': 'vm-pin-signed', 'CallStatus': 'initiated', 'Direction': 'inbound'}
+        answer = self._post_body(f'/telnyx/webhook/texml/{app.id}', urlencode(request))
+        self.assertIn('Gather', answer.text)
+        self.assertNotIn('010203', answer.text)
+        self.assertNotIn('Play', answer.text)
+
+        def keys(step, digits, sign=True):
+            return self._post_body('/telnyx/webhook/mailbox/listen/%s' % step,
+                                   urlencode(dict(request, Digits=digits)), sign=sign).text
+
+        with patch.object(type(self.env['connect.settings']), '_telnyx_get_recording_download_url',
+                          return_value='https://example.test/recording') as refresh:
+            self.assertNotIn('Play', keys(1, '010203', sign=False))
+            self.assertIn('Incorrect', keys(1, '123456'))
+            self.assertNotIn('Play', keys(1, '010203'))
+            refresh.assert_not_called()
+            self.assertIn('<Play>https://example.test/recording', keys(2, '010203'))
+            self.assertNotIn('Play', keys(2, '010203'))
+            self.assertIn('Play', keys(3, '1'))
+            self.assertIn('No more messages', keys(4, '2'))
+            self.assertNotIn('Play', keys(5, '1'))
+            self.assertEqual(refresh.call_count, 2)

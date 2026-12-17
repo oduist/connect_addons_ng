@@ -19,3 +19,11 @@ all folders for one mailbox.
 
 If notifications are enabled, the email links back to Odoo. It contains
 no audio. You must still have access to the mailbox when you open it.
+
+## From your work phone
+
+If telephone access is enabled, dial `*98*` followed by the mailbox
+extension, for example `*98*8931`. Enter the six-digit PIN when asked.
+The phone plays up to ten of the latest inbox messages. After the prompt,
+press 1 to repeat, 2 for the next message or 0 to hang up. Listening does
+not change the folder. Use Odoo for older messages and other folders.

@@ -883,3 +883,12 @@ private, uncached audio with HTTP range support. The call widget and email
 never receive the signed media URL.
 The general recording callback ignores mailbox legs and their recording IDs,
 including deliveries before the private voicemail callback.
+
+A mailbox with a PIN and an extension can be reached from an assigned
+employee's SIP domain phone through `*98*<extension>`. Only a signed initial
+leg can start a session. Store a salted PBKDF2 hash and per-reader failure
+windows. Never record DTMF in debug payloads. The signed POST callback
+`/telnyx/webhook/mailbox/listen/<step>` consumes one challenge, validates
+expiry, PIN revision and membership, then reads at most ten inbox messages.
+Changing the PIN or removing an assignment invalidates further playback.
+No phone command modifies or deletes messages.

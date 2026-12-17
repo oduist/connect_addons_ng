@@ -123,6 +123,15 @@
                             <field name="greeting" invisible="sound_id" required="not sound_id"/>
                             <field name="max_seconds"/>
                         </group>
+                        <group string="Telephone access">
+                            <field name="phone_enabled"/>
+                            <field name="phone_pin" password="True" placeholder="Six digits"/>
+                            <button name="action_disable_phone" type="object" string="Disable telephone access"
+                                    groups="connect.group_admin" invisible="not phone_enabled"/>
+                            <div colspan="2" class="text-muted" invisible="not phone_enabled">
+                                Dial *98* followed by the mailbox extension from an assigned employee's phone.
+                            </div>
+                        </group>
                     </group>
                 </sheet>
             </form>
