@@ -286,3 +286,43 @@ class TestAccessRights(ConnectTestCommon):
         rec = self.env['connect.recording'].create({'called_user': self.connect_user_user.id})
         with self.assertRaises(AccessError):
             rec.with_user(self.connect_user_user).get_transcript()
+
+    def test_company_scope_applies_to_calls_channels_and_recordings(self):
+        company = self.env['res.company'].create({'name': 'Second telephony unit'})
+        contact = self.env['res.partner'].create({'name': 'Private example', 'company_id': company.id})
+        own = self.connect_user_user
+        call = self._create_call(partner=contact.id, caller_user=own.id)
+        leg = self._create_channel('company-leg', caller_user=own.id, call=call.id)
+        recording = self.env['connect.recording'].create({'call': call.id, 'channel': leg.id})
+        admin = self.connect_admin
+        admin.company_ids = [(4, company.id)]
+        for row in (call, leg, recording):
+            self.assertEqual(row.company_id, company)
+            for user in (own, admin):
+                scoped = row.with_user(user).with_context(allowed_company_ids=[self.env.company.id])
+                with self.assertRaises(AccessError):
+                    scoped.read(['id', 'company_id'])
+                self.assertFalse(scoped.search([('id', '=', row.id)]))
+            active = row.with_user(admin).with_context(allowed_company_ids=[company.id])
+            self.assertEqual(active.search([('id', '=', row.id)]).ids, row.ids)
+        contact.company_id = False
+        for row in (call, leg, recording):
+            self.assertEqual(row.company_id, own.company_id)
+            self.assertTrue(row.with_user(own).has_access('read'))
+        call.routing_company_id = company.id
+        self.assertFalse(recording.with_user(own).has_access('read'))
+        self.assertFalse(leg.with_user(own).has_access('read'))
+
+    def test_shared_calls_and_recording_cost_fields(self):
+        call = self._create_call(called_users=[(4, self.connect_user_user.id)])
+        self.assertFalse(call.company_id)
+        self.assertTrue(call.with_user(self.connect_user_user).has_access('read'))
+        recording = self.env['connect.recording'].create({
+            'call': call.id, 'called_user': self.connect_user_user.id,
+            'price': '1.20', 'price_unit': 'USD', 'transcription_price': '0.04'})
+        user = recording.with_user(self.connect_user_user)
+        self.assertTrue(user.read(['duration']))
+        for key in ('price', 'price_unit', 'transcription_price'):
+            with self.assertRaises(AccessError):
+                user.read([key])
+        self.assertEqual(recording.with_user(self.connect_admin).price, '1.20')

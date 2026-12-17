@@ -946,3 +946,10 @@ Cancel before submission to retain the number. If a carrier response is
 lost, use **Check carrier status**. Odoo checks inventory without repeating
 the deletion. Two complete absence checks at least a minute apart are
 required to resolve an uncertain release. Keep the archived row for history.
+
+### Companies and transfers
+
+A mailbox, published flow or AI fallback company scopes its call to that
+company. A consultation inherits the original routing company. Standard
+contact and ownership restrictions still apply to the call, channels and
+recordings.

@@ -15,6 +15,11 @@ class Call(models.Model):
     _order = 'id desc'
 
     name = fields.Char(compute='_get_name')
+    routing_company_id = fields.Many2one(
+        'res.company', ondelete='restrict', readonly=True, copy=False,
+        groups='connect.group_admin,connect.group_webhook')
+    company_id = fields.Many2one(
+        'res.company', compute='_compute_call_company', store=True, index=True, compute_sudo=True)
     channels = fields.One2many('connect.channel', 'call', readonly=True)
     recording = fields.Many2one('connect.recording', compute='_get_recording_data')
     transcript = fields.Text(default='')
@@ -250,6 +255,12 @@ class Call(models.Model):
             else:
                 record.duration_minutes = 0
                 record.duration_human = "00:00"
+
+    @api.depends('routing_company_id', 'partner.company_id', 'caller_user', 'answered_user')
+    def _compute_call_company(self):
+        for call in self:
+            call.company_id = (call.routing_company_id or call.partner.company_id
+                               or call.caller_user.company_id or call.answered_user.company_id)
 
     def write(self, vals):
         return super().write(vals)

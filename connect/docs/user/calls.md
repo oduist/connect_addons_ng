@@ -173,3 +173,7 @@ with recordings. Search by phone, contact, caller, answering employee,
 status or the contact's current country. A call with no linked contact has
 no contact country. Times use the creation date of the call in Odoo.
 Duration includes any waiting time included in the provider's call duration.
+
+Your selected companies and your role determine which calls and recordings
+you can open. When you change companies the list and reports update together.
+Employees can play their permitted recordings without seeing service costs.

@@ -30,6 +30,16 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     telnyx_logged = fields.Boolean(copy=False, readonly=True)
+
+    @api.depends('telnyx_mailbox_id.company_id', 'telnyx_flow_version.company_id', 'telnyx_ai_fallback_company')
+    def _compute_call_company(self):
+        super()._compute_call_company()
+        for call in self:
+            scope = (call.telnyx_mailbox_id.company_id or call.telnyx_flow_version.company_id
+                     or call.telnyx_ai_fallback_company)
+            if scope:
+                call.company_id = scope
+
     telnyx_route_reason = fields.Selection(
         [*DIAL_OUTCOMES, ('paused', 'Incoming calls paused')],
         string='Telnyx fallback reason', readonly=True, copy=False)

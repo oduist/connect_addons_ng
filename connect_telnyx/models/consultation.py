@@ -210,7 +210,8 @@ class ConsultChannel(models.Model):
             return hangup.to_xml()
         source.telnyx_consult_parent = parent
         source.call.telnyx_consultation_id = parent.call
-        parent.call.telnyx_consult_source = source.call
+        parent.call.write({'telnyx_consult_source': source.call.id,
+                           'routing_company_id': source.call.company_id.id})
         if not response:
             parent.call.telnyx_route_reason = 'busy' if target._telnyx_dnd_active() else 'unreachable'
             source.telnyx_consult_stage = 'failed'

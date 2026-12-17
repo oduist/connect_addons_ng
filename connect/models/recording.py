@@ -34,6 +34,8 @@ class Recording(models.Model):
 
     call = fields.Many2one('connect.call', ondelete='set null')
     channel = fields.Many2one('connect.channel', ondelete='set null')
+    company_id = fields.Many2one('res.company', compute='_compute_recording_company',
+                                 store=True, index=True, compute_sudo=True)
     partner = fields.Many2one('res.partner', ondelete='set null')
     sid = fields.Char('SID', readonly=True)
     call_sid = fields.Char(string='Channel SID', readonly=True)
@@ -45,8 +47,8 @@ class Recording(models.Model):
     media_url = fields.Char()
     recording_filename = fields.Char(readonly=True)
     recording_attachment = fields.Binary(attachment=True, readonly=True)
-    price = fields.Char()
-    price_unit = fields.Char()
+    price = fields.Char(groups='connect.group_admin,connect.group_webhook')
+    price_unit = fields.Char(groups='connect.group_admin,connect.group_webhook')
     source = fields.Char()
     duration = fields.Integer()
     duration_human = fields.Char(compute='_get_duration_human')
@@ -61,7 +63,7 @@ class Recording(models.Model):
     transcription_error = fields.Char()
     # Work-queue flag for automatic transcription or summary-only processing.
     transcription_pending = fields.Boolean(default=False, copy=False)
-    transcription_price = fields.Char()
+    transcription_price = fields.Char(groups='connect.group_admin,connect.group_webhook')
     summary = fields.Html()
     list_view_summary = fields.Html(compute='_get_list_view_summary')
 
@@ -108,6 +110,12 @@ class Recording(models.Model):
             if chunk:
                 temp_file.write(chunk)
 
+    @api.depends('call.company_id', 'channel.company_id', 'partner.company_id', 'called_user')
+    def _compute_recording_company(self):
+        for rec in self:
+            rec.company_id = (rec.call.company_id or rec.channel.company_id
+                              or rec.partner.company_id or rec.called_user.company_id)
+
     def transcribe_recording(self, openai_api_key, summary_prompt):
         self._check_transcription_access()
         result = {}
@@ -146,6 +154,10 @@ class Recording(models.Model):
                 except OSError:
                     logger.warning('Could not remove temp file %s', temp_file_path)
             result['transcription_pending'] = False
+            if 'transcription_price' in result:
+                # The transcript is writable by its owner. Only the server-generated
+                # billing field needs elevated rights after the write check above.
+                self.sudo().transcription_price = result.pop('transcription_price')
             self.write(result)
             self._delete_after_successful_transcription()
 

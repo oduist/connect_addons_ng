@@ -105,3 +105,13 @@ A special inactive Odoo user (`connect.user_connect_webhook`) is defined in core
    public Internet, run the [SIP Firewall service](../../FreeSWITCH/admin/firewall.md). It
    blocks brute-force registrations at the kernel level and gives you
    an audit trail of every authentication attempt inside Odoo.
+
+### Company access to the call ledger
+
+Calls, channels and recordings follow the companies currently selected
+in Odoo, including when opening a record directly. Existing per-user rules
+also apply. A routing company takes priority, followed by the contact's
+company and then the original employee. A private contact must belong to a
+selected company. Shared and unmatched calls without an identified company
+remain subject to normal ownership rules. Recording, transcription and
+billing amounts are hidden from ordinary employees.

@@ -942,3 +942,13 @@ When several devices ring together, a connected child leg takes priority
 over a declined or timed-out sibling in the live call status. A ringing
 child remains visible during an active parent call. A completed child
 takes priority over failed legs once the conversation has ended.
+
+### Company rules for calls and media
+
+The stored `company_id` on connect.call derives from routing_company_id,
+the contact or calling/answering user. The corresponding channel and
+recording fields follow the parent call or available contact and employee.
+Global rules restrict the records and private contacts to selected companies
+in addition to group rules. Unassigned records keep their ownership rules.
+Recording and transcription prices require Connect admin or webhook rights.
+See ADR-073.

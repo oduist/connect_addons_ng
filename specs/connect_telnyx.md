@@ -1011,3 +1011,7 @@ carrier ID for the same digits. See ADR-072.
 
 Paused inbound DIDs mark the call's Telnyx outcome and route reason as
 `paused`. The carrier's original channel state is kept for diagnostics.
+
+The Telnyx call company override derives scope from the mailbox, published
+flow or AI fallback. A consultation receives the original routing company.
+See ADR-073.
