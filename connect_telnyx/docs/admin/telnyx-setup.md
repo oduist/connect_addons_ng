@@ -1022,3 +1022,9 @@ Do not cache the provisioning endpoint. Disable access logging of the
 path below `/telnyx/device/` in proxies and monitoring tools. A valid URL
 grants the first scanner access to that phone. Configure TLS through the
 proxy and forward the original HTTPS scheme to Odoo.
+
+The **Call using** option lets employees originate via an active phone
+on their own account in a selected company. Telnyx calls the chosen
+handset before connecting the destination. Check the outgoing caller ID,
+voice profile, number application and applicable carrier charges before
+using callbacks. Device selection grants no management rights.

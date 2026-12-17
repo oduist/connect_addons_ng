@@ -1067,3 +1067,10 @@ credential identity lookup, transfer selection and click-to-call.
 Confirmed offline status requires all SIP phones to be offline. Revoking
 a phone excludes it immediately from routing and preserves the primary
 SIP, browser and other additional credentials.
+
+`connect.user.telnyx_call_methods` returns the current employee's device
+labels and opaque selections. `originate_call(telnyx_method=...)` resolves
+the same list server-side and refuses revoked or unrelated selections.
+Without a selection the first provisioned priority step is used. On mobile,
+phone fields respect the click-to-call provider. The Telnyx keypad
+offers WebRTC, SIP callback and an optional native tel link.

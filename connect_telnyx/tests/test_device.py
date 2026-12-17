@@ -212,3 +212,35 @@ class TestTelnyxDevice(TelnyxTestCommon):
             self.phone.action_revoke()
         self.assertEqual(self.phone.state, 'active')
         self.assertIn('separate', self.first._telnyx_usernames('sip'))
+
+    def test_device_choices_are_private_and_rechecked_before_callback(self):
+        self._activate(self.phone)
+        self.settings.set_param('telnyx_account_sid', 'account')
+        self.env['connect.telnyx.number'].get_number_app().with_context(
+            skip_telnyx_sync=True).write({'sid': 'app'})
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550001346', 'friendly_name': 'Device', 'is_default': True})
+        self.first.originate_provider = 'telnyx'
+        self.second.originate_provider = 'telnyx'
+        methods = self.first.with_user(self.first.user).telnyx_call_methods(True)
+        option = f'device-{self.phone.id}'
+        self.assertIn({'id': option, 'name': self.phone.name}, methods)
+        self.assertEqual({m['id'] for m in methods}, {'client', 'sip', option})
+        self.assertNotIn('separate', str(methods))
+        self.assertNotIn(option, str(self.second.with_user(self.second.user).telnyx_call_methods()))
+        settings = self.settings.with_user(self.first.user)
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'phone-callback'}) as api:
+            with self.assertRaises(ValidationError):
+                self.settings.with_user(self.second.user).originate_call('+15550001347', telnyx_method=option)
+            with self.assertRaises(ValidationError):
+                settings.originate_call('invalid', telnyx_method=option)
+            with self.assertRaises(ValidationError):
+                settings.originate_call('+15550001347', telnyx_method='sip:other@sip.telnyx.com')
+            self.assertFalse(api.called)
+            settings.originate_call('+15550001347', telnyx_method=option)
+            self.assertEqual(api.call_args.kwargs['payload']['To'], 'sip:separate@sip.telnyx.com')
+            self.assertIn('+15550001347', api.call_args.kwargs['payload']['Texml'])
+            self.phone.action_revoke()
+            with self.assertRaises(ValidationError):
+                settings.originate_call('+15550001347', telnyx_method=option)
+            api.assert_called_once()

@@ -53,6 +53,40 @@ class Settings(models.Model):
                 raise ValidationError('Allow between zero and five additional phones per employee.')
 
 
+class Employee(models.Model):
+    _inherit = 'connect.user'
+
+    def _telnyx_call_methods(self):
+        """Internal routing choices. Never return the SIP addresses over RPC."""
+        self.ensure_one()
+        if not self.active or not self.user.active or self.user.share:
+            return {}
+        flows = self.env['connect.telnyx.user_callflow'].search([
+            ('user', '=', self.id), ('callflow_type', 'in', ('client', 'sip'))], order='prio, id')
+        methods = {}
+        for flow in flows:
+            if flow.callflow_type == 'client':
+                if self.telnyx_client_enabled and self.telnyx_client_username:
+                    methods['client'] = (self.env._('Web phone'), self.telnyx_client_username)
+                continue
+            if self.telnyx_sip_enabled and self.telnyx_sip_username:
+                methods['sip'] = (self.env._('Primary SIP phone'), self.telnyx_sip_username)
+            for device in self._telnyx_devices():
+                if device.company_id.id in self.env.companies.ids:
+                    methods[f'device-{device.id}'] = (device.name, device.username)
+        return methods
+
+    @api.model
+    def telnyx_call_methods(self, respect_provider=False):
+        if not (self.env.user.has_group('connect.group_user') or self.env.user.has_group(ADMIN)):
+            return []
+        employee = self.search([('user', '=', self.env.uid)], limit=1)
+        if not employee or (respect_provider and
+                            self.env['connect.settings']._get_originate_provider() != 'telnyx'):
+            return []
+        return [{'id': key, 'name': label} for key, (label, _) in employee._telnyx_call_methods().items()]
+
+
 class Device(models.Model):
     _name = 'connect.telnyx.device'
     _description = 'Additional Telnyx SIP Phone'

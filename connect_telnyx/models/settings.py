@@ -818,17 +818,42 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'telnyx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
+        user = user or self.env.user
+        if not (self.env.su or self.env.user.has_group('connect.group_admin')
+                or (user == self.env.user and self.env.user.has_group('connect.group_user'))):
+            raise AccessError('You can only call from your own Connect phone.')
+        connect_user = user.connect_user
+        if not connect_user:
+            raise ValidationError("User does not have a PBX user defined!")
+        methods = connect_user._telnyx_call_methods()
+        method = kwargs.get('telnyx_method', next(iter(methods), None))
+        if not isinstance(method, str) or method not in methods:
+            raise ValidationError("This Telnyx phone is unavailable. Choose an active phone.")
+        if not isinstance(number, str) or not re.fullmatch(r'[+0-9(). *#-]{1,48}', number):
+            raise ValidationError('Enter an extension or a phone number.')
+        digits = re.sub(r'[(). -]', '', number)
+        exten = self.env['connect.telnyx.exten'].search([('number', '=', digits)], limit=1)
+        if exten:
+            number = exten.number
+        else:
+            number = strip_number(digits)
+            if not re.fullmatch(r'(?:\+|00)?[0-9]+', digits) or not re.fullmatch(r'[1-9][0-9]{0,14}', number):
+                raise ValidationError('Enter an extension or a phone number.')
+            if len(number) > MAX_EXTEN_LEN:
+                number = '+' + number
+        obj = self.env[res_model].browse(res_id).exists() if res_model and res_id else False
+        if res_model and res_id:
+            if not obj:
+                raise ValidationError('The source record no longer exists.')
+            obj.ensure_one()
+            obj.check_access('read')
         self.env["oduist.license"].check_license("connect", silent=False)
         account_sid = self._ensure_telnyx_account_sid()
         if not account_sid:
             raise ValidationError(
                 "Set the Telnyx Account SID in Telnyx settings first!")
-        number = strip_number(number)
-        if len(number) > MAX_EXTEN_LEN:
-            number = "+{}".format(number)
         client = self.get_telnyx_client()
         partner_id = False
-        obj = self.env[res_model].browse(res_id) if res_model and res_id else False
         caller_name = ""
         if res_model == "res.partner" and obj:
             partner_id = res_id
@@ -839,20 +864,8 @@ class Settings(models.Model):
         elif obj and hasattr(obj, "partner") and obj.partner:
             partner_id = obj.partner.id
             caller_name = obj.partner.display_name
-        if not user:
-            user = self.env.user
-        connect_user = user.connect_user
-        if not connect_user:
-            raise ValidationError("User does not have a PBX user defined!")
-        first_flow = self.env['connect.telnyx.user_callflow'].search([
-            ('user', '=', connect_user.id),
-            ('callflow_type', 'in', ['client', 'sip'])
-        ], order='prio, id').filtered(lambda flow: connect_user._telnyx_usernames(flow.callflow_type))[:1]
-        if not first_flow:
-            raise ValidationError("Enable and provision a Telnyx phone first.")
-        if first_flow.callflow_type == 'sip':
-            to = connect_user._telnyx_credential_uri(
-                connect_user._telnyx_usernames('sip')[0])
+        if method != 'client':
+            to = connect_user._telnyx_credential_uri(methods[method][1])
         else:
             # X- URI parameters surface as custom headers in the TelnyxRTC
             # notification, mirroring Twilio's client: URL parameters.
@@ -867,9 +880,6 @@ class Settings(models.Model):
                     ('X-CallerName', caller_name or ''),
                     ('X-From', (number or '').replace('+', '')),
                 ])
-        exten = self.env["connect.telnyx.exten"].search(
-            [("number", "=", number)], limit=1
-        )
         api_url = self.sudo().get_param("api_url")
         status_url = urljoin(api_url, "telnyx/webhook/callstatus")
         if exten:

@@ -2,6 +2,7 @@
 "use strict"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {PhoneLines} from "./lines"
+import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
 import {Calls} from "@connect/components/calls/calls"
@@ -156,6 +157,8 @@ export class Phone extends Component {
     setup() {
         super.setup()
         this.orm = useService('orm')
+        this.dialog = useService('dialog')
+        this.choosingDevice = false
         this.action = useService('action')
         this.notification = useService("notification")
 
@@ -300,7 +303,29 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
-        if (this.session || this.state.switchPending || this.state.handoff) return
+        if (this.session || this.state.switchPending || this.state.handoff || this.choosingDevice) return
+        if (!props.phone) return
+        if ((props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
+            this.choosingDevice = true
+            const displayed = this.state.isDisplay
+            try {
+                const methods = await this.orm.call('connect.user', 'telnyx_call_methods')
+                if (this.session) return
+                this.state.isDisplay = false
+                const method = await chooseCallingDevice(this.dialog, props.phone, methods)
+                if (!method || this.session) return
+                if (method.id !== 'client') {
+                    await this.orm.call('connect.settings', 'originate_call', [
+                        props.phone, props.model || false, props.resId || false,
+                    ], {telnyx_method: method.id})
+                    this.notification.add(_t("Answer %s to connect the call.", method.name), {type: 'info'})
+                    return
+                }
+            } finally {
+                this.choosingDevice = false
+                if (!this.session) this.state.isDisplay = displayed
+            }
+        }
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
         return this.makeCall(props)
@@ -936,6 +961,14 @@ export class Phone extends Component {
 
     getCalls() {
         this.bus.trigger('busCallsGetCalls')
+    }
+
+    _choosePhone() {
+        if (this.state.phoneNumber) {
+            return this.prepareCall({phone: this.state.phoneNumber.replace(/[\s().-]/g, ''), choose: true})
+        }
+        this.phoneInput.el?.focus()
+        this.notification.add(_t("Enter a number first."), {type: 'info'})
     }
 
     _onClickMakeCall(ev) {

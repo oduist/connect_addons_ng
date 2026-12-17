@@ -125,3 +125,16 @@ The additional phones ring together during your SIP step. The browser
 and primary desk phone keep their own logins. If a phone is lost,
 replaced or no longer needed, give its name to your administrator for
 revocation. Deleting the local app alone leaves its login active.
+
+### Call from another phone
+
+Type the number on the keypad and click **Call using** (the phone with
+a down arrow). Select the web phone, primary SIP phone or an active
+additional phone. Answer the selected handset to connect to the
+destination. If a device has been revoked, choose another phone.
+
+The standard desktop call button still uses the browser. On a small
+or touch screen the keypad and the Telnyx call action in a record
+offer a choice for each call. **Mobile dialer** opens the system dialer
+for public numbers. Those calls use your mobile plan and do not pass
+through Connect. Dial queue and mailbox codes in the web phone.

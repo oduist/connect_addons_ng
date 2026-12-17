@@ -182,6 +182,10 @@
 
                 <!--Call buttons-->
                 <div t-attf-class="{{ state.isKeypad or state.inCall or state.inIncoming ? '' : 'o_hide' }} o_dial_panel o_dial_panel_position flex-container">
+                    <button t-if="!state.inCall" aria-label="Call using" class="flex-item" title="Call using"
+                            t-on-click="_choosePhone">
+                        <i class="fa fa-mobile fa-lg me-1"/><i class="fa fa-angle-down"/>
+                    </button>
                     <button aria-label="Call" t-attf-class="{{ state.inCall ? 'o_hide' : '' }} flex-item" title="Call" t-on-click="_onClickMakeCall">
                         <i class="icon-call call"/>
                     </button>

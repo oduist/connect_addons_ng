@@ -33,3 +33,16 @@ must disappear from the routing and identity lookup paths immediately.
 A physical app may keep a local configuration after the carrier credential
 is removed. This is separate from changing or revoking the primary SIP or
 web phone.
+
+## Calling from another phone
+
+The Odoo dialer can request an outgoing call on an employee's primary
+handset or a managed phone. The client receives method labels and local
+record IDs only. Re-evaluate the employee, active company and live setup
+at call time. Never accept SIP URIs from the browser as a callback
+destination. A stale selection must fail without switching phones.
+Telnyx calls the chosen device first and runs the normal destination
+route only after the employee answers. WebRTC remains the desktop
+dialer default. Mobile users explicitly choose an available method,
+including the native dialer for a public number. Native calls leave
+Odoo and do not imply carrier history or recording in Connect.
