@@ -23,7 +23,9 @@ class RingGroup(models.Model):
 
     name = fields.Char(required=True)
     exten = fields.Many2one('connect.telnyx.exten', readonly=True, copy=False, ondelete='set null')
-    members = fields.One2many('connect.telnyx.ring_group.member', 'group_id', copy=True)
+    members = fields.One2many('connect.telnyx.ring_group.member', 'group_id', copy=True,
+                              groups='connect.group_admin')
+    my_timeout = fields.Integer(string='My Ring Time (seconds)', compute='_compute_my_timeout')
     strategy = fields.Selection([('all', 'Ring everyone'), ('ordered', 'In order')],
                                 required=True, default='all')
     timeout = fields.Integer(string='Group Timeout (seconds)', default=30, required=True)
@@ -38,6 +40,15 @@ class RingGroup(models.Model):
     closed_exten = fields.Many2one('connect.telnyx.exten', string='Closed Extension', ondelete='restrict',
                                   groups='connect.group_admin')
     closed_message = fields.Text(groups='connect.group_admin')
+
+    @api.depends_context('uid')
+    @api.depends('members.employee', 'members.timeout')
+    def _compute_my_timeout(self):
+        lines = self.env['connect.telnyx.ring_group.member'].search([
+            ('group_id', 'in', self.ids), ('employee.user', '=', self.env.uid)])
+        times = {line.group_id.id: line.timeout for line in lines}
+        for group in self:
+            group.my_timeout = times.get(group.id, 0)
 
     @api.constrains('timeout', 'month_from', 'month_to', 'day_from', 'day_to',
                     'closed_exten', 'fallback_exten', 'exten')

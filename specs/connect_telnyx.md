@@ -794,7 +794,9 @@ or canceled parents neither menu nor group action may continue.
 and an optional replacement for a flow's ring list. Ordered
 `connect.telnyx.ring_group.member` rows define per-person timeouts.
 Connect User reads only their own groups, group extensions and membership
-rows. Administrators manage all groups. `connect.call.telnyx_group_steps`
+rows. The full roster field is admin-only. The per-user computed
+`my_timeout` uses the caller's membership and a UID-specific cache.
+Administrators manage all groups. `connect.call.telnyx_group_steps`
 stores an admin-only per-group order, cursor and deadline. The signed
 `/telnyx/webhook/connect.telnyx.ring_group/call_action/<id>?step=<n>`
 continues on explicit failure only. Parallel mode issues a single Dial.

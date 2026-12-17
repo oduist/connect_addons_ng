@@ -44,7 +44,15 @@ class TestRingGroup(TelnyxTestCommon):
             self.assertTrue(rec.with_user(self.first.user).has_access('read'))
             self.assertFalse(rec.with_user(self.first.user).has_access('write'))
             self.assertFalse(rec.with_user(self.other.user).has_access('read'))
-        self.assertEqual(self.group.with_user(self.first.user).members.ids, self.group.members[:1].ids)
+        member = self.group.with_user(self.first.user)
+        self.assertNotIn('members', member.fields_get())
+        with self.assertRaises(AccessError):
+            member.read(['members'])
+        self.assertEqual(member.my_timeout, 7)
+        self.assertEqual(self.group.with_user(self.second.user).my_timeout, 12)
+        self.assertFalse(self.group.members[1].with_user(self.first.user).has_access('read'))
+        self.assertEqual(self.group.members.with_user(self.first.user).search([
+            ('group_id', '=', self.group.id)]).ids, self.group.members[:1].ids)
         with self.assertRaises(AccessError):
             self.group.with_user(self.first.user).render(self.request)
         self._grant_group(self.other.user, 'connect.group_admin')

@@ -28,6 +28,7 @@
                             <field name="exten"/>
                             <field name="strategy"/>
                             <field name="timeout"/>
+                            <field name="my_timeout" invisible="strategy != 'ordered' or not my_timeout"/>
                             <field name="record_calls"/>
                             <field name="fallback_exten" placeholder="Hang up"/>
                         </group>
