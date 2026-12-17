@@ -158,3 +158,28 @@ in search opens the same card. You can open a recent conversation, open
 or create a contact, and prepare email or SMS where available. Review the
 recipient and sender before sending. The card only shows the calls and
 contacts you can access.
+
+## Work through your call agenda
+
+Schedule a **Call** activity on a contact or supported business document.
+Open **Telnyx → Call Agenda**, or use the calendar button on the web
+phone. Search by activity, document, contact or number. Choose **Overdue**,
+**Today** or **Upcoming** to focus on a deadline.
+
+1. Select the activity. Click the document name to check the details.
+2. Check the number and select a phone. Click **Call** and answer the
+   selected phone to connect. The latest linked conversation appears below
+   the number. Click its status to open the call.
+3. If you have already spoken elsewhere, use **Log manually** instead.
+   Select direction and result, enter the duration and write a summary.
+   **Log a call** also works independently from the agenda header or a
+   number card. Manual entries have no carrier recording or charge.
+4. Choose a new date and **Reschedule** to move an unfinished activity.
+   To complete it, enter the call result. **Use call summary** copies an
+   available summary so you can review it before saving.
+5. Optionally select **Add a follow-up To Do for me**, enter the next step
+   and its due date. **Complete activity** saves the result on the source
+   document and schedules the follow-up in the same operation.
+
+Only your own phone activities on accessible records appear here. If an
+activity has changed in another window, refresh before continuing.

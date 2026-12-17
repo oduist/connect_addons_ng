@@ -1046,6 +1046,16 @@ export class Phone extends Component {
         this.state.isDialingPanel = false
     }
 
+    _onClickClose() {
+        this.state.isDisplay = false
+        this.bus.trigger('busTraySetState', {isDisplay: false, inCall: this.state.inCall})
+    }
+
+    _openAgenda() {
+        this._onClickClose()
+        return this.action.doAction("connect_telnyx.action_telnyx_agenda")
+    }
+
     _onClickFavorites(ev) {
         this.state.activeTab = this.tabs.favorites
         this.setLastActiveTab()

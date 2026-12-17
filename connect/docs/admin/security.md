@@ -115,3 +115,8 @@ company and then the original employee. A private contact must belong to a
 selected company. Shared and unmatched calls without an identified company
 remain subject to normal ownership rules. Recording, transcription and
 billing amounts are hidden from ordinary employees.
+
+The click-to-call source is recorded only for a readable document.
+The raw origin model and ID are restricted to Connect administrators
+and webhook processing. The **Called From** reference checks source
+document access for the current viewer.

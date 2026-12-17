@@ -1,0 +1,8 @@
+<odoo>
+    <record id="action_telnyx_agenda" model="ir.actions.client">
+        <field name="name">Call Agenda</field>
+        <field name="tag">connect_telnyx.call_agenda</field>
+    </record>
+    <menuitem id="menu_telnyx_agenda" name="Call Agenda" parent="menu_connect_telnyx"
+              action="action_telnyx_agenda" sequence="11" groups="connect.group_user,connect.group_admin"/>
+</odoo>

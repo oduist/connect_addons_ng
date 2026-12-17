@@ -1037,3 +1037,14 @@ directories. Search respects contact rules and limits colleague extensions
 to active internal users in selected companies. A presence label describes
 Odoo activity. It is independent of SIP registration. The number card
 uses the current employee's document, composer and call history access.
+
+## Operator agenda
+
+Configure a Connect user, select Telnyx for click-to-call and provision a
+phone. Grant the appropriate Odoo business access separately. The agenda
+uses standard Call activities on contacts, opportunities, sales orders,
+tickets, projects, tasks, employees, applicants and invoices when those
+models are installed. The assigned employee needs access to the source
+record and the usual activity permissions. The agenda grants no additional
+business access. The provider callback uses the exact selected source for
+the call log even when several documents share a number.

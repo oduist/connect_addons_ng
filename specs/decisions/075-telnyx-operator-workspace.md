@@ -29,3 +29,21 @@ the phone metadata already used by the provider. Preserve extensions,
 international numbers and service codes. Never guess a contact or send a
 name to the carrier. History for a number uses exact matches in the
 operator's accessible ledger.
+
+## Agenda, call result and source document
+
+Use Odoo phone-call activities assigned to the signed-in employee.
+Resolve their source records under ordinary access rules before returning
+anything, including counts. Recheck the assignment and a signed revision
+under the activity lock on a change. Save the outcome via normal activity
+feedback. A follow-up is the same employee's To Do, created in that
+transaction. An operator can also log a conversation held elsewhere. Such
+entries have no synthetic carrier ID or charge and retain their actual
+author and the accessible source.
+
+A planned call uses the provider callback so the server can pin the
+validated source to the outgoing channel. Copy that context to the
+conversation before number matching and registration, including the
+specific CRM opportunity when several share a number. The source survives
+activity completion. The generic call history must check access before
+remembering or displaying a source document.

@@ -70,9 +70,11 @@ class Call(models.Model):
     ref = fields.Reference(selection=[('res.partner', 'Partner')], compute='_get_ref')
     # The record a click-to-call was started from (any mail.thread model).
     # Its chatter, and its contact's, receive the call log and the summary.
-    origin_model = fields.Char(string='Origin Model', readonly=True, index=True)
+    origin_model = fields.Char(
+        string='Origin Model', readonly=True, index=True, groups='connect.group_admin,connect.group_webhook')
     origin_res_id = fields.Many2oneReference(
-        string='Origin Record ID', model_field='origin_model', readonly=True)
+        string='Origin Record ID', model_field='origin_model', readonly=True,
+        groups='connect.group_admin,connect.group_webhook')
     origin_ref = fields.Reference(
         string='Called From', selection='_selection_origin_models',
         compute='_compute_origin_ref')
@@ -95,6 +97,7 @@ class Call(models.Model):
         return [(m.model, m.name) for m in self.env['ir.model'].sudo().search([])]
 
     @api.depends('origin_model', 'origin_res_id')
+    @api.depends_context('uid', 'company')
     def _compute_origin_ref(self):
         for rec in self:
             origin = rec._get_origin_record()
@@ -103,14 +106,16 @@ class Call(models.Model):
     def _get_origin_record(self):
         """The click-to-call origin record, or None if unset or deleted."""
         self.ensure_one()
-        if not (self.origin_model and self.origin_res_id) or self.origin_model not in self.env:
+        model, key = self.sudo().origin_model, self.sudo().origin_res_id
+        if not model or not key or model not in self.env:
             return None
-        return self.env[self.origin_model].sudo().browse(self.origin_res_id).exists() or None
+        record = self.env[model].browse(key).exists()
+        return record if record and record.has_access('read') else None
 
     def _assign_originate_origin(self):
         """Claim the pending click-to-call origin of the calling PBX user."""
         for call in self:
-            if call.origin_model or call.direction != 'outgoing':
+            if call.sudo().origin_model or call.direction != 'outgoing':
                 continue
             pbx_user = call.caller_pbx_user or call.caller_user.connect_user[:1]
             if not pbx_user:

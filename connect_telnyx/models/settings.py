@@ -933,10 +933,16 @@ class Settings(models.Model):
         channel_sid = (response.get('sid')
                        or (response.get('data') or {}).get('sid'))
         if channel_sid:
+            activity = kwargs.get('telnyx_activity')
+            agenda = False
+            if (isinstance(activity, models.BaseModel) and activity._name == 'mail.activity'
+                    and activity.user_id == user and activity.res_model == res_model and activity.res_id == res_id):
+                agenda = {'activity': activity.id, 'user': user.id, 'model': res_model, 'id': res_id}
             self.env["connect.channel"].sudo().create(
                 {
                     "sid": channel_sid,
                     "technical_direction": "outbound-api",
+                    "telnyx_agenda_source": agenda,
                     "caller_user": user.id,
                     "caller_pbx_user": connect_user.id,
                     "partner": partner_id,

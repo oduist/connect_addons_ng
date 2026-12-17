@@ -962,3 +962,8 @@ leader rankings and list domains. It validates filters, limits ranges to
 `is_call_attempt` and `handled_call` booleans let adapters refine counting.
 The `connect.call_dashboard` client action and registry support optional
 provider panels. See ADR-073.
+
+Call origin visibility follows the source record (ADR-065).
+`_remember_originate_origin` ignores an inaccessible record and
+`origin_ref` recomputes for the current user. Raw origin fields are
+restricted to Connect Admin and Webhook.

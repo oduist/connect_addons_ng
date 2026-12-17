@@ -25,6 +25,9 @@
                         title="Contacts" t-on-click="_onClickContacts">
                     <i class="fa fa-address-book"/>
                 </button>
+                <button t-if="!state.inCall" aria-label="Call agenda" class="flex-item" title="Call agenda" t-on-click="_openAgenda">
+                    <i class="fa fa-calendar-check-o"/>
+                </button>
                 <button aria-label="Favorites" t-attf-class="flex-item{{state.activeTab === tabs.favorites ? ' active' : ''}}" title="Favorites" t-on-click="_onClickFavorites">
                     <i class="fa fa-star"/>
                 </button>

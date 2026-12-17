@@ -1086,3 +1086,20 @@ formatting through phonenumbers. `telnyx_caller` and
 `telnyx_number_card` resolve contacts as the operator. The card lists
 up to twelve exact-number conversations and opens normal Odoo forms and
 composers. No directory search calls the carrier.
+
+### Operator agenda and manual logging (ADR-075)
+
+`connect.user.telnyx_agenda` filters active phone-call activities by
+assignee and permitted source documents before counting or paginating.
+`telnyx_agenda_reschedule`, `telnyx_agenda_call` and
+`telnyx_agenda_finish` recheck assignment and signed revision under a
+row lock. Finish writes activity feedback and an optional assigned To Do
+using native Odoo methods. `connect.channel.telnyx_agenda_source` pins
+the server-resolved target on a callback, copied to the source fields and
+applicable installed bridge before number matching. Only administrators
+see the technical `connect.call.telnyx_agenda_ref`.
+
+`telnyx_log_call` creates an owned, clearly marked `telnyx_manual`
+conversation without channels or provider IDs. A manual entry may
+reference an accessible partner or an open assigned phone activity.
+Direction, result, duration, number and escaped summary are validated.

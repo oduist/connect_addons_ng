@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import { Component, useState } from "@odoo/owl"
+import { ManualCall } from "@connect_telnyx/components/agenda/agenda"
 import { Dialog } from "@web/core/dialog/dialog"
 import { useService } from "@web/core/utils/hooks"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
@@ -14,6 +15,7 @@ export class NumberCard extends Component {
     setup() {
         this.orm = useService("orm")
         this.action = useService("action")
+        this.dialog = useService("dialog")
         this.state = useState({card: this.props.card})
         this.title = _t("Number details")
     }
@@ -37,6 +39,11 @@ export class NumberCard extends Component {
     async reload() {
         const {number, partner} = this.state.card
         this.state.card = await this.orm.call("connect.user", "telnyx_number_card", [number, partner?.id || false])
+    }
+
+    manual() {
+        const {number, partner} = this.state.card
+        this.dialog.add(ManualCall, {number, partnerId: partner?.id, saved: () => this.reload()})
     }
 
     compose(sms) {

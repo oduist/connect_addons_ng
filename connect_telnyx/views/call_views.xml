@@ -9,6 +9,7 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
+                        <field name="telnyx_manual" invisible="not telnyx_manual"/>
                         <field name="telnyx_flow_version" invisible="not telnyx_flow_version"/>
                         <field name="telnyx_consult_source" invisible="not telnyx_consult_source"/>
                         <field name="telnyx_consultation_id" invisible="not telnyx_consultation_id or telnyx_consultation_ids"/>
@@ -19,7 +20,7 @@
                         <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
                     </group>
-                    <group string="Voice charges" groups="connect.group_admin" invisible="not telnyx_result">
+                    <group string="Voice charges" groups="connect.group_admin" invisible="not telnyx_result or telnyx_manual">
                         <group>
                             <field name="telnyx_charge_state"/>
                             <field name="telnyx_charge_summary" invisible="not telnyx_charge_summary"/>
