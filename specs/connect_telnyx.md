@@ -1103,3 +1103,6 @@ see the technical `connect.call.telnyx_agenda_ref`.
 conversation without channels or provider IDs. A manual entry may
 reference an accessible partner or an open assigned phone activity.
 Direction, result, duration, number and escaped summary are validated.
+
+The follow-up option uses the same source-document permission check as
+Odoo activity creation and is omitted when creating a To Do is unavailable.

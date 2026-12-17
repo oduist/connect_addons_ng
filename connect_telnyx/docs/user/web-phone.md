@@ -183,3 +183,6 @@ phone. Search by activity, document, contact or number. Choose **Overdue**,
 
 Only your own phone activities on accessible records appear here. If an
 activity has changed in another window, refresh before continuing.
+
+The follow-up checkbox appears when you can create activities on the
+source document.

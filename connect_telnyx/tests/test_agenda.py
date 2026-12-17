@@ -72,7 +72,9 @@ class TestTelnyxAgenda(TelnyxTestCommon):
             self.agenda.telnyx_agenda_finish(self.row.id, current, 'After reassignment')
 
     def test_manual_call_feedback_and_followup(self):
+        self._grant_group(self.user, 'base.group_partner_manager')
         plan = self.plan()
+        self.assertTrue(plan['can_follow'])
         key, revision = plan['id'], plan['revision']
         with self.assertRaises(ValidationError):
             self.agenda.telnyx_log_call(self.number, 'incoming', 'busy', 6, 'Wait')

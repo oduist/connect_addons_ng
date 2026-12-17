@@ -147,7 +147,7 @@ export class CallAgenda extends Component {
         const args = [row.id, row.revision]
         if (command === "call") args.push(this.state.method)
         if (command === "reschedule") args.push(draft.date)
-        if (command === "finish") args.push(draft.result, draft.follow ? draft.task : false, draft.deadline)
+        if (command === "finish") args.push(draft.result, row.can_follow && draft.follow ? draft.task : false, draft.deadline)
         this.state.pending = true
         try {
             await this.orm.call("connect.user", "telnyx_agenda_" + command, args)

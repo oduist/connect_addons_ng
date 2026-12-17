@@ -156,6 +156,19 @@ class Agenda(models.Model):
         return result
 
     @api.model
+    def _agenda_followups(self, rows):
+        allowed = set()
+        if self.env['mail.activity'].has_access('create'):
+            by_model = defaultdict(set)
+            for row in rows:
+                by_model[row['model']].add(row['res_id'])
+            for model, ids in by_model.items():
+                eligible = self.env['mail.message']._filter_records_for_message_operation(
+                    model, list(ids), 'create')
+                allowed.update((model, key) for key in eligible.ids)
+        return allowed
+
+    @api.model
     def telnyx_agenda(self, query='', period='all', offset=0):
         self._telnyx_operator()
         if (period not in ('all', 'overdue', 'today', 'later') or type(offset) is not int
@@ -192,8 +205,10 @@ class Agenda(models.Model):
                 'revision': self._agenda_revision(row, doc, phone),
             })
         recent = self._agenda_recent(activities.browse([row['id'] for row in rows]))
+        allowed = self._agenda_followups(rows)
         for row in rows:
             row['call'] = recent.get(row['id'])
+            row['can_follow'] = (row['model'], row['res_id']) in allowed
         return {'rows': rows, 'counts': counts, 'today': str(today), 'methods': self.telnyx_call_methods(True)}
 
     @api.model

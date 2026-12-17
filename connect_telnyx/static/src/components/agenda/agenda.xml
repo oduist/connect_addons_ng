@@ -138,16 +138,16 @@
                             </div>
                             <textarea id="tnx_activity_result" rows="4" class="form-control" t-model="edit.result" maxlength="5000"
                                       required="required" placeholder="What did you agree on?"/>
-                            <div class="form-check my-3">
+                            <div t-if="row.can_follow" class="form-check my-3">
                                 <input type="checkbox" class="form-check-input" id="tnx_followup" t-model="edit.follow"/>
                                 <label for="tnx_followup" class="form-check-label">Add a follow-up To Do for me</label>
                             </div>
-                            <div class="d-flex flex-wrap gap-2 mb-3" t-if="edit.follow">
+                            <div class="d-flex flex-wrap gap-2 mb-3" t-if="edit.follow and row.can_follow">
                                 <input type="text" class="form-control flex-grow-1" aria-label="Follow-up title" required="required"
                                        maxlength="200" t-model="edit.task" placeholder="Next step"/>
                                 <input type="date" class="form-control w-auto" aria-label="Follow-up due date" required="required" t-model="edit.deadline"/>
                             </div>
-                            <button type="submit" class="btn btn-primary"
+                            <button type="submit" class="btn btn-primary mt-2"
                                     t-att-disabled="state.pending or state.loading or !edit.result.trim()">Complete activity</button>
                         </form>
                     </article>
