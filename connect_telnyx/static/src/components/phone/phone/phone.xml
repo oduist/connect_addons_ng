@@ -42,6 +42,7 @@
                     <strong t-elif="line.accepted">Connected</strong>
                     <strong t-else="">Connecting</strong>
                     <span class="ms-2" t-esc="state.remoteElapsed"/>
+                    <t t-call="connect_telnyx.capture"/>
                     <div class="mt-1" t-if="line.muted">Microphone muted</div>
                 </div>
                 <div class="d-grid gap-2">
@@ -100,7 +101,8 @@
             </div>
             <div t-if="state.otherLine" class="o_tnx_waiting">
                 <div class="d-flex align-items-center gap-2">
-                    <i class="fa fa-phone" aria-hidden="true"/>
+                    <i t-if="state.otherLine.recording" class="fa fa-circle text-danger" aria-label="Recording"/>
+                    <i t-else="" class="fa fa-phone" aria-hidden="true"/>
                     <span class="text-truncate fw-bold" t-out="state.otherLine.number"/>
                     <span class="ms-auto" t-if="state.otherLine.waiting">Incoming</span>
                     <span class="ms-auto text-nowrap" t-else="">On hold · <t t-out="state.otherLine.elapsed"/></span>
@@ -231,6 +233,7 @@
                             </button>
                         </div>
                     </t>
+                    <t t-if="state.phone_status === status.accepted" t-call="connect_telnyx.capture"/>
                     <button t-if="state.callerId.phoneNumber and !state.otherLine and !state.showSecondDial"
                             class="btn btn-link btn-sm" t-on-click="() => this._showNumberCard(state.callerId.phoneNumber)">
                         <i class="fa fa-info-circle me-1"/>Number details
@@ -316,4 +319,33 @@
       </div>
     </t>
 
+    <t t-name="connect_telnyx.capture" owl="1">
+        <t t-set="remote" t-value="state.remote"/>
+        <t t-set="capture" t-value="remote ? remote.capture : state.capture"/>
+        <t t-set="blocked" t-value="remote ? remote.pending : state.holdPending or state.switchPending or state.forwardPending or state.handoff"/>
+        <t t-set="held" t-value="remote ? remote.held : state.isHeld"/>
+        <t t-set="control" t-value="remote ? remote.mine : !state.controlledBy"/>
+        <div t-if="capture and (capture.state !== 'off' or (capture.supported and control))"
+             class="o_tnx_capture d-flex align-items-center justify-content-center gap-2 my-1"
+             role="status" t-att-data-state="capture.state">
+            <button t-if="capture.supported and control and capture.state === 'off'"
+                    class="btn btn-sm btn-outline-secondary" t-att-disabled="blocked or held"
+                    title="Start a recording with a beep" aria-label="Start recording"
+                    t-on-click="() => this._record(true)">
+                <i class="fa fa-circle text-danger me-1"/>Record
+            </button>
+            <t t-elif="capture.state === 'on'">
+                <strong class="text-danger"><i class="fa fa-circle me-1"/>Recording</strong>
+                <button t-if="capture.supported and control"
+                        class="btn btn-sm btn-outline-danger" aria-label="Stop recording"
+                        t-att-disabled="blocked" t-on-click="() => this._record(false)">
+                    <i class="fa fa-stop me-1"/>Stop
+                </button>
+            </t>
+            <small t-elif="capture.state === 'automatic'">Automatic recording requested</small>
+            <small t-elif="capture.state === 'error'" class="text-danger">Recording status unknown</small>
+            <small t-elif="capture.state === 'starting'">Starting recording…</small>
+            <small t-elif="capture.state === 'stopping'">Stopping recording…</small>
+        </div>
+    </t>
 </templates>

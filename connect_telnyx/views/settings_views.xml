@@ -48,6 +48,7 @@
                                 </group>
                                 <group string="Calls">
                                     <field name="telnyx_device_limit"/>
+                                    <field name="telnyx_recording_policy"/>
                                     <field name="telnyx_fetch_call_prices"/>
                                     <field name="telnyx_outbound_destinations"
                                            placeholder="PL, DE, US — empty allows every destination"/>

@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
 import base64
 import logging
+import re
 
 import requests
 
-from odoo import fields, models, api
+from psycopg2.errors import UniqueViolation
+from odoo import fields, models, api, release
+if release.version_info[0] >= 19:
+    from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
 
@@ -21,6 +25,16 @@ class Recording(models.Model):
     telnyx_recording_id = fields.Char(
         string='Telnyx Recording ID', readonly=True, copy=False, index=True,
     )
+
+    # The key is populated only on new callbacks. Legacy imports and AI
+    # recordings can have duplicate or missing provider metadata.
+    telnyx_callback_key = fields.Char(copy=False, readonly=True, groups='connect.group_admin')
+    if release.version_info[0] >= 19:
+        _telnyx_callback_unique = Constraint(
+            'UNIQUE(telnyx_callback_key)', 'This Telnyx recording was already delivered.')
+    else:
+        _sql_constraints = [('telnyx_callback_unique', 'UNIQUE(telnyx_callback_key)',
+                             'This Telnyx recording was already delivered.')]
 
     def _uses_provider_transcript(self):
         return self.source == 'telnyx-ai' or super()._uses_provider_transcript()
@@ -146,62 +160,65 @@ class Recording(models.Model):
             self,
             'On recording status: %s' % format_telnyx_debug_payload(params),
         )
-        # Signed TeXML callbacks cover the body, but not the destination URL.
-        # A mailbox event must never be copied into the shared call ledger.
-        call = self.env['connect.call']._telnyx_call_for_sid(params.get('CallSid'))
-        if ((call and call.telnyx_mailbox_sid == params.get('CallSid'))
-                or self.env['connect.telnyx.voicemail'].search_count([
-                    ('recording_id', '=', params.get('RecordingSid'))], limit=1)):
+        rid, sid = params.get('RecordingSid'), params.get('CallSid')
+        status = params.get('RecordingStatus') or 'completed'
+        if (not sid or not re.fullmatch(r'[A-Za-z0-9_:-]{1,256}', rid or '')
+                or status not in ('in-progress', 'completed', 'absent')):
             return True
-        existing = self.search([
-            ('telnyx_recording_id', '=', params['RecordingSid']),
-            ('sid', '=', params['RecordingSid']),
-        ], limit=1)
-        if existing and (existing._uses_provider_transcript()
-                         or (existing.status == 'completed' and existing.media_url)):
+        channel = self.env['connect.channel'].search([('sid', '=', sid)], limit=2)
+        if len(channel) != 1 or not channel.call:
             return True
+        # The signed form does not cover the callback path. Never expose
+        # a mailbox event as an ordinary recording on the shared call.
+        call = channel.call
+        if (call.telnyx_mailbox_sid == sid or self.env['connect.telnyx.voicemail'].search_count([
+                ('recording_id', '=', rid)], limit=1)):
+            return True
+        existing = self.search([('telnyx_recording_id', '=', rid)], limit=1)
+        if existing and (existing._uses_provider_transcript() or existing.channel != channel
+                         or existing.status == 'completed' and existing.media_url):
+            return True
+        channel._telnyx_recording_event(rid, status)
+        if status != 'completed':
+            return True
+        try:
+            duration = max(0, int(params.get('RecordingDuration') or 0))
+        except (ValueError, TypeError):
+            return True
+        # A ringing sibling may be a different employee. Only a connected
+        # child can own a recording made on its parent.
+        connected = call.channels.filtered(
+            lambda leg: leg.parent_channel == channel and leg.called_user
+            and leg.status in ('in-progress', 'completed'))
+        called = channel.called_user
+        if not called and len(connected) == 1:
+            called = connected.called_user
         data = {
-            'sid': params['RecordingSid'],
-            'telnyx_recording_id': params['RecordingSid'],
-            'call_sid': params['CallSid'],
-            'media_url': params.get('RecordingUrl'),
-            'duration': params.get('RecordingDuration'),
-            'status': params.get('RecordingStatus'),
+            'sid': rid, 'telnyx_recording_id': rid, 'telnyx_callback_key': rid,
+            'call_sid': sid, 'channel': channel.id, 'call': call.id,
+            'partner': call.partner.id, 'called_user': called.id,
+            'caller_number': call.caller, 'called_number': call.called,
+            'media_url': params.get('RecordingUrl'), 'duration': duration, 'status': status,
         }
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', params['CallSid'])], limit=1
-        )
-        called_user = (
-            channel.search(
-                [
-                    '|',
-                    ('sid', '=', params['CallSid']),
-                    ('parent_channel', '=', channel.id),
-                    ('called_user', '!=', False),
-                ],
-                limit=1,
-            ).called_user
-        )
-        if channel:
-            call = channel.call
-            data['channel'] = channel.id
-            data['call'] = call.id
-            data['partner'] = call.partner.id
-            data['called_user'] = called_user.id
-            data['caller_number'] = call.caller
-            data['called_number'] = call.called
-        # Fetch the recording resource for the durable download URL
         try:
             client = self.env['connect.settings'].get_telnyx_client()
-            recording = client.recordings.retrieve(data['sid'])
+            recording = client.recordings.retrieve(rid)
             resource = self.telnyx_prepare_data(recording.data)
-            if not resource.get('media_url'):
-                resource.pop('media_url', None)
-            data.update(resource)
-        except Exception as e:
-            logger.exception('Recording fetch error: %s', e)
+            # API leg UUIDs may differ from TeXML SIDs. Keep the signed
+            # callback's identity and use the API only for media metadata.
+            if resource['sid'] == rid:
+                for key in ('media_url', 'duration', 'source'):
+                    if resource.get(key):
+                        data[key] = resource[key]
+        except Exception:
+            logger.warning('No Telnyx recording metadata for channel %s', channel.id)
         if existing:
             existing.write(data)
         else:
-            self.create(data)
+            try:
+                with self.env.cr.savepoint():
+                    self.create(data)
+            except UniqueViolation as exc:
+                if not exc.diag.constraint_name.endswith('telnyx_callback_unique'):
+                    raise
         return True

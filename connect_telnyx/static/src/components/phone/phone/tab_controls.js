@@ -60,6 +60,7 @@ export function startPhoneTabs(phone) {
                 id: line.browserKey, number: /^\+?\d{1,15}$/.test(line.number) ? line.number : "",
                 incoming: s.inIncoming, accepted: line.accepted, started: line.started,
                 held: s.isHeld, muted: s.isMicrophoneMute, controller: s.controlledBy,
+                capture: s.capture ? {state: s.capture.state, supported: s.capture.supported} : null,
                 pending: s.holdPending || s.switchPending || s.forwardPending || s.handoff,
                 waiting: Boolean(phone.lines.other && !phone.lines.other.accepted),
                 two: Boolean(phone.lines.other), consultation: Boolean(phone.consultation),
@@ -131,6 +132,9 @@ export function startPhoneTabs(phone) {
                 s.isDisplay = true
             }
             if (!line.accepted) return
+            if (command === "record" || command === "stopRecording") {
+                return phone._record(command === "record")
+            }
             if (command === "mute" && !s.isMicrophoneMute || command === "unmute" && s.isMicrophoneMute) {
                 phone._onClickMicrophoneMute()
             }

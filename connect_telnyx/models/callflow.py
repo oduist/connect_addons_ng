@@ -325,12 +325,9 @@ class CallFlow(models.Model):
                     return fallback
         return self._render_standard_flow(request, invalid_input=invalid_input)
 
-    def _build_dial(self, api_url, caller_id, uris, action_path, **attrs):
-        if self.record_calls:
-            attrs.update(
-                record='record-from-answer-dual',
-                recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'),
-            )
+    def _build_dial(self, api_url, caller_id, uris, action_path, record_calls=None, **attrs):
+        route = self.record_calls if record_calls is None else record_calls
+        attrs.update(self.env['connect.settings']._telnyx_dial_recording(route))
         dial = Dial(callerId=caller_id, action=urljoin(api_url, action_path), **attrs)
         status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
         for uri in uris:

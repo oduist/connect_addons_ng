@@ -30,7 +30,8 @@ def redact_telnyx_debug_payload(payload):
             normalized_key = ''.join(
                 char for char in str(key).lower() if char.isalnum()
             )
-            if normalized_key in ('recordingurl', 'digits', 'dtmf', 'pin', 'phonepin'):
+            if normalized_key in ('recordingurl', 'digits', 'dtmf', 'pin', 'phonepin',
+                                   'sipheaderxrtccallid', 'sipheaderxrtcsessid'):
                 redacted[key] = REDACTED
             else:
                 redacted[key] = redact_telnyx_debug_payload(value)

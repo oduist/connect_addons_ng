@@ -123,6 +123,7 @@ export class PhoneLines {
     remove(line) {
         if (this.lines.get(line.call.id) !== line) return false
         clearTimeout(line.answerTimeout)
+        clearTimeout(line.captureTimer)
         line.ended = true
         line.setOutput(false)
         line.audio.srcObject = null

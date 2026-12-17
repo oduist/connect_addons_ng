@@ -1149,3 +1149,24 @@ Incoming lookup also accepts the international digits delivered by SIP
 without the leading plus sign. Automatic matching requires exactly one
 visible contact. Caller name and partner headers are suppressed when the
 phone owner cannot read that contact in the primary company.
+
+## Live recording (ADR-077)
+
+`telnyx_recording_policy` on Connect settings controls generated Dial,
+Conference and originate recording directives. Legacy uses each existing
+flag. Off and user omit automatic capture. Mandatory requests capture at
+answer. A generated Dial takes precedence over a duplicate originate capture.
+Mailbox recording and assistant audio remain separate.
+
+Core recording RPCs dispatch to `connect.channel` with provider `telnyx`.
+Verified in-progress status, company and call access, current employee,
+browser credential and live channel must all match. Inbound and browser
+callback calls use their exact channel SID. Outgoing WebRTC calls match the
+signed `SipHeader_X-RTC-CALLID` UUID of that client in the SIP domain.
+Commands require the current per-line revision. A separate committed claim
+precedes one form-encoded TeXML request. The client never retries a write
+on an uncertain result. On/off states are per channel. Only sanitized state
+and availability reach peer tabs. Automatic in-progress events do not
+create media. The completed recording callback uses only the signed form,
+keeps the original call/leg and deduplicates new recordings by unique
+`telnyx_callback_key`. A ringing sibling has no right to the media.

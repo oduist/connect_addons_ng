@@ -72,14 +72,14 @@ class ConnectTelnyxController(Controller):
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
         domain = self._domain_model('connect.telnyx.domain')
-        res = domain.route_call(kw)
+        res = domain.route_call(request.httprequest.form.to_dict())
         return self._texml_response(res)
 
     @route('/telnyx/webhook/callstatus', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
             return ''
-        res = request.env['connect.call'].with_user(request.env.ref("connect.user_connect_webhook"))._on_telnyx_call_status(kw)
+        res = self._domain_model('connect.call')._on_telnyx_call_status(request.httprequest.form.to_dict())
         return f'{res}'
 
     @route('/telnyx/webhook/number', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
@@ -158,7 +158,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return ''
         recording = request.env['connect.recording'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = recording._on_telnyx_recording_status(kw)
+        res = recording._on_telnyx_recording_status(request.httprequest.form.to_dict())
         return f'{res}'
 
     @route('/telnyx/webhook/callaction', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)

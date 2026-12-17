@@ -450,18 +450,10 @@ class Domain(models.Model):
         response = VoiceResponse()
         api_url = self.env["connect.settings"].get_param("api_url")
         status_url = urljoin(api_url, "telnyx/webhook/callstatus")
-        record_status_url = urljoin(api_url, "telnyx/webhook/recordingstatus")
-        call_duration_limit = int(self.env['connect.settings'].sudo().get_param('call_duration_limit'))
-        if user.record_calls:
-            dial = Dial(
-                timeout=60,
-                callerId=callerId,
-                timeLimit=call_duration_limit,
-                record="record-from-answer",
-                recordingStatusCallback=record_status_url,
-            )
-        else:
-            dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
+        settings = self.env['connect.settings']
+        call_duration_limit = int(settings.get_param('call_duration_limit'))
+        dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit,
+                    **settings._telnyx_dial_recording(user.record_calls, 'record-from-answer'))
         dial.number(
             number,
             statusCallback=status_url,

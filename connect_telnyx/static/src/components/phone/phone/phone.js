@@ -2,6 +2,7 @@
 "use strict"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {PhoneLines} from "./lines"
+import {watchRecording, setRecording} from "./recording"
 import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
 import {MiniPhone} from "./mini"
@@ -95,7 +96,7 @@ export class Phone extends Component {
             isDisplay: false,
             isDisplayLastState: false,
             isMicrophoneMute: false,
-            isHeld: false,
+            isHeld: false, capture: null,
             holdPending: false,
             forwardPending: false,
             canForward: false,
@@ -663,6 +664,7 @@ export class Phone extends Component {
                     clearTimeout(line.answerTimeout)
                     line.accepted = true
                     line.started = Date.now()
+                    watchRecording(this, line)
                     if (line === this.session) {
                         this.state.inIncoming = false
                         this.state.phone_status = this.status.accepted
@@ -685,6 +687,7 @@ export class Phone extends Component {
         const second = this.lines.other
         this.state.otherLine = second ? {
             number: second.number, waiting: !second.accepted, elapsed: second.elapsed,
+            recording: second.capture?.state === "on",
         } : null
         this.state.hasConsultation = Boolean(second && this.consultation)
         this.state.canForward = Boolean(this.session?.accepted && this.session.incoming &&
@@ -697,7 +700,7 @@ export class Phone extends Component {
         Object.assign(this.state, {
             isContactList: false, isForward: false, isTransfer: false,
             holdPending: false, forwardPending: false, showSecondDial: false, choices: [],
-            isHeld: line.held, isMicrophoneMute: line.micMuted,
+            isHeld: line.held, isMicrophoneMute: line.micMuted, capture: line.capture || null,
             callerId: line.callerId, callPhoneNumber: line.number, isPartner: line.isPartner,
             inIncoming: line.incoming && !line.accepted,
             phone_status: line.accepted ? this.status.accepted :
@@ -988,6 +991,7 @@ export class Phone extends Component {
     async endCall() {
         this.state.health.busy = false
         this.state.controlledBy = ""
+        this.state.capture = null
         this.state.isHeld = false
         this.state.holdPending = false
         this.state.forwardPending = false
@@ -1287,6 +1291,11 @@ export class Phone extends Component {
         this.state.isForward = true
         this.state.isContacts = true
         this.bus.trigger('busContactSetState', {isForward: true, isContactMode: true})
+    }
+
+    _record(start) {
+        if (this.state.remote) return this.peers.command(start ? "record" : "stopRecording")
+        return setRecording(this, start)
     }
 
     _onClickHold() {

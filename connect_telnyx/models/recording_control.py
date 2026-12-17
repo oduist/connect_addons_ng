@@ -1,0 +1,198 @@
+"""Telnyx TeXML controls for one answered WebRTC channel (ADR-077)."""
+import logging
+import re
+from urllib.parse import quote, urljoin
+
+from odoo import api, fields, models
+from odoo.exceptions import UserError
+
+from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .queue_agent import SIGNED_DOMAIN
+
+ADMIN = 'connect.group_admin'
+UUID = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', re.I)
+_logger = logging.getLogger(__name__)
+
+
+class RecordingChannel(models.Model):
+    _inherit = 'connect.channel'
+
+    telnyx_capture_policy = fields.Char(groups=ADMIN, readonly=True, copy=False)
+    telnyx_browser_callback = fields.Boolean(groups=ADMIN, readonly=True, copy=False)
+    telnyx_rtc_uuid = fields.Char(groups=ADMIN, readonly=True, copy=False, index=True)
+    telnyx_capture_verified = fields.Boolean(groups=ADMIN, readonly=True, copy=False)
+    telnyx_capture_revision = fields.Integer(groups=ADMIN, readonly=True, copy=False)
+    telnyx_capture_sid = fields.Char(groups=ADMIN, readonly=True, copy=False)
+
+    def _telnyx_capture_leg(self, params):
+        if not self:
+            return
+        vals = {}
+        if not self.telnyx_capture_policy:
+            vals['telnyx_capture_policy'] = (
+                self.parent_channel.telnyx_capture_policy
+                or self.env['connect.settings'].get_param('telnyx_recording_policy') or 'legacy')
+        if (self.env.context.get('telnyx_signed_domain') is SIGNED_DOMAIN
+                and self.env.uid == self.env.ref('connect.user_connect_webhook').id
+                and params.get('CallStatus') == 'in-progress' and self.status == 'in-progress'):
+            vals['telnyx_capture_verified'] = True
+            rtc_id = params.get('SipHeader_X-RTC-CALLID') or ''
+            actor = self.caller_pbx_user
+            caller = actor._telnyx_caller(params).removeprefix('sip:').partition('@')[0]
+            target = (params.get('To') or '').removeprefix('sip:').partition('@')
+            if (not self.telnyx_rtc_uuid and actor and actor.telnyx_client_enabled
+                    and actor.telnyx_client_username == caller
+                    and self.technical_direction == 'inbound' and not self.parent_sid
+                    and re.fullmatch(r'\+?\d{1,15}', target[0])
+                    and actor.telnyx_domain.domain_name == target[2] and UUID.fullmatch(rtc_id)):
+                vals['telnyx_rtc_uuid'] = rtc_id.lower()
+        if self.status in CALL_END_STATUSES and self.recording_state in ('starting', 'on', 'stopping'):
+            vals['recording_state'] = 'off'
+        if vals:
+            self.write(vals)
+
+    @api.model
+    def _telnyx_recording_leg(self, payload, lock=False):
+        user = self.env.user
+        sid, rtc_id = payload.get('channel_sid'), payload.get('rtc_id')
+        if (not (user.has_group('connect.group_user') or user.has_group(ADMIN))
+                or bool(sid) == bool(rtc_id) or user.share):
+            return self.browse()
+        if rtc_id and isinstance(rtc_id, str) and UUID.fullmatch(rtc_id):
+            domain = [('telnyx_rtc_uuid', '=', rtc_id.lower()), ('caller_user', '=', user.id)]
+        elif sid and isinstance(sid, str) and len(sid) <= 512:
+            domain = [('sid', '=', sid)]
+        else:
+            return self.browse()
+        # UUID is a private lookup key. Always check record rules before
+        # reading or returning any information about a candidate.
+        channel = self.sudo().search(domain, limit=2)
+        if len(channel) != 1 or not self.browse(channel.id).has_access('read'):
+            return self.browse()
+        if lock:
+            channel._consult_lock()
+        call = channel.call
+        if (not call or not call.telnyx_logged or not call.with_user(user).has_access('read')
+                or call.status in CALL_END_STATUSES or channel.status != 'in-progress'
+                or not channel.telnyx_capture_verified or channel.telnyx_forward_status
+                or call.telnyx_ai_conversation_id or call.telnyx_mailbox_sid):
+            return self.browse()
+        if rtc_id or channel.telnyx_browser_callback:
+            employee = channel.caller_pbx_user
+            if (channel.caller_user != user or channel.parent_channel
+                    or channel.technical_direction != ('inbound' if rtc_id else 'outbound-api')):
+                return self.browse()
+        else:
+            employee = channel.called_pbx_user
+            parent = channel.parent_channel
+            login = (channel.called or '').removeprefix('sip:').partition('@')[0]
+            if (channel.called_user != user or not parent or parent.call != call
+                    or parent.status != 'in-progress' or channel.technical_direction != 'inbound'
+                    or login != employee.telnyx_client_username):
+                return self.browse()
+        if (not employee or not employee.active or employee.user != user
+                or not employee.telnyx_client_enabled or not employee.telnyx_client_username
+                or employee.telnyx_practice or employee.user.company_id not in self.env.companies):
+            return self.browse()
+        return channel
+
+    def _telnyx_capture_snapshot(self):
+        if not self:
+            return {'state': 'unavailable', 'supported': False}
+        policy = self.telnyx_capture_policy
+        settings = self.env['connect.settings']
+        state = self.recording_state or 'off'
+        manual = policy == 'user'
+        if not manual:
+            if self.parent_channel.recording_state in ('on', 'error'):
+                state = self.parent_channel.recording_state
+            if state == 'off' and policy == 'mandatory':
+                state = 'automatic'
+        allow = manual and (
+            state in ('on', 'starting', 'stopping', 'error')
+            or (settings.get_param('telnyx_recording_policy') == 'user'
+                and settings.get_param('telnyx_verify_requests')))
+        return {'supported': bool(allow), 'state': state, 'revision': self.telnyx_capture_revision}
+
+    @api.model
+    def _softphone_recording_state_telnyx(self, payload):
+        return self._telnyx_recording_leg(payload)._telnyx_capture_snapshot()
+
+    @api.model
+    def _softphone_recording_start_telnyx(self, payload):
+        return self._telnyx_change_recording(payload, start=True)
+
+    @api.model
+    def _softphone_recording_stop_telnyx(self, payload):
+        return self._telnyx_change_recording(payload, start=False)
+
+    @api.model
+    def _telnyx_change_recording(self, payload, start):
+        pending = 'starting' if start else 'stopping'
+        with self.env.registry.cursor() as cr:
+            worker = api.Environment(cr, self.env.uid, self.env.context)['connect.channel']
+            channel = worker._telnyx_recording_leg(payload, lock=True)
+            snapshot = channel._telnyx_capture_snapshot()
+            if (not snapshot['supported'] or snapshot['state'] != ('off' if start else 'on')
+                    or type(payload.get('revision')) is not int
+                    or payload['revision'] != channel.telnyx_capture_revision):
+                raise UserError('Recording controls have changed. Check the selected phone line.')
+            settings = channel.env['connect.settings']
+            settings._telnyx_check_binding()
+            account = settings.get_param('telnyx_account_sid')
+            if not account or not settings.get_param('api_url'):
+                raise UserError('Configure the Telnyx account and callback address first.')
+            channel_id, sid = channel.id, channel.sid
+            revision = channel.telnyx_capture_revision + 1
+            previous = channel.telnyx_capture_sid
+            if not start and not previous:
+                raise UserError('The active recording is unknown.')
+            channel.write({'recording_state': pending, 'telnyx_capture_revision': revision,
+                           'telnyx_capture_sid': False if start else previous})
+            callback = urljoin(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
+
+        # Another tab or a retried RPC now sees the committed transition.
+        path = 'texml/Accounts/{}/Calls/{}/Recordings'.format(quote(account, safe=''), quote(sid, safe=''))
+        if start:
+            data = {'PlayBeep': 'true', 'RecordingChannels': 'dual', 'RecordingTrack': 'both',
+                    'RecordingStatusCallback': callback, 'RecordingStatusCallbackEvent': 'completed',
+                    'RecordingStatusCallbackMethod': 'POST'}
+        else:
+            path += '/' + quote(previous, safe='')
+            data = {'Status': 'stopped'}
+        try:
+            result = self.env['connect.settings'].sudo()._telnyx_api_request(
+                'POST', path + '.json', payload=data, form=True, timeout=7)
+            rid = result.get('sid') or ''
+            confirmed = bool(result.get('call_sid') == sid and UUID.fullmatch(rid)
+                             and (start or rid == previous)
+                             and result.get('status') == ('in-progress' if start else 'stopped'))
+        except (UserError, ValueError, TypeError, AttributeError):
+            confirmed = False
+        if not confirmed:
+            _logger.warning('No confirmation of Telnyx recording %s on channel %d', pending, channel_id)
+
+        with self.env.registry.cursor() as cr:
+            channel = api.Environment(cr, self.env.uid, self.env.context)['connect.channel'].sudo().browse(channel_id)
+            channel._consult_lock()
+            if channel.telnyx_capture_revision == revision and channel.recording_state == pending:
+                if confirmed:
+                    finished = not start or channel.env['connect.recording'].search_count([
+                        ('telnyx_recording_id', '=', rid), ('channel', '=', channel.id)], limit=1)
+                    channel.write({'recording_state': 'off' if finished else 'on', 'telnyx_capture_sid': rid})
+                else:
+                    channel.recording_state = 'error'
+            return channel._telnyx_capture_snapshot()
+
+    def _telnyx_recording_event(self, rid, status):
+        self.ensure_one()
+        if self.telnyx_capture_policy == 'user':
+            # A late completion of a previous segment has no authority over
+            # a pending start or over another recording on the same line.
+            if rid == self.telnyx_capture_sid and status in ('completed', 'absent'):
+                self.recording_state = 'off'
+            return
+        if status == 'in-progress' and self.status == 'in-progress':
+            self.write({'telnyx_capture_sid': rid, 'recording_state': 'on'})
+        elif (not self.telnyx_capture_sid or self.telnyx_capture_sid == rid) and status in ('completed', 'absent'):
+            self.recording_state = 'off' if status == 'completed' else 'error'

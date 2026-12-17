@@ -1087,3 +1087,27 @@ talking. Only the separate phone window or first tab needs to stay open.
 An agent must allow microphone access to the site. On a browser without
 tab coordination, use one Odoo tab. Separate devices and browser profiles
 remain separate phones.
+
+## Choose a recording policy
+
+In **Telnyx → Settings → Telnyx API → Calls**, set **Conversation recording**.
+
+| Setting | What Connect does |
+|---|---|
+| Use route settings | Keeps the existing recording switches for employees, call flows, groups and queues. This is the upgrade default. |
+| Off | Omits ordinary recording instructions and disables manual starts. |
+| Mandatory | Requests automatic recording when a generated Dial connects. Employees cannot stop it. |
+| Operator choice | An employee can start and stop recording on their own active web phone. No automatic start. |
+
+For manual operation configure the API URL, account SID, verified webhooks
+and authorize the database under **Review and sync account**. A browser
+callback must target the web phone. A hardphone, an unverified call and a
+practice phone have no manual controls. Changes apply to new calls. An
+employee can still stop a segment they started before the change.
+
+Voicemail, AI assistants, custom TeXML and independent carrier settings
+have their own recording behavior. Review them separately. A mandatory
+policy requests capture and cannot guarantee that the carrier will deliver
+a file. Test delivery and arrange appropriate caller notices before use.
+The manual start requests a beep. If confirmation is lost, check the
+current call and recordings in Telnyx before taking further action.

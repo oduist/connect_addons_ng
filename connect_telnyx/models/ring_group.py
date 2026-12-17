@@ -1,6 +1,5 @@
 """Named groups share the Telnyx phone and schedule adapters."""
 import time
-from urllib.parse import urljoin
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
@@ -113,15 +112,11 @@ class RingGroup(models.Model):
                     step['index'] = index
                     self._save_step(call, step)
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
-                attrs = {}
-                if self.record_calls:
-                    attrs.update(record='record-from-answer-dual',
-                                 recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'))
                 response = VoiceResponse()
                 response.append(adapter._build_dial(
                     api_url, caller, uris,
                     f'telnyx/webhook/{self._name}/call_action/{self.id}?step={index}',
-                    timeout=timeout, **attrs))
+                    timeout=timeout, record_calls=self.record_calls))
                 return response
             if replay or step['parallel']:
                 break

@@ -226,12 +226,9 @@ class Queue(models.Model):
             users = self.env['connect.user'].browse(step['agents']).exists()
             uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'))
             if uris:
-                attrs = {}
-                if self.record_calls or self.ring_group.record_calls:
-                    attrs.update(record='record-from-answer-dual',
-                                 recordingStatusCallback=urljoin(base, 'telnyx/webhook/recordingstatus'))
-                response.append(adapter._build_dial(base, step['caller'], uris, path,
-                                                    timeout=step['seconds'], **attrs))
+                response.append(adapter._build_dial(
+                    base, step['caller'], uris, path, timeout=step['seconds'],
+                    record_calls=self.record_calls or self.ring_group.record_calls))
                 return response
             return hangup()
         seconds = step['seconds']

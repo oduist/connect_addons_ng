@@ -242,3 +242,20 @@ tab then registers for future calls. There is no automatic redial.
 When a caller's number belongs to several visible customers, the phone
 leaves the name blank. Select the intended contact from search to see
 their related records.
+
+## Record part of a conversation
+
+If your administrator lets you choose, wait for the other party to answer
+and select **Record**. You will see **Starting recording** until Telnyx
+confirms. A red **Recording** indicator means capture is active. Select
+**Stop** to finish the segment. You can start another one on the same call.
+Open the call history to listen once Telnyx has delivered the file.
+
+The button follows the selected line. Holding a call leaves recording
+running. You can stop an existing recording while on hold. Each side
+of a transfer has its own channel. Check the indicator again after switching.
+
+**Automatic recording requested** means your administrator requires
+recording and confirmation is pending. **Recording status unknown** means
+the phone could not confirm what happened. Treat the line as potentially
+recorded and tell your administrator. Avoid starting another recording.

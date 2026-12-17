@@ -79,6 +79,8 @@ export class MiniPhone {
             s.callerId.partnerName ? line.number : "",
             s.inIncoming ? _t("Incoming call") : s.isHeld ? _t("On hold") : s.callDurationTime || _t("Connecting"),
             s.otherLine?.waiting ? _t("Second caller waiting") : "",
+            s.capture?.state === "on" ? _t("Recording") : "",
+            s.capture?.state === "error" ? _t("Recording unconfirmed") : "",
         ].filter(Boolean).join(" · ")
         this.answer.hidden = !s.inIncoming
         this.mute.hidden = this.hold.hidden = !line.accepted

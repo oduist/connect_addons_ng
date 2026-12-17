@@ -494,11 +494,8 @@ class User(models.Model):
 
     def _telnyx_dial_phones(self, response, request, params, devices, timeout):
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        attrs = {}
-        if self.record_calls:
-            attrs.update(
-                record='record-from-answer-dual' if 'sip' in devices else 'record-from-answer',
-                recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'))
+        attrs = self.env['connect.settings']._telnyx_dial_recording(
+            self.record_calls, 'record-from-answer-dual' if 'sip' in devices else 'record-from-answer')
         dial = Dial(
             callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
             action=params.get('dial_action_url') or urljoin(
@@ -528,10 +525,7 @@ class User(models.Model):
             return
         settings = self.env['connect.settings'].sudo()
         api_url = settings.get_param('api_url')
-        attrs = {}
-        if self.record_calls:
-            attrs.update(record='record-from-answer',
-                         recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'))
+        attrs = settings._telnyx_dial_recording(self.record_calls, 'record-from-answer')
         dial = Dial(callerId=caller_id, timeout=self.telnyx_backup_timeout,
                     timeLimit=int(settings.get_param('call_duration_limit')), **attrs)
         dial.number(number, statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'),

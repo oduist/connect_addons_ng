@@ -38,3 +38,4 @@ from . import dashboard
 from . import device
 from . import directory
 from . import agenda
+from . import recording_control

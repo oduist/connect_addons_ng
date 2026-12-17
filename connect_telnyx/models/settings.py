@@ -142,6 +142,12 @@ class Settings(models.Model):
     telnyx_verify_requests = fields.Boolean(
         default=True, string="Verify Telnyx Requests"
     )
+    telnyx_recording_policy = fields.Selection([
+        ('legacy', 'Use route settings'), ('off', 'Off'),
+        ('mandatory', 'Mandatory'), ('user', 'Operator choice'),
+    ], required=True, default='legacy', string='Conversation recording',
+       help='Applies to Connect-generated Telnyx conversations. Voicemail, custom TeXML '
+            'and AI assistants have separate settings. Operator choice requires signed webhooks.')
     telnyx_fetch_call_prices = fields.Boolean(
         default=False,
         string="Fetch Call Prices",
@@ -430,8 +436,25 @@ class Settings(models.Model):
         return Telnyx(api_key=api_key, public_key=public_key or None)
 
     @api.model
+    def _telnyx_auto_record(self, route):
+        policy = self.sudo().get_param('telnyx_recording_policy') or 'legacy'
+        return bool(route) if policy == 'legacy' else policy == 'mandatory'
+
+    @api.model
+    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual'):
+        if not self._telnyx_auto_record(route):
+            return {}
+        attrs = {
+            'record': mode,
+            'recordingStatusCallback': urljoin(self.get_param('api_url'), 'telnyx/webhook/recordingstatus'),
+        }
+        if mode != 'record-from-start':
+            attrs['recordingStatusCallbackEvent'] = 'in-progress completed absent'
+        return attrs
+
+    @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
-                           timeout=20):
+                            timeout=20, form=False):
         """Call Telnyx v2 endpoints not consistently exposed by SDK releases.
 
         The account key never appears in error messages or debug output.  The
@@ -456,9 +479,9 @@ class Settings(models.Model):
                 headers={
                     "Authorization": "Bearer {}".format(api_key),
                     "Accept": "application/json",
-                    "Content-Type": "application/json",
+                    "Content-Type": "application/x-www-form-urlencoded" if form else "application/json",
                 },
-                json=payload,
+                **({'data': payload} if form else {'json': payload}),
                 params=params,
                 timeout=timeout,
                 allow_redirects=False,
@@ -903,7 +926,12 @@ class Settings(models.Model):
             texml = self.get_telnyx_external_call_route(
                 number, callerId, status_url
             )
-        record = connect_user.record_calls
+        # A generated Dial already records the bridge in mandatory mode.
+        # Avoid creating a second copy on the browser callback as well.
+        policy = self.sudo().get_param('telnyx_recording_policy') or 'legacy'
+        record = self._telnyx_auto_record(connect_user.record_calls)
+        if exten and (policy == 'mandatory' or 'record="record-from-' in str(texml)):
+            record = False
         record_status_url = urljoin(api_url, "telnyx/webhook/recordingstatus")
         texml_url = urljoin(api_url, "telnyx/webhook/callaction")
         debug(self, 'Originate destination TeXML: {}'.format(texml))
@@ -931,7 +959,7 @@ class Settings(models.Model):
                 'Record': True,
                 'RecordingChannels': 'dual',
                 'RecordingStatusCallback': record_status_url,
-                'RecordingStatusCallbackEvent': 'completed',
+                'RecordingStatusCallbackEvent': 'in-progress completed absent',
             })
         response = self._telnyx_api_request(
             'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
@@ -949,6 +977,8 @@ class Settings(models.Model):
                     "sid": channel_sid,
                     "technical_direction": "outbound-api",
                     "telnyx_agenda_source": agenda,
+                    "telnyx_capture_policy": policy,
+                    "telnyx_browser_callback": method == 'client',
                     "caller_user": user.id,
                     "caller_pbx_user": connect_user.id,
                     "partner": partner_id,

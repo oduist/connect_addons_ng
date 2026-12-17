@@ -121,10 +121,7 @@ class ConsultChannel(models.Model):
         settings = self.env['connect.settings']
         base = settings.get_param('api_url')
         action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
-        attrs = {}
-        if self.called_pbx_user.record_calls:
-            attrs.update(record='record-from-answer-dual',
-                         recordingStatusCallback=urljoin(base, 'telnyx/webhook/recordingstatus'))
+        attrs = settings._telnyx_dial_recording(self.called_pbx_user.record_calls)
         response = VoiceResponse()
         dial = Dial(callerId=cid, action=urljoin(base, action), timeout=30,
                     timeLimit=settings.get_param('call_duration_limit'), **attrs)
@@ -279,10 +276,9 @@ class ConsultChannel(models.Model):
         base = settings.get_param('api_url')
         response = VoiceResponse()
         dial = Dial(timeLimit=settings.get_param('call_duration_limit'))
-        attrs = {}
-        if self.called_pbx_user.record_calls or self.telnyx_consult_peer.called_pbx_user.record_calls:
-            attrs.update(record='record-from-start',
-                         recordingStatusCallback=urljoin(base, 'telnyx/webhook/recordingstatus'))
+        attrs = settings._telnyx_dial_recording(
+            self.called_pbx_user.record_calls or self.telnyx_consult_peer.called_pbx_user.record_calls,
+            'record-from-start')
         dial.conference(self.telnyx_consult_room, startConferenceOnEnter=not recipient,
                         endConferenceOnExit=True, beep=False, maxParticipants=2,
                         statusCallback=urljoin(base, f'telnyx/webhook/consultation/{self.id}'),

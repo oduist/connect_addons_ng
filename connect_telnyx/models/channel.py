@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 import logging
-from urllib.parse import urljoin
 
 from markupsafe import escape
 
@@ -70,13 +69,10 @@ class Channel(models.Model):
         if not uris:
             return None
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        attrs = {}
-        if employee.record_calls:
-            attrs.update(record='record-from-answer-dual',
-                         recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'))
         response = VoiceResponse()
         caller = self.called_pbx_user.telnyx_exten.number if consulting else parent.caller
-        response.append(adapter._build_dial(api_url, caller or parent.caller, uris, action, timeout=timeout, **attrs))
+        response.append(adapter._build_dial(
+            api_url, caller or parent.caller, uris, action, timeout=timeout, record_calls=employee.record_calls))
         return response
 
     @api.model
@@ -118,6 +114,7 @@ class Channel(models.Model):
                 or (before == 'completed' and status != 'completed')))
             or (status in progress and progress.get(before, -1) > progress[status])))
         leg = current if replay else self.process_channel_event(generic)
+        leg.sudo()._telnyx_capture_leg(params)
         if status and status in (*CALL_END_STATUSES, *progress):
             event = {'status': status, 'seconds': generic['duration']}
             history = leg.sudo().telnyx_events or []
