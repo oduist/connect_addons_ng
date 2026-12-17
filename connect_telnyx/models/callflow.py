@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 import re
+from time import monotonic
 from urllib.parse import urljoin
 from odoo import fields, models, api
 from odoo.exceptions import ValidationError
@@ -9,7 +10,7 @@ from odoo.addons.connect.models.settings import debug
 from .schedule import check_ranges, render_closed
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT
 from .texml_response import Gather, VoiceResponse, Dial, pretty_xml
-from .utils import dial_outcome, find_partner_matches
+from .utils import REGISTRATION_BUDGET, dial_outcome, find_partner_matches
 
 logger = logging.getLogger(__name__)
 
@@ -177,8 +178,9 @@ class CallFlow(models.Model):
             ('user.share', '=', False),
         ], limit=1)
 
-    def _get_ring_uris(self, users, caller_id):
+    def _get_ring_uris(self, users, caller_id, *, check_registration=False):
         uris = []
+        deadline = monotonic() + REGISTRATION_BUDGET
         # The WebRTC SDK may strip the leading '+' from its caller number.
         client_headers = []
         if re.fullmatch(r'\+[1-9][0-9]{1,14}', caller_id or ''):
@@ -195,7 +197,7 @@ class CallFlow(models.Model):
                 else:
                     username = user.telnyx_client_username
                     headers = client_headers
-                if username:
+                if username and not (check_registration and user._telnyx_device_offline(username, deadline)):
                     uris.append(user._telnyx_credential_uri(username, headers))
         return uris
 
@@ -214,7 +216,7 @@ class CallFlow(models.Model):
             if path and (salesperson.id in path or call.telnyx_salesperson_flow):
                 # A forwarded call must not start another salesperson loop.
                 return self._render_standard_flow(request)
-            uris = self._get_ring_uris(salesperson, caller_id)
+            uris = self._get_ring_uris(salesperson, caller_id, check_registration=bool(call))
             response = VoiceResponse()
             if uris:
                 if call and not call.telnyx_salesperson_flow:

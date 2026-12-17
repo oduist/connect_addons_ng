@@ -404,7 +404,11 @@ The three `telnyx_{busy,no_answer,unreachable}_action` selections default to
 select voicemail, the validated personal assistant, a corresponding
 `telnyx_*_exten` destination or hangup. Direct Dial action URLs carry
 `attempt_id`, scoped to the call and user. Older URLs use `DialCallSid`.
-Each `connect.telnyx.user_callflow_call` stores its outcome. After all phones
+When at least one rule is customized, use `_telnyx_registration_status`
+before a new employee Dial (0.8 s budget per step, unknown state remains
+dialable). Direct attempts store `offline` when skipped for registration,
+so replays do not probe the device again. All other attempts store their
+Dial outcome on `connect.telnyx.user_callflow_call`. After all phones
 are exhausted, no-answer takes precedence over busy, then unreachable
 (failed or canceled child on a live parent, or no usable device). Replays
 reuse a pending attempt. A completed child or ended parent stops routing.

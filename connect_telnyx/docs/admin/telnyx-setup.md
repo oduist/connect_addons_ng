@@ -352,6 +352,11 @@ Open **Connect → Users → Call Settings**. Set a separate action for each out
 | On No Answer | A phone rang without an answer | Record voicemail |
 | When Unreachable | No configured device can be dialled, or the attempt failed or was canceled while the caller stayed on the line | Connect a personal AI assistant |
 
+When you customize any rule, Odoo checks SIP registration before trying
+the employee’s phones. It skips confirmed unregistered devices. If the
+check fails, Odoo still tries the phone. If all devices are unregistered,
+**When Unreachable** applies immediately.
+
 For direct calls, Odoo tries all eligible devices in priority order first.
 If devices report different results, **On No Answer** takes precedence over
 **When Busy**, followed by **When Unreachable**. A failed attempt alone

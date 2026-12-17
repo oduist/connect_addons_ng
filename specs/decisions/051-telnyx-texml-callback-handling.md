@@ -162,7 +162,12 @@ on each attempt. A phone that rang without an answer takes precedence over a
 busy phone, which takes precedence over an unreachable one. Otherwise, a
 disconnected last device would mask the result on a reachable phone. A
 failed or canceled child leg on a live parent means unreachable for this
-attempt only. No registration lookup is required in the webhook.
+attempt only. Telnyx has no separate offline Dial status. When employee
+rules are customized, check SIP registration before trying a new device
+so a disconnected phone cannot turn into a no-answer timeout. Skip only
+confirmed offline phones. Bound the checks per routing step and still dial
+on API errors or unknown state. Keep the existing default path, generic
+groups, previews and repeated direct Dial instructions free of lookups.
 
 A salesperson Dial rings devices together and uses its single Dial result.
 Apply overrides to the salesperson originally rung. Inherit the existing

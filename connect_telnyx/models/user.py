@@ -562,29 +562,13 @@ class User(models.Model):
                 ('call', '=', call.id), ('callflow.user', '=', self.id),
             ], order='id')
             if reason and (done or request.get('attempt_id')):
-                sid = request.get('DialCallSid') or request.get('DialCallSidLegacy')
-                key = request.get('attempt_id')
-                if key:
-                    attempt = done.filtered(lambda item: str(item.id) == str(key))
-                else:
-                    attempt = done.filtered(lambda item: sid and item.dial_sid == sid) or done[-1]
-                if not attempt or (attempt.dial_sid and sid and attempt.dial_sid != sid):
-                    response.hangup()
-                    return response.to_xml()
-                if not attempt.outcome:
-                    attempt.write({'dial_sid': sid, 'outcome': reason})
-                elif attempt != done[-1] and done[-1].outcome:
-                    # An older retry must not restart a finished next leg.
+                if not done._record_outcome(request, reason):
                     response.hangup()
                     return response.to_xml()
             elif not done and not reason and self.greeting_message:
                 self.get_telnyx_greeting_message(response)
 
-            pending = done.filtered(lambda item: not item.outcome)[:1]
-            if not pending and (not reason or done):
-                next_flow = (callflows - done.callflow)[:1]
-                if next_flow:
-                    pending = attempts.create({'call': call.id, 'callflow': next_flow.id})
+            pending = done._next_attempt(call, callflows) if done or not reason else attempts
             if pending and pending.callflow in callflows:
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 params.setdefault('dial_action_url', urljoin(
@@ -672,6 +656,26 @@ class User(models.Model):
             },
             timeout=timeout,
         )
+
+    def _telnyx_device_offline(self, username, deadline):
+        """An unknown registration must never suppress a configured phone."""
+        self.ensure_one()
+        if all(self[f'telnyx_{key}_action'] == 'default' for key, _label in DIAL_OUTCOMES):
+            return False
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            return False
+        try:
+            status = self._telnyx_registration_status(username, timeout=remaining)
+        except ValidationError:
+            logger.warning('Registration unknown for Telnyx user %s, trying the phone', self.id)
+            return False
+        if not isinstance(status, dict):
+            return False
+        state = status.get('sip_registration_status')
+        if status.get('registered') is True or state == 'registered':
+            return False
+        return status.get('registered') is False or state in ('not_registered', 'unregistered')
 
     def _telnyx_transfer_target(self, check_registration=True, deadline=None):
         """Select the best SIP/WebRTC credential for an AI warm transfer.

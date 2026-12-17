@@ -4,6 +4,8 @@ from odoo.addons.connect.models.res_partner import format_number
 
 
 REDACTED = '[redacted]'
+REGISTRATION_BUDGET = 0.8
+# Highest priority first when multiple devices report different outcomes.
 DIAL_OUTCOMES = [('no_answer', 'No answer'), ('busy', 'Busy'), ('unreachable', 'Unreachable')]
 
 
