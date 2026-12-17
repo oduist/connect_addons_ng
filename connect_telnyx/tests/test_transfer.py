@@ -15,6 +15,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.settings = cls.env['connect.settings'].sudo()
         cls.settings.set_param('telnyx_account_sid', 'test-account')
         cls.operator = cls._create_web_phone_user('tnx_operator')
         cls.target = cls._create_web_phone_user('tnx_recipient')
