@@ -39,6 +39,11 @@ class Call(models.Model):
     ], default='phone', index=True)
     status = fields.Char(readonly=True)
     duration = fields.Integer(string='Seconds', readonly=True)
+    average_seconds = fields.Float(
+        string='Average seconds', compute='_compute_average_seconds', store=True, aggregator='avg')
+    contact_country = fields.Many2one(
+        related='partner.country_id', string='Contact country', store=True)
+    recording_ids = fields.One2many('connect.recording', 'call', readonly=True)
     duration_minutes = fields.Float(string='Minutes', compute='_get_duration_human', store=True)
     duration_human = fields.Char(compute='_get_duration_human', string='Duration', store=True)
     caller_pbx_user = fields.Many2one('connect.user', ondelete='set null', string='Caller PBX User', readonly=True)
@@ -228,6 +233,11 @@ class Call(models.Model):
                 rec.voicemail_icon = '<span class="fa fa-envelope-o"/>'
             else:
                 rec.voicemail_icon = ''
+
+    @api.depends('duration')
+    def _compute_average_seconds(self):
+        for call in self:
+            call.average_seconds = call.duration or 0
 
     @api.depends('duration')
     def _get_duration_human(self):

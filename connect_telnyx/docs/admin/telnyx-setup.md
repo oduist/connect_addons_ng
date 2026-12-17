@@ -658,3 +658,10 @@ phone once on a failed Dial. Keep the signed transfer webhook reachable
 on the same API host. The recipient’s recording setting applies to the
 new Dial. An external number, group or menu cannot be entered as an
 employee transfer. See [Transfer an incoming call](../user/web-phone.md#transfer-an-incoming-call).
+
+### Call Analysis
+
+The Telnyx report follows the same access and company filters as Connect
+Call Analysis. It works with price collection disabled. No price total is
+calculated across currencies. Historical calls without identifiable Telnyx
+data are excluded. Fallback reasons are captured on new personal routes.

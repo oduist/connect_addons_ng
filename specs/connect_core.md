@@ -926,3 +926,14 @@ IDs after audio deletion. Repeated synchronization skips unchanged text.
 License refresh stores the advertised release in
 `ir.module.module.oduist_catalog_version`. Only Odoo manages the installed
 database version in `latest_version`.
+
+### Call Analysis
+
+The Calls submenu opens a pivot, graph, read-only calendar or the existing
+list/form on `connect.call`. The action limits company-specific partners to
+the selected companies and retains shared and unmatched calls. Standard call
+record rules apply to all aggregations. The pivot counts call IDs, sums
+`duration` and averages the stored Float `average_seconds` (including zero
+seconds). `contact_country` follows the current partner country and
+`recording_ids` is the inverse of `connect.recording.call`. The calendar
+uses `create_date`. Providers extend the search view for their own outcomes.

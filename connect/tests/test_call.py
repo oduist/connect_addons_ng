@@ -202,3 +202,24 @@ class TestCall(ConnectTestCommon):
         result = self.call.with_user(self.basic_user).sudo().get_widget_calls(
             [('id', '=', self.call.id)])
         self.assertEqual(result[0]['called_users'][0], self.basic_user.id)
+
+    def test_analysis_uses_one_duration_per_call(self):
+        second = self._create_call(duration=20)
+        calls = self.call | second
+        self.env['connect.channel'].create([
+            {'call': second.id, 'sid': sid} for sid in ('parent-report', 'child-report')])
+        def totals():
+            return calls._read_group([('id', 'in', calls.ids)], [], [
+                '__count', 'duration:sum', 'average_seconds:avg'])
+        self.assertEqual(totals(), [(2, 145, 72.5)])
+        second.duration = 25
+        self.assertEqual(totals(), [(2, 150, 75.0)])
+
+    def test_analysis_recording_filter_and_contact_country(self):
+        self.partner.country_id = self.env.ref('base.pl')
+        self.call.partner = self.partner
+        self.assertEqual(self.call.contact_country, self.partner.country_id)
+        domain = [('id', '=', self.call.id), ('recording_ids', '!=', False)]
+        self.assertFalse(self.call.search(domain))
+        self.env['connect.recording'].create({'call': self.call.id})
+        self.assertEqual(self.call.search(domain), self.call)

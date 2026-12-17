@@ -30,3 +30,16 @@ more while the caller remains connected.
 If the phone reports that it could not confirm the transfer, check whether
 the call is still connected before retrying. This control is for incoming
 calls and internal employee extensions. There is no private consultation.
+
+## Call Analysis
+
+Open **Telnyx → Call Analysis** for counts and durations by direction and
+Telnyx outcome. A transfer with an answer counts once under **Transferred**.
+**Return attempted** means the operator was called back. It does not confirm
+that the operator answered. **Completed without employee attribution** can
+include a menu, announcement or an outgoing call.
+
+Group by **Telnyx fallback reason** to see why the last personal rule ran.
+Do Not Disturb uses Busy. A later answer can change the outcome while the
+original reason remains in the call form. Older calls may have no stored
+reason. The history's original call status stays visible.

@@ -813,3 +813,15 @@ uses `connect.user.telnyx_transfer_directory` without exposing credentials.
 Store `telnyx_forward_to` and `telnyx_forward_status` on the source
 channel. Signed POST `/telnyx/webhook/transfer/<channel_id>` checks the
 parent SID and processes at most one return Dial after explicit failure.
+
+### Call Analysis
+
+The Telnyx action reuses core call analysis with a domain on the stored
+`telnyx_result`. Status callbacks set `telnyx_logged` independently of price
+fetching. Older rows are recognized by Telnyx references, attempts or
+a v3: channel identifier. Terminal calls prefer the latest confirmed
+transfer or return attempt, employee answer, voicemail, AI, personal
+fallback and device outcomes, then the original status. Late events
+recompute the result without adding rows. `telnyx_route_reason` stores the
+last personal fallback independently. Admin-only `telnyx_attempt_ids`
+links existing device attempts. The price field has no default aggregation.

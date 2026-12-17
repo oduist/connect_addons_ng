@@ -510,6 +510,8 @@ class User(models.Model):
     def _telnyx_fallback(self, response, call, reason, request, *, salesperson=False):
         """Return TeXML, or None to resume the salesperson's original flow."""
         self.ensure_one()
+        if call:
+            call.telnyx_route_reason = reason
         action = self[f'telnyx_{reason}_action']
         if action == 'default':
             action = self.telnyx_unavailable_action

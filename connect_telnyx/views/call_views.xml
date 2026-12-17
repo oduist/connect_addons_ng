@@ -8,6 +8,8 @@
             <xpath expr="//page[@name='channels']" position="after">
                 <page name="telnyx" string="Telnyx">
                     <group>
+                        <field name="telnyx_result"/>
+                        <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
                         <field name="telnyx_price"/>
                         <field name="telnyx_price_unit"/>
@@ -25,4 +27,29 @@
             </xpath>
         </field>
     </record>
+    <record id="view_report_telnyx_search" model="ir.ui.view">
+        <field name="name">connect.call.report.telnyx.search</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_call_report_search"/>
+        <field name="arch" type="xml">
+            <filter name="recorded" position="after">
+                <separator/>
+                <filter name="telnyx" string="Telnyx" domain="[('telnyx_result','!=',False)]"/>
+            </filter>
+            <filter name="country" position="after">
+                <filter name="telnyx_result" string="Telnyx outcome" context="{'group_by':'telnyx_result'}"/>
+                <filter name="telnyx_route_reason" string="Telnyx fallback reason" context="{'group_by':'telnyx_route_reason'}"/>
+            </filter>
+        </field>
+    </record>
+    <record id="action_telnyx_report" model="ir.actions.act_window">
+        <field name="name">Telnyx Call Analysis</field>
+        <field name="res_model">connect.call</field>
+        <field name="view_mode">pivot,graph,calendar,list,form</field>
+        <field name="search_view_id" ref="connect.view_call_report_search"/>
+        <field name="domain">[('telnyx_result','!=',False), '|', ('partner.company_id', '=', False), ('partner.company_id', 'in', allowed_company_ids)]</field>
+        <field name="context">{'pivot_row_groupby': ['direction','telnyx_result']}</field>
+    </record>
+    <menuitem id="menu_telnyx_report" name="Call Analysis" parent="menu_connect_telnyx"
+              action="action_telnyx_report" sequence="65"/>
 </odoo>

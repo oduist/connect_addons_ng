@@ -159,3 +159,17 @@ If your administrator configured working schedules for inbound numbers,
 calendar: green *Available* windows, all-day *Closed* markers, plus the
 underlying working-schedule, public-holiday and special-working-day layers.
 Use the search filters to toggle the layers or focus on one schedule.
+
+## Call Analysis
+
+Open **Connect → Calls → Call Analysis**. Each row of the history counts
+once, even when several phones rang. The pivot shows the call count, total
+seconds and average seconds by direction and status. Select a count to
+inspect the calls behind it. Switch to the graph for daily trends or the
+calendar to find a call by date.
+
+Use the search menu to narrow the period, select a direction or show calls
+with recordings. Search by phone, contact, caller, answering employee,
+status or the contact's current country. A call with no linked contact has
+no contact country. Times use the creation date of the call in Odoo.
+Duration includes any waiting time included in the provider's call duration.

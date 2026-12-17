@@ -10,7 +10,7 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .texml_response import VoiceResponse
-from .utils import format_telnyx_debug_payload
+from .utils import DIAL_OUTCOMES, format_telnyx_debug_payload
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,53 @@ AI_CONVERSATION_ERROR_MESSAGES = {
 
 class Call(models.Model):
     _inherit = 'connect.call'
+
+    telnyx_logged = fields.Boolean(copy=False, readonly=True)
+    telnyx_route_reason = fields.Selection(
+        DIAL_OUTCOMES, string='Telnyx fallback reason', readonly=True, copy=False)
+    telnyx_attempt_ids = fields.One2many(
+        'connect.telnyx.user_callflow_call', 'call', readonly=True, groups='connect.group_admin')
+    telnyx_result = fields.Selection([
+        ('active', 'In progress'), ('transferred', 'Transferred'),
+        ('returned', 'Return attempted'), ('answered', 'Employee answered'),
+        ('voicemail', 'Voicemail'), ('assistant', 'AI conversation'),
+        *DIAL_OUTCOMES, ('canceled', 'Canceled'), ('failed', 'Failed'),
+        ('completed', 'Completed without employee attribution'),
+    ], compute='_compute_telnyx_result', store=True, index=True, string='Telnyx outcome')
+
+    @api.depends('status', 'answered_user', 'telnyx_logged', 'telnyx_call_sid',
+                 'telnyx_ai_conversation_id', 'telnyx_voicemail_recording_id',
+                 'channels.sid', 'channels.telnyx_forward_status', 'telnyx_route_reason',
+                 'telnyx_attempt_ids.outcome')
+    def _compute_telnyx_result(self):
+        for call in self:
+            # Older TeXML calls can predate the adapter flag and price collection.
+            transfers = call.channels.filtered('telnyx_forward_status').sorted('id')
+            if not (call.telnyx_logged or call.telnyx_call_sid or transfers
+                    or call.telnyx_ai_conversation_id or call.telnyx_voicemail_recording_id
+                    or call.telnyx_route_reason or call.telnyx_attempt_ids
+                    or any((sid or '').startswith('v3:') for sid in call.channels.mapped('sid'))):
+                result = False
+            elif call.status not in CALL_END_STATUSES:
+                result = 'active'
+            elif transfers and transfers[-1].telnyx_forward_status in ('answered', 'returned'):
+                result = ('transferred' if transfers[-1].telnyx_forward_status == 'answered'
+                          else 'returned')
+            elif call.answered_user:
+                result = 'answered'
+            elif call.telnyx_voicemail_recording_id:
+                result = 'voicemail'
+            elif call.telnyx_ai_conversation_id:
+                result = 'assistant'
+            elif call.telnyx_route_reason:
+                result = call.telnyx_route_reason
+            else:
+                outcomes = set(call.telnyx_attempt_ids.mapped('outcome'))
+                if 'offline' in outcomes:
+                    outcomes.add('unreachable')
+                result = next((key for key, _label in DIAL_OUTCOMES if key in outcomes),
+                              call.status.replace('-', '_'))
+            call.telnyx_result = result
 
     telnyx_ai_assistant = fields.Many2one(
         'connect.telnyx.ai_assistant', string='Telnyx AI Assistant',
@@ -79,7 +126,7 @@ class Call(models.Model):
         help='Telnyx TeXML CallSid for fetching cost information'
     )
     telnyx_price = fields.Float(
-        string='Telnyx Call Price', readonly=True, digits=(10, 3)
+        string='Telnyx Call Price', readonly=True, digits=(10, 3), aggregator=False
     )
     telnyx_price_unit = fields.Char(
         string='Telnyx Price Unit', readonly=True,
@@ -117,6 +164,8 @@ class Call(models.Model):
 
         # Core call processing
         call_id = self.process_call_event(channel, error_data)
+        if channel.call and not channel.call.telnyx_logged:
+            channel.call.telnyx_logged = True
 
         conversation_id = params.get('ConversationId')
         if channel.call and conversation_id:

@@ -90,3 +90,27 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         items = self.operator.with_user(self.operator.user).telnyx_transfer_directory('8250')
         self.assertEqual(items, [{'id': self.target.id, 'name': self.target.name,
                                   'user_id': self.target.user.id, 'exten_number': '8250'}])
+
+    def test_analysis_reclassifies_late_transfer_once(self):
+        self.assertEqual(self.call.telnyx_result, 'active')
+        self.call.write({'status': 'completed', 'answered_user': self.operator.user.id})
+        self.assertEqual(self.call.telnyx_result, 'answered')
+        for status, outcome in [('returned', 'returned'), ('answered', 'transferred')]:
+            self.child.telnyx_forward_status = status
+            self.assertEqual(self.call.telnyx_result, outcome)
+            self.assertEqual(self.call._read_group(
+                [('id', '=', self.call.id)], ['telnyx_result'], ['__count']), [(outcome, 1)])
+
+    def test_analysis_without_price_or_employee(self):
+        call = self.env['connect.call'].create({'status': 'completed'})
+        self.channels.create({'sid': 'other-provider', 'call': call.id})
+        self.assertFalse(call.telnyx_result)
+        call.telnyx_logged = True
+        self.assertEqual(call.telnyx_result, 'completed')
+        call.telnyx_route_reason = 'unreachable'
+        self.assertEqual(call.telnyx_result, 'unreachable')
+        call.telnyx_voicemail_recording_id = 'message'
+        self.assertEqual(call.telnyx_result, 'voicemail')
+        call.answered_user = self.operator.user
+        self.assertEqual(call.telnyx_result, 'answered')
+        self.assertEqual(call.telnyx_route_reason, 'unreachable')

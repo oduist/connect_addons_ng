@@ -116,3 +116,10 @@ Navigate to **Connect > Twilio > Messages > Message Configuration** to configure
 | **Number** | Which inbound number triggers auto-creation. |
 | **Destination** | Target model (res.partner). |
 | **Default Values** | Python dict of default field values for created records. |
+
+## Call Analysis visibility
+
+Call Analysis uses the existing call history permissions. Its menu action
+includes unassigned calls, shared contacts and contacts in the selected
+companies. This filter uses the contact's current company. It does not
+establish ownership for historical calls without a company-specific contact.

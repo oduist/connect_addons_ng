@@ -181,6 +181,7 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.owner.write({'telnyx_dnd_until': now + timedelta(hours=1),
                           'telnyx_busy_action': 'voicemail'})
         self.assertIn('<Record', self.owner.telnyx_render(self._request()))
+        self.assertEqual(self.call.telnyx_route_reason, 'busy')
         self.assertFalse(self.owner._telnyx_transfer_target())
         self.registration.assert_not_called()
         self.owner.telnyx_dnd_until = now
