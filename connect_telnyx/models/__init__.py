@@ -29,3 +29,5 @@ from . import consultation
 from . import flow_version
 from . import flow_router
 from . import inventory
+from . import number_catalog
+from . import number_order

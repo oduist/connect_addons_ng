@@ -972,3 +972,15 @@ database cannot be authorized. A clone with identical identity needs
 Odoo neutralization before startup. Contact-center routing edits stay local.
 DIDs missing from a complete inventory are archived. Ignored rows keep
 their assignments, including when a remote number disappears.
+
+The admin-only catalog uses country coverage, balance, capabilities and
+available numbers. Checkout verifies the exact national digits against
+the returned E.164 inventory. Decimal strings preserve carrier precision
+and unknown costs. `connect.telnyx.number.order`, its `.line` and `.event`
+models have global company rules. Workflow commands own all state changes.
+Confirmed lines claim a unique number. Quoted and confirmed drafts do not
+send carrier requests. A worker commits a claim in a separate transaction
+before the one purchase or advanced-order POST. Recovery only checks the
+order ID or matches its unique customer reference. A partial result retains
+per-line state. Signed, deduplicated POSTs at `/telnyx/webhook/number_order`
+only request reconciliation. Raw carrier payloads stay out of order history.

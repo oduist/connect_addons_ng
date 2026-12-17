@@ -849,3 +849,33 @@ Use an international destination outside this account's DID list.
 5. **Save draft**, check the diagram and select **Publish**. Confirm the
    change. Select a past version from the version list and choose
    **Restore version** to use it for new calls.
+
+## Number catalog and purchases
+
+Only Connect administrators can open **Telnyx → Configuration → Number
+Catalog** and **Number Orders**. Select a country and number type, then
+filter by area, matching digits, capabilities or a consecutive range.
+Coverage is indicative. Review the features returned for each DID.
+
+Add up to ten numbers of the same type and country. **Review quote**
+checks each exact number and creates an order in Odoo. It does not reserve
+the numbers. One-time and recurring totals are separate. Missing prices
+and mixed currencies block a purchase. If the catalog is empty, **Special
+request** saves an advanced order for review. Avoid personal information
+in the description. Telnyx does not guarantee a price for a special request.
+
+Paid operations default to off. Only enable them in **Telnyx Settings**
+after reviewing the account, spending permissions and terms. For each
+order, verify the company, currency, one-time and monthly amounts. Type
+the confirmation shown on the request, then confirm the dialog. Quotes
+expire after 15 minutes. A price or inventory change requires a fresh
+review. You can cancel before submission starts.
+
+Keep **Process confirmed Telnyx number orders** enabled. It rechecks the
+quote, account and balance and saves the submission attempt before sending.
+If the response is lost, use **Check carrier status**. This only reads
+carrier state. Keep the existing order reference and check Mission Control
+before taking any further action. A partial result shows the status of
+each individual number. A signed `number_order.complete` event delivered
+to `/telnyx/webhook/number_order` schedules a status check. Scheduled reads
+also work without a webhook.

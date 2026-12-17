@@ -178,6 +178,15 @@ class ConnectTelnyxController(Controller):
         res = texml.browse(texml_id).render(kw)
         return self._texml_response(res)
 
+    @route('/telnyx/webhook/number_order', methods=['POST'], type='http',
+           auth='public', csrf=False, readonly=False, save_session=False)
+    def number_order_webhook(self, **kw):
+        if self.check_signature():
+            event = self._ai_json_body()
+            if event:
+                self._domain_model('connect.telnyx.number.order')._on_order_notification(event)
+        return ''
+
     @route('/telnyx/webhook/message', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def message_webhook(self, **kw):
         # Telnyx messaging webhooks are v2 JSON envelopes, not form data.

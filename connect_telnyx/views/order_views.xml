@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_telnyx_order_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.order.list</field>
+        <field name="model">connect.telnyx.number.order</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" default_order="id desc">
+                <field name="create_date"/>
+                <field name="reference"/>
+                <field name="mode"/>
+                <field name="country"/>
+                <field name="kind"/>
+                <field name="quantity"/>
+                <field name="upfront"/>
+                <field name="monthly"/>
+                <field name="currency"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="state" widget="badge" decoration-success="state == 'succeeded'"
+                       decoration-warning="state in ('review','changed','partial','requirements')" decoration-danger="state == 'failed'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_telnyx_order_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.order.form</field>
+        <field name="model">connect.telnyx.number.order</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0" delete="0">
+                <header>
+                    <button name="action_refresh_quote" type="object" string="Refresh quote" invisible="state not in ('quoted','changed')"/>
+                    <button name="action_confirm" type="object" string="Confirm purchase" class="btn-primary"
+                            invisible="mode != 'purchase' or state != 'quoted' or not operations_enabled"
+                            confirm="Submit this order to Telnyx? One-time and recurring charges apply."/>
+                    <button name="action_confirm" type="object" string="Submit special request" class="btn-primary"
+                            invisible="mode != 'special' or state != 'quoted' or not operations_enabled"
+                            confirm="Submit this request to Telnyx? Additional fees and recurring charges may apply."/>
+                    <button name="action_reconcile" type="object" string="Check carrier status"
+                            invisible="state not in ('sending','review','submitted','requirements','partial')"/>
+                    <button name="action_cancel" type="object" string="Cancel request" invisible="state not in ('quoted','changed','confirmed')"
+                            confirm="Cancel this request before submission? The history will remain available."/>
+                    <field name="state" widget="statusbar" statusbar_visible="quoted,confirmed,submitted,succeeded"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="reference"/></h1>
+                        <field name="mode" widget="badge"/>
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="operations_enabled or state not in ('quoted','changed')">
+                        Paid operations are disabled. You can check availability, prices and requirements without placing an order.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'changed'">
+                        The price, availability, balance or installation changed. Refresh the quote before confirming again.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="state not in ('sending','review')">
+                        Submission may already have reached Telnyx. Check carrier status using this reference before taking further action.
+                    </div>
+                    <group>
+                        <group string="Request">
+                            <field name="company_id"/>
+                            <field name="country"/>
+                            <field name="kind"/>
+                            <field name="quantity"/>
+                            <field name="area" invisible="mode != 'special'"/>
+                            <field name="requested_features" invisible="mode != 'special'"/>
+                            <field name="comments" invisible="mode != 'special'"/>
+                        </group>
+                        <group string="Quote">
+                            <field name="operations_enabled" invisible="1"/>
+                            <field name="upfront" invisible="mode != 'purchase'"/>
+                            <field name="monthly" invisible="mode != 'purchase'"/>
+                            <field name="currency" invisible="mode != 'purchase'"/>
+                            <div colspan="2" class="text-warning" invisible="mode != 'special'">
+                                Special requests do not have a guaranteed price. Review terms with Telnyx before confirming.
+                            </div>
+                            <field name="quoted_until" invisible="state not in ('quoted','changed')"/>
+                            <field name="challenge" invisible="state != 'quoted' or not operations_enabled"/>
+                            <field name="confirmation" invisible="state != 'quoted' or not operations_enabled"
+                                   readonly="state != 'quoted' or not operations_enabled" placeholder="Enter the exact text above"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="numbers" string="Numbers" invisible="mode != 'purchase'">
+                            <field name="line_ids">
+                                <list create="0" delete="0" edit="0">
+                                    <field name="phone"/>
+                                    <field name="features"/>
+                                    <field name="upfront"/>
+                                    <field name="monthly"/>
+                                    <field name="currency"/>
+                                    <field name="carrier_status"/>
+                                    <field name="requirement_status"/>
+                                    <field name="number_id"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="history" string="History">
+                            <group>
+                                <group>
+                                    <field name="carrier_id"/>
+                                    <field name="carrier_status"/>
+                                    <field name="next_check"/>
+                                </group>
+                                <group>
+                                    <field name="confirmed_at"/>
+                                    <field name="confirmed_by"/>
+                                </group>
+                            </group>
+                            <field name="event_ids">
+                                <list create="0" delete="0" edit="0">
+                                    <field name="create_date" string="Time"/>
+                                    <field name="kind" string="Event"/>
+                                    <field name="user_id"/>
+                                    <field name="provider_event" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_number_catalog" model="ir.actions.client">
+        <field name="name">Number Catalog</field>
+        <field name="tag">connect_telnyx.number_catalog</field>
+    </record>
+    <record id="action_number_orders" model="ir.actions.act_window">
+        <field name="name">Number Orders</field>
+        <field name="res_model">connect.telnyx.number.order</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_number_catalog" name="Number Catalog" parent="menu_telnyx_config"
+              groups="connect.group_admin" sequence="22" action="action_number_catalog"/>
+    <menuitem id="menu_number_orders" name="Number Orders" parent="menu_telnyx_config"
+              groups="connect.group_admin" sequence="23" action="action_number_orders"/>
+</odoo>
