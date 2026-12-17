@@ -47,3 +47,22 @@ conversation before number matching and registration, including the
 specific CRM opportunity when several share a number. The source survives
 activity completion. The generic call history must check access before
 remembering or displaying a source document.
+
+## Training and diagnostics
+
+A training operator is a distinct, administrator-selected state on an
+existing Connect user. It requires the live browser and SIP phones to be
+off, no additional phones and no carrier credentials. Do not silently
+remove credentials or change another provider. In this state the browser
+uses a local call object with the ordinary line controls. Never mint a
+token, contact a carrier, dispatch a Telnyx callback, send messages from
+the card or invent a ledger entry for a practice call. Real contact,
+agenda and application forms remain subject to normal permissions.
+Only an explicit microphone check opens the microphone during practice.
+Use this mode with synthetic contacts in a training database.
+
+A live web phone may lack an initial token because provisioning or the
+network failed. Keep the diagnostics visible for configured operators,
+provide an explicit retry and show coarse connection states. Do not put
+carrier errors, credentials or SIP usernames into the status response.
+Prefer the SDK's own recovery while calls are active.
