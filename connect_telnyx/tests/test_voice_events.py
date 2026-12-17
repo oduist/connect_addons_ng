@@ -1,0 +1,99 @@
+"""Replay sanitized per-channel events from the Odoo 19 acceptance lab."""
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+from odoo.tests import tagged
+
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxVoiceEvents(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('telnyx_fetch_call_prices', False)
+        cls.agents = {i: cls._create_web_phone_user(f'trace_agent_{i}') for i in range(1, 6)}
+        cls.traces = json.loads((Path(__file__).parent / 'fixtures' / 'voice_events.json').read_text())
+        cls.calls = cls.env['connect.call']
+
+    @staticmethod
+    def address(employee):
+        return f'sip:{employee.telnyx_client_username}@example.test'
+
+    def replay(self, trace, parent_first):
+        expected = trace['expected']
+        root = f"v3:lab-{trace['name']}-{int(parent_first)}"
+        channels = trace['channels']
+        caller = '+12025550101'
+        number = '+12025550102'
+
+        def send(index, event):
+            status, seconds = event
+            leg = channels[index]
+            request = {
+                'CallSid': root if not index else f'{root}-{index}',
+                'Direction': leg['direction'], 'From': caller, 'To': number,
+                'CallStatus': status, 'CallDuration': str(seconds)}
+            if index:
+                request.update(ParentCallSid=root, To=self.address(self.agents[leg['agent']]))
+            elif expected['direction'] == 'internal':
+                request.update(From=self.address(self.agents[5]))
+            result = self.calls._on_telnyx_call_status(request)
+            # Carrier retries do not duplicate either the channel or the event.
+            self.assertEqual(self.calls._on_telnyx_call_status(request), result)
+            return self.calls.browse(result)
+
+        parent = channels[0]['events']
+        call = send(0, parent[0])
+        if 'queue' in expected:
+            roster = {self.agents[leg['agent']].id for leg in channels[1:]}
+            queue = self.env['connect.telnyx.queue'].create({
+                'name': root, 'direct_agents': [(6, 0, sorted(roster))], 'strategy': 'all'})
+            self.assertIn('<Dial', str(queue.render({'CallSid': root, 'From': caller})))
+        if trace.get('route_reason'):
+            # This input is recorded by the personal router, independently
+            # from carrier progress. The offline case has no child channel.
+            call.telnyx_route_reason = trace['route_reason']
+        if parent_first:
+            for event in parent[1:]:
+                send(0, event)
+        for index, leg in enumerate(channels[1:], 1):
+            for event in leg['events']:
+                self.assertEqual(send(index, event), call)
+        if not parent_first:
+            for event in parent[1:]:
+                send(0, event)
+        self.assertEqual(len(call.channels), len(channels))
+        self.assertEqual(call.direction, expected['direction'])
+        self.assertEqual(call.status, expected['status'])
+        self.assertEqual(call.duration, expected['duration'])
+        self.assertEqual(call.telnyx_result, expected['result'])
+        for index, leg in enumerate(channels):
+            key = root if not index else f'{root}-{index}'
+            stored = call.channels.filtered(lambda row: row.sid == key)
+            self.assertEqual([[e['status'], e['seconds']] for e in stored.telnyx_events], leg['events'])
+            if index:
+                self.assertEqual(stored.parent_channel.sid, root)
+        winners = [leg for leg in channels[1:] if any(e[0] == 'completed' for e in leg['events'])]
+        self.assertLessEqual(len(winners), 1)
+        if winners:
+            self.assertEqual(call.answered_pbx_user, self.agents[winners[0]['agent']])
+        else:
+            self.assertFalse(call.answered_user)
+        if 'queue' in expected:
+            self.assertEqual(call.telnyx_queue_state, expected['queue'])
+            self.assertEqual(call.telnyx_queue_agent, call.answered_pbx_user)
+            self.assertFalse(queue._roster().telnyx_reserved_call)
+
+    def test_captured_progress_and_reordered_end(self):
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
+                patch.object(type(self.calls), 'register_call'), \
+                patch.object(type(self.env['connect.channel']), 'telnyx_connect_notify'), \
+                patch.object(type(self.agents[1]), '_telnyx_registration_status',
+                             return_value={'registered': True}):
+            for trace in self.traces:
+                for parent_first in (False, True):
+                    with self.subTest(case=trace['name'], parent_first=parent_first):
+                        self.replay(trace, parent_first)

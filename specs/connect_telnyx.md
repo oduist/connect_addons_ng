@@ -1292,3 +1292,15 @@ contacts. Omit phone-only memory and remove ineligible transfer labels
 as well as their addresses. Tool writes to contacts, leads, tickets and
 teams require a same-company destination. A request can still be saved
 on the call without linking a contact.
+
+### Replaying voice events
+
+The acceptance matrix in `connect_telnyx/docs/admin/voice-acceptance.md`
+identifies the call paths verified over the network and simulations.
+`tests/fixtures/voice_events.json` contains an allowlisted timeline per
+channel. The first entry in each case is the original leg. Other entries
+are its children. The same agent number within a case represents the same
+employee on one or more devices. Replay builds artificial addresses,
+assigns fresh call and channel IDs, sends each event twice and checks the
+ledger with two different completion orders. This is a regression test
+of the event adapter. It does not open a media session.

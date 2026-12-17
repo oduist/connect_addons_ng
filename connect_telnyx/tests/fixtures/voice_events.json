@@ -1,0 +1,70 @@
+[
+  {
+    "name": "abandoned_queue",
+    "expected": {"direction":"incoming","duration":3,"status":"no-answer","result":"no_answer","queue":"ended"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["no-answer",3]]},
+      {"agent":2,"direction":"inbound","events":[["no-answer",0]]},
+      {"agent":1,"direction":"inbound","events":[["no-answer",0]]},
+      {"agent":1,"direction":"inbound","events":[["no-answer",0]]}
+    ]
+  },
+  {
+    "name": "browser_extension",
+    "expected": {"direction":"internal","duration":15,"status":"completed","result":"answered"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",15]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["in-progress",0],["completed",12]]}
+    ]
+  },
+  {
+    "name": "ivr_group",
+    "expected": {"direction":"incoming","duration":14,"status":"completed","result":"answered"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",14]]},
+      {"agent":1,"direction":"inbound","events":[["busy",0]]},
+      {"agent":4,"direction":"inbound","events":[["in-progress",0],["completed",5]]},
+      {"agent":3,"direction":"inbound","events":[["no-answer",0]]},
+      {"agent":2,"direction":"inbound","events":[["no-answer",0]]},
+      {"agent":3,"direction":"inbound","events":[["no-answer",0]]}
+    ]
+  },
+  {
+    "name": "linphone",
+    "expected": {"direction":"incoming","duration":8,"status":"completed","result":"answered"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",8]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["no-answer",0]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["no-answer",0]]},
+      {"agent":1,"direction":"inbound","events":[["in-progress",0],["initiated",0],["completed",7]]}
+    ]
+  },
+  {
+    "name": "manual_recording",
+    "expected": {"direction":"incoming","duration":15,"status":"completed","result":"answered"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",15]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["no-answer",0]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["in-progress",0],["completed",11]]}
+    ]
+  },
+  {
+    "name": "multi_tab",
+    "expected": {"direction":"incoming","duration":17,"status":"completed","result":"answered"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",17]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["in-progress",0],["completed",15]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["no-answer",0]]}
+    ]
+  },
+  {
+    "name": "parallel_queue",
+    "expected": {"direction":"incoming","duration":9,"status":"completed","result":"answered","queue":"answered"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",9]]},
+      {"agent":1,"direction":"inbound","events":[["in-progress",0],["completed",5]]},
+      {"agent":2,"direction":"inbound","events":[["no-answer",0]]},
+      {"agent":1,"direction":"inbound","events":[["no-answer",0]]}
+    ]
+  }
+]
