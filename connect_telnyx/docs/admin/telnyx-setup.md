@@ -709,6 +709,10 @@ setting. It has its own schedule, time limits and exits.
 - In **Telnyx → Call Analysis**, group by queue or queue outcome. Queue wait
   seconds are set when the caller leaves the queue. A scheduled action
   expires stale entries after the deadline and a 30-second grace period.
+- Telnyx may confirm an answer before reporting which employee picked up.
+  The queue counts the answer once. The employee is filled in when the
+  matching phone event arrives. An answer on a timeout or overflow route
+  stays separate from the queue's own result.
 
 ### First web phone login
 

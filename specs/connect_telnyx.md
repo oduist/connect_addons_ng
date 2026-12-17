@@ -850,6 +850,16 @@ for Dial or Redirect. A replay of the preceding step renders the current
 response without moving the cursor. Channel callbacks release the
 reservation and settle the result. A cron expires abandoned entries.
 
+Queue and ring group actions take only the cursor from the query string.
+The signed body supplies the parent, Dial result and child identity. A
+completed Dial may precede the child status. Store its optional
+`DialCallSid` in the current step, then attribute the answer to one offered
+agent on the matching child. A terminal parent can also arrive first.
+Late reconciliation does not dispatch, change a newer lease, replace an
+identified winner or convert a timeout or overflow into a queue answer.
+Progress notifications on children of disconnected parents do not keep
+employees busy.
+
 First-use phone provisioning locks the PBX employee row and rechecks the
 channel credential before the external create. Concurrent first-login
 requests allow PostgreSQL transaction conflicts to reach Odoo's retry

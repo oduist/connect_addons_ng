@@ -123,6 +123,26 @@ class TestTelnyxWebhookSignature(HttpCase):
             self.assertEqual(response.status_code, 200)
             self.assertIsNotNone(ElementTree.fromstring(response.content).find(tag))
 
+    def test_queue_action_uses_signed_dial_result_and_url_step(self):
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Signed offer', 'direct_agents': [(4, self.connect_user.id)]})
+        call = self.env['connect.call'].create({'status': 'in-progress', 'telnyx_logged': True})
+        parent = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'signed-queue-parent', 'status': 'in-progress'})
+        call.write({'telnyx_queue_id': queue.id, 'telnyx_queue_state': 'ringing',
+                    'telnyx_queue_start': call.create_date, 'telnyx_queue_deadline': call.create_date,
+                    'telnyx_queue_step': {'parent': parent.id, 'agents': [self.connect_user.id], 'index': 3}})
+        url = f'/telnyx/webhook/connect.telnyx.queue/call_action/{queue.id}?step=3'
+        body = urlencode({'CallSid': parent.sid, 'CallStatus': 'completed', 'DialCallStatus': 'completed',
+                          'DialCallSid': 'signed-offer-leg'})
+        result = self._post_body(url, body)
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNotNone(ElementTree.fromstring(result.content).find('Hangup'))
+        call.invalidate_recordset()
+        self.assertEqual(call.telnyx_queue_state, 'answered')
+        self.assertEqual(call.telnyx_queue_step['answer_sid'], 'signed-offer-leg')
+        self.assertTrue(call.handled_call)
+
     def test_signed_complex_form_uses_original_raw_body(self):
         parts = [
             'AccountSid=0c1d2e3f-4a5b-678c-9d0e-1f2a3b4c5d6e',

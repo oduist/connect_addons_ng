@@ -213,6 +213,20 @@ class TestCall(ConnectTestCommon):
             self.env['connect.call'].process_call_event(phone)
             self.assertEqual(parent.call.status, 'completed')
 
+    def test_parent_duration_and_late_child_after_disconnect(self):
+        phone = self._create_channel('early-child', status='in-progress', duration=1)
+        parent = self._create_channel('later-parent', status='completed', duration=32)
+        phone.parent_channel = parent
+        with self.mock_license_check(), self.mock_connect_reload_view():
+            calls = self.env['connect.call']
+            calls.process_call_event(parent)
+            for status in ('ringing', 'in-progress', 'completed'):
+                phone.status = status
+                calls.process_call_event(phone)
+                self.assertEqual(parent.call.status, 'completed')
+                self.assertEqual(parent.call.duration, 32)
+        self.assertEqual(phone.call, parent.call)
+
     def test_widget_identifies_current_recipient(self):
         self.call.called_users = self.admin_user | self.basic_user
         result = self.call.with_user(self.basic_user).sudo().get_widget_calls(

@@ -144,6 +144,10 @@ class ConnectTelnyxController(Controller):
     def call_action_edit_webhook(self, model_name, record_id, **kw):
         if not self.check_signature():
             return '<Response><Hangup/></Response>'
+        if model_name in ('connect.telnyx.queue', 'connect.telnyx.ring_group'):
+            # Only the routing cursor is in the callback URL. The signed
+            # form carries the identities and result of the Dial attempt.
+            kw = dict(request.httprequest.form, step=request.httprequest.args.get('step'))
         model = self._domain_model(model_name)
         # connect.user is a shared ledger model, so its Telnyx call-action
         # method carries the telnyx_ prefix (connect_twilio owns the

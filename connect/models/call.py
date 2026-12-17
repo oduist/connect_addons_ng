@@ -324,18 +324,25 @@ class Call(models.Model):
 
         # A later canceled sibling must not hide a successful ring-group leg.
         # The inbound parent can complete even when nobody answered.
-        legs = channel.call.channels.sorted(key='id', reverse=True)
+        history = channel.call.channels.sorted(key='id', reverse=True)
+        # A child can arrive before the first parent event. Database order
+        # alone does not identify the channel that measures the conversation.
+        root = history.filtered(lambda leg: not leg.parent_channel)[-1:] or history[-1:]
+        # A late progress event belongs in channel history, but cannot make
+        # an already disconnected bridge live again.
+        legs = history.filtered(lambda leg: not leg.parent_channel
+                                or leg.status in CALL_END_STATUSES
+                                or leg.parent_channel.status not in CALL_END_STATUSES)
         answered = legs.filtered(
             lambda leg: leg.status == 'completed' and leg.parent_channel)[:1]
         # A parallel device can decline or time out during a live conversation.
         # An active parent alone can mean an IVR has answered the call.
         connected = legs.filtered(
             lambda leg: leg.status == 'in-progress' and leg.parent_channel)[:1]
-        ringing = legs.filtered(lambda leg: leg.parent_channel and leg.status in ('initiated', 'ringing')
-                                and leg.parent_channel.status not in CALL_END_STATUSES)[:1]
-        outcome = connected or answered or ringing or legs[:1]
+        ringing = legs.filtered(lambda leg: leg.parent_channel and leg.status in ('initiated', 'ringing'))[:1]
+        outcome = connected or answered or ringing or legs[:1] or root
         channel.call.status = outcome.status
-        channel.call.duration = legs[-1].duration
+        channel.call.duration = root.duration
 
         # Set called from 2nd leg for click2call external calls
         if (channel.parent_channel

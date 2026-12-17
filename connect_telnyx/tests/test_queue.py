@@ -123,6 +123,80 @@ class TestTelnyxQueue(TelnyxTestCommon):
             self.assertIn(self.second.telnyx_client_username, xml)
             other._finish_queue('ended')
 
+    def test_completed_action_before_leg_and_later_reservation(self):
+        self.queue.strategy = 'all'
+        call, _ = self.enter()
+        parent = call.channels
+        data = {'CallSid': parent.sid, 'CallStatus': 'completed', 'DialCallStatus': 'completed',
+                'DialCallSid': 'actual-winner', 'step': '0'}
+        self.assertIn('<Hangup', str(self.queue.on_call_action(self.queue.id, data)))
+        self.assertEqual(call.telnyx_queue_state, 'answered')
+        self.assertFalse(call.telnyx_queue_agent)
+        wait = call.telnyx_queue_seconds
+        next_call, _ = self.enter('queue-b')
+        for employee, sid in ((self.first, 'another-leg'), (self.outside, 'outside')):
+            other = self.env['connect.channel'].create({
+                'parent_channel': parent.id, 'call': call.id, 'called_pbx_user': employee.id,
+                'status': 'completed', 'sid': sid})
+            call._queue_channel_update(other)
+            self.assertFalse(call.telnyx_queue_agent)
+        winner = self.env['connect.channel'].create({
+            'parent_channel': parent.id, 'call': call.id, 'called_pbx_user': self.second.id,
+            'status': 'completed', 'sid': 'actual-winner'})
+        for _ in range(2):
+            call._queue_channel_update(winner)
+            self.queue.on_call_action(self.queue.id, dict(data, DialCallSid='another-leg'))
+        self.assertEqual(call.telnyx_queue_agent, self.second)
+        self.assertEqual(call.telnyx_queue_seconds, wait)
+        self.assertEqual(self.second.telnyx_reserved_call, next_call)
+        self.assertEqual(call.telnyx_queue_step['answer_sid'], winner.sid)
+
+    def test_parent_ends_first_and_failed_legs_do_not_win(self):
+        call, _ = self.enter()
+        parent = call.channels
+        parent.status = 'completed'
+        call._queue_channel_update(parent)
+        leg = self.env['connect.channel'].create({
+            'parent_channel': parent.id, 'call': call.id, 'called_pbx_user': self.first.id,
+            'status': 'no-answer', 'sid': 'late-child'})
+        for state in ('no-answer', 'in-progress'):
+            leg.status = state
+            call._queue_channel_update(leg)
+            self.assertEqual(call.telnyx_queue_state, 'ended')
+            self.assertFalse(call.telnyx_queue_agent)
+            self.assertFalse(self.first._queue_busy(fields.Datetime.now()))
+        leg.status = 'completed'
+        call._queue_channel_update(leg)
+        self.assertEqual(call.telnyx_queue_state, 'answered')
+        self.assertEqual(call.telnyx_queue_agent, self.first)
+        self.assertFalse(self.first.telnyx_reserved_call)
+
+    def test_late_action_cannot_steal_an_exit(self):
+        call, _ = self.enter()
+        parent = call.channels
+        call._finish_queue('timeout')
+        leg = self.env['connect.channel'].create({
+            'parent_channel': parent.id, 'call': call.id, 'called_pbx_user': self.first.id,
+            'status': 'completed', 'sid': 'fallback-employee'})
+        call._queue_channel_update(leg)
+        self.assertIn('<Hangup', self.advance(0, 'completed', parent='completed'))
+        self.assertEqual(call.telnyx_queue_state, 'timeout')
+        self.assertFalse(call.telnyx_queue_agent)
+
+    def test_missed_parent_and_action_before_winning_leg(self):
+        call, _ = self.enter()
+        parent = call.channels
+        parent.status = 'completed'
+        call._queue_channel_update(parent)
+        self.assertIn('<Hangup', self.advance(0, 'completed', parent='completed'))
+        self.assertEqual(call.telnyx_queue_state, 'answered')
+        self.assertFalse(call.telnyx_queue_agent)
+        leg = self.env['connect.channel'].create({
+            'parent_channel': parent.id, 'call': call.id, 'called_pbx_user': self.first.id,
+            'status': 'completed', 'sid': 'agent-answered'})
+        call._queue_channel_update(leg)
+        self.assertEqual(call.telnyx_queue_agent, self.first)
+
     def test_round_robin_random_and_stale(self):
         self.queue.strategy = 'rotate'
         call, xml = self.enter()

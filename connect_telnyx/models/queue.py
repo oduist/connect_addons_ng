@@ -83,19 +83,32 @@ class QueueCall(models.Model):
 
     def _queue_channel_update(self, channel):
         self.ensure_one()
-        if (self.telnyx_queue_state == 'answered' and channel.status == 'completed'
-                and channel.called_pbx_user == self.telnyx_queue_agent
-                and channel.parent_channel.id == self.telnyx_queue_step['parent']):
-            self.telnyx_queue_last_active = channel.write_date
-        if self.telnyx_queue_state not in OPEN:
+        step = self.telnyx_queue_step or {}
+        state = self.telnyx_queue_state
+        if not step or channel.call != self or state in ('timeout', 'overflow'):
             return
-        step = self.telnyx_queue_step
         if channel.id == step['parent'] and channel.status in CALL_END_STATUSES:
             self._finish_queue('ended')
-        elif (channel.parent_channel.id == step['parent']
-              and channel.status in ('in-progress', 'completed')
-              and channel.called_pbx_user.id in step['agents']):
+            return
+        if (channel.parent_channel.id != step['parent']
+                or channel.status not in ('in-progress', 'completed')
+                or channel.called_pbx_user.id not in step['agents']
+                or (step.get('answer_sid') and step['answer_sid'] != channel.sid)):
+            return
+        if state == 'ringing':
             self._finish_queue('answered', channel.called_pbx_user)
+        elif state in ('ended', 'answered') and not self.telnyx_queue_agent:
+            # The parent or Dial action can finish before the winning leg
+            # arrives. Reconcile only the last offer, without a new dispatch
+            # or lease change. An ended call needs a confirmed completion.
+            if state == 'ended' and channel.status != 'completed':
+                return
+            self.write({'telnyx_queue_state': 'answered',
+                        'telnyx_queue_agent': channel.called_pbx_user.id})
+        if (channel.status == 'completed' and self.telnyx_queue_agent == channel.called_pbx_user
+                and channel.write_date and (not self.telnyx_queue_last_active
+                                            or channel.write_date > self.telnyx_queue_last_active)):
+            self.telnyx_queue_last_active = channel.write_date
 
 
 class Queue(models.Model):
@@ -321,17 +334,33 @@ class Queue(models.Model):
             raise AccessError('Only Telnyx routing can advance the queue.')
         queue = self.sudo().browse(record_id).exists()
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
-        if not queue or not call or call.telnyx_queue_id != queue or call.telnyx_queue_state not in OPEN:
+        if not queue or not call or call.telnyx_queue_id != queue:
             return hangup()
-        step = call.telnyx_queue_step
+        step = call.telnyx_queue_step or {}
+        if not step:
+            return hangup()
         parent = self.env['connect.channel'].sudo().browse(step['parent']).exists()
         if not parent or parent.sid != request.get('CallSid'):
+            return hangup()
+        key = str(request.get('step', ''))
+        if (step['agents'] and key == str(step['index'])
+                and request.get('DialCallStatus') == 'completed'
+                and call.telnyx_queue_state in ('ringing', 'ended')):
+            # A completed parent is normal after a successful bridge. The
+            # action identifies the winner even when its own event is late.
+            if request.get('DialCallSid'):
+                call.telnyx_queue_step = dict(step, answer_sid=request['DialCallSid'])
+            if call.telnyx_queue_state == 'ended':
+                call.telnyx_queue_state = 'answered'
+            else:
+                call._finish_queue('answered')
+            return hangup()
+        if call.telnyx_queue_state not in OPEN:
             return hangup()
         if (request.get('CallStatus') in CALL_END_STATUSES
                 or call._telnyx_dial_ended(parent.sid)):
             call._finish_queue('ended')
             return hangup()
-        key = str(request.get('step', ''))
         if key != str(step['index']):
             if (step['index'] > 0 and key == str(step['index'] - 1)
                     and call.telnyx_queue_deadline > fields.Datetime.now()):
@@ -339,7 +368,7 @@ class Queue(models.Model):
             return hangup()
         ringing = bool(step['agents'])
         if ringing and not dial_outcome(request):
-            call._finish_queue('answered' if request.get('DialCallStatus') == 'completed' else 'ended')
+            call._finish_queue('ended')
             return hangup()
         queue._advance_revision()
         if ringing:

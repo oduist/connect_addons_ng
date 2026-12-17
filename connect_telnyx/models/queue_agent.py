@@ -7,6 +7,7 @@ from psycopg2.extras import Json
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .queue import ADMIN
 from .texml_response import VoiceResponse
@@ -73,7 +74,8 @@ class QueueAgent(models.Model):
             '|', ('called_pbx_user', 'in', self.ids), ('caller_pbx_user', 'in', self.ids)]
         if call:
             domain.append(('call', '!=', call.id))
-        busy = self.env['connect.channel'].search(domain)
+        busy = self.env['connect.channel'].search(domain).filtered(
+            lambda leg: not leg.parent_channel or leg.parent_channel.status not in CALL_END_STATUSES)
         return reserved | busy.mapped('called_pbx_user') | busy.mapped('caller_pbx_user')
 
     def _queue_device_status(self):

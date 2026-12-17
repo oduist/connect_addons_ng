@@ -167,6 +167,7 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.assertEqual(len(root.channels), 2)
         child = root.channels.filtered('parent_channel')
         self.assertEqual((child.status, child.duration), ('completed', 6))
+        self.assertEqual(root.duration, 7)
         self.assertTrue(child.telnyx_fee_next)
         self.assertEqual([r['status'] for r in child.telnyx_events], ['completed', 'ringing'])
         self.assertEqual(root.status, 'completed')
