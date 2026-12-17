@@ -42,8 +42,22 @@ disconnects. If the colleague does not answer, your web phone rings once
 more while the caller remains connected.
 
 If the phone reports that it could not confirm the transfer, check whether
-the call is still connected before retrying. This control is for incoming
-calls and internal employee extensions. There is no private consultation.
+the call is still connected before retrying. For external transfers, your administrator must enable access.
+You can then search accessible contacts with an international phone number
+or enter a full number starting with +. External calls can incur charges.
+
+### Consult before transferring
+
+On an incoming customer call, use **Second call** and dial the colleague.
+The first caller is held during the private conversation. **Cancel** ends
+the consultation and takes you back to the customer. If the recipient
+does not answer, the phone returns to the caller automatically.
+
+Wait until **Complete transfer** becomes available and confirm only after
+the colleague agrees. Odoo connects the two parties without ringing again.
+Wait for confirmation before starting another call. If the phone reports
+an error, check the original line before retrying. Ordinary second calls
+to menus and service numbers have no transfer confirmation.
 
 ## Call Analysis
 

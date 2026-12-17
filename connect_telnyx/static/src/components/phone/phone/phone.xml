@@ -40,7 +40,7 @@
                 </div>
                 <div class="d-flex gap-2 mt-2">
                     <button class="btn btn-primary btn-sm flex-grow-1" t-on-click="_switchLine"
-                            t-att-disabled="state.switchPending or state.holdPending or state.phone_status !== status.accepted">
+                            t-att-disabled="state.handoff or state.switchPending or state.holdPending or state.phone_status !== status.accepted">
                         <t t-if="state.otherLine.waiting">Hold and answer</t>
                         <t t-else="">Switch calls</t>
                     </button>
@@ -49,6 +49,17 @@
                         Decline
                     </button>
                 </div>
+            </div>
+            <div t-if="state.handoff" class="o_tnx_waiting text-center" role="status">
+                <i class="fa fa-spinner fa-spin me-1"/> Connecting both parties…
+            </div>
+            <div t-elif="state.hasConsultation" class="o_tnx_waiting d-flex gap-1">
+                <button class="btn btn-success btn-sm flex-grow-1" t-on-click="_completeConsultation"
+                        t-att-disabled="!state.canComplete or state.holdPending or state.switchPending">
+                    Complete transfer
+                </button>
+                <button class="btn btn-outline-secondary btn-sm" t-on-click="_cancelConsultation"
+                        t-att-disabled="state.switchPending" title="Cancel consultation">Cancel</button>
             </div>
             <div t-if="state.showSecondDial" class="o_tnx_waiting">
                 <label for="tnx_second_number" class="fw-bold mb-1">Call a second person</label>
@@ -152,7 +163,7 @@
                             t-attf-class="flex-item {{ state.isHeld ? 'active' : '' }}">
                         <i t-attf-class="fa {{ state.holdPending ? 'fa-spinner fa-spin' : state.isHeld ? 'fa-play' : 'fa-pause' }}"/>
                     </button>
-                    <button t-if="state.phone_status === status.accepted and !state.otherLine"
+                    <button t-if="state.phone_status === status.accepted and !state.otherLine and !state.handoff"
                             aria-label="Second call" title="Second call" t-on-click="_showSecondDial"
                             t-att-disabled="state.holdPending or state.forwardPending or state.switchPending"
                             t-attf-class="flex-item {{ state.showSecondDial ? 'active' : '' }}">

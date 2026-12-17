@@ -344,13 +344,16 @@ class Domain(models.Model):
     def route_call(self, request, params={}):
         if not self.env["oduist.license"].check_license('connect'):
             return '<Response><Say>Service unavailable.</Say></Response>'
-        debug(self, "Domain call to %s" % request.get("To"))
-        # Create call + channel
-        self.env["connect.call"]._on_telnyx_call_status(request)
         to_val = request.get("To") or ''
         # Extract the dialed number from the SIP URI
         found = re.search(
             r"^(?:sip:)?(.+?)@(.+)\.sip\.telnyx\.com$", to_val)
+        if (found and found.group(1).startswith('*97*')
+                and not self.env['connect.telnyx.exten'].sudo().search_count([
+                    ('number', '=', found.group(1))], limit=1)):
+            return self.env['connect.channel']._dial_consultation(found.group(1), found.group(2), request)
+        debug(self, "Domain call to %s" % request.get("To"))
+        self.env["connect.call"]._on_telnyx_call_status(request)
         if found:
             found_num = found.group(1)
         else:

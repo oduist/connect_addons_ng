@@ -901,3 +901,24 @@ call and swapping lines on the SDK hold result. Hangup, delayed identity
 lookups and duplicate destroy events affect only their originating line.
 A rejected waiting call leaves the current speaker connected. A third
 offer is declined. Removing an active line resumes the survivor.
+
+### Consultation and external transfer (ADR-070)
+
+An active, owned incoming WebRTC channel reserves a single-use dial code
+for 45 seconds. The SIP handler requires a signed parent request from the
+exact operator credential on its own domain. The second call stores the
+actual extension or E.164 destination. It bypasses personal voicemail.
+`telnyx_consultation_status` returns ready only for the corresponding
+answered child. `telnyx_complete_consultation` moves the recipient into
+a unique room capped at two participants. Signed participant join events
+on `/telnyx/webhook/consultation/<channel>` advance the locked transfer
+from waiting to joining to connected. The original conversation retains
+its channels and an admin-only link to the consultation. The browser
+resumes a held line on cancellation, but suppresses that behavior during
+a confirmed handoff. Pending transfers expire through polling and cron.
+
+The employee's `telnyx_external_transfer` permission defaults off. External
+blind and consultation transfers require an outgoing caller ID, E.164
+validation and a nonlocal destination. The RPC directory searches contacts
+using the current user's record rules. Existing employee forwarding keeps
+its one-time return behavior.

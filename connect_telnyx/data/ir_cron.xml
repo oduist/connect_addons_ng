@@ -27,5 +27,13 @@
             <field name="code">model._expire_telnyx_queues()</field>
             <field name="state">code</field>
         </record>
+        <record id="telnyx_expire_consultations" model="ir.cron">
+            <field name="name">Expire pending Telnyx transfers</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_channel"/>
+            <field name="code">model._expire_telnyx_consultations()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>

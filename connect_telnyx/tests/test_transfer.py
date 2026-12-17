@@ -120,3 +120,123 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         action = self.env.ref('connect_telnyx.action_telnyx_report')
         domain = safe_eval(action.domain, {'allowed_company_ids': self.env.companies.ids})
         self.assertEqual(self.call.search(domain + [('id', '=', self.call.id)]), self.call)
+
+    def _prepare_pair(self):
+        from ..models.queue_agent import SIGNED_DOMAIN
+        self.settings.set_param('telnyx_verify_requests', True)
+        service = self.channels.with_user(self.operator.user)
+        webhook = self.channels.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        payload = {'channel_sid': self.child.sid, 'number': '8250'}
+        payload['code'] = service.telnyx_prepare_consultation(payload)
+        data = {'Caller': self.operator._telnyx_credential_uri(self.operator.telnyx_client_username),
+                'Direction': 'inbound', 'CallSid': 'v3:consult', 'CallStatus': 'in-progress',
+                'To': f"sip:{payload['code']}@{self.domain.domain_name}"}
+        return service, webhook, payload, data
+
+    def _connected_pair(self):
+        service, webhook, payload, data = self._prepare_pair()
+        result = webhook._dial_consultation(payload['code'], self.domain.subdomain, data)
+        self.assertIn(self.target.telnyx_client_username, result)
+        parent = self.child.telnyx_consult_parent
+        self.assertEqual(parent.caller_pbx_user, self.operator)
+        self.assertEqual(parent.call, self.call.telnyx_consultation_id)
+        self.assertEqual(parent.called, '8250')
+        peer = self.channels.create({
+            'call': parent.call.id, 'parent_channel': parent.id, 'sid': 'v3:peer',
+            'status': 'in-progress', 'called_pbx_user': self.target.id})
+        return service, webhook, payload, peer
+
+    def test_consultation_bound_to_browser_leg_and_domain(self):
+        service, webhook, payload, data = self._prepare_pair()
+        code = payload['code']
+        self.assertRegex(code, r'^\*97\*[0-9]{15}$')
+        self.assertNotIn('<Dial', self.channels._dial_consultation(code, self.domain.subdomain, data))
+        self.assertNotIn('<Dial', webhook._dial_consultation(code, 'another', data))
+        for values in ({'Caller': 'sip:other@sip.telnyx.com'}, {'ParentCallSid': 'v3:other'},
+                       {'Direction': 'outbound'}):
+            self.assertNotIn('<Dial', webhook._dial_consultation(code, self.domain.subdomain, dict(data, **values)))
+        with self.assertRaises(AccessError):
+            service.with_user(self.target.user).telnyx_consultation_status(payload)
+        with self.assertRaises(AccessError):
+            service.telnyx_consultation_status(dict(payload, code='expired'))
+        self.assertIn('<Dial', webhook._dial_consultation(code, self.domain.subdomain, data))
+        self.assertNotIn('<Dial', webhook._dial_consultation(code, self.domain.subdomain, data))
+        self.assertEqual(service.telnyx_consultation_status(payload), 'dialing')
+        with self.assertRaises(UserError):
+            service.telnyx_complete_consultation(payload)
+
+    def test_consultation_requires_two_confirmed_participants(self):
+        service, webhook, payload, peer = self._connected_pair()
+        self.assertEqual(service.telnyx_consultation_status(payload), 'ready')
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'status': 'accepted'}) as send:
+            self.assertTrue(service.telnyx_complete_consultation(payload))
+            with self.assertRaises(UserError):
+                service.telnyx_complete_consultation(payload)
+            self.assertEqual(send.call_count, 1)
+            self.assertIn('v3%3Apeer', send.call_args.args[1])
+            conf = ElementTree.fromstring(send.call_args.kwargs['payload']['Texml']).find('Dial/Conference')
+            self.assertEqual(conf.get('maxParticipants'), '2')
+            self.assertEqual(conf.get('endConferenceOnExit'), 'true')
+            self.assertEqual(conf.get('startConferenceOnEnter'), 'false')
+            self.assertEqual(service.telnyx_consultation_status(payload), 'waiting')
+            event = {'FriendlyName': conf.text, 'StatusCallbackEvent': 'participant-join', 'CallSid': peer.sid}
+            self.channels._consultation_event(self.child.id, event)
+            webhook._consultation_event(self.child.id, dict(event, FriendlyName='wrong'))
+            webhook._consultation_event(self.child.id, dict(event, CallSid=self.parent.sid))
+            self.assertEqual(send.call_count, 1)
+            webhook._consultation_event(self.child.id, event)
+            webhook._consultation_event(self.child.id, event)
+            self.assertEqual(send.call_count, 2)
+            self.assertIn('v3%3Aparent', send.call_args.args[1])
+            self.assertIn(conf.text, send.call_args.kwargs['payload']['Texml'])
+            self.assertEqual(service.telnyx_consultation_status(payload), 'joining')
+            webhook._consultation_event(self.child.id, dict(event, CallSid=self.parent.sid))
+            self.assertEqual(service.telnyx_consultation_status(payload), 'connected')
+            self.assertEqual(self.child.telnyx_forward_status, 'answered')
+            webhook._consultation_event(self.child.id, dict(event, StatusCallbackEvent='participant-leave'))
+            webhook._consultation_event(self.child.id, event)
+            self.assertEqual(send.call_count, 2)
+            self.assertEqual(service.telnyx_consultation_status(payload), 'ended')
+
+    def test_consultation_abort_on_hangup_or_missing_event(self):
+        service, webhook, payload, peer = self._connected_pair()
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=UserError('timeout')) as send:
+            self.assertTrue(service.telnyx_complete_consultation(payload))
+            self.child.telnyx_consult_deadline = fields.Datetime.now() - timedelta(seconds=1)
+            self.channels._expire_telnyx_consultations()
+            self.assertEqual(send.call_count, 2)
+            self.assertIn('v3%3Apeer', send.call_args.args[1])
+            self.assertIn('<Hangup', send.call_args.kwargs['payload']['Texml'])
+            self.assertEqual(service.telnyx_consultation_status(payload), 'failed')
+            webhook._consultation_event(self.child.id, {
+                'FriendlyName': self.child.telnyx_consult_room, 'CallSid': peer.sid,
+                'StatusCallbackEvent': 'participant-join'})
+            self.assertEqual(send.call_count, 2)
+
+    def test_consultation_not_ready_for_a_different_or_ended_target(self):
+        service, webhook, payload, peer = self._connected_pair()
+        peer.called_pbx_user = self.operator
+        self.assertEqual(service.telnyx_consultation_status(payload), 'dialing')
+        peer.called_pbx_user = self.target
+        peer.status = 'completed'
+        with self.assertRaises(UserError):
+            service.telnyx_complete_consultation(payload)
+
+    def test_external_forward_requires_permission_and_owned_caller_id(self):
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550144', 'friendly_name': 'Outbound'})
+        user = self.operator.with_user(self.operator.user)
+        self.assertFalse(user.telnyx_transfer_contacts('Test'))
+        self.operator.write({'telnyx_external_transfer': True, 'telnyx_outgoing_callerid': cid.id})
+        contact = self.env['res.partner'].create({'name': 'Transfer Contact 42', 'phone': '+12025550148'})
+        self.assertIn(contact.id, [p['id'] for p in user.telnyx_transfer_contacts('Transfer Contact 42')])
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'status': 'accepted'}) as send:
+            for number in (cid.number, '+1800invalid', '+1202&s=3'):
+                with self.assertRaises(UserError):
+                    self.transfer(number)
+            self.transfer('+12025550148')
+            dial = ElementTree.fromstring(send.call_args.kwargs['payload']['Texml']).find('Dial')
+            self.assertEqual(dial.findtext('Number'), '+12025550148')
+            self.assertEqual(dial.get('callerId'), cid.number)
+            send.assert_called_once()

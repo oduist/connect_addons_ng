@@ -25,3 +25,4 @@ from . import queue
 from . import queue_agent
 from . import mailbox
 from . import mailbox_phone
+from . import consultation

@@ -90,6 +90,14 @@ class ConnectTelnyxController(Controller):
         res = self._domain_model('connect.telnyx.number').route_call(kw)
         return self._texml_response(res)
 
+    @route('/telnyx/webhook/consultation/<int:channel_id>', methods=['POST'],
+           type='http', auth='public', csrf=False, readonly=False, save_session=False)
+    def consultation_event(self, channel_id, **kw):
+        if self.check_signature():
+            self._domain_model('connect.channel')._consultation_event(
+                channel_id, request.httprequest.form)
+        return ''
+
     @route('/telnyx/webhook/transfer/<int:channel_id>', methods=['POST'],
            type='http', auth='public', csrf=False, readonly=False)
     def transfer_result(self, channel_id, **kw):

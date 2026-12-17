@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 import logging
-from urllib.parse import quote, urljoin
+from urllib.parse import urljoin
 
 from markupsafe import escape
 
 from odoo import fields, models, api, release
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -27,45 +27,27 @@ class Channel(models.Model):
     @api.model
     def _softphone_forward_telnyx(self, payload):
         """Replace the caller's TeXML while the operator still owns the bridge."""
-        if not (self.env.user.has_group('connect.group_user')
-                or self.env.user.has_group('connect.group_admin')):
-            raise AccessError('Only Connect users can transfer calls.')
-        channel = self._softphone_recording_channel(payload)
+        channel = self._telnyx_operator_leg(payload)
+        channel._consult_lock()
         parent = channel.parent_channel
-        operator = channel.called_pbx_user
-        if (not operator or operator.user != self.env.user or not operator.telnyx_client_enabled
-                or not operator.telnyx_client_username
-                or (channel.called or '').removeprefix('sip:').partition('@')[0]
-                != operator.telnyx_client_username):
-            raise AccessError('Transfer is available only on your own web phone.')
-        if (not parent or not channel.call or parent.call != channel.call
-                or channel.status != 'in-progress' or parent.status != 'in-progress'
-                or channel.call.direction != 'incoming' or channel.telnyx_forward_status):
-            raise UserError('Select an active incoming call that has not already been transferred.')
         number = str(payload.get('number') or '').strip()
-        exten = self.env['connect.telnyx.exten'].sudo().search([
-            ('number', '=', number), ('model', '=', 'connect.user')], limit=1)
-        target = exten and exten._stored_dst()
-        if (not target or target == operator or not target.active or not target.user.active
-                or target.user.share or target.user.company_id not in self.env.companies):
+        target = channel._transfer_employee(number)
+        if target and target.user.company_id in self.env.companies:
+            response = channel._telnyx_transfer_dial(target)
+        elif number.startswith('+'):
+            response = channel._external_transfer_dial(number)
+        else:
             raise UserError('Select another employee’s Telnyx extension in an active company.')
-        response = channel._telnyx_transfer_dial(target)
         if not response:
             raise UserError('The employee has no available phone. The original call is still connected.')
-        settings = self.env['connect.settings'].sudo()
-        account = settings._ensure_telnyx_account_sid()
-        if not account:
-            raise UserError('Configure the Telnyx account first.')
         channel.write({'telnyx_forward_to': number, 'telnyx_forward_status': 'requested'})
         try:
-            settings._telnyx_api_request(
-                'POST', f'texml/Accounts/{quote(account, safe="")}/Calls/{quote(parent.sid, safe="")}',
-                payload={'Texml': str(response)}, timeout=6)
+            channel._replace_leg(parent, response)
         except UserError as exc:
             raise UserError('Telnyx did not confirm the transfer. Check the call before retrying.') from exc
         return True
 
-    def _telnyx_transfer_dial(self, employee, returning=False):
+    def _telnyx_transfer_dial(self, employee, returning=False, consulting=False):
         self.ensure_one()
         parent = self.parent_channel
         adapter = self.env['connect.telnyx.callflow']
@@ -78,7 +60,7 @@ class Channel(models.Model):
             timeout = employee.telnyx_client_ring_timeout
         else:
             uris = adapter._get_ring_uris(employee, parent.caller, check_registration=True)
-            action = f'telnyx/webhook/transfer/{self.id}'
+            action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
             timeout = employee.telnyx_parallel_timeout
             if len(uris) == 1:
                 timeout = (employee.telnyx_sip_ring_timeout if uris[0] ==
@@ -92,7 +74,8 @@ class Channel(models.Model):
             attrs.update(record='record-from-answer-dual',
                          recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'))
         response = VoiceResponse()
-        response.append(adapter._build_dial(api_url, parent.caller, uris, action, timeout=timeout, **attrs))
+        caller = self.called_pbx_user.telnyx_exten.number if consulting else parent.caller
+        response.append(adapter._build_dial(api_url, caller or parent.caller, uris, action, timeout=timeout, **attrs))
         return response
 
     @api.model
@@ -141,6 +124,9 @@ class Channel(models.Model):
         caller = (params.get('Caller') or params.get('From')
                   or params.get('CallerId') or existing.caller)
         called = params.get('Called') or params.get('To') or existing.called
+        if existing and '*97*' in (called or ''):
+            called = existing.called
+            params = dict(params, To=existing.to or called)
         caller_user = self.env['connect.user']
         if caller and '@' in caller:
             # A SIP credential URI means nothing in the call history;

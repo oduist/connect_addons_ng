@@ -9,6 +9,7 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
+                        <field name="telnyx_consultation_id" invisible="not telnyx_consultation_id"/>
                         <field name="telnyx_queue_id" invisible="not telnyx_queue_id"/>
                         <field name="telnyx_queue_state" invisible="not telnyx_queue_id"/>
                         <field name="telnyx_queue_agent" invisible="not telnyx_queue_id"/>

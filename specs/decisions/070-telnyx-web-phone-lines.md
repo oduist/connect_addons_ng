@@ -36,3 +36,24 @@ candidate list while answering. Require distinct provider session IDs,
 the same client and a confirmed hold. Leave every other candidate and
 the SDK's peer check intact. If the SDK interface changes or the call
 does not connect, return to the original line.
+
+## Joining the parties
+
+In the lab the outgoing SDK call had no call control ID. Never guess its
+identity from the last call made by the operator. Reserve a short-lived
+numeric consultation code on the inbound browser channel and accept it
+only from that operator's signed SIP domain and enabled browser credential.
+Record the actual destination in history. A consultation dials the intended
+endpoint without entering its personal voicemail or failover routes.
+
+A Call Control bridge command on two live TeXML conversations returned
+success but both original Dial actions then ended their calls. Updating
+each remote leg to a two-person TeXML conference kept media flowing after
+the operator left. Use a unique room per transfer. Move the consulted
+party first. Bind signed conference events to that room and the exact leg.
+Redirect the customer only after the recipient joins. A second join
+confirms the transfer. Each participant ends the room on exit. On failure
+before moving the caller, release the waiting recipient and resume the
+operator's original line. Never repeat a redirect on duplicate callbacks.
+The extra conference and PSTN legs may cost money. External transfers
+require a separately enabled employee setting and a configured caller ID.

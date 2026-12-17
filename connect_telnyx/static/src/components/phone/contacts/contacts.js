@@ -94,7 +94,7 @@ export class Contacts extends Component {
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]
-                phoneNumber = contact.phone ? contact.phone : contact.mobile
+                phoneNumber = contact.phone_sanitized
             } else {
                 phoneNumber = this.state.users[0].exten_number
             }
@@ -112,7 +112,16 @@ export class Contacts extends Component {
     }
 
     searchPartner() {
-        if (this.isForward) return
+        if (this.isForward) {
+            const query = this.searchQuery
+            this.state.partners = []
+            if (query.length >= 2) {
+                this.orm.call('connect.user', 'telnyx_transfer_contacts', [query]).then(records => {
+                    if (this.isForward && this.searchQuery === query) this.state.partners = records
+                })
+            }
+            return
+        }
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.partners) return
         const self = this
         if (self.searchQuery) {

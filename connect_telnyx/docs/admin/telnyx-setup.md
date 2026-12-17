@@ -767,3 +767,20 @@ The phone can hold one conversation while making or taking a second call
 on the same Telnyx client. Both calls use the configured SIP domain.
 The second line requires simultaneous calls on the connection and consumes
 a separate call leg. Normal outbound routing rules and charges apply.
+
+## Consultation and external transfer
+
+Use a verified SIP domain with access restricted to your Telnyx connections.
+Leave the internal service pattern `*97*` followed by 15 digits free.
+The phone uses it for a private consultation from an inbound web call.
+Allow POST callbacks to `/telnyx/webhook/consultation/<channel>`.
+The transfer moves the two parties into a private, two-person TeXML
+conference. A conference and additional call legs can incur charges.
+Operators see a successful transfer only after both participants join.
+Keep **Expire pending Telnyx transfers** enabled to release stale invitations.
+
+**Allow external transfers** in the employee's Connect settings is off by
+default. Set a Telnyx caller ID on the employee or a default outbound ID.
+External destinations must be international numbers outside your local
+Telnyx number list. Contact lookup respects the operator's Odoo permissions.
+The Telnyx page on the call links to the consultation for administrators.

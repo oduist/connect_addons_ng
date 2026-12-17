@@ -94,6 +94,9 @@ export class Phone extends Component {
             showSecondDial: false,
             secondNumber: '',
             choices: [],
+            hasConsultation: false,
+            canComplete: false,
+            handoff: false,
             isDialingPanel: false,
             inCall: false,
             inIncoming: false,
@@ -297,7 +300,7 @@ export class Phone extends Component {
     }
 
     async prepareCall(props) {
-        if (this.session || this.state.switchPending) return
+        if (this.session || this.state.switchPending || this.state.handoff) return
         this.state.isContactList = false
         this.state.isDisplayLastState = this.state.isDisplay
         return this.makeCall(props)
@@ -488,6 +491,7 @@ export class Phone extends Component {
         this.state.otherLine = second ? {
             number: second.number, waiting: !second.accepted, elapsed: second.elapsed,
         } : null
+        this.state.hasConsultation = Boolean(second && this.consultation)
         this.state.canForward = Boolean(this.session?.accepted && this.session.incoming &&
                                         this.session.sid && !second)
     }
@@ -513,13 +517,14 @@ export class Phone extends Component {
     _finishLine(line) {
         const active = this.session === line
         if (!this.lines.remove(line)) return
+        if (!this.state.handoff) this._forgetConsultation()
         if (!active) {
             this._showLines()
             return
         }
         const survivor = this.lines.other
         if (survivor && this._activate(survivor)) {
-            if (survivor.accepted && survivor.held) toggleHold(this)
+            if (survivor.accepted && survivor.held && !this.state.handoff) toggleHold(this)
             return
         }
         this.state.phone_status = this.status.ended
@@ -534,7 +539,7 @@ export class Phone extends Component {
 
     _switchLine() {
         const next = this.lines.other
-        if (!next) return
+        if (!next || this.state.handoff) return
         return withHeldLine(this, async () => {
             if (next !== this.lines.other || !this._activate(next)) return
             if (next.accepted) {
@@ -559,9 +564,14 @@ export class Phone extends Component {
         this.state.secondNumber = query
         this.state.choices = []
         if (!query || !this.state.showSecondDial) return
-        const choices = await this.orm.call('connect.user', 'telnyx_transfer_directory', [query])
+        const [employees, contacts] = await Promise.all([
+            this.orm.call('connect.user', 'telnyx_transfer_directory', [query]),
+            this.orm.call('connect.user', 'telnyx_transfer_contacts', [query]),
+        ])
         if (query === this.state.secondNumber && this.state.showSecondDial) {
-            this.state.choices = choices.slice(0, 3)
+            this.state.choices = employees.concat(contacts.map(c => ({
+                id: 'p' + c.id, name: c.name, exten_number: c.phone_sanitized,
+            }))).slice(0, 3)
         }
     }
 
@@ -571,9 +581,80 @@ export class Phone extends Component {
             this.notification.add(_t("Enter an extension or a full international number."), {type: 'warning'})
             return
         }
-        return withHeldLine(this, () => {
-            if (!this.lines.other) this.makeCall({phone})
+        return withHeldLine(this, async () => {
+            const first = this.session
+            let code = false
+            if (first?.incoming && first.sid) {
+                try {
+                    code = await this.orm.call('connect.channel', 'telnyx_prepare_consultation',
+                        [{channel_sid: first.sid, number: phone}])
+                } catch (error) {
+                    this.notifyError(error.data?.message || _t("Could not start the consultation."))
+                    return
+                }
+            }
+            if (first.ended || this.session !== first || !first.held || this.lines.other) return
+            this.makeCall({phone, code})
+            if (code && this.session && first !== this.session) {
+                this.consultation = {first, second: this.session, payload: {code, channel_sid: first.sid}}
+                this._showLines()
+                this._watchConsultation(this.consultation)
+            }
         })
+    }
+
+    _forgetConsultation() {
+        clearTimeout(this.consultTimer)
+        this.consultation = null
+        this.state.hasConsultation = false
+        this.state.canComplete = false
+    }
+
+    async _watchConsultation(pair) {
+        if (pair !== this.consultation || this.state.handoff) return
+        try {
+            const stage = await this.orm.call('connect.channel', 'telnyx_consultation_status', [pair.payload])
+            if (pair !== this.consultation || this.state.handoff) return
+            this.state.canComplete = stage === 'ready'
+            if (stage !== 'dialing') return
+        } catch {
+            if (pair !== this.consultation) return
+        }
+        this.consultTimer = setTimeout(() => this._watchConsultation(pair), 1200)
+    }
+
+    _cancelConsultation() {
+        if (this.consultation && !this.state.handoff) this._disconnect(this.consultation.second)
+    }
+
+    async _completeConsultation() {
+        const pair = this.consultation
+        if (!pair || !this.state.canComplete || this.state.handoff || this.state.switchPending ||
+            this.state.holdPending || pair.first.ended || pair.second.ended) return
+        if (this.session !== pair.second) await this._switchLine()
+        if (this.session !== pair.second || !pair.first.held || pair.second.held ||
+            pair !== this.consultation || this.state.handoff) return
+        this.state.handoff = true
+        try {
+            await this.orm.call('connect.channel', 'telnyx_complete_consultation', [pair.payload])
+            const deadline = Date.now() + 23000
+            while (Date.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, 900))
+                const stage = await this.orm.call('connect.channel', 'telnyx_consultation_status', [pair.payload])
+                if (['connected', 'ended'].includes(stage)) {
+                    this.notification.add(_t("Transfer completed."), {type: 'success'})
+                    return
+                }
+                if (stage === 'failed') break
+            }
+            this.notifyError(_t("Could not confirm transfer. Check the original line."))
+        } catch (error) {
+            this.notifyError(error.data?.message || _t("Could not confirm transfer. Check the original line."))
+        } finally {
+            this.state.handoff = false
+            this._forgetConsultation()
+            if (this.session === pair.first && !pair.first.ended && pair.first.held) await toggleHold(this)
+        }
     }
 
     async _notifyCallFailure(call) {
@@ -612,7 +693,7 @@ export class Phone extends Component {
     }
 
     _handleIncoming(call) {
-        if (this.lines.full || this.state.switchPending || this.state.forwardPending ||
+        if (this.lines.full || this.state.handoff || this.state.switchPending || this.state.forwardPending ||
             (this.session && !this.session.accepted)) {
             call.hangup()
             return
@@ -678,8 +759,9 @@ export class Phone extends Component {
         if (this.lines.full || (this.session && !this.session.held)) return
         let phone = String(props.phone)
         if (/^[0-9]{9,}$/.test(phone)) phone = '+' + phone
-        const destination = this.sipDomain && !phone.startsWith('sip:')
-            ? 'sip:' + phone + '@' + this.sipDomain : phone
+        const route = props.code || phone
+        const destination = this.sipDomain && !route.startsWith('sip:')
+            ? 'sip:' + route + '@' + this.sipDomain : route
         try {
             const call = this.userAgent.newCall({
                 destinationNumber: destination, audio: true, video: false,
@@ -969,7 +1051,7 @@ export class Phone extends Component {
     }
 
     _onClickHold() {
-        if (this.state.switchPending || this.state.forwardPending) return
+        if (this.state.switchPending || this.state.forwardPending || this.state.handoff) return
         return toggleHold(this)
     }
 
