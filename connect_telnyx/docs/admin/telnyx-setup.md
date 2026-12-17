@@ -1016,7 +1016,8 @@ choose **Review reply** and confirm **Send to Telnyx**. The reply goes to
 the carrier. Keep personal information and document contents out of it.
 If the conversation changes, refresh and read it again before replying.
 Odoo keeps delivery events. Reply text and author email addresses stay
-out of the local journal. If the result is uncertain, check Mission
+out of the local journal. The **Delivery is uncertain** warning stays
+visible when you reopen the conversation. Check the last reply in Mission
 Control. After a minute refresh the conversation and choose **Confirm
 manual review**. This permits another reply without resending the previous
 one. If the conversation remains unavailable, continue in the portal.

@@ -1072,7 +1072,8 @@ A reply requires a five-minute signature covering the current thread,
 administrator, request, deployment and revision. Recheck the open request,
 account and order switch. Commit a new `reply_revision` and
 `reply_pending_at` before one POST. Clear the claim on a matching receipt.
-An uncertain result blocks all automated resubmission. An administrator
+An uncertain result blocks all automated resubmission. Show one persistent
+warning for a pending reply, including after a refresh. An administrator
 can confirm a portal check after one minute. Keep reply text out of event
 history, and never use a local note as an outgoing message.
 

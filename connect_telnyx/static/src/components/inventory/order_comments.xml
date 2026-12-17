@@ -10,10 +10,10 @@
                 </button>
             </header>
             <div t-if="state.notice" role="status" class="alert alert-success" t-out="state.notice"/>
-            <div t-if="state.error" role="alert" class="alert alert-warning" t-out="state.error"/>
+            <div t-if="state.error and !(thread and thread.pending)" role="alert" class="alert alert-warning" t-out="state.error"/>
             <t t-if="thread">
                 <div t-if="thread.pending" role="alert" class="alert alert-warning">
-                    <p class="mb-1">Check the last reply in Mission Control before starting another.</p>
+                    <p class="mb-1">Delivery is uncertain. Odoo will not resend this reply. Check it in Mission Control before starting another.</p>
                     <button t-if="thread.can_review" class="btn btn-secondary" t-on-click="acknowledge" t-att-disabled="state.busy">
                         Confirm manual review
                     </button>
