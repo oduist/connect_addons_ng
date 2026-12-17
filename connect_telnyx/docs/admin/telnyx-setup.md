@@ -1254,3 +1254,14 @@ or employee attribution.
 Set **Supervisor** in Odoo user settings for aggregate reporting across
 the selected companies. This does not grant access to new queues, costs,
 recordings, call details or order documents.
+
+Recheck group and queue membership after changing company access. Odoo
+skips employees without access to the inbound company on each new offer.
+A route to another company's calendar, published flow or mailbox stops.
+Set up a separate personal mailbox for each company an employee serves.
+
+Only one matching contact among the company's contacts and shared contacts
+is linked automatically. A shared contact can still identify a caller.
+Company-specific call notes and summaries stay off shared contact and
+shared document chatter. Look for them in the call or a linked document
+owned by the same company.

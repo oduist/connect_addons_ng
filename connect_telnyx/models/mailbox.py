@@ -119,8 +119,10 @@ class Mailbox(models.Model):
     def _record(self, response, request):
         self.ensure_one()
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+        company = call._telnyx_route_company()
         if (self.env.context.get('telnyx_signed_domain') is not SIGNED_DOMAIN
                 or self.env.uid != self.env.ref('connect.user_connect_webhook').id
+                or (company and company != self.company_id)
                 or not call or (call.telnyx_mailbox_id and call.telnyx_mailbox_id != self)
                 or call.telnyx_mailbox_received or call._telnyx_dial_ended(request.get('CallSid'))
                 or not self.env['connect.settings'].sudo().get_param('telnyx_verify_requests')):
@@ -140,7 +142,8 @@ class Mailbox(models.Model):
 
     def _accept_recording(self, call, params):
         self.ensure_one()
-        if (call.telnyx_mailbox_id != self or call.telnyx_mailbox_received
+        if (call.telnyx_mailbox_id != self or call._telnyx_route_company() != self.company_id
+                or call.telnyx_mailbox_received
                 or params.get('RecordingStatus', 'completed') != 'completed'
                 or not re.fullmatch(r'[A-Za-z0-9_:-]{1,256}', params.get('RecordingSid') or '')):
             return

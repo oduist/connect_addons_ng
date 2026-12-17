@@ -90,6 +90,31 @@ class TestCallDashboard(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             viewer.call_dashboard(filters={'queue': hidden.id}, **opts)
 
+    def test_did_company_filters_matches_before_checking_for_ambiguity(self):
+        here, elsewhere = self.env.company, self.env['res.company'].create({'name': 'Different branch'})
+        local = self.env['res.partner'].create({
+            'name': 'Local contact', 'company_id': here.id, 'phone': '+12025555052'})
+        other = local.copy({'name': 'Another branch only', 'company_id': elsewhere.id})
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025555053', 'routing_company_id': here.id})
+        calls = self.env['connect.call']
+        data = {'CallSid': 'owner-first', 'From': local.phone, 'To': number.phone_number,
+                'CallStatus': 'ringing', 'Direction': 'inbound'}
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
+                patch.object(type(self.env['connect.channel']), '_find_partner', return_value=other):
+            first = calls.browse(calls._on_telnyx_call_status(data))
+            self.assertEqual(first.partner, local)
+            self.assertEqual(first.channels.partner, local)
+            self.assertIn(local, first._get_registration_records())
+            shared = local.copy({'name': 'Shared contact', 'company_id': False})
+            another = calls.browse(calls._on_telnyx_call_status(dict(data, CallSid='ambiguous')))
+            self.assertFalse(another.partner)
+            calls._on_telnyx_call_status(dict(data, CallSid='late-device', ParentCallSid='ambiguous',
+                                              Direction='outbound-dial'))
+            self.assertFalse(another.channels.partner)
+            another.partner = shared
+            self.assertNotIn(shared, another._get_registration_records())
+
     def test_incoming_did_company_is_captured_before_contact_resolution(self):
         calls = self.env['connect.call']
         other = self.env['res.company'].create({'name': 'Other customer company'})

@@ -43,6 +43,15 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         return self.channels.with_user(user or self.operator.user).forward_softphone_call({
             'channel_sid': self.child.sid, 'provider': 'telnyx', 'number': number})
 
+    def test_transfer_target_must_be_allowed_in_the_routing_company(self):
+        other = self.env['res.company'].create({'name': 'Customer branch'})
+        self.operator.user.write({'company_ids': [(4, other.id)]})
+        self.call.routing_company_id = other
+        self.assertFalse(self.child._transfer_employee('8250'))
+        self.assertFalse(self.child._telnyx_transfer_dial(self.target))
+        self.target.user.write({'company_ids': [(4, other.id)]})
+        self.assertEqual(self.child._transfer_employee('8250'), self.target)
+
     def test_exact_owner_and_one_redirect(self):
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={'status': 'accepted'}) as send:
             with self.assertRaises(AccessError):

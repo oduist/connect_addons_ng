@@ -193,6 +193,13 @@ class User(models.Model):
                     'Choose a published Personal Receptionist for this user with recording enabled.'
                 ))
 
+    def _telnyx_eligible_for_call(self, call):
+        company = call._telnyx_route_company()
+        if not company:
+            return self
+        return self.filtered(lambda agent: agent.active and agent.user.active and not agent.user.share
+                             and company in agent.sudo().user.company_ids)
+
     def _telnyx_get_fallback_assistant(self):
         self.ensure_one()
         assistant = self.sudo().telnyx_fallback_assistant
@@ -201,7 +208,7 @@ class User(models.Model):
 
     def _telnyx_append_fallback_assistant(self, response, call):
         self.ensure_one()
-        if not call:
+        if not call or not self._telnyx_eligible_for_call(call):
             return False
         if call.telnyx_ai_fallback_company:
             # A provider retry for the failed dial gets the same instruction until
@@ -215,7 +222,8 @@ class User(models.Model):
         call.write({
             'telnyx_ai_assistant': assistant.id,
             'telnyx_ai_fallback_user': self.id,
-            'telnyx_ai_fallback_company': (call.partner.company_id or self.user.company_id).id,
+            'telnyx_ai_fallback_company': (call._telnyx_route_company() or call.partner.company_id
+                                           or self.user.company_id).id,
             'called_users': [Command.link(self.user.id)],
             'called_pbx_users': [Command.link(self.id)],
         })
@@ -566,8 +574,13 @@ class User(models.Model):
     def telnyx_render_voicemail(self, response, request, params):
         self.ensure_one()
         if self.user:
+            call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+            if not self._telnyx_eligible_for_call(call):
+                response.hangup()
+                return
+            company = call._telnyx_route_company() or self.user.company_id
             box = self.env['connect.telnyx.mailbox'].sudo().search([
-                ('owner_id', '=', self.user.id), ('company_id', '=', self.user.company_id.id),
+                ('owner_id', '=', self.user.id), ('company_id', '=', company.id),
             ], limit=1)
             if box:
                 return box._record(response, request)
@@ -585,6 +598,11 @@ class User(models.Model):
     def _telnyx_fallback(self, response, call, reason, request, *, salesperson=False):
         """Return TeXML, or None to resume the salesperson's original flow."""
         self.ensure_one()
+        if not self._telnyx_eligible_for_call(call):
+            if salesperson:
+                return None
+            response.hangup()
+            return response.to_xml()
         if call:
             call.telnyx_route_reason = reason
         action = self[f'telnyx_{reason}_action']
@@ -622,7 +640,7 @@ class User(models.Model):
         reason = params.get('dial_outcome')
         call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
         response = VoiceResponse()
-        if self.id in self.env.context.get('telnyx_forward_path', ()) or (
+        if not self._telnyx_eligible_for_call(call) or self.id in self.env.context.get('telnyx_forward_path', ()) or (
                 reason and call._telnyx_dial_ended(request.get('CallSid'))):
             response.hangup()
             return response.to_xml()

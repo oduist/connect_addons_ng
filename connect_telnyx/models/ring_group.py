@@ -103,7 +103,8 @@ class RingGroup(models.Model):
         while caller and remaining >= 5 and index < len(ordered):
             batch = ordered if step['parallel'] else [ordered[index]]
             selected = [members[key] for key in batch if key in members]
-            eligible = [line for line in selected if line.employee.active and line.employee.user.active]
+            eligible = [line for line in selected if line.employee.active and line.employee.user.active
+                        and line.employee._telnyx_eligible_for_call(call)]
             users = self.env['connect.user'].browse([line.employee.id for line in eligible])
             uris = adapter._get_ring_uris(users, caller)
             if uris:

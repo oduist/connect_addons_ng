@@ -29,6 +29,12 @@ def render_closed(route, request, params):
     schedule = route.schedule_id
     if not schedule:
         return None
+    call = route.env['connect.call']._telnyx_call_for_sid((request or {}).get('CallSid'))
+    company = call._telnyx_route_company()
+    if company and schedule.calendar_id.company_id and schedule.calendar_id.company_id != company:
+        response = VoiceResponse()
+        response.hangup()
+        return response
     now = fields.Datetime.now()
     local = fields.Datetime.context_timestamp(
         schedule.with_context(tz=schedule.tz or 'UTC'), now)

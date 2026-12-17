@@ -99,6 +99,26 @@ class TestTelnyxMailbox(TelnyxTestCommon):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.boxes.create(dict(values, name='Invalid'))
 
+    def test_personal_voicemail_uses_call_company_and_blocks_unrelated_box(self):
+        company = self.env['res.company'].create({'name': 'Remote office'})
+        self.first.user.write({'company_ids': [(4, company.id)]})
+        office = self.boxes.create({'name': 'Second office', 'company_id': company.id,
+                                    'owner_id': self.first.user.id})
+        self.call.routing_company_id = company
+        self.assertIn('<Hangup', str(self.signed(self.ext).render(self.payload)))
+        self.assertFalse(self.call.telnyx_mailbox_id)
+        response = VoiceResponse()
+        self.signed(self.first).telnyx_render_voicemail(response, self.payload, {})
+        self.assertIn('<Record', str(response))
+        self.assertEqual(self.call.telnyx_mailbox_id, office)
+        self.assertEqual(self.call.company_id, company)
+        self.signed(self.call)._handle_mailbox_callback(self.payload)
+        message = self.messages.search([('call_id', '=', self.call.id)])
+        self.assertEqual(message.company_id, company)
+        self.assertEqual(message.mailbox_id, office)
+        self.assertFalse(message.with_user(self.first.user).with_context(
+            allowed_company_ids=[self.env.company.id]).has_access('read'))
+
     def test_direct_and_flow_recording(self):
         response = VoiceResponse()
         self.signed(self.first).telnyx_render_voicemail(response, self.payload, {})

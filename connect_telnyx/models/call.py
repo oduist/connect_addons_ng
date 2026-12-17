@@ -10,7 +10,7 @@ from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .texml_response import VoiceResponse
-from .utils import DIAL_OUTCOMES, format_telnyx_debug_payload
+from .utils import DIAL_OUTCOMES, find_partner_matches, format_telnyx_debug_payload
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ class Call(models.Model):
     def _compute_call_company(self):
         super()._compute_call_company()
         for call in self:
-            scope = (call.telnyx_mailbox_id.company_id or call.telnyx_flow_version.company_id
+            scope = (call.routing_company_id or call.telnyx_mailbox_id.company_id or call.telnyx_flow_version.company_id
                      or call.telnyx_ai_fallback_company)
             if scope:
                 call.company_id = scope
@@ -115,14 +115,20 @@ class Call(models.Model):
             lambda leg: (leg.sid == parent_sid and leg.status in ('completed', 'canceled'))
             or (leg.parent_channel and leg.status == 'completed'))))
 
+    def _telnyx_route_company(self):
+        """Return the explicit owner of this route, never an inferred employee company."""
+        call = self.sudo()
+        return (call.routing_company_id or call.telnyx_flow_version.company_id
+                or call.telnyx_mailbox_id.company_id or call.telnyx_ai_fallback_company)
+
     def _get_registration_records(self):
         self.ensure_one()
         if not self.telnyx_ai_fallback_company:
             records = super()._get_registration_records()
-            company = self.sudo().routing_company_id
+            company = self._telnyx_route_company()
             if company and self.telnyx_logged:
-                return [target for target in records if 'company_id' not in target._fields
-                        or not target.company_id or target.company_id == company]
+                return [target for target in records if 'company_id' in target._fields
+                        and target.company_id == company]
             return records
         # A shared contact's chatter does not enforce the call's company rule.
         return self.partner.filtered(lambda rec: rec.company_id == self.telnyx_ai_fallback_company)
@@ -163,7 +169,7 @@ class Call(models.Model):
     def _telnyx_company_event(self, channel):
         """Snapshot DID ownership at call creation. Never retag an existing call."""
         existing = channel.call or channel.parent_channel.call
-        company = existing.routing_company_id
+        company = existing._telnyx_route_company()
         if (not existing and not channel.parent_sid and not channel.caller_pbx_user
                 and channel.technical_direction == 'inbound' and channel.called):
             number = self.env['connect.telnyx.number'].sudo().search([
@@ -174,9 +180,20 @@ class Call(models.Model):
         scoped = self.with_context(allowed_company_ids=[company.id], default_routing_company_id=company.id,
                                    default_telnyx_logged=True)
         channel = channel.with_env(scoped.env)
-        # A global caller lookup can find a private contact in another company.
-        if channel.partner.company_id and channel.partner.company_id != company:
-            channel.with_context(tracking_disable=True).partner = False
+        # A global lookup can choose a private contact in another company.
+        # Resolve the original caller only once, before matching business
+        # documents. A late device callback must not change that decision.
+        partner = channel.partner
+        if not existing and channel.caller:
+            matches = find_partner_matches(scoped.env['res.partner'], channel.caller,
+                                           company.country_id.code, company)
+            partner = matches if len(matches) == 1 else matches.browse()
+        elif channel.parent_channel and existing.direction == 'incoming':
+            partner = existing.partner
+        if partner.company_id and partner.company_id != company:
+            partner = partner.browse()
+        if channel.partner != partner:
+            channel.with_context(tracking_disable=True).partner = partner
         return scoped, channel
 
     @api.model

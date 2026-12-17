@@ -27,7 +27,8 @@ class Dashboard(models.Model):
                         OR COALESCE(c.direction='outgoing' AND c.telnyx_result='completed', false))))
                 OR (c.is_call_attempt IS NOT TRUE AND (c.telnyx_consult_source IS NOT NULL
                     OR c.id IN (SELECT telnyx_consultation_id FROM connect_call WHERE telnyx_consultation_id IS NOT NULL)))
-                OR COALESCE(m.company_id, v.company_id, c.telnyx_ai_fallback_company, c.company_id)
+                OR COALESCE(c.routing_company_id, m.company_id, v.company_id,
+                            c.telnyx_ai_fallback_company, c.company_id)
                        IS DISTINCT FROM c.company_id
         """)
         ids = [row[0] for row in self.env.cr.fetchall()]

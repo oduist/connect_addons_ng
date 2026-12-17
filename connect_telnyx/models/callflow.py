@@ -238,10 +238,8 @@ class CallFlow(models.Model):
         if len(digits) < 3 or not digits.isascii() or not digits.isdigit():
             return users
         partners = find_partner_matches(
-            self.env['res.partner'].sudo(), caller_id, self.env.company.country_id.code,
-        )
-        if company:
-            partners = partners.filtered(lambda p: not p.company_id or p.company_id == company)
+            self.env['res.partner'].sudo(), caller_id, (company or self.env.company).country_id.code,
+            company)
         if len(partners) != 1 or not partners.user_id:
             return users
         if company and company not in partners.user_id.company_ids:
@@ -300,7 +298,7 @@ class CallFlow(models.Model):
                 return closed
             caller_id = request.get('Caller') or request.get('From')
             call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
-            salesperson = self._get_assigned_salesperson(caller_id, call.sudo().routing_company_id)
+            salesperson = self._get_assigned_salesperson(caller_id, call._telnyx_route_company())
             path = self.env.context.get('telnyx_forward_path', ())
             if path and (salesperson.id in path or call.telnyx_salesperson_flow):
                 # A forwarded call must not start another salesperson loop.
@@ -374,7 +372,8 @@ class CallFlow(models.Model):
             return response
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         caller_id = request.get('Caller') or request.get('From')
-        uris = self._get_ring_uris(self.ring_users, caller_id)
+        call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+        uris = self._get_ring_uris(self.ring_users._telnyx_eligible_for_call(call), caller_id)
         if uris:
             if caller_id and caller_id.startswith('sip:'):
                 caller_id = self.env['connect.telnyx.outgoing_callerid'].sudo().search(

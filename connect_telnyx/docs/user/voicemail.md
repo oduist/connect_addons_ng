@@ -27,3 +27,8 @@ extension, for example `*98*8931`. Enter the six-digit PIN when asked.
 The phone plays up to ten of the latest inbox messages. After the prompt,
 press 1 to repeat, 2 for the next message or 0 to hang up. Listening does
 not change the folder. Use Odoo for older messages and other folders.
+
+If you work for several companies, a call on an assigned number uses
+your personal mailbox in the number's company. Select that company in
+Odoo to see its messages. Ask your administrator to check the assignment
+if the mailbox is missing.

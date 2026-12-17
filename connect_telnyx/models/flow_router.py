@@ -116,7 +116,8 @@ class FlowRouting(models.Model):
         if self.state != 'published':
             return hangup()
         parent = self.env['connect.call']._signed_flow_parent(request)
-        if not parent or parent.call.telnyx_flow_version:
+        company = parent.call._telnyx_route_company()
+        if not parent or parent.call.telnyx_flow_version or (company and self.company_id != company):
             return hangup()
         parent.call.telnyx_flow_version = self
         return self._run(parent, request, 'start')
@@ -126,7 +127,8 @@ class FlowRouting(models.Model):
         nodes = {n['id']: n for n in self.graph}
         flow = self.flow_id
         call = parent.call
-        if call.telnyx_flow_version != self or call._telnyx_dial_ended(parent.sid):
+        if (call.telnyx_flow_version != self or call._telnyx_route_company() != self.company_id
+                or call._telnyx_dial_ended(parent.sid)):
             return hangup()
         clean = {k: v for k, v in request.items() if not k.startswith('Dial')
                  and k not in ('Digits', 'SpeechResult', 'step', 'attempt', 'silence')}

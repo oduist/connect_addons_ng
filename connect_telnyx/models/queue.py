@@ -190,7 +190,7 @@ class Queue(models.Model):
         self.flush_recordset(['revision'])
 
     def _candidates(self, call, now):
-        users = self._roster() - self.paused
+        users = (self._roster() - self.paused)._telnyx_eligible_for_call(call)
         users = users.filtered(lambda u: u.active and u.user.active and not u.user.share
                                and not u._telnyx_dnd_active()
                                and u._queue_presence(self)['state'] == 'ready')
@@ -236,7 +236,7 @@ class Queue(models.Model):
         response = VoiceResponse()
         if step['agents']:
             adapter = self.env['connect.telnyx.callflow']
-            users = self.env['connect.user'].browse(step['agents']).exists()
+            users = self.env['connect.user'].browse(step['agents']).exists()._telnyx_eligible_for_call(call)
             uris = adapter._get_ring_uris(users, step['caller'], allowed_flows=step.get('flows'))
             if uris:
                 response.append(adapter._build_dial(

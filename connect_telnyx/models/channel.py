@@ -49,6 +49,8 @@ class Channel(models.Model):
 
     def _telnyx_transfer_dial(self, employee, returning=False, consulting=False):
         self.ensure_one()
+        if not employee._telnyx_eligible_for_call(self.call):
+            return None
         parent = self.parent_channel
         adapter = self.env['connect.telnyx.callflow']
         if returning:

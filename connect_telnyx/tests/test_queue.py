@@ -56,6 +56,26 @@ class TestTelnyxQueue(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             self.queue.with_user(self.first.user).on_call_action(self.queue.id, {})
 
+    def test_live_roster_filters_company_in_queue_group_and_menu(self):
+        company = self.env['res.company'].create({'name': 'Second company'})
+        self.second.user.write({'company_ids': [(4, company.id)]})
+        self.queue.strategy = 'all'
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress',
+                                                'routing_company_id': company.id})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'mixed-roster', 'caller': call.caller})
+        request = {'CallSid': 'mixed-roster', 'From': call.caller}
+        menu = self.env['connect.telnyx.callflow'].create({
+            'name': 'Mixed roster', 'ring_users': [(6, 0, (self.first | self.second).ids)]})
+        for destination in (menu, self.queue.ring_group, self.queue):
+            xml = str(destination.render(request))
+            self.assertNotIn(self.first.telnyx_client_username, xml)
+            self.assertIn(self.second.telnyx_client_username, xml)
+        self.assertNotIn('<Dial', self.first.telnyx_render(request))
+        self.assertEqual(call.telnyx_queue_step['agents'], [self.second.id])
+        self.second.user.write({'company_ids': [(3, company.id)]})
+        self.assertNotIn('<Dial', str(self.queue.render(request)))
+
     def test_retry_replay_and_reloaded_state(self):
         call, xml = self.enter()
         self.assertIn(self.first.telnyx_client_username, xml)

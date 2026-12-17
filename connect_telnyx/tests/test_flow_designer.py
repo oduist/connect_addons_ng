@@ -181,6 +181,18 @@ class TestTelnyxDesigner(TelnyxTestCommon):
                 self.assertEqual(result['issues'], [])
                 self.assertEqual([item['node'] for item in result['path']], expected)
 
+    def test_foreign_published_version_never_changes_call_owner(self):
+        self.publish(route(self.menu(), self.box(), END))
+        other = self.env['res.company'].create({'name': 'Inbound office'})
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress',
+                                                'routing_company_id': other.id})
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': 'office-flow', 'caller': call.caller})
+        params = {'CallSid': 'office-flow', 'From': call.caller, 'CallStatus': 'in-progress'}
+        self.assertIn('<Hangup', str(self.signed(self.flow).render(params)))
+        self.assertFalse(call.telnyx_flow_version)
+        self.assertEqual(call.company_id, other)
+
     def test_live_menu_pinned_and_signed_steps_are_single_use(self):
         old = self.publish(route(self.menu(attempts=2), self.box(), END))
         call, request, first = self.enter()

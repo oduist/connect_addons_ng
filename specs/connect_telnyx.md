@@ -1274,3 +1274,13 @@ foreign private partner is excluded from attribution and salesperson routing.
 Check the schedule, mailbox, designer company and direct employee roster
 at assignment time. New order activations use the order company. Updating
 this local field never reassigns the carrier number.
+
+`connect.call._telnyx_route_company()` resolves the explicit company on
+every callback. The original DID takes precedence over a flow, mailbox
+or personal receptionist. For an assigned DID, resolve a unique exact
+match among local and shared contacts before attaching business records.
+Use the same partner on child legs. Company-scoped registration posts
+only to documents in that company. `_telnyx_eligible_for_call` filters
+active employees on direct, indirect, parallel and replayed offers, including
+transfer and return paths. Verify the company at schedule, designer and
+mailbox entry. Look up personal mailboxes by owner and routing company.

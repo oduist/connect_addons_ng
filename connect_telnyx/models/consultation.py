@@ -100,7 +100,7 @@ class ConsultChannel(models.Model):
         if (not target or target == self.called_pbx_user or not target.active
                 or not target.user.active or target.user.share):
             return self.env['connect.user']
-        return target
+        return target._telnyx_eligible_for_call(self.call)
 
     def _external_transfer_cid(self, number):
         self.ensure_one()
