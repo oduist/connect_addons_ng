@@ -24,8 +24,13 @@ def deployment_id(data_dir):
     directory = Path(data_dir)
     marker = directory / '.connect-telnyx-instance'
     try:
+        # Container platforms may mount just sessions and the filestore
+        # below a read-only data directory. Neither is a safe marker location.
+        if not marker.exists() and directory.is_dir() and not os.access(directory, os.W_OK):
+            directory = Path.home() / '.local' / 'state' / 'odoo'
+            marker = directory / '.connect-telnyx-instance'
         if not marker.exists():
-            directory.mkdir(parents=True, exist_ok=True)
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
             # A second worker may be starting at the same time. Only publish
             # a complete value, and never replace the first worker's marker.
             with NamedTemporaryFile(dir=directory, mode='w') as new:

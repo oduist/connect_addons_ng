@@ -160,3 +160,11 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
                 deployment_id(first)
             with patch.dict(os.environ, {'CONNECT_TELNYX_DEPLOYMENT_ID': 'shared-workers'}):
                 self.assertEqual(deployment_id(first), deployment_id(second))
+
+    def test_read_only_data_directory_uses_private_worker_state(self):
+        with patch.dict(os.environ, {'CONNECT_TELNYX_DEPLOYMENT_ID': ''}), \
+                TemporaryDirectory() as data, TemporaryDirectory() as home, \
+                patch.object(Path, 'home', return_value=Path(home)), patch('os.access', return_value=False):
+            self.assertEqual(deployment_id(data), deployment_id(data))
+            self.assertFalse(list(Path(data).iterdir()))
+            self.assertEqual(len(list(Path(home).rglob('.connect-telnyx-instance'))), 1)

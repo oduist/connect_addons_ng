@@ -1223,7 +1223,9 @@ at Telnyx is untouched. No new models or groups are required.
 ## Deployment binding and account checks (ADR-072 and ADR-080)
 
 The signed installation now includes the PostgreSQL database OID and an
-atomic deployment marker outside the database and filestore. A shared
+atomic deployment marker outside the database and filestore. A read-only
+data directory falls back to private Odoo worker state under the service
+account's home directory. A shared
 `CONNECT_TELNYX_DEPLOYMENT_ID` may replace the local marker. The registry
 caches these physical identifiers. Binding changes invalidate signed
 previews, provisioning, SIP credential operations, phone tokens and queued

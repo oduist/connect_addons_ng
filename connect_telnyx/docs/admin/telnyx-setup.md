@@ -1212,7 +1212,9 @@ read the last result in Settings. No email is sent.
    The database name, UUID, PostgreSQL OID and deployment identity all
    participate in the binding. Odoo creates a private marker named
    `.connect-telnyx-instance` in its data directory, outside the filestore.
-   Persist it across restarts. Multiple machines serving the same database
+   When the data directory is read-only, Odoo uses the service account's
+   `~/.local/state/odoo/` directory instead. Persist the marker across
+   restarts. Multiple machines serving the same database
    need a shared directory or one stable `CONNECT_TELNYX_DEPLOYMENT_ID`
    in every worker environment. Use a distinct value on other installations.
    Restart all workers after changing it.
