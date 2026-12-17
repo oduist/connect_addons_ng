@@ -2,3 +2,9 @@
 UPDATE connect_settings
    SET telnyx_auto_sync = false, telnyx_allow_orders = false, telnyx_verify_requests = true;
 DELETE FROM ir_config_parameter WHERE key = 'connect_telnyx.provisioning_binding';
+-- Never retain temporary regulatory inputs in a neutralized test copy.
+UPDATE connect_telnyx_number_order_requirement
+   SET answer = NULL, date_value = NULL, document = NULL, filename = NULL,
+       first_name = NULL, last_name = NULL, business_name = NULL, street_address = NULL,
+       extended_address = NULL, locality = NULL, administrative_area = NULL, postal_code = NULL,
+       expires_at = NULL;

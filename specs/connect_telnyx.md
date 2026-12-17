@@ -984,3 +984,16 @@ before the one purchase or advanced-order POST. Recovery only checks the
 order ID or matches its unique customer reference. A partial result retains
 per-line state. Signed, deduplicated POSTs at `/telnyx/webhook/number_order`
 only request reconciliation. Raw carrier payloads stay out of order history.
+
+Order documents use `connect.telnyx.number.order.requirement` (Connect
+administrators only, global order-company rule). Country/type requirements
+are refreshed through GET regulatory_requirements and compared again
+before confirmation and job claim. Group POST or PATCH, pre-approval,
+pending-order association and external verification require an authorized
+account and explicit actions. The same group is updated after a rejection.
+An address must validate before registration. Local files are binary
+columns without attachments. Inputs expire after seven days, are cleared
+on successful transmission and are removed from neutralized copies.
+Identity URLs are returned as actions. They never enter event history.
+Per-row statuses and carrier references remain available after erasure.
+See ADR-072.

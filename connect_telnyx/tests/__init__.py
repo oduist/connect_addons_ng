@@ -21,3 +21,4 @@ from . import test_mailbox
 from . import test_flow_designer
 from . import test_inventory
 from . import test_number_order
+from . import test_order_requirement

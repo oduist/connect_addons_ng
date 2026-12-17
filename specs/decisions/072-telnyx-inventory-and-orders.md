@@ -38,3 +38,16 @@ Documents and address details do not belong in chatter, webhook logs,
 exception text or order snapshots. Restrict retention and grant no public
 file routes. Signed order events are hints to reconcile known orders
 against the carrier API, not authority to authorize a purchase or release.
+
+## Regulatory data
+
+Each order owns a single carrier requirement group. A company-scoped
+requirement row holds the typed response, the temporary file or postal
+address, and the per-requirement review state. Keep local files outside
+ir.attachment, remove local inputs within seven days and clear them on
+neutralization. Retain the carrier identifiers for reconciliation.
+Administrators explicitly authorize each transmission. Address validation
+and external identity checks can disclose personal information even if the
+order is never placed. Gate them behind the same installation, account and
+administrative switch as purchases. Reuse an existing group on correction.
+Fetch external identity links only when requested and never store a link.

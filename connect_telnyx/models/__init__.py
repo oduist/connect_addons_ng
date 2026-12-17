@@ -31,3 +31,4 @@ from . import flow_router
 from . import inventory
 from . import number_catalog
 from . import number_order
+from . import order_requirement

@@ -55,6 +55,8 @@ class TestNumberOrder(TelnyxTestCommon):
             return {'data': {'available_credit': self.balance, 'currency': 'USD'}}
         if path == 'whoami':
             return {'data': {'organization_id': 'org-19'}}
+        if path == 'regulatory_requirements':
+            return {'data': []}
         if path == 'country_coverage/countries/US':
             return {'data': {'United States': {'phone_number_type': ['local'],
                                                 'local': {'features': ['voice', 'sms']}}}}

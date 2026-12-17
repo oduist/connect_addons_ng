@@ -38,6 +38,11 @@ EVENTS = [
     ('submitted', 'Accepted by carrier'), ('requirements', 'Requirements pending'),
     ('partial', 'Partial fulfillment'), ('succeeded', 'Completed'), ('failed', 'Failed'),
     ('callback', 'Signed status notification'), ('checked', 'Reconciled with carrier'),
+    ('requirements_loaded', 'Country requirements checked'), ('proof', 'Supporting item registered'),
+    ('group', 'Requirement group sent'), ('preapproval', 'Pre-approval requested'),
+    ('correction', 'Correction requested'), ('group_status', 'Requirement group checked'),
+    ('attached', 'Requirement group linked'), ('identity', 'Identity check requested'),
+    ('purged', 'Local inputs erased'),
 ]
 
 
@@ -62,6 +67,7 @@ class OrderLine(models.Model):
     carrier_id = fields.Char()
     carrier_status = fields.Char()
     requirement_status = fields.Char()
+    suborder_id = fields.Char(readonly=True)
     reserved_phone = fields.Char(index=True, copy=False)
     number_id = fields.Many2one('connect.telnyx.number', ondelete='set null', copy=False)
 
@@ -296,6 +302,7 @@ class NumberOrder(models.Model):
         if self.state != 'quoted' or not self.confirmation or self.confirmation.strip() != self.challenge:
             raise UserError('Enter the exact confirmation shown for this quote.')
         settings, account = self._allow_paid()
+        self._check_requirements(settings)
         if not self._quote_matches(settings):
             self._invalidate_quote()
             return self._open()
@@ -327,6 +334,7 @@ class NumberOrder(models.Model):
             return False
         try:
             self._allow_paid()
+            self._check_requirements(settings)
             same = self._quote_matches(settings)
         except UserError:
             same = False
@@ -347,9 +355,12 @@ class NumberOrder(models.Model):
                 values['area_code'] = self.area
             if self.requested_features:
                 values['features'] = self.requested_features.split(', ')
+            if self.group_ref:
+                values['requirement_group_id'] = self.group_ref
             return 'advanced_orders', values
+        group = {'requirement_group_id': self.group_ref} if self.group_ref else {}
         return 'number_orders', {'customer_reference': self.reference,
-                                 'phone_numbers': [{'phone_number': n.phone} for n in self.line_ids]}
+                                 'phone_numbers': [dict(group, phone_number=n.phone) for n in self.line_ids]}
 
     def _send_claimed(self):
         """Only the worker that committed the claim calls this method once."""
@@ -400,7 +411,8 @@ class NumberOrder(models.Model):
                     return False
                 if line.carrier_status in ('success', 'failure') and outcome != line.carrier_status:
                     continue
-                values = {'carrier_status': outcome, 'carrier_id': item.get('id') or False,
+                values = {'carrier_status': outcome, 'carrier_id': item.get('id') or line.carrier_id,
+                          'suborder_id': item.get('sub_number_order_id') or line.suborder_id,
                           'requirement_status': item.get('requirements_status') or False}
                 if outcome == 'failure':
                     values['reserved_phone'] = False

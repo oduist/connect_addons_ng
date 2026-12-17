@@ -1,5 +1,67 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="view_telnyx_order_requirement" model="ir.ui.view">
+        <field name="name">connect.telnyx.number.order.requirement.form</field>
+        <field name="model">connect.telnyx.number.order.requirement</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0" delete="0">
+                <header>
+                    <button name="action_register" type="object" string="Upload document" class="btn-primary"
+                            invisible="not can_edit or not operations_enabled or kind != 'document' or item_ref"
+                            confirm="Send the document to Telnyx and erase the local file?"/>
+                    <button name="action_register" type="object" string="Validate and register address" class="btn-primary"
+                            invisible="not can_edit or not operations_enabled or kind != 'address' or item_ref"
+                            confirm="Send this address and contact information to Telnyx for validation and registration?"/>
+                    <button name="action_verification" type="object" string="Open verification" class="btn-primary"
+                            invisible="not can_edit or not operations_enabled or kind != 'action'"
+                            confirm="Retrieve the verification link and send the name to the verification provider if a new link is needed?"/>
+                </header>
+                <sheet>
+                    <field name="can_edit" invisible="1"/>
+                    <field name="operations_enabled" invisible="1"/>
+                    <h2><field name="name"/></h2>
+                    <field name="description" nolabel="1"/>
+                    <div class="alert alert-info mt-2" role="status" invisible="not can_edit">
+                        Only administrators in this company can read these answers. Local inputs expire after seven days.
+                        Sending data to Telnyx can create a separate copy under its retention policy.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="review not in ('declined','expired')">
+                        Check the rejection details in the carrier portal, update this response and send the group again.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="order_id" options="{'no_create':True}"/>
+                            <field name="country"/>
+                            <field name="kind"/>
+                        </group>
+                        <group>
+                            <field name="review"/>
+                            <field name="item_ref" invisible="not item_ref"/>
+                            <field name="expires_at" invisible="not expires_at"/>
+                        </group>
+                    </group>
+                    <group string="Response">
+                        <field name="answer" invisible="kind != 'textual'" readonly="not can_edit"/>
+                        <field name="date_value" invisible="kind != 'datetime'" readonly="not can_edit"/>
+                        <field name="filename" invisible="1"/>
+                        <field name="document" filename="filename" invisible="kind != 'document'" readonly="not can_edit"
+                               options="{'accepted_file_extensions': '.pdf,.jpg,.jpeg,.png'}"/>
+                        <div colspan="2" class="text-muted" invisible="kind != 'document'">PDF, JPEG or PNG up to 8 MB. Replace the file to correct a registered item.</div>
+                        <field name="first_name" invisible="kind not in ('address','action')" readonly="not can_edit"/>
+                        <field name="last_name" invisible="kind not in ('address','action')" readonly="not can_edit"/>
+                        <field name="business_name" invisible="kind != 'address'" readonly="not can_edit"/>
+                        <field name="street_address" invisible="kind != 'address'" readonly="not can_edit"/>
+                        <field name="extended_address" invisible="kind != 'address'" readonly="not can_edit"/>
+                        <field name="locality" invisible="kind != 'address'" readonly="not can_edit"/>
+                        <field name="administrative_area" invisible="kind != 'address'" readonly="not can_edit"/>
+                        <field name="postal_code" invisible="kind != 'address'" readonly="not can_edit"/>
+                        <div colspan="2" class="text-muted" invisible="kind != 'action'">Available after submission for a single pending suborder. The verification link is retrieved on demand.</div>
+                        <div colspan="2" class="text-muted" invisible="kind != 'other'">Complete this requirement in the Telnyx portal.</div>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
     <record id="view_telnyx_order_list" model="ir.ui.view">
         <field name="name">connect.telnyx.number.order.list</field>
         <field name="model">connect.telnyx.number.order</field>
@@ -90,6 +152,42 @@
                                     <field name="carrier_status"/>
                                     <field name="requirement_status"/>
                                     <field name="number_id"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="requirements" string="Documents">
+                            <div class="d-flex flex-wrap gap-2 mb-3">
+                                <button name="action_load_requirements" string="Check requirements" type="object" class="btn-secondary"
+                                        invisible="state not in ('quoted','changed','submitted','requirements','partial')"/>
+                                <button name="action_send_group" string="Send responses" type="object" class="btn-primary"
+                                        invisible="not operations_enabled or not requirement_ids or state not in ('quoted','changed','submitted','requirements','partial')"
+                                        confirm="Send the completed responses to Telnyx and erase the local inputs it accepts?"/>
+                                <button name="action_preapprove_group" string="Request pre-approval" type="object"
+                                        invisible="not operations_enabled or not group_ref or group_review != 'unapproved' or state not in ('quoted','changed','submitted','requirements','partial')"
+                                        confirm="Submit these requirements for pre-approval by Telnyx? This may be unavailable in some countries."/>
+                                <button name="action_review_group" string="Check group status" type="object" invisible="not group_ref"/>
+                                <button name="action_link_group" string="Apply to pending order" type="object"
+                                        invisible="not operations_enabled or not group_ref or state not in ('submitted','requirements','partial')"
+                                        confirm="Apply the current group to pending numbers in this order?"/>
+                                <button name="action_erase_inputs" string="Erase local inputs" type="object"
+                                        invisible="not requirement_ids" confirm="Erase the local responses and files? This leaves copies already sent to Telnyx in place."/>
+                            </div>
+                            <div class="text-muted mb-3" invisible="requirements_checked">Check the requirements for this country and number type before purchase.</div>
+                            <div class="text-muted mb-3" invisible="not requirements_checked or requirement_ids">No requirements returned for this country and number type.</div>
+                            <group invisible="not requirements_checked">
+                                <field name="requirements_checked"/>
+                                <field name="group_ref" invisible="not group_ref"/>
+                                <field name="group_review" invisible="not group_ref"/>
+                            </group>
+                            <field name="requirement_ids">
+                                <list create="0" edit="0" delete="0" decoration-muted="obsolete" decoration-danger="review in ('declined','expired')">
+                                    <field name="name"/>
+                                    <field name="kind"/>
+                                    <field name="dirty"/>
+                                    <field name="review"/>
+                                    <field name="expires_at" optional="show"/>
+                                    <field name="obsolete" column_invisible="1"/>
+                                    <button name="action_open" type="object" string="Open" invisible="obsolete"/>
                                 </list>
                             </field>
                         </page>

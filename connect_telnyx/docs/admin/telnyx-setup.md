@@ -879,3 +879,38 @@ before taking any further action. A partial result shows the status of
 each individual number. A signed `number_order.complete` event delivered
 to `/telnyx/webhook/number_order` schedules a status check. Scheduled reads
 also work without a webhook.
+
+### Number documents and corrections
+
+Open **Telnyx → Number Orders → Documents** in the company that owns the
+request. **Check requirements** reads the current country and number type
+without buying or uploading anything. Open each row, enter the requested
+answer and save. Attach a PDF, PNG or JPEG up to 8 MB. Check the carrier's
+own rules for acceptable content. Identity checks can be offered after an
+order has a pending suborder.
+
+Only Connect administrators in the order company have access. Address
+validation, uploads, group submissions and identity requests disclose
+information to Telnyx or its provider. They require the same enabled,
+authorized installation as purchases and a separate confirmation. Validation
+checks the street address for emergency use. It cannot certify eligibility
+for a specific geographic number. Use the carrier portal if unsupported.
+
+1. Choose **Upload document** or **Validate and register address** for
+   each applicable row. Odoo retains the carrier reference and erases the
+   local copy on successful registration.
+2. Choose **Send responses** to create or update this order's requirement
+   group. **Request pre-approval** is optional where supported. The group is
+   applied when ordering. For an existing request use **Apply to pending order**.
+3. Use **Check group status** to find declined or expired items. Read the
+   details in the carrier portal, replace affected inputs and resend the
+   group. Unchanged values come from the original carrier group.
+4. For an action requirement, open the row and choose **Open verification**.
+   The Onfido link is fetched on demand. Use the carrier portal when several
+   suborders need separate checks or an unfamiliar verification service is used.
+
+**Erase local inputs** clears unsent answers and files. An hourly job
+clears inputs older than seven days. Neutralizing a copy also clears
+them. Protect database backups separately. Remote records follow the
+carrier's retention policy. Erasing local inputs does not cancel an order
+or delete data held by Telnyx.

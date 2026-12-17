@@ -441,7 +441,8 @@ class Settings(models.Model):
         if method.upper() not in ('GET', 'HEAD'):
             provisioning = path.lstrip('/').startswith((
                 'phone_numbers', 'number_orders', 'advanced_orders', 'messaging_profiles',
-                'texml_applications', 'ai/assistants', 'requirement_groups', 'documents', 'addresses'))
+                'texml_applications', 'ai/assistants', 'requirement_groups', 'documents', 'addresses',
+                'external_requirements', 'number_order_phone_numbers', 'sub_number_orders'))
             self._telnyx_check_binding(required=provisioning)
         api_key = self.sudo().get_param("telnyx_api_key")
         if not api_key:
