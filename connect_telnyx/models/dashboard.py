@@ -11,6 +11,32 @@ class Dashboard(models.Model):
     telnyx_last_consulted_by = fields.One2many(
         'connect.call', 'telnyx_consultation_id', groups=ADMIN, readonly=True)
 
+    @api.model
+    def _refresh_dashboard_scope(self):
+        """Core may have initialized its stored fields before this adapter loaded."""
+        self.flush_model()
+        self.env.cr.execute("""
+            SELECT c.id
+              FROM connect_call c
+              LEFT JOIN connect_telnyx_mailbox m ON m.id=c.telnyx_mailbox_id
+              LEFT JOIN connect_telnyx_flow_version v ON v.id=c.telnyx_flow_version
+             WHERE (c.telnyx_result IS NOT NULL AND (
+                    c.handled_call IS DISTINCT FROM (
+                        c.answered_user IS NOT NULL OR COALESCE(c.telnyx_queue_state='answered', false)
+                        OR c.telnyx_result IN ('answered', 'transferred')
+                        OR COALESCE(c.direction='outgoing' AND c.telnyx_result='completed', false))))
+                OR (c.is_call_attempt IS NOT TRUE AND (c.telnyx_consult_source IS NOT NULL
+                    OR c.id IN (SELECT telnyx_consultation_id FROM connect_call WHERE telnyx_consultation_id IS NOT NULL)))
+                OR COALESCE(m.company_id, v.company_id, c.telnyx_ai_fallback_company, c.company_id)
+                       IS DISTINCT FROM c.company_id
+        """)
+        ids = [row[0] for row in self.env.cr.fetchall()]
+        for i in range(0, len(ids), 500):
+            batch = self.browse(ids[i:i+500])
+            for name in ('is_call_attempt', 'handled_call', 'company_id'):
+                self.env.add_to_compute(self._fields[name], batch)
+            batch.flush_recordset()
+
     @api.depends('telnyx_consult_source', 'telnyx_last_consulted_by')
     def _compute_call_attempt(self):
         super()._compute_call_attempt()

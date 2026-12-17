@@ -1038,3 +1038,5 @@ reverse relations and limits the Telnyx scope to recognized conversations.
 Only Connect administrators receive queue aggregates or can filter by
 queue. Average waits exclude active and overflow outcomes. The Owl panel
 registers in `connect.call_dashboard`.
+On update, `_refresh_dashboard_scope` repairs historical rows initialized by
+core before provider-specific consultation, queue and company fields loaded.
