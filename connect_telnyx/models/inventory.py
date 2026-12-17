@@ -59,6 +59,19 @@ def _location(value):
     return scheme + parsed.hostname + port + parsed.path
 
 
+def _messaging_capability(item, phone):
+    """Only propose a profile where the carrier lists a usable product."""
+    if not item or item.get('phone_number') != phone:
+        return 'unknown'
+    features = item.get('features') or {}
+    if any(isinstance(features.get(kind), dict) and any(
+            value is True for value in features[kind].values()) for kind in ('sms', 'mms')):
+        return 'available'
+    if any(item.get('eligible_messaging_products') or []):
+        return 'available'
+    return 'unavailable' if 'sms' in features and 'mms' in features else 'unknown'
+
+
 class InventorySettings(models.Model):
     _inherit = 'connect.settings'
 
@@ -152,6 +165,11 @@ class InventorySettings(models.Model):
             raise UserError('This database is neutralized.')
         account = self._telnyx_identity()
         inventory = self._telnyx_inventory('phone_numbers')
+        try:
+            capabilities = self._telnyx_inventory('phone_numbers/messaging') if inventory else {}
+        except UserError:
+            # Missing SMS permissions must not lead to unreviewed changes.
+            capabilities = {}
         applications = self._telnyx_inventory('texml_applications')
         profiles = self._telnyx_inventory('messaging_profiles')
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
@@ -183,9 +201,12 @@ class InventorySettings(models.Model):
             skip = bool(current and (current.is_ignored or current.released_at or current._release_pending()))
             connection = remote.get('connection_id') or ''
             messaging = remote.get('messaging_profile_id') or ''
+            capability = _messaging_capability(capabilities.get(sid), phone)
+            update_profile = not skip and capability == 'available'
             rows.append({'id': sid, 'phone': phone, 'ignored': skip,
                          'before': connection, 'after': connection if skip else (voice or 'Create Number Calls'),
-                         'profile': messaging, 'next_profile': messaging if skip else (profile or 'Create Odoo Connect'),
+                         'profile': messaging, 'messaging': capability,
+                         'next_profile': (profile or 'Create Odoo Connect') if update_profile else messaging,
                          'action': 'Ignored' if skip else 'Update' if current else 'Import'})
         phones = {row['phone'] for row in rows}
         for n in numbers.filtered(lambda r: r.active and r.sid and r.sid not in inventory
@@ -235,7 +256,10 @@ class InventorySettings(models.Model):
             return True
         self._telnyx_check_binding()
         expected = tuple((row['id'], row['phone']) for row in plan['rows'] if 'before' in row)
-        self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected).telnyx_sync()
+        messaging = tuple(row['id'] for row in plan['rows']
+                          if row.get('messaging') == 'available' and not row['ignored'])
+        self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected,
+                          telnyx_reviewed_messaging=messaging).telnyx_sync()
         return True
 
     def action_telnyx_review_sync(self):

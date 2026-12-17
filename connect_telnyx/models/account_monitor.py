@@ -88,7 +88,10 @@ class AccountMonitor(models.Model):
         except (UserError, KeyError, TypeError, ValueError):
             issues['credit'] = 'Balance unavailable. Check the API key and Telnyx service status.'
         try:
-            numbers, services = route_changes(self._telnyx_sync_snapshot())
+            plan = self._telnyx_sync_snapshot()
+            numbers, services = route_changes(plan)
+            if any(row.get('messaging') == 'unknown' and not row['ignored'] for row in plan['rows']):
+                issues['messaging'] = 'Some messaging capabilities could not be verified. Profiles will be preserved.'
             if numbers or services:
                 issues['routes'] = self.env._(
                     'Review route differences for %(numbers)s numbers and %(services)s services.',

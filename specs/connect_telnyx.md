@@ -1245,3 +1245,9 @@ sanitized explanation in `telnyx_issues`. When `telnyx_monitor_account`
 is on, the half-hour check sends a generic Odoo partner bus notification
 to active Connect administrators on transitions. A manual check does not
 broadcast. No messages, documents or credentials appear in alerts.
+
+The signed sync snapshot joins `phone_numbers/messaging` by carrier ID and
+phone number. An affirmative SMS or MMS feature or an eligible product
+is required for a proposed profile change. Missing capabilities, missing
+pages and ignored rows keep their existing assignment. Reviewed sync
+passes the allowed IDs through to the SDK update in `number.py`.

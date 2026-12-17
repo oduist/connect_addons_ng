@@ -34,7 +34,10 @@
                             <thead><tr><th>Application</th><th>Current destination</th><th>Proposed destination</th></tr></thead>
                             <tbody>
                                 <tr t-foreach="plan.services" t-as="service" t-key="service_index">
-                                    <td><strong t-out="service.name"/></td>
+                                    <td>
+                                        <strong t-out="service.name"/>
+                                        <small class="d-block text-muted" t-if="!service.id">Create on sync</small>
+                                    </td>
                                     <td class="text-break"><t t-out="service.before || '—'"/><small class="d-block text-muted" t-out="service.status"/></td>
                                     <td class="text-break" t-att-class="{'text-warning':service.before !== service.after}">
                                         <t t-out="service.after"/><small class="d-block text-muted" t-out="service.next_status"/>
@@ -52,8 +55,10 @@
                                 <tr t-foreach="plan.rows" t-as="r" t-key="r_index">
                                     <td t-out="r.phone"/><td><span class="badge text-bg-light" t-out="r.action"/></td>
                                     <td><t t-out="r.before || '—'"/><small class="text-muted d-block" t-out="r.profile || '—'"/></td>
-                                    <td t-att-class="{'text-warning':r.after !== r.before}">
+                                    <td t-att-class="{'text-warning':r.after !== r.before || r.profile !== r.next_profile}">
                                         <t t-out="r.after || '—'"/><small class="text-muted d-block" t-out="r.next_profile || '—'"/>
+                                        <small t-if="r.messaging === 'unavailable'" class="d-block text-muted">No SMS or MMS listed · profile unchanged</small>
+                                        <small t-if="r.messaging === 'unknown'" class="d-block text-muted">Messaging unverified · profile unchanged</small>
                                     </td>
                                 </tr>
                             </tbody>

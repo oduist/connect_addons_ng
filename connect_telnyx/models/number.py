@@ -122,8 +122,11 @@ class Number(models.Model):
         except Exception as e:
             logger.exception('Number Update Exception:')
             raise ValidationError(format_connect_response(str(e)))
-        # Messaging is optional: numbers without SMS capability reject the
-        # profile attach, and that must not abort the account sync.
+        # A reviewed sync can change messaging only on eligible numbers.
+        reviewed = self.env.context.get('telnyx_reviewed_messaging')
+        if reviewed is not None and self.sid not in reviewed:
+            return
+        # The carrier may reject a product between review and assignment.
         profile_id = self.env['connect.settings'].sudo().get_param(
             'telnyx_messaging_profile_id')
         if not profile_id:

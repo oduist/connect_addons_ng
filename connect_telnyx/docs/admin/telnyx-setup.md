@@ -1230,3 +1230,9 @@ read the last result in Settings. No email is sent.
 A neutralized copy cannot be authorized through the review screen. Start
 a new authorized installation for live operation. No pending order is
 automatically resubmitted after changing deployment identity.
+
+The review checks messaging separately from voice. Numbers with no listed
+SMS or MMS capability, an unverified product, or an incomplete messaging
+inventory keep their current profile. A change in capability invalidates
+the preview. **Create on sync** marks applications without a matching
+remote resource. Review these separately from changes to existing webhooks.

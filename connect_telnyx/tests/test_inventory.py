@@ -29,6 +29,9 @@ class TestTelnyxInventory(TelnyxTestCommon):
             'phone_numbers': [
                 {'id': 'first', 'phone_number': self.number.phone_number, 'connection_id': 'old'},
                 {'id': 'ignored', 'phone_number': self.ignored.phone_number, 'connection_id': 'keep'}],
+            'phone_numbers/messaging': [
+                {'id': 'first', 'phone_number': self.number.phone_number,
+                 'features': {'sms': None, 'mms': None}, 'eligible_messaging_products': [None]}],
             'texml_applications': [{'id': 'app', 'friendly_name': 'Number Calls',
                                     'voice_url': 'https://old.example.test/hooks?private=hidden'}],
             'messaging_profiles': [{'id': 'profile', 'name': 'Odoo Connect'}],
@@ -136,3 +139,27 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.numbers.sudo().sync()
             self.assertTrue(self.number.active)
             update.assert_called_once()
+
+    def test_profile_changes_follow_the_reviewed_messaging_capabilities(self):
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):
+            plan = self.settings.telnyx_review_sync()
+            row = next(r for r in plan['rows'] if r['id'] == 'first')
+            self.assertEqual(row['messaging'], 'unavailable')
+            self.assertEqual(row['profile'], row['next_profile'])
+            self.remote['phone_numbers/messaging'][0]['features']['sms'] = {'domestic_two_way': True}
+            with self.assertRaises(UserError):
+                self.settings.telnyx_confirm_sync(plan['when'], plan['signature'], 'apply')
+            row = next(r for r in self.settings.telnyx_review_sync()['rows'] if r['id'] == 'first')
+            self.assertEqual(row['messaging'], 'available')
+            self.assertEqual(row['next_profile'], 'profile')
+            self.remote['phone_numbers/messaging'] = []
+            row = next(r for r in self.settings.telnyx_review_sync()['rows'] if r['id'] == 'first')
+            self.assertEqual(row['messaging'], 'unknown')
+            self.assertEqual(row['profile'], row['next_profile'])
+        client = Mock()
+        self.settings.set_param('telnyx_messaging_profile_id', 'profile')
+        with patch.object(type(self.numbers), 'get_number_app', return_value=SimpleNamespace(sid='voice')):
+            self.number.with_context(telnyx_reviewed_messaging=()).update_telnyx_number(client)
+            client.phone_numbers.messaging.update.assert_not_called()
+            self.number.with_context(telnyx_reviewed_messaging=('first',)).update_telnyx_number(client)
+            client.phone_numbers.messaging.update.assert_called_once_with('first', messaging_profile_id='profile')
