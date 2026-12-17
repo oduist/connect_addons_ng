@@ -145,3 +145,27 @@ original company and register the completed call once without reopening
 it or running the dial plan. Never backfill from a subsequent owner of
 the number. An operator edit, a linked call or missing proof leaves the
 original attribution alone.
+
+## Distinguish carrier delivery from a local routing decision
+
+A completed four-second test call and its late application request
+appeared to have reached a fallback. The carrier's instruction request
+had in fact failed. Its own announcement accounted for the audio.
+An HTTP success logged later by Odoo cannot prove what Telnyx received.
+
+Offer an explicit administrator check for a completed call. Resolve one
+transport record by the original CallSid and one control record by the
+transport channel. Inspect only a complete event list for the matching
+leg. Every instruction request must match the root CallSid. Keep status,
+counts, longest wait, numeric error code and verification time. Never
+copy raw request bodies, response XML, URLs, audio or signatures into
+Odoo. This is separate from cost collection. No automatic external lookup
+runs as part of the call webhook.
+
+A failed fetch followed by a delivered one is a mixed result. Preserve
+real answers. If no instruction reached the caller's channel, report the
+failure instead of mistaking a local fallback for successful delivery.
+Where the carrier proves inbound direction for an otherwise unlinked
+directionless root, correct that direction only. Do not select a company
+from today's number, replay routing or generate documents during a
+diagnostic check. Missing or partial evidence leaves the last result intact.
