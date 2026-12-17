@@ -11,8 +11,7 @@ from odoo.addons.connect_telnyx.models.settings import Settings
 from .common import TelnyxTestCommon
 
 
-@tagged('at_install', '-post_install')
-class TestTelnyxAIAssistant(TelnyxTestCommon):
+class TelnyxAssistantCommon(TelnyxTestCommon):
 
     @classmethod
     def setUpClass(cls):
@@ -32,6 +31,10 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             'instructions': 'Help the caller.',
             'sid': 'assistant-test',
         })
+
+
+@tagged('at_install', '-post_install')
+class TestTelnyxAIAssistant(TelnyxAssistantCommon):
 
     def test_remote_payload_has_safe_defaults_and_tools(self):
         payload = self.assistant._remote_payload()
@@ -604,46 +607,6 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         self.assertTrue(result['ambiguous'])
         self.assertEqual(result['match_count'], 2)
 
-    def test_company_scoped_tools_and_transfer_targets(self):
-        office = self.env['res.company'].create({'name': 'Customer service branch'})
-        partner = self.env['res.partner'].create({
-            'name': 'Private customer', 'phone': '+12025555085', 'company_id': self.env.company.id})
-        local = partner.copy({'name': 'Right branch', 'company_id': office.id})
-        call = self.env['connect.call'].create({
-            'caller': local.phone, 'status': 'in-progress', 'direction': 'incoming',
-            'routing_company_id': office.id})
-        channel = self.env['connect.channel'].create({
-            'sid': 'office-tools', 'call': call.id, 'caller': local.phone, 'status': 'in-progress'})
-        someone = self._create_web_phone_user('agents_elsewhere')
-        manager = self._create_web_phone_user('branch_manager')
-        manager.user.write({'company_ids': [(4, office.id)]})
-        group = self.env['connect.telnyx.callflow'].create({
-            'name': 'Support', 'ring_users': [(6, 0, (manager | someone).ids)]})
-        self.assistant.with_context(skip_telnyx_ai_sync=True).write({
-            'receptionist_mode': 'company', 'transfer_callflows': [(6, 0, group.ids)],
-            'check_registration_before_transfer': False})
-        self.assertIn('AIAssistant', self.assistant.render({'CallSid': channel.sid}))
-        self.assertEqual(call.telnyx_ai_assistant, self.assistant)
-        targets, unavailable = self.assistant._transfer_targets(call)
-        self.assertFalse(unavailable)
-        self.assertEqual(len(targets), 1)
-        self.assertIn(manager.telnyx_client_username, targets[0]['to'])
-        self.assertNotIn(someone.name, targets[0]['name'])
-        lookup = self.assistant._execute_tool('lookup_contact', {}, channel.sid)
-        self.assertEqual(lookup['partner_id'], local.id)
-        self.assertEqual(lookup['match_count'], 1)
-        self.assertTrue(self.assistant._execute_tool(
-            'add_contact_note', {'note': 'Company-specific callback'}, channel.sid)['ok'])
-        self.assertTrue(local.message_ids.filtered(lambda m: 'Company-specific callback' in (m.body or '')))
-        self.assertFalse(partner.message_ids.filtered(lambda m: 'Company-specific callback' in (m.body or '')))
-        local.company_id = False
-        shared = self.assistant._execute_tool('add_contact_note', {'note': 'Shared'}, channel.sid)
-        self.assertFalse(shared['ok'])
-        local.active = False
-        self.assertFalse(self.assistant._execute_tool('lookup_contact', {}, channel.sid)['found'])
-        wrong = self.Assistant.create({'name': 'Another agent', 'sid': 'other-agent'})
-        self.assertFalse(wrong._execute_tool('lookup_contact', {}, channel.sid)['ok'])
-
     def test_personal_transfer_uses_registered_web_phone(self):
         manager = self._create_web_phone_user('ai_manager')
         self.assistant.with_context(skip_telnyx_ai_sync=True).write({
@@ -1050,3 +1013,48 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         with patch.object(CoreSettings, 'get_openai_client', autospec=True) as get_client:
             self.assertFalse(recording.get_transcript())
         get_client.assert_not_called()
+
+
+# Company creation must run with every installed accounting extension loaded.
+@tagged('post_install', '-at_install')
+class TestTelnyxAICompany(TelnyxAssistantCommon):
+
+    def test_company_scoped_tools_and_transfer_targets(self):
+        office = self.env['res.company'].create({'name': 'Customer service branch'})
+        partner = self.env['res.partner'].create({
+            'name': 'Private customer', 'phone': '+12025555085', 'company_id': self.env.company.id})
+        local = partner.copy({'name': 'Right branch', 'company_id': office.id})
+        call = self.env['connect.call'].create({
+            'caller': local.phone, 'status': 'in-progress', 'direction': 'incoming',
+            'routing_company_id': office.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'office-tools', 'call': call.id, 'caller': local.phone, 'status': 'in-progress'})
+        someone = self._create_web_phone_user('agents_elsewhere')
+        manager = self._create_web_phone_user('branch_manager')
+        manager.user.write({'company_ids': [(4, office.id)]})
+        group = self.env['connect.telnyx.callflow'].create({
+            'name': 'Support', 'ring_users': [(6, 0, (manager | someone).ids)]})
+        self.assistant.with_context(skip_telnyx_ai_sync=True).write({
+            'receptionist_mode': 'company', 'transfer_callflows': [(6, 0, group.ids)],
+            'check_registration_before_transfer': False})
+        self.assertIn('AIAssistant', self.assistant.render({'CallSid': channel.sid}))
+        self.assertEqual(call.telnyx_ai_assistant, self.assistant)
+        targets, unavailable = self.assistant._transfer_targets(call)
+        self.assertFalse(unavailable)
+        self.assertEqual(len(targets), 1)
+        self.assertIn(manager.telnyx_client_username, targets[0]['to'])
+        self.assertNotIn(someone.name, targets[0]['name'])
+        lookup = self.assistant._execute_tool('lookup_contact', {}, channel.sid)
+        self.assertEqual(lookup['partner_id'], local.id)
+        self.assertEqual(lookup['match_count'], 1)
+        self.assertTrue(self.assistant._execute_tool(
+            'add_contact_note', {'note': 'Company-specific callback'}, channel.sid)['ok'])
+        self.assertTrue(local.message_ids.filtered(lambda m: 'Company-specific callback' in (m.body or '')))
+        self.assertFalse(partner.message_ids.filtered(lambda m: 'Company-specific callback' in (m.body or '')))
+        local.company_id = False
+        shared = self.assistant._execute_tool('add_contact_note', {'note': 'Shared'}, channel.sid)
+        self.assertFalse(shared['ok'])
+        local.active = False
+        self.assertFalse(self.assistant._execute_tool('lookup_contact', {}, channel.sid)['found'])
+        wrong = self.Assistant.create({'name': 'Another agent', 'sid': 'other-agent'})
+        self.assertFalse(wrong._execute_tool('lookup_contact', {}, channel.sid)['ok'])

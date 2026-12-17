@@ -247,7 +247,11 @@ class TestTelnyxDesigner(TelnyxTestCommon):
 
     def test_number_and_contact_require_caller_id_and_recheck_live_target(self):
         target = '+12025550155'
-        self.env['connect.telnyx.outgoing_callerid'].create({'number': '+12025550149', 'friendly_name': 'PBX'})
+        caller_ids = self.env['connect.telnyx.outgoing_callerid']
+        caller_ids.search([('is_default', '=', True)]).write({'is_default': False})
+        graph = route({'id': 'dest', 'type': 'number', 'number': target, 'exits': {}})
+        self.assertIn('default caller ID', str(self.flow.designer_validate(graph, {})))
+        caller_ids.create({'number': '+12025550149', 'friendly_name': 'PBX', 'is_default': True})
         contact = self.env['res.partner'].create({'name': 'Design Contact', 'phone': target})
         for i, node in enumerate([{'type': 'number', 'number': target},
                                   {'type': 'contact', 'ref': contact.id}]):
