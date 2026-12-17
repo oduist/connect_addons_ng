@@ -721,3 +721,32 @@ webhook, inspect the test connection's outbound voice profile and its
 TeXML application's SIP subdomain. The domain application and Number Calls
 application are separate. A working inbound DID alone does not confirm
 that phones on the SIP domain can dial extensions.
+
+## Personal and shared voicemail
+
+Enable webhook signature verification and check the public key first.
+Go to **Connect → Telnyx → Mailboxes**. Choose a company and one of the
+following assignments.
+
+- **Personal** assigns one internal Odoo user. The employee's Voicemail
+  action uses their personal mailbox in their main company.
+- **Shared** assigns one or more internal users in the mailbox company.
+  Add only employees who should read the whole inbox, including older
+  messages. They need Connect access.
+
+Set a spoken greeting or a sound from the library, then choose a message
+limit from 5 to 600 seconds. The caller can finish with the pound key.
+**Notify by email** is optional. Odoo queues a separate link for each
+active reader with an email address. Configure outgoing mail in Odoo
+before enabling this option.
+
+Set a number's destination to **Mailbox** to take messages immediately.
+Use **Extension** on a mailbox for closed hours, groups or queue exits.
+In a Call Flow, enable **Voicemail** and select a mailbox for the default
+fallback. Existing call flows with only a voicemail prompt and employees
+without a personal mailbox retain their original call-based recordings.
+
+Administrators can change shared membership. Create another mailbox to
+change the company, type or personal owner after the first call. Removing
+a message in Odoo does not delete media from Telnyx. Keep the provider's
+recording retention period consistent with your access policy.

@@ -4,7 +4,7 @@ import logging
 from datetime import timedelta
 
 from odoo import fields, models, api
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -43,7 +43,7 @@ class Call(models.Model):
     ], compute='_compute_telnyx_result', store=True, index=True, string='Telnyx outcome')
 
     @api.depends('status', 'answered_user', 'telnyx_logged', 'telnyx_call_sid',
-                 'telnyx_ai_conversation_id', 'telnyx_voicemail_recording_id',
+                 'telnyx_ai_conversation_id', 'telnyx_voicemail_recording_id', 'telnyx_mailbox_received',
                  'channels.sid', 'channels.telnyx_forward_status', 'telnyx_route_reason',
                  'telnyx_attempt_ids.outcome')
     def _compute_telnyx_result(self):
@@ -52,7 +52,7 @@ class Call(models.Model):
             transfers = call.channels.filtered('telnyx_forward_status').sorted('id')
             if not (call.telnyx_logged or call.telnyx_call_sid or transfers
                     or call.telnyx_ai_conversation_id or call.telnyx_voicemail_recording_id
-                    or call.telnyx_route_reason or call.telnyx_attempt_ids
+                    or call.telnyx_mailbox_received or call.telnyx_route_reason or call.telnyx_attempt_ids
                     or any((sid or '').startswith('v3:') for sid in call.channels.mapped('sid'))):
                 result = False
             elif call.status not in CALL_END_STATUSES:
@@ -62,7 +62,7 @@ class Call(models.Model):
                           else 'returned')
             elif call.answered_user:
                 result = 'answered'
-            elif call.telnyx_voicemail_recording_id:
+            elif call.telnyx_voicemail_recording_id or call.telnyx_mailbox_received:
                 result = 'voicemail'
             elif call.telnyx_ai_conversation_id:
                 result = 'assistant'
@@ -239,14 +239,19 @@ class Call(models.Model):
 
     @api.model
     def on_telnyx_vm_recording_status(self, params):
+        if not (self.env.su or self.env.uid == self.env.ref('connect.user_connect_webhook').id
+                or self.env.user.has_group('connect.group_admin')):
+            raise AccessError('Voicemail callbacks require the webhook user.')
         debug(
             self.sudo(),
             'On recording status: %s' % format_telnyx_debug_payload(params),
         )
-        channel = self.sudo().env['connect.channel'].search(
-            [('sid', '=', params['CallSid'])]
-        )
+        channel = self.env['connect.channel'].sudo().search(
+            [('sid', '=', params.get('CallSid'))], limit=1) if params.get('CallSid') else None
         if channel and channel.call:
+            if channel.call.telnyx_mailbox_id:
+                channel.call._handle_mailbox_callback(params)
+                return True
             channel.call.write(
                 {
                     'voicemail_url': params.get('RecordingUrl'),

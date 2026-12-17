@@ -35,7 +35,8 @@
                         </group>
                         <group string="Voicemail">
                             <field name="voicemail_enabled"/>
-                            <field name="voicemail_prompt" invisible="not voicemail_enabled"/>
+                            <field name="mailbox_id" invisible="not voicemail_enabled" placeholder="Store on call"/>
+                            <field name="voicemail_prompt" invisible="not voicemail_enabled or mailbox_id" groups="connect.group_admin"/>
                         </group>
                     </group>
                     <group string="Working Hours">

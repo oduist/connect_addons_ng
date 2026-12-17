@@ -23,3 +23,4 @@ from . import sound
 from . import ring_group
 from . import queue
 from . import queue_agent
+from . import mailbox

@@ -11,3 +11,7 @@ access_telnyx_ring_group_member_user,Telnyx ring_group_member user,model_connect
 access_telnyx_ring_group_member_admin,Telnyx ring_group_member admin,model_connect_telnyx_ring_group_member,connect.group_admin,1,1,1,1
 access_telnyx_queue_user,Telnyx queue user,model_connect_telnyx_queue,connect.group_user,1,0,0,0
 access_telnyx_queue_admin,Telnyx queue admin,model_connect_telnyx_queue,connect.group_admin,1,1,1,1
+access_telnyx_mailbox_user,Telnyx mailbox reader,model_connect_telnyx_mailbox,connect.group_user,1,0,0,0
+access_telnyx_mailbox_admin,Telnyx mailbox admin,model_connect_telnyx_mailbox,connect.group_admin,1,1,1,1
+access_telnyx_voicemail_user,Telnyx voicemail reader,model_connect_telnyx_voicemail,connect.group_user,1,0,0,0
+access_telnyx_voicemail_admin,Telnyx voicemail admin,model_connect_telnyx_voicemail,connect.group_admin,1,1,1,1

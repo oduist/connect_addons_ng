@@ -1,0 +1,165 @@
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import tagged
+
+from ..models.queue_agent import SIGNED_DOMAIN
+from ..models.texml_response import VoiceResponse
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxMailbox(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('telnyx_verify_requests', True)
+        cls.first = cls._create_web_phone_user('mailbox_agent')
+        cls.second = cls._create_web_phone_user('mailbox_second')
+        cls.other = cls._create_web_phone_user('mailbox_outside')
+        for person in (cls.first, cls.second, cls.other):
+            cls._grant_group(person.user, 'connect.group_user')
+            person.user.email = person.user.login + '@example.test'
+        cls.boxes = cls.env['connect.telnyx.mailbox']
+        cls.messages = cls.env['connect.telnyx.voicemail']
+        cls.personal = cls.boxes.create({'name': 'Personal', 'owner_id': cls.first.user.id})
+        cls.shared = cls.boxes.create({
+            'name': 'Shared', 'kind': 'shared',
+            'member_ids': [(6, 0, (cls.first.user | cls.second.user).ids)]})
+        cls.ext = cls.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': 'connect.telnyx.mailbox,%s' % cls.shared.id})
+        cls.webhook = cls.env.ref('connect.user_connect_webhook')
+        cls.call = cls.env['connect.call'].create({'caller': '+12025550129', 'status': 'in-progress'})
+        cls.channel = cls.env['connect.channel'].create({
+            'call': cls.call.id, 'status': 'in-progress', 'sid': 'mailbox-test', 'caller': cls.call.caller})
+        cls.payload = {
+            'CallSid': cls.channel.sid, 'RecordingSid': 'test-voicemail',
+            'RecordingDuration': '6', 'RecordingUrl': 'https://example.test/temporary'}
+
+    def signed(self, record):
+        return record.with_user(self.webhook).sudo().with_context(telnyx_signed_domain=SIGNED_DOMAIN)
+
+    def test_assignment_controls_messages_folders_and_extensions(self):
+        message, personal = self.messages.create([
+            {'mailbox_id': self.shared.id, 'recording_id': 'shared', 'call_id': self.call.id},
+            {'mailbox_id': self.personal.id, 'recording_id': 'personal'}])
+        for person, expected in ((self.first, message | personal), (self.second, message),
+                                 (self.other, self.messages)):
+            visible = self.messages.with_user(person.user).search([('id', 'in', (message | personal).ids)])
+            self.assertEqual(set(visible.ids), set(expected.ids))
+            self.assertEqual(self.ext.with_user(person.user).has_access('read'), person != self.other)
+        reader = message.with_user(self.second.user)
+        self.assertIn('/telnyx/mailbox/message/', reader.player)
+        self.assertEqual(self.shared.with_user(self.second.user).inbox_count, 1)
+        self.assertEqual(self.shared.with_user(self.second.user).open_messages()['domain'],
+                         [('mailbox_id', '=', self.shared.id)])
+        for action in (lambda: reader.write({'folder': 'saved'}), reader.unlink,
+                       lambda: reader.recording_id, lambda: reader.call_id,
+                       lambda: reader.mailbox_id.member_ids,
+                       lambda: reader.mailbox_id.write({'name': 'Other'}),
+                       lambda: personal.with_user(self.second.user).action_save(),
+                       lambda: (message | personal).with_user(self.second.user).action_save()):
+            with self.assertRaises(AccessError):
+                action()
+        self.assertEqual(message.folder, 'inbox')
+        reader.action_archive_message()
+        self.assertEqual(message.with_user(self.first.user).folder, 'archive')
+        reader.action_save()
+        self.assertEqual(message.folder, 'saved')
+        reader.action_inbox()
+        self.assertEqual(message.folder, 'inbox')
+        with self.assertRaises(ValidationError):
+            reader.action_move('trash')
+        self.shared.member_ids = self.first.user
+        with self.assertRaises(AccessError):
+            reader.action_save()
+        with self.assertRaises(AccessError):
+            reader._audio_url()
+
+    def test_multi_company_membership_and_history(self):
+        other = self.env['res.company'].create({'name': 'Mailbox Office'})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.boxes.create({'name': 'Missing', 'company_id': other.id, 'owner_id': self.first.user.id})
+        self.first.user.write({'company_ids': [(4, other.id)]})
+        second = self.boxes.create({'name': 'Second office', 'company_id': other.id,
+                                    'owner_id': self.first.user.id})
+        msg = self.messages.create({'mailbox_id': second.id, 'recording_id': 'personal-office'})
+        for record in (second, msg):
+            record = record.with_user(self.first.user)
+            self.assertFalse(record.with_context(allowed_company_ids=[self.env.company.id]).has_access('read'))
+            self.assertTrue(record.with_context(allowed_company_ids=[other.id]).has_access('read'))
+        with self.assertRaises(ValidationError):
+            second.write({'company_id': self.env.company.id})
+
+    def test_config_checks(self):
+        for values in ({'kind': 'shared'}, {'owner_id': self.first.user.id, 'kind': 'shared'},
+                       {'owner_id': self.other.user.id, 'max_seconds': 0},
+                       {'owner_id': self.other.user.id, 'greeting': ' '}):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.boxes.create(dict(values, name='Invalid'))
+
+    def test_direct_and_flow_recording(self):
+        response = VoiceResponse()
+        self.signed(self.first).telnyx_render_voicemail(response, self.payload, {})
+        record = ElementTree.fromstring(str(response)).find('Record')
+        self.assertEqual(record.get('maxLength'), '120')
+        self.assertEqual(record.get('finishOnKey'), '#')
+        self.assertEqual(self.call.telnyx_mailbox_id, self.personal)
+        self.assertNotIn('<Record', str(self.signed(self.ext).render(self.payload)))
+        self.assertEqual(self.call.telnyx_mailbox_id, self.personal)
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Voice', 'voicemail_enabled': True, 'mailbox_id': self.personal.id})
+        self.assertIn('<Record', str(self.signed(flow)._after_menu(self.payload, VoiceResponse())))
+        self.assertIn('<Record', str(self.signed(flow).on_call_action(
+            flow.id, dict(self.payload, DialCallStatus='busy'))))
+        self.call.answered_user = self.first.user
+        self.assertNotIn('<Record', str(self.signed(self.personal).render(self.payload)))
+
+    def test_callback_delivery_once_and_notification_privacy(self):
+        self.shared.notify_email = True
+        self.assertIn('<Record', str(self.signed(self.ext).render(self.payload)))
+        self.assertEqual(self.call.telnyx_mailbox_id, self.shared)
+        callback = self.signed(self.call).on_telnyx_vm_recording_status
+        for changes in ({'RecordingStatus': 'in-progress'}, {'RecordingSid': ''},
+                        {'RecordingDuration': 'bad'}, {'RecordingDuration': '-1'},
+                        {'RecordingSid': '../test'}, {'CallSid': 'missing'}):
+            callback(dict(self.payload, **changes))
+        self.assertFalse(self.call.telnyx_mailbox_received)
+        self.call.with_user(self.webhook).on_telnyx_vm_recording_status(self.payload)
+        self.assertFalse(self.call.telnyx_mailbox_received)
+        with self.assertRaises(AccessError):
+            self.call.with_user(self.first.user).on_telnyx_vm_recording_status(self.payload)
+        callback(self.payload)
+        callback(self.payload)
+        callback(dict(self.payload, RecordingSid='replacement'))
+        self.assertTrue(self.call.telnyx_mailbox_received)
+        self.call.status = 'completed'
+        self.assertEqual(self.call.telnyx_result, 'voicemail')
+        self.assertFalse(self.call.voicemail_url)
+        self.assertFalse(self.call.telnyx_voicemail_recording_id)
+        msg = self.messages.search([('call_id', '=', self.call.id)])
+        self.assertEqual(msg.recording_id, 'test-voicemail')
+        self.assertEqual(msg.duration, 6)
+        self.assertEqual(msg.caller, self.call.caller)
+        emails = self.env['mail.mail'].search([('subject', '=', 'New voicemail')])
+        self.assertEqual(len(emails), 2)
+        for mail in emails:
+            self.assertEqual(len(mail.recipient_ids), 1)
+            self.assertIn('/odoo/action-', mail.body_html)
+            self.assertNotIn(self.call.caller, mail.body_html)
+            self.assertNotIn(msg.recording_id, mail.body_html)
+            self.assertNotIn(self.payload['RecordingUrl'], mail.body_html)
+            self.assertFalse(mail.attachment_ids)
+        with patch.object(type(self.env['connect.settings']), '_telnyx_get_recording_download_url',
+                          return_value='https://example.test/fresh') as refresh:
+            self.assertEqual(msg.with_user(self.first.user)._audio_url(), 'https://example.test/fresh')
+            refresh.assert_called_once_with(msg.recording_id)
+        with self.assertRaises(ValidationError):
+            self.shared.write({'kind': 'personal', 'owner_id': self.other.user.id, 'member_ids': False})
+
+    def test_unsigned_recording_disabled(self):
+        self.assertNotIn('<Record', str(self.ext.render(self.payload)))
+        self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
+        self.assertNotIn('<Record', str(self.signed(self.ext).render(self.payload)))
+        self.assertFalse(self.call.telnyx_mailbox_id)

@@ -70,13 +70,14 @@ class CallFlow(models.Model):
              'Resume the call flow if the salesperson cannot be reached.')
     ring_users = fields.Many2many('connect.user')
     record_calls = fields.Boolean()
+    mailbox_id = fields.Many2one('connect.telnyx.mailbox', ondelete='restrict', groups='connect.group_admin')
     voicemail_prompt = fields.Text(
         help='Message played before recording callflow voicemail. '
              'Callflow voicemail takes precedence over user voicemail inside '
              'callflows; direct user routing keeps user voicemail behavior.')
     voicemail_enabled = fields.Boolean(
         help='Enable callflow voicemail after no callflow action handles the '
-             'caller. Requires a voicemail prompt.')
+             'caller. Select a mailbox or enter a voicemail prompt.')
     gather_action_url = fields.Char(compute='_get_gather_action_url')
 
     ring_group = fields.Many2one('connect.telnyx.ring_group', ondelete='restrict',
@@ -379,7 +380,9 @@ class CallFlow(models.Model):
                 api_url, caller_id, uris, f'telnyx/webhook/{self._name}/call_action/{self.id}',
             ))
         else:
-            if self.voicemail_enabled and self.voicemail_prompt:
+            if self.voicemail_enabled and self.mailbox_id:
+                self.mailbox_id._record(response, request)
+            elif self.voicemail_enabled and self.voicemail_prompt:
                 response.pause(length=1)
                 self.get_voicemail_prompt_message(response)
                 response.record(
@@ -444,7 +447,9 @@ class CallFlow(models.Model):
         if dial_outcome(request):
             # Public webhook: its user cannot read the callflow record.
             callflow = self.sudo().browse(flow_id)
-            if callflow.voicemail_enabled and callflow.voicemail_prompt:
+            if callflow.voicemail_enabled and callflow.mailbox_id:
+                callflow.mailbox_id._record(response, request)
+            elif callflow.voicemail_enabled and callflow.voicemail_prompt:
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 record_status_url = urljoin(api_url, 'telnyx/webhook/vm_recordingstatus')
                 response.pause(length=1)

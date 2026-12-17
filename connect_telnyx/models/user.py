@@ -508,6 +508,13 @@ class User(models.Model):
         )
 
     def telnyx_render_voicemail(self, response, request, params):
+        self.ensure_one()
+        if self.user:
+            box = self.env['connect.telnyx.mailbox'].sudo().search([
+                ('owner_id', '=', self.user.id), ('company_id', '=', self.user.company_id.id),
+            ], limit=1)
+            if box:
+                return box._record(response, request)
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         voicemail_record_status_url = urljoin(
             api_url, 'telnyx/webhook/vm_recordingstatus')

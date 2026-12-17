@@ -275,3 +275,30 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(current['revision'], 4)
         self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
         self.assertIn('unavailable', dial(72, 'disabled-signatures', sign=False))
+
+    def test_signed_mailbox_callback_cannot_redirect_message(self):
+        box = self.env['connect.telnyx.mailbox'].create({
+            'name': 'Signed voicemail', 'owner_id': self.connect_user.user.id})
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550186', 'destination': 'mailbox', 'mailbox': box.id})
+        sid = 'signed-mailbox'
+        response = self._post_body('/telnyx/webhook/number', urlencode({
+            'To': number.phone_number, 'From': '+12025550184', 'Direction': 'inbound',
+            'CallSid': sid, 'CallStatus': 'initiated'}))
+        xml = ElementTree.fromstring(response.content)
+        self.assertEqual([node.tag for node in xml], ['Say', 'Record', 'Hangup'])
+        self.assertTrue(xml.find('Record').get('action').endswith('/webhook/callaction'))
+        call = self.env['connect.call']._telnyx_call_for_sid(sid)
+        self.assertEqual(call.telnyx_mailbox_id, box)
+        path = '/telnyx/webhook/vm_recordingstatus'
+        data = urlencode({'CallSid': sid, 'RecordingSid': 'vm_test_1', 'RecordingDuration': '9',
+                          'RecordingStatus': 'completed', 'mailbox_id': '0'})
+        self._post_body(path, data, sign=False)
+        self.assertFalse(self.env['connect.telnyx.voicemail'].search([('call_id', '=', call.id)]))
+        for _ in range(2):
+            self.assertEqual(self._post_body(path, data).status_code, 200)
+        msg = self.env['connect.telnyx.voicemail'].search([('call_id', '=', call.id)])
+        self.assertEqual(len(msg), 1)
+        self.assertEqual(msg.mailbox_id, box)
+        self.assertEqual(msg.duration, 9)
+        self.assertFalse(call.voicemail_url)

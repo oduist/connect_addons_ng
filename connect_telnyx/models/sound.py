@@ -92,13 +92,14 @@ class Sound(models.Model):
     def _in_use(self):
         self.ensure_one()
         return (self.env['connect.telnyx.playlist.line'].sudo().search_count([('sound', '=', self.id)])
+                or self.env['connect.telnyx.mailbox'].sudo().search_count([('sound_id', '=', self.id)])
                 or self.env['connect.telnyx.callflow'].sudo().search_count([('prompt_sound', '=', self.id)]))
 
     @api.ondelete(at_uninstall=False)
     def _prevent_removing_sound_in_use(self):
         for rec in self:
             if rec._in_use():
-                raise ValidationError('Remove this sound from its playlists and call flows first.')
+                raise ValidationError('Remove this sound from its playlists, mailboxes and call flows first.')
 
     def action_generate(self):
         self.ensure_one()

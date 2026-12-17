@@ -87,7 +87,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
-        res = request.env['connect.telnyx.number'].with_user(request.env.ref("connect.user_connect_webhook")).route_call(kw)
+        res = self._domain_model('connect.telnyx.number').route_call(kw)
         return self._texml_response(res)
 
     @route('/telnyx/webhook/transfer/<int:channel_id>', methods=['POST'],
@@ -103,7 +103,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
-        callflow = request.env['connect.telnyx.callflow'].with_user(request.env.ref("connect.user_connect_webhook"))
+        callflow = self._domain_model('connect.telnyx.callflow')
         res = callflow.gather_action(flow_id, kw)
         return self._texml_response(res)
 
@@ -112,8 +112,7 @@ class ConnectTelnyxController(Controller):
     def salesperson_action_webhook(self, flow_id, **kw):
         if not self.check_signature():
             return '<Response><Hangup/></Response>'
-        callflow = request.env['connect.telnyx.callflow'].with_user(
-            request.env.ref('connect.user_connect_webhook'))
+        callflow = self._domain_model('connect.telnyx.callflow')
         return self._texml_response(callflow._on_salesperson_call_action(flow_id, kw))
 
     @route('/telnyx/webhook/vm_recordingstatus', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
@@ -121,15 +120,14 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
-        call = request.env['connect.call'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = call.on_telnyx_vm_recording_status(kw)
-        return self._texml_response(res)
+        self._domain_model('connect.call').on_telnyx_vm_recording_status(kw)
+        return ''
 
     @route('/telnyx/webhook/<string:model_name>/call_action/<int:record_id>', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def call_action_edit_webhook(self, model_name, record_id, **kw):
         if not self.check_signature():
             return '<Response><Hangup/></Response>'
-        model = request.env[model_name].with_user(request.env.ref("connect.user_connect_webhook"))
+        model = self._domain_model(model_name)
         # connect.user is a shared ledger model, so its Telnyx call-action
         # method carries the telnyx_ prefix (connect_twilio owns the
         # unprefixed name).

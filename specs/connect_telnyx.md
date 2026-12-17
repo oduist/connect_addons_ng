@@ -859,3 +859,25 @@ aggregate waiting counts for assigned queues. Device checks share a time
 budget. The signed domain controller marks verified requests with an
 in-process sentinel. Opt-in *71*/*72*/*73*/*74* commands use the credential
 and its SIP domain and deduplicate on `connect.call.telnyx_queue_command`.
+
+### Private voicemail (ADR-069)
+
+`connect.telnyx.mailbox` accepts a number, extension or Call Flow route.
+The employee voicemail action looks up the personal owner in the employee's
+main company. Configured routes require signature verification and bind
+the call and originating leg before rendering Record. The completion
+callback at `/telnyx/webhook/vm_recordingstatus` accepts the bound leg
+only, ignores caller-supplied mailbox IDs, sets the report flag and creates
+one `connect.telnyx.voicemail` per call and provider recording. The
+optional mail queue runs in the same transaction. The Record action
+ends the call. Unconfigured legacy voicemail stays on the call.
+
+Connect users can read their own and assigned shared mailboxes in selected
+companies. Extension visibility follows the same membership. Administrators
+manage messages and assignments within the company rule. The only reader
+mutation is `action_move` to inbox, saved or archive, after record checks.
+The provider ID and related call are restricted fields. The authenticated
+GET `/telnyx/mailbox/message/<id>/audio` checks the message as the current
+user, refreshes the provider URL, streams into a bounded buffer and serves
+private, uncached audio with HTTP range support. The call widget and email
+never receive the signed media URL.

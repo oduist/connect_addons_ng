@@ -25,6 +25,7 @@ class Number(models.Model):
         ('callflow', 'CallFlow'),
         ('ring_group', 'Ring Group'),
         ('queue', 'Queue'),
+        ('mailbox', 'Mailbox'),
         ('texml', 'TeXML'),
         ('ai_assistant', 'AI Assistant'),
     ], ondelete='set null')
@@ -40,6 +41,7 @@ class Number(models.Model):
         ondelete='set null',
     )
 
+    mailbox = fields.Many2one('connect.telnyx.mailbox', ondelete='restrict', groups='connect.group_admin')
     queue = fields.Many2one('connect.telnyx.queue', ondelete='restrict', groups='connect.group_admin')
     ring_group = fields.Many2one('connect.telnyx.ring_group', ondelete='restrict',
                                  groups='connect.group_admin')
@@ -137,7 +139,7 @@ class Number(models.Model):
 
     def write(self, vals):
         if 'destination' in vals:
-            for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group', 'queue']:
+            for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group', 'queue', 'mailbox']:
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
@@ -209,6 +211,8 @@ class Number(models.Model):
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
             return self.user.telnyx_render(request)
+        elif self.destination == 'mailbox' and self.mailbox:
+            return self.mailbox.render(request)
         elif self.destination == 'queue' and self.queue:
             return self.queue.render(request)
         elif self.destination == 'ring_group' and self.ring_group:
