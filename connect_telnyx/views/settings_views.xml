@@ -31,6 +31,15 @@
                                     <field name="telnyx_allow_orders" readonly="telnyx_installation_state != 'ready'"/>
                                     <button colspan="2" name="action_telnyx_review_sync" type="object"
                                             string="Review and sync account" class="btn btn-primary"/>
+                                    <separator string="Number orders" colspan="2"/>
+                                    <field name="telnyx_order_webhook" widget="CopyClipboardChar"
+                                           invisible="telnyx_installation_state != 'ready'"/>
+                                    <button name="action_telnyx_check_order_notifications" type="object"
+                                            class="btn btn-secondary" string="Check order notifications"
+                                            colspan="2" invisible="telnyx_installation_state != 'ready'"/>
+                                    <small class="text-muted" colspan="2">
+                                        Configure the webhook in Mission Control. This check reads the current subscriptions.
+                                    </small>
                                 </group>
                                 <group string="Account checks" groups="connect.group_admin">
                                     <field name="telnyx_checked_at"/>

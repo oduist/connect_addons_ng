@@ -61,6 +61,40 @@ class TestTelnyxWebhookSignature(HttpCase):
             '/telnyx/webhook/texml/{}'.format(self.texml.id),
             urlencode(params), sign=sign)
 
+    def test_signed_order_callbacks_only_schedule_checks_and_mark_comments(self):
+        order = self.env['connect.telnyx.number.order']._new_order('special', 'US', 'local', 1, {})
+        order._change(state='submitted', carrier_id='advanced-407', carrier_status='hold', checks=72)
+        path = '/telnyx/webhook/number_order'
+
+        def notify(name, event_id, payload, signed=True):
+            body = json.dumps({'data': {'id': event_id, 'event_type': name, 'payload': payload}})
+            response = self._post_body(path, body, sign=signed, content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            self.env.invalidate_all()
+
+        status = {'order_id': order.carrier_id, 'new_status': 'ordered'}
+        comment = {'advanced_order_id': order.carrier_id, 'comment': 'Private carrier content'}
+        notify('advanced_order.status_update', 'evt-1', status, False)
+        notify('advanced_order.status_update', 'evt-1', {'order_id': 'other'})
+        notify('advanced_order.new_comment', 'evt-2', {'order_id': order.carrier_id})
+        notify('advanced_order.new_comment', 'evt-2', comment, False)
+        self.assertEqual(order.checks, 72)
+        self.assertNotIn('comment_notice', order.event_ids.mapped('kind'))
+        for _ in range(2):
+            notify('advanced_order.status_update', 'evt-1', status)
+        self.assertEqual(order.checks, 0)
+        self.assertTrue(order.next_check)
+        self.assertEqual(order.carrier_status, 'hold')
+        self.assertEqual(order.state, 'submitted')
+        self.assertEqual(order.event_ids.mapped('kind').count('callback'), 1)
+        order._change(state='succeeded', next_check=False)
+        for _ in range(2):
+            notify('advanced_order.new_comment', 'evt-2', comment)
+        self.assertEqual(order.event_ids.mapped('kind').count('comment_notice'), 1)
+        self.assertNotIn(comment['comment'], str(order.event_ids.read()))
+        self.assertFalse(order.next_check)
+        self.assertEqual(order.state, 'succeeded')
+
     def test_signed_form_webhook_is_accepted(self):
         response = self._post([
             ('To', '+15550001111'), ('From', '+15550002222'),

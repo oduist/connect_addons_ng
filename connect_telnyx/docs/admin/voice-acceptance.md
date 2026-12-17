@@ -14,6 +14,7 @@ conversations were used. Results describe this account and these clients.
 | Inbound DID to browser | Live | The browser received audio, muted and held the call, then resumed and released it. A parallel SIP leg stopped after the browser answered. |
 | Inbound DID to additional SIP phone | Live | A QR code from Odoo provisioned liblinphone over HTTPS. The client registered, answered beside the browser and the primary SIP phone, received audible PCMU and sent RTP. The other devices stopped ringing. Revocation kept the primary devices. A physical phone camera and operating system background calls remain device tests. |
 | Outbound through an additional device | Live | The Odoo picker called the paired client first. Its answer reached a test extension with audible media. |
+| Direct call from an additional device | Live | A registered liblinphone client dialed a browser extension. Both clients received non-silent Opus audio. The next direct call played a prompt. An earlier short call had a silent recording on the client. The cause was not established. |
 | Two browser calls | Live | Hold before a second call, answer or decline the second inbound call, switch twice, retain mute and restore the first call. |
 | Several tabs | Live | One registered phone controlled from two tabs. A separate phone window kept the call alive after both working tabs closed. A new tab resumed control. Closing the window that owns media ends the call. |
 | Direct transfer to a colleague | Live | A successful transfer did not redial. A busy target returned to the original operator once. |
@@ -72,6 +73,11 @@ and after the children. The relative order across channels is constructed
 for these tests. The order within each channel comes from the ledger.
 
 Use the catalog and price preview to check inventory without ordering.
+The test account accepted filtered read requests for number orders,
+advanced orders, addresses, documents and requirement groups. It listed
+notification conditions for order completion, special request status
+and comments. It had no webhook subscriptions. The tests send signed
+requests to Odoo locally. Live delivery from Telnyx remains unverified.
 Purchases, release, approval documents and failed supplier responses use
 simulated API results in the test suite. A real submission requires a
 separate spending decision and a permitted set of documents.

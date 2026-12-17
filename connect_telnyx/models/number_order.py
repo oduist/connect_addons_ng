@@ -22,6 +22,11 @@ INTERNAL = object()
 POLL = ('sending', 'review', 'submitted', 'partial', 'requirements')
 FINAL = ('succeeded', 'failed', 'canceled')
 MAX_CHECKS = 72
+NOTIFICATION_IDS = {
+    'number_order.complete': 'id',
+    'advanced_order.status_update': 'order_id',
+    'advanced_order.new_comment': 'advanced_order_id',
+}
 REF = re.compile(r'[0-9a-zA-Z_-]{1,100}')
 STATES = [
     ('quoted', 'Awaiting confirmation'), ('changed', 'Quote needs review'),
@@ -38,6 +43,7 @@ EVENTS = [
     ('submitted', 'Accepted by carrier'), ('requirements', 'Requirements pending'),
     ('partial', 'Partial fulfillment'), ('succeeded', 'Completed'), ('failed', 'Failed'),
     ('callback', 'Signed status notification'), ('checked', 'Reconciled with carrier'),
+    ('comment_notice', 'New comment in Mission Control'),
     ('requirements_loaded', 'Country requirements checked'), ('proof', 'Supporting item registered'),
     ('group', 'Requirement group sent'), ('preapproval', 'Pre-approval requested'),
     ('correction', 'Correction requested'), ('group_status', 'Requirement group checked'),
@@ -189,6 +195,7 @@ class NumberOrder(models.Model):
     carrier_status = fields.Char(readonly=True, copy=False)
     next_check = fields.Datetime(readonly=True, copy=False, index=True)
     checks = fields.Integer(readonly=True, copy=False)
+    checks_paused = fields.Boolean(compute='_compute_checks_paused')
     confirmation = fields.Char(string='Type to confirm', copy=False)
     case_note = fields.Text(string='New case note', copy=False)
     challenge = fields.Char(readonly=True, copy=False)
@@ -223,6 +230,11 @@ class NumberOrder(models.Model):
         enabled = settings._telnyx_binding_state() == 'ready' and settings.get_param('telnyx_allow_orders')
         for order in self:
             order.operations_enabled = enabled
+
+    @api.depends('next_check', 'checks', 'state')
+    def _compute_checks_paused(self):
+        for order in self:
+            order.checks_paused = bool(order.state in POLL and order.next_check and order.checks >= MAX_CHECKS)
 
     def _log(self, kind, event_id=False, user=False, note=False):
         self.ensure_one()
@@ -548,32 +560,52 @@ class NumberOrder(models.Model):
         self._change(checks=self.checks + 1)
         return self._open()
 
+    def action_resume_checks(self):
+        self._lock()
+        if not self.checks_paused:
+            raise UserError('Only paused status checks can be resumed.')
+        self._carrier_settings()
+        self._change(checks=0, next_check=fields.Datetime.now())
+        return self._open()
+
     @api.model
     def _on_order_notification(self, event):
         if (self.env.context.get('telnyx_signed_domain') is not SIGNED_DOMAIN
                 or self.env.uid != self.env.ref('connect.user_connect_webhook').id):
             return
-        data = event.get('data') or {}
+        data = event.get('data') if isinstance(event, dict) else None
         if not isinstance(data, dict):
             return
         payload = data.get('payload') or {}
-        if (data.get('event_type') != 'number_order.complete' or not isinstance(payload, dict)
-                or not isinstance(data.get('id'), str) or not REF.fullmatch(data['id'])
-                or not isinstance(payload.get('id'), str) or not REF.fullmatch(payload['id'])):
+        kind = data.get('event_type')
+        if (not isinstance(kind, str) or kind not in NOTIFICATION_IDS or not isinstance(payload, dict)
+                or not isinstance(data.get('id'), str) or not REF.fullmatch(data['id'])):
             return
-        order = self.sudo().search([('carrier_id', '=', payload['id']), ('mode', '=', 'purchase'),
-                                    ('state', 'in', POLL)], limit=1)
-        if not order:
+        carrier_id = payload.get(NOTIFICATION_IDS[kind])
+        if not isinstance(carrier_id, str) or not REF.fullmatch(carrier_id):
+            return
+        comment = kind == 'advanced_order.new_comment'
+        if kind == 'number_order.complete':
             order = self.sudo().search([
-                ('mode', '=', 'special'), ('carrier_status', '=', 'ordered'),
-                ('state', 'in', POLL)]).filtered(lambda item: payload['id'] in (item.child_refs or []))
+                ('carrier_id', '=', carrier_id), ('mode', '=', 'purchase'), ('state', 'in', POLL)], limit=2)
+            if not order:
+                order = self.sudo().search([
+                    ('mode', '=', 'special'), ('carrier_status', '=', 'ordered'),
+                    ('state', 'in', POLL)]).filtered(lambda item: carrier_id in (item.child_refs or []))
+        else:
+            order = self.sudo().search([
+                ('mode', '=', 'special'), ('carrier_id', '=', carrier_id),
+                ('state', 'in', POLL + FINAL if comment else POLL)], limit=2)
         if len(order) != 1:
             return
         order._lock()
         if order.env[EVENT].search_count([('provider_event', '=', data['id'])], limit=1):
             return
-        order._log('callback', event_id=data['id'])
-        order._change(next_check=fields.Datetime.now(), checks=0)
+        if comment:
+            order._log('comment_notice', event_id=data['id'])
+        elif order.state in POLL:
+            order._log('callback', event_id=data['id'])
+            order._change(next_check=fields.Datetime.now(), checks=0)
 
     @api.model
     def _process_number_orders(self):

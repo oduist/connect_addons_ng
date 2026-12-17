@@ -1020,7 +1020,15 @@ send carrier requests. A worker commits a claim in a separate transaction
 before the one purchase or advanced-order POST. Recovery only checks the
 order ID or matches its unique customer reference. A partial result retains
 per-line state. Signed, deduplicated POSTs at `/telnyx/webhook/number_order`
-only request reconciliation. Raw carrier payloads stay out of order history.
+match `number_order.complete` by payload ID (direct order or known child)
+and `advanced_order.status_update` by order_id. Both schedule a read,
+including on requests paused at 72 checks. `advanced_order.new_comment`
+matches advanced_order_id and adds a marker even on completed requests
+without changing fulfillment. Raw webhook payloads stay out of history.
+Administrators can resume bounded reads through `action_resume_checks`.
+`action_telnyx_check_order_notifications` checks the current account and
+matches notification channels, event conditions and enabled subscriptions
+to the exact order endpoint. No writes or test notifications are sent.
 
 Order documents use `connect.telnyx.number.order.requirement` (Connect
 administrators only, global order-company rule). Country/type requirements

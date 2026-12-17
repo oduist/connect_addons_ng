@@ -264,6 +264,28 @@ class TestNumberLifecycle(TelnyxTestCommon):
         self.assertEqual(order.state, 'failed')
         self.assertFalse(order.next_check or order.line_ids or self.updated or self.deleted)
 
+    def test_bounded_checks_resume_reads_only(self):
+        order, data = self.special()
+        self.assertTrue(order._apply_result(data))
+        self.child(1, 'success')
+        self.child(2, 'pending')
+        order._change(checks=71)
+        order.action_collect_special()
+        self.assertEqual(order.checks, 72)
+        self.assertTrue(order.checks_paused)
+        with self.assertRaises(AccessError):
+            order.with_user(self.staff).action_resume_checks()
+        order.action_resume_checks()
+        self.assertEqual(order.checks, 0)
+        self.assertFalse(order.checks_paused)
+        self.assertLessEqual(order.next_check, fields.Datetime.now())
+        with self.assertRaises(UserError):
+            order.action_resume_checks()
+        self.child(2, 'success')
+        order.action_collect_special()
+        self.assertEqual(order.state, 'succeeded')
+        self.assertFalse(order.next_check or order.checks_paused or self.updated or self.deleted)
+
     def test_partial_delivery_and_signed_child_notification(self):
         order, data = self.special()
         self.assertTrue(order._apply_result(data))

@@ -908,9 +908,29 @@ quote, account and balance and saves the submission attempt before sending.
 If the response is lost, use **Check carrier status**. This only reads
 carrier state. Keep the existing order reference and check Mission Control
 before taking any further action. A partial result shows the status of
-each individual number. A signed `number_order.complete` event delivered
-to `/telnyx/webhook/number_order` schedules a status check. Scheduled reads
-also work without a webhook.
+each individual number. After 72 checks on an unresolved order, Odoo
+shows a warning and stops polling. Use **Resume status checks** to start a
+new series of read-only checks. You can still check an order manually.
+
+### Order notifications
+
+1. Enable webhook signature verification and set the Telnyx public key.
+   Authorize the installation, then copy **Order webhook** under **Telnyx API**.
+2. In [Mission Control notification settings](https://support.telnyx.com/en/articles/4277896-notification-settings),
+   create a dedicated profile with a webhook channel pointing to the exact
+   copied HTTPS address. Keep any existing profiles that serve other systems.
+3. Select **When a number order completes** and **Advanced Order All Updates**
+   for that channel. If you choose separate conditions, enable both advanced
+   order status changes and comment updates.
+4. Choose **Check order notifications** in Odoo. It compares the address and
+   enabled account settings. It cannot confirm delivery or change the profile.
+   Scheduled checks also work without a webhook.
+
+A signed `number_order.complete` or `advanced_order.status_update` event
+schedules a fresh status check. Only the API response changes fulfillment.
+A signed `advanced_order.new_comment` adds a notice to **History**. The notice
+contains no comment text. Read the thread in Mission Control. Repeated
+events with the same ID add only one entry.
 
 ### Number documents and corrections
 

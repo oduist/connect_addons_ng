@@ -39,6 +39,59 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
     def alerts(self):
         return [call.args for call in self.notify.call_args_list if call.args[1] == 'simple_notification']
 
+    def test_order_notification_check_requires_exact_enabled_webhook(self):
+        manager = self.settings.with_user(self.admin)
+        endpoint = 'https://odoo.example.test/telnyx/webhook/number_order'
+        self.assertEqual(manager.telnyx_order_webhook, endpoint)
+        channel = {'id': 'channel', 'channel_type_id': 'webhook', 'notification_profile_id': 'profile',
+                   'channel_destination': endpoint}
+        event = {'id': 'complete', 'enabled': True, 'associated_record_type': 'account',
+                 'name': 'When a number order completes', 'supported_channels': ['webhook']}
+        setting = {'id': 'sub', 'notification_event_condition_id': 'complete', 'status': 'enabled',
+                   'notification_channel_id': 'channel', 'notification_profile_id': 'profile'}
+        routes = {
+            'notification_channels': [channel],
+            'notification_event_conditions': [
+                event, dict(event, id='all', name='Advanced Order All Updates', allow_multiple_channels=True)],
+            'notification_settings': [
+                setting, dict(setting, id='other', notification_event_condition_id='all', notification_channel_id=None)],
+        }
+
+        def read(method, path, **kwargs):
+            self.assertEqual(method, 'GET')
+            data = routes[path]
+            return {'data': data, 'meta': {'total_pages': 1, 'total_results': len(data)}}
+
+        with patch.object(type(manager), '_telnyx_identity', return_value='org'), \
+                patch.object(type(manager), '_telnyx_api_request', side_effect=read) as carrier:
+            with self.assertRaises(AccessError):
+                self.settings.with_user(self.member).action_telnyx_check_order_notifications()
+            carrier.assert_not_called()
+            self.assertEqual(manager.action_telnyx_check_order_notifications()['params']['type'], 'success')
+            for key, value in [(setting, {'status': 'enable-pending'}), (event, {'enabled': False}),
+                               (setting, {'notification_channel_id': 'other'}),
+                               (setting, {'notification_profile_id': 'different'}),
+                               (channel, {'channel_type_id': 'email'}),
+                               (channel, {'channel_destination': endpoint + '?other=yes'})]:
+                with patch.dict(key, value):
+                    notice = manager.action_telnyx_check_order_notifications()['params']
+                    self.assertEqual(notice['type'], 'warning')
+                    self.assertIn('number orders', notice['message'])
+                    self.assertNotIn('?other=yes', notice['message'])
+            with patch.dict(routes, notification_channels=[]):
+                notice = manager.action_telnyx_check_order_notifications()['params']
+                self.assertIn('new comments', notice['message'])
+                self.assertIn('special request status', notice['message'])
+            carrier.side_effect = UserError('untrusted carrier response')
+            with self.assertRaises(UserError) as error:
+                manager.action_telnyx_check_order_notifications()
+            self.assertNotIn('untrusted', str(error.exception))
+            carrier.reset_mock()
+            self.settings.telnyx_verify_requests = False
+            with self.assertRaises(UserError):
+                manager.action_telnyx_check_order_notifications()
+            carrier.assert_not_called()
+
     def test_available_credit_threshold_and_deduplication(self):
         self.settings._cron_telnyx_monitor()
         self.assertEqual(self.settings.telnyx_balance, '-1.0000 EUR')

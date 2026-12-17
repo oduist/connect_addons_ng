@@ -1,6 +1,7 @@
 """Read-only account checks. Resource changes always require separate review."""
 from decimal import Decimal
 import math
+from urllib.parse import urlsplit
 
 from odoo import api, fields, models, release
 from odoo.exceptions import UserError, ValidationError
@@ -8,6 +9,35 @@ from odoo.exceptions import UserError, ValidationError
 from .number_catalog import CURRENCY
 
 ADMIN = 'connect.group_admin'
+ORDER_CONDITIONS = {
+    'when a number order completes': ('number orders',),
+    'when an advanced order status changes': ('special request status',),
+    'advanced order comment updates': ('new comments',),
+    'advanced order all updates': ('special request status', 'new comments'),
+}
+
+
+def order_subscriptions(endpoint, channels, conditions, subscriptions):
+    """Return only the topics that have an enabled route to this database."""
+    matching = {key: row['notification_profile_id'] for key, row in channels.items()
+                if row.get('channel_type_id') == 'webhook' and row.get('channel_destination') == endpoint
+                and row.get('notification_profile_id')}
+    covered = set()
+    for sub in subscriptions.values():
+        condition = conditions.get(sub.get('notification_event_condition_id')) or {}
+        if (sub.get('status') != 'enabled' or sub.get('associated_record_type') not in (None, 'account')
+                or condition.get('enabled') is not True or condition.get('associated_record_type') != 'account'
+                or 'webhook' not in (condition.get('supported_channels') or [])):
+            continue
+        channel = sub.get('notification_channel_id')
+        profile = sub.get('notification_profile_id')
+        if channel:
+            if channel not in matching or profile and matching[channel] != profile:
+                continue
+        elif condition.get('allow_multiple_channels') is not True or profile not in matching.values():
+            continue
+        covered.update(ORDER_CONDITIONS.get((condition.get('name') or '').strip().lower(), ()))
+    return covered
 
 
 def route_changes(plan):
@@ -35,6 +65,43 @@ class AccountMonitor(models.Model):
     telnyx_checked_at = fields.Datetime(string='Last account check', readonly=True, groups=ADMIN)
     telnyx_issue_types = fields.Char(readonly=True, groups=ADMIN)
     telnyx_issues = fields.Text(string='Needs attention', readonly=True, groups=ADMIN)
+    telnyx_order_webhook = fields.Char(
+        string='Order webhook', compute='_compute_telnyx_order_webhook', groups=ADMIN)
+
+    @api.depends('api_url')
+    def _compute_telnyx_order_webhook(self):
+        for rec in self:
+            base = (rec.api_url or '').rstrip('/')
+            parts = urlsplit(base)
+            valid = (parts.scheme == 'https' and parts.hostname and not parts.username
+                     and not parts.password and not parts.query and not parts.fragment)
+            rec.telnyx_order_webhook = base + '/telnyx/webhook/number_order' if valid else False
+
+    def action_telnyx_check_order_notifications(self):
+        self.ensure_one()
+        self._telnyx_require_admin()
+        self.check_access('read')
+        self._telnyx_check_binding()
+        if not self.telnyx_order_webhook or not self.telnyx_public_key or not self.telnyx_verify_requests:
+            raise UserError('Set a public HTTPS URL and enable Telnyx signature verification first.')
+        self._telnyx_identity()
+        try:
+            covered = order_subscriptions(
+                self.telnyx_order_webhook, self._telnyx_inventory('notification_channels'),
+                self._telnyx_inventory('notification_event_conditions'), self._telnyx_inventory('notification_settings'))
+        except (UserError, KeyError, TypeError, AttributeError, ValueError):
+            raise UserError('Cannot verify all notification settings. Review them in Mission Control.') from None
+        missing = sorted({topic for topics in ORDER_CONDITIONS.values() for topic in topics} - covered)
+        if missing:
+            message = self.env._(
+                'No enabled webhook confirmed for %(topics)s. Review Notification Settings in Mission Control. '
+                'Scheduled status checks still work.', topics=', '.join(missing))
+        else:
+            message = self.env._('Webhooks are configured for orders, special requests and comments. '
+                                 'This check does not send a test event.')
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'title': self.env._('Order notifications'), 'message': message,
+            'type': 'warning' if missing else 'success', 'sticky': True}}
 
     @api.constrains('telnyx_minimum_credit')
     def _check_minimum_credit(self):

@@ -223,12 +223,13 @@ class OrderLifecycle(models.Model):
         return settings
 
     def action_collect_special(self):
-        self._lock()
+        self.ensure_one()
+        self.env['connect.settings']._telnyx_require_admin()
+        self.check_access('write')
         if (self.mode != 'special' or self.carrier_status != 'ordered' or not self.child_refs
                 or self.state not in ('submitted', 'partial', 'requirements', 'succeeded', 'review')):
             raise UserError('Wait for the carrier to provide linked number orders.')
-        self._collect_linked_orders(self._carrier_settings())
-        return self._open()
+        return self._open() if self.state == 'succeeded' else self.action_reconcile()
 
     def _collect_linked_orders(self, settings):
         """Check up to four unresolved orders. Never issue another purchase."""
