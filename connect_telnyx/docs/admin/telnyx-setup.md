@@ -297,6 +297,11 @@ AI assistants use the same catalog without the basic TeXML voices (`man`,
 
 ### Sync
 
+On upgrade from the previous automatic sync default, an installation
+without a reviewed binding starts with **Sync carrier changes on save**
+off. Existing credentials, application IDs and routing choices stay in
+place. Review the installation before opting back into automatic updates.
+
 Click **Review and sync account**. The first screen lists current and
 proposed voice and messaging assignments, application URLs and the target
 database. Check shared webhooks before continuing. **Authorize database**

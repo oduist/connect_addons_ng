@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
-from ..models.inventory import BINDING
+from ..models.inventory import BINDING, reset_unreviewed_sync
 from .common import TelnyxTestCommon
 
 
@@ -43,6 +43,18 @@ class TestTelnyxInventory(TelnyxTestCommon):
             return {'data': {'organization_id': 'org-inventory'}}
         rows = self.remote[path]
         return {'data': rows, 'meta': {'total_pages': 1, 'total_results': len(rows)}}
+
+    def test_upgrade_clears_only_the_unreviewed_sync_default(self):
+        for binding, expected in ((False, False), (self.settings._telnyx_installation_key(), True)):
+            self.config.set_param(BINDING, binding)
+            self.settings.set_param('telnyx_auto_sync', True)
+            self.env.flush_all()
+            reset_unreviewed_sync(self.env.cr)
+            reset_unreviewed_sync(self.env.cr)
+            self.settings.invalidate_model(['telnyx_auto_sync'])
+            self.assertEqual(self.settings.get_param('telnyx_auto_sync'), expected)
+            self.assertEqual(self.settings.get_param('telnyx_account_sid'), 'org-inventory')
+            self.assertTrue(self.ignored.is_ignored)
 
     def test_preview_authorize_and_sync_are_distinct(self):
         self.config.set_param(BINDING, False)

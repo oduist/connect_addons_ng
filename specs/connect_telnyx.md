@@ -1400,3 +1400,10 @@ It classifies an untouched matching leg under the original company and
 runs business hooks once. Terminal applications always return Hangup.
 No confirmation is inferred from a later DID owner or another leg with
 the same phone numbers. See ADR-073.
+
+### Upgrade from pre-binding installations
+
+The 1.5.0 pre-migration calls `reset_unreviewed_sync(cr)` to clear the
+legacy automatic sync default on an unbound installation. The SQL helper
+uses no carrier API or ORM write hook. It leaves reviewed configurations,
+phone routes, account credentials and verification settings alone.

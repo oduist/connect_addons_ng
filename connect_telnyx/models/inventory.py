@@ -10,10 +10,22 @@ from urllib.parse import urljoin, urlsplit
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools.sql import column_exists
 
 BINDING = 'connect_telnyx.provisioning_binding'
 CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
+
+
+def reset_unreviewed_sync(cr):
+    """Run before loading module data, without invoking provider write hooks."""
+    if column_exists(cr, 'connect_settings', 'telnyx_auto_sync'):
+        cr.execute("""
+            UPDATE connect_settings SET telnyx_auto_sync = false
+             WHERE telnyx_auto_sync IS TRUE AND NOT EXISTS (
+                 SELECT 1 FROM ir_config_parameter WHERE key = %s AND value <> ''
+             )
+        """, [BINDING])
 
 
 def deployment_id(data_dir):
