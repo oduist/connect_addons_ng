@@ -25,3 +25,4 @@ from . import test_order_requirement
 from . import test_number_lifecycle
 from . import test_charges
 from . import test_dashboard
+from . import test_device

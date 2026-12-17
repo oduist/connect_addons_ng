@@ -43,8 +43,7 @@ class UserCallflowCall(models.Model):
             return self.browse()
         deadline = monotonic() + REGISTRATION_BUDGET
         if not self and callflows and callflows[0].user.telnyx_ring_strategy == 'parallel':
-            eligible = callflows.filtered(lambda f: not f.user._telnyx_device_offline(
-                f.user[f'telnyx_{f.callflow_type}_username'], deadline))
+            eligible = callflows.filtered(lambda flow: not flow._all_offline(deadline))
             attempt = self.create({
                 'call': call.id, 'callflow': (eligible or callflows)[0].id,
                 'parallel_devices': ','.join(eligible.mapped('callflow_type')),
@@ -54,8 +53,7 @@ class UserCallflowCall(models.Model):
         for flow in callflows - self.callflow:
             offline = False
             if flow.callflow_type in ('sip', 'client'):
-                username = flow.user[f'telnyx_{flow.callflow_type}_username']
-                offline = flow.user._telnyx_device_offline(username, deadline)
+                offline = flow._all_offline(deadline)
             attempt = self.create({
                 'call': call.id, 'callflow': flow.id,
                 'outcome': 'offline' if offline else False,
@@ -73,3 +71,8 @@ class UserCallflow(models.Model):
     prio = fields.Integer(required=True, default=1)
     callflow_type = fields.Char(string='Type', required=True)
     method = fields.Char(required=True)
+
+    def _all_offline(self, deadline):
+        self.ensure_one()
+        return all(self.user._telnyx_device_offline(username, deadline)
+                   for username in self.user._telnyx_usernames(self.callflow_type))

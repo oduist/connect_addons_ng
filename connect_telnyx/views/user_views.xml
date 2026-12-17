@@ -85,11 +85,14 @@
                         <field name="telnyx_parallel_timeout" invisible="telnyx_ring_strategy != 'parallel'"/>
                     </group>
                     <group>
-                        <group string="SIP Phone">
-                            <field name="telnyx_sip_enabled" string="Enabled"/>
+                        <group string="SIP Phones">
+                            <button type="action" name="%(action_telnyx_devices)d" string="Additional phones"
+                                    context="{'default_employee_id':id,'search_default_employee_id':id}"
+                                    icon="fa-mobile" class="btn-link ps-0" colspan="2" invisible="not id"/>
+                            <field name="telnyx_sip_enabled" string="Primary phone"/>
                             <field name="telnyx_sip_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_sip_ring_timeout" string="Ring Timeout"
-                                   invisible="not telnyx_sip_enabled or telnyx_ring_strategy == 'parallel'"
+                                   invisible="telnyx_ring_strategy == 'parallel'"
                                    required="telnyx_sip_enabled == True"/>
                             <field name="telnyx_sip_username" string="SIP Username"
                                    widget="CopyClipboardChar"

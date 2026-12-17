@@ -985,3 +985,40 @@ callers who left, timeouts and overflow. A later fallback can still handle
 the conversation. Average wait uses completed waits and excludes overflow
 and callers still waiting. The table compares periods and shows the
 longest completed wait. Employee dashboards omit the queue aggregates.
+
+## Connect an additional SIP phone with Linphone
+
+Each additional phone receives a separate Telnyx login on the employee’s
+credential connection. Check the Telnyx account authorization and the public
+HTTPS Connect API URL first. Set **Additional phones per employee** in
+Telnyx settings. The default is three and the maximum is five. Setting zero
+stops new setups. Existing phones stay connected. The primary SIP phone
+and browser are outside this limit.
+
+1. Open **Telnyx → SIP Devices** and create a record with a descriptive
+   name, an active employee with a provisioned domain and a company.
+2. Select **Set up Linphone**. Open an empty profile on the phone and
+   select QR code login. Scanning writes the first account in that profile.
+   Display the code in person and keep it out of screenshots and messages.
+3. Scan once within five minutes. **Replace QR code** invalidates the old
+   code. The credential is created on scan. Odoo sends the password over
+   HTTPS once and keeps only the credential identifier and username.
+4. Check registration in Linphone. Call the employee and confirm two-way
+   audio. **Active** means Telnyx issued the credential. An offline phone
+   can still be active. All SIP phones share the employee’s SIP priority
+   and timeout. The browser follows the existing ringing strategy.
+5. For a lost phone, failed download or replacement, select the device and
+   **Revoke**. The carrier removes just this credential. Remove the account
+   from the handset if available. Create a fresh setup for a replacement.
+
+An unused code reserves a place until expiration. An interrupted or
+ambiguous setup also reserves a place. Check its unique reference in
+Telnyx. After one minute **Revoke** looks for a matching credential on
+the correct connection before removing it. An unconfirmed deletion
+leaves the record in place. Resolve pending setups and revoke active
+devices before changing the employee or SIP connection.
+
+Do not cache the provisioning endpoint. Disable access logging of the
+path below `/telnyx/device/` in proxies and monitoring tools. A valid URL
+grants the first scanner access to that phone. Configure TLS through the
+proxy and forward the original HTTPS scheme to Odoo.

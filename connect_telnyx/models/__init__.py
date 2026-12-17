@@ -35,3 +35,4 @@ from . import order_requirement
 from . import number_lifecycle
 from . import charges
 from . import dashboard
+from . import device

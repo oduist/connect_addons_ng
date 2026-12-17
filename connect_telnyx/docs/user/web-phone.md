@@ -112,3 +112,16 @@ inspect its connections. Use **Fit to view** to see all branches.
 **Telnyx → Call Dashboard** compares your visible conversations with the
 previous period. The original conversation includes related consultations.
 Use **Filters** to narrow the results or open the calls behind an indicator.
+
+## Your additional SIP phones
+
+Open **Connect → Telnyx → SIP Devices** to see your devices, their setup
+status and when they were connected or revoked. A Connect administrator
+pairs each phone with Linphone. Bring an empty Linphone profile to setup
+and check registration in the app after scanning the code. Answer a test
+call and check audio in both directions.
+
+The additional phones ring together during your SIP step. The browser
+and primary desk phone keep their own logins. If a phone is lost,
+replaced or no longer needed, give its name to your administrator for
+revocation. Deleting the local app alone leaves its login active.

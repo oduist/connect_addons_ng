@@ -229,6 +229,7 @@ class Domain(models.Model):
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
         users = self.env['connect.user'].search([('telnyx_domain', 'in', self.ids)])
+        users._check_linked_telnyx_devices()
         if any(user.telnyx_sip_enabled or user.telnyx_client_enabled for user in users):
             raise ValidationError('Disable the Telnyx phones on this domain first.')
         for user in users:
@@ -279,6 +280,10 @@ class Domain(models.Model):
                 raise
 
     def write(self, vals):
+        if 'sid' in vals:
+            moved = self.filtered(lambda domain: domain.sid != vals['sid'])
+            self.env['connect.user'].sudo().with_context(active_test=False).search([
+                ('telnyx_domain', 'in', moved.ids)])._check_linked_telnyx_devices()
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().write(vals)
         # Update only Telnyx fields.

@@ -64,8 +64,8 @@ class Channel(models.Model):
             action = 'telnyx/webhook/callaction' if consulting else f'telnyx/webhook/transfer/{self.id}'
             timeout = employee.telnyx_parallel_timeout
             if len(uris) == 1:
-                timeout = (employee.telnyx_sip_ring_timeout if uris[0] ==
-                           employee._telnyx_credential_uri(employee.telnyx_sip_username)
+                sip = [employee._telnyx_credential_uri(name) for name in employee._telnyx_usernames('sip')]
+                timeout = (employee.telnyx_sip_ring_timeout if uris[0] in sip
                            else employee.telnyx_client_ring_timeout)
         if not uris:
             return None

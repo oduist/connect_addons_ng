@@ -847,13 +847,12 @@ class Settings(models.Model):
         first_flow = self.env['connect.telnyx.user_callflow'].search([
             ('user', '=', connect_user.id),
             ('callflow_type', 'in', ['client', 'sip'])
-        ], order='prio', limit=1)
-        if not first_flow or not connect_user[
-                'telnyx_{}_username'.format(first_flow.callflow_type)]:
+        ], order='prio, id').filtered(lambda flow: connect_user._telnyx_usernames(flow.callflow_type))[:1]
+        if not first_flow:
             raise ValidationError("Enable and provision a Telnyx phone first.")
         if first_flow.callflow_type == 'sip':
             to = connect_user._telnyx_credential_uri(
-                connect_user.telnyx_sip_username)
+                connect_user._telnyx_usernames('sip')[0])
         else:
             # X- URI parameters surface as custom headers in the TelnyxRTC
             # notification, mirroring Twilio's client: URL parameters.

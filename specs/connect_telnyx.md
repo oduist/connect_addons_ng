@@ -1040,3 +1040,30 @@ queue. Average waits exclude active and overflow outcomes. The Owl panel
 registers in `connect.call_dashboard`.
 On update, `_refresh_dashboard_scope` repairs historical rows initialized by
 core before provider-specific consultation, queue and company fields loaded.
+
+### Additional SIP devices (ADR-074)
+
+`connect.telnyx.device` belongs to a Connect employee and company.
+Connect User reads only their own rows in selected companies. Only
+Connect Admin may create drafts, invite or revoke. The hosting domain,
+carrier identifiers, login, setup reference, nonce and inline QR are
+restricted to administrators. No password, reusable profile, or QR
+attachment is stored. Non-draft identity and lifecycle fields are
+protected even on direct writes. Only draft rows may be deleted.
+
+`telnyx_device_limit` reserves 0–5 additional slots per employee (default
+3) under a serialized employee update. Active, pending, review and
+unexpired invitations count. An admin action issues a five-minute HMAC
+URL bound to the installation and employee. A public HTTPS GET to
+`/telnyx/device/<id>/<signature>/linphone.xml` claims once in an
+independent transaction. A second transaction creates one credential
+with retries disabled, returning a no-store Linphone XML profile. Failed
+or interrupted provisioning requires administrator review. Revoking a
+pending setup checks the reference and connection before deletion.
+Neutralization invalidates all local links without modifying Telnyx.
+
+Active phones extend the SIP ring step, group and queue URI collection,
+credential identity lookup, transfer selection and click-to-call.
+Confirmed offline status requires all SIP phones to be offline. Revoking
+a phone excludes it immediately from routing and preserves the primary
+SIP, browser and other additional credentials.

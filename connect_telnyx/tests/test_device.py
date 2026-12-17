@@ -1,0 +1,214 @@
+from datetime import timedelta
+from time import monotonic
+from unittest.mock import Mock, patch
+from xml.etree import ElementTree
+
+from odoo import fields
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+
+from ..models.texml_response import VoiceResponse
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxDevice(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.first = cls._create_web_phone_user(
+            'phone_first', telnyx_sip_enabled=True, telnyx_sip_username='primary',
+            telnyx_sip_credential_sid='primary-id', telnyx_client_credential_sid='browser-id')
+        cls.second = cls._create_web_phone_user('phone_second')
+        cls.manager = cls._create_web_phone_user('phone_manager')
+        for person in (cls.first, cls.second, cls.manager):
+            cls._grant_group(person.user, 'connect.group_user')
+        cls._grant_group(cls.manager.user, 'connect.group_admin')
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.settings.set_param('telnyx_device_limit', 3)
+        cls.devices = cls.env['connect.telnyx.device'].with_user(cls.manager.user)
+        cls.phone = cls.devices.create({'name': 'Personal phone', 'employee_id': cls.first.id})
+        cls.other = cls.devices.create({'name': 'Second phone', 'employee_id': cls.second.id})
+
+    def setUp(self):
+        super().setUp()
+        self.carrier = Mock()
+        self.carrier.create.return_value.data = Mock(id='separate-id', sip_username='separate',
+                                                     sip_password='test&<password>')
+        self.startPatcher(patch.object(type(self.settings), '_telnyx_identity', return_value='account'))
+        client = self.startPatcher(patch.object(type(self.settings), 'get_telnyx_client'))
+        client.return_value.with_options.return_value.telephony_credentials = self.carrier
+
+    def _activate(self, phone):
+        phone.action_invite()
+        self.assertTrue(phone.sudo()._claim(phone._signature()))
+        profile = phone.sudo()._activate()
+        self.assertTrue(profile)
+        return profile
+
+    def test_device_access_and_actions(self):
+        personal = self.phone.with_user(self.first.user)
+        self.assertEqual(personal.search([]), personal)
+        self.assertEqual(personal.read(['state'])[0]['state'], 'draft')
+        for action in (personal.action_invite, personal.action_revoke, personal.unlink,
+                       lambda: personal.create({'name': 'x', 'employee_id': self.first.id}),
+                       lambda: personal.write({'name': 'x'}),
+                       lambda: personal.read(['qr_code', 'username', 'invitation', 'credential_sid']),
+                       lambda: self.other.with_user(self.first.user).read(['state'])):
+            with self.assertRaises(AccessError):
+                action()
+        self.assertFalse(self.carrier.create.called)
+
+    def test_admin_cannot_fabricate_or_move_a_credential(self):
+        with self.assertRaises(AccessError):
+            self.phone.write({'credential_sid': 'primary-id'})
+        with self.assertRaises(AccessError):
+            self.devices.create({'name': 'x', 'employee_id': self.first.id, 'state': 'active'})
+        created = self.devices.with_context(default_state='active', default_credential_sid='primary-id').create(
+            {'name': 'x', 'employee_id': self.first.id})
+        self.assertEqual(created.state, 'draft')
+        self.assertFalse(created.credential_sid)
+        created.unlink()
+        self.phone.action_invite()
+        with self.assertRaises(UserError):
+            self.phone.write({'employee_id': self.second.id})
+        with self.assertRaises(UserError):
+            self.phone.unlink()
+        with self.assertRaises(ValidationError):
+            self.first.with_context(skip_telnyx_sync=True).write({'telnyx_domain': False})
+        with self.assertRaises(ValidationError):
+            self.domain.write({'sid': 'changed'})
+        with self.assertRaises(ValidationError):
+            self.first.write({'active': False})
+        self.phone.action_revoke()
+        self.assertFalse(self.carrier.delete.called)
+
+    def test_other_company_is_private_even_for_manager(self):
+        company = self.env['res.company'].create({'name': 'Other phone company'})
+        remote = self.phone.sudo().create({
+            'name': 'Other', 'company_id': company.id, 'employee_id': self.first.id})
+        for actor in (self.first.user, self.manager.user):
+            self.assertFalse(remote.with_user(actor).search([('id', '=', remote.id)]))
+            with self.assertRaises(AccessError):
+                remote.with_user(actor).action_invite()
+        with self.assertRaises(UserError):
+            remote.action_invite()
+
+    def test_single_use_profile_no_server_password_and_independent_revocation(self):
+        self.phone.action_invite()
+        self.assertTrue(self.phone.qr_code.startswith('iVBOR'))
+        self.assertTrue(self.phone._provision_url().startswith('https://odoo.example.test/telnyx/device/'))
+        old = self.phone._signature()
+        self.phone.action_invite()
+        signature = self.phone._signature()
+        self.assertNotEqual(signature, old)
+        self.assertFalse(self.phone.sudo()._claim(old))
+        self.assertFalse(self.carrier.create.called)
+        self.assertTrue(self.phone.sudo()._claim(signature))
+        self.assertFalse(self.phone.sudo()._claim(signature))
+        xml = self.phone.sudo()._activate()
+        self.assertFalse(self.phone.sudo()._activate())
+        self.carrier.create.assert_called_once_with(connection_id=self.domain.sid, name=self.phone.reference)
+        self.assertFalse(self.phone.qr_code or self.phone._provision_url())
+        entries = {item.attrib['name']: item.text for item in ElementTree.fromstring(xml).iterfind('.//{*}entry')}
+        self.assertEqual(entries['reg_identity'], 'sip:separate@sip.telnyx.com')
+        self.assertEqual(entries['passwd'], 'test&<password>')
+        self.assertIn('transport=tls', entries['reg_proxy'])
+        self.assertNotIn('password', str(self.phone.read()))
+        self.assertEqual(self.first._telnyx_usernames('sip'), ['primary', 'separate'])
+        uri = 'sip:separate@sip.telnyx.com'
+        self.assertEqual(self.first.get_user_by_telnyx_uri(uri), self.first)
+        self.phone.action_revoke()
+        self.carrier.delete.assert_called_once_with('separate-id')
+        self.assertFalse(self.first.get_user_by_telnyx_uri(uri))
+        self.assertEqual(self.first._telnyx_usernames('sip'), ['primary'])
+        self.assertEqual(self.first.telnyx_sip_credential_sid, 'primary-id')
+        self.assertEqual(self.first.telnyx_client_credential_sid, 'browser-id')
+        self.assertFalse(self.phone.sudo()._claim(signature))
+
+    def test_limit_expiry_and_neutralization(self):
+        self.settings.set_param('telnyx_device_limit', 1)
+        self.phone.action_invite()
+        signature = self.phone._signature()
+        third = self.devices.create({'name': 'Third', 'employee_id': self.first.id})
+        with self.assertRaises(UserError):
+            third.action_invite()
+        self.phone._change(expires_at=fields.Datetime.now() - timedelta(seconds=1))
+        self.assertFalse(self.phone._provision_url())
+        self.assertFalse(self.phone.sudo()._claim(signature))
+        third.action_invite()
+        signature = third._signature()
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', '1')
+        self.assertFalse(third.sudo()._claim(signature))
+        with self.assertRaises(UserError):
+            third.action_invite()
+        self.assertFalse(self.carrier.create.called)
+
+    def test_sip_only_additional_phone_and_multiple_routes(self):
+        self._activate(self.other)
+        self.assertFalse(self.second.telnyx_sip_enabled)
+        self.assertEqual(self.second._telnyx_usernames('sip'), ['separate'])
+        self.second.write({'telnyx_client_enabled': False})
+        uris = self.env['connect.telnyx.callflow']._get_ring_uris(self.second, '123')
+        self.assertEqual(uris, ['sip:separate@sip.telnyx.com'])
+        self.assertEqual(self.second._telnyx_transfer_target(check_registration=False)['to'], uris[0])
+        self.other.action_revoke()
+        self.assertFalse(self.env['connect.telnyx.callflow']._get_ring_uris(self.second, '123'))
+        self._activate(self.phone)
+        response = VoiceResponse()
+        self.first.telnyx_render_sip(response, {'From': '123'}, {})
+        self.assertEqual(response.to_xml().count('<Sip '), 2)
+        self.first.write({'telnyx_sip_enabled': False})
+        self.assertEqual(self.first._telnyx_usernames('sip'), ['separate'])
+        self.assertIn('sip:separate@sip.telnyx.com', self.env['connect.telnyx.callflow']._get_ring_uris(
+            self.first, '123'))
+
+    def test_one_online_phone_keeps_sip_reachable(self):
+        self._activate(self.phone)
+        self.first.telnyx_busy_action = 'hangup'
+        flow = self.env['connect.telnyx.user_callflow'].search([
+            ('user', '=', self.first.id), ('callflow_type', '=', 'sip')])
+        def registered(name, **kwargs):
+            return {'registered': name == 'separate'}
+
+        selected = []
+        with patch.object(type(self.first), '_telnyx_registration_status', side_effect=registered):
+            self.assertFalse(flow._all_offline(monotonic() + 1))
+            self.assertEqual(self.first._queue_device_status()['sip'], 'online')
+            self.assertEqual(self.first._telnyx_transfer_target()['to'], 'sip:separate@sip.telnyx.com')
+            self.assertEqual(self.env['connect.telnyx.callflow']._get_ring_uris(
+                self.first, '123', check_registration=True, selected_flows=selected),
+                ['sip:separate@sip.telnyx.com'])
+            self.assertEqual(selected, [flow.id])
+
+    def test_ambiguous_enrollment_requires_check_without_duplicate(self):
+        self.carrier.create.side_effect = TimeoutError()
+        self.phone.action_invite()
+        signature = self.phone._signature()
+        self.assertTrue(self.phone.sudo()._claim(signature))
+        self.assertFalse(self.phone.sudo()._activate())
+        self.assertEqual(self.phone.state, 'review')
+        self.assertFalse(self.phone.sudo()._activate())
+        self.assertFalse(self.phone.sudo()._claim(signature))
+        self.carrier.create.assert_called_once()
+        with self.assertRaises(UserError):
+            self.phone.action_invite()
+        with self.assertRaises(UserError):
+            self.phone.action_revoke()
+        self.phone._change(claimed_at=fields.Datetime.now() - timedelta(minutes=2))
+        row = {'name': self.phone.reference, 'id': 'recovered', 'resource_id': 'connection:unknown'}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'data': [row]}):
+            with self.assertRaises(UserError):
+                self.phone.action_revoke()
+            self.assertFalse(self.carrier.delete.called)
+            row['resource_id'] = 'connection:' + self.domain.sid
+            self.phone.action_revoke()
+        self.carrier.delete.assert_called_once_with('recovered')
+
+    def test_revoke_error_preserves_phone(self):
+        self._activate(self.phone)
+        self.carrier.delete.side_effect = TimeoutError()
+        with self.assertRaises(UserError):
+            self.phone.action_revoke()
+        self.assertEqual(self.phone.state, 'active')
+        self.assertIn('separate', self.first._telnyx_usernames('sip'))

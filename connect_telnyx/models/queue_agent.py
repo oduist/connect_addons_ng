@@ -81,26 +81,31 @@ class QueueAgent(models.Model):
         devices = {}
         deadline = monotonic() + REGISTRATION_BUDGET
         for kind in ('client', 'sip'):
-            if not self[f'telnyx_{kind}_enabled']:
+            phones = self._telnyx_usernames(kind)
+            if not phones:
+                if self[f'telnyx_{kind}_enabled']:
+                    devices[kind] = 'unconfigured'
                 continue
-            username = self[f'telnyx_{kind}_username']
-            if not username:
-                devices[kind] = 'unconfigured'
-                continue
-            devices[kind] = 'unknown'
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                continue
-            try:
-                status = self._telnyx_registration_status(username, timeout=remaining)
-            except ValidationError:
-                continue
-            if isinstance(status, dict):
-                if status.get('registered') is True or status.get('sip_registration_status') == 'registered':
-                    devices[kind] = 'online'
-                elif status.get('registered') is False or status.get('sip_registration_status') in (
-                        'not_registered', 'unregistered'):
-                    devices[kind] = 'offline'
+            states = set()
+            for username in phones:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    states.add('unknown')
+                    break
+                try:
+                    status = self._telnyx_registration_status(username, timeout=remaining)
+                except ValidationError:
+                    status = None
+                if isinstance(status, dict):
+                    if status.get('registered') is True or status.get('sip_registration_status') == 'registered':
+                        states.add('online')
+                        break
+                    if status.get('registered') is False or status.get('sip_registration_status') in (
+                            'not_registered', 'unregistered'):
+                        states.add('offline')
+                        continue
+                states.add('unknown')
+            devices[kind] = next(key for key in ('online', 'unknown', 'offline') if key in states)
         return devices
 
 
