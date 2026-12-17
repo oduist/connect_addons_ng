@@ -37,6 +37,7 @@ class Call(models.Model):
         string='Telnyx AI Conversation', readonly=True, copy=False, index=True,
     )
     telnyx_ai_last_sync_at = fields.Datetime(readonly=True, copy=False)
+    telnyx_group_steps = fields.Json(copy=False, readonly=True, groups='connect.group_admin')
     telnyx_salesperson = fields.Many2one('connect.user', readonly=True, copy=False)
     telnyx_salesperson_flow = fields.Many2one(
         'connect.telnyx.callflow', readonly=True, copy=False,

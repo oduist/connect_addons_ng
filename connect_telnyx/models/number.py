@@ -23,6 +23,7 @@ class Number(models.Model):
     destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
+        ('ring_group', 'Ring Group'),
         ('texml', 'TeXML'),
         ('ai_assistant', 'AI Assistant'),
     ], ondelete='set null')
@@ -38,6 +39,8 @@ class Number(models.Model):
         ondelete='set null',
     )
 
+    ring_group = fields.Many2one('connect.telnyx.ring_group', ondelete='restrict',
+                                 groups='connect.group_admin')
     schedule_id = fields.Many2one(
         'connect.schedule', string='Working Schedule', ondelete='restrict',
         help='Leave empty to use the normal route at all times.')
@@ -132,7 +135,7 @@ class Number(models.Model):
 
     def write(self, vals):
         if 'destination' in vals:
-            for field in ['user', 'callflow', 'texml', 'ai_assistant']:
+            for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group']:
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
@@ -204,6 +207,8 @@ class Number(models.Model):
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
             return self.user.telnyx_render(request)
+        elif self.destination == 'ring_group' and self.ring_group:
+            return self.ring_group.render(request)
         elif self.destination == 'callflow' and self.callflow:
             return self.callflow.render(request)
         elif self.destination == 'ai_assistant' and self.ai_assistant:

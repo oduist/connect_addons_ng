@@ -79,6 +79,8 @@ class CallFlow(models.Model):
              'caller. Requires a voicemail prompt.')
     gather_action_url = fields.Char(compute='_get_gather_action_url')
 
+    ring_group = fields.Many2one('connect.telnyx.ring_group', ondelete='restrict',
+                                 groups='connect.group_admin')
     schedule_id = fields.Many2one(
         'connect.schedule', string='Working Schedule', ondelete='restrict',
         help='Leave empty to use the normal route at all times.')
@@ -352,6 +354,9 @@ class CallFlow(models.Model):
         return self._after_menu(request, response)
 
     def _after_menu(self, request, response):
+        if self.ring_group:
+            response.append_response(self.ring_group.render(request=request))
+            return response
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         caller_id = request.get('Caller') or request.get('From')
         uris = self._get_ring_uris(self.ring_users, caller_id)

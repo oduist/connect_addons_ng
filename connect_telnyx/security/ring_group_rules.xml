@@ -1,0 +1,38 @@
+<odoo>
+    <record id="rule_telnyx_ring_group_user" model="ir.rule">
+        <field name="name">Telnyx ring_group access for user</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group"/>
+        <field name="domain_force">[('members.employee.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_ring_group_admin" model="ir.rule">
+        <field name="name">Telnyx ring_group access for admin</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group"/>
+        <field name="domain_force">[(1, "=", 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+    <record id="rule_telnyx_ring_group_member_user" model="ir.rule">
+        <field name="name">Telnyx ring_group_member access for user</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group_member"/>
+        <field name="domain_force">[('employee.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_ring_group_member_admin" model="ir.rule">
+        <field name="name">Telnyx ring_group_member access for admin</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group_member"/>
+        <field name="domain_force">[(1, "=", 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+    <record id="rule_telnyx_group_exten_user" model="ir.rule">
+        <field name="name">Telnyx group extensions for members</field>
+        <field name="model_id" ref="model_connect_telnyx_exten"/>
+        <field name="domain_force">['|', ('model', '!=', 'connect.telnyx.ring_group'), ('ring_groups.members.employee.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_group_exten_admin" model="ir.rule">
+        <field name="name">Telnyx group extensions for administrators</field>
+        <field name="model_id" ref="model_connect_telnyx_exten"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+</odoo>

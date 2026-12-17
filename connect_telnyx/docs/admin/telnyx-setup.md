@@ -630,3 +630,21 @@ or speech selection always follows its choice, even on the last attempt.
   and continues to ring users, routes to an extension or ends the call.
 
 Retries skip the opening playlist, working hours check and salesperson.
+
+## Named ring groups
+
+Open **Telnyx → Ring Groups**. Create a group and add each employee once.
+Use **Ring everyone** to ring all members together. Use **In order** to
+drag employees into priority order and set each ring time. The **Group
+Timeout** limits total ringing in either mode. Allow 5 to 120 seconds for
+each timer. Odoo skips inactive employees, employees on Do Not Disturb
+and employees without a phone.
+
+Use **If Unanswered** to route to an extension when nobody answers. Leave
+it empty to end the call. Set **Working Schedule** and a closed destination
+or message for after-hours routing. **Record Calls** applies to group legs.
+
+Assign the group directly to a number or use **Extension** on the group to
+make it available to IVR choices. In **Call Flows → Ring Users**, selecting
+a group replaces the ring list and uses the group's unanswered route.
+Clear the group to restore the previous ring list and voicemail behavior.

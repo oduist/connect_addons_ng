@@ -787,3 +787,16 @@ A match wins on the last attempt. Explicit invalid or silence destinations
 take priority over retries. Exhaustion uses `exhausted_action` and an
 optional message, extension or standard post-menu routing. On completed
 or canceled parents neither menu nor group action may continue.
+
+## Named ring groups (ADR-067)
+
+`connect.telnyx.ring_group` is a destination of numbers and extensions,
+and an optional replacement for a flow's ring list. Ordered
+`connect.telnyx.ring_group.member` rows define per-person timeouts.
+Connect User reads only their own groups, group extensions and membership
+rows. Administrators manage all groups. `connect.call.telnyx_group_steps`
+stores an admin-only per-group order, cursor and deadline. The signed
+`/telnyx/webhook/connect.telnyx.ring_group/call_action/<id>?step=<n>`
+continues on explicit failure only. Parallel mode issues a single Dial.
+The final extension runs on timeout or exhaustion. Working schedules and
+closed routes reuse the number and call flow engine.

@@ -108,6 +108,8 @@
                         <page name="ring_users" string="Ring Users">
                             <group>
                                 <field name="route_to_salesperson"/>
+                                <field name="ring_group" placeholder="Use the Ring Users list"
+                                       help="The group replaces this flow’s ring list and handles unanswered group calls."/>
                             </group>
                             <field name="ring_users">
                                 <list>

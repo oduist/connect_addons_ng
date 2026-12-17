@@ -1,0 +1,63 @@
+<odoo>
+    <record id="view_telnyx_group_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.ring_group.list</field>
+        <field name="model">connect.telnyx.ring_group</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="exten"/>
+                <field name="strategy"/>
+                <field name="timeout"/>
+                <field name="schedule_id"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_telnyx_group_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.ring_group.form</field>
+        <field name="model">connect.telnyx.ring_group</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="create_extension" type="object" string="Extension"
+                            class="btn-primary" groups="connect.group_admin"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="exten"/>
+                            <field name="strategy"/>
+                            <field name="timeout"/>
+                            <field name="record_calls"/>
+                            <field name="fallback_exten" placeholder="Hang up"/>
+                        </group>
+                        <group string="Working Hours">
+                            <field name="schedule_id" placeholder="Always open"/>
+                            <field name="month_from" invisible="not schedule_id"/>
+                            <field name="month_to" invisible="not schedule_id"/>
+                            <field name="day_from" invisible="not schedule_id"/>
+                            <field name="day_to" invisible="not schedule_id"/>
+                            <field name="closed_exten" invisible="not schedule_id"/>
+                            <field name="closed_message" groups="connect.group_admin"
+                                   invisible="not schedule_id or closed_exten"/>
+                        </group>
+                    </group>
+                    <field name="members">
+                        <list editable="bottom">
+                            <field name="sequence" widget="handle"/>
+                            <field name="employee" options="{'no_create': True}"/>
+                            <field name="timeout" column_invisible="parent.strategy != 'ordered'"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_group" model="ir.actions.act_window">
+        <field name="name">Ring Groups</field>
+        <field name="res_model">connect.telnyx.ring_group</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_telnyx_ring_groups" name="Ring Groups" parent="menu_connect_telnyx"
+              action="action_telnyx_group" sequence="31" groups="connect.group_user,connect.group_admin"/>
+</odoo>
