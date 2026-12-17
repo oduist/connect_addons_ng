@@ -93,3 +93,24 @@ other companies. Do not copy company-scoped calls or summaries to shared
 chatter, use phone-only memory or let an assistant write a shared contact
 note. Scope assistant variables, transfer targets and business tools to the
 same call. The employee's default company is not evidence of call ownership.
+
+## Business records created from a routed call
+
+A webhook can run with elevated access to several companies. In a
+two-company installation the Helpdesk default team belonged to the
+other company and a new CRM lead without a salesperson was shared.
+Filtering the chatter alone is too late. For a call with an explicit
+routing company, the optional bridges must select existing leads and
+tickets within that company and explicitly scope new records. A shared
+contact can still be the customer. A shared lead or ticket cannot receive
+a private call. Reject incompatible manual links as well.
+
+Respect a configured Helpdesk team if it belongs to the routing company.
+Otherwise use a single unambiguous active team there. With no such
+choice, keep the call and let an authorized user select the correct
+team. Never silently pick a different team's queue. A salesperson or
+assignee must be an active internal user of that company. The phone
+provider does not own sales or ticket defaults. Keep this policy in
+the CRM and Helpdesk bridges and reuse their scoped lookup for voice
+assistant actions. Preserve legacy behavior for calls without a route
+company.
