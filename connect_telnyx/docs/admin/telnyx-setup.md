@@ -914,3 +914,34 @@ clears inputs older than seven days. Neutralizing a copy also clears
 them. Protect database backups separately. Remote records follow the
 carrier's retention policy. Erasing local inputs does not cancel an order
 or delete data held by Telnyx.
+
+### Activate, pause and release a DID
+
+On a successful order line choose **Set up**. Odoo links only the exact
+active number in the verified account. Open the number to assign a
+destination and schedule. **Set as default caller ID** changes the default
+for the whole Telnyx installation. **Preview routing** shows the existing
+voice and messaging destinations and their proposed replacements. Apply
+each change separately within ten minutes of the preview. Refresh if
+the account, app or profile has changed. Ignored numbers are skipped.
+
+Special requests have a **History** tab for local follow-up notes and
+changed carrier comments. Local notes are never sent. Use the carrier
+portal for direct correspondence. When the request is fulfilled, choose
+**Get fulfilled numbers** to retrieve its successful lines.
+
+**Numbers → Pause incoming calls** rejects new calls in Odoo while
+preserving the routing configuration. **Resume incoming calls** restores
+the same routing. The pause does not affect outgoing calls, messages,
+other applications or carrier billing.
+
+Release is permanent. First pause the number and remove dependencies,
+including inbound routes, schedule, caller ID assignments, emergency
+settings, messaging and any carrier lock. Check the carrier portal for
+external uses. Enable paid operations only for an authorized installation.
+**Review release** creates a separate request. Check the exact number and
+charges, enter the displayed confirmation and confirm **Release number**.
+Cancel before submission to retain the number. If a carrier response is
+lost, use **Check carrier status**. Odoo checks inventory without repeating
+the deletion. Two complete absence checks at least a minute apart are
+required to resolve an uncertain release. Keep the archived row for history.

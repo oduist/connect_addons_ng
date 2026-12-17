@@ -997,3 +997,14 @@ on successful transmission and are removed from neutralized copies.
 Identity URLs are returned as actions. They never enter event history.
 Per-row statuses and carrier references remain available after erasure.
 See ADR-072.
+
+Order line setup links a verified active DID. Voice and messaging PATCH
+actions require a fresh matching preview. Special requests retain child
+order IDs and local correspondence. `connect.telnyx.number.inbound_paused`
+rejects inbound calls before schedule or extension fallback. Release uses
+an order with mode release and a separate unique claim keyed by the carrier
+ID. Active calls, caller IDs, messaging, routing, emergency settings and a
+deletion lock prevent release. A single DELETE is followed by read-only
+reconciliation after uncertainty. A released DID is immutable and archived.
+Sync skips pending releases and never restores a released route to a new
+carrier ID for the same digits. See ADR-072.

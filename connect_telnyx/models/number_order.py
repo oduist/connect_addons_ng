@@ -43,6 +43,9 @@ EVENTS = [
     ('correction', 'Correction requested'), ('group_status', 'Requirement group checked'),
     ('attached', 'Requirement group linked'), ('identity', 'Identity check requested'),
     ('purged', 'Local inputs erased'),
+    ('release', 'Release requested'), ('import', 'Active number linked'),
+    ('route', 'Carrier routing applied'), ('caller', 'Default caller ID selected'),
+    ('note', 'Case note'), ('reply', 'Carrier comment'),
 ]
 
 
@@ -100,6 +103,7 @@ class OrderEvent(models.Model):
     company_id = fields.Many2one(related='order_id.company_id', store=True, index=True)
     kind = fields.Selection(EVENTS, required=True, readonly=True)
     provider_event = fields.Char(index=True, readonly=True)
+    note = fields.Text(readonly=True)
     user_id = fields.Many2one('res.users', readonly=True, ondelete='set null')
 
     if release.version_info[0] >= 19:
@@ -128,7 +132,8 @@ class NumberOrder(models.Model):
 
     company_id = fields.Many2one('res.company', required=True, readonly=True, index=True, ondelete='restrict')
     reference = fields.Char(required=True, readonly=True, index=True, copy=False)
-    mode = fields.Selection([('purchase', 'Order'), ('special', 'Special request')], required=True, readonly=True)
+    mode = fields.Selection([('purchase', 'Order'), ('special', 'Special request'),
+                             ('release', 'Release')], required=True, readonly=True)
     country = fields.Char(required=True, readonly=True)
     kind = fields.Selection(TYPES, string='Number type', readonly=True, required=True)
     state = fields.Selection(STATES, required=True, readonly=True, copy=False, index=True)
@@ -151,6 +156,7 @@ class NumberOrder(models.Model):
     next_check = fields.Datetime(readonly=True, copy=False, index=True)
     checks = fields.Integer(readonly=True, copy=False)
     confirmation = fields.Char(string='Type to confirm', copy=False)
+    case_note = fields.Text(string='New case note', copy=False)
     challenge = fields.Char(readonly=True, copy=False)
     operations_enabled = fields.Boolean(compute='_compute_operations_enabled')
 
@@ -165,7 +171,10 @@ class NumberOrder(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
-        if set(vals) - {'confirmation'}:
+        if set(vals) == {'case_note'}:
+            if any(order.mode != 'special' for order in self) or len(vals['case_note'] or '') > 500:
+                raise UserError('Keep special request notes within 500 characters.')
+        elif set(vals) - {'confirmation'}:
             _internal(self.env)
         elif any(order.state != 'quoted' for order in self):
             raise UserError('This quote cannot be edited.')
@@ -181,10 +190,18 @@ class NumberOrder(models.Model):
         for order in self:
             order.operations_enabled = enabled
 
-    def _log(self, kind, event_id=False, user=False):
+    def _log(self, kind, event_id=False, user=False, note=False):
         self.ensure_one()
         self.env[EVENT].with_context(telnyx_order_internal=INTERNAL).create({
-            'order_id': self.id, 'kind': kind, 'provider_event': event_id, 'user_id': user})
+            'order_id': self.id, 'kind': kind, 'provider_event': event_id, 'user_id': user, 'note': note})
+
+    def action_add_note(self):
+        self._lock()
+        if self.mode != 'special' or not (self.case_note or '').strip():
+            raise UserError('Enter a follow-up note on a special request.')
+        self._log('note', user=self.env.uid, note=self.case_note.strip())
+        self._change(case_note=False)
+        return self._open()
 
     def _change(self, **vals):
         return self.with_context(telnyx_order_internal=INTERNAL).write(vals)
@@ -234,7 +251,7 @@ class NumberOrder(models.Model):
             quoted_until=fields.Datetime.now() + timedelta(minutes=15),
             challenge=('BUY ' if mode == 'purchase' else 'REQUEST ') + reference[-8:].upper(),
         )).with_env(self.env)
-        rec._log('quoted' if mode == 'purchase' else 'requested', user=self.env.uid)
+        rec._log({'purchase': 'quoted', 'special': 'requested', 'release': 'release'}[mode], user=self.env.uid)
         return rec
 
     def _open(self):
@@ -262,7 +279,7 @@ class NumberOrder(models.Model):
 
     def action_refresh_quote(self):
         self._lock()
-        if self.state not in ('quoted', 'changed'):
+        if self.mode == 'release' or self.state not in ('quoted', 'changed'):
             raise UserError('Only an unconfirmed request can be refreshed.')
         values = {}
         if self.mode == 'purchase':
@@ -280,6 +297,8 @@ class NumberOrder(models.Model):
             return False
         if self.mode == 'special':
             return True
+        if self.mode == 'release':
+            return self._release_matches(settings)
         offers = settings._catalog_exact(self.country, self.kind, self.line_ids.mapped('phone'))
         expected = [(line.phone, line.currency, Decimal(line.upfront), Decimal(line.monthly), line.features or '')
                     for line in self.line_ids.sorted('phone')]
@@ -307,9 +326,10 @@ class NumberOrder(models.Model):
             self._invalidate_quote()
             return self._open()
         for line in self.line_ids:
-            if self.env[LINE].sudo().search_count([('reserved_phone', '=', line.phone)], limit=1):
+            key = 'release:' + line.carrier_id if self.mode == 'release' else line.phone
+            if self.env[LINE].sudo().search_count([('reserved_phone', '=', key)], limit=1):
                 raise UserError('A selected number already has an outstanding order.')
-            line.with_context(telnyx_order_internal=INTERNAL).write({'reserved_phone': line.phone})
+            line.with_context(telnyx_order_internal=INTERNAL).write({'reserved_phone': key})
         self._change(state='confirmed', confirmation=False, confirmed_by=self.env.uid, customer_account=account,
                      confirmed_installation=settings._telnyx_installation_key(), confirmed_at=fields.Datetime.now())
         self._log('confirmed', user=self.env.uid)
@@ -373,8 +393,14 @@ class NumberOrder(models.Model):
                     or fields.Datetime.now() > self.quoted_until):
                 self._invalidate_quote()
                 return
-            path, payload = self._submission()
-            response = settings._telnyx_api_request('POST', path, payload=payload, timeout=18)
+            if self.mode == 'release':
+                if not self._release_matches(settings):
+                    self._invalidate_quote()
+                    return
+                response = settings._telnyx_api_request('DELETE', 'phone_numbers/' + self.carrier_id, timeout=18)
+            else:
+                path, payload = self._submission()
+                response = settings._telnyx_api_request('POST', path, payload=payload, timeout=18)
             result = response.get('data', response)
             if not self._apply_result(result):
                 self._mark_review()
@@ -388,6 +414,8 @@ class NumberOrder(models.Model):
         self._change(state='review', next_check=fields.Datetime.now() + timedelta(minutes=2))
 
     def _apply_result(self, data):
+        if self.mode == 'release':
+            return self._apply_release(data)
         if (not isinstance(data, dict) or not REF.fullmatch(str(data.get('id') or ''))
                 or (self.carrier_id and self.carrier_id != data['id'])
                 or data.get('customer_reference') != self.reference):
@@ -397,6 +425,12 @@ class NumberOrder(models.Model):
             if status not in ('pending', 'processing', 'ordered', 'rejected', 'canceled'):
                 return False
             state = {'ordered': 'succeeded', 'rejected': 'failed', 'canceled': 'failed'}.get(status, 'submitted')
+            comment = data.get('comments')
+            if (isinstance(comment, str) and comment.strip() and comment != self.comments
+                    and comment[:255] not in self.event_ids.filtered(lambda e: e.kind == 'reply').mapped('note')):
+                self._log('reply', note=comment[:255])
+            if state == 'succeeded':
+                self._link_special_orders(data)
         else:
             if status not in ('pending', 'success', 'failure'):
                 return False
@@ -438,6 +472,8 @@ class NumberOrder(models.Model):
         return True
 
     def _lookup(self, settings):
+        if self.mode == 'release':
+            return self._lookup_release(settings)
         path = 'advanced_orders' if self.mode == 'special' else 'number_orders'
         if self.carrier_id:
             response = settings._telnyx_api_request('GET', path + '/' + quote(self.carrier_id, safe=''))

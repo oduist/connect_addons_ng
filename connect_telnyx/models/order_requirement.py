@@ -285,7 +285,7 @@ class OrderRequirements(models.Model):
 
     def action_load_requirements(self):
         self._lock()
-        if self.state in (*FINAL, 'confirmed', 'sending', 'review'):
+        if self.mode == 'release' or self.state in (*FINAL, 'confirmed', 'sending', 'review'):
             raise UserError('This order is locked.')
         current = self._requirements(self.env['connect.settings'])
         known = {row.requirement_ref: row for row in self.requirement_ids}
@@ -309,6 +309,8 @@ class OrderRequirements(models.Model):
         return self.requirement_ids.filtered(lambda r: not r.obsolete and r.kind != 'action')
 
     def _check_requirements(self, settings):
+        if self.mode == 'release':
+            return
         current = self._requirements(settings)
         local = {r.requirement_ref: r.kind for r in self.requirement_ids if not r.obsolete}
         if local != {ref: r['kind'] for ref, r in current.items()}:

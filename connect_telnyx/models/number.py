@@ -99,7 +99,7 @@ class Number(models.Model):
         number (ADR-032).
         """
         self.ensure_one()
-        if self.is_ignored or not self.active:
+        if self.is_ignored or not self.active or self._release_pending():
             debug(
                 self,
                 'Ignoring number {} update.'.format(self.phone_number),
@@ -172,8 +172,8 @@ class Number(models.Model):
         for number in numbers:
             rec = local.search([('sid', '=', number.id)], limit=1)
             if not rec:
-                rec = local.search([('phone_number', '=', number.phone_number)], limit=1)
-            if rec and rec.is_ignored:
+                rec = local.search([('phone_number', '=', number.phone_number), ('released_at', '=', False)], limit=1)
+            if rec and (rec.is_ignored or rec.released_at or rec._release_pending()):
                 continue
             if rec and (not rec.active or rec.sid != number.id):
                 rec.write({'active': True, 'sid': number.id})
@@ -202,6 +202,7 @@ class Number(models.Model):
                 ('is_ignored', '=', False),
             ]
         )
+        numbers_to_remove = numbers_to_remove.filtered(lambda n: not n._release_pending())
         if numbers_to_remove:
             user_message = 'Number(s) {} removed in Telnyx!'.format(
                 ','.join(
@@ -218,6 +219,8 @@ class Number(models.Model):
 
     def render(self, request={}, params={}):
         self.ensure_one()
+        if self.inbound_paused or self.released_at or not self.active:
+            return '<Response><Reject reason="rejected"/></Response>'
         if not self.env["oduist.license"].check_license('connect'):
             return '<Response><Say>Service unavailable.</Say></Response>'
         closed = render_closed(self, request, params)
@@ -265,6 +268,10 @@ class Number(models.Model):
         number = self.sudo().search([('phone_number', '=', dialed)], limit=1)
         if number:
             return number.render(request=request, params=params)
+        if self.sudo().with_context(active_test=False).search_count([
+                ('phone_number', '=', dialed), '|', ('released_at', '!=', False), ('inbound_paused', '=', True)
+        ], limit=1):
+            return '<Response><Reject reason="rejected"/></Response>'
         return number._render_matching_extension(dialed, request, params)
 
     def _render_matching_extension(self, dialed, request, params):

@@ -13,6 +13,7 @@
                 <field name="texml"/>
                 <field name="ai_assistant"/>
                 <field name="is_ignored"/>
+                <field name="inbound_paused" optional="show"/>
                 <field name="schedule_id" optional="hide"/>
             </list>
         </field>
@@ -23,7 +24,26 @@
         <field name="model">connect.telnyx.number</field>
         <field name="arch" type="xml">
             <form>
+                <header groups="connect.group_admin">
+                    <field name="release_enabled" invisible="1"/>
+                    <button type="object" name="action_pause_inbound" string="Pause incoming calls"
+                            invisible="not id or not active or is_ignored or inbound_paused"
+                            confirm="Reject incoming calls in Odoo? Outgoing calls, messaging and Telnyx billing continue."/>
+                    <button type="object" name="action_resume_inbound" string="Resume incoming calls" class="btn-primary"
+                            invisible="not active or is_ignored or not inbound_paused"/>
+                    <button type="object" name="action_review_release" string="Review release" class="btn-outline-danger"
+                            invisible="not active or is_ignored or not inbound_paused or not release_enabled"/>
+                </header>
                 <sheet>
+                    <field name="active" invisible="1"/>
+                    <field name="inbound_paused" invisible="1"/>
+                    <field name="released_at" invisible="1"/>
+                    <div class="alert alert-warning" role="alert" invisible="not inbound_paused or released_at">
+                        Incoming calls are paused in Odoo. Messaging, outgoing calls and Telnyx billing continue.
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="not released_at">
+                        Released on <field name="released_at" class="oe_inline"/>. This record is retained for history.
+                    </div>
                     <group>
                         <group string="Number">
                             <field name="phone_number"/>

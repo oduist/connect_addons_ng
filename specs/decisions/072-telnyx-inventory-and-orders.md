@@ -51,3 +51,18 @@ and external identity checks can disclose personal information even if the
 order is never placed. Gate them behind the same installation, account and
 administrative switch as purchases. Reuse an existing group on correction.
 Fetch external identity links only when requested and never store a link.
+
+## Number activation and release
+
+Import only the exact active number on a successful order line. Keep local
+assignment and caller ID separate from explicit, reviewed voice or messaging
+profile changes at the carrier. Pause only the incoming Odoo dialplan.
+The carrier retains the number, messaging and billing. Reject the call before
+an extension or a schedule can override the pause.
+
+Reuse the order journal for release. Require a paused, unassigned number,
+check dependencies and the account twice, and address the carrier resource
+by its immutable ID. A committed claim precedes the single DELETE. An
+uncertain DELETE is reconciled from complete read-only inventories. Preserve
+the released row and order history. A new purchase of the same digits has a
+different carrier ID and must never inherit the old company's dialplan.

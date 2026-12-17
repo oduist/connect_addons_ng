@@ -32,3 +32,4 @@ from . import inventory
 from . import number_catalog
 from . import number_order
 from . import order_requirement
+from . import number_lifecycle

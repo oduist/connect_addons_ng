@@ -110,7 +110,7 @@ class InventorySettings(models.Model):
         profiles = self._telnyx_inventory('messaging_profiles')
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
         by_id = {n.sid: n for n in numbers if n.sid}
-        by_phone = {n.phone_number: n for n in numbers}
+        by_phone = {n.phone_number: n for n in numbers if not n.released_at}
         apps = self.env['connect.telnyx.texml'].search([], order='id')
         number_app = apps.filtered(lambda a: a.code_type == 'model_method'
                                    and a.model == 'connect.telnyx.number' and a.method == 'route_call')[:1]
@@ -134,7 +134,7 @@ class InventorySettings(models.Model):
         for sid, remote in sorted(inventory.items()):
             phone = remote['phone_number']
             current = by_id.get(sid) or by_phone.get(phone)
-            skip = bool(current and current.is_ignored)
+            skip = bool(current and (current.is_ignored or current.released_at or current._release_pending()))
             connection = remote.get('connection_id') or ''
             messaging = remote.get('messaging_profile_id') or ''
             rows.append({'id': sid, 'phone': phone, 'ignored': skip,
@@ -144,8 +144,9 @@ class InventorySettings(models.Model):
         phones = {row['phone'] for row in rows}
         for n in numbers.filtered(lambda r: r.active and r.sid and r.sid not in inventory
                                   and r.phone_number not in phones):
-            rows.append({'id': n.sid, 'phone': n.phone_number, 'ignored': n.is_ignored,
-                         'action': 'Ignored' if n.is_ignored else 'Archive'})
+            skip = n.is_ignored or n._release_pending()
+            rows.append({'id': n.sid, 'phone': n.phone_number, 'ignored': skip,
+                         'action': 'Ignored' if skip else 'Archive'})
         domains = self.env['connect.telnyx.domain'].search([], order='id')
         assistants = self.env['connect.telnyx.ai_assistant'].search([], order='id')
         return {'database': self.env.cr.dbname, 'url': url, 'account': account,
