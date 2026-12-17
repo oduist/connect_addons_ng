@@ -72,7 +72,12 @@ export class PhoneChecks extends Component {
             }, 70)
         } catch (e) {
             this.stop()
-            this.state.message = e.name === "NotAllowedError"
+            // Some Chromium builds report NotSupportedError on a denied site.
+            let denied = e.name === "NotAllowedError" || e.name === "PermissionDeniedError"
+            try {
+                denied ||= (await navigator.permissions.query({name: "microphone"})).state === "denied"
+            } catch { /* Microphone permission queries are optional. */ }
+            this.state.message = denied
                 ? _t("Access denied. Allow the microphone for this site and try again.")
                 : e.name === "NotFoundError" ? _t("No microphone found. Connect a microphone and try again.")
                     : _t("Cannot use the microphone. Check whether another application is using it.")
