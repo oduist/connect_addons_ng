@@ -19,6 +19,7 @@ class TestTelnyxAnalysis(TelnyxTestCommon):
             'transcript_calls': True, 'openai_api_key': 'test-only',
             'delete_recording_after_transcription': False, 'register_summary': True,
             'telnyx_analysis_mode': 'legacy', 'telnyx_private_analysis': False,
+            'telnyx_archive_enabled': False, 'telnyx_archive_cleanup': False,
         })
         cls.rec = cls.env['connect.recording']
         cls.rec.search([('transcription_pending', '=', True)]).transcription_pending = False
@@ -159,7 +160,9 @@ class TestTelnyxAnalysis(TelnyxTestCommon):
         self.rec._on_telnyx_recording_status(params)
         rec = self.rec.search([('telnyx_recording_id', '=', 'private-replay')])
         self.assertTrue(rec.media_url)
+        self.assertFalse(rec.telnyx_archive_state)
         rec.update_transcript({'transcript': self.words, 'summary': 'Confidential'})
+        self.assertTrue(rec.telnyx_media_purged)
         self.rec._on_telnyx_recording_status(params)
         with patch.object(type(self.settings), '_telnyx_api_request') as api:
             rec.telnyx_attach_ai_audio(self.channel.sid)
@@ -208,3 +211,16 @@ class TestTelnyxAnalysis(TelnyxTestCommon):
         self.stt.assert_called_once()
         self.assertIn(self.words, self.call.transcript)
         self.assertIn('Order confirmed.', self.call.summary)
+
+    def test_restored_or_neutralized_copy_cannot_process_old_jobs(self):
+        queued = self.audio()
+        self.assertTrue(queued.transcription_pending)
+        config = self.env['ir.config_parameter'].sudo()
+        config.set_param('connect.api_url', 'https://restored.example.test')
+        self.rec._cron_transcribe_recordings()
+        self.assertFalse(queued.transcription_pending)
+        self.assertEqual(queued.telnyx_analysis_state, 'off')
+        config.set_param('connect.api_url', 'https://odoo.example.test/')
+        config.set_param('database.is_neutralized', True)
+        self.assertFalse(self.audio().transcription_pending)
+        self.get_client.assert_not_called()
