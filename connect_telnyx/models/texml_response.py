@@ -7,6 +7,7 @@ covering only the verbs the module renders. The API mirrors
 ``twilio.twiml.voice_response`` closely enough that render code ported
 from connect_twilio reads the same.
 """
+import re
 from xml.etree import ElementTree as ET
 from xml.dom.minidom import parseString
 
