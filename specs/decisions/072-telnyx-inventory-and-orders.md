@@ -18,6 +18,12 @@ is a read-only inventory snapshot. Sign and recheck it at apply time.
 Preserve ignored DIDs and avoid silently deleting routes absent from the
 remote snapshot. Local PBX routing changes need no carrier updates.
 
+The previous default for automatic updates was enabled. It cannot serve
+as evidence that an administrator reviewed the current deployment. When
+upgrading an unbound installation, switch it off before loading data.
+Keep existing routing preferences, credentials and application IDs.
+Authorization and opting back into automatic updates are separate actions.
+
 Only Connect administrators in the order company have access to orders,
 their lines, documents, requirements, requests and event histories. Never
 grant Connect users access. Expose read-only catalog searches, then freeze
