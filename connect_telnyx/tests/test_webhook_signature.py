@@ -184,6 +184,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             self.assertEqual(find(status['CallSid']), call)
             self.assertEqual(call.direction, 'incoming')
             self.assertEqual(call.channels.technical_direction, 'inbound')
+            self.assertEqual(call.telnyx_delivery_state, 'late')
             self.assertFalse(call.channels.telnyx_pending_company_id)
             self.assertEqual(call.routing_company_id, company)
             self.assertEqual(call.company_id, company)

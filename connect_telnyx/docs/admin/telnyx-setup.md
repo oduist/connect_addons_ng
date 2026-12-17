@@ -1055,6 +1055,27 @@ company. A consultation inherits the original routing company. Standard
 contact and ownership restrictions still apply to the call, channels and
 recordings.
 
+### Check delivery of call instructions
+
+On a finished call, open **Telnyx → Call instructions → Check delivery**.
+This administrator action reads the original channel's Telnyx events.
+It works independently of voice cost collection. It requires an authorized
+installation. Allow a few minutes for new events to appear.
+
+| Result | What to check |
+| --- | --- |
+| Application received after hangup | A delayed incoming request identified a completed leg. Check delivery before relying on the local outcome. |
+| Instructions delivered | Telnyx received every observed request's response. An announcement, a busy phone or a timeout is still possible. |
+| Some requests failed | Inspect the carrier timeline. A later successful request can be a retry or the next routing step. |
+| No instructions delivered | Even a completed call can consist entirely of a carrier error prompt. Check the code, longest wait, application URL, proxy and server response time. |
+
+Use **Late or failed instructions** in **Call Analysis** and group by
+**Instruction delivery**. A check with incomplete or mismatched information
+keeps the previous result. Long sessions above 1,000 events and calls
+without a fetchable instruction history require manual review in Mission
+Control. Checking delivery never retries a call, posts to chatter or creates
+business documents.
+
 ### Check the cost of a conversation
 
 Open a call's **Telnyx → Voice charges** section as a Connect administrator.

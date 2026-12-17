@@ -23,6 +23,25 @@
                         <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
                     </group>
+                    <group string="Call instructions" groups="connect.group_admin"
+                           invisible="not telnyx_result or telnyx_result == 'active' or telnyx_manual or not telnyx_call_sid">
+                        <group>
+                            <field name="telnyx_delivery_state" invisible="not telnyx_delivery_state"/>
+                            <field name="telnyx_delivery_code" invisible="not telnyx_delivery_code"/>
+                            <field name="telnyx_delivery_count" invisible="not telnyx_delivery_checked"/>
+                            <field name="telnyx_delivery_failures" invisible="not telnyx_delivery_checked"/>
+                            <field name="telnyx_delivery_seconds" invisible="not telnyx_delivery_checked"/>
+                            <field name="telnyx_delivery_checked" invisible="not telnyx_delivery_checked"/>
+                        </group>
+                        <group>
+                            <button name="action_check_telnyx_delivery" string="Check delivery" icon="fa-search"
+                                    type="object" class="btn-secondary"/>
+                            <div colspan="2" class="text-muted">
+                                Check whether Telnyx received the routing instructions for the original channel.
+                                A successful delivery does not confirm an employee answered.
+                            </div>
+                        </group>
+                    </group>
                     <group string="Voice charges" groups="connect.group_admin" invisible="not telnyx_result or telnyx_manual">
                         <group>
                             <field name="telnyx_charge_state"/>
@@ -84,10 +103,15 @@
                 <separator/>
                 <filter name="telnyx_closed" string="Closed by schedule"
                         domain="[('telnyx_hours_state','in',['closed','holiday','special_closed','range'])]"/>
+                <separator/>
+                <filter name="telnyx_delivery_issue" string="Late or failed instructions"
+                        groups="connect.group_admin" domain="[('telnyx_delivery_state','in',['late','mixed','failed'])]"/>
             </filter>
             <filter name="country" position="after">
                 <filter name="telnyx_result" string="Telnyx outcome" context="{'group_by':'telnyx_result'}"/>
                 <filter name="telnyx_hours" string="Working hours decision" context="{'group_by':'telnyx_hours_state'}"/>
+                <filter name="telnyx_delivery" string="Instruction delivery" groups="connect.group_admin"
+                        context="{'group_by':'telnyx_delivery_state'}"/>
                 <filter name="queue" string="Telnyx queue" groups="connect.group_admin" context="{'group_by':'telnyx_queue_id'}"/>
                 <filter name="queue_state" string="Queue outcome" groups="connect.group_admin" context="{'group_by':'telnyx_queue_state'}"/>
                 <filter name="telnyx_route_reason" string="Telnyx fallback reason" context="{'group_by':'telnyx_route_reason'}"/>

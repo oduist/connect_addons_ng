@@ -1409,3 +1409,21 @@ The 1.5.0 pre-migration calls `reset_unreviewed_sync(cr)` to clear the
 legacy automatic sync default on an unbound installation. The SQL helper
 uses no carrier API or ORM write hook. It leaves reviewed configurations,
 phone routes, account credentials and verification settings alone.
+
+### TeXML delivery diagnostics
+
+`connect.call.action_check_telnyx_delivery()` requires Connect Admin, call
+write access and an authorized deployment. Resolve one terminal root,
+one transport record and one control record. Read up to four pages of
+250 events through [List call events](https://developers.telnyx.com/api-reference/debugging/list-call-events).
+Check pagination totals, unique event IDs, exact leg and instruction
+CallSid, session completion and delivery timestamps. Keep only the
+administrator fields `telnyx_delivery_state`, `telnyx_delivery_count`,
+`telnyx_delivery_failures`, `telnyx_delivery_seconds`, `telnyx_delivery_code`
+and `telnyx_delivery_checked`. A late signed application can mark the
+unverified state `late`. Preserve the last successful verification if
+evidence is incomplete. An unanswered failed delivery takes precedence
+over an inferred employee fallback in the public outcome. Never replace
+an employee answer, a mailbox receipt or an assistant conversation.
+Exact inbound evidence can repair a legacy unowned directionless root's
+direction without assigning ownership or running automation. See ADR-073.

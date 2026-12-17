@@ -48,6 +48,13 @@ def _single(rows):
     return rows[0]
 
 
+def _control_record(settings, sip):
+    control = _single(_records(settings, CONTROL, 'fs_channel_id', sip.get('fs_channel_id')))
+    if sip.get('telnyx_session_id') and sip['telnyx_session_id'] != control.get('telnyx_session_id'):
+        raise IncompleteDetail()
+    return control
+
+
 def _fee(row):
     # The WebRTC view can mirror the transport charge. Read transport only
     # once from SIP. The separately billed Voice API product can share its ID.
@@ -139,9 +146,7 @@ class ChargeChannel(models.Model):
             raise IncompleteDetail()
         if not sip['is_callcontrol']:
             return
-        control = _single(_records(settings, CONTROL, 'fs_channel_id', sip.get('fs_channel_id')))
-        if sip.get('telnyx_session_id') and sip['telnyx_session_id'] != control.get('telnyx_session_id'):
-            raise IncompleteDetail()
+        control = _control_record(settings, sip)
         items.append(_fee(control))
         # A confirmed private transfer has exactly two remote participants.
         # The returning party can have a new leg ID. Use the peer as anchor.

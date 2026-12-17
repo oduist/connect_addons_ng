@@ -63,7 +63,7 @@ class Call(models.Model):
     @api.depends('status', 'answered_user', 'telnyx_logged', 'telnyx_call_sid',
                  'telnyx_ai_conversation_id', 'telnyx_voicemail_recording_id', 'telnyx_mailbox_received',
                  'channels.sid', 'channels.telnyx_forward_status', 'telnyx_route_reason',
-                 'telnyx_attempt_ids.outcome')
+                 'telnyx_attempt_ids.outcome', 'telnyx_delivery_state')
     def _compute_telnyx_result(self):
         for call in self:
             # Older TeXML calls can predate the adapter flag and price collection.
@@ -84,6 +84,8 @@ class Call(models.Model):
                 result = 'voicemail'
             elif call.telnyx_ai_conversation_id:
                 result = 'assistant'
+            elif call.telnyx_delivery_state == 'failed':
+                result = 'failed'
             elif call.telnyx_route_reason:
                 result = call.telnyx_route_reason
             else:
@@ -188,6 +190,14 @@ class Call(models.Model):
         return (self.env.context.get('telnyx_signed_domain') is SIGNED_DOMAIN
                 and self.env.uid == self.env.ref('connect.user_connect_webhook').id)
 
+    def _telnyx_unattributed_root(self, leg):
+        self.ensure_one()
+        return (self.channels == leg and self.telnyx_call_sid == leg.sid
+                and self.caller == leg.caller and self.called == leg.called
+                and self.direction == 'outgoing' and not (self.company_id or self.origin_model
+                    or leg.parent_sid or leg.parent_channel or leg.caller_pbx_user or leg.called_pbx_user
+                    or self.answered_user or self.caller_user or self._get_registration_targets()))
+
     @api.model
     def _telnyx_route_active(self, params):
         """Consume the application event, even when completion arrived first."""
@@ -205,20 +215,17 @@ class Call(models.Model):
         call = leg.call
         if (company and call and self._telnyx_signed_event()
                 and params.get('Direction') == 'inbound' and not params.get('ParentCallSid')
-                and not (leg.parent_sid or leg.parent_channel or leg.caller_pbx_user or leg.called_pbx_user)
                 and leg.caller and leg.caller == (params.get('Caller') or params.get('From'))
                 and leg.called == (params.get('Called') or params.get('To'))
-                and call.channels == leg and call.telnyx_call_sid == sid
-                and call.caller == leg.caller and call.called == leg.called
-                and call.direction == 'outgoing' and not (call.company_id or call.origin_model
-                    or call._get_registration_targets())):
+                and call._telnyx_unattributed_root(leg)):
             call = call.with_context(allowed_company_ids=[company.id])
             leg = leg.with_env(call.env)
             partner = call._telnyx_scoped_partner(leg.caller, company)
             leg.with_context(tracking_disable=True).write({
                 'technical_direction': 'inbound', 'telnyx_pending_company_id': False, 'partner': partner.id})
             call.with_context(tracking_disable=True).write({
-                'direction': 'incoming', 'routing_company_id': company.id, 'partner': partner.id})
+                'direction': 'incoming', 'routing_company_id': company.id, 'partner': partner.id,
+                'telnyx_delivery_state': call.telnyx_delivery_state or 'late'})
             call._match_call_records()
             call.register_call(leg, {})
             call.env['connect.settings'].connect_reload_view('connect.call')

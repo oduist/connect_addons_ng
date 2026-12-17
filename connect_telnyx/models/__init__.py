@@ -35,6 +35,7 @@ from . import order_requirement
 from . import number_lifecycle
 from . import order_comments
 from . import charges
+from . import delivery
 from . import dashboard
 from . import device
 from . import directory
