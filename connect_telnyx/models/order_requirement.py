@@ -25,11 +25,11 @@ FILE_LIMIT = 8 * 1024 * 1024
 MANDATORY_GROUP = {'CH', 'DK', 'IE', 'IT', 'NO', 'PT', 'SE'}
 
 
-def _request(settings, method, path, values=None, params=None):
+def _request(settings, method, path, values=None, params=None, *, envelope=False):
     """No carrier-provided error text or submitted values in exception chains."""
     try:
         data = settings._telnyx_api_request(method, path, payload=values, params=params, timeout=16)
-        return data.get('data', data)
+        return data if envelope else data.get('data', data)
     except (UserError, KeyError, TypeError, AttributeError, ValueError):
         raise UserError('Telnyx could not verify this item. Check the carrier portal before retrying.') from None
 
@@ -56,13 +56,20 @@ def _file_format(value):
 
 
 def _previous(settings, path, reference):
-    matches = _request(settings, 'GET', path, params={'filter[customer_reference]': reference})
-    if not isinstance(matches, list):
+    key = 'filter[customer_reference]'
+    if path in ('documents', 'addresses'):
+        key += '[eq]'
+    response = _request(settings, 'GET', path, params={key: reference}, envelope=True)
+    matches = response.get('data') if isinstance(response, dict) else None
+    meta = response.get('meta', {}) if isinstance(response, dict) else None
+    if (not isinstance(matches, list) or not isinstance(meta, dict)
+            or meta.get('total_pages', 1) not in (0, 1)
+            or meta.get('total_results', len(matches)) != len(matches)
+            or any(not isinstance(row, dict) or row.get('customer_reference') != reference for row in matches)):
         raise UserError('Unable to verify previous submissions.')
-    linked = [row for row in matches if row.get('customer_reference') == reference]
-    if len(linked) > 1:
+    if len(matches) > 1:
         raise UserError('Several carrier records share this reference. Review them in the carrier portal.')
-    return linked[0] if linked else {}
+    return matches[0] if matches else {}
 
 
 class Requirement(models.Model):

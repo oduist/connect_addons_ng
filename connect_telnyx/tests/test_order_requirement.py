@@ -51,7 +51,9 @@ class TestNumberRequirements(TelnyxTestCommon):
             if path == 'whoami':
                 return {'data': {'organization_id': 'org-19'}}
             if path in ('documents', 'addresses', 'requirement_groups'):
-                self.assertIn('filter[customer_reference]', params)
+                key = 'filter[customer_reference]' if path == 'requirement_groups' else 'filter[customer_reference][eq]'
+                self.assertEqual(list(params), [key])
+                self.assertTrue(params[key])
                 return {'data': []}
             if path == 'requirement_groups/group-1':
                 return self.group
@@ -230,6 +232,29 @@ class TestNumberRequirements(TelnyxTestCommon):
         with self.assertRaises(UserError):
             self.order.action_send_group()
         self.assertFalse(self.posts)
+
+    def test_document_lookup_recovers_only_a_complete_exact_match(self):
+        self.proof.write({'document': self.file})
+        previous = {'customer_reference': self.proof.reference, 'id': 'existing-doc'}
+        for response in [
+                {'data': [], 'meta': {'total_pages': 2}},
+                {'data': [], 'meta': {'total_results': 1}},
+                {'data': [None]}, {'data': [dict(previous, customer_reference='foreign')]},
+                {'data': [previous, previous]}]:
+            with patch.object(type(self.settings), '_telnyx_api_request', side_effect=[
+                    {'data': {'organization_id': 'org-19'}}, response]) as carrier:
+                with self.assertRaises(UserError):
+                    self.proof.action_register()
+                self.assertEqual(carrier.call_count, 2)
+                self.assertTrue(self.proof.document)
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=[
+                {'data': {'organization_id': 'org-19'}}, {'data': [previous]}]) as carrier:
+            self.proof.action_register()
+            self.assertEqual(carrier.call_args.args, ('GET', 'documents'))
+            self.assertEqual(carrier.call_args.kwargs['params'],
+                             {'filter[customer_reference][eq]': previous['customer_reference']})
+            self.assertEqual(self.proof.item_ref, previous['id'])
+            self.assertFalse(self.proof.document)
 
     def test_carrier_diagnostics_are_redacted(self):
         self.proof.write({'document': self.file})

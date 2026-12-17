@@ -929,8 +929,10 @@ checks the street address for emergency use. It cannot certify eligibility
 for a specific geographic number. Use the carrier portal if unsupported.
 
 1. Choose **Upload document** or **Validate and register address** for
-   each applicable row. Odoo retains the carrier reference and erases the
-   local copy on successful registration.
+   each applicable row. Odoo first checks the exact reference to recover a
+   previous registration. If the result is incomplete or ambiguous, check
+   Mission Control. After registration Odoo keeps the carrier reference
+   and erases the local copy.
 2. Choose **Send responses** to create or update this order's requirement
    group. **Request pre-approval** is optional where supported. The group is
    applied when ordering. For an existing request use **Apply to pending order**.

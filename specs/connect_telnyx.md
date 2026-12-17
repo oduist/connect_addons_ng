@@ -1028,6 +1028,10 @@ are refreshed through GET regulatory_requirements and compared again
 before confirmation and job claim. Group POST or PATCH, pre-approval,
 pending-order association and external verification require an authorized
 account and explicit actions. The same group is updated after a rejection.
+Registration checks the exact customer reference with
+`filter[customer_reference][eq]` for addresses and documents and
+`filter[customer_reference]` for groups. Reject incomplete, ambiguous or
+unrelated matches before posting. Reuse an existing exact match.
 An address must validate before registration. Local files are binary
 columns without attachments. Inputs expire after seven days, are cleared
 on successful transmission and are removed from neutralized copies.
