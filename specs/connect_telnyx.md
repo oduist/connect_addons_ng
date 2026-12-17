@@ -1163,6 +1163,8 @@ Verified in-progress status, company and call access, current employee,
 browser credential and live channel must all match. Inbound and browser
 callback calls use their exact channel SID. Outgoing WebRTC calls match the
 signed `SipHeader_X-RTC-CALLID` UUID of that client in the SIP domain.
+An outbound start also requires a signed in-progress child on the same
+call. The phone polls for that answer even after the SDK becomes active.
 Commands require the current per-line revision. A separate committed claim
 precedes one form-encoded TeXML request. The client never retries a write
 on an uncertain result. On/off states are per channel. Only sanitized state

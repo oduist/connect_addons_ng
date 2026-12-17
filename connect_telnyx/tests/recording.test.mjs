@@ -75,3 +75,20 @@ test("no recording RPC for a practice phone", async () => {
     await setRecording(p, true)
     assert.equal(calls, 0)
 })
+
+test("early SIP answer does not allow recording until the remote phone answers", async () => {
+    const p = phone(false)
+    let calls = 0
+    p.orm.call = async (model, method) => {
+        assert.equal(method, "get_softphone_recording_state")
+        calls++
+        return calls === 1 ? {state: "waiting", supported: false} :
+            {state: "off", supported: true, revision: 0}
+    }
+    await watchRecording(p, p.session)
+    assert.equal(p.state.capture.state, "waiting")
+    await setRecording(p, true)
+    assert.equal(calls, 1)
+    await watchRecording(p, p.session, 6)
+    assert.equal(p.state.capture.supported, true)
+})

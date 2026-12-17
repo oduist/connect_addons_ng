@@ -325,7 +325,7 @@
         <t t-set="blocked" t-value="remote ? remote.pending : state.holdPending or state.switchPending or state.forwardPending or state.handoff"/>
         <t t-set="held" t-value="remote ? remote.held : state.isHeld"/>
         <t t-set="control" t-value="remote ? remote.mine : !state.controlledBy"/>
-        <div t-if="capture and (capture.state !== 'off' or (capture.supported and control))"
+        <div t-if="capture and capture.state !== 'waiting' and (capture.state !== 'off' or (capture.supported and control))"
              class="o_tnx_capture d-flex align-items-center justify-content-center gap-2 my-1"
              role="status" t-att-data-state="capture.state">
             <button t-if="capture.supported and control and capture.state === 'off'"

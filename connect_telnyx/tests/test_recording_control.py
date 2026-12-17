@@ -157,6 +157,13 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         signed._telnyx_capture_leg(params)
         self.assertEqual(self.parent.telnyx_rtc_uuid, key['rtc_id'])
         self.assertTrue(self.rpc.get_softphone_recording_state(key)['supported'])
+        self.leg.status = 'ringing'
+        self.env.flush_all()
+        self.assertEqual(self.rpc.get_softphone_recording_state(key), {'state': 'waiting', 'supported': False})
+        with self.assertRaises(UserError):
+            self.rpc.start_softphone_recording(dict(key, revision=0))
+        self.send.assert_not_called()
+        self.leg.status = 'in-progress'
         self.assertFalse(self.channels.with_user(self.other.user).get_softphone_recording_state(key)['supported'])
         self.assertFalse(self.rpc.get_softphone_recording_state(dict(key, channel_sid=self.leg.sid))['supported'])
         self.assertFalse(self.rpc.get_softphone_recording_state(dict(key, rtc_id=str(uuid4())))['supported'])

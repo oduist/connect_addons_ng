@@ -1101,7 +1101,8 @@ In **Telnyx → Settings → Telnyx API → Calls**, set **Conversation recordin
 
 For manual operation configure the API URL, account SID, verified webhooks
 and authorize the database under **Review and sync account**. A browser
-callback must target the web phone. A hardphone, an unverified call and a
+callback must target the web phone. For outbound calls the remote Dial
+must send an answered callback. A hardphone, an unverified call and a
 practice phone have no manual controls. Changes apply to new calls. An
 employee can still stop a segment they started before the change.
 

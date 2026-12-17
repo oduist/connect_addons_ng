@@ -112,6 +112,13 @@ class RecordingChannel(models.Model):
             state in ('on', 'starting', 'stopping', 'error')
             or (settings.get_param('telnyx_recording_policy') == 'user'
                 and settings.get_param('telnyx_verify_requests')))
+        # A TeXML application can answer WebRTC before Dial even rings the
+        # remote party. Starting then can return 200 without producing media.
+        if (allow and state == 'off' and not self.parent_channel and not self.search_count([
+                ('call', '=', self.call.id), ('parent_channel', '=', self.id),
+                ('status', '=', 'in-progress'), ('telnyx_capture_verified', '=', True),
+        ], limit=1)):
+            return {'state': 'waiting', 'supported': False}
         return {'supported': bool(allow), 'state': state, 'revision': self.telnyx_capture_revision}
 
     @api.model
@@ -189,7 +196,8 @@ class RecordingChannel(models.Model):
         if self.telnyx_capture_policy == 'user':
             # A late completion of a previous segment has no authority over
             # a pending start or over another recording on the same line.
-            if rid == self.telnyx_capture_sid and status in ('completed', 'absent'):
+            if (rid == self.telnyx_capture_sid and status in ('completed', 'absent')
+                    and self.recording_state != 'off'):
                 self.recording_state = 'off'
             return
         if status == 'in-progress' and self.status == 'in-progress':

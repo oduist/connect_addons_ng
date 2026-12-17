@@ -246,7 +246,8 @@ their related records.
 ## Record part of a conversation
 
 If your administrator lets you choose, wait for the other party to answer
-and select **Record**. You will see **Starting recording** until Telnyx
+and select **Record**. For an outgoing call the button appears after
+the second phone answers, even if the call timer started earlier. You will see **Starting recording** until Telnyx
 confirms. A red **Recording** indicator means capture is active. Select
 **Stop** to finish the segment. You can start another one on the same call.
 Open the call history to listen once Telnyx has delivered the file.

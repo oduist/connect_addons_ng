@@ -87,7 +87,7 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
-        res = self._domain_model('connect.telnyx.number').route_call(kw)
+        res = self._domain_model('connect.telnyx.number').route_call(request.httprequest.form.to_dict())
         return self._texml_response(res)
 
     @route('/telnyx/webhook/consultation/<int:channel_id>', methods=['POST'],
@@ -175,7 +175,10 @@ class ConnectTelnyxController(Controller):
             return self._texml_response(
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
         texml = self._domain_model('connect.telnyx.texml')
-        res = texml.browse(texml_id).render(kw)
+        app = texml.browse(texml_id)
+        if app.sudo().code_type == 'model_method' and app.sudo().method == 'route_call':
+            kw = request.httprequest.form.to_dict()
+        res = app.render(kw)
         return self._texml_response(res)
 
     @route('/telnyx/webhook/number_order', methods=['POST'], type='http',

@@ -11,6 +11,11 @@ for an outgoing SIP call carried the browser call UUID as
 an empty list. Starting and stopping via the TeXML REST API returned the
 exact channel SID, recording SID and status.
 
+The SIP application answered before the far employee did. A start at this
+point returned in-progress, followed by a successful stop, but the recording
+never appeared in the API. Waiting for the signed child answer produced
+dual-channel audio on the same pair of endpoints.
+
 ## Decision
 
 * Preserve route switches on upgrade. An administrator can override them

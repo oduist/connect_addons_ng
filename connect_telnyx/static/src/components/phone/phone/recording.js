@@ -28,10 +28,12 @@ export async function watchRecording(phone, line, attempt = 0) {
     if (line.ended || line.capture !== old || line.captureBusy) return
     const known = result && result.state !== "unavailable"
     if (known) present(phone, line, result)
-    const transient = !known || ["off", "automatic", "starting", "stopping"].includes(result.state)
-    if (attempt < 5 && transient || result?.state === "on" || !known && old?.state === "error") {
+    const transient = !known || ["automatic", "starting", "stopping"].includes(result.state) ||
+        result.state === "off" && !result.supported
+    const ringing = result?.state === "waiting" || !known && old?.state === "waiting"
+    if (attempt < 5 && transient || ringing || result?.state === "on" || !known && old?.state === "error") {
         line.captureTimer = setTimeout(() => watchRecording(phone, line, attempt + 1),
-            attempt < 5 && transient ? 600 + 250 * attempt : 12000)
+            ringing ? 1350 : attempt < 5 && transient ? 600 + 250 * attempt : 12000)
     }
 }
 
