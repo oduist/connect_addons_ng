@@ -1180,6 +1180,14 @@ Direction, result, duration, number and escaped summary are validated.
 The follow-up option uses the same source-document permission check as
 Odoo activity creation and is omitted when creating a To Do is unavailable.
 
+`telnyx_agenda_task` checks the same locked activity revision, including
+the current contact ID, and the operator's latest visible completed call.
+The contacts must match. The Project bridge must allow native creation.
+The agenda asks only for creation rights, never task counts. Its dialog
+receives just the customer default and leaves the original call link and
+activity feedback untouched. The saved task shortcut lasts for that call
+while the agenda remains open.
+
 ## Business actions on a number card (ADR-076)
 
 A contact lacking an international phone number can also appear in directory

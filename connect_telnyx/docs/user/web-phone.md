@@ -177,10 +177,16 @@ phone. Search by activity, document, contact or number. Choose **Overdue**,
    Select direction and result, enter the duration and write a summary.
    **Log a call** also works independently from the agenda header or a
    number card. Manual entries have no carrier recording or charge.
-4. Choose a new date and **Reschedule** to move an unfinished activity.
+4. After a completed call, you can select **New task** next to its status
+   if you have Project access. The task form starts with the same customer.
+   Enter the task title and choose a project if needed. The conversation
+   and source document stay private. **Save** creates the task immediately
+   and returns you to the agenda with your draft result intact. Use
+   **Open task** to review it before leaving the agenda.
+5. Choose a new date and **Reschedule** to move an unfinished activity.
    To complete it, enter the call result. **Use call summary** copies an
    available summary so you can review it before saving.
-5. Optionally select **Add a follow-up To Do for me**, enter the next step
+6. Optionally select **Add a follow-up To Do for me**, enter the next step
    and its due date. **Complete activity** saves the result on the source
    document and schedules the follow-up in the same operation.
 

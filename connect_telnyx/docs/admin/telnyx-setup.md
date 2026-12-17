@@ -1182,6 +1182,12 @@ record and the usual activity permissions. The agenda grants no additional
 business access. The provider callback uses the exact selected source for
 the call log even when several documents share a number.
 
+Install Connect Project and grant the operator normal task creation
+rights to offer **New task** after a completed agenda call. The call
+and the activity must still identify the same accessible contact.
+Saving a task leaves the activity open for feedback. The optional
+personal To Do works independently of Project.
+
 ## Enable related records in the phone
 
 Install the Connect bridges for the applications you use. CRM, Helpdesk,

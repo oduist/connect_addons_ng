@@ -230,7 +230,7 @@ class Directory(models.Model):
         if type(partner_id) is not int or not isinstance(key, str) or type(create) is not bool:
             raise AccessError(unavailable)
         partner = self.env['res.partner'].search([('id', '=', partner_id)], limit=1)
-        docs = partner._connect_contact_documents(key) if partner else []
+        docs = partner._connect_contact_documents(key, create_only=create) if partner else []
         if len(docs) != 1:
             raise AccessError(unavailable)
         doc, = docs

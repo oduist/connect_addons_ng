@@ -50,3 +50,15 @@ class TestContactDocuments(TransactionCase):
             license_check.return_value = True
             self.assertFalse(self.contact._connect_contact_documents('private'))
             self.assertFalse(self.contact._connect_contact_documents('not_installed'))
+
+    def test_creation_does_not_count_existing_documents(self):
+        types = {'children': self.spec, 'read_only': dict(self.spec, create=False)}
+        with patch.object(type(self.partner), '_connect_document_types', return_value=types), \
+                patch.object(type(self.env['oduist.license']), 'check_license', return_value=True) as entitled, \
+                patch.object(type(self.partner), 'search_count', side_effect=AssertionError('Unexpected count')):
+            doc, = self.partner._connect_contact_documents('children', create_only=True)
+            self.assertIsNone(doc['count'])
+            self.assertEqual(doc['context'], {'default_parent_id': self.partner.id})
+            self.assertFalse(self.partner._connect_contact_documents('read_only', create_only=True))
+            entitled.return_value = False
+            self.assertFalse(self.partner._connect_contact_documents('children', create_only=True))

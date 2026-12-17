@@ -3,6 +3,7 @@
 import { Component, onWillStart, onWillUnmount, useState } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { Dialog } from "@web/core/dialog/dialog"
+import { FormViewDialog } from "@web/views/view_dialogs/form_view_dialog"
 import { useService } from "@web/core/utils/hooks"
 import { useDebounced } from "@web/core/utils/timing"
 import { deserializeDate, formatDate } from "@web/core/l10n/dates"
@@ -138,6 +139,28 @@ export class CallAgenda extends Component {
     useSummary() {
         const summary = this.current?.call?.summary
         if (summary) this.draft.result = summary
+    }
+
+    async newTask() {
+        const row = this.current
+        const draft = this.draft
+        if (this.state.pending || this.state.loading || !row?.can_create_task || this.state.waiting === row.id) return
+        this.state.pending = true
+        try {
+            const {model, context} = await this.orm.call("connect.user", "telnyx_agenda_task", [
+                row.id, row.revision, row.call.id,
+            ])
+            if (this.current?.id !== row.id) return
+            this.dialog.add(FormViewDialog, {
+                resModel: model, context, title: _t("New task"), preventCreate: true,
+                onRecordSaved: record => {
+                    draft.savedTask = {id: record.resId, model, callId: row.call.id}
+                    this.notify.add(_t("Task saved."), {type: "success"})
+                },
+            })
+        } finally {
+            this.state.pending = false
+        }
     }
 
     async change(command) {

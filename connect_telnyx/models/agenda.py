@@ -107,10 +107,10 @@ class Agenda(models.Model):
         return partner, number
 
     @api.model
-    def _agenda_revision(self, activity, document, number):
+    def _agenda_revision(self, activity, document, partner, number):
         return tools.hmac(self.sudo().env, 'connect.telnyx.agenda', (
             activity.id, activity.user_id.id, activity.activity_type_id.id, activity.summary,
-            str(activity.date_deadline), str(activity.write_date), document._name, document.id, number))
+            str(activity.date_deadline), str(activity.write_date), document._name, document.id, partner.id, number))
 
     @api.model
     def _agenda_domain(self):
@@ -134,7 +134,7 @@ class Agenda(models.Model):
         if not document or row.user_id != self.env.user or not row.active:
             raise AccessError(UNAVAILABLE)
         partner, number = self._agenda_party(document)
-        if revision != self._agenda_revision(row, document, number):
+        if revision != self._agenda_revision(row, document, partner, number):
             raise UserError('This call activity changed. Refresh the agenda before continuing.')
         return employee, row, document, partner, number
 
@@ -150,10 +150,29 @@ class Agenda(models.Model):
             accessible = self.env['connect.call'].search([('id', 'in', candidates.ids)], order='id desc')
             for call in accessible:
                 key = call.sudo().telnyx_agenda_ref
-                if key not in result:
-                    result[key] = {'id': call.id, 'status': call.status, 'duration': call.duration_human,
-                                   'summary': tools.html2plaintext(call.summary or '').strip()[:5000]}
+                result.setdefault(key, call)
         return result
+
+    @api.model
+    def _agenda_task_action(self, call, partner):
+        if not call or call.status != 'completed' or not partner or call.partner != partner:
+            return False
+        docs = partner._connect_contact_documents('tasks', create_only=True)
+        if not docs:
+            return False
+        # A project may have a broader audience than the source activity.
+        return {'model': docs[0]['model'], 'context': {'default_partner_id': partner.id}}
+
+    @api.model
+    def telnyx_agenda_task(self, key, revision, call_id):
+        _, row, _, partner, _ = self._agenda_current(key, revision)
+        call = self._agenda_recent(row).get(row.id)
+        if type(call_id) is not int or not call or call.id != call_id:
+            raise AccessError(UNAVAILABLE)
+        action = self._agenda_task_action(call, partner)
+        if not action:
+            raise AccessError(UNAVAILABLE)
+        return action
 
     @api.model
     def _agenda_followups(self, rows):
@@ -202,12 +221,18 @@ class Agenda(models.Model):
                 'id': row.id, 'date': str(due), 'period': bucket, 'title': title,
                 'model': doc._name, 'res_id': doc.id, 'document': name, 'number': phone,
                 'contact': partner.name or '', 'partner_id': partner.id or False,
-                'revision': self._agenda_revision(row, doc, phone),
+                'revision': self._agenda_revision(row, doc, partner, phone),
             })
         recent = self._agenda_recent(activities.browse([row['id'] for row in rows]))
         allowed = self._agenda_followups(rows)
         for row in rows:
-            row['call'] = recent.get(row['id'])
+            call = recent.get(row['id'])
+            row['call'] = {
+                'id': call.id, 'status': call.status, 'duration': call.duration_human,
+                'summary': tools.html2plaintext(call.summary or '').strip()[:5000],
+            } if call else None
+            partner = self.env['res.partner'].browse(row['partner_id'])
+            row['can_create_task'] = bool(self._agenda_task_action(call, partner))
             row['can_follow'] = (row['model'], row['res_id']) in allowed
         return {'rows': rows, 'counts': counts, 'today': str(today), 'methods': self.telnyx_call_methods(True)}
 

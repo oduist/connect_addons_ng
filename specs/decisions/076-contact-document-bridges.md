@@ -29,3 +29,13 @@ Sale and partitions sale orders so a recurring order appears in one list.
 These adapters reuse the host bridges' entitlement and do not add models,
 record rules or provider dependencies. The Enterprise components stay
 outside this repository.
+
+## Creating a task after a scheduled call
+
+The agenda may offer a task after the assigned operator has completed a
+call for the same accessible contact. Resolve creation through the same
+Project bridge without counting tasks. Recheck the activity, customer and
+latest call on click. Only the contact travels to the native task form.
+The project audience can differ from the opportunity audience, so keep
+the opportunity, notes and call summary out of the task. Save the task
+independently of the activity feedback and the optional personal To Do.

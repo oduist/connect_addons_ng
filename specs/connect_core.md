@@ -989,11 +989,12 @@ restricted to Connect Admin and Webhook.
 ## Contact documents (ADR-076)
 
 `res.partner._connect_document_types()` is a private registration hook.
-`_connect_contact_documents(key=None)` resolves the selected contact
+`_connect_contact_documents(key=None, *, create_only=False)` resolves the selected contact
 with its ordinary read rules. It filters a bridge's model, link and optional
 criteria fields by read access, checks entitlement, applies the selected
 companies and returns native action parameters with record-rule-aware
-counts. Applications may disable creation. Without access no count is
+counts. Creation-only lookups skip counting and omit read-only actions.
+Applications may disable creation. Without access no count is
 returned. Neither the registry nor the domain accepts user-supplied models.
 
 ## Deferred call registration (ADR-073)

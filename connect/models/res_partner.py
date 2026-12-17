@@ -49,7 +49,7 @@ class Partner(models.Model):
         self.ensure_one()
         return {}
 
-    def _connect_contact_documents(self, key=None):
+    def _connect_contact_documents(self, key=None, *, create_only=False):
         """Resolve installed document types in the operator's environment."""
         self.ensure_one()
         self.check_access('read')
@@ -73,7 +73,7 @@ class Partner(models.Model):
                 domain = [(link, '=', self.id), *extra]
                 if 'company_id' in required:
                     domain.append(('company_id', 'in', [False, *self.env.companies.ids]))
-                count = records.search_count(domain)
+                count = None if create_only else records.search_count(domain)
                 create = spec.get('create') if records.has_access('create') else False
                 if count or create:
                     documents.append({

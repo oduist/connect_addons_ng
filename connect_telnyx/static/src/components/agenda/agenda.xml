@@ -123,6 +123,16 @@
                                 <t t-esc="row.call.status"/> · <t t-esc="row.call.duration"/> · #<t t-esc="row.call.id"/>
                             </button>
                             <span t-else="">Waiting for the call…</span>
+                            <t t-if="row.can_create_task and state.waiting !== row.id">
+                                <button t-if="edit.savedTask and edit.savedTask.callId === row.call.id"
+                                        class="btn btn-link" t-on-click="() => this.open(edit.savedTask.model, edit.savedTask.id)">
+                                    <i class="fa fa-check me-1" aria-hidden="true"/>Open task
+                                </button>
+                                <button t-else="" class="btn btn-secondary btn-sm" t-on-click="newTask"
+                                        t-att-disabled="state.pending or state.loading">
+                                    <i class="fa fa-plus me-1" aria-hidden="true"/>New task
+                                </button>
+                            </t>
                         </div>
                         <div class="d-flex gap-2 align-items-center flex-wrap my-3">
                             <label for="tnx_due_date" class="me-1">Due date</label>
