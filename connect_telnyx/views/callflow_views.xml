@@ -70,7 +70,19 @@
                             <field name="gather_input_type"/>
                             <field name="gather_timeout"/>
                             <field name="gather_digits"/>
+                            <field name="gather_attempts"/>
+                            <field name="invalid_exten" placeholder="Repeat menu"/>
+                            <field name="silence_action"/>
+                            <field name="silence_exten" invisible="silence_action != 'extension'"
+                                   required="silence_action == 'extension'"/>
+                            <field name="silence_message" invisible="silence_action != 'retry'"/>
                             <field name="gather_hints" invisible="gather_input_type == 'dtmf'"/>
+                        </group>
+                        <group string="Last Attempt">
+                            <field name="exhausted_action"/>
+                            <field name="exhausted_exten" invisible="exhausted_action != 'extension'"
+                                   required="exhausted_action == 'extension'"/>
+                            <field name="exhausted_message"/>
                         </group>
                     </group>
                     <group>
@@ -79,7 +91,7 @@
                             <field name="prompt_sound" domain="[('checksum', '!=', False)]"/>
                             <field name="prompt_message" invisible="prompt_sound"/>
                         </group>
-                        <group string="Invalid Input Message" invisible="not gather_input">
+                        <group string="Invalid Input Message" invisible="not gather_input or invalid_exten">
                             <field name="invalid_input_message" nolabel="1" colspan="2"/>
                         </group>
                     </group>

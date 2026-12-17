@@ -98,6 +98,10 @@ class TeXML:
 class VoiceResponse(TeXML):
     tag = 'Response'
 
+    def append_response(self, result):
+        root = result.element if isinstance(result, VoiceResponse) else ET.fromstring(str(result))
+        self.element.extend(root)
+
 
 class Gather(TeXML):
     tag = 'Gather'

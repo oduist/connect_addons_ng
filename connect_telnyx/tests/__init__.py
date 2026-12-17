@@ -13,3 +13,4 @@ from . import test_user_prompts
 from . import test_webhook_access
 from . import test_webhook_signature
 from . import test_sound
+from . import test_ivr

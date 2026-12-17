@@ -198,3 +198,15 @@ call, a valid outbound caller ID and a fixed E.164 target. Reject calls to
 the original parties and local DIDs to prevent repeated forwarding through
 the public network. The backup Dial is terminal and inherits the duration
 and recording policy. Never use webhook digits to choose an external target.
+
+## Bounded IVR attempts
+
+A silent Gather can fall through to the next TeXML verb without calling
+its action. Keep that fall-through for existing ring groups. For custom
+silence handling, emit a POST Redirect to the same signed Gather endpoint
+after Gather, marking it as silence. Carry the attempt ordinal on both
+URLs. A duplicate delivery renders the same next attempt without consuming
+a second chance. A retry stays inside the menu, skipping the initial
+calendar, assigned salesperson and intro playlist. Invalid input and silence
+share a finite budget. The last unsuccessful attempt can send the caller
+to a configured extension, the ordinary ring/voicemail step, or hangup.

@@ -614,3 +614,19 @@ Allow HTTPS GET on the Odoo API host under `/telnyx/media/sound/`.
 Telnyx receives a signed link valid for 15 minutes. Keep the public
 endpoint accessible without an interactive login. Avoid logging URL query
 strings at the proxy. Remove references before deleting a sound or playlist.
+
+## Limit IVR attempts
+
+Enable **Gather Input** in a call flow and set **Maximum Attempts** from
+1 to 10. The default is three, including the first prompt. A valid digit
+or speech selection always follows its choice, even on the last attempt.
+
+- **Invalid Input Extension** routes an incorrect selection immediately.
+  Leave it empty to play **Invalid Input Message** and repeat the menu.
+- **On Silence** continues to the ring step by default. You can instead
+  repeat with **Silence Message**, choose an extension, or hang up.
+- Repeating for silence and repeating for wrong input share the same
+  limit. **When Attempts Run Out** plays the optional **Final Message**
+  and continues to ring users, routes to an extension or ends the call.
+
+Retries skip the opening playlist, working hours check and salesperson.

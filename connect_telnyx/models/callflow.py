@@ -47,6 +47,21 @@ class CallFlow(models.Model):
     intro_playlist = fields.Many2one('connect.telnyx.playlist', string='Intro Playlist', ondelete='restrict')
     prompt_sound = fields.Many2one('connect.telnyx.sound', string='Prompt Sound', ondelete='restrict')
     invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
+    gather_attempts = fields.Integer(string='Maximum Attempts', default=3, required=True)
+    silence_action = fields.Selection([
+        ('continue', 'Continue to ring users'), ('retry', 'Repeat menu'),
+        ('extension', 'Extension'), ('hangup', 'Hang up'),
+    ], required=True, default='continue', string='On Silence')
+    silence_exten = fields.Many2one('connect.telnyx.exten', string='Silence Extension', ondelete='restrict')
+    silence_message = fields.Text(default='We did not receive a selection. Please try again.')
+    invalid_exten = fields.Many2one(
+        'connect.telnyx.exten', string='Invalid Input Extension', ondelete='restrict',
+        help='Leave blank to retry the menu within the attempt limit.')
+    exhausted_action = fields.Selection([
+        ('continue', 'Continue to ring users'), ('extension', 'Extension'), ('hangup', 'Hang up'),
+    ], required=True, default='continue', string='When Attempts Run Out')
+    exhausted_exten = fields.Many2one('connect.telnyx.exten', string='Final Extension', ondelete='restrict')
+    exhausted_message = fields.Text(string='Final Message')
     gather_digits = fields.Integer(required=True, default=1)
     choices = fields.One2many('connect.telnyx.callflow_choice', 'callflow')
     route_to_salesperson = fields.Boolean(
@@ -76,6 +91,22 @@ class CallFlow(models.Model):
         help='Leave empty to play the holiday or closed message and hang up.')
     closed_message = fields.Text(
         help='A holiday message takes priority. Leave empty to hang up silently.')
+
+    @api.constrains('gather_attempts', 'silence_action', 'silence_exten', 'invalid_exten',
+                    'exhausted_action', 'exhausted_exten')
+    def _check_gather_routes(self):
+        for flow in self:
+            if not 1 <= flow.gather_attempts <= 10:
+                raise ValidationError('Maximum attempts must be between 1 and 10.')
+            targets = [flow.invalid_exten] if flow.invalid_exten else []
+            if flow.silence_action == 'extension':
+                targets.append(flow.silence_exten)
+            if flow.exhausted_action == 'extension':
+                targets.append(flow.exhausted_exten)
+            for target in targets:
+                dst = target and target._stored_dst()
+                if not dst or dst == flow:
+                    raise ValidationError('Choose a configured extension outside this menu.')
 
     @api.constrains('prompt_sound')
     def _check_prompt_sound(self):
@@ -147,19 +178,47 @@ class CallFlow(models.Model):
 
     @api.model
     def gather_action(self, flow_id, request):
-        # The webhook user may not read the destination records the
-        # choices point at (connect.user in particular), and rendering a
-        # dialplan is not a user-facing read.
-        callflow = self.sudo().browse(flow_id)
-        choice = callflow.choices.filtered(
-            lambda x: x.choice_digits == request.get('Digits') or
-                (x.speech and request.get('SpeechResult') and x.speech in
-                request.get('SpeechResult', '')))
-        if not choice:
-            logger.warning('Gather choice digits: %s, speech: %s not found in Call Flow %s',
-                request.get('Digits'), request.get('SpeechResult'), callflow.name)
-            return callflow.render(request=request, params={'invalid_input': True})
-        return choice[0].exten.render(request=request)
+        flow = self.sudo().browse(flow_id).exists()
+        response = VoiceResponse()
+        raw = str(request.get('attempt', '1'))
+        if (not flow or request.get('CallStatus') in ('completed', 'canceled')
+                or not re.fullmatch(r'[1-9]|10', raw) or int(raw) > flow.gather_attempts):
+            response.hangup()
+            return response
+        attempt = int(raw)
+        digits = (request.get('Digits') or '').strip()
+        speech = (request.get('SpeechResult') or '').strip()
+        silent = request.get('silence') == '1' or not (digits or speech)
+        if not silent:
+            choices = flow.choices.filtered(
+                lambda c: (digits and c.choice_digits == digits)
+                or (speech and c.speech and c.speech.casefold() in speech.casefold()))
+            if choices:
+                return choices[0].exten.render(request=request)
+            if flow.invalid_exten:
+                return flow.invalid_exten.render(request=request)
+        elif flow.silence_action != 'retry':
+            return flow._finish_menu(request, flow.silence_action, flow.silence_exten)
+        if attempt >= flow.gather_attempts:
+            return flow._finish_menu(request, flow.exhausted_action, flow.exhausted_exten,
+                                     flow.exhausted_message)
+        return flow._render_standard_flow(request, invalid_input=not silent,
+                                          attempt=attempt + 1, silence=silent)
+
+    def _finish_menu(self, request, action, extension, message=None):
+        response = VoiceResponse()
+        if message:
+            response.say(message, language=self.language, voice=self._get_say_voice())
+        if action == 'continue':
+            return self._after_menu(request, response)
+        if action == 'extension' and extension and extension._stored_dst() != self:
+            result = extension.render(request=request)
+            if not message:
+                return result
+            response.append_response(result)
+        else:
+            response.hangup()
+        return response
 
     def _get_gather_hints(self):
         self.ensure_one()
@@ -262,17 +321,20 @@ class CallFlow(models.Model):
             dial.sip(uri, statusCallbackEvent='answered completed', statusCallback=status_url)
         return dial
 
-    def _render_standard_flow(self, request, invalid_input=False):
-        api_url = self.env['connect.settings'].sudo().get_param('api_url')
+    def _render_standard_flow(self, request, invalid_input=False, attempt=1, silence=False):
         response = VoiceResponse()
-        if invalid_input:
-            self.get_gather_invalid_input_message(response)
+        if silence:
+            if self.silence_message:
+                response.say(self.silence_message, language=self.language, voice=self._get_say_voice())
+        elif invalid_input:
+            if self.invalid_input_message:
+                self.get_gather_invalid_input_message(response)
         elif self.intro_playlist:
             self.intro_playlist._play(response)
         has_prompt = self.prompt_sound or self.prompt_message
         if has_prompt and self.gather_input:
             gather = Gather(
-                action=self.gather_action_url,
+                action=f'{self.gather_action_url}?attempt={attempt}',
                 method='POST',
                 timeout=self.gather_timeout,
                 numDigits=str(self.gather_digits),
@@ -282,8 +344,15 @@ class CallFlow(models.Model):
             )
             self.get_prompt_message(gather)
             response.append(gather)
+            if self.silence_action != 'continue':
+                response.redirect(f'{self.gather_action_url}?attempt={attempt}&silence=1', method='POST')
+                return response
         elif has_prompt:
             self.get_prompt_message(response)
+        return self._after_menu(request, response)
+
+    def _after_menu(self, request, response):
+        api_url = self.env['connect.settings'].sudo().get_param('api_url')
         caller_id = request.get('Caller') or request.get('From')
         uris = self._get_ring_uris(self.ring_users, caller_id)
         if uris:
@@ -360,7 +429,7 @@ class CallFlow(models.Model):
     @api.model
     def on_call_action(self, flow_id, request):
         response = VoiceResponse()
-        if request.get('DialCallStatus') != 'completed':
+        if dial_outcome(request):
             # Public webhook: its user cannot read the callflow record.
             callflow = self.sudo().browse(flow_id)
             if callflow.voicemail_enabled and callflow.voicemail_prompt:

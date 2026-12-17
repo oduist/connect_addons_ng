@@ -776,3 +776,14 @@ replaces `prompt_message` in and outside Gather, including retries. Links
 use GET `/telnyx/media/sound/<id>.<extension>` with a 15-minute HMAC
 bound to the saved audio checksum. Invalid links return 404. Restrict
 deletion of referenced sounds and playlists. Keep hold controls independent.
+
+## Bounded IVR (ADR-051)
+
+Each Gather carries a one-based `attempt` in the action URL. For custom
+`silence_action` choices a subsequent Redirect POST carries the same
+ordinal and `silence=1`. Missing digits and blank speech also count as
+silence. The renderer handles either delivery without external state.
+A match wins on the last attempt. Explicit invalid or silence destinations
+take priority over retries. Exhaustion uses `exhausted_action` and an
+optional message, extension or standard post-menu routing. On completed
+or canceled parents neither menu nor group action may continue.
