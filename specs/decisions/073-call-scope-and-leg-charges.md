@@ -52,3 +52,26 @@ employee answer or completed outbound connection as handled. Provider
 adapters can refine that criterion and provide their own panels or filters.
 Only Telnyx administrators receive queue aggregates. Distinguish abandoned
 calls from overflow and timeouts even if another destination handled them.
+
+## Supervisor reports and inbound ownership
+
+A missed call can have no contact or answering employee. An optional
+Telnyx number setting assigns its routing company to the first inbound
+leg before matching business records. New numbers activated from orders
+use the order company. The setting is prospective. Never infer ownership
+of historical calls from today's assignment of a potentially recycled DID.
+
+The Connect Supervisor group implies Connect User. No record rule or ACL
+is widened. The dashboard can request a separate company aggregate. Validate
+the selected companies under the caller's actual environment first, then
+aggregate with an explicit company and contact-company domain. Exclude
+unattributed calls, restrict filters and employee labels, and return no
+record domains, individual calls, contact filters, recording indicators,
+financial fields or document references. Queue detail is limited to the
+viewer's readable queues. Combine all others into one anonymous total.
+Normal dashboards and all drilldowns still use the caller's record rules.
+
+This preserves the existing recording, charge, message, document and
+queue permissions for a supervisor who also uses the phone as an operator.
+Granting broader read access on the ledger itself would expose callers,
+transcripts and business links through ordinary Odoo search and export.
