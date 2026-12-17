@@ -47,7 +47,14 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.rid = str(uuid4())
         self.send = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request'))
         self.send.return_value = {'call_sid': self.leg.sid, 'status': 'in-progress', 'sid': self.rid}
+        # The two committed phases must see TransactionCase's private
+        # employees and channels, without committing anything to the DB.
         self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
 
     def test_auto_policy_and_callback(self):
         for policy, route, expected in [('legacy', False, False), ('legacy', True, True),
@@ -91,6 +98,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
     def test_changed_policy_allows_only_manual_stop(self):
         self.rpc.start_softphone_recording(self.payload)
         self.settings.set_param('telnyx_recording_policy', 'mandatory')
+        self.env.flush_all()
         self.send.return_value.update(status='stopped')
         res = self.rpc.stop_softphone_recording(dict(self.payload, revision=1))
         self.assertFalse(res['supported'])
@@ -109,6 +117,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.send.return_value['call_sid'] = self.parent.sid
         self.leg.invalidate_recordset()
         self.leg.recording_state = 'off'
+        self.env.flush_all()
         self.assertEqual(self.rpc.start_softphone_recording(dict(self.payload, revision=1))['state'], 'error')
 
     def test_other_participant_admin_sip_ended_and_disabled(self):
@@ -120,10 +129,12 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
             with self.subTest(vals=vals):
                 original = {key: self.leg[key] for key in vals}
                 self.leg.write(vals)
+                self.env.flush_all()
                 with self.assertRaises(UserError):
                     self.rpc.start_softphone_recording(self.payload)
                 self.leg.write(original)
         self.settings.set_param('telnyx_verify_requests', False)
+        self.env.flush_all()
         with self.assertRaises(UserError):
             self.rpc.start_softphone_recording(self.payload)
         self.send.assert_not_called()
