@@ -72,6 +72,7 @@ class TestRecordingArchive(TelnyxTestCommon):
             'called_user': self.actor.user.id, 'status': 'completed', 'media_url': 'https://stale.invalid',
         })
         self.content = b'ID3' + b'abc' * 52
+        self.real_source = type(self.rec)._archive_source
         self.media = self.startPatcher(patch.object(
             type(self.rec), '_archive_source', return_value=(self.content, 'audio/mpeg')))
 
@@ -174,6 +175,8 @@ class TestRecordingArchive(TelnyxTestCommon):
         self.call.telnyx_mailbox_sid = False
         self.call.answered_user = False
         self.rec.called_user = False
+        self.assertEqual(self.rec.company_id, self.channel.called_user.company_id)
+        self.channel.called_user = False
         self.assertFalse(self.rec.company_id)
         self.rec._queue_telnyx_archive()
         self.assertFalse(self.rec.telnyx_archive_state)
@@ -192,3 +195,29 @@ class TestRecordingArchive(TelnyxTestCommon):
         self.assertFalse(self.rec.exists())
         self.assertFalse(self.blob.data)
         self.assertEqual(self.call.transcript, 'Retain the transcript on the call.')
+
+    def test_existing_object_recovered_only_with_same_bytes(self):
+        target = {'project': 'example-project', 'bucket': 'co-one-bucket', 'name': 'opaque'}
+        original = gcs.put(target, self.content, 'audio/mpeg')
+        self.assertEqual(gcs.put(target, self.content, 'audio/mpeg'), original)
+        with self.assertRaises(ValueError):
+            gcs.put(target, b'A' * len(self.content), 'audio/mpeg')
+        self.assertEqual(self.blob.data, self.content)
+
+    def test_archive_cannot_follow_record_across_companies(self):
+        self.queue()
+        self.rec._cron_telnyx_archive()
+        self.call.routing_company_id = self.other
+        self.assertFalse(self.rec._archive_audio())
+        with self.assertRaises(UserError):
+            self.rec.action_telnyx_remove_archive()
+        self.assertEqual(self.blob.data, self.content)
+
+    def test_archive_requires_exact_telnyx_channel(self):
+        response = {'data': {'id': self.rid, 'status': 'completed', 'call_control_id': 'v3:not-the-channel',
+                             'download_urls': {'mp3': 'https://private.invalid/a'}}}
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value=response), \
+                patch('requests.get') as fetch:
+            with self.assertRaises(UserError):
+                self.real_source(self.rec)
+            fetch.assert_not_called()
