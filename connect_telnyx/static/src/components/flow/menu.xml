@@ -15,15 +15,15 @@
         <div class="d-flex gap-2 mt-3">
             <label class="flex-fill">Digits
                 <input type="number" class="form-control" min="1" max="6" t-att-value="n.digits"
-                       t-on-change="e => this.edit('digits', Number(e.target.value))"/>
+                       t-on-change="e => this.editNumber('digits', e.target.value)"/>
             </label>
             <label class="flex-fill">Attempts
                 <input type="number" class="form-control" min="1" max="10" t-att-value="n.attempts"
-                       t-on-change="e => this.edit('attempts', Number(e.target.value))"/>
+                       t-on-change="e => this.editNumber('attempts', e.target.value)"/>
             </label>
             <label class="flex-fill">Wait (s)
                 <input type="number" class="form-control" min="1" max="30" t-att-value="n.timeout"
-                       t-on-change="e => this.edit('timeout', Number(e.target.value))"/>
+                       t-on-change="e => this.editNumber('timeout', e.target.value)"/>
             </label>
         </div>
         <h3 class="tnx_caption">Menu choices</h3>

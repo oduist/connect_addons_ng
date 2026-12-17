@@ -46,3 +46,9 @@ test("a read-only menu never needs the private list of choices", () => {
     assert.deepEqual(ports({type:"menu",exits:{"choice 1":"n1",invalid:"n2",silence:"n3"}},true),
         ["choice 1","invalid","silence"])
 })
+
+test("long connections detour below cards along the path", () => {
+    const path = connector([20, 50], [760, 50], 0, 340)
+    assert.match(path, /,340 H/)
+    assert.ok(path.endsWith("754,81"))
+})

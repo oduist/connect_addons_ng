@@ -17,7 +17,7 @@
                     </small>
                 </div>
                 <select t-if="state.versions.length" t-key="state.serial" class="form-select form-select-sm tnx_history" aria-label="Version history"
-                        t-att-disabled="state.pending" t-on-change="e => this.task(() => this.reload(Number(e.target.value) || false))">
+                        t-att-disabled="state.pending" t-on-change="selectVersion">
                     <option t-if="state.editable" value="0" t-att-selected="!state.history">
                         <t t-if="state.draft">Saved draft</t><t t-else="">Edit live version</t>
                     </option>
@@ -56,6 +56,9 @@
             </div>
             <div t-elif="state.checked" class="tnx_notice alert-success" role="status">
                 <i class="fa fa-check me-2"/>All paths are connected and the selected resources are available.
+            </div>
+            <div t-elif="state.notice" class="tnx_notice alert-success" role="status">
+                <i class="fa fa-check me-2"/><t t-out="state.notice"/>
             </div>
             <div class="tnx_body">
                 <aside t-if="editing" class="tnx_palette" t-att-class="{'tnx_visible':state.palette}">
@@ -193,10 +196,10 @@
                         <label class="form-label"><t t-if="k === 'month'">Months</t><t t-else="">Days of month</t></label>
                         <div class="d-flex gap-2 align-items-center">
                             <input class="form-control" type="number" min="1" t-att-max="k === 'month' ? 12 : 31" t-att-value="n[k+'_from'] || 1"
-                                   t-att-aria-label="k+' from'" t-on-change="e => this.edit(k+'_from', Number(e.target.value))"/>
+                                   t-att-aria-label="k+' from'" t-on-change="e => this.editNumber(k+'_from', e.target.value)"/>
                             <span>to</span>
                             <input class="form-control" type="number" min="1" t-att-max="k === 'month' ? 12 : 31" t-att-value="n[k+'_to'] || (k === 'month' ? 12 : 31)"
-                                   t-att-aria-label="k+' to'" t-on-change="e => this.edit(k+'_to', Number(e.target.value))"/>
+                                   t-att-aria-label="k+' to'" t-on-change="e => this.editNumber(k+'_to', e.target.value)"/>
                         </div>
                     </div>
                     <small class="text-muted d-block mt-2">Uses the schedule’s local time, special days and holidays.</small>

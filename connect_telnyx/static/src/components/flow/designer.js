@@ -29,7 +29,7 @@ export class FlowDesigner extends Component {
             graph: [], layout: {}, labels: {}, versions: [], models: {}, issues: [], path: [],
             selectedId: "start", zoom: 1, pending: false, dirty: false, history: false,
             link: null, preview: false, inputs: {}, at: "", checked: false, serial: 0,
-            back: 0, forward: 0, palette: false, inspector: false, filter: "",
+            back: 0, forward: 0, palette: false, inspector: false, filter: "", notice: "",
         })
         this.types = {
             start: [_t("Start"), "play", "green"],
@@ -89,19 +89,27 @@ export class FlowDesigner extends Component {
             w = Math.max(w, x + WIDTH + 50)
             h = Math.max(h, y + HEAD + this.outputs(n).length * ROW + 50)
         }
-        return [w, h]
+        return [w, h+60]
     }
     get links() {
         const result = []
+        const obstacles = this.state.graph.map(n => {
+            const [x,y] = this.state.layout[n.id]
+            return {x, bottom: y + HEAD + ROW * this.outputs(n).length}
+        })
+        let lane = 0
         for (const node of this.state.graph) {
             this.outputs(node).forEach((port, i) => {
                 const end = this.state.layout[node.exits[port]]
                 if (!end) return
+                const start = this.state.layout[node.id]
+                const between = obstacles.filter(p => p.x > start[0]+WIDTH && p.x < end[0]-WIDTH)
+                const via = between.length ? Math.max(...between.map(p => p.bottom)) + 26 + 14 * (lane++ % 5) : 0
                 result.push({
                     id: node.id + ":" + i,
                     active: this.state.path.some(p => p.node === node.id && p.port === port),
                     selected: this.current.id === node.id || this.current.id === node.exits[port],
-                    d: connector(this.state.layout[node.id], end, i),
+                    d: connector(start, end, i, via),
                 })
             })
         }
@@ -172,11 +180,16 @@ export class FlowDesigner extends Component {
         const old = this.state.selectedId
         Object.assign(this.state, {
             ...data, history, labels: data.labels || {}, layout: {...arrange(data.graph), ...data.layout},
-            back: 0, forward: 0, dirty: false, issues: [], path: [], link: null, preview: false, checked: false,
+            back: 0, forward: 0, dirty: false, issues: [], path: [], link: null, preview: false, checked: false, notice: "",
+            inputs: Object.fromEntries(data.graph.filter(n => n.type === "queue").map(n => [n.id, "timeout"])),
         })
         this.state.selectedId = this.node(old) ? old : "start"
         this.undoStack = []
         this.redoStack = []
+    }
+    selectVersion(e) {
+        const id = Number(e.target.value) || false
+        return this.task(() => this.reload(id))
     }
     async reload(id = false) {
         if (this.state.dirty && !(await this.confirm(_t("Discard unsaved changes and reload?"), _t("Reload")))) {
@@ -190,7 +203,7 @@ export class FlowDesigner extends Component {
         if (!this.editing) return
         await this.task(async () => {
             this.apply(await this.rpc("designer_save", this.state.graph, this.state.layout, this.state.revision))
-            this.notify.add(_t("Draft saved. Live calls are unchanged."), {type: "success"})
+            this.state.notice = _t("Draft saved. Live calls are unchanged.")
         })
     }
     async discard() {
@@ -211,14 +224,14 @@ export class FlowDesigner extends Component {
             if (!(await this.check()) || !(await this.confirm(body, rollback ? _t("Restore version") : _t("Publish")))) return
             this.apply(await this.rpc("designer_publish", this.state.revision, rollback))
             this.state.history = Boolean(rollback && this.state.draft)
-            this.notify.add(_t("Version %s is live.", this.ver.number), {type: "success"})
+            this.state.notice = _t("Version %s is live.", this.ver.number)
         })
     }
     async check(preview = false) {
         const s = this.state
         const at = s.at ? new Date(s.at).toISOString().slice(0, 19).replace("T", " ") : false
         const result = await this.rpc("designer_preview", s.graph, s.layout, s.inputs, at)
-        Object.assign(s, {issues: result.issues, path: preview ? result.path : [], checked: true})
+        Object.assign(s, {issues: result.issues, path: preview ? result.path : [], checked: true, notice: ""})
         if (s.issues.length) {
             s.preview = false
             this.focus(s.issues[0].node)
@@ -238,7 +251,7 @@ export class FlowDesigner extends Component {
         this.changed()
     }
     changed() {
-        Object.assign(this.state, {dirty: true, checked: false, issues: [], path: [], link: null,
+        Object.assign(this.state, {dirty: true, checked: false, issues: [], path: [], link: null, notice: "",
             back: this.undoStack.length, forward: this.redoStack.length})
     }
     undo(redo = false) {
@@ -279,6 +292,7 @@ export class FlowDesigner extends Component {
         while (Object.values(this.state.layout).some(p => Math.abs(p[0]-pos[0]) < WIDTH + 20 &&
             Math.abs(p[1]-pos[1]) < 160) && pos[1] < 11600) pos[1] += 205
         this.state.graph.push(node)
+        if (type === "queue") this.state.inputs[id] = "timeout"
         this.state.layout[id] = pos
         if (open.port) this.node(open.from).exits[open.port] = id
         this.state.palette = false
@@ -311,6 +325,7 @@ export class FlowDesigner extends Component {
         this.state.link = this.state.link?.from === node.id && this.state.link?.port === port ?
             null : {from: node.id, port}
     }
+    editNumber(field, value) { this.edit(field, Number(value)) }
     edit(field, value) {
         if (!this.editing || value === this.current[field]) return
         this.change()

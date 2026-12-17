@@ -72,11 +72,15 @@ export function arrange(graph) {
     return layout
 }
 
-export function connector(from, to, row) {
+export function connector(from, to, row, viaY = 0) {
     const x = from[0] + WIDTH
     const y = from[1] + HEAD + ROW * (row + 0.5)
     const end = to[0] - 6, top = to[1] + HEAD / 2
     const bend = Math.max(40, Math.round((end - x) * 0.5))
+    if (viaY && end - x > WIDTH) {
+        const distance = 24 + Math.min(row, 4) * 4
+        return `M${x},${y} C${x+distance},${y} ${x+distance},${viaY} ${x+distance*2},${viaY} H${end-distance*2} C${end-distance},${viaY} ${end-distance},${top} ${end},${top}`
+    }
     if (end - x >= 30) return `M${x},${y} C${x+bend},${y} ${end-bend},${top} ${end},${top}`
     const via = Math.max(9, Math.min(from[1], to[1]) - 24 - row * 4)
     return `M${x},${y} C${x+48},${y} ${x+48},${via} ${x},${via} H${end} C${end-40},${via} ${end-40},${top} ${end},${top}`
