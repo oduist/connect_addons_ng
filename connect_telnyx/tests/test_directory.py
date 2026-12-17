@@ -92,6 +92,28 @@ class TestTelnyxDirectory(TelnyxTestCommon):
         self.assertFalse(self.directory.telnyx_caller(self.number))
         self.assertNotIn(self.contact.id, [row['id'] for row in self.directory.telnyx_directory('585279')['partners']])
 
+    def test_digits_from_sip_and_ambiguous_contact(self):
+        digits = self.number[1:]
+        self.assertEqual(self.directory.telnyx_caller(digits)['partner']['id'], self.contact.id)
+        self.env['res.partner'].create({
+            'name': 'Second contact', 'phone': self.number, 'country_id': self.env.ref('base.pl').id})
+        self.assertFalse(self.directory.telnyx_caller(digits))
+        self.assertFalse(self.directory.telnyx_number_card(self.number)['documents'])
+        self.assertEqual(self.directory.telnyx_number_card(digits, self.contact.id)['partner']['id'], self.contact.id)
+
+    def test_sip_headers_do_not_identify_a_hidden_contact(self):
+        call = self.env['connect.call'].create({'partner': self.contact.id, 'direction': 'incoming'})
+        self.env['connect.channel'].create({'sid': 'directory-headers', 'call': call.id})
+        request = {'CallSid': 'directory-headers', 'From': self.number}
+        self.assertIn('X-Partner', self.operator._telnyx_client_uri(request, {}))
+        self.env['ir.rule'].create({
+            'name': 'Hidden caller', 'model_id': self.env['ir.model']._get_id('res.partner'),
+            'domain_force': str([('id', '!=', self.contact.id)]),
+        })
+        uri = self.operator._telnyx_client_uri(request, {'CallerName': self.contact.name})
+        self.assertNotIn('X-Partner', uri)
+        self.assertNotIn('X-CallerName', uri)
+
     def test_non_operator_and_blank_query(self):
         self.assertFalse(self.directory.telnyx_directory('*72*2688')['users'])
         self.assertFalse(self.directory.telnyx_directory('  ')['partners'])

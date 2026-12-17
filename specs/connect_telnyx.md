@@ -1144,3 +1144,8 @@ the live line. A new tab can request control. A one-use invitation to a
 separate window moves the idle registration before a call. Closing a
 normal work tab does not affect that window. There is no cross-document
 media migration or automatic redial after forced media-owner closure.
+
+Incoming lookup also accepts the international digits delivered by SIP
+without the leading plus sign. Automatic matching requires exactly one
+visible contact. Caller name and partner headers are suppressed when the
+phone owner cannot read that contact in the primary company.

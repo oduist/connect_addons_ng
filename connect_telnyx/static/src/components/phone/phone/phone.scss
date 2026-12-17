@@ -448,8 +448,9 @@
 }
 
 .o_tnx_phone_window .o_root_connect_phone:not(.o_hide) {
-  left: 50%;
-  bottom: 12px;
-  transform: translateX(-50%);
+  left: 50% !important;
+  top: 50% !important;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 100vmax #f4f3f5;
   max-height: calc(100dvh - 24px);
 }

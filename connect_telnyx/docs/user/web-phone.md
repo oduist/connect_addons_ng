@@ -238,3 +238,7 @@ dialing. Leave this small window open and work in any Odoo tab.
 Closing the tab that controls the call leaves audio active in the phone
 window. Forcing the window with audio to close ends the call. A remaining
 tab then registers for future calls. There is no automatic redial.
+
+When a caller's number belongs to several visible customers, the phone
+leaves the name blank. Select the intended contact from search to see
+their related records.

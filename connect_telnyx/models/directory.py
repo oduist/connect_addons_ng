@@ -170,8 +170,11 @@ class Directory(models.Model):
             return partners.search([('id', '=', int(partner_id))], limit=1)
         if not number or len(number) < 5:
             return partners
-        return partners.search(['|', ('phone_mobile_search', '=', number),
-                                ('phone_sanitized', '=', number)], limit=1)
+        normalized = '+' + number if number.isdigit() and len(number) >= 9 else number
+        matches = partners.search(['|', ('phone_mobile_search', '=', number),
+                                   ('phone_sanitized', '=', normalized)], limit=2)
+        # A shared switchboard cannot reliably identify one customer.
+        return matches if len(matches) == 1 else partners
 
     @api.model
     def telnyx_caller(self, number):

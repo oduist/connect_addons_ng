@@ -412,6 +412,8 @@ export class Phone extends Component {
     }
 
     _checks() {
+        const displayed = this.state.isDisplay
+        this.state.isDisplay = false
         this.dialog.add(PhoneChecks, {
             health: this.state.health, practice: this.practice,
             incoming: () => {
@@ -422,7 +424,7 @@ export class Phone extends Component {
             separate: () => this.peers.openWindow(),
             desktop: () => this._desktopAlerts(),
             retry: () => this.updateToken(true),
-        })
+        }, {onClose: () => { if (displayed) this.state.isDisplay = true }})
     }
 
     async _desktopAlerts() {
@@ -1210,7 +1212,7 @@ export class Phone extends Component {
 
     _onClickClose() {
         this.state.isDisplay = false
-        this.bus.trigger('busTraySetState', {isDisplay: false, inCall: this.state.inCall})
+        this.bus.trigger('busTraySetState', {isDisplay: false, inCall: Boolean(this.state.inCall || this.state.remote)})
     }
 
     _openAgenda() {

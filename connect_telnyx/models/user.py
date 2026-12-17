@@ -484,6 +484,10 @@ class User(models.Model):
         caller_name = self._get_telnyx_caller_name(request, params)
         channel = self.env['connect.channel'].search([('sid', '=', request.get('CallSid'))], limit=1)
         partner = channel.call.partner or channel.caller_user.partner_id
+        if partner:
+            partner = partner.with_user(self.user).with_context(allowed_company_ids=[self.user.company_id.id])
+            if not partner.has_access('read'):
+                return self._telnyx_credential_uri(self.telnyx_client_username)
         return self._telnyx_credential_uri(
             self.telnyx_client_username,
             [('X-CallerName', caller_name or partner.name or ''), ('X-Partner', partner.id or '')])

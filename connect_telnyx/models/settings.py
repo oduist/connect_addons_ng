@@ -864,6 +864,12 @@ class Settings(models.Model):
         elif obj and hasattr(obj, "partner") and obj.partner:
             partner_id = obj.partner.id
             caller_name = obj.partner.display_name
+        if partner_id:
+            contact = self.env['res.partner'].with_user(user).with_context(
+                allowed_company_ids=[user.company_id.id]).browse(partner_id)
+            if not contact.has_access('read'):
+                partner_id = False
+                caller_name = ''
         if method != 'client':
             to = connect_user._telnyx_credential_uri(methods[method][1])
         else:
