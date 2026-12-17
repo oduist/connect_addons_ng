@@ -23,7 +23,7 @@ export class CallDashboard extends Component {
         this.panel = panels.get(this.scope, null)
         this.request = 0
         this.state = useState({
-            report: null, days: 7, start: "", end: "", loading: true, error: "",
+            report: null, days: 7, start: "", end: "", loading: true, error: "", company: false,
             filters: initialFilters(), selected: {}, expanded: false, key: "total", index: -1,
         })
         this.metrics = [
@@ -44,7 +44,7 @@ export class CallDashboard extends Component {
     get selectors() {
         return [
             {key: "employee", label: _t("Employee"), model: "res.users", domain: [["share", "=", false]]},
-            {key: "contact", label: _t("Contact"), model: "res.partner"},
+            ...(!this.state.company ? [{key: "contact", label: _t("Contact"), model: "res.partner"}] : []),
             {key: "country", label: _t("Contact country"), model: "res.country"},
             ...(this.panel?.selectors(this.state.report) || []),
         ]
@@ -68,7 +68,7 @@ export class CallDashboard extends Component {
         try {
             if (!preset && (!s.start || !s.end || s.start > s.end)) throw new Error(_t("Check the date range."))
             const data = await this.orm.call("connect.call", "call_dashboard", [
-                this.scope, preset ? false : s.start, preset ? false : s.end, {...s.filters}, s.days || 7,
+                this.scope, preset ? false : s.start, preset ? false : s.end, {...s.filters}, s.days || 7, s.company,
             ])
             if (token !== this.request) return
             Object.assign(s, {report: data, start: data.current.start, end: data.current.end, index: -1})
@@ -80,6 +80,11 @@ export class CallDashboard extends Component {
     }
     preset(days) {
         this.state.days = days
+        return this.reload()
+    }
+    switchScope() {
+        this.state.company = !this.state.company
+        Object.assign(this.state, {filters: initialFilters(), selected: {}, expanded: false})
         return this.reload()
     }
     clear() {
@@ -125,6 +130,7 @@ export class CallDashboard extends Component {
     }
     open(extra = [], title = "", day = null) {
         const report = this.state.report
+        if (report.aggregate_only || this.state.loading) return
         return this.action.doAction({
             type: "ir.actions.act_window", res_model: "connect.call", name: title || _t("Conversations"),
             views: [[false, "list"], [false, "form"], [false, "pivot"], [false, "calendar"]],

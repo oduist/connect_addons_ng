@@ -1033,8 +1033,10 @@ without a conference SID when the participant's detail ID identifies it.
 
 The dashboard adapter identifies consultations through the forward and
 reverse relations and limits the Telnyx scope to recognized conversations.
-Only Connect administrators receive queue aggregates or can filter by
-queue. Average waits exclude active and overflow outcomes. The Owl panel
+In the normal dashboard only administrators may use the queue panel or
+queue filter. Company aggregates allow supervisors to see metrics for
+readable queues and a combined anonymous row for other queues. The response
+omits roster, capacity and drilldown filters. Average waits exclude active and overflow outcomes. The Owl panel
 registers in `connect.call_dashboard`.
 On update, `_refresh_dashboard_scope` repairs historical rows initialized by
 core before provider-specific consultation, queue and company fields loaded.
@@ -1251,3 +1253,14 @@ phone number. An affirmative SMS or MMS feature or an eligible product
 is required for a proposed profile change. Missing capabilities, missing
 pages and ignored rows keep their existing assignment. Reviewed sync
 passes the allowed IDs through to the SDK update in `number.py`.
+
+### Inbound company assignment (ADR-073)
+
+`connect.telnyx.number.routing_company_id` is optional and administrator-only.
+On a new inbound parent leg, `_telnyx_company_event` applies the matching
+DID company before creating the shared ledger entry. A child follows the
+parent. Replays and number reassignment never rewrite history. An explicitly
+foreign private partner is excluded from attribution and salesperson routing.
+Check the schedule, mailbox, designer company and direct employee roster
+at assignment time. New order activations use the order company. Updating
+this local field never reassigns the carrier number.

@@ -29,5 +29,6 @@ class TelnyxQueueDashboard extends Component {
 registry.category("connect.call_dashboard").add("telnyx", {
     component: TelnyxQueueDashboard,
     title: _t("Telnyx call dashboard"),
-    selectors: r => r?.extra?.queues ? [{key: "queue", model: "connect.telnyx.queue", label: _t("Queue")}] : [],
+    selectors: r => r?.extra?.queues && !r.aggregate_only ?
+        [{key: "queue", model: "connect.telnyx.queue", label: _t("Queue")}] : [],
 })

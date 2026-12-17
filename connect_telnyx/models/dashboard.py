@@ -69,15 +69,19 @@ class Dashboard(models.Model):
         return domain
 
     @api.model
-    def _queue_summary(self, domain):
+    def _queue_summary(self, domain, visible=None):
         by_queue = {}
         for queue, state, volume, wait, longest in self._read_group(
                 domain + [('telnyx_queue_id', '!=', False)], ['telnyx_queue_id', 'telnyx_queue_state'],
                 ['__count', 'telnyx_queue_seconds:sum', 'telnyx_queue_seconds:max']):
-            row = by_queue.setdefault(queue.id, {
-                'id': queue.id, 'name': queue.name, 'total': 0, 'answered': 0, 'timeout': 0, 'ended': 0,
+            key = queue.id if visible is None or queue.id in visible else 0
+            row = by_queue.setdefault(key, {
+                'id': key, 'name': queue.name if key else self.env._('Other queues'),
+                'total': 0, 'answered': 0, 'timeout': 0, 'ended': 0,
                 'overflow': 0, 'open': 0, 'lost': 0, 'wait': 0, 'finished': 0, 'longest': 0,
-                'capacity': queue.capacity, 'filter': [('telnyx_queue_id', '=', queue.id)]})
+            })
+            if visible is None:
+                row.update(capacity=queue.capacity, filter=[('telnyx_queue_id', '=', queue.id)])
             row['total'] += volume
             if state in OPEN:
                 row['open'] += volume
@@ -95,6 +99,15 @@ class Dashboard(models.Model):
         for row in [overall, *rows]:
             row['average'] = round(row['wait'] / row['finished'], 1) if row['finished'] else None
         return {'summary': overall, 'rows': sorted(rows, key=lambda row: (-row['total'], row['name']))}
+
+    @api.model
+    def _dashboard_company_extra(self, scope, current, previous):
+        result = super()._dashboard_company_extra(scope, current, previous)
+        if scope == 'telnyx':
+            visible = set(self.env['connect.telnyx.queue'].search([]).ids)
+            result['queues'] = self.sudo()._queue_summary(current, visible)
+            result['previous'] = self.sudo()._queue_summary(previous, visible)['summary']
+        return result
 
     @api.model
     def _dashboard_extra(self, scope, current, previous):

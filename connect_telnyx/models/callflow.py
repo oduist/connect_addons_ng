@@ -230,7 +230,7 @@ class CallFlow(models.Model):
             return hints
         return None
 
-    def _get_assigned_salesperson(self, caller_id):
+    def _get_assigned_salesperson(self, caller_id, company=None):
         users = self.env['connect.user'].sudo()
         if not self.route_to_salesperson:
             return users
@@ -240,7 +240,11 @@ class CallFlow(models.Model):
         partners = find_partner_matches(
             self.env['res.partner'].sudo(), caller_id, self.env.company.country_id.code,
         )
+        if company:
+            partners = partners.filtered(lambda p: not p.company_id or p.company_id == company)
         if len(partners) != 1 or not partners.user_id:
+            return users
+        if company and company not in partners.user_id.company_ids:
             return users
         return users.search([
             ('user', '=', partners.user_id.id),
@@ -295,8 +299,8 @@ class CallFlow(models.Model):
             if closed is not None:
                 return closed
             caller_id = request.get('Caller') or request.get('From')
-            salesperson = self._get_assigned_salesperson(caller_id)
             call = self.env['connect.call']._telnyx_call_for_sid(request.get('CallSid'))
+            salesperson = self._get_assigned_salesperson(caller_id, call.sudo().routing_company_id)
             path = self.env.context.get('telnyx_forward_path', ())
             if path and (salesperson.id in path or call.telnyx_salesperson_flow):
                 # A forwarded call must not start another salesperson loop.

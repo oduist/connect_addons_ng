@@ -7,6 +7,7 @@
             <list>
                 <field name="phone_number"/>
                 <field name="friendly_name"/>
+                <field name="routing_company_id" groups="connect.group_admin" optional="hide"/>
                 <field name="destination"/>
                 <field name="user"/>
                 <field name="callflow"/>
@@ -48,6 +49,8 @@
                         <group string="Number">
                             <field name="phone_number"/>
                             <field name="friendly_name"/>
+                            <field name="routing_company_id" groups="connect.group_admin"
+                                   options="{'no_create': True, 'no_open': True}" readonly="released_at"/>
                             <field name="is_ignored"/>
                         </group>
                         <group string="Routing">

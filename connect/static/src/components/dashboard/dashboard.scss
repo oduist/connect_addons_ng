@@ -135,3 +135,17 @@
         .cd_date, .cd_tick, .cd_legend { font-size: 11px; }
     }
 }
+
+.o_connect_dashboard {
+    .cd_scope {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: .35rem 1rem;
+        padding: .7rem 1rem;
+        margin-bottom: 1rem;
+        border-left: .2rem solid var(--primary, #714b67);
+        background: var(--o-view-background-color, white);
+    }
+    .cd_rank:disabled { cursor: default; opacity: 1; }
+}

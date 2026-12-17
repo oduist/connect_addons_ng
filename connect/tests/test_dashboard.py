@@ -69,3 +69,49 @@ class TestCallDashboard(ConnectTestCommon):
                 self.calls.call_dashboard(**values)
         with self.assertRaises(AccessError):
             self.calls.with_user(self.basic_user).call_dashboard()
+
+    def test_company_totals_do_not_grant_record_or_media_access(self):
+        supervisor = new_test_user(
+            self.env, login='report_supervisor', groups='base.group_user,connect.group_reporting')
+        company = self.env.company
+        second = self.env['res.company'].create({'name': 'Second dashboard company'})
+        foreign = self.env['res.partner'].create({'name': 'Private contact', 'company_id': second.id})
+        own = self.at('2034-05-01 10:00:00', routing_company_id=company.id)
+        self.at('2034-05-01 10:00:00', routing_company_id=second.id, duration=77)
+        self.at('2034-05-01 10:00:00', routing_company_id=company.id, partner=foreign.id, duration=111)
+        self.at('2034-05-01 10:00:00', caller_user=False, partner=False, duration=200)
+        audio = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'call': own.id, 'summary': 'Staff only', 'transcript': 'Private conversation'})
+        calls = self.calls.with_user(supervisor).with_context(allowed_company_ids=[company.id])
+        opts = {'start': '2034-05-01', 'end': '2034-05-01'}
+        personal = calls.call_dashboard(**opts)
+        self.assertTrue(personal['can_supervise'])
+        self.assertFalse(personal['current']['summary']['total'])
+        public = calls.call_dashboard(company_report=True, **opts)
+        self.assertEqual(public['current']['summary']['total'], 1)
+        self.assertEqual(public['current']['summary']['seconds'], 20)
+        self.assertEqual(public['companies'], [company.display_name])
+        self.assertEqual(public['employees'][0]['name'], self.viewer.display_name)
+        self.assertNotIn('domain', public['current'])
+        self.assertNotIn('period', public['current']['days'][0])
+        self.assertNotIn('base', public)
+        self.assertNotIn('recorded', public)
+        self.assertNotIn('filter', public['employees'][0])
+        self.assertNotIn('Private conversation', str(public))
+        self.assertNotIn('Staff only', str(public))
+        self.assertFalse(own.with_user(supervisor).has_access('read'))
+        self.assertFalse(audio.with_user(supervisor).has_access('read'))
+        self.assertFalse(self.env['connect.settings'].with_user(supervisor).has_access('read'))
+        for filters in ({'contact': self.partner.id}, {'recorded': True}, {'employee': 2147483647}):
+            with self.assertRaises(AccessError):
+                calls.call_dashboard(company_report=True, filters=filters, **opts)
+        with self.assertRaises(AccessError):
+            calls.with_context(allowed_company_ids=[second.id]).call_dashboard(company_report=True, **opts)
+        with self.assertRaises(AccessError):
+            self.calls.call_dashboard(company_report=True, **opts)
+        supervisor.company_ids = [(4, second.id)]
+        two = calls.with_context(allowed_company_ids=[company.id, second.id]).call_dashboard(
+            company_report=True, **opts)
+        self.assertEqual(two['current']['summary']['total'], 3)
+        self.assertEqual(two['current']['summary']['seconds'], 208)
+        self.assertEqual(calls.call_dashboard(company_report=True, **opts)['current']['summary']['total'], 1)

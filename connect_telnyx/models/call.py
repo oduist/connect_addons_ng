@@ -118,7 +118,12 @@ class Call(models.Model):
     def _get_registration_records(self):
         self.ensure_one()
         if not self.telnyx_ai_fallback_company:
-            return super()._get_registration_records()
+            records = super()._get_registration_records()
+            company = self.sudo().routing_company_id
+            if company and self.telnyx_logged:
+                return [target for target in records if 'company_id' not in target._fields
+                        or not target.company_id or target.company_id == company]
+            return records
         # A shared contact's chatter does not enforce the call's company rule.
         return self.partner.filtered(lambda rec: rec.company_id == self.telnyx_ai_fallback_company)
 
@@ -155,6 +160,26 @@ class Call(models.Model):
     )
 
     @api.model
+    def _telnyx_company_event(self, channel):
+        """Snapshot DID ownership at call creation. Never retag an existing call."""
+        existing = channel.call or channel.parent_channel.call
+        company = existing.routing_company_id
+        if (not existing and not channel.parent_sid and not channel.caller_pbx_user
+                and channel.technical_direction == 'inbound' and channel.called):
+            number = self.env['connect.telnyx.number'].sudo().search([
+                ('phone_number', '=', channel.called)], limit=1)
+            company = number.routing_company_id
+        if not company:
+            return self, channel
+        scoped = self.with_context(allowed_company_ids=[company.id], default_routing_company_id=company.id,
+                                   default_telnyx_logged=True)
+        channel = channel.with_env(scoped.env)
+        # A global caller lookup can find a private contact in another company.
+        if channel.partner.company_id and channel.partner.company_id != company:
+            channel.with_context(tracking_disable=True).partner = False
+        return scoped, channel
+
+    @api.model
     def _on_telnyx_call_status(self, params):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
@@ -181,6 +206,7 @@ class Call(models.Model):
             error_data = self._telnyx_ai_conversation_error(params)
 
         # Core call processing
+        self, channel = self._telnyx_company_event(channel)
         call_id = self.process_call_event(channel, error_data)
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True
@@ -192,7 +218,8 @@ class Call(models.Model):
                 ('call', '=', False), ('id', '!=', channel.id)], order='id')
             for child in waiting:
                 child.parent_channel = channel
-                self.process_call_event(child)
+                scoped, child = self._telnyx_company_event(child)
+                scoped.process_call_event(child)
                 if child.status in CALL_END_STATUSES:
                     channel.call._mark_cost(child)
                 if channel.call.telnyx_queue_id:

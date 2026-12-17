@@ -1236,3 +1236,17 @@ SMS or MMS capability, an unverified product, or an incomplete messaging
 inventory keep their current profile. A change in capability invalidates
 the preview. **Create on sync** marks applications without a matching
 remote resource. Review these separately from changes to existing webhooks.
+
+## Assign a company to incoming calls
+
+On a Telnyx phone number, set **Inbound company**. Every new inbound call
+gets that company, even if nobody answers and the caller has no contact.
+For numbers activated from orders, Odoo starts with the order company.
+Use a schedule, mailbox, published flow and agents that serve the selected
+company. This setting is local. It does not update Telnyx or reclassify
+earlier calls. Leave it empty to retain the usual destination, contact
+or employee attribution.
+
+Set **Supervisor** in Odoo user settings for aggregate reporting across
+the selected companies. This does not grant access to new queues, costs,
+recordings, call details or order documents.

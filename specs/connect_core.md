@@ -961,10 +961,17 @@ See ADR-073.
 
 ### Conversation dashboard
 
-`connect.call.call_dashboard(scope, start, end, filters, days)` returns
+`connect.call.call_dashboard(scope, start, end, filters, days, company_report=False)` returns
 current and adjacent previous periods, local-day aggregates, counts,
 leader rankings and list domains. It validates filters, limits ranges to
-366 local dates and uses ORM access rules throughout. The stored
+366 local dates and applies normal record rules to personal views.
+`connect.group_reporting` (Supervisor, implies User and is implied by Admin)
+may request the aggregate-only company view. Validate selected companies
+and employee access as the viewer before aggregation. Scope elevated ORM
+groups to calls assigned to a selected company and a shared or permitted
+contact. Suppress contact and recording filters, drilldowns, record IDs
+and media or cost information. Only the underlying roles confer row
+access. The stored
 `is_call_attempt` and `handled_call` booleans let adapters refine counting.
 The `connect.call_dashboard` client action and registry support optional
 provider panels. See ADR-073.

@@ -284,3 +284,10 @@ your administrator. It does not disclose the amount. An unavailable
 balance check leaves the original call error in place. If the phone
 cannot register after a database move, ask a Connect administrator to
 review the account binding before retrying.
+
+### Queue totals for supervisors
+
+On the Telnyx dashboard select **Company totals**. You can compare queue
+volume, callers who left, timeouts, overflow and waiting time. Queues
+you belong to are named individually. The remaining activity appears in
+**Other queues**. Return to your usual dashboard to open your own calls.

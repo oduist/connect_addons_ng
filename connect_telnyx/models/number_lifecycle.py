@@ -277,9 +277,14 @@ class OrderNumber(models.Model):
                         or existing.is_ignored or not existing.active):
                     raise UserError('Review the existing or ignored number before activation.')
                 existing._lock_number()
+                if existing.routing_company_id and existing.routing_company_id != self.company_id:
+                    raise UserError('This number is already assigned to another company.')
+                if not existing.routing_company_id:
+                    existing.routing_company_id = self.company_id
                 number = existing
             else:
                 number = number.create({'sid': value['id'], 'phone_number': self.phone,
+                                        'routing_company_id': self.company_id.id,
                                         'friendly_name': value.get('customer_reference') or self.phone})
             self.with_context(telnyx_order_internal=INTERNAL).write({'number_id': number.id})
             self.order_id._log('import', user=self.env.uid)

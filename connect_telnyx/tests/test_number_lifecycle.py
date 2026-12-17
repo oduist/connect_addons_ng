@@ -139,6 +139,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
     def test_release_archive_and_repurchase_with_new_id(self):
         purchase = self.purchase()
         purchase.line_ids.action_setup()
+        self.assertEqual(purchase.line_ids.number_id.routing_company_id, purchase.company_id)
         order = self.release()
         self.assertTrue(order._claim())
         order._send_claimed()

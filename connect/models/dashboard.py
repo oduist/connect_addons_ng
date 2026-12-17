@@ -92,7 +92,7 @@ class CallDashboard(models.Model):
                 'summary': summary, 'days': buckets}
 
     @api.model
-    def _dashboard_leaders(self, domain, country=False):
+    def _dashboard_leaders(self, domain, country=False, viewer=None):
         sums = defaultdict(lambda: [0, 0])
         groups = [('contact_country', [])] if country else [
             ('caller_user', [('direction', '=', 'outgoing')]),
@@ -105,8 +105,15 @@ class CallDashboard(models.Model):
                 sums[entity.id][1] += duration or 0
         leaders = sorted(sums, key=lambda uid: (-sums[uid][0], -sums[uid][1], uid))[:8]
         model = 'res.country' if country else 'res.users'
-        visible = self.env[model].with_context(active_test=False).search([('id', 'in', leaders)])
+        env = self.env if viewer is None else viewer.env
+        allowed = [('id', 'in', leaders)]
+        if viewer is not None and not country:
+            allowed.extend([('share', '=', False), ('company_ids', 'in', env.companies.ids)])
+        visible = env[model].with_context(active_test=False).search(allowed)
         names = {r.id: r.display_name for r in visible}
+        if viewer is not None:
+            return [{'id': i, 'name': names[uid], 'count': sums[uid][0], 'seconds': sums[uid][1]}
+                    for i, uid in enumerate(uid for uid in leaders if uid in names)]
         return [{
             'id': uid, 'name': names[uid], 'count': sums[uid][0], 'seconds': sums[uid][1],
             'filter': [('contact_country', '=', uid)] if country else [
@@ -119,11 +126,52 @@ class CallDashboard(models.Model):
         return {}
 
     @api.model
-    def call_dashboard(self, scope='all', start=False, end=False, filters=None, days=7):
+    def _dashboard_company_extra(self, scope, current, previous):
+        """Provider aggregates. Called in the viewer's original environment."""
+        return {}
+
+    @api.model
+    def _company_dashboard(self, scope, filters, base, start, end, zone, length):
+        # Check the context and related entities before elevating aggregation.
+        companies = self.env.companies
+        if not companies or not self.env.su and not companies <= self.env.user.company_ids:
+            raise AccessError('Select a permitted company.')
+        if any(value for key, value in filters.items()
+               if key not in ('direction', 'status', 'employee', 'country')):
+            raise AccessError('Only aggregate filters are available for the company report.')
+        if filters.get('employee') and not self.env['res.users'].search_count([
+                ('id', '=', filters['employee']), ('share', '=', False),
+                ('company_ids', 'in', companies.ids)], limit=1):
+            raise AccessError('Select an employee in the active companies.')
+        domain = base + [('company_id', 'in', companies.ids),
+                         '|', '|', ('partner', '=', False), ('partner.company_id', '=', False),
+                         ('partner.company_id', 'in', companies.ids)]
+        report = self.sudo()
+        current = report._dashboard_series(domain, start, end, zone)
+        previous = report._dashboard_series(domain, start - timedelta(days=length),
+                                            start - timedelta(days=1), zone)
+        now = current.pop('domain')
+        before = previous.pop('domain')
+        for day in current['days'] + previous['days']:
+            day.pop('period', None)
+        return {
+            'aggregate_only': True, 'can_supervise': True,
+            'companies': companies.mapped('display_name'),
+            'current': current, 'previous': previous, 'tz': zone.zone,
+            'employees': report._dashboard_leaders(now, viewer=self),
+            'countries': report._dashboard_leaders(now, country=True, viewer=self),
+            'extra': self._dashboard_company_extra(scope, now, before),
+        }
+
+    @api.model
+    def call_dashboard(self, scope='all', start=False, end=False, filters=None, days=7, company_report=False):
         if not (self.env.su or self.env.user.has_group('connect.group_user')
                 or self.env.user.has_group('connect.group_admin')):
             raise AccessError('Connect access is required.')
         self.check_access('read')
+        supervisor = self.env.su or self.env.user.has_group('connect.group_reporting')
+        if type(company_report) is not bool or company_report and not supervisor:
+            raise AccessError('Company totals require Connect Supervisor access.')
         if type(days) is not int or days not in (1, 7, 30, 90) or (filters is not None and not isinstance(filters, dict)):
             raise ValidationError('Choose a reporting period and valid filters.')
         try:
@@ -137,10 +185,14 @@ class CallDashboard(models.Model):
         except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
             raise ValidationError('Use a valid local date range of up to 366 days.') from None
         report = self.with_context(tz=tz)
-        base = report._dashboard_domain(scope, dict(filters or {}))
+        filters = dict(filters or {})
+        base = report._dashboard_domain(scope, filters.copy())
+        if company_report:
+            return report._company_dashboard(scope, filters, base, start, end, zone, length)
         current = report._dashboard_series(base, start, end, zone)
         previous = report._dashboard_series(base, start - timedelta(days=length), start - timedelta(days=1), zone)
         return {'current': current, 'previous': previous, 'base': base, 'tz': tz,
+                'can_supervise': supervisor, 'aggregate_only': False,
                 'search_view': self.env.ref('connect.view_call_report_search').id,
                 'employees': report._dashboard_leaders(current['domain']),
                 'countries': report._dashboard_leaders(current['domain'], country=True),

@@ -197,3 +197,12 @@ answered employee calls and completed outgoing calls. Employee rankings
 use the caller for outgoing calls and the answering employee for other
 directions. Duration uses the original call and can include waiting time.
 Records without an employee or country still contribute to the totals.
+
+### Company totals for supervisors
+
+Open the dashboard and select **Company totals**. The banner lists the
+companies selected in Odoo. Only conversations assigned to those companies
+are counted. Calls with no company or a contact private to another company
+are excluded. Use a period, direction, status, employee or country to
+compare results. Select **Company totals** again to return to your usual
+dashboard and its call links. Changing the view resets the filters.

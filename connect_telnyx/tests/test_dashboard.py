@@ -1,4 +1,6 @@
-from odoo.exceptions import AccessError
+from unittest.mock import patch
+
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from .common import TelnyxTestCommon
@@ -49,3 +51,66 @@ class TestCallDashboard(TelnyxTestCommon):
         self.assertTrue(older.is_call_attempt)
         self.assertTrue(queued[0].handled_call)
         self.assertEqual(calls.call_dashboard('telnyx', filters=filters)['current']['summary']['total'], 5)
+
+    def test_company_queue_summary_preserves_team_membership(self):
+        manager = self._create_connect_user('telnyx_company_supervisor')
+        self._grant_group(manager.user, 'connect.group_reporting')
+        colleague = self._create_connect_user('telnyx_company_agent')
+        queues = self.env['connect.telnyx.queue']
+        own = queues.create({'name': 'Member queue', 'direct_agents': [(4, manager.id)]})
+        hidden = queues.create({'name': 'Restricted roster', 'direct_agents': [(4, colleague.id)]})
+        other = self.env['res.company'].create({'name': 'Other queue company'})
+        data = {'telnyx_logged': True, 'status': 'completed', 'direction': 'incoming',
+                'routing_company_id': self.env.company.id, 'telnyx_queue_state': 'timeout',
+                'telnyx_queue_seconds': 6, 'telnyx_queue_id': hidden.id}
+        rows = self.env['connect.call'].create([
+            dict(data, telnyx_queue_id=own.id, telnyx_queue_state='answered'),
+            data, dict(data, telnyx_queue_seconds=18), dict(data, routing_company_id=other.id),
+        ])
+        rows.flush_recordset()
+        self.env.cr.execute("UPDATE connect_call SET create_date='2034-05-01 12:00:00' WHERE id IN %s",
+                            [tuple(rows.ids)])
+        rows.invalidate_recordset(['create_date'])
+        viewer = rows.with_user(manager.user).with_context(tz='UTC', allowed_company_ids=[self.env.company.id])
+        opts = {'scope': 'telnyx', 'company_report': True, 'start': '2034-05-01', 'end': '2034-05-01'}
+        report = viewer.call_dashboard(**opts)
+        self.assertEqual(report['current']['summary']['total'], 3)
+        queue = report['extra']['queues']
+        self.assertEqual(queue['summary']['total'], 3)
+        self.assertEqual(queue['summary']['average'], 10)
+        self.assertEqual(queue['summary']['lost'], 2)
+        self.assertEqual({r['name']: r['total'] for r in queue['rows']}, {'Other queues': 2, own.name: 1})
+        self.assertNotIn('Restricted roster', str(report))
+        self.assertTrue(all('filter' not in row and 'capacity' not in row for row in queue['rows']))
+        self.assertFalse(hidden.with_user(manager.user).has_access('read'))
+        self.assertFalse(rows[0].with_user(manager.user).has_access('read'))
+        with self.assertRaises(AccessError):
+            viewer.call_dashboard(filters={'queue': hidden.id}, **opts)
+
+    def test_incoming_did_company_is_captured_before_contact_resolution(self):
+        calls = self.env['connect.call']
+        other = self.env['res.company'].create({'name': 'Other customer company'})
+        contact = self.env['res.partner'].create({
+            'name': 'Private caller', 'company_id': other.id, 'phone': '+12025555050'})
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025555051', 'routing_company_id': self.env.company.id})
+        event = {'CallSid': 'v3:did-company', 'CallStatus': 'ringing', 'Direction': 'inbound',
+                 'From': contact.phone, 'To': number.phone_number}
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
+                patch.object(type(self.env['connect.channel']), '_find_partner', return_value=contact), \
+                patch.object(type(calls), 'register_call'):
+            first = calls.browse(calls._on_telnyx_call_status(event))
+            self.assertEqual(first.routing_company_id, self.env.company)
+            self.assertFalse(first.partner)
+            self.assertEqual(first.channels.company_id, self.env.company)
+            number.sudo().routing_company_id = other
+            calls._on_telnyx_call_status(dict(event, CallStatus='no-answer'))
+            self.assertEqual(first.company_id, self.env.company)
+            second = calls.browse(calls._on_telnyx_call_status(dict(event, CallSid='v3:did-second')))
+            self.assertEqual(second.routing_company_id, other)
+            self.assertEqual(second.partner, contact)
+            next_leg = dict(event, CallSid='v3:outbound-did', Direction='outbound-api')
+            self.assertFalse(calls.browse(calls._on_telnyx_call_status(next_leg)).routing_company_id)
+        actor = self._create_connect_user('other_did_agent')
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            number.sudo().write({'destination': 'user', 'user': actor.id})

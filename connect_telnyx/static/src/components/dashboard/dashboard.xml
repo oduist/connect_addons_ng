@@ -22,7 +22,8 @@
                         <tr t-foreach="q.rows" t-as="row" t-key="row.id">
                             <td class="text-start"><b t-out="row.name"/></td>
                             <td t-foreach="columns" t-as="col" t-key="col.key">
-                                <button class="btn btn-link p-1" t-on-click="() => this.details(row,col)" t-out="row[col.key]"/>
+                                <span t-if="props.report.aggregate_only" class="p-1" t-out="row[col.key]"/>
+                                <button t-else="" class="btn btn-link p-1" t-on-click="() => this.details(row,col)" t-out="row[col.key]"/>
                             </td>
                             <td t-out="duration(row.average)"/>
                             <td t-out="duration(row.finished ? row.longest : null)"/>
@@ -30,7 +31,8 @@
                         <tr class="fw-bold">
                             <td class="text-start">All queues</td>
                             <td t-foreach="columns" t-as="col" t-key="col.key">
-                                <button class="btn btn-link fw-bold p-1" t-on-click="() => this.details(null,col)" t-out="q.summary[col.key]"/>
+                                <span t-if="props.report.aggregate_only" class="p-1" t-out="q.summary[col.key]"/>
+                                <button t-else="" class="btn btn-link fw-bold p-1" t-on-click="() => this.details(null,col)" t-out="q.summary[col.key]"/>
                             </td>
                             <td t-out="duration(q.summary.average)"/><td/>
                         </tr>

@@ -2,17 +2,22 @@
 
 ## Security Groups
 
-Connect defines three security groups:
+Connect defines four security groups.
 
 | Group | XML ID | Purpose |
 |-------|--------|---------|
 | **Connect User** | `connect.group_user` | Read access to calls, messages, recordings. Can make calls and send messages. |
+| **Connect Supervisor** | `connect.group_reporting` | Connect User access and aggregate reports for selected companies. |
 | **Connect Admin** | `connect.group_admin` | Full CRUD on all Connect models. Can configure settings, users, callflows. |
 | **Connect Webhook** | `connect.group_webhook` | Create and read access for webhook-created records. Used by the system webhook user. |
 
 ### Assigning Groups
 
-When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. Admins must be assigned the Connect Admin group manually via Odoo user settings.
+When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. Assign **Supervisor** or **Admin** in Odoo user settings. Supervisors
+can select **Company totals** on the dashboards. They have no additional
+record, recording, cost, mailbox, queue or document access. The role also
+excludes individual contact and recording filters in company totals.
+Use the Odoo company switcher to choose the companies to report on.
 
 ### Users without a Connect group
 

@@ -2,7 +2,7 @@
 import logging
 
 from odoo import fields, models, api
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 from odoo.addons.connect.models.settings import debug
 from .schedule import check_ranges, render_closed
@@ -21,6 +21,11 @@ class Number(models.Model):
     phone_number = fields.Char(required=True)
     active = fields.Boolean(default=True)
     friendly_name = fields.Char()
+    routing_company_id = fields.Many2one(
+        'res.company', string='Inbound company', ondelete='restrict', index=True,
+        groups='connect.group_admin',
+        help='Assign new inbound conversations, including missed calls, to this company. '
+             'Leave empty to infer the company from the destination, contact or employee.')
     destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
@@ -62,6 +67,32 @@ class Number(models.Model):
     @api.constrains('month_from', 'month_to', 'day_from', 'day_to')
     def _check_schedule_ranges(self):
         check_ranges(self)
+
+    @api.constrains('routing_company_id', 'destination', 'user', 'mailbox', 'callflow',
+                    'queue', 'ring_group', 'schedule_id')
+    def _check_inbound_company(self):
+        for rec in self.sudo():
+            company = rec.routing_company_id
+            if not company:
+                continue
+            if not self.env.su and company not in self.env.companies:
+                raise AccessError('Select the inbound company in Odoo first.')
+            resources = [rec.schedule_id.calendar_id.company_id]
+            if rec.destination == 'mailbox':
+                resources.append(rec.mailbox.company_id)
+            if rec.destination == 'callflow':
+                resources.append(rec.callflow.designer_company_id)
+            if any(owner and owner != company for owner in resources):
+                raise ValidationError('The selected resource belongs to another company.')
+            employees = self.env['connect.user'].sudo()
+            if rec.destination == 'user':
+                employees = rec.user
+            elif rec.destination == 'queue' and rec.queue:
+                employees = rec.queue._roster()
+            elif rec.destination == 'ring_group':
+                employees = rec.ring_group.members.employee
+            if any(company not in employee.user.company_ids for employee in employees):
+                raise ValidationError('Choose employees with access to the inbound company.')
 
     @api.model
     def get_number_app(self):
@@ -143,6 +174,9 @@ class Number(models.Model):
             )
 
     def write(self, vals):
+        if ('routing_company_id' in vals and not self.env.su
+                and self.sudo().routing_company_id - self.env.companies):
+            raise AccessError('Activate the current inbound company before changing its assignment.')
         if 'destination' in vals:
             for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group', 'queue', 'mailbox']:
                 if field != vals['destination']:
@@ -273,6 +307,8 @@ class Number(models.Model):
         dialed = request.get('Called') or request.get('To') or ''
         number = self.sudo().search([('phone_number', '=', dialed)], limit=1)
         if number:
+            if number.routing_company_id:
+                number = number.with_context(allowed_company_ids=[number.routing_company_id.id])
             return number.render(request=request, params=params)
         if self.sudo().with_context(active_test=False).search_count([
                 ('phone_number', '=', dialed), '|', ('released_at', '!=', False), ('inbound_paused', '=', True)
