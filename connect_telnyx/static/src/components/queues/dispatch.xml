@@ -46,7 +46,7 @@
                             <div t-else="" class="d-flex gap-2 flex-wrap align-items-center">
                                 <select class="form-select w-auto flex-grow-1" aria-label="Available agent"
                                         t-att-disabled="state.pending"
-                                        t-on-change="ev => state.selected[row.id] = Number(ev.target.value)">
+                                        t-on-change="ev => this.selectAgent(row, ev.target.value)">
                                     <option value="" t-att-selected="!state.selected[row.id]">Choose an agent</option>
                                     <option t-foreach="row.agents" t-as="agent" t-key="agent.id"
                                             t-att-value="agent.id" t-att-selected="state.selected[row.id] === agent.id"

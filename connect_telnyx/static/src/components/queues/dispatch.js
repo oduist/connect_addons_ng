@@ -5,6 +5,7 @@ import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
 import { duration } from "@connect/components/dashboard/metrics"
+import { availableAgent, keepSelections } from "./dispatch_selection"
 
 const MODEL = "connect.telnyx.queue"
 
@@ -41,20 +42,17 @@ export class DispatchBoard extends Component {
         s.loading = true
         try {
             const result = await this.orm.call(MODEL, "dispatch_board", [[this.queue]])
-            const selected = {}
-            for (const row of result.rows) {
-                const previous = s.rows.find(r => r.id === row.id)
-                const id = s.selected[row.id]
-                if (previous?.index === row.index && row.agents.some(a => a.id === id)) {
-                    selected[row.id] = id
-                }
-            }
+            const selected = keepSelections(s.rows, result.rows, s.selected)
             Object.assign(s, result, { selected, stale: false })
         } catch {
             Object.assign(s, { selected: {}, rows: [], stale: true })
         } finally {
             s.loading = false
         }
+    }
+
+    selectAgent(row, value) {
+        this.state.selected[row.id] = availableAgent(row, value)
     }
 
     async offer(row) {
