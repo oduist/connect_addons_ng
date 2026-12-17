@@ -125,3 +125,23 @@ first closed branch, or the most recent open check if no branch closed.
 Save only its reason, the type of route and the time of the check. Calendar
 names, holiday notes and private resource IDs do not belong in call reports.
 Existing calls without that evidence remain unclassified.
+
+## Completion can arrive before the number application
+
+In the acceptance lab a signed completion without a direction arrived
+before the signed inbound application request for the same channel.
+An outbound API leg and an inbound leg had the same caller and destination.
+Guessing from the pair of numbers would have moved both calls into one
+company. Replaying a late application request would also have restarted
+the routing logic after hangup.
+
+For a new directionless terminal root addressed to a company-owned DID,
+remember the prospective company on that channel. Keep the usual
+outbound ledger fallback and defer document matching, creation and
+notifications for that ambiguous leg. Other providers keep their normal
+registration behavior. Only a signed inbound application request for the
+same root and parties can confirm the snapshot. Match the caller in the
+original company and register the completed call once without reopening
+it or running the dial plan. Never backfill from a subsequent owner of
+the number. An operator edit, a linked call or missing proof leaves the
+original attribution alone.
