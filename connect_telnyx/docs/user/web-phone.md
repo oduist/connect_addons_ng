@@ -201,3 +201,25 @@ Select **+** beside the count or **New opportunity**, **New task** or
 another available action to open a form for that contact. Save or discard
 it to return to the phone. Employee records are available for viewing
 through HR. The counters refresh after you close a form.
+
+## Check the phone and practise
+
+Select the connection label in the phone header to open **Phone checks**.
+**Ready** indicates a registered web phone. **Offline** indicates a network
+problem. Wait for reconnection or select **Reconnect** when idle.
+Use **Test microphone** and speak for three seconds. The browser releases
+the microphone when the check ends or the dialog closes. **Play test sound**
+checks your speakers independently.
+
+Desktop alerts are optional. Enable them here and grant browser permission.
+A hidden tab can show an incoming-call alert without disclosing the number
+or name. When your browser blocks alerts, keep the phone open in Odoo.
+During a call, **Mini phone** opens a small window or a compact in-page
+panel, depending on browser support. Use **Expand** to return. Closing the
+mini window leaves the call active.
+
+A **Practice** badge means the browser simulates calls locally. Dial any
+number or select **Simulate incoming call** in Phone checks. Practise
+answering, holding, muting, switching lines and ending a call. No carrier
+is contacted and practice calls do not enter history. Odoo edits outside
+the simulated call still save real records.

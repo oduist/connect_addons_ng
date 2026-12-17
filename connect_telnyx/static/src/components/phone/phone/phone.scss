@@ -57,8 +57,31 @@
       margin-left: 5px;
     }
 
-    .o_header_close {
+    button.o_tnx_health, button.o_tnx_picture {
+      display: inline-flex;
+      gap: 5px;
+      align-items: center;
+      border: none;
+      color: white;
+      border-radius: 4px;
+      font-size: 11px;
+      padding: 1px 5px;
+      background: rgba(0,0,0,.2);
+      margin: -2px 3px 0;
+      .fa { margin: 0; }
+      &:hover { background: rgba(0,0,0,.38); }
+    }
+
+    button.o_tnx_health {
       margin-left: auto;
+      .fa { font-size: 8px; color: #ffce68; }
+      &[data-status="ready"] .fa { color: #78ebc5; }
+      &[data-status="error"] .fa, &[data-status="offline"] .fa { color: #ffa89f; }
+      &[data-status="practice"] { background: #ffda8b; color: #50370d; font-weight: 600; .fa { color: #83550b; } }
+    }
+
+    .o_header_close {
+      margin-left: 6px;
       margin-right: 2px;
       cursor: pointer;
     }

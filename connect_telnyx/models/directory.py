@@ -189,7 +189,7 @@ class Directory(models.Model):
 
     @api.model
     def telnyx_number_card(self, number, partner_id=None, country=None):
-        self._telnyx_operator()
+        practice = self._telnyx_operator().telnyx_practice
         number = self._telnyx_normal_number(number, country)
         if number.startswith('*'):
             raise ValidationError('Enter a phone number to see its history.')
@@ -208,8 +208,10 @@ class Directory(models.Model):
             'number': number,
             'partner': {'id': partner.id, 'name': partner.display_name} if partner else False,
             'create': not partner and partners.has_access('create'),
-            'mail': bool(partner and partner.email and self.env['mail.compose.message'].has_access('create')),
-            'sms': bool(partner and self.env['sms.composer'].has_access('create')),
+            'practice': practice,
+            'mail': bool(not practice and partner and partner.email
+                         and self.env['mail.compose.message'].has_access('create')),
+            'sms': bool(not practice and partner and self.env['sms.composer'].has_access('create')),
             'documents': [
                 {key: doc[key] for key in ('key', 'count', 'create', 'label')}
                 for doc in partner._connect_contact_documents()

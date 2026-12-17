@@ -1118,3 +1118,18 @@ resolves one bridge key again and returns a single visible ID, a domain
 for the native selection dialog or context for the creation form. Unknown
 keys, stale contacts and forbidden actions raise the same access error.
 The frontend uses normal Odoo views and reloads the card after closing.
+
+## Practice and web phone readiness (ADR-075)
+
+`connect.user.telnyx_practice` excludes primary SIP and browser phones,
+credentials and additional devices. The token response uses
+`{practice: true, token: false}` and no callback methods are available.
+A local PracticePhone emits normal line notifications without loading the
+SDK. A failed live registration returns a generic error to the browser.
+
+The phone reports network and SDK states, ignores stale clients and
+does not rebuild the client mid-call. Checks local to the browser include
+microphone level, speaker, opt-in anonymous desktop notifications and
+Document Picture-in-Picture with an in-page fallback. The SDK and media
+stay in the owner document. Incoming contact resolution uses the operator
+directory rather than service-account headers.

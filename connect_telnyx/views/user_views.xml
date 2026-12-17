@@ -115,6 +115,11 @@
                                     groups="connect.group_admin"/>
                         </group>
                         <group string="Web Phone">
+                            <field name="telnyx_practice" groups="connect.group_admin"/>
+                            <div class="alert alert-info" colspan="2" role="status" invisible="not telnyx_practice"
+                                 groups="connect.group_admin">
+                                Calls are simulated in this browser. Odoo records and activity edits are real.
+                            </div>
                             <field name="telnyx_client_enabled" string="Enabled"/>
                             <field name="telnyx_client_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_client_ring_timeout" string="Ring Timeout"

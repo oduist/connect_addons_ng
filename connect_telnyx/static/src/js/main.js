@@ -35,13 +35,10 @@ export const phoneService = {
         const pathname = document.location.pathname
         if (pathname.includes("/odoo")) {
             const token_data = await orm.call('connect.user', 'get_telnyx_client_token')
-            if (token_data.token) {
+            if (token_data.token || token_data.practice || token_data.error) {
                 let bus = new EventBus()
                 sysTrayRegistry.add('connectTelnyxPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
                 mainComponents.add('connectTelnyxPhone', {Component: Phone, props: {bus, token_data}})
-            }
-            else if (token_data.error) {
-                console.warn(token_data.error)
             }
             else {
                 console.log('Telnyx Web Phone is not enabled for user.')

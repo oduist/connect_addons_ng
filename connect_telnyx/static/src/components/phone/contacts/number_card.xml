@@ -19,7 +19,7 @@
                             t-on-click="() => this.open('res.partner', card.partner.id)">Open contact</button>
                     <button t-elif="card.create" class="btn btn-secondary"
                             t-on-click="() => this.open('res.partner', false, {default_phone: card.number})">Create contact</button>
-                    <button t-if="!props.busy" class="btn btn-secondary" t-on-click="manual">Log a call</button>
+                    <button t-if="!props.busy and !card.practice" class="btn btn-secondary" t-on-click="manual">Log a call</button>
                     <button t-if="card.mail" class="btn btn-secondary" t-on-click="() => this.compose(false)" aria-label="Email">
                         <i class="fa fa-envelope-o me-1" aria-hidden="true"/>Email
                     </button>

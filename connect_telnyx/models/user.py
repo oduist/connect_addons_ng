@@ -71,6 +71,10 @@ class User(models.Model):
         default=lambda self: self._default_telnyx_domain(),
     )
     telnyx_sip_enabled = fields.Boolean('Telnyx SIP Phone Enabled')
+    telnyx_practice = fields.Boolean(
+        'Practice phone', copy=False,
+        help='Simulate calls locally in this browser without a carrier connection. '
+             'Use a separate training user with no live phones or credentials.')
     telnyx_sip_priority = fields.Selection(
         [('1', '1'), ('2', '2')], required=True, default='2',
         string='Telnyx SIP priority',
@@ -244,6 +248,17 @@ class User(models.Model):
     def _pbx_number_fields(self):
         return super()._pbx_number_fields() + ['telnyx_exten_number']
 
+    @api.constrains('telnyx_practice', 'telnyx_sip_enabled', 'telnyx_client_enabled',
+                    'telnyx_client_credential_sid', 'telnyx_sip_credential_sid',
+                    'telnyx_client_username', 'telnyx_sip_username')
+    def _check_practice_phone(self):
+        for employee in self.filtered('telnyx_practice'):
+            if (employee.telnyx_client_enabled or employee.telnyx_sip_enabled
+                    or employee.telnyx_client_credential_sid or employee.telnyx_sip_credential_sid
+                    or employee.telnyx_client_username or employee.telnyx_sip_username):
+                raise ValidationError('Use a training employee without enabled phones or carrier credentials.')
+            employee._check_linked_telnyx_devices()
+
     @api.constrains('telnyx_sip_enabled', 'telnyx_client_enabled', 'telnyx_domain')
     def _check_telnyx_account(self):
         for rec in self:
@@ -315,6 +330,8 @@ class User(models.Model):
     def _create_telnyx_credential(self, channel, client=None):
         """Create one telephony credential (channel: 'sip' or 'client')."""
         self.ensure_one()
+        if self.telnyx_practice:
+            raise ValidationError('Practice phones do not use Telnyx credentials.')
         # Concurrent browser tabs must serialize before the external create.
         # Let Odoo retry a stale snapshot before any remote side effect.
         sid_field = f'telnyx_{channel}_credential_sid'
@@ -419,6 +436,9 @@ class User(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('telnyx_practice'):
+                vals.setdefault('telnyx_client_enabled', False)
         recs = super().create(vals_list)
         if not self.env.context.get('no_telnyx_create'):
             if self.env['connect.settings'].get_param('telnyx_auto_sync'):
@@ -691,6 +711,8 @@ class User(models.Model):
             if not user:
                 logger.info("User %s not found!", self.env.user.id)
                 return {'token': False}
+            if user.telnyx_practice:
+                return {'token': False, 'practice': True}
             if not user.telnyx_client_enabled:
                 logger.info(
                     "Telnyx client for user %s not enabled!",
@@ -714,9 +736,10 @@ class User(models.Model):
             }
         except TransactionRollbackError:
             raise
-        except Exception as e:
-            logger.exception('Error getting Telnyx JWT:')
-            return {'error': str(e)}
+        except Exception as error:
+            logger.warning('Telnyx web phone registration failed (%s)', type(error).__name__)
+            return {'token': False, 'error': self.env._(
+                'The phone could not register. Retry or ask your administrator to check Telnyx.')}
 
     def _telnyx_credential_uri(self, username, headers=None):
         """SIP URI used to ring one of this user's telephony credentials.

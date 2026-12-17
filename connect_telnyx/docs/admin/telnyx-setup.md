@@ -1058,3 +1058,21 @@ and subscriptions. Helpdesk and Subscriptions require Odoo Enterprise.
 Check the document's customer or work contact, employee access and selected
 companies if records are missing. A matching telephone number alone never
 adds a business record to the list.
+
+## Set up a practice phone
+
+Create a separate Connect employee for training. In the Telnyx page keep
+both **Primary phone** and **Enabled** under Web Phone off. Select
+**Practice phone**, save and reload Odoo as that employee. The training
+phone needs no Telnyx account. It cannot coexist with SIP or browser
+credentials, paired devices or pending invitations. No credentials are
+revoked automatically. Keep other providers disabled on a training account.
+
+Only the Telnyx phone is simulated. Use synthetic data and separate
+training users. Odoo form saves, messages elsewhere in Odoo, activity
+updates and manual call entries are real.
+
+A configured live phone keeps the **Phone checks** button available on
+registration failure. Check the HTTPS origin, sound permissions, account
+and domain, then reconnect when idle. Do not refresh an active call to
+test reconnection.

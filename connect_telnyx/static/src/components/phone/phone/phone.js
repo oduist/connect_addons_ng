@@ -2,6 +2,9 @@
 "use strict"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {PhoneLines} from "./lines"
+import {PracticePhone} from "./practice"
+import {PhoneChecks} from "./checks"
+import {MiniPhone} from "./mini"
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
@@ -10,9 +13,10 @@ import {Favorites} from "@connect_telnyx/components/phone/favorites/favorites"
 import {NumberCard} from "@connect_telnyx/components/phone/contacts/number_card"
 import {Contacts} from "@connect_telnyx/components/phone/contacts/contacts"
 import {setFocus} from "@connect_telnyx/js/utils"
-import {Component, useState, useRef, onWillStart, onMounted} from "@odoo/owl"
+import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount, useExternalListener} from "@odoo/owl"
 import {useDebounced} from "@web/core/utils/timing"
 import {user} from "@web/core/user"
+import {session as odooSession} from "@web/session"
 import {_t} from "@web/core/l10n/translation"
 
 const uid = user.userId
@@ -50,6 +54,9 @@ export class Phone extends Component {
         super(...arguments)
         this.bus = this.props.bus
         this.token = this.props.token_data.token
+        this.practice = Boolean(this.props.token_data.practice)
+        this.alertKey = "connect_telnyx_alerts:" + odooSession.db + ":" + uid
+        this.mini = new MiniPhone(this)
         this.sipDomain = this.props.token_data.sip_domain
         this.callStatus = {
             NoAnswer: 'noanswer',
@@ -75,6 +82,12 @@ export class Phone extends Component {
         }
         this.title = 'Connect Phone'
         this.state = useState({
+            health: {
+                online: navigator.onLine, busy: false, retrying: false, status: "connecting",
+                label: _t("Connecting"), detail: "",
+                desktop: localStorage.getItem(this.alertKey) === "1" && window.Notification?.permission === "granted",
+                denied: window.Notification?.permission === "denied",
+            },
             isActive: true,
             isDisplay: false,
             isDisplayLastState: false,
@@ -199,8 +212,26 @@ export class Phone extends Component {
             }
         }, 220)
 
+        useExternalListener(window, "online", () => this._onBrowserOnline())
+        useExternalListener(window, "offline", () => {
+            this.state.health.online = false
+            if (!this.practice) this._health("offline")
+        })
+        onPatched(() => this.mini.sync())
+        onWillUnmount(() => {
+            clearTimeout(this.registrationTimer)
+            clearTimeout(this.recoveryTimer)
+            this.mini.close()
+            this.desktopAlert?.close()
+        })
         onWillStart(async () => {
-            await loadJS('/connect_telnyx/static/src/lib/telnyx-webrtc.js')
+            if (!this.practice) {
+                try {
+                    await loadJS('/connect_telnyx/static/src/lib/telnyx-webrtc.js')
+                } catch {
+                    this._health("error", _t("Unable to load the phone software. Check the network and reload."))
+                }
+            }
 
             this.bus.addEventListener('busTelnyxCard', ({detail}) => this._showNumberCard(detail.number, detail.partner))
             this.bus.addEventListener('busTelnyxNormalized', ({detail}) => {
@@ -216,8 +247,6 @@ export class Phone extends Component {
             this.bus.addEventListener('busPhoneToggleDisplay', ({detail}) => this._busPhoneToggleDisplay(detail))
 
             this.bus.addEventListener('busPhoneHangUp', ({detail}) => this._busPhoneHangUp(detail))
-
-            window.addEventListener("online", () => this._onBrowserOnline())
 
             window.addEventListener("beforeunload", (event) => {
                 if (this.session) {
@@ -319,7 +348,7 @@ export class Phone extends Component {
     async prepareCall(props) {
         if (this.session || this.state.switchPending || this.state.handoff || this.choosingDevice) return
         if (!props.phone) return
-        if ((props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
+        if (!this.practice && (props.choose || mobileDialer()) && !String(props.phone).startsWith('*')) {
             this.choosingDevice = true
             const displayed = this.state.isDisplay
             try {
@@ -350,30 +379,90 @@ export class Phone extends Component {
         this.notify(currentCallStatus.toUpperCase(), {sticky: false})
     }
 
-    async updateToken() {
+    _health(status, detail = "") {
+        const labels = {
+            connecting: _t("Connecting"), ready: _t("Ready"), offline: _t("Offline"),
+            error: _t("Unavailable"), practice: _t("Practice"), reconnecting: _t("Reconnecting"),
+        }
+        Object.assign(this.state.health, {status, label: labels[status], detail})
+        if (status !== "connecting") clearTimeout(this.registrationTimer)
+    }
+
+    _checks() {
+        this.dialog.add(PhoneChecks, {
+            health: this.state.health, practice: this.practice,
+            incoming: () => { if (this.practice && !this.session) this.userAgent.incoming() },
+            desktop: () => this._desktopAlerts(),
+            retry: () => this.updateToken(true),
+        })
+    }
+
+    async _desktopAlerts() {
+        const health = this.state.health
+        if (health.desktop) {
+            health.desktop = false
+            this.desktopAlert?.close()
+        } else {
+            try {
+                health.desktop = (await Notification.requestPermission()) === "granted"
+            } catch {
+                health.desktop = false
+            }
+            health.denied = !health.desktop
+        }
+        localStorage.setItem(this.alertKey, health.desktop ? "1" : "0")
+    }
+
+    _ringAlert(line) {
+        if (!document.hidden || !this.state.health.desktop || line.headers.get("autoAnswer") === "yes") return
+        try {
+            this.desktopAlert?.close()
+            this.desktopAlert = new Notification(this.practice ? _t("Practice call") : _t("Incoming call"), {
+                body: _t("Open the Connect phone to answer."), tag: this.alertKey, silent: true,
+            })
+            this.desktopAlert.onclick = () => {
+                if (line.ended || line.accepted) return
+                window.focus()
+                this.state.isDisplay = true
+                this.desktopAlert.close()
+            }
+        } catch {
+            this.state.health.denied = true
+        }
+    }
+
+    async updateToken(force = false) {
+        if (this.practice || this.session || !navigator.onLine || this.state.health.retrying) return
         // TelnyxRTC has no in-place token update: fetch a fresh login
         // token and re-initialize the client.
         const now = (new Date()).getTime()
-        if (now - this.lastTokenRefresh < 10000) {
+        if (!force && now - this.lastTokenRefresh < 10000) {
             return
         }
         this.lastTokenRefresh = now
-        const {token, error} = await this.orm.call('connect.user', 'get_telnyx_client_token')
-        if (error) {
-            this.notifyError(error)
-            return
-        }
-        if (token) {
+        this.state.health.retrying = true
+        try {
+            const {token, error, sip_domain} = await this.orm.call('connect.user', 'get_telnyx_client_token')
+            if (this.session) return
+            if (!token) {
+                this._health("error", error || _t("The web phone is disabled. Reload after checking your settings."))
+                return
+            }
             this.token = token
+            this.sipDomain = sip_domain
             if (this.userAgent) {
+                const old = this.userAgent
+                this.userAgent = null
                 try {
-                    await this.userAgent.disconnect()
-                } catch (error) {
-                    console.warn('Telnyx client disconnect failed:', error)
-                }
+                    await old.disconnect()
+                } catch { /* The socket may already be closed. */ }
             }
             this.sipRegistered = false
             this.initUserAgent()
+        } catch {
+            this._health("error", _t("Could not reach Odoo. Check your connection and retry."))
+        } finally {
+            this.state.health.retrying = false
         }
     }
 
@@ -382,6 +471,21 @@ export class Phone extends Component {
         if (!self.state.isActive) {
             return
         }
+        if (self.practice) {
+            self.userAgent = new PracticePhone(update => self._onTelnyxNotification(update))
+            self._health("practice", _t("Local simulation. No Telnyx registration."))
+            return
+        }
+        if (!navigator.onLine) return self._health("offline")
+        if (!window.TelnyxWebRTC?.TelnyxRTC || !window.RTCPeerConnection || !window.isSecureContext) {
+            return self._health("error", _t("Use a WebRTC browser over HTTPS. Reload if the phone failed to load."))
+        }
+        if (!self.token) return self._health("error", self.props.token_data.error)
+        self._health("connecting")
+        clearTimeout(self.registrationTimer)
+        self.registrationTimer = setTimeout(() => {
+            if (!self.sipRegistered) self._health("error", _t("No registration response. Check the network and retry."))
+        }, 15000)
 
         const options = {
             login_token: self.token,
@@ -390,25 +494,30 @@ export class Phone extends Component {
         if (!self.state.isSoundMute) {
             options.ringtoneFile = '/connect_telnyx/static/src/sounds/incoming-call.mp3'
         }
-        self.userAgent = new TelnyxWebRTC.TelnyxRTC(options)
-        self.userAgent.remoteElement = 'connect-telnyx-remote-audio'
-        self.userAgent.enableMicrophone()
-
-        self.userAgent.on('telnyx.ready', () => {
+        try {
+            self.userAgent = new TelnyxWebRTC.TelnyxRTC(options)
+            self.userAgent.remoteElement = 'connect-telnyx-remote-audio'
+            self.userAgent.enableMicrophone()
+        } catch {
+            return self._health("error", _t("The browser could not start the phone. Check WebRTC support."))
+        }
+        const client = self.userAgent
+        client.on('telnyx.ready', () => {
+            if (client !== self.userAgent) return
             self.sipRegistered = true
             self._onTelnyxConnected()
         })
 
         self.userAgent.on('telnyx.error', (error) => {
-            self._onTelnyxError(error)
+            if (client === self.userAgent) self._onTelnyxError(error)
         })
 
         self.userAgent.on('telnyx.notification', (notification) => {
-            self._onTelnyxNotification(notification)
+            if (client === self.userAgent) self._onTelnyxNotification(notification)
         })
 
-        self.userAgent.connect().catch((error) => {
-            console.error('Telnyx client connect failed:', error)
+        self.userAgent.connect().catch(() => {
+            if (client === self.userAgent) self._health("error", _t("Telnyx could not be reached. Retry the connection."))
         })
     }
 
@@ -418,10 +527,14 @@ export class Phone extends Component {
         // Call failures carry the call id; connection failures do not.
         const isCallError = Boolean(envelope && envelope.callId)
         if (!isCallError && TELNYX_RECONNECTING_ERRORS.includes(code) && !error.fatal) {
-            console.warn('Telnyx connection interrupted, the client reconnects:', error)
+            this.sipRegistered = false
+            this._health(navigator.onLine ? "reconnecting" : "offline")
             return
         }
-        console.error('Telnyx client error:', envelope)
+        if (!isCallError) {
+            this.sipRegistered = false
+            this._health("error", _t("Check the network and phone configuration."))
+        }
         if (this.state.inCall && !this.session) {
             this.endCall()
         }
@@ -471,6 +584,8 @@ export class Phone extends Component {
 
     _onTelnyxConnected() {
         this.connectionRecovering = false
+        clearTimeout(this.recoveryTimer)
+        this._health("ready", _t("Registered with Telnyx."))
         // The phone is back: a "connection lost" error still on screen is
         // no longer true.
         if (this.closeConnectionError) {
@@ -480,6 +595,13 @@ export class Phone extends Component {
     }
 
     _onBrowserOnline() {
+        this.state.health.online = true
+        if (this.practice) return
+        this._health(this.sipRegistered ? "ready" : "reconnecting")
+        clearTimeout(this.recoveryTimer)
+        this.recoveryTimer = setTimeout(() => {
+            if (!this.session && !this.sipRegistered) this.updateToken(true)
+        }, 6500)
         // Once the client has given up, the SDK no longer retries: rebuild
         // it when the network returns.
         if (this.connectionRecovering || this.closeConnectionError) {
@@ -503,6 +625,7 @@ export class Phone extends Component {
                 syncHold(this, line, true)
                 break
             case 'active':
+                this.desktopAlert?.close()
                 if (!line.accepted) {
                     clearTimeout(line.answerTimeout)
                     line.accepted = true
@@ -556,6 +679,7 @@ export class Phone extends Component {
     _finishLine(line) {
         const active = this.session === line
         if (!this.lines.remove(line)) return
+        this.desktopAlert?.close()
         if (!this.state.handoff) this._forgetConsultation()
         if (!active) {
             this._showLines()
@@ -739,15 +863,7 @@ export class Phone extends Component {
         }
         const line = this.lines.attach(call)
         if (!line) return
-        const partner = Number(line.headers.get('Partner'))
-        if (Number.isInteger(partner) && partner > 0) {
-            line.isPartner = true
-            line.callerId = {
-                partnerId: partner, partnerName: line.headers.get('CallerName'),
-                partnerIconUrl: this.computePartnerIconUrl(partner),
-                partnerUrl: this.computePartnerUrl(partner), phoneNumber: line.number,
-            }
-        }
+        this._ringAlert(line)
         if (this.session) {
             this.state.showSecondDial = false
             this.state.isDisplay = true
@@ -758,7 +874,8 @@ export class Phone extends Component {
             this._activate(line)
             if (line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
         }
-        if (!line.isPartner) this._resolveCaller(line)
+        // A webhook may see contacts hidden from this employee.
+        if (!this.practice) this._resolveCaller(line)
     }
 
     setIncomingVolume() {
@@ -796,6 +913,10 @@ export class Phone extends Component {
 
     makeCall(props) {
         if (this.lines.full || (this.session && !this.session.held)) return
+        if (!this.practice && (!this.sipRegistered || !navigator.onLine)) {
+            this.notification.add(_t("Phone is not registered. Open Phone checks to reconnect."), {type: "warning"})
+            return
+        }
         let phone = String(props.phone)
         if (/^[0-9]{9,}$/.test(phone)) phone = '+' + phone
         const route = props.code || phone
@@ -820,6 +941,7 @@ export class Phone extends Component {
     }
 
     startCall() {
+        this.state.health.busy = true
         this.state.inCall = true
         this.state.isDialingPanel = true
         this.state.isContacts = false
@@ -831,6 +953,7 @@ export class Phone extends Component {
     }
 
     async endCall() {
+        this.state.health.busy = false
         this.state.isHeld = false
         this.state.holdPending = false
         this.state.forwardPending = false
@@ -865,6 +988,7 @@ export class Phone extends Component {
         this.state.xTransferTo = ''
         this.state.xTransferInfo = ''
         this.state.xTransferPartner = false
+        if (this.connectionRecovering && navigator.onLine) this.updateToken(true)
     }
 
     _openPartner(id) {
@@ -945,6 +1069,7 @@ export class Phone extends Component {
     }
 
     toggleDisplay() {
+        if (this.mini.root) return this.mini.close()
         if (this.state.isActive) {
             this.state.isDisplay = !this.state.isDisplay
             if (this.state.inCall) {

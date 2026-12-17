@@ -59,7 +59,7 @@ class Employee(models.Model):
     def _telnyx_call_methods(self):
         """Internal routing choices. Never return the SIP addresses over RPC."""
         self.ensure_one()
-        if not self.active or not self.user.active or self.user.share:
+        if self.telnyx_practice or not self.active or not self.user.active or self.user.share:
             return {}
         flows = self.env['connect.telnyx.user_callflow'].search([
             ('user', '=', self.id), ('callflow_type', 'in', ('client', 'sip'))], order='prio, id')
@@ -162,13 +162,16 @@ class Device(models.Model):
     def _usable(self):
         self.ensure_one()
         employee = self.employee_id
-        return (self.state == 'active' and self.username and employee.active and employee.user.active
+        return (self.state == 'active' and self.username and not employee.telnyx_practice
+                and employee.active and employee.user.active
                 and not employee.user.share and self.company_id in employee.user.company_ids
                 and self.connection_sid == employee.telnyx_domain.sid
                 and self.env['connect.settings']._telnyx_binding_state() == 'ready')
 
     def _check_employee(self):
         employee = self.employee_id.sudo()
+        if employee.telnyx_practice:
+            raise UserError('Practice phones cannot be paired with SIP devices.')
         if (not employee.active or not employee.user.active or employee.user.share
                 or self.company_id not in employee.user.company_ids or not employee.telnyx_domain.sid):
             raise UserError('Choose an active employee in this company with a provisioned Telnyx domain.')
