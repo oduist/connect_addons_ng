@@ -14,6 +14,7 @@ class UserCallflowCall(models.Model):
     call = fields.Many2one('connect.call', required=True, ondelete='cascade')
     callflow = fields.Many2one('connect.telnyx.user_callflow', required=True, ondelete='cascade')
     dial_sid = fields.Char()
+    parallel_devices = fields.Char()
     outcome = fields.Selection(DIAL_OUTCOMES + [('offline', 'Not registered')])
 
     def _record_outcome(self, request, reason):
@@ -38,7 +39,18 @@ class UserCallflowCall(models.Model):
         pending = self.filtered(lambda item: not item.outcome)[:1]
         if pending:
             return pending
+        if any(self.mapped('parallel_devices')):
+            return self.browse()
         deadline = monotonic() + REGISTRATION_BUDGET
+        if not self and callflows and callflows[0].user.telnyx_ring_strategy == 'parallel':
+            eligible = callflows.filtered(lambda f: not f.user._telnyx_device_offline(
+                f.user[f'telnyx_{f.callflow_type}_username'], deadline))
+            attempt = self.create({
+                'call': call.id, 'callflow': (eligible or callflows)[0].id,
+                'parallel_devices': ','.join(eligible.mapped('callflow_type')),
+                'outcome': False if eligible else 'offline',
+            })
+            return attempt if eligible else self.browse()
         for flow in callflows - self.callflow:
             offline = False
             if flow.callflow_type in ('sip', 'client'):

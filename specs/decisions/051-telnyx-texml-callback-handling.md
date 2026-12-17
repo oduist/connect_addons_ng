@@ -178,3 +178,23 @@ one employee. Never advance on an answered leg or after caller hangup.
 Include the attempt ID in the direct Dial action URL so a retry without a
 child SID can still be correlated. Accept it only within the call and user
 already selected by the webhook. Older URLs continue to use the child SID.
+
+## Employee availability, simultaneous ringing and backup
+
+A future UTC DND deadline represents an intentional refusal. Use the busy
+rule before a direct or salesperson Dial and omit that person from group
+and AI transfer candidates. Re-evaluate the deadline for new calls without
+a scheduled job. Preserve the outcome of an already outstanding Dial.
+
+Keep sequential ringing as the upgrade default. Simultaneous ringing uses
+one TeXML Dial and one attempt with a snapshot of the device types, because
+only the combined Dial result is authoritative. Never advance to a second
+device after a simultaneous attempt. Keep the existing salesperson and
+group Dials independent.
+
+External fallback is an explicit, potentially billable administrator choice.
+Read the target only from the employee configuration. Require a live tracked
+call, a valid outbound caller ID and a fixed E.164 target. Reject calls to
+the original parties and local DIDs to prevent repeated forwarding through
+the public network. The backup Dial is terminal and inherits the duration
+and recording policy. Never use webhook digits to choose an external target.

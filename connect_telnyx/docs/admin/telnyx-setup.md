@@ -362,7 +362,7 @@ If devices report different results, **On No Answer** takes precedence over
 **When Busy**, followed by **When Unreachable**. A failed attempt alone
 does not establish that the employee is offline.
 
-Choose **Use default**, **Voicemail**, **AI Assistant**, **Extension** or
+Choose **Use default**, **Voicemail**, **AI Assistant**, **Extension**, **Backup phone** or
 **Hang up** for each rule. For **Extension**, select a different configured
 Telnyx extension in **Forward to**. Avoid forwarding back to the same user.
 
@@ -379,6 +379,25 @@ AI Assistant**. All AI rules for the user share this assistant.
 The assistant introduces itself by the user's name and asks what the caller
 needs. The assistant audio, Telnyx AI transcript, and summary are attached to
 the original call record. Access requires the call's company and caller contact.
+
+### Control employee availability and ringing
+
+Set **Do Not Disturb Until** under **Call Settings** in the administrator’s
+local time. Until then, direct calls and assigned salesperson calls use
+**When Busy**. Ring groups and AI transfers skip the employee. Clear the
+date to resume early. Existing calls stay connected.
+
+Under **Telnyx Phone → Direct Calls**, keep **In priority order** to use
+separate SIP and web timeouts. Choose **Simultaneously** to dial both
+devices with a **Shared Ring Timeout**. Telnyx returns one combined result.
+Ring timeouts are in seconds, from 5 through 120.
+
+Select **Backup phone** on one or more employee rules to try the same
+external **Backup Number** in E.164 format. Configure a personal or default
+Telnyx outbound caller ID. The outbound leg can incur charges, follows the
+employee’s recording policy and ends the call when it finishes. Odoo blocks
+the original caller, original destination and locally managed Telnyx numbers.
+Use an extension for another person on this PBX.
 
 ### Route calls by working hours
 

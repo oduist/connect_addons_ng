@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 from contextlib import ExitStack
+from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import parse_qs
 from xml.etree import ElementTree
 
+from odoo import fields
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
@@ -173,6 +175,95 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
                              autospec=True, return_value={'registered': True})
         self.registration = check.start()
         self.addCleanup(check.stop)
+
+    def test_dnd_deadline_and_transfer(self):
+        now = fields.Datetime.now()
+        self.owner.write({'telnyx_dnd_until': now + timedelta(hours=1),
+                          'telnyx_busy_action': 'voicemail'})
+        self.assertIn('<Record', self.owner.telnyx_render(self._request()))
+        self.assertFalse(self.owner._telnyx_transfer_target())
+        self.registration.assert_not_called()
+        self.owner.telnyx_dnd_until = now
+        self.assertIn('<Dial', self.owner.telnyx_render(self._request()))
+
+    def test_dnd_salesperson_and_group(self):
+        self.owner.write({'telnyx_dnd_until': fields.Datetime.now() + timedelta(days=1),
+                          'telnyx_busy_action': 'voicemail'})
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'DND', 'route_to_salesperson': True, 'ring_users': [(4, self.owner.id)],
+        })
+        result = str(flow.render(self._request()))
+        self.assertIn('<Record', result)
+        self.assertNotIn('<Dial', result)
+        self.assertFalse(flow._get_ring_uris(flow.ring_users, self.call.caller))
+        self.registration.assert_not_called()
+
+    def test_parallel_single_dial_and_no_redial(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
+            'telnyx_ring_strategy': 'parallel', 'telnyx_parallel_timeout': 11,
+            'telnyx_no_answer_action': 'voicemail', 'record_calls': True,
+        })
+        xml = self.owner.telnyx_render(self._request())
+        root = ElementTree.fromstring(xml)
+        self.assertEqual(len(root.findall('Dial')), 1)
+        self.assertEqual(len(root.findall('Dial/Sip')), 2)
+        self.assertEqual(root.find('Dial').get('timeout'), '11')
+        self.assertEqual(root.find('Dial').get('record'), 'record-from-answer-dual')
+        self.assertIn('X-Partner', xml)
+        self.assertEqual(self.owner.telnyx_render(self._request()), xml)
+        self.assertEqual(self.registration.call_count, 2)
+        self.owner.telnyx_ring_strategy = 'sequence'
+        request = self._request(DialCallSid='parallel-leg', DialCallStatus='no-answer')
+        result = self.owner.telnyx_on_call_action(self.owner.id, request)
+        self.assertIn('<Record', result)
+        self.assertNotIn('<Dial', result)
+        self.assertEqual(self.owner.telnyx_on_call_action(self.owner.id, request), result)
+
+    def test_parallel_ignores_offline_device(self):
+        self.owner.with_context(no_telnyx_create=True).write({
+            'telnyx_sip_enabled': True, 'telnyx_sip_username': 'other-device',
+            'telnyx_ring_strategy': 'parallel', 'telnyx_busy_action': 'hangup',
+        })
+        self.registration.side_effect = [{'registered': False}, {'registered': True}]
+        xml = self.owner.telnyx_render(self._request())
+        self.assertNotIn(self.owner.telnyx_client_username, xml)
+        self.assertIn('other-device', xml)
+        self.assertIn('<Hangup', self.owner.telnyx_on_call_action(
+            self.owner.id, self._request(DialCallStatus='busy')))
+
+    def test_backup_uses_only_configured_target_and_caller_id(self):
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550129', 'friendly_name': 'Outbound',
+        })
+        self.owner.write({
+            'telnyx_busy_action': 'backup', 'telnyx_backup_number': '+12025550130',
+            'telnyx_backup_timeout': 13, 'telnyx_outgoing_callerid': cid.id, 'record_calls': True,
+        })
+        self.owner.telnyx_render(self._request())
+        request = self._request(DialCallStatus='busy', Digits='+12025550131')
+        result = ElementTree.fromstring(self.owner.telnyx_on_call_action(self.owner.id, request))
+        self.assertEqual([node.tag for node in result], ['Dial', 'Hangup'])
+        self.assertEqual(result.findtext('Dial/Number'), self.owner.telnyx_backup_number)
+        self.assertEqual(result.find('Dial').get('callerId'), cid.number)
+        self.assertEqual(result.find('Dial').get('timeout'), '13')
+        self.assertFalse(result.find('Dial').get('action'))
+        self.assertTrue(result.find('Dial').get('recordingStatusCallback'))
+        self.owner.telnyx_backup_number = self.call.caller
+        self.assertNotIn('<Number', self.owner.telnyx_on_call_action(self.owner.id, request))
+
+    def test_invalid_backup_and_timeouts(self):
+        self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': '+12025550166',
+        })
+        for values in [
+            {'telnyx_busy_action': 'backup', 'telnyx_backup_number': '+12025550166'},
+            {'telnyx_unreachable_action': 'backup', 'telnyx_backup_number': '123'},
+            {'telnyx_no_answer_action': 'backup'},
+            {'telnyx_parallel_timeout': 121}, {'telnyx_backup_timeout': 4},
+        ]:
+            with self.subTest(values=values), self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.owner.write(values)
 
     def test_confirmed_offline_device_uses_unreachable_action_without_ringing(self):
         self.owner.write({'telnyx_unreachable_action': 'voicemail', 'telnyx_no_answer_action': 'hangup'})

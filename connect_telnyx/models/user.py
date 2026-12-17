@@ -21,6 +21,7 @@ FALLBACK_ACTIONS = [
     ('voicemail', 'Voicemail'),
     ('ai_assistant', 'AI Assistant'),
     ('extension', 'Extension'),
+    ('backup', 'Backup phone'),
     ('hangup', 'Hang up'),
 ]
 
@@ -102,6 +103,17 @@ class User(models.Model):
     telnyx_client_credential_sid = fields.Char('Telnyx Client Credential ID', readonly=True)
     telnyx_client_username = fields.Char('Telnyx Client Username', readonly=True)
     telnyx_uri = fields.Char('Telnyx SIP URI', compute='_get_telnyx_uri')
+    telnyx_dnd_until = fields.Datetime(
+        string='Do Not Disturb Until', copy=False,
+        help='Use the busy rule and skip group calls and AI transfers until this time.')
+    telnyx_ring_strategy = fields.Selection(
+        [('sequence', 'In priority order'), ('parallel', 'Simultaneously')],
+        string='Ring Phones', required=True, default='sequence')
+    telnyx_parallel_timeout = fields.Integer(string='Shared Ring Timeout', default=30, required=True)
+    telnyx_backup_number = fields.Char(
+        string='Backup Number', copy=False,
+        help='External number in E.164 format. Forwarding may incur carrier charges.')
+    telnyx_backup_timeout = fields.Integer(string='Backup Ring Timeout', default=20, required=True)
     telnyx_unavailable_action = fields.Selection(
         [('voicemail', 'Voicemail'), ('ai_assistant', 'AI Assistant')],
         string='Telnyx Default Action',
@@ -130,7 +142,26 @@ class User(models.Model):
         for user in self:
             user.telnyx_only_provider = only_provider
 
-    @api.constrains('telnyx_unavailable_action', 'telnyx_fallback_assistant',
+    def _telnyx_dnd_active(self):
+        self.ensure_one()
+        return bool(self.telnyx_dnd_until and self.telnyx_dnd_until > fields.Datetime.now())
+
+    @api.constrains('telnyx_parallel_timeout', 'telnyx_backup_timeout',
+                    'telnyx_client_ring_timeout', 'telnyx_sip_ring_timeout')
+    def _check_telnyx_timeouts(self):
+        for user in self:
+            if any(not 5 <= seconds <= 120 for seconds in (
+                    user.telnyx_parallel_timeout, user.telnyx_backup_timeout,
+                    user.telnyx_client_ring_timeout, user.telnyx_sip_ring_timeout)):
+                raise ValidationError(self.env._('Telnyx ring timeouts must be 5 to 120 seconds.'))
+
+    def _telnyx_valid_backup(self):
+        self.ensure_one()
+        number = self.telnyx_backup_number
+        return bool(re.fullmatch(r'\+[1-9][0-9]{1,14}', number or '') and not self.env[
+            'connect.telnyx.number'].sudo().search_count([('phone_number', '=', number)]))
+
+    @api.constrains('telnyx_unavailable_action', 'telnyx_fallback_assistant', 'telnyx_backup_number',
                     'telnyx_busy_action', 'telnyx_busy_exten',
                     'telnyx_no_answer_action', 'telnyx_no_answer_exten',
                     'telnyx_unreachable_action', 'telnyx_unreachable_exten')
@@ -147,6 +178,10 @@ class User(models.Model):
                         raise ValidationError(self.env._(
                             'Choose a configured extension that does not point back to this user.'
                         ))
+            if 'backup' in actions and not user._telnyx_valid_backup():
+                raise ValidationError(self.env._(
+                    'Choose an external backup number in E.164 format outside your Telnyx numbers.'
+                ))
             if 'ai_assistant' in actions and not user._telnyx_get_fallback_assistant():
                 raise ValidationError(self.env._(
                     'Choose a published Personal Receptionist for this user with recording enabled.'
@@ -379,89 +414,59 @@ class User(models.Model):
                     rec._clear_telnyx_credentials(('sip', 'client'), revoke=True)
         return super().unlink()
 
-    def telnyx_render_client(self, response, request, params):
+    def _telnyx_client_uri(self, request, params):
         caller_name = self._get_telnyx_caller_name(request, params)
-        callerId = self._get_telnyx_caller_id(request, params)
-        api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        record_status_url = urljoin(api_url, 'telnyx/webhook/recordingstatus')
-        status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
-        dial_action_url = urljoin(
-            api_url,
-            'telnyx/webhook/connect.user/call_action/{}'.format(self.id),
-        )
-        dial_client_kwargs = {
-            'timeout': self.telnyx_client_ring_timeout,
-            'callerId': callerId,
-        }
-        if params.get('dial_action_url'):
-            dial_client_kwargs['action'] = params['dial_action_url']
-        else:
-            dial_client_kwargs['action'] = dial_action_url
-        if self.record_calls:
-            dial_client_kwargs.update(
-                {
-                    'record': 'record-from-answer',
-                    'recordingStatusCallback': record_status_url,
-                }
-            )
-        dial_client = Dial(**dial_client_kwargs)
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', request.get('CallSid'))]
-        )
-        call = channel.call
-        if call and call.partner:
-            partner_id = call.partner.id
-            if not caller_name:
-                caller_name = call.partner.name
-        elif channel and channel.caller_user:
-            partner_id = channel.caller_user.partner_id.id
-            if not caller_name:
-                caller_name = channel.caller_user.partner_id.name
-        else:
-            partner_id = False
-        # Custom X- headers travel as SIP URI parameters and surface in
-        # the TelnyxRTC notification on the web phone.
-        uri = self._telnyx_credential_uri(
+        channel = self.env['connect.channel'].search([('sid', '=', request.get('CallSid'))], limit=1)
+        partner = channel.call.partner or channel.caller_user.partner_id
+        return self._telnyx_credential_uri(
             self.telnyx_client_username,
-            [('X-CallerName', caller_name or ''), ('X-Partner', partner_id or '')])
-        dial_client.sip(
-            uri,
-            statusCallbackEvent='initiated answered completed',
-            statusCallback=status_url,
-        )
-        response.append(dial_client)
+            [('X-CallerName', caller_name or partner.name or ''), ('X-Partner', partner.id or '')])
+
+    def _telnyx_dial_phones(self, response, request, params, devices, timeout):
+        api_url = self.env['connect.settings'].sudo().get_param('api_url')
+        attrs = {}
+        if self.record_calls:
+            attrs.update(
+                record='record-from-answer-dual' if 'sip' in devices else 'record-from-answer',
+                recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'))
+        dial = Dial(
+            callerId=self._get_telnyx_caller_id(request, params), timeout=timeout,
+            action=params.get('dial_action_url') or urljoin(
+                api_url, f'telnyx/webhook/connect.user/call_action/{self.id}'), **attrs)
+        for device in devices:
+            uri = (self._telnyx_client_uri(request, params) if device == 'client'
+                   else self._telnyx_credential_uri(self.telnyx_sip_username))
+            dial.sip(uri, statusCallbackEvent='initiated answered completed',
+                     statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'))
+        response.append(dial)
+
+    def telnyx_render_client(self, response, request, params):
+        self._telnyx_dial_phones(response, request, params, ['client'], self.telnyx_client_ring_timeout)
 
     def telnyx_render_sip(self, response, request, params):
-        callerId = self._get_telnyx_caller_id(request, params)
-        api_url = self.env['connect.settings'].sudo().get_param('api_url')
-        dial_action_url = urljoin(
-            api_url,
-            'telnyx/webhook/connect.user/call_action/{}'.format(self.id),
-        )
-        record_status_url = urljoin(api_url, 'telnyx/webhook/recordingstatus')
-        status_url = urljoin(api_url, 'telnyx/webhook/callstatus')
-        dial_sip_kwargs = {
-            'timeout': self.telnyx_sip_ring_timeout,
-            'callerId': callerId,
-        }
-        if params.get('dial_action_url'):
-            dial_sip_kwargs['action'] = params['dial_action_url']
-        else:
-            dial_sip_kwargs['action'] = dial_action_url
+        self._telnyx_dial_phones(response, request, params, ['sip'], self.telnyx_sip_ring_timeout)
+
+    def _telnyx_dial_backup(self, response, call, request):
+        number = self.telnyx_backup_number
+        caller_id = (self.telnyx_outgoing_callerid or self.env[
+            'connect.telnyx.outgoing_callerid'].sudo().search([('is_default', '=', True)], limit=1)).number
+        if (not call or call._telnyx_dial_ended(request.get('CallSid'))
+                or not self._telnyx_valid_backup() or not caller_id
+                or number in (caller_id, call.caller, call.called, self._telnyx_caller(request))):
+            response.hangup()
+            return
+        settings = self.env['connect.settings'].sudo()
+        api_url = settings.get_param('api_url')
+        attrs = {}
         if self.record_calls:
-            dial_sip_kwargs.update(
-                {
-                    'recordingStatusCallback': record_status_url,
-                    'record': 'record-from-answer-dual',
-                }
-            )
-        dial_sip = Dial(**dial_sip_kwargs)
-        dial_sip.sip(
-            self._telnyx_credential_uri(self.telnyx_sip_username),
-            statusCallbackEvent='initiated answered completed',
-            statusCallback=status_url,
-        )
-        response.append(dial_sip)
+            attrs.update(record='record-from-answer',
+                         recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/recordingstatus'))
+        dial = Dial(callerId=caller_id, timeout=self.telnyx_backup_timeout,
+                    timeLimit=int(settings.get_param('call_duration_limit')), **attrs)
+        dial.number(number, statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'),
+                    statusCallbackEvent='initiated answered completed')
+        response.append(dial)
+        response.hangup()
 
     def telnyx_render_voicemail_prompt(self):
         self.ensure_one()
@@ -517,6 +522,8 @@ class User(models.Model):
                 if salesperson:
                     return None
                 response.hangup()
+        elif action == 'backup':
+            self._telnyx_dial_backup(response, call, request)
         elif action == 'extension':
             exten = self[f'telnyx_{reason}_exten']
             path = self.env.context.get('telnyx_forward_path', ())
@@ -545,6 +552,8 @@ class User(models.Model):
         if call.telnyx_ai_fallback_company:
             self._telnyx_append_fallback_assistant(response, call)
             return response.to_xml()
+        if not reason and self._telnyx_dnd_active():
+            return self._telnyx_fallback(response, call, 'busy', request)
         if reason and request.get('attempt_id') and not call:
             response.hangup()
             return response.to_xml()
@@ -573,7 +582,12 @@ class User(models.Model):
                 api_url = self.env['connect.settings'].sudo().get_param('api_url')
                 params.setdefault('dial_action_url', urljoin(
                     api_url, f'telnyx/webhook/connect.user/call_action/{self.id}?attempt_id={pending.id}'))
-                getattr(self, pending.callflow.method)(response, request, params)
+                if pending.parallel_devices:
+                    devices = [d for d in pending.parallel_devices.split(',')
+                               if d in callflows.mapped('callflow_type')]
+                    self._telnyx_dial_phones(response, request, params, devices, self.telnyx_parallel_timeout)
+                else:
+                    getattr(self, pending.callflow.method)(response, request, params)
                 debug(self, pretty_xml(response.to_xml()))
                 return response.to_xml()
             if done and not reason:
@@ -583,6 +597,10 @@ class User(models.Model):
             outcomes = set(done.mapped('outcome'))
             reason = next((key for key, _label in DIAL_OUTCOMES if key in outcomes), reason)
         elif not reason:
+            if callflows and self.telnyx_ring_strategy == 'parallel':
+                self._telnyx_dial_phones(response, request, params, callflows.mapped('callflow_type'),
+                                         self.telnyx_parallel_timeout)
+                return response.to_xml()
             for flow in callflows:
                 getattr(self, flow.method)(response, request, params)
             if callflows:
@@ -685,6 +703,8 @@ class User(models.Model):
         so a status endpoint outage cannot disable all human transfers.
         """
         self.ensure_one()
+        if self._telnyx_dnd_active():
+            return False
         candidates = []
         for order, channel in enumerate(('client', 'sip')):
             if not self['telnyx_{}_enabled'.format(channel)]:

@@ -415,6 +415,16 @@ reuse a pending attempt. A completed child or ended parent stops routing.
 Forwarding preserves the parent SID, clears child fields and guards against
 synchronous loops and returning to an exhausted user. See ADR-051.
 
+A future `telnyx_dnd_until` applies the busy rule to direct and salesperson
+calls and removes the employee from group and AI transfer candidates.
+`telnyx_ring_strategy` defaults to sequence. Parallel mode stores
+`parallel_devices` on one attempt, emits one Dial with
+`telnyx_parallel_timeout` and consumes a single result even on replay.
+The optional `backup` action emits a terminal Number Dial with the configured
+`telnyx_backup_number` and `telnyx_backup_timeout`. It requires a tracked
+call and a personal or default caller ID. Never derive the destination
+from caller input. Reject local DIDs and either original party.
+
 Only enabled Telnyx credentials qualify for outbound URI matching.
 Disabling a channel with auto-sync on revokes its remote credential.
 Changing the domain or replacing a credential connection clears obsolete

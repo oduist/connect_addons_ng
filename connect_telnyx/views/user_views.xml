@@ -42,6 +42,7 @@
             <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="before">
                 <field name="telnyx_only_provider" invisible="1"/>
                 <field name="telnyx_unavailable_action"/>
+                <field name="telnyx_dnd_until"/>
                 <field name="telnyx_busy_action"/>
                 <field name="telnyx_busy_exten"
                        invisible="telnyx_busy_action != 'extension'"
@@ -60,6 +61,11 @@
                        required="telnyx_unreachable_action == 'extension'"
                        domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]"
                        options="{'no_create': True}"/>
+                <field name="telnyx_backup_number" placeholder="+12025550123"
+                       invisible="'backup' not in [telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
+                       required="'backup' in [telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"/>
+                <field name="telnyx_backup_timeout"
+                       invisible="'backup' not in [telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"/>
                 <field name="telnyx_fallback_assistant"
                        invisible="'ai_assistant' not in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
                        required="'ai_assistant' in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
@@ -73,12 +79,16 @@
             <!-- Add Phone tab with SIP/Client settings to notebook -->
             <xpath expr="//page[@name='organization']" position="before">
                 <page name="telnyx_phone" string="Telnyx Phone">
+                    <group string="Direct Calls">
+                        <field name="telnyx_ring_strategy"/>
+                        <field name="telnyx_parallel_timeout" invisible="telnyx_ring_strategy != 'parallel'"/>
+                    </group>
                     <group>
                         <group string="SIP Phone">
                             <field name="telnyx_sip_enabled" string="Enabled"/>
-                            <field name="telnyx_sip_priority" string="Priority"/>
+                            <field name="telnyx_sip_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_sip_ring_timeout" string="Ring Timeout"
-                                   invisible="telnyx_sip_enabled == False"
+                                   invisible="not telnyx_sip_enabled or telnyx_ring_strategy == 'parallel'"
                                    required="telnyx_sip_enabled == True"/>
                             <field name="telnyx_sip_username" string="SIP Username"
                                    widget="CopyClipboardChar"
@@ -102,9 +112,9 @@
                         </group>
                         <group string="Web Phone">
                             <field name="telnyx_client_enabled" string="Enabled"/>
-                            <field name="telnyx_client_priority" string="Priority"/>
+                            <field name="telnyx_client_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_client_ring_timeout" string="Ring Timeout"
-                                   invisible="telnyx_client_enabled == False"/>
+                                   invisible="not telnyx_client_enabled or telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_client_username" string="Client Username"
                                    invisible="telnyx_client_enabled == False"/>
                         </group>

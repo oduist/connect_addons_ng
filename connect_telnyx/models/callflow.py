@@ -187,6 +187,8 @@ class CallFlow(models.Model):
             client_headers.append(('X-From', caller_id))
         user_callflows = self.env['connect.telnyx.user_callflow'].sudo()
         for user in users:
+            if user._telnyx_dnd_active():
+                continue
             callflows = user_callflows.search([
                 ('callflow_type', 'in', ['sip', 'client']), ('user', '=', user.id),
             ], order='prio')
@@ -234,7 +236,8 @@ class CallFlow(models.Model):
                 return response
             if salesperson:
                 fallback = salesperson._telnyx_fallback(
-                    response, call, 'unreachable', request, salesperson=True)
+                    response, call, 'busy' if salesperson._telnyx_dnd_active() else 'unreachable',
+                    request, salesperson=True)
                 if fallback is not None:
                     return fallback
         return self._render_standard_flow(request, invalid_input=invalid_input)
