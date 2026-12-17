@@ -3,6 +3,7 @@ import base64
 import json
 import time
 from urllib.parse import urlencode
+from xml.etree import ElementTree
 
 from odoo.tests import HttpCase, new_test_user, tagged
 
@@ -71,6 +72,33 @@ class TestTelnyxWebhookSignature(HttpCase):
         response = self._post([('To', '+15550001111')], sign=False)
         self.assertEqual(response.status_code, 200)
         self.assertIn('Invalid Telnyx request', response.text)
+
+    def test_signed_number_webhook_routes_after_hours_and_logs_call(self):
+        calendar = self.env['resource.calendar'].create({
+            'name': 'No office hours', 'tz': 'UTC', 'attendance_ids': [(5, 0, 0)],
+        })
+        schedule = self.env['connect.schedule'].create({
+            'name': 'Closed', 'calendar_id': calendar.id,
+        })
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550183', 'schedule_id': schedule.id,
+            'destination': 'callflow', 'callflow': self.callflow.id,
+            'closed_message': 'Sales & support are closed.',
+        })
+        app = self.env.ref('connect_telnyx.number_route_call')
+        sid = 'signed-closed-number'
+        response = self._post_body(
+            f'/telnyx/webhook/texml/{app.id}',
+            urlencode({'To': number.phone_number, 'From': '+12025550184',
+                       'Direction': 'inbound', 'CallSid': sid, 'CallStatus': 'initiated'}))
+        self.assertEqual(response.status_code, 200)
+        xml = ElementTree.fromstring(response.content)
+        self.assertEqual([node.tag for node in xml], ['Say', 'Hangup'])
+        self.assertEqual(xml.findtext('Say'), number.closed_message)
+        self.assertTrue(xml.find('Say').get('voice'))
+        call = self.env['connect.call']._telnyx_call_for_sid(sid)
+        self.assertEqual(call.direction, 'incoming')
+        self.assertEqual(call.called, number.phone_number)
 
     def test_signed_complex_form_uses_original_raw_body(self):
         parts = [
