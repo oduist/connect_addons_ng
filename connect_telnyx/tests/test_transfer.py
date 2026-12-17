@@ -114,3 +114,9 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         call.answered_user = self.operator.user
         self.assertEqual(call.telnyx_result, 'answered')
         self.assertEqual(call.telnyx_route_reason, 'unreachable')
+
+    def test_telnyx_analysis_action_keeps_unmatched_call(self):
+        from odoo.tools.safe_eval import safe_eval
+        action = self.env.ref('connect_telnyx.action_telnyx_report')
+        domain = safe_eval(action.domain, {'allowed_company_ids': self.env.companies.ids})
+        self.assertEqual(self.call.search(domain + [('id', '=', self.call.id)]), self.call)

@@ -176,7 +176,7 @@
         <field name="res_model">connect.call</field>
         <field name="view_mode">pivot,graph,calendar,list,form</field>
         <field name="search_view_id" ref="view_call_report_search"/>
-        <field name="domain">['|', ('partner.company_id', '=', False), ('partner.company_id', 'in', allowed_company_ids)]</field>
+        <field name="domain">['|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', allowed_company_ids)]</field>
     </record>
     <menuitem id="menu_call_report" name="Call Analysis" parent="menu_connect_calls"
               action="action_call_report" sequence="40"/>

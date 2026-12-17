@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from odoo.tests import tagged
+from odoo.tools.safe_eval import safe_eval
 
 from .common import ConnectTestCommon
 
@@ -223,3 +224,16 @@ class TestCall(ConnectTestCommon):
         self.assertFalse(self.call.search(domain))
         self.env['connect.recording'].create({'call': self.call.id})
         self.assertEqual(self.call.search(domain), self.call)
+
+    def test_analysis_company_domain_keeps_unmatched_calls(self):
+        action = self.env.ref('connect.action_call_report')
+        domain = safe_eval(action.domain, {'allowed_company_ids': self.env.companies.ids})
+        shared = self._create_call(partner=self.partner.id)
+        self.partner.company_id = False
+        foreign = self.env['res.company'].create({'name': 'Other analysis company'})
+        self.partner2.company_id = foreign
+        excluded = self._create_call(partner=self.partner2.id)
+        calls = shared | self.call | excluded
+        self.assertEqual(calls.filtered_domain(domain), shared | self.call)
+        self.assertEqual(calls.search(domain + [('id', 'in', calls.ids)]).sorted('id'),
+                         self.call | shared)
