@@ -304,3 +304,8 @@ hours or a month limit. A special opening can allow a call on a holiday.
 ring group or queue. A person can answer after a closed route transfers
 the caller. The outcome still shows who answered. Calls without a saved
 schedule check have no decision.
+
+When the carrier reports a completed call before it identifies the
+incoming line, the direction can change from outgoing to incoming as
+the history refreshes. The original duration stays in the same row.
+This update does not ring your phone again.

@@ -3,6 +3,7 @@ import base64
 import json
 import time
 from urllib.parse import urlencode
+from unittest.mock import patch
 from xml.etree import ElementTree
 
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -137,6 +138,65 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.telnyx_hours_point, 'number')
         self.assertTrue(call.telnyx_hours_at)
         self.assertFalse(call.telnyx_route_reason)
+
+    def test_signed_inbound_application_after_directionless_completion(self):
+        # Both endpoints of the test call belong to the same account. Only
+        # the inbound channel has an application request, delayed by 32s.
+        company = self.env.company
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550183', 'routing_company_id': company.id,
+            'destination': 'callflow', 'callflow': self.callflow.id})
+        caller = self.env['res.partner'].create({
+            'name': 'Late inbound caller', 'phone': '+12025550184', 'company_id': company.id})
+        status = {'To': number.phone_number, 'From': caller.phone, 'CallSid': 'v3:late-did',
+                  'CallStatus': 'completed', 'CallDuration': '4'}
+        app = self.env.ref('connect_telnyx.number_route_call')
+        route = f'/telnyx/webhook/texml/{app.id}'
+        calls = self.env['connect.call']
+
+        def find(sid):
+            self.env.invalidate_all()
+            return calls._telnyx_call_for_sid(sid)
+
+        with patch.object(type(calls), 'register_call') as register:
+            for sid in (status['CallSid'], 'v3:outbound-control'):
+                self._post_body('/telnyx/webhook/callstatus', urlencode(dict(status, CallSid=sid)))
+            call = find(status['CallSid'])
+            self.assertEqual(call.channels.telnyx_pending_company_id, company)
+            self.assertFalse(call.routing_company_id or call.partner)
+            self.assertEqual(call.direction, 'outgoing')
+            self.assertTrue(call.handled_call)
+            self.assertEqual(call.duration, 4)
+            # A reassignment in between deliveries must not reassign the call.
+            number.routing_company_id = False
+            incoming = dict(status, Direction='inbound', CallStatus='in-progress', CallDuration='0')
+            for changed in ({'From': '+12025550189'}, {'ParentCallSid': 'wrong-root'},
+                            {'Direction': 'outbound-api'}, {'To': '+12025550181'}):
+                result = self._post_body(route, urlencode(dict(incoming, **changed)))
+                self.assertEqual([e.tag for e in ElementTree.fromstring(result.content)], ['Hangup'])
+            self._post_body(route, urlencode(incoming), sign=False)
+            self.assertFalse(find(status['CallSid']).routing_company_id)
+            register.assert_not_called()
+            for _ in range(2):
+                result = self._post_body(route, urlencode(incoming))
+                self.assertEqual([e.tag for e in ElementTree.fromstring(result.content)], ['Hangup'])
+            register.assert_called_once()
+            self.assertEqual(find(status['CallSid']), call)
+            self.assertEqual(call.direction, 'incoming')
+            self.assertEqual(call.channels.technical_direction, 'inbound')
+            self.assertFalse(call.channels.telnyx_pending_company_id)
+            self.assertEqual(call.routing_company_id, company)
+            self.assertEqual(call.company_id, company)
+            self.assertEqual(call.channels.company_id, company)
+            self.assertEqual(call.partner, caller)
+            self.assertEqual(call.channels.partner, caller)
+            self.assertEqual(call.status, 'completed')
+            self.assertEqual(call.duration, 4)
+            self.assertFalse(call.handled_call or call.telnyx_route_reason or call.telnyx_attempt_ids)
+            control = find('v3:outbound-control')
+            self.assertEqual(control.direction, 'outgoing')
+            self.assertFalse(control.routing_company_id or control.partner)
+            self.assertTrue(control.handled_call)
 
     def test_signed_direct_dial_uses_only_its_own_attempt(self):
         self.connect_user.telnyx_busy_action = 'voicemail'

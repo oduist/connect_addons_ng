@@ -134,3 +134,10 @@ The dashboard uses standard Connect permissions, selected companies and
 the user's time zone. No scheduled refresh or additional database is
 required. Comparisons use local dates and the creation time of the
 conversation. Link employees and set contact countries for the rankings.
+
+### Incomplete call information
+
+A provider may receive the end of a call before it can establish which
+party called. The ledger can show a completed call while automatic
+contact and document matching, creation and chatter entries are pending.
+Check the individual channels before creating a document manually.

@@ -20,11 +20,17 @@ class Channel(models.Model):
 
     telnyx_origin_company_id = fields.Many2one(
         'res.company', readonly=True, copy=False, groups='connect.group_admin', ondelete='restrict')
+    telnyx_pending_company_id = fields.Many2one(
+        'res.company', string='Unconfirmed inbound company', readonly=True, copy=False,
+        groups='connect.group_admin', ondelete='set null')
     telnyx_forward_to = fields.Char(string='Transferred to', readonly=True, copy=False)
     telnyx_forward_status = fields.Selection([
         ('requested', 'Requested'), ('returned', 'Returned to operator'),
         ('answered', 'Answered'), ('ended', 'Ended'),
     ], string='Transfer Status', readonly=True, copy=False)
+
+    def _ready_for_registration(self):
+        return super()._ready_for_registration() and not self.sudo().telnyx_pending_company_id
 
     @api.model
     def _softphone_forward_telnyx(self, payload):

@@ -221,6 +221,11 @@ class Channel(models.Model):
 
         return channel
 
+    def _ready_for_registration(self):
+        """A provider can defer business actions until a root's parties are known."""
+        self.ensure_one()
+        return True
+
     def _find_partner(self, caller_pbx_user, called_pbx_user, caller, called, direction):
         """Determine which number is external and find the partner."""
         Partner = self.env['res.partner']

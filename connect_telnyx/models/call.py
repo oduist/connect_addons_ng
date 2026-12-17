@@ -183,6 +183,54 @@ class Call(models.Model):
     )
 
     @api.model
+    def _telnyx_signed_event(self):
+        from .queue_agent import SIGNED_DOMAIN
+        return (self.env.context.get('telnyx_signed_domain') is SIGNED_DOMAIN
+                and self.env.uid == self.env.ref('connect.user_connect_webhook').id)
+
+    @api.model
+    def _telnyx_route_active(self, params):
+        """Consume the application event, even when completion arrived first."""
+        self = self.sudo()
+        self._on_telnyx_call_status(params)
+        sid = params.get('CallSid')
+        if not sid:
+            return True
+        leg = self.env['connect.channel'].search([('sid', '=', sid)], limit=1)
+        if leg.status not in CALL_END_STATUSES:
+            return True
+        # A late application must never run the dial plan again. It can still
+        # identify a terminal leg whose first callback lacked Direction.
+        company = leg.telnyx_pending_company_id
+        call = leg.call
+        if (company and call and self._telnyx_signed_event()
+                and params.get('Direction') == 'inbound' and not params.get('ParentCallSid')
+                and not (leg.parent_sid or leg.parent_channel or leg.caller_pbx_user or leg.called_pbx_user)
+                and leg.caller and leg.caller == (params.get('Caller') or params.get('From'))
+                and leg.called == (params.get('Called') or params.get('To'))
+                and call.channels == leg and call.telnyx_call_sid == sid
+                and call.caller == leg.caller and call.called == leg.called
+                and call.direction == 'outgoing' and not (call.company_id or call.origin_model
+                    or call._get_registration_targets())):
+            call = call.with_context(allowed_company_ids=[company.id])
+            leg = leg.with_env(call.env)
+            partner = call._telnyx_scoped_partner(leg.caller, company)
+            leg.with_context(tracking_disable=True).write({
+                'technical_direction': 'inbound', 'telnyx_pending_company_id': False, 'partner': partner.id})
+            call.with_context(tracking_disable=True).write({
+                'direction': 'incoming', 'routing_company_id': company.id, 'partner': partner.id})
+            call._match_call_records()
+            call.register_call(leg, {})
+            call.env['connect.settings'].connect_reload_view('connect.call')
+        return False
+
+    @api.model
+    def _telnyx_scoped_partner(self, party, company):
+        partners = self.env['res.partner']
+        matches = find_partner_matches(partners, party, company.country_id.code, company) if party else partners
+        return matches if len(matches) == 1 else partners.browse()
+
+    @api.model
     def _telnyx_company_event(self, channel):
         """Snapshot DID, device or document ownership once, at call creation."""
         existing = channel.call or channel.parent_channel.call
@@ -190,10 +238,17 @@ class Call(models.Model):
         if not existing and not channel.parent_sid:
             if channel.caller_pbx_user:
                 company = channel.telnyx_origin_company_id
-            elif channel.technical_direction == 'inbound' and channel.called:
+            elif channel.called and (channel.technical_direction == 'inbound' or (
+                    not channel.technical_direction and channel.status in CALL_END_STATUSES
+                    and not channel.called_pbx_user and self._telnyx_signed_event())):
                 number = self.env['connect.telnyx.number'].sudo().search([
                     ('phone_number', '=', channel.called)], limit=1)
-                company = number.routing_company_id
+                if channel.technical_direction == 'inbound':
+                    company = number.routing_company_id
+                elif number.routing_company_id:
+                    # The outgoing API leg can have the very same From and To.
+                    # Keep a snapshot, but don't assign its contact or owner yet.
+                    channel.telnyx_pending_company_id = number.routing_company_id
         if not company:
             return self, channel
         scoped = self.with_context(allowed_company_ids=[company.id], default_routing_company_id=company.id,
@@ -211,10 +266,7 @@ class Call(models.Model):
                 party = (channel.called or '').removeprefix('sip:').partition('@')[0]
                 if not re.fullmatch(r'\+?[0-9]{5,15}', party):
                     party = False
-            matches = scoped.env['res.partner']
-            if party:
-                matches = find_partner_matches(matches, party, company.country_id.code, company)
-            partner = matches if len(matches) == 1 else matches.browse()
+            partner = scoped._telnyx_scoped_partner(party, company)
         elif channel.parent_channel and existing.direction == 'incoming':
             partner = existing.partner
         if partner.company_id and partner.company_id != company:

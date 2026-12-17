@@ -995,3 +995,11 @@ criteria fields by read access, checks entitlement, applies the selected
 companies and returns native action parameters with record-rule-aware
 counts. Applications may disable creation. Without access no count is
 returned. Neither the registry nor the domain accepts user-supplied models.
+
+## Deferred call registration (ADR-073)
+
+`process_call_event` still stores channel outcomes and duration if the
+root channel's `_ready_for_registration()` returns false. Skip document
+matching and registration for the entire call, including child callbacks.
+The default is true. An adapter opting out must confirm the missing
+context before running those hooks once.

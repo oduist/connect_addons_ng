@@ -413,10 +413,12 @@ class Call(models.Model):
         except Exception:
             logger.exception('Cannot assign the click-to-call origin')
 
-        channel.call.sudo()._match_call_records()
+        ready = root._ready_for_registration()
+        if ready:
+            channel.call.sudo()._match_call_records()
 
         # Register call when ALL channels have ended
-        if channel.status in CALL_END_STATUSES:
+        if ready and channel.status in CALL_END_STATUSES:
             all_ended = all(
                 ch.status in CALL_END_STATUSES
                 for ch in channel.call.channels

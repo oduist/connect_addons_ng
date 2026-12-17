@@ -1388,3 +1388,15 @@ queues and the designer preview. Only signed live routes write
 the first closed branch or the last open check. Never expose the calendar
 name or holiday text through those fields. Call Analysis groups by the
 decision independently of Telnyx outcome and employee fallback reason.
+
+### Completion before application delivery
+
+A signed directionless terminal root without an employee, targeting a
+scoped local DID, snapshots `connect.channel.telnyx_pending_company_id`
+(admin only). Defer document matching and registration until the signed
+application confirms an inbound root with that SID and exact parties.
+`_telnyx_route_active` handles both number and legacy domain applications.
+It classifies an untouched matching leg under the original company and
+runs business hooks once. Terminal applications always return Hangup.
+No confirmation is inferred from a later DID owner or another leg with
+the same phone numbers. See ADR-073.

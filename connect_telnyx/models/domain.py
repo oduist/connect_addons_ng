@@ -364,7 +364,8 @@ class Domain(models.Model):
                     ('number', '=', found.group(1))], limit=1)):
             return self.env['connect.channel']._dial_consultation(found.group(1), found.group(2), request)
         debug(self, "Domain call to %s" % request.get("To"))
-        self.env["connect.call"]._on_telnyx_call_status(request)
+        if not self.env['connect.call']._telnyx_route_active(request):
+            return '<Response><Hangup/></Response>'
         if found:
             found_num = found.group(1)
         else:

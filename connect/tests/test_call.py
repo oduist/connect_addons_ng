@@ -150,6 +150,23 @@ class TestCall(ConnectTestCommon):
             self.env['connect.call'].process_call_event(child)
         self.assertEqual(child.call.id, parent.call.id)
 
+    def test_incomplete_root_keeps_ledger_without_business_side_effects(self):
+        root = self._create_channel('incomplete-root', status='completed', duration=7)
+        child = self._create_channel('incomplete-child', status='busy', parent_channel=root.id)
+        calls = self.env['connect.call']
+        with self.mock_license_check(), self.mock_connect_reload_view(), \
+                patch.object(type(root), '_ready_for_registration', autospec=True,
+                             side_effect=lambda leg: leg != root), \
+                patch.object(type(calls), '_match_call_records') as match, \
+                patch.object(type(calls), 'register_call') as register:
+            calls.process_call_event(root)
+            calls.process_call_event(child)
+            self.assertTrue(root.call)
+            self.assertEqual(root.call, child.call)
+            self.assertEqual(root.call.duration, 7)
+            match.assert_not_called()
+            register.assert_not_called()
+
     def test_process_call_event_error_data(self):
         """Test error data is stored on the call."""
         channel = self._create_channel('err1', technical_direction='inbound', status='failed')
