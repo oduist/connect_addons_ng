@@ -1331,7 +1331,10 @@ identifies the call paths verified over the network and simulations.
 `tests/fixtures/voice_events.json` contains an allowlisted timeline per
 channel. The first entry in each case is the original leg. Other entries
 are its children. The same agent number within a case represents the same
-employee on one or more devices. Replay builds artificial addresses,
+employee on one or more devices. The optional `route_reason` records the
+personal router's input separately from the expected ledger result.
+`offered_agent` exercises a manual offer with another free employee.
+Replay builds artificial addresses,
 assigns fresh call and channel IDs, sends each event twice and checks the
 ledger with two different completion orders. This is a regression test
 of the event adapter. It does not open a media session.

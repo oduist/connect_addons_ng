@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+from odoo import fields
 from odoo.tests import tagged
 
 from .common import TelnyxTestCommon
@@ -49,9 +50,23 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         call = send(0, parent[0])
         if 'queue' in expected:
             roster = {self.agents[leg['agent']].id for leg in channels[1:]}
+            target = trace.get('offered_agent')
+            if target:
+                roster.add(self.agents[4].id)
             queue = self.env['connect.telnyx.queue'].create({
                 'name': root, 'direct_agents': [(6, 0, sorted(roster))], 'strategy': 'all'})
-            self.assertIn('<Dial', str(queue.render({'CallSid': root, 'From': caller})))
+            if target:
+                queue.paused = queue._roster()
+                self.assertIn('<Pause', str(queue.render({'CallSid': root, 'From': caller})))
+                queue.paused = False
+                with patch.object(fields.Datetime, 'now', return_value=fields.Datetime.now()):
+                    queue.offer_waiting_call(call.id, 0, self.agents[target].id)
+                    result = queue.on_call_action(queue.id, {
+                        'CallSid': root, 'CallStatus': 'in-progress', 'step': '0'})
+                self.assertIn('<Dial', str(result))
+                self.assertEqual(call.telnyx_queue_step['agents'], [self.agents[target].id])
+            else:
+                self.assertIn('<Dial', str(queue.render({'CallSid': root, 'From': caller})))
         if trace.get('route_reason'):
             # This input is recorded by the personal router, independently
             # from carrier progress. The offline case has no child channel.
@@ -70,6 +85,9 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
         self.assertEqual(call.status, expected['status'])
         self.assertEqual(call.duration, expected['duration'])
         self.assertEqual(call.telnyx_result, expected['result'])
+        if trace.get('route_reason'):
+            self.assertEqual(call.telnyx_route_reason, trace['route_reason'])
+            self.assertFalse(call.handled_call)
         for index, leg in enumerate(channels):
             key = root if not index else f'{root}-{index}'
             stored = call.channels.filtered(lambda row: row.sid == key)

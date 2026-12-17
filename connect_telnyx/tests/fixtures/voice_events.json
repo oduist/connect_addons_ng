@@ -18,6 +18,15 @@
     ]
   },
   {
+    "name": "busy",
+    "route_reason": "busy",
+    "expected": {"direction":"incoming","duration":4,"status":"busy","result":"busy"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",4]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["busy",0]]}
+    ]
+  },
+  {
     "name": "ivr_group",
     "expected": {"direction":"incoming","duration":14,"status":"completed","result":"answered"},
     "channels": [
@@ -40,6 +49,15 @@
     ]
   },
   {
+    "name": "manual_dispatch",
+    "offered_agent": 1,
+    "expected": {"direction":"incoming","duration":29,"status":"completed","result":"answered","queue":"answered"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",29]]},
+      {"agent":1,"direction":"inbound","events":[["in-progress",0],["completed",4]]}
+    ]
+  },
+  {
     "name": "manual_recording",
     "expected": {"direction":"incoming","duration":15,"status":"completed","result":"answered"},
     "channels": [
@@ -55,6 +73,23 @@
       {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",17]]},
       {"agent":1,"direction":"inbound","events":[["initiated",0],["in-progress",0],["completed",15]]},
       {"agent":1,"direction":"inbound","events":[["initiated",0],["no-answer",0]]}
+    ]
+  },
+  {
+    "name": "no_answer",
+    "route_reason": "no_answer",
+    "expected": {"direction":"incoming","duration":11,"status":"no-answer","result":"no_answer"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",11]]},
+      {"agent":1,"direction":"inbound","events":[["initiated",0],["no-answer",0]]}
+    ]
+  },
+  {
+    "name": "offline",
+    "route_reason": "unreachable",
+    "expected": {"direction":"incoming","duration":3,"status":"completed","result":"unreachable"},
+    "channels": [
+      {"agent":null,"direction":"inbound","events":[["in-progress",0],["completed",3]]}
     ]
   },
   {

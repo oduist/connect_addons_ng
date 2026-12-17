@@ -21,6 +21,7 @@ conversations were used. Results describe this account and these clients.
 | External transfer or backup | Simulated | An opt-in external route requires a suitable caller ID. The lab did not place calls to third parties. |
 | Group via IVR | Live | Two clients tried to answer at the same instant. One child completed. The other browser briefly reported active, then disconnected. An additional SIP leg also stopped. |
 | Queue | Live | Capacity, timeout, music between attempts, agent sign-in, pause during an offer, process restart, simultaneous answers and caller cancellation. A single winning leg has the reservation and answer credit. |
+| Manual queue assignment | Live | A caller waited while two agents became available. The administrator selected one employee in Waiting calls. Only that phone rang, answered and exchanged audio. The list and reservation cleared after the call. |
 | Published flow | Live | A calendar led to a menu. Digit 3 selected a queue. Its timeout recorded a message in an assigned shared mailbox. A failed draft did not change the active route. |
 | Mailbox | Live | Authorized member playback, byte ranges, folder changes, phone PIN and a denied nonmember. Notification delivery was tested without sending real email. |
 | Recording | Live | User-controlled start and stop on inbound and browser-originated calls. The browser waits for confirmation of the remote answer. Mandatory and disabled recording were checked separately. Two-channel audio and authorized replay were verified. |
