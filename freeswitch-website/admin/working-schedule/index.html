@@ -175,6 +175,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -258,6 +262,10 @@ blocks appear in the website editor:</p>
 underlying public JSON endpoints (<code>/freeswitch/schedule/status/&lt;id&gt;</code>,
 <code>/freeswitch/schedule/opening_hours/&lt;id&gt;</code>) expose nothing else. Dates
 and times are localized in the website visitor's language.</p>
+<p>The number picker lists only phone numbers with an enabled schedule. Website
+designers can select them without direct access to PBX settings or calendars.
+Phone Status refreshes every minute while the page is open. If the next
+opening is at least a week away, the status includes the date.</p>
   </article>
 
       </main>

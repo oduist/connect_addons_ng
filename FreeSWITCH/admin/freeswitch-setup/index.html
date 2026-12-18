@@ -198,6 +198,18 @@
   
     <li class="docs-nav__item">
       <a class="docs-nav__link"
+         href="../../user/phone/"
+         >
+        Calling with FreeSWITCH
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
          href="../../user/parking/"
          >
         Call Parking
@@ -217,6 +229,10 @@
     </li>
   
 
+      
+    
+      
+    
       
     
       
@@ -303,7 +319,7 @@ local stack that also starts Odoo 19 and PostgreSQL.</p>
       - FS_DOMAIN=fs.example.com
       - FS_ESL_PASSWORD=&lt;shared ESL password&gt;
   firewall:
-    image: oduist/freeswitch-firewall:2.1.1
+    image: oduist/freeswitch-firewall:2.1.7
     network_mode: host
     cap_add: [NET_ADMIN]
     environment:
@@ -1035,6 +1051,21 @@ loads the integration modules and binds internal services securely. Key files:</
 </tr>
 </tbody>
 </table>
+<h2 id="routing-and-recording">Routing and recording</h2>
+<p>An inbound number can target a queue or call flow directly, including
+outside working hours. Assign an extension only if users also need to dial it.
+<strong>Originate Ring</strong> selects the handsets and browser phone that ring for
+click-to-call. Incoming extension calls still reach all enabled contacts.</p>
+<p>Queue membership refreshes automatically after you save a member's
+extension number or SIP login, archive or remove a member, or change
+the FreeSWITCH domain. You do not need to resave each queue.</p>
+<p>Outgoing routes use the current transfer destination. Odoo validates regular
+expressions on save and skips routes attached to archived gateways.</p>
+<p><strong>Record Calls</strong> starts recording when a queue or IVR answers, including
+hold music and prompts. For queue timeout voicemail, choose <strong>Voicemail</strong>
+and select the recipient. The caller hears that user's greeting and a beep.
+Odoo attaches the message to the call using the regular voicemail upload.
+The queue uses its own timeout setting independently of direct user voicemail.</p>
 <h2 id="xml-templates">XML Templates</h2>
 <p>Navigate to <strong>Connect &gt; FreeSWITCH &gt; Configuration &gt; XML Templates</strong> to view and customize the FreeSWITCH XML configuration templates.</p>
 <p>Odoo generates FreeSWITCH XML dynamically using Jinja2 templates. Each template produces a specific piece of configuration — user directory entries, dialplan extensions, gateway definitions, etc. The system ships with sensible defaults, but administrators can customize any template to modify the generated XML.</p>
@@ -1148,6 +1179,12 @@ loads the integration modules and binds internal services securely. Key files:</
 <li><strong>Default Template</strong> tab — The factory default for reference</li>
 </ul>
 <p>Templates use standard <a href="https://jinja.palletsprojects.com/">Jinja2 syntax</a>: <code>{{ variable }}</code> for values, <code>{% if %}</code> for conditionals, <code>{% for %}</code> for loops.</p>
+<p>When you upgrade, Odoo updates the default for every template and replaces
+only unedited copies. Compare customized templates with the new default to
+bring in changes to recording, queue voicemail, or parking. XML values are
+escaped automatically. Enter normal text in names and prompts.</p>
+<p>Odoo omits XML request parameters and response bodies from debug output.
+Those values may include SIP credentials, recording URLs, or agent secrets.</p>
 <h3 id="reset-to-default">Reset to Default</h3>
 <p>If a customized template causes issues, click <strong>Reset to Default</strong> in the form header to restore the factory default. Templates with customizations are marked with the <strong>Customized</strong> flag in the list view.</p>
 <h2 id="xml-curl-integration">XML cURL Integration</h2>
@@ -1308,6 +1345,7 @@ not normalized and require the stored number to match the delivered digits.</p>
 <li>Verify WSS port 48082 is accessible</li>
 <li>Check that <code>wss.pem</code> certificate is valid</li>
 <li>Verify the WebSocket URL in the FreeSWITCH settings matches the server</li>
+<li>Enable Odoo developer mode for a browser console trace of Verto RPC methods and message types. The trace omits credentials and frame contents.</li>
 </ul>
 <h3 id="freeswitch-cant-reach-odoo">FreeSWITCH can't reach Odoo</h3>
 <ul>
@@ -1437,6 +1475,11 @@ not normalized and require the stored number to match the delivered digits.</p>
       
         <li>
           <a class="docs-toc__link" href="#freeswitch-configuration-files">FreeSWITCH Configuration Files</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#routing-and-recording">Routing and recording</a>
           
         </li>
       

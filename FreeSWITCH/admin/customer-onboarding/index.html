@@ -198,6 +198,18 @@
   
     <li class="docs-nav__item">
       <a class="docs-nav__link"
+         href="../../user/phone/"
+         >
+        Calling with FreeSWITCH
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
          href="../../user/parking/"
          >
         Call Parking
@@ -217,6 +229,10 @@
     </li>
   
 
+      
+    
+      
+    
       
     
       
@@ -432,7 +448,7 @@ stack is verified: comment the line out, <code>docker compose down</code>,
 <p>The shipped <code>connect_freeswitch/deploy/docker-compose.yml</code> is the
 production FreeSWITCH host stack. It starts only <code>traefik</code>, <code>fs</code> and
 <code>firewall</code>, with <code>oduist/freeswitch:2.1.2</code> and
-<code>oduist/freeswitch-firewall:2.1.1</code>. The all-in-one local stack that also
+<code>oduist/freeswitch-firewall:2.1.7</code>. The all-in-one local stack that also
 starts Odoo + Postgres lives in <code>docker-compose.full.yml</code>.</p>
 <p>The FreeSWITCH image owns its static bootstrap configuration. Do <strong>not</strong> mount
 <code>./freeswitch/conf</code> over <code>/usr/local/freeswitch/etc/freeswitch</code>: Odoo provides

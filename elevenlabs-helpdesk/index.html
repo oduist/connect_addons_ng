@@ -187,6 +187,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -235,7 +239,7 @@ by talking to the agent.</p>
 </tr>
 <tr>
 <td><strong>Agent template</strong></td>
-<td>"Helpdesk Support Agent" system prompt wired to the five tools above</td>
+<td>"Helpdesk Support Agent" system prompt for use with the five tools above</td>
 </tr>
 </tbody>
 </table>
@@ -268,8 +272,8 @@ only be installed on an Odoo edition that includes Helpdesk (<code>helpdesk.team
 <ol>
 <li>The tools defined in <code>data/tools.xml</code> are created as
    <code>connect.elevenlabs_agent_tool</code> records on install.</li>
-<li>An administrator adds the tools (or applies the <strong>Helpdesk Support Agent</strong>
-   template) to an ElevenLabs agent and <strong>syncs</strong> the agent/tools to ElevenLabs
+<li>An administrator optionally applies the <strong>Helpdesk Support Agent</strong> template,
+   adds the five tools to an ElevenLabs agent and <strong>syncs</strong> the agent/tools to ElevenLabs
    from the ElevenLabs settings form.</li>
 <li>During a call, the agent invokes a tool. ElevenLabs POSTs to the matching
    <code>/connect_elevenlabs_helpdesk/*</code> route, sending the shared

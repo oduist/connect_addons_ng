@@ -199,6 +199,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -345,7 +349,7 @@ credited to it.</p>
 </ul>
 <h2 id="matching-existing-leads-to-live-calls">Matching existing leads to live calls</h2>
 <p>While a call is still active (<code>process_call_event()</code>), <code>connect_crm</code> tries to
-attach an existing <strong>open</strong> lead so it is visible in the active-calls widget:</p>
+attach an existing <strong>open</strong> lead to the call record:</p>
 <ul>
 <li>Incoming calls match on the <strong>caller</strong> number; outgoing calls match on the
   <strong>called</strong> number.</li>
@@ -374,6 +378,17 @@ job of the auto-create rules above (or manual creation from the call form).</p>
 setting) and a call has both a summary and a linked lead, the summary is posted
 to that lead's chatter automatically. This is driven by a constraint on the
 call's <code>summary</code> field, so it fires as soon as the summary is written.</p>
+<p>Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.</p>
+<h2 id="company-specific-routes">Company-specific routes</h2>
+<p>A call assigned to a routing company searches for an open lead within
+that company. A newer shared lead for the same number does not take
+priority. New leads and opportunities use the routing company even for
+an unknown caller. A configured salesperson outside that company is
+omitted. For a manual link, choose a lead in the company of the call.
+Calls without a routing company keep the existing lookup and defaults.</p>
   </article>
 
       </main>
@@ -432,6 +447,11 @@ call's <code>summary</code> field, so it fires as soon as the summary is written
       
         <li>
           <a class="docs-toc__link" href="#call-summaries-to-the-lead-chatter">Call summaries to the lead chatter</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#company-specific-routes">Company-specific routes</a>
           
         </li>
       

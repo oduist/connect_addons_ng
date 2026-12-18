@@ -327,6 +327,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -336,7 +340,7 @@
   <article class="prose max-w-none">
     <h1 id="security">Security</h1>
 <h2 id="security-groups">Security Groups</h2>
-<p>Connect defines three security groups:</p>
+<p>Connect defines four security groups.</p>
 <table>
 <thead>
 <tr>
@@ -352,6 +356,11 @@
 <td>Read access to calls, messages, recordings. Can make calls and send messages.</td>
 </tr>
 <tr>
+<td><strong>Connect Supervisor</strong></td>
+<td><code>connect.group_reporting</code></td>
+<td>Connect User access and aggregate reports for selected companies.</td>
+</tr>
+<tr>
 <td><strong>Connect Admin</strong></td>
 <td><code>connect.group_admin</code></td>
 <td>Full CRUD on all Connect models. Can configure settings, users, callflows.</td>
@@ -364,7 +373,11 @@
 </tbody>
 </table>
 <h3 id="assigning-groups">Assigning Groups</h3>
-<p>When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. Admins must be assigned the Connect Admin group manually via Odoo user settings.</p>
+<p>When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. Assign <strong>Supervisor</strong> or <strong>Admin</strong> in Odoo user settings. Supervisors
+can select <strong>Company totals</strong> on the dashboards. They have no additional
+record, recording, cost, mailbox, queue or document access. The role also
+excludes individual contact and recording filters in company totals.
+Use the Odoo company switcher to choose the companies to report on.</p>
 <h3 id="users-without-a-connect-group">Users without a Connect group</h3>
 <p>An internal Odoo user who belongs to none of the Connect groups sees no trace
 of Connect:</p>
@@ -521,6 +534,36 @@ their access rules ship with those modules and follow the same pattern.</p>
    blocks brute-force registrations at the kernel level and gives you
    an audit trail of every authentication attempt inside Odoo.</li>
 </ol>
+<h3 id="company-access-to-the-call-ledger">Company access to the call ledger</h3>
+<p>Calls, channels and recordings follow the companies currently selected
+in Odoo, including when opening a record directly. Existing per-user rules
+also apply. A routing company takes priority, followed by the contact's
+company and then the original employee. A private contact must belong to a
+selected company. Shared and unmatched calls without an identified company
+remain subject to normal ownership rules. Recording, transcription and
+billing amounts are hidden from ordinary employees.</p>
+<p>The click-to-call source is recorded only for a readable document.
+The raw origin model and ID are restricted to Connect administrators
+and webhook processing. The <strong>Called From</strong> reference checks source
+document access for the current viewer.</p>
+<h2 id="document-counts-in-phone-cards">Document counts in phone cards</h2>
+<p>A contact card only shows business actions supplied by installed bridges.
+Allow access to the relevant application as well as Connect. Counts use
+the current employee's read permissions and record rules. Selecting a
+company narrows the search to that company and shared records. Creating
+a document requires separate creation access and normal form validation.</p>
+<h2 id="audio-playback">Audio playback</h2>
+<p>The standard Odoo recording and voicemail proxy checks the reader's access
+on each request, including requests for a portion of the audio. Preserve
+the private, no-store response headers through any reverse proxy. Provider
+download failures log the response status or error type without signed links.
+Explicit downloads can remain on the listener's device.</p>
+<h2 id="automatic-lead-and-ticket-ownership">Automatic lead and ticket ownership</h2>
+<p>An explicit routing company on a call limits automatic CRM and Helpdesk
+links to records in that company. The customer may be a shared contact.
+An employee outside the company cannot become the fallback assignee.
+Review the default Helpdesk team if tickets are missing for routed calls
+in an installation with multiple support teams.</p>
   </article>
 
       </main>
@@ -591,6 +634,29 @@ their access rules ship with those modules and follow the same pattern.</p>
       
         <li>
           <a class="docs-toc__link" href="#best-practices">Best Practices</a>
+          
+            <ul class="docs-toc__list docs-toc__list--nested">
+              
+                <li>
+                  <a class="docs-toc__link" href="#company-access-to-the-call-ledger">Company access to the call ledger</a>
+                </li>
+              
+            </ul>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#document-counts-in-phone-cards">Document counts in phone cards</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#audio-playback">Audio playback</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#automatic-lead-and-ticket-ownership">Automatic lead and ticket ownership</a>
           
         </li>
       

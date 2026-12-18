@@ -187,6 +187,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -233,8 +237,9 @@ separate "push" button — saving the record is what creates it in ElevenLabs.</
 <h2 id="renaming-and-deleting">Renaming and deleting</h2>
 <ul>
 <li><strong>Renaming</strong>: changing <strong>Name</strong> on an <em>active</em> document pushes the new name to
-  ElevenLabs (<code>documents.update</code>). A failed rename is logged but does not block
-  the Odoo save.</li>
+  ElevenLabs (<code>documents.update</code>). If the remote rename fails, Odoo keeps the
+  previous name. To replace linked content, create a new document and change
+  the agent’s links. Duplicating a document never reuses its remote ID.</li>
 <li><strong>Deleting</strong>: unlinking the Odoo record deletes the remote document
   (<code>documents.delete</code>). If ElevenLabs refuses because the document is still used
   by an agent, the deletion raises the ElevenLabs error message. Tick <strong>Force
@@ -247,11 +252,10 @@ form</strong> this add-on adds a <strong>SYNC KNOWLEDGE</strong> button (next to
 button; visible only when ElevenLabs is enabled). It runs
 <code>action_sync_from_elevenlabs</code>, which lists owned documents from ElevenLabs and:</p>
 <ul>
-<li>creates an Odoo record for any document not already present (defaulting the
-  type to <em>URL</em>), and</li>
-<li>updates name / description / size on documents already linked by
-  <code>knowledge_id</code>.</li>
+<li>reads every page and imports URL, file and text documents using their actual types</li>
+<li>refreshes names and sizes by <code>knowledge_id</code> and preserves local descriptions</li>
 </ul>
+<p>Imported files and text are references. The sync does not download the content.</p>
 <p>Use this after importing documents directly in the ElevenLabs dashboard, or to
 reconcile Odoo with the remote knowledge base.</p>
 <h2 id="attaching-documents-to-an-agent">Attaching documents to an agent</h2>
@@ -302,7 +306,7 @@ you can see reuse before editing or deleting a document.</p>
 </tr>
 <tr>
 <td><code>description</code></td>
-<td>Free-text description (synced from ElevenLabs on import)</td>
+<td>Local free-text description</td>
 </tr>
 <tr>
 <td><code>document_size</code></td>

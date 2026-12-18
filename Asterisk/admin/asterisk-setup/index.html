@@ -128,11 +128,27 @@
   
 
           
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
+         href="../../user/phone/"
+         >
+        Calling with Asterisk
+      </a>
+    </li>
+  
+
+          
         </ul>
       </details>
     </li>
   
 
+      
+    
+      
+    
       
     
       
@@ -210,7 +226,7 @@ Agent Token is generated automatically.</p>
 <tbody>
 <tr>
 <td>Asterisk Enabled</td>
-<td>Master toggle for the integration</td>
+<td>Allows incoming call events, recording uploads, server-side dialing and web phone registration on page load</td>
 </tr>
 <tr>
 <td>Agent URL</td>
@@ -234,6 +250,9 @@ Agent Token is generated automatically.</p>
 </tr>
 </tbody>
 </table>
+<p>When Asterisk is disabled, Odoo acknowledges and skips new event batches.
+Configuration and diagnostic requests remain available. Reload open web
+clients after changing web phone or provider settings.</p>
 <h2 id="3-create-the-ami-account-on-the-pbx">3. Create the AMI account on the PBX</h2>
 <p>Download the rendered snippet from
 <code>/asterisk/api/manager_conf?token=&lt;agent token&gt;</code> or copy:</p>
@@ -266,6 +285,17 @@ show the agent version and <em>AMI connected</em>.</p>
   recordings keep flowing even when it is not.</li>
 <li>Recording upload requires the monitor directory mounted into the
   agent container.</li>
+<li>Keep the state volume across restarts. The agent stores active channel
+  IDs, recording paths, pending uploads and cached AMI configuration there.
+  Restrict access to this volume to the agent administrator.</li>
+<li>The agent refreshes settings at startup, on sync and every minute by
+  default. Turning off <strong>Upload Recordings</strong> blocks uploads in Odoo
+  immediately. The agent pauses pending uploads and stops queuing new
+  files when it receives the configuration. Set <code>RECORDINGS_ENABLED=false</code>
+  in the container to disable the uploader locally even if Odoo enables it.</li>
+<li>If an Asterisk recording still exists in Odoo but has no audio, a Connect
+  administrator can open it and select <strong>Recover Asterisk Recording</strong>.
+  The original file must still exist in the mounted monitor directory.</li>
 </ul>
 <h2 id="5-map-users-and-endpoints">5. Map users and endpoints</h2>
 <p>For each Odoo user create a <strong>Connect User</strong> (<strong>Connect &gt; Users</strong>) and
@@ -289,7 +319,9 @@ template form documents its available variables, shows whether it has
 been customized, and keeps the shipped default on a separate tab — a
 <strong>Reset to Default</strong> button restores it at any time. Edit these when
 your PBX needs extra pjsip wizard options or a different manager.conf
-layout; changes take effect on the next config download.</p>
+layout; changes take effect on the next config download.
+Upgrades retain customized content. <strong>Reset to Default</strong> applies the latest
+shipped version of that template.</p>
 <h2 id="6-web-phone-optional">6. Web phone (optional)</h2>
 <p>Enable <em>Web Phone</em> in the Asterisk settings and set the WebSocket URL
 (<code>wss://pbx.example.com:8089/ws</code>). Requirements on Asterisk:
@@ -309,7 +341,10 @@ salesperson) and <code>get_user_data_by_did</code> (DID → user dialstring).</p
 <li>Connect → Asterisk → Configuration → Settings → status fields are refreshed by
   agent heartbeats every 60 s.</li>
 <li>Stale active calls are healed automatically: the agent reconciles
-  with <code>CoreShowChannels</code> once a minute and emits synthetic hangups.</li>
+  with <code>CoreShowChannels</code> once a minute and emits synthetic hangups.
+  A failed or incomplete channel listing leaves calls active for the next
+  check. Missing or growing recording files retry for up to 24 hours by
+  default, independently of other uploads.</li>
 </ul>
   </article>
 
@@ -401,9 +436,9 @@ salesperson) and <code>get_user_data_by_did</code> (DID → user dialstring).</p
       
       
         <a class="docs-pager__link docs-pager__link--next"
-           href="../../../Telnyx/admin/telnyx-setup/">
+           href="../../user/phone/">
           <span class="docs-pager__label">Next</span>
-          <span>Telnyx Integration</span>
+          <span>Calling with Asterisk</span>
         </a>
       
     </nav>

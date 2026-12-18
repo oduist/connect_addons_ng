@@ -295,6 +295,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -426,6 +430,9 @@ download returns HTTP 410 rather than an error page.</p>
 </tr>
 </tbody>
 </table>
+<p>Reapply the IAM policy with <strong>s3:GetLifecycleConfiguration</strong> before provisioning
+an existing bucket. Provisioning preserves unrelated rules. To stop expiration,
+set retention to zero and provision again to remove Connect's lifecycle rule.</p>
   </article>
 
       </main>

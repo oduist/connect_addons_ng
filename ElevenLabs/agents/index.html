@@ -235,6 +235,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -396,7 +400,7 @@ validation error on save.</p>
 <tbody>
 <tr>
 <td><strong>ElevenLabs Virtual Number ID</strong> (<code>el_virtual_number_uid</code>)</td>
-<td>Read-only. The ElevenLabs <code>phone_number</code> entity registered under the agent, used as the SIP routing identifier when no real DID is attached (e.g. an extension routed straight to the agent).</td>
+<td>Read-only. The ElevenLabs <code>phone_number</code> entity registered under the agent, used for calls from DIDs, extensions and IVRs. A duplicate agent gets its own registration.</td>
 </tr>
 <tr>
 <td><strong>Inbound Allowed IPs</strong> (<code>el_inbound_allowed_ips</code>)</td>
@@ -532,7 +536,7 @@ its value comes from:</p>
 </table>
 <p>Webhook tools that call Odoo automatically include the
 <code>x-elevenlabs-agent-token</code> header so the Odoo controller can authenticate the
-call.</p>
+call. Use a relative <strong>Path</strong> for Odoo. Tools using an external <strong>URL</strong> receive no Odoo token.</p>
 <h3 id="seed-tools-shipped-with-the-module">Seed tools shipped with the module</h3>
 <p><strong>System tools:</strong> <code>language_detection</code>, <code>end_call</code>, <code>skip_turn</code>,
 <code>play_keypad_touch_tone</code>, <code>voicemail_detection</code>, <code>transfer_to_agent</code>.</p>
@@ -564,7 +568,7 @@ call.</p>
 <tr>
 <td><code>calendar_create_event</code></td>
 <td><code>/connect_elevenlabs/create_event</code></td>
-<td>Book a calendar event (deduped by user + start/stop).</td>
+<td>Book the caller as an attendee. Existing bookings block overlapping times.</td>
 </tr>
 <tr>
 <td><code>calendar_get_current_date</code></td>
@@ -583,6 +587,10 @@ call.</p>
 </tr>
 </tbody>
 </table>
+<p>Calendar booking, listing and cancellation require a call linked to a contact.
+Create the contact first for an unknown caller. The tools use the call reference
+supplied by the integration. A spoken partner ID cannot change the contact.
+Free slots are clipped to 08:00–18:00 in the requested time zone.</p>
 <p>All of these Odoo endpoints are authenticated by the agent token — see
 <a href="../webhooks-security/">Webhooks &amp; Security</a>.</p>
 <h2 id="agent-to-agent-transfer">Agent-to-agent transfer</h2>
@@ -625,8 +633,8 @@ that dials ElevenLabs' SIP ingress for the agent
 <div class="tabbed-block">
 <p>Use the <strong>Extension</strong> button on the agent form to create a
 <code>connect.twilio.exten</code> whose <code>dst</code> references the agent. Dialling that
-extension routes the call to the agent. When no real DID is attached, the
-agent's registered <strong>virtual number</strong> is used as the SIP identifier.</p>
+extension routes the call to the agent. The agent’s registered <strong>virtual number</strong> is the SIP identifier for both
+extension and DID calls.</p>
 </div>
 <div class="tabbed-block">
 <p><code>connect.whatsapp_sender.action_route_calls_to_agent(agent)</code> creates (or
@@ -641,7 +649,9 @@ calls on that number are answered by the agent.</p>
 controls which extensions the agent is told about. Only <strong>published</strong>
 extensions appear in the <code>{{available_extensions}}</code> dynamic variable and are
 valid targets for the <code>transfer_to_exten</code> tool. Mark the extensions you want
-the AI to be able to transfer to as <strong>Published</strong>.</p>
+the AI to be able to transfer to as <strong>Published for ElevenLabs</strong> under
+<strong>Connect ▸ Twilio ▸ Extensions</strong>. The user directory also excludes
+unpublished numbers.</p>
 </div>
   </article>
 

@@ -198,6 +198,18 @@
   
     <li class="docs-nav__item">
       <a class="docs-nav__link"
+         href="../../user/phone/"
+         >
+        Calling with FreeSWITCH
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
          href="../../user/parking/"
          >
         Call Parking
@@ -217,6 +229,10 @@
     </li>
   
 
+      
+    
+      
+    
       
     
       
@@ -451,7 +467,7 @@ var on the service). There is no dedicated Odoo user for the service.</p>
 </table>
 <h3 id="docker-compose-example">Docker Compose example</h3>
 <pre class="highlight"><code class="language-yaml">firewall:
-  image: oduist/freeswitch-firewall:2.1.1
+  image: oduist/freeswitch-firewall:2.1.7
   network_mode: host
   cap_add: [NET_ADMIN]
   environment:
@@ -491,6 +507,16 @@ var on the service). There is no dedicated Odoo user for the service.</p>
 <li>Connect → FreeSWITCH → Firewall → <strong>Agent Status</strong>: should show the agent
    as <em>online</em> within one heartbeat interval (default 60 s).</li>
 </ol>
+<h3 id="applying-changes">Applying changes</h3>
+<p>With service version 1.2.2 or newer, saving the settings refreshes port
+lists and timeouts without a restart. Supply up to 15 comma-separated
+port numbers per protocol. Clear a list to stop filtering that protocol.
+Timeouts apply when entries are added or renewed. Existing entries keep
+their remaining lifetime.</p>
+<p>Turning <strong>Firewall Enabled</strong> off detaches the service's rules and stops
+processing registration events. The dashboard and heartbeat stay online.
+Turning it back on refreshes both lists, including changes made while
+disabled. Check <strong>Agent Status</strong> and the dashboard after saving.</p>
 <h2 id="daily-operations">Daily operations</h2>
 <ul>
 <li><strong>Active auto-bans</strong> — they live only in the kernel. View them on
@@ -500,8 +526,8 @@ var on the service). There is no dedicated Odoo user for the service.</p>
 <li><strong>From Odoo</strong> — open <code>Connect → FreeSWITCH → Firewall → Events</code>. Every row
   with <strong>Event Type = Automatic Ban</strong> gets a small unlock-icon
   button. Clicking it calls back into the service to remove the IP
-  from <code>connect_fw_banned</code> and writes a <code>manual_unban_applied</code>
-  audit record. The button hides itself as soon as the IP is no
+  from <code>connect_fw_banned</code>. The service writes one <code>manual_unban_applied</code>
+  audit record only after it confirms removal. The button hides itself as soon as the IP is no
   longer banned.</li>
 <li><strong>Permanent block</strong> — <code>Connect → FreeSWITCH → Firewall → Blacklist</code>, add an
   IP or CIDR. Useful for blocking entire VPS-provider subnets.</li>
@@ -519,7 +545,7 @@ var on the service). There is no dedicated Odoo user for the service.</p>
 <tr>
 <td>Firewall Enabled</td>
 <td>False</td>
-<td>Master switch. When off, the service still runs but reports <code>firewall_enabled=False</code>.</td>
+<td>Turns filtering and registration processing on or off. The service stays online.</td>
 </tr>
 <tr>
 <td>Firewall Service URL</td>
@@ -677,6 +703,14 @@ layered in (parallel <code>inet6</code> sets + <code>ip6tables</code> chain).</p
       
         <li>
           <a class="docs-toc__link" href="#setting-up-in-odoo">Setting up in Odoo</a>
+          
+            <ul class="docs-toc__list docs-toc__list--nested">
+              
+                <li>
+                  <a class="docs-toc__link" href="#applying-changes">Applying changes</a>
+                </li>
+              
+            </ul>
           
         </li>
       

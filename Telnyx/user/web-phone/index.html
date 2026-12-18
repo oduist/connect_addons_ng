@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-base="../../../">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hold and resume — Oduist Connect Documentation</title>
+    
+      <meta name="description" content="Telephony integration platform for Odoo">
+    
+      <link rel="icon" href="../../../assets/img/logo.png">
+    <script>
+      (function () {
+        var stored = null;
+        try { stored = localStorage.getItem("docs-scheme"); } catch (e) {}
+        var prefersLight =
+          window.matchMedia("(prefers-color-scheme: light)").matches;
+        document.documentElement.dataset.theme =
+          stored || (prefersLight ? "light" : "dark");
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+    
+      <link rel="stylesheet" href="../../../assets/app.css">
+    
+  </head>
+  <body>
+    <a class="skip-link" href="#docs-main">Skip to content</a><div class="docs-topbar">
+      <header class="docs-header">
+  <div class="docs-header__inner">
+      <button class="docs-header__burger" type="button" data-drawer-open
+              aria-label="Open navigation">☰</button>
+    
+
+    <a class="docs-header__brand" href="../../..">
+      
+        <img src="../../../assets/img/logo.png" alt="" width="24" height="24">
+      
+      <span>Oduist Connect Documentation</span>
+    </a>
+
+    <div class="docs-header__spacer"></div>
+      <a class="docs-header__icon docs-header__repo" href="https://github.com/oduist/connect_addons_ng"
+         rel="noopener" target="_blank" title="Go to repository"
+         aria-label="Go to repository">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+      </a>
+    <button class="docs-header__icon docs-header__toggle" type="button"
+            data-scheme-toggle aria-pressed="true"
+            title="Switch to light mode" aria-label="Switch to light mode">
+      <svg class="docs-header__toggle-dark" viewBox="0 0 24 24"
+           aria-hidden="true"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      <svg class="docs-header__toggle-light" viewBox="0 0 24 24"
+           aria-hidden="true"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+    </button><button class="docs-header__search" type="button" data-search-open>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+      <span>Search</span>
+    </button>
+  </div>
+</header>
+
+<dialog class="docs-drawer" data-drawer aria-label="Navigation">
+  <button class="docs-drawer__close" type="button" data-drawer-close
+          aria-label="Close navigation">×</button>
+  <div data-drawer-body></div>
+</dialog>
+      
+
+  <nav class="docs-crumbs" aria-label="Breadcrumb">
+    <div class="docs-crumbs__inner">
+      <ol class="docs-crumbs__list">
+        
+          <li><a href="../../..">Home</a></li>
+        
+        
+          <li>
+            
+              <a href="../../admin/telnyx-setup/">Telnyx</a>
+            
+          </li>
+        
+          <li>
+            
+              <a href="./">User Guide</a>
+            
+          </li>
+        
+      </ol>
+    </div>
+  </nav>
+
+    </div>
+
+    <div class="docs-shell">
+        
+
+<nav class="docs-nav" aria-label="Module navigation">
+  <ul class="docs-nav__list">
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+        
+  
+    <li class="docs-nav__item">
+      <details open>
+        <summary class="docs-nav__section">Telnyx</summary>
+        <ul class="docs-nav__list">
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
+         href="../../admin/telnyx-setup/"
+         >
+        Telnyx Integration
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
+         href="../../admin/voice-acceptance/"
+         >
+        Voice acceptance on Odoo 19
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <details open>
+        <summary class="docs-nav__section">User Guide</summary>
+        <ul class="docs-nav__list">
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link docs-nav__link--active"
+         href="./"
+         aria-current="page">
+        Hold and resume
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
+         href="../sounds/"
+         >
+        Listen to sounds
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
+         href="../voicemail/"
+         >
+        Voicemail
+      </a>
+    </li>
+  
+
+          
+        </ul>
+      </details>
+    </li>
+  
+
+          
+        </ul>
+      </details>
+    </li>
+  
+
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+      
+    
+  </ul>
+</nav>
+      
+
+      <main id="docs-main" class="docs-content">
+        
+  <article class="prose max-w-none">
+    <h1 id="hold-and-resume-a-call">Hold and resume a call</h1>
+<p>In the Telnyx web phone, answer the call and select <strong>Hold</strong> (pause icon).
+Wait for <strong>On hold</strong> in the header. Your microphone is muted and the
+call timer continues. The keypad, forwarding and microphone controls are
+unavailable while the call is on hold.</p>
+<p>Select <strong>Resume</strong> (play icon) to return to the conversation. If you had
+muted your microphone before putting the call on hold, select the microphone
+button to unmute it. <strong>End Call</strong> also works while on hold.</p>
+<p>If the phone reports a failed request, check the <strong>On hold</strong> indicator
+before speaking or trying again.</p>
+<h2 id="missed-calls-with-a-shared-receptionist">Missed calls with a shared receptionist</h2>
+<p>In <strong>Call Settings</strong>, select <strong>AI Assistant</strong> for the default action or for
+busy, unanswered or unreachable calls. Choose a <strong>Personal AI Assistant</strong>
+that your administrator has made available. All your AI rules use that
+assistant. It takes a message for you and skips previous callers’ history
+when shared. Direct calls to the assistant still use its configured manager.</p>
+<h2 id="use-a-second-line">Use a second line</h2>
+<p>During a conversation, choose <strong>Second call</strong> (+). Enter an employee name,
+extension or international number. Select an employee or press <strong>Hold and dial</strong>.
+Wait for the other party to answer. <strong>Switch calls</strong> puts the current party
+on hold before returning to the other one. Each line keeps its own timer
+and microphone mute setting.</p>
+<p>If another person calls while you are talking, select <strong>Hold and answer</strong> or
+<strong>Decline</strong>. A third call is declined while both lines are occupied. <strong>End Call</strong>
+hangs up the current line and restores the remaining conversation. If the
+second call cannot connect, check the first line's hold indicator before
+speaking.</p>
+<h2 id="my-ring-groups">My ring groups</h2>
+<p>Open <strong>Telnyx → Ring Groups</strong> to see groups you belong to, their extensions,
+ringing order policy and group timeout. You can read your own membership.
+An administrator manages group membership and routing. Do Not Disturb skips
+your devices when the group is called.</p>
+<h2 id="transfer-an-incoming-call">Transfer an incoming call</h2>
+<p>After answering in the browser, select <strong>Forward</strong>, search for a colleague
+by name or Telnyx extension, and choose the extension. Resume a held call
+first. The caller goes directly to your colleague and your web phone
+disconnects. If the colleague does not answer, your web phone rings once
+more while the caller remains connected.</p>
+<p>If the phone reports that it could not confirm the transfer, check whether
+the call is still connected before retrying. For external transfers, your administrator must enable access.
+You can then search accessible contacts with an international phone number
+or enter a full number starting with +. External calls can incur charges.</p>
+<h3 id="consult-before-transferring">Consult before transferring</h3>
+<p>On an incoming customer call, use <strong>Second call</strong> and dial the colleague.
+The first caller is held during the private conversation. <strong>Cancel</strong> ends
+the consultation and takes you back to the customer. The phone returns
+to the customer automatically when the recipient is busy, unavailable
+or does not answer. You can try another colleague on the same call.</p>
+<p>Wait until <strong>Complete transfer</strong> becomes available and confirm only after
+the colleague agrees. Odoo connects the two parties without ringing again.
+Wait for confirmation before starting another call. If the phone reports
+an error, check the original line before retrying. Ordinary second calls
+to menus and service numbers have no transfer confirmation.</p>
+<h2 id="call-analysis">Call Analysis</h2>
+<p>Open <strong>Telnyx → Call Analysis</strong> for counts and durations by direction and
+Telnyx outcome. A transfer with an answer counts once under <strong>Transferred</strong>.
+<strong>Return attempted</strong> means the operator was called back. It does not confirm
+that the operator answered. <strong>Completed without employee attribution</strong> can
+include a menu, announcement or an outgoing call.</p>
+<p>Group by <strong>Telnyx fallback reason</strong> to see why the last personal rule ran.
+Do Not Disturb uses Busy. A later answer can change the outcome while the
+original reason remains in the call form. Older calls may have no stored
+reason. The history's original call status stays visible.</p>
+<h2 id="my-queues">My queues</h2>
+<p>Open <strong>Telnyx → Queues</strong> to see queues that use your ring groups.
+You can read their extension, schedule, strategy and time limits. Answer
+offers like other calls. Do Not Disturb skips new offers. An administrator
+can pause you in a specific queue. Callers may hear music between attempts.</p>
+<h3 id="sign-in-and-pause">Sign in and pause</h3>
+<p>Open <strong>Telnyx → My Queues</strong>. Each row shows your participation, the number
+of waiting callers and the queue capacity. Choose <strong>Sign in</strong> to receive
+offers or <strong>Sign out</strong> to stop them. For a temporary break, select
+<strong>Pause</strong>, enter a short reason and select <strong>Start pause</strong>. Use <strong>Resume</strong>
+when you return. The reason is visible to you and administrators.</p>
+<p>A signed-in phone can still be busy, offline, on Do Not Disturb or paused
+by an administrator. The desk checks registration on opening and periodically
+while visible. <strong>Unknown</strong> means the provider could not confirm registration.
+Use <strong>Refresh</strong> to check again.</p>
+<p>If <strong>Phone codes</strong> appears, dial the displayed code from your Telnyx phone.
+For example, queue 8925 uses <code>*71*8925</code> to sign in, <code>*72*8925</code> to sign out,
+<code>*73*8925</code> to take a break and <code>*74*8925</code> to resume.</p>
+<h3 id="call-flow-versions">Call flow versions</h3>
+<p>You can view published Telnyx call flow diagrams in your selected
+companies. The diagram shows branches and node types. Phone numbers,
+contact details, private resources and draft changes stay hidden.</p>
+<p>Open <strong>Telnyx → Call Flows</strong>, choose a flow and click <strong>Flow Designer</strong>.
+Use the version list to switch between publications. Select a card to
+inspect its connections. Use <strong>Fit to view</strong> to see all branches.</p>
+<h3 id="your-conversation-statistics">Your conversation statistics</h3>
+<p><strong>Telnyx → Call Dashboard</strong> compares your visible conversations with the
+previous period. The original conversation includes related consultations.
+Use <strong>Filters</strong> to narrow the results or open the calls behind an indicator.</p>
+<h2 id="your-additional-sip-phones">Your additional SIP phones</h2>
+<p>Open <strong>Connect → Telnyx → SIP Devices</strong> to see your devices, their setup
+status and when they were connected or revoked. A Connect administrator
+pairs each phone with Linphone. Bring an empty Linphone profile to setup
+and check registration in the app after scanning the code. Answer a test
+call and check audio in both directions.</p>
+<p>When a call belongs to a company, only your additional phones for that
+company ring during the SIP step. For calls without an assigned company,
+all your additional phones can ring. The browser and primary desk phone
+keep their own logins. If a phone is lost,
+replaced or no longer needed, give its name to your administrator for
+revocation. Deleting the local app alone leaves its login active.</p>
+<h3 id="call-from-another-phone">Call from another phone</h3>
+<p>Type the number on the keypad and click <strong>Call using</strong> (the phone with
+a down arrow). Select the web phone, primary SIP phone or an active
+additional phone. Answer the selected handset to connect to the
+destination. For a document assigned to a company, choose a phone for
+the same company. If a device has been revoked, choose another phone.</p>
+<p>The standard desktop call button still uses the browser. On a small
+or touch screen the keypad and the Telnyx call action in a record
+offer a choice for each call. <strong>Mobile dialer</strong> opens the system dialer
+for public numbers. Those calls use your mobile plan and do not pass
+through Connect. Dial queue and mailbox codes in the web phone.</p>
+<h2 id="find-a-contact-or-extension">Find a contact or extension</h2>
+<p>Open <strong>Keypad</strong> and type a name, extension or phone number. On the keypad
+use one digit per letter for T9 name matching. For example, enter
+<code>2264553</code> for Camille. Tap the phone icon beside a match to call it.
+The <strong>Contacts</strong> tab gives more space for search. A colleague can be on a
+call, on Do Not Disturb, or have no phone. An Odoo presence label describes
+the session and does not guarantee a handset is online.</p>
+<p>Use the country selector for a national number. Check the international
+preview before calling. <strong>Intl</strong> keeps the usual dialing rules. Extensions,
+international numbers starting with + or 00 and star codes keep their own
+routes.</p>
+<p>Select <strong>Number details</strong> next to a number or during a call. A contact name
+in search opens the same card. You can open a recent conversation, open
+or create a contact, and prepare email or SMS where available. Review the
+recipient and sender before sending. The card only shows the calls and
+contacts you can access.</p>
+<h2 id="work-through-your-call-agenda">Work through your call agenda</h2>
+<p>Schedule a <strong>Call</strong> activity on a contact or supported business document.
+Open <strong>Telnyx → Call Agenda</strong>, or use the calendar button on the web
+phone. Search by activity, document, contact or number. Choose <strong>Overdue</strong>,
+<strong>Today</strong> or <strong>Upcoming</strong> to focus on a deadline.</p>
+<ol>
+<li>Select the activity. Click the document name to check the details.</li>
+<li>Check the number and select a phone. Click <strong>Call</strong> and answer the
+   selected phone to connect. The latest linked conversation appears below
+   the number. Click its status to open the call.</li>
+<li>If you have already spoken elsewhere, use <strong>Log manually</strong> instead.
+   Select direction and result, enter the duration and write a summary.
+   <strong>Log a call</strong> also works independently from the agenda header or a
+   number card. Manual entries have no carrier recording or charge.</li>
+<li>After a completed call, you can select <strong>New task</strong> next to its status
+   if you have Project access. The task form starts with the same customer.
+   Enter the task title and choose a project if needed. The conversation
+   and source document stay private. <strong>Save</strong> creates the task immediately
+   and returns you to the agenda with your draft result intact. Use
+   <strong>Open task</strong> to review it before leaving the agenda.</li>
+<li>Choose a new date and <strong>Reschedule</strong> to move an unfinished activity.
+   To complete it, enter the call result. <strong>Use call summary</strong> copies an
+   available summary so you can review it before saving.</li>
+<li>Optionally select <strong>Add a follow-up To Do for me</strong>, enter the next step
+   and its due date. <strong>Complete activity</strong> saves the result on the source
+   document and schedules the follow-up in the same operation.</li>
+</ol>
+<p>Only your own phone activities on accessible records appear here. If an
+activity has changed in another window, refresh before continuing.</p>
+<p>The follow-up checkbox appears when you can create activities on the
+source document.</p>
+<h2 id="open-a-related-record-during-a-call">Open a related record during a call</h2>
+<p>You can find a contact by name or T9 even when their Phone field contains
+only a visible internal extension.</p>
+<p>In <strong>Number details</strong>, check the customer's name. Under <strong>Related records</strong>
+choose CRM, tickets, sales, projects, tasks, employees, applications or
+subscriptions. You see the actions you have access to. A single record
+opens immediately. For several matches, select one from the list.</p>
+<p>Select <strong>+</strong> beside the count or <strong>New opportunity</strong>, <strong>New task</strong> or
+another available action to open a form for that contact. Save or discard
+it to return to the phone. Employee records are available for viewing
+through HR. The counters refresh after you close a form.</p>
+<h2 id="check-the-phone-and-practise">Check the phone and practise</h2>
+<p>Select the connection label in the phone header to open <strong>Phone checks</strong>.
+<strong>Ready</strong> indicates a registered web phone. <strong>Offline</strong> indicates a network
+problem. Wait for reconnection or select <strong>Reconnect</strong> when idle.
+Use <strong>Test microphone</strong> and speak for three seconds. The browser releases
+the microphone when the check ends or the dialog closes. <strong>Play test sound</strong>
+checks your speakers independently.</p>
+<p>Desktop alerts are optional. Enable them here and grant browser permission.
+A hidden tab can show an incoming-call alert without disclosing the number
+or name. When your browser blocks alerts, keep the phone open in Odoo.
+During a call, <strong>Mini phone</strong> opens a small window or a compact in-page
+panel, depending on browser support. Use <strong>Expand</strong> to return. Closing the
+mini window leaves the call active.</p>
+<p>A <strong>Practice</strong> badge means the browser simulates calls locally. Dial any
+number or select <strong>Simulate incoming call</strong> in Phone checks. Practise
+answering, holding, muting, switching lines and ending a call. No carrier
+is contacted and practice calls do not enter history. Odoo edits outside
+the simulated call still save real records.</p>
+<h2 id="work-in-several-tabs">Work in several tabs</h2>
+<p>Only one tab handles the sound. To answer in another Odoo tab, choose
+<strong>Answer here</strong>. During a call select <strong>Move controls here</strong> to mute,
+hold, switch lines or hang up from that tab. <strong>Return controls to phone</strong>
+hands control back. Use the tab with audio for transfers, service codes
+and the keypad.</p>
+<p>To keep your call while closing work tabs, open <strong>Phone checks</strong> on
+the tab with audio and choose <strong>Open separate phone window</strong> before
+dialing. Leave this small window open and work in any Odoo tab.
+Closing the tab that controls the call leaves audio active in the phone
+window. Forcing the window with audio to close ends the call. A remaining
+tab then registers for future calls. There is no automatic redial.</p>
+<p>When a caller's number belongs to several visible customers, the phone
+leaves the name blank. Select the intended contact from search to see
+their related records.</p>
+<h2 id="record-part-of-a-conversation">Record part of a conversation</h2>
+<p>If your administrator lets you choose, wait for the other party to answer
+and select <strong>Record</strong>. For an outgoing call the button appears after
+the second phone answers, even if the call timer started earlier. You will see <strong>Starting recording</strong> until Telnyx
+confirms. A red <strong>Recording</strong> indicator means capture is active. Select
+<strong>Stop</strong> to finish the segment. You can start another one on the same call.
+Open the call history to listen once Telnyx has delivered the file.</p>
+<p>The button follows the selected line. Holding a call leaves recording
+running. You can stop an existing recording while on hold. Each side
+of a transfer has its own channel. Check the indicator again after switching.</p>
+<p><strong>Automatic recording requested</strong> means your administrator requires
+recording and confirmation is pending. <strong>Recording status unknown</strong> means
+the phone could not confirm what happened. Treat the line as potentially
+recorded and tell your administrator. Avoid starting another recording.</p>
+<h3 id="listen-to-an-archived-call">Listen to an archived call</h3>
+<p>Open a recording from your call history as usual. If your company keeps
+a private cloud copy, Odoo plays it with your existing call permissions.
+You do not need a Google account or a bucket link. If the copy is temporarily
+unavailable, Odoo tries the original recording at Telnyx.</p>
+<h3 id="private-transcripts">Private transcripts</h3>
+<p>In <strong>Connect → Calls → Recordings</strong>, open your recording. <strong>Private results</strong>
+means you can read the summary there and the transcript under <strong>Details</strong>.
+Odoo does not copy those results to the shared call, contact or related
+documents. Other people who received the ring may have access to the call
+without access to the recording. A removal notice means the audio was
+cleared from Odoo after processing. The text is still available.</p>
+<h3 id="when-a-call-fails">When a call fails</h3>
+<p>If Telnyx confirms exhausted credit, the phone advises you to contact
+your administrator. It does not disclose the amount. An unavailable
+balance check leaves the original call error in place. If the phone
+cannot register after a database move, ask a Connect administrator to
+review the account binding before retrying.</p>
+<h3 id="queue-totals-for-supervisors">Queue totals for supervisors</h3>
+<p>On the Telnyx dashboard select <strong>Company totals</strong>. You can compare queue
+volume, callers who left, timeouts, overflow and waiting time. Queues
+you belong to are named individually. The remaining activity appears in
+<strong>Other queues</strong>. Return to your usual dashboard to open your own calls.</p>
+<h2 id="why-a-call-took-the-closed-route">Why a call took the closed route</h2>
+<p>Open the call's <strong>Telnyx</strong> tab. <strong>Working hours decision</strong> shows which
+check routed the caller outside normal hours, such as a holiday, special
+hours or a month limit. A special opening can allow a call on a holiday.
+<strong>Schedule checked at</strong> identifies the number, call flow, schedule node,
+ring group or queue. A person can answer after a closed route transfers
+the caller. The outcome still shows who answered. Calls without a saved
+schedule check have no decision.</p>
+<p>When the carrier reports a completed call before it identifies the
+incoming line, the direction can change from outgoing to incoming as
+the history refreshes. The original duration stays in the same row.
+This update does not ring your phone again.</p>
+<p>A finished call can show <strong>Failed</strong> if the carrier could not obtain the
+routing instructions. The fallback reason still describes the local
+decision. An administrator can check delivery in the call's Telnyx tab.</p>
+  </article>
+
+      </main>
+
+      
+        
+
+
+  
+
+
+  <aside class="docs-toc" aria-label="On this page">
+    <p class="docs-toc__title">On this page</p>
+    <ul class="docs-toc__list">
+      
+        <li>
+          <a class="docs-toc__link" href="#missed-calls-with-a-shared-receptionist">Missed calls with a shared receptionist</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#use-a-second-line">Use a second line</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#my-ring-groups">My ring groups</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#transfer-an-incoming-call">Transfer an incoming call</a>
+          
+            <ul class="docs-toc__list docs-toc__list--nested">
+              
+                <li>
+                  <a class="docs-toc__link" href="#consult-before-transferring">Consult before transferring</a>
+                </li>
+              
+            </ul>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#call-analysis">Call Analysis</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#my-queues">My queues</a>
+          
+            <ul class="docs-toc__list docs-toc__list--nested">
+              
+                <li>
+                  <a class="docs-toc__link" href="#sign-in-and-pause">Sign in and pause</a>
+                </li>
+              
+                <li>
+                  <a class="docs-toc__link" href="#call-flow-versions">Call flow versions</a>
+                </li>
+              
+                <li>
+                  <a class="docs-toc__link" href="#your-conversation-statistics">Your conversation statistics</a>
+                </li>
+              
+            </ul>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#your-additional-sip-phones">Your additional SIP phones</a>
+          
+            <ul class="docs-toc__list docs-toc__list--nested">
+              
+                <li>
+                  <a class="docs-toc__link" href="#call-from-another-phone">Call from another phone</a>
+                </li>
+              
+            </ul>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#find-a-contact-or-extension">Find a contact or extension</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#work-through-your-call-agenda">Work through your call agenda</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#open-a-related-record-during-a-call">Open a related record during a call</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#check-the-phone-and-practise">Check the phone and practise</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#work-in-several-tabs">Work in several tabs</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#record-part-of-a-conversation">Record part of a conversation</a>
+          
+            <ul class="docs-toc__list docs-toc__list--nested">
+              
+                <li>
+                  <a class="docs-toc__link" href="#listen-to-an-archived-call">Listen to an archived call</a>
+                </li>
+              
+                <li>
+                  <a class="docs-toc__link" href="#private-transcripts">Private transcripts</a>
+                </li>
+              
+                <li>
+                  <a class="docs-toc__link" href="#when-a-call-fails">When a call fails</a>
+                </li>
+              
+                <li>
+                  <a class="docs-toc__link" href="#queue-totals-for-supervisors">Queue totals for supervisors</a>
+                </li>
+              
+            </ul>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#why-a-call-took-the-closed-route">Why a call took the closed route</a>
+          
+        </li>
+      
+    </ul>
+  </aside>
+
+      
+    </div>
+
+    <dialog class="docs-search" data-search aria-label="Search"><form class="docs-search__form" data-search-form>
+    <input class="docs-search__input" data-search-input type="search"
+           placeholder="Search the documentation" autocomplete="off">
+    <button class="docs-search__close" type="button" data-search-close
+            aria-label="Close">×</button>
+  </form>
+  <ul class="docs-search__results" data-search-results></ul>
+</dialog>
+    <footer class="docs-footer">
+  
+    <nav class="docs-pager" aria-label="Page navigation">
+      
+        <a class="docs-pager__link" href="../../admin/voice-acceptance/">
+          <span class="docs-pager__label">Previous</span>
+          <span>Voice acceptance on Odoo 19</span>
+        </a>
+      
+      
+        <a class="docs-pager__link docs-pager__link--next"
+           href="../sounds/">
+          <span class="docs-pager__label">Next</span>
+          <span>Listen to sounds</span>
+        </a>
+      
+    </nav>
+  
+
+  <div class="docs-footer__meta">
+    <span>Copyright &copy; Oduist OÜ</span>
+    
+      <a href="https://github.com/oduist/connect_addons_ng/edit/19.0/connect_telnyx/docs/user/web-phone.md" rel="noopener" target="_blank">Edit on GitHub</a>
+    
+  </div>
+</footer>
+
+    
+      <script src="../../../assets/vendor/lunr.min.js"></script>
+      <script type="module" src="../../../assets/theme.js"></script>
+      
+        <script src="../../../search/main.js"></script>
+      
+    
+  </body>
+</html>

@@ -198,6 +198,18 @@
   
     <li class="docs-nav__item">
       <a class="docs-nav__link"
+         href="../../user/phone/"
+         >
+        Calling with FreeSWITCH
+      </a>
+    </li>
+  
+
+          
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
          href="../../user/parking/"
          >
         Call Parking
@@ -217,6 +229,10 @@
     </li>
   
 
+      
+    
+      
+    
       
     
       
@@ -320,9 +336,11 @@ occupied).</p>
 <p>When a channel enters or leaves a slot, FreeSWITCH posts to Odoo:</p>
 <ul>
 <li><code>GET /freeswitch/webhook/parking?event=entered&amp;slot=&lt;s&gt;&amp;uuid=&lt;u&gt;&amp;caller_number=&lt;n&gt;&amp;caller_name=&lt;name&gt;</code></li>
-<li><code>GET /freeswitch/webhook/parking?event=released&amp;slot=&lt;s&gt;</code></li>
+<li><code>GET /freeswitch/webhook/parking?event=released&amp;slot=&lt;s&gt;&amp;uuid=&lt;u&gt;</code></li>
 </ul>
-<p>These are idempotent; replays are safe. The base URL is taken from
+<p>Include the parked channel UUID on release so a delayed callback cannot
+clear the next occupant. Older custom templates can still send just the
+slot number. The base URL is taken from
 <code>web.base.url</code>, so ensure that system parameter is set to the
 externally reachable Odoo URL — the same constraint that already
 applies to call recording (ADR-005).</p>

@@ -235,6 +235,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -319,7 +323,7 @@ under <code>/connect_elevenlabs/</code>.</p>
 <p>The module uses <strong>two different mechanisms</strong>, because ElevenLabs authenticates
 its two workspace webhooks differently.</p>
 <h3 id="agent-token-x-elevenlabs-agent-token">Agent token (<code>x-elevenlabs-agent-token</code>)</h3>
-<p>The conversation-initiation webhook and <strong>every server tool</strong> are guarded by a
+<p>The conversation-initiation webhook and <strong>every Odoo server tool</strong> are guarded by a
 shared secret token. ElevenLabs sends it back as the <code>x-elevenlabs-agent-token</code>
 request header on each call; the controller compares it (via <code>check_tool_token</code>)
 against the <code>elevenlabs_agent_token</code> setting and returns <strong>401 Unauthorized</strong> on
@@ -328,6 +332,11 @@ mismatch or when the header/setting is missing.</p>
 (<code>elevenlabs_reset_token</code>), which then re-pushes it to the ElevenLabs workspace
 settings and to every server tool so they stay in step. Rotate it by running
 <strong>SYNC</strong> on the settings form.</p>
+<p>Only relative Odoo tool paths carry this token. The calendar tools take
+<code>call_id</code> from the <code>sip_connect_call_ref</code> dynamic variable. The associated
+contact must attend the requested meeting to retrieve or cancel it. The
+transfer tool gets the original Twilio SID from <code>sip_connect_channel_sid</code>
+and accepts only a published extension on an agent call.</p>
 <h3 id="hmac-signature-post-call-webhook">HMAC signature (post-call webhook)</h3>
 <p>ElevenLabs authenticates the <strong>post-call</strong> webhook by HMAC signature only (there
 is no custom header for it), so the module creates the workspace webhook entity

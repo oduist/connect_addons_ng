@@ -145,6 +145,10 @@
       
     
       
+    
+      
+    
+      
         
   
     <li class="docs-nav__item">
@@ -277,6 +281,11 @@ under the Connect core settings.</p>
 <p>Automatic invoice matching and summary posting check the Oduist Connect Account
 license (<code>check_license('connect_account')</code>) silently — if it is not active, calls
 are still recorded but no invoice is linked and no summary is posted.</p>
+<p>Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Unlinking during a call prevents later status events from restoring the link.
+Fully reversed invoices are excluded.</p>
   </article>
 
       </main>

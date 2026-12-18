@@ -199,6 +199,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -349,6 +353,20 @@ happens automatically when the transcription/summary job completes.</p>
 <p>On the <strong>Helpdesk ticket</strong> form the module adds a <strong>Calls</strong> stat button that
 opens all <code>connect.call</code> records linked to the ticket, an optional <strong>Calls</strong>
 column on the ticket list, and <code>partner_phone</code> as a search field.</p>
+<p>Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.</p>
+<h2 id="company-specific-routes">Company-specific routes</h2>
+<p>For a call with an explicit company, use a <strong>Default Helpdesk Team</strong> in
+that company. When the default is missing, inactive or belongs elsewhere,
+Connect uses the only active team of that company. If no team qualifies
+or several qualify, Connect keeps the call without creating a ticket.
+An operator can select the right team from the call. A default assignee
+outside the company is omitted.</p>
+<p>An existing ticket has to belong to the same company. The customer
+contact can be shared. Calls without a routing company retain their
+existing behavior.</p>
   </article>
 
       </main>
@@ -397,6 +415,11 @@ column on the ticket list, and <code>partner_phone</code> as a search field.</p>
       
         <li>
           <a class="docs-toc__link" href="#manual-callticket-actions">Manual call/ticket actions</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#company-specific-routes">Company-specific routes</a>
           
         </li>
       

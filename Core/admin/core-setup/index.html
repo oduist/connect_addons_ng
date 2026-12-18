@@ -327,6 +327,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -410,20 +414,24 @@ Configuration &gt; Settings</strong>.</p>
 <li>Audio is sent to OpenAI Whisper API for speech-to-text</li>
 <li>The estimated Whisper cost is stored from OpenAI's processed duration</li>
 <li>The transcript is sent to the selected summary model with the summary prompt</li>
-<li>The transcript and summary are saved permanently on the call record</li>
-<li>If <strong>Delete Recording After Transcription</strong> is enabled, the successfully processed Odoo recording is deleted</li>
+<li>Shareable transcripts and summaries are saved on the call</li>
+<li>If <strong>Delete Recording After Transcription</strong> is enabled, cleanup follows the recording storage policy</li>
 <li>If enabled, the summary is posted to the same chatters as the call log
    (see <em>Calls → Where calls are logged</em>). Very short transcripts
    (under eight words) are not summarized.</li>
 </ol>
 <p>The scheduled action must be active for automatic processing. Sanitized
 development or staging databases may have scheduled actions disabled. A
-manual transcription removes the recording from the queue, and the cron
-skips already-transcribed recordings to avoid duplicate OpenAI requests.</p>
+manual transcription removes the recording from the queue. The cron can
+summarize a Telnyx AI transcript when the Insight summary is missing. It
+sends only the transcript text for that job and keeps the recording audio.</p>
 <p>Automatic deletion only applies to recordings linked to a call and only
 after successful transcription and summarization. Failed or unlinked
-recordings are kept. This setting removes the Odoo row and any Odoo-managed
-attachment; configure provider-side audio retention separately.</p>
+recordings are kept. A provider can keep private results on the recording
+while clearing the audio. Configure provider retention separately.</p>
+<p>A failed job displays the processing step and error type. Check media
+access, credentials and service availability before requesting a retry.
+Exception messages can contain private text and are omitted.</p>
 </div>
 <h2 id="pbx-users">PBX Users</h2>
 <p>Navigate to <strong>Connect &gt; Users</strong> to create PBX user accounts.</p>
@@ -553,6 +561,21 @@ existing dialplan — the user form only mirrors the extension as plain text.)</
 </tr>
 </tbody>
 </table>
+<h2 id="call-analysis-visibility">Call Analysis visibility</h2>
+<p>Call Analysis uses the existing call history permissions. Its menu action
+includes unassigned calls, shared contacts and contacts in the selected
+companies. This filter uses the contact's current company. It does not
+establish ownership for historical calls without a company-specific contact.</p>
+<h3 id="call-dashboard">Call dashboard</h3>
+<p>The dashboard uses standard Connect permissions, selected companies and
+the user's time zone. No scheduled refresh or additional database is
+required. Comparisons use local dates and the creation time of the
+conversation. Link employees and set contact countries for the rankings.</p>
+<h3 id="incomplete-call-information">Incomplete call information</h3>
+<p>A provider may receive the end of a call before it can establish which
+party called. The ledger can show a completed call while automatic
+contact and document matching, creation and chatter entries are pending.
+Check the individual channels before creating a document manually.</p>
   </article>
 
       </main>
@@ -600,6 +623,23 @@ existing dialplan — the user form only mirrors the extension as plain text.)</
       
         <li>
           <a class="docs-toc__link" href="#message-configuration">Message Configuration</a>
+          
+        </li>
+      
+        <li>
+          <a class="docs-toc__link" href="#call-analysis-visibility">Call Analysis visibility</a>
+          
+            <ul class="docs-toc__list docs-toc__list--nested">
+              
+                <li>
+                  <a class="docs-toc__link" href="#call-dashboard">Call dashboard</a>
+                </li>
+              
+                <li>
+                  <a class="docs-toc__link" href="#incomplete-call-information">Incomplete call information</a>
+                </li>
+              
+            </ul>
           
         </li>
       

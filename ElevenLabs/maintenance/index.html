@@ -235,6 +235,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -268,7 +272,7 @@ core license module). The license is checked at three points:</p>
 to save or calls play the trial message, verify the <code>connect_elevenlabs</code> license
 in the core settings.</p>
 <h2 id="recordings-transcription">Recordings &amp; transcription</h2>
-<p>When <strong>Transcript Provider</strong> is set to <strong>ElevenLabs</strong>, <code>connect.recording</code>'s
+<p>When enabled and <strong>Transcript Provider</strong> is set to <strong>ElevenLabs</strong>, <code>connect.recording</code>'s
 <code>transcribe_recording</code> override downloads the recording media and transcribes it
 with ElevenLabs Speech-to-Text (<code>speech_to_text.convert</code>, model <code>scribe_v1</code>,
 diarization on), then writes an OpenAI-generated summary. With any other provider
@@ -277,7 +281,10 @@ without it, the core pipeline is always used.</p>
 <p>Post-call webhooks additionally persist the ElevenLabs conversation transcript
 and summary directly onto a <code>connect.recording</code> (with <code>skip_transcription</code>) so
 they appear on the call form and downstream hooks (e.g. Oduist Memory) fire —
-without re-transcribing audio ElevenLabs already transcribed.</p>
+without re-transcribing audio ElevenLabs already transcribed. The Agent
+recording player appears only when the record contains audio. Ordinary
+transcription uses the provider’s recording storage, including attachments
+and private Twilio S3 recordings.</p>
 <div class="admonition note">
 <p class="admonition-title">OpenAI stays in core</p>
 <p>OpenAI summarisation lives in core <code>connect</code> because it is provider-agnostic.
@@ -288,10 +295,11 @@ Configure the OpenAI key in the core settings, not here.</p>
 <li>A call arrives on a Twilio number or extension routed to the agent.</li>
 <li><code>connect.twilio.number.render</code> (or the extension <code>dst</code>) calls
    <code>agent.render()</code>, which returns TwiML: <code>&lt;Dial&gt;&lt;Sip&gt;</code> to
-   <code>sip.rtc.elevenlabs.io</code>. The SIP-URI user part is the called E.164 DID if a
-   real number was hit, otherwise the agent's registered <strong>virtual number</strong>. The
+   <code>sip.rtc.elevenlabs.io</code>. The SIP-URI user part is the selected agent’s registered
+   <strong>virtual number</strong>, including for a DID routed through an IVR. The
    <code>connect.call</code> id is handed to ElevenLabs as an <code>X-Connect-Call-Ref</code> SIP
-   header, and a Twilio-acceptable caller ID is resolved (falling back to the
+   header. The original Twilio leg travels in <code>X-Connect-Channel-Sid</code> for
+   transfers. A Twilio-acceptable caller ID is resolved (falling back to the
    default outgoing caller ID).</li>
 <li>ElevenLabs calls <code>POST /connect_elevenlabs/conversation_initiation</code> (agent
    token) to fetch dynamic variables — partner data, previous-conversation

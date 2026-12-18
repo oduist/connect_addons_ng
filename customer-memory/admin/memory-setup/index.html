@@ -219,6 +219,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -329,6 +333,11 @@ param or the <code>X-Memory-Token</code> header) against these routes:</p>
 <li><strong>Connect Admins</strong> have full access, including the backfill jobs and wizard
   (admin-only infrastructure).</li>
 </ul>
+<p>Only Connect administrators can read the service token. Rotate any previously
+shared value in both Odoo and the gateway. The Hindsight gateway requests only
+unassigned or Hindsight work. Abandoned claims return to the queue after
+30 minutes. Disabling capture or losing the license pauses historical replay.
+Discuss conversations and employee-only messages are excluded.</p>
   </article>
 
       </main>
@@ -392,9 +401,9 @@ param or the <code>X-Memory-Token</code> header) against these routes:</p>
   
     <nav class="docs-pager" aria-label="Page navigation">
       
-        <a class="docs-pager__link" href="../../../Bird/admin/bird-setup/">
+        <a class="docs-pager__link" href="../../../Bird/user/messages/">
           <span class="docs-pager__label">Previous</span>
-          <span>Bird Integration</span>
+          <span>Sending messages with Bird</span>
         </a>
       
       

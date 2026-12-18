@@ -327,6 +327,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -343,7 +347,7 @@
 <li><strong>In the recordings list</strong> — Navigate to <strong>Connect &gt; Calls &gt; Recordings</strong></li>
 </ul>
 <h3 id="playback">Playback</h3>
-<p>Click the play button on any recording to listen in your browser. You can also download recordings for offline access.</p>
+<p>Click the play button on any recording to listen in your browser. When Odoo serves the audio, you can seek within the recording. Downloads use a generic filename. Keep any local copy private.</p>
 <p>Caller and called numbers use the standard phone control on the <strong>Info</strong> tab of
 an individual recording form, so a dialable number can be used for click-to-call there. The
 recording list shows those numbers as plain text.</p>
@@ -388,7 +392,7 @@ recorded manually.</p>
    your administrator (GPT-5.4 mini by default) for a concise summary</li>
 </ol>
 <h3 id="viewing-transcripts">Viewing Transcripts</h3>
-<p>The linked call keeps the transcript and summary permanently. A retained
+<p>The linked call keeps shareable transcripts and summaries. Private results stay on the recording. A retained
 recording record opens with the <strong>Summary</strong> at the top (shown once there is
 one) and two tabs below it:</p>
 <table>
@@ -409,12 +413,12 @@ one) and two tabs below it:</p>
 </tr>
 </tbody>
 </table>
-<p>The transcript and summary remain available on the linked call even if the
+<p>Shared results remain available on the linked call even if the
 recording is later deleted. The price remains on retained recording records.
 Administrators can configure Connect to delete successfully processed
 recordings automatically when audio must not be retained.</p>
 <h3 id="manual-transcription">Manual Transcription</h3>
-<p>You can manually trigger transcription by clicking the <strong>Transcribe</strong> button
+<p>Where supported, Connect administrators can request transcription with <strong>Transcribe</strong> or queue it for processing
 on a recording record. Once the manual attempt finishes, the recording is
 removed from the automatic queue so it is not sent to OpenAI twice.</p>
 <h3 id="chatter-integration">Chatter Integration</h3>

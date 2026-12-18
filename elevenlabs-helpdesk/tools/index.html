@@ -187,6 +187,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -211,6 +215,11 @@ tab of the agent) and sync the agent to ElevenLabs.</p>
 <p>Each tool sends its parameters in the request <strong>body</strong> and has a 20-second
 response timeout. Parameters marked <em>dynamic</em> are injected automatically by
 ElevenLabs from the conversation context (they are <strong>not</strong> asked of the caller).</p>
+<p><strong>After upgrading, re-sync all five tools and their agents.</strong> Every request
+requires the dynamic <code>call_id</code> from the conversation. The call determines
+the customer. A ticket number alone cannot select another customer’s ticket.
+For an unregistered caller, only the ticket attached to that call can be
+fetched or changed. Searching without a customer returns an empty list.</p>
 <h3 id="helpdesk_create_ticket">helpdesk_create_ticket</h3>
 <p>Creates a new <code>helpdesk.ticket</code>. Route: <code>POST /connect_elevenlabs_helpdesk/create_ticket</code>.</p>
 <table>
@@ -239,7 +248,13 @@ ElevenLabs from the conversation context (they are <strong>not</strong> asked of
 <td><code>team_name</code></td>
 <td>string</td>
 <td>no</td>
-<td>agent — matched <code>ilike</code> against <code>helpdesk.team</code> names</td>
+<td>agent — exact team name in the current company</td>
+</tr>
+<tr>
+<td><code>priority</code></td>
+<td>string</td>
+<td>no</td>
+<td>agent — 0 through 3</td>
 </tr>
 <tr>
 <td><code>partner_id</code></td>
@@ -255,8 +270,8 @@ ElevenLabs from the conversation context (they are <strong>not</strong> asked of
 </tr>
 </tbody>
 </table>
-<p>The partner is taken from <code>partner_id</code> if given, otherwise from the call's
-partner. The new ticket copies the partner's email/phone, is linked back to the
+<p>The partner must match the call. The ticket copies the partner’s contact
+details, using the call number when there is no phone. It is linked to the
 <code>connect.call</code> (<code>call.ticket</code>), and the ticket is created with the
 <code>connect_call_id</code> context. Returns <code>ticket_id</code>, <code>ticket_number</code>, <code>ticket_name</code>.</p>
 <h3 id="helpdesk_search_tickets">helpdesk_search_tickets</h3>
@@ -281,7 +296,7 @@ partner. The new ticket copies the partner's email/phone, is linked back to the
 <td><code>only_open</code></td>
 <td>boolean</td>
 <td>no</td>
-<td>agent — when true, filters to unfolded (open) stages</td>
+<td>agent — when true, includes open and unstaged tickets</td>
 </tr>
 </tbody>
 </table>
@@ -349,7 +364,7 @@ create date and priority.</p>
 <td><code>stage_name</code></td>
 <td>string</td>
 <td>no</td>
-<td>agent — matched <code>ilike</code> against <code>helpdesk.stage</code> names</td>
+<td>agent — exact name of a stage available to the ticket’s team</td>
 </tr>
 </tbody>
 </table>
@@ -398,7 +413,7 @@ from the ElevenLabs settings form so the stored URLs and secret match.</p>
 <h2 id="security">Security</h2>
 <p><code>security/webhook.xml</code> grants the webhook identity group
 (<code>connect.group_webhook</code>) the access it needs — the controllers run under
-<code>sudo()</code>, and these ACLs back that access:</p>
+<code>sudo()</code> after the token and call checks. The group has these separate ACLs:</p>
 <table>
 <thead>
 <tr>

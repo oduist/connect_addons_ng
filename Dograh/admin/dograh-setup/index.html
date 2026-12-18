@@ -175,6 +175,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -207,15 +211,19 @@ your FreeSWITCH trunks.</p>
 <p>Dograh does not ship a FreeSWITCH telephony provider yet. Oduist
 publishes an overlay image that adds it on top of the official
 release:</p>
-<pre class="highlight"><code>oduist/dograh-api:&lt;dograh-version&gt;-&lt;module-version&gt;   # e.g. 1.41.0-1.0.0</code></pre>
+<pre class="highlight"><code>oduist/dograh-api:&lt;dograh-version&gt;-&lt;module-version&gt;   # e.g. 1.41.0-1.0.1</code></pre>
 <p>In Dograh's <code>docker-compose.yaml</code>, replace the API image:</p>
 <pre class="highlight"><code class="language-yaml">services:
   api:
-    image: oduist/dograh-api:1.41.0-1.0.0</code></pre>
+    image: oduist/dograh-api:1.41.0-1.0.1</code></pre>
 <p>and start the stack as usual (<code>./scripts/start_docker.sh</code>). Sources
 for the overlay live in <code>connect_dograh/deploy/</code> (the provider package
 plus a registration script that fails the build if the Dograh base
 image is incompatible).</p>
+<p>For an existing installation, upgrade the Odoo module and rebuild or
+deploy the matching overlay. Version 1.0.1 adds outbound support for
+Dograh 1.41.0 and a media connection timeout. Allow the provider to
+POST to <code>/dograh/api/connected</code> as well as originate and hangup.</p>
 <div class="admonition note">
 <p class="admonition-title">Network requirements</p>
 <ul>
@@ -248,7 +256,7 @@ image is incompatible).</p>
 </tr>
 <tr>
 <td>Service Token</td>
-<td>Copy from Odoo (Connect → Dograh → Settings)</td>
+<td>Copy from Odoo (Connect → Dograh → Configuration → Settings)</td>
 </tr>
 <tr>
 <td>From Numbers</td>
@@ -267,8 +275,11 @@ Odoo (e.g. <code>9001</code>).</p>
   <code>https://dograh-api.example.com</code>.</li>
 <li><strong>Dograh Account ID</strong> — same value as the provider's Account ID in
   Dograh.</li>
-<li><strong>Dograh Service Token</strong> — generated automatically; copy it into the
-  provider configuration in Dograh.</li>
+<li><strong>Dograh Service Token</strong> — a Connect administrator can use the copy
+  button beside the generated token. Paste it into the provider configuration
+  in Dograh. Clearing the field and saving revokes the token in both
+  directions. To reconnect, enter a new random token of at least 24
+  letters, digits, underscores or hyphens and update Dograh to match.</li>
 </ul>
 <p>Use <strong>CHECK STATUS</strong> to verify Odoo can reach Dograh.</p>
 <h2 id="4-create-an-ai-agent">4. Create an AI agent</h2>
@@ -278,9 +289,17 @@ Odoo (e.g. <code>9001</code>).</p>
    click <strong>Create Extension</strong> to assign it an extension number.</li>
 <li>Add the same number on Dograh's Phone Numbers page and select the
    inbound workflow.</li>
-<li>Call the extension — the Dograh agent answers. Route a DID or IVR
-   choice to the extension to expose it externally.</li>
+<li>Call the extension to check that the agent answers. For external
+   callers, route a DID to a FreeSWITCH call flow with an IVR choice
+   pointing to the agent extension.</li>
 </ol>
+<p>Archiving an agent leaves its extension assigned and returns a busy
+signal to callers. Unarchive the agent to accept calls again.</p>
+<p>With the updated overlay, FreeSWITCH releases the call if Dograh does
+not acknowledge the media connection within 30 seconds. If calls end
+at that point, check the WSS address and the callback URL. The supplied
+dialplans limit all parked Dograh calls to 30 minutes. If you customized
+the dialplans, compare them with the updated defaults after upgrading.</p>
 <p>Enable <strong>Record Calls</strong> on the agent to record sessions through the
 standard recording webhook; recordings appear on the call form and can
 be transcribed/summarized by the core OpenAI integration. Dograh keeps
@@ -368,9 +387,9 @@ and attaches the answered leg to the workflow's media WebSocket.</p>
   
     <nav class="docs-pager" aria-label="Page navigation">
       
-        <a class="docs-pager__link" href="../../../Infobip/admin/infobip-setup/">
+        <a class="docs-pager__link" href="../../../Infobip/user/calls-and-messages/">
           <span class="docs-pager__label">Previous</span>
-          <span>Infobip Integration</span>
+          <span>Calls and messages</span>
         </a>
       
       

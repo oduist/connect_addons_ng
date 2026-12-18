@@ -235,6 +235,10 @@
     
       
     
+      
+    
+      
+    
   </ul>
 </nav>
       
@@ -254,6 +258,13 @@ Settings</strong>) to your public HTTPS Odoo URL, e.g. <code>https://odoo.exampl
 before syncing. Both webhook URLs the module registers with ElevenLabs (the
 conversation-initiation webhook and the post-call webhook) are built from
 this value, as are the URLs of every server tool.</p>
+</div>
+<div class="admonition warning">
+<p class="admonition-title">After upgrading to 1.0.2</p>
+<p>Run <strong>SYNC</strong> to rotate the token and publish the updated transfer and
+calendar parameters. Open <strong>Connect ▸ Twilio ▸ Extensions</strong> and mark
+approved transfer targets <strong>Published for ElevenLabs</strong>. Check that each
+agent has its own registered virtual number in the SIP tab.</p>
 </div>
 <h2 id="api-tab">API tab</h2>
 <table>
@@ -334,7 +345,9 @@ secret token is registered; ElevenLabs echoes it back as the
 <code>x-elevenlabs-agent-token</code> header on every webhook and server-tool call
 (conversation initiation, transfer, create-partner, the calendar tools). To
 rotate the token, run <strong>SYNC</strong> again — it regenerates the token and re-pushes it
-to the workspace settings and to every server tool.</p>
+to the workspace settings and to every internal server tool. If the
+initiation webhook update fails, SYNC reports the failure and rolls back
+the local token change. External tool URLs get no Odoo credential.</p>
 <p>See <a href="../webhooks-security/">Webhooks &amp; Security</a> for the full route list and how
 each webhook is authenticated.</p>
 <h2 id="voices">Voices</h2>

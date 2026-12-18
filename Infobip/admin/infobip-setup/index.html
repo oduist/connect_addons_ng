@@ -136,11 +136,27 @@
   
 
           
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
+         href="../../user/calls-and-messages/"
+         >
+        Calls and messages
+      </a>
+    </li>
+  
+
+          
         </ul>
       </details>
     </li>
   
 
+      
+    
+      
+    
       
     
       
@@ -203,7 +219,9 @@ below essential — inbound calls do not work without it.</p>
 <li>Odoo must be reachable from the internet over HTTPS (webhooks).</li>
 </ul>
 <h2 id="odoo-configuration">Odoo configuration</h2>
-<p>Open <strong>Connect → Infobip → Configuration → Settings</strong>:</p>
+<p>As a Connect administrator, open <strong>Connect → Infobip → Configuration → Settings</strong>.
+Only Connect administrators can sync the account, submit WhatsApp templates
+or view the webhook URLs and token.</p>
 <ol>
 <li>Enter the <strong>Base URL</strong> and the <strong>API Key</strong> (masked after saving).</li>
 <li>Press <strong>SYNC INFOBIP ACCOUNT</strong>. The sync:</li>
@@ -217,6 +235,9 @@ below essential — inbound calls do not work without it.</p>
 <li>imports WhatsApp senders and templates when WhatsApp is enabled on
      the account (failures here are non-fatal).</li>
 </ol>
+<p>A failed template listing leaves that sender's saved templates in place.
+Select <strong>Do not sync</strong> on a WhatsApp sender to keep both the sender and
+its templates out of automatic updates and cleanup.</p>
 <h2 id="webhook-security">Webhook security</h2>
 <p>Infobip does not sign webhooks. Instead, every webhook URL shown in the
 settings form embeds a shared secret token (<code>?token=...</code>), which the
@@ -291,6 +312,9 @@ so extensions and caller IDs are resolved by Odoo and every call lands
 in the ledger. Click-to-call from phone fields uses the per-user
 <em>Click-to-Call Provider</em> = Infobip: the agent's phone rings first, then
 the destination is bridged.</p>
+<p>On installations with several providers, explicitly enable the Infobip
+web phone for each agent who needs it. The phone waits for an active call
+to end before replacing its WebRTC connection during token renewal.</p>
 <h2 id="recordings-and-transcription">Recordings and transcription</h2>
 <p>Calls to/from users with <em>Record Calls</em> enabled are recorded at the
 dialog level. Recording files are downloaded by a cron with the API key
@@ -305,10 +329,13 @@ them up automatically.</p>
   Templates are created and submitted for Meta approval from
   Connect → Infobip → Messages → WhatsApp Templates (templates are
   per-sender at Infobip). Free-form replies require an inbound message
-  within the last 24 hours; otherwise pick an approved template in the
-  WhatsApp composer.</li>
+  to the selected sender within the last 24 hours. Otherwise pick one
+  of that sender's approved templates in the WhatsApp composer.</li>
 <li><strong>Message Configuration</strong> (admin-only) maps inbound messages on a
-  number to a destination model (e.g. auto-create partners).</li>
+  number to a destination model (e.g. auto-create partners).
+  Replies use the latest outbound message for the same channel and pair
+  of numbers. When it has no linked record, the configured destination
+  applies. SMS and WhatsApp have separate threads.</li>
 </ul>
 <h2 id="known-limitations-v1">Known limitations (v1)</h2>
 <ul>
@@ -405,9 +432,9 @@ them up automatically.</p>
       
       
         <a class="docs-pager__link docs-pager__link--next"
-           href="../../../Dograh/admin/dograh-setup/">
+           href="../../user/calls-and-messages/">
           <span class="docs-pager__label">Next</span>
-          <span>Dograh Integration (AI Agents)</span>
+          <span>Calls and messages</span>
         </a>
       
     </nav>

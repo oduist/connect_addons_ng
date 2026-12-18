@@ -140,11 +140,27 @@
   
 
           
+            
+  
+    <li class="docs-nav__item">
+      <a class="docs-nav__link"
+         href="../../user/messages/"
+         >
+        Sending messages with Bird
+      </a>
+    </li>
+  
+
+          
         </ul>
       </details>
     </li>
   
 
+      
+    
+      
+    
       
     
       
@@ -233,9 +249,13 @@ only once, at creation.</p>
 </tr>
 </tbody>
 </table>
-<p>Click <strong>SYNC BIRD ACCOUNT</strong> — this imports your Bird <strong>numbers</strong> into
-<em>Connect → Bird → Numbers</em> and your approved <strong>WhatsApp message
-templates</strong>.</p>
+<p>As a Connect administrator, click <strong>SYNC BIRD ACCOUNT</strong> to import numbers
+and SMS and WhatsApp templates. If any collection fails, Odoo shows
+<strong>Bird Sync Incomplete</strong> and preserves that collection. Check the key's
+scopes and the Odoo log, then sync again. Successful collections still
+update.</p>
+<p>Clearing the masked access key or webhook signing key also removes its
+stored value from Odoo. Rotate or revoke the key in Bird separately.</p>
 <p>Mark a number as <em>Default</em> if you have several.</p>
 <h2 id="4-set-up-webhooks">4. Set up webhooks</h2>
 <p>Click <strong>SETUP WEBHOOKS</strong>. Odoo registers one webhook endpoint pointing to
@@ -299,13 +319,17 @@ messages cannot be received.</p>
 <p><em>Bird → Configuration → Message Configuration</em> maps a Bird number to a
 destination model for inbound messages from unknown senders (default:
 create a partner). <code>default_values</code> is a Python dict literal merged into
-the created record.</p>
+the created record. A new partner's history includes the first message.
+Replies follow a prior conversation only when the Bird channel and both
+phone numbers match.</p>
 <h2 id="recordings">Recordings</h2>
 <p>When <em>Record Calls</em> is enabled on the Connect user, click-to-call calls
 are recorded by Bird. A scheduled action ("Connect Bird: Fetch Call
 Recordings", every 2 minutes) downloads finished recordings into the
 Connect ledger — download links are short-lived, so the audio is stored
-as an Odoo attachment. Transcription then works exactly like for any
+as an Odoo attachment. If only some recordings are ready, Odoo retries
+the remaining downloads for up to ten rounds. The agent who answered an
+inbound call can access its recordings. Transcription then works exactly like for any
 other provider (OpenAI key in core Connect settings).</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <ul>
@@ -315,9 +339,8 @@ other provider (OpenAI key in core Connect settings).</p>
 <li><strong>403 from the Bird API</strong> — the access key lacks the scope for that
   product (sms/whatsapp/voice/numbers/webhooks): recreate the key with
   the full scope list.</li>
-<li><strong>WhatsApp message fails immediately</strong> — the 24-hour customer-service
-  window is closed: start the conversation with an approved template
-  (Bird → Configuration → Message Templates, synced from Bird).</li>
+<li><strong>WhatsApp message fails immediately</strong> — check the sender's WhatsApp
+  capability and sync the approved template and language again.</li>
 <li><strong>Click-to-call error about the agent phone</strong> — set <em>Bird Agent Phone</em>
   on the Connect user.</li>
 <li>Enable <em>Debug Mode</em> in core Connect settings to log every Bird API
@@ -408,9 +431,9 @@ other provider (OpenAI key in core Connect settings).</p>
       
       
         <a class="docs-pager__link docs-pager__link--next"
-           href="../../../customer-memory/admin/memory-setup/">
+           href="../../user/messages/">
           <span class="docs-pager__label">Next</span>
-          <span>Setup</span>
+          <span>Sending messages with Bird</span>
         </a>
       
     </nav>
