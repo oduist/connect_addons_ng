@@ -180,6 +180,75 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.partner, partner)
         self.assertEqual(call.telnyx_ai_conversation_id, 'signed-personal-conversation')
 
+    def test_shared_assistant_uses_only_the_verified_recipient(self):
+        manager = self.env['connect.user'].with_context(
+            no_clear_cache=True, no_telnyx_create=True).create({
+                'user': new_test_user(self.env, login='shared_direct_manager').id,
+            })
+        assistant = self.env['connect.telnyx.ai_assistant'].create({
+            'name': 'Shared', 'sid': 'signed-shared', 'manager': manager.id,
+            'record_calls': True, 'memory_enabled': True, 'share_for_unanswered_calls': True,
+            'check_registration_before_transfer': False,
+        })
+        call = self.env['connect.call'].create({
+            'caller': '+12025550136', 'called': '+12025550139',
+            'direction': 'incoming', 'status': 'in-progress',
+            'telnyx_ai_assistant': assistant.id,
+            'telnyx_ai_fallback_user': self.connect_user.id,
+            'telnyx_ai_fallback_company': self.connect_user.user.company_id.id,
+        })
+        self.env['connect.channel'].create({'sid': 'shared-call', 'call': call.id})
+
+        def variables(sid, conversation):
+            response = self._post_body(
+                f'/telnyx/webhook/assistant/{assistant.id}/variables',
+                json.dumps({'payload': {
+                    'assistant_id': assistant.sid, 'call_control_id': sid,
+                    'telnyx_conversation_id': conversation, 'telnyx_end_user_target': call.caller,
+                }}), content_type='application/json',
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn('memory', response.json())
+            return response.json()['dynamic_variables']
+
+        greeting = variables('shared-call', 'shared-conversation')
+        self.assertIn(self.connect_user.name, greeting['odoo_initial_greeting'])
+        self.assertNotIn(manager.name, greeting['odoo_initial_greeting'])
+        self.assertFalse(greeting['transfer_targets'])
+        for sid in ['missing-call', 'shared-call']:
+            rejected = variables(sid, 'different-conversation')
+            self.assertNotIn(manager.name, rejected['odoo_initial_greeting'])
+            self.assertNotIn(self.connect_user.name, rejected['odoo_initial_greeting'])
+            self.assertFalse(rejected['transfer_targets'])
+        self.assertEqual(call.telnyx_ai_conversation_id, 'shared-conversation')
+
+    def test_direct_manager_and_private_memory_scope(self):
+        assistant = self.env['connect.telnyx.ai_assistant'].create({
+            'name': 'Direct', 'sid': 'signed-direct', 'manager': self.connect_user.id,
+            'record_calls': True, 'memory_enabled': True, 'share_for_unanswered_calls': True,
+            'check_registration_before_transfer': False,
+        })
+        call = self.env['connect.call'].create({
+            'caller': '+12025550131', 'called': '+12025550139',
+            'direction': 'incoming', 'status': 'in-progress',
+        })
+        self.env['connect.channel'].create({'sid': 'direct-call', 'call': call.id})
+        body = json.dumps({'payload': {
+            'assistant_id': assistant.sid, 'call_control_id': 'direct-call',
+            'telnyx_conversation_id': 'direct-conversation', 'telnyx_end_user_target': call.caller,
+        }})
+        path = f'/telnyx/webhook/assistant/{assistant.id}/variables'
+        shared = self._post_body(path, body, content_type='application/json').json()
+        self.assertNotIn('memory', shared)
+        self.assertNotIn('odoo_memory_assistant', shared['conversation']['metadata'])
+        self.assertFalse(shared['dynamic_variables']['personal_assistant_fallback'])
+        self.assertIn(self.connect_user.name, shared['dynamic_variables']['unavailable_transfer_targets'])
+        assistant.share_for_unanswered_calls = False
+        private = self._post_body(path, body, content_type='application/json').json()
+        self.assertEqual(private['conversation']['metadata']['odoo_memory_assistant'], str(assistant.id))
+        self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
+                      private['memory']['conversation_query'])
+
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made
         Odoo answer 500."""

@@ -77,6 +77,13 @@
                             <group>
                                 <group string="Receptionist">
                                     <field name="receptionist_mode"/>
+                                    <field name="share_for_unanswered_calls"
+                                           invisible="receptionist_mode != 'personal'"/>
+                                    <div class="text-muted" colspan="2"
+                                         invisible="receptionist_mode != 'personal' or not share_for_unanswered_calls">
+                                        Users can choose this assistant under When Unavailable when Record Calls is on.
+                                        Shared assistants skip caller history to keep conversations separate.
+                                    </div>
                                     <field name="transfer_enabled"/>
                                     <field name="manager"
                                            invisible="receptionist_mode != 'personal'"
@@ -104,7 +111,8 @@
                                 <field name="time_limit_secs"/>
                                 <field name="user_idle_timeout_secs"/>
                                 <field name="record_calls"/>
-                                <field name="memory_enabled"/>
+                                <field name="memory_enabled"
+                                       invisible="receptionist_mode == 'personal' and share_for_unanswered_calls"/>
                             </group>
                             <group string="Turn Taking">
                                 <field name="allow_interruptions"/>

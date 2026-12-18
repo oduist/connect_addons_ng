@@ -199,6 +199,76 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertIsNone(ElementTree.fromstring(
             self.owner.telnyx_on_call_action(self.owner.id, sip_failure)).find('Connect'))
 
+    def test_sharing_requires_opt_in_and_recording(self):
+        other = self._create_connect_user('assistant_other_user')
+        selection = {'telnyx_unavailable_action': 'ai_assistant',
+                     'telnyx_fallback_assistant': self.assistant.id}
+        self.assertFalse(self.assistant.share_for_unanswered_calls)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            other.write(selection)
+        self.assistant.share_for_unanswered_calls = True
+        other.write(selection)
+        self.assertEqual(other._telnyx_get_fallback_assistant(), self.assistant)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.assistant.share_for_unanswered_calls = False
+        self.assistant.record_calls = False
+        self.assertFalse(other._telnyx_get_fallback_assistant())
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            other.write(selection)
+        other.telnyx_unavailable_action = 'voicemail'
+        self.assistant.share_for_unanswered_calls = False
+        self.assistant.record_calls = True
+        self.assertEqual(self.owner._telnyx_get_fallback_assistant(), self.assistant)
+
+    def test_shared_calls_same_caller_different_recipients(self):
+        self.assistant.share_for_unanswered_calls = True
+        other = self._create_connect_user(
+            'assistant_other_recipient', telnyx_unavailable_action='ai_assistant',
+            telnyx_fallback_assistant=self.assistant.id)
+        other_call = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': '+12025550132',
+            'partner': self.partner.id, 'direction': 'incoming', 'status': 'in-progress',
+        })
+        other_channel = self.env['connect.channel'].create({
+            'sid': 'other-shared-call', 'call': other_call.id, 'caller': self.call.caller,
+            'called': other_call.called, 'technical_direction': 'inbound',
+        })
+        self.owner.with_context(no_telnyx_create=True).telnyx_client_username = False
+        self._assert_assistant(self.owner.telnyx_render(self._request()))
+        self.partner.user_id = other.user
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Shared assistant sales routing', 'route_to_salesperson': True,
+        })
+        xml = flow.render(self._request(CallSid=other_channel.sid))
+        self.assertEqual(ElementTree.fromstring(str(xml)).find('Connect/AIAssistant').get('id'),
+                         self.assistant.sid)
+        self.assertEqual(other_call.telnyx_ai_fallback_user, other)
+        self.assertEqual(self.assistant._transfer_users(), [(self.owner.name, self.owner)])
+        self.assertEqual(self.call.telnyx_ai_fallback_user, self.owner)
+        for call, channel in [(other_call, other_channel), (self.call, self.channel)]:
+            payload = {'call_control_id': channel.sid, 'assistant_id': self.assistant.sid,
+                       'conversation_id': 'conversation-' + channel.sid}
+            self.assertEqual(call.telnyx_link_ai_conversation(payload), call)
+            self.assertEqual(call.telnyx_link_ai_conversation(payload), call)
+        self.assertFalse(other_call.telnyx_link_ai_conversation(dict(
+            payload, call_control_id=other_channel.sid)))
+        self.assertFalse(other_call._telnyx_find_ai_call({
+            'id': self.call.telnyx_ai_conversation_id, 'metadata': {'call_control_id': other_channel.sid},
+        }))
+        request = {'title': 'Private request', 'summary': 'Call back this afternoon.'}
+        self.assertFalse(self.assistant._execute_tool('register_call_request', request)['ok'])
+        result = self.assistant._execute_tool('register_call_request', request, other_channel.sid)
+        self.assertEqual(result['call_id'], other_call.id)
+        self.assertFalse(any('Private request' in (msg.body or '') for msg in self.call.message_ids))
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': []}):
+            recording = other_call._telnyx_sync_ai_conversation({
+                'id': other_call.telnyx_ai_conversation_id,
+                'metadata': {'call_control_id': other_channel.sid, 'assistant_id': self.assistant.sid},
+            }, summary='Other recipient only')
+        self.assertEqual(recording.called_user, other.user)
+        self.assertEqual(recording.call, other_call)
+        self.assertNotIn('Other recipient only', self.call.summary or '')
+
     def test_salesperson_uses_the_person_who_was_rung(self):
         flow = self.env['connect.telnyx.callflow'].create({
             'name': 'Personal assistant fallback', 'route_to_salesperson': True,
@@ -244,6 +314,8 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertFalse(recording.with_user(owner).has_access('read'))
         self.assertFalse(self.call.with_user(owner).search([('id', '=', self.call.id)]))
         self.assertFalse(recording.with_user(owner).search([('id', '=', recording.id)]))
+        recording.call = False
+        self.assertFalse(recording.with_user(owner).has_access('read'))
 
 
 @tagged('post_install', '-at_install')

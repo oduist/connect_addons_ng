@@ -45,7 +45,7 @@
                 <field name="telnyx_fallback_assistant"
                        invisible="telnyx_unavailable_action != 'ai_assistant'"
                        required="telnyx_unavailable_action == 'ai_assistant'"
-                       domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), ('manager', '=', id)]"
+                       domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), '|', ('share_for_unanswered_calls', '=', True), ('manager', '=', id)]"
                        options="{'no_create': True}"/>
             </xpath>
             <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="attributes">
