@@ -70,7 +70,7 @@
                 <field name="telnyx_fallback_assistant"
                        invisible="'ai_assistant' not in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
                        required="'ai_assistant' in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
-                       domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), ('manager', '=', id)]"
+                       domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), '|', ('share_for_unanswered_calls', '=', True), ('manager', '=', id)]"
                        options="{'no_create': True}"/>
             </xpath>
             <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="attributes">

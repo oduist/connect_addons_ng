@@ -1,0 +1,111 @@
+# -*- coding: utf-8 -*-
+from unittest.mock import patch
+
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+
+from odoo.addons.connect_8x8.models.settings import Settings
+
+from .common import EightX8TestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestEightX8Messaging(EightX8TestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.env['connect.8x8.outgoing_callerid'].create({
+            'number': '+15550001234', 'friendly_name': 'Default',
+            'is_default': True})
+        cls.number = cls.env['connect.8x8.number'].create({
+            'phone_number': '+15550001234'})
+        cls.sender = cls._create_phone_user(
+            'eightx8_sms', message_provider='8x8')
+        cls._grant_group(cls.sender.user, 'connect.group_user')
+        cls.partner = cls.env['res.partner'].create({
+            'name': 'Texter', 'phone': '+15550009999'})
+
+    def _send(self, response, **kwargs):
+        captured = {}
+
+        def api(_self, method, path, payload=None, **kw):
+            captured.update({'method': method, 'path': path, 'payload': payload})
+            return response
+
+        with patch.object(Settings, 'eightx8_sms_request', autospec=True,
+                          side_effect=api):
+            message = self.env['connect.message'].with_user(
+                self.sender.user).send('+15550009999', 'Hello', **kwargs)
+        return captured, message
+
+    def test_send_posts_the_sms_and_logs_it(self):
+        captured, message = self._send(
+            {'umid': 'umid-1', 'status': {'code': 'QUEUED'}},
+            res_model='res.partner', res_id=self.partner.id)
+        self.assertEqual(captured['path'], 'messages')
+        payload = captured['payload']
+        self.assertEqual(payload['source'], '+15550001234')
+        self.assertEqual(payload['destination'], '+15550009999')
+        self.assertEqual(payload['text'], 'Hello')
+        self.assertIn('token=test-webhook-token', payload['dlrCallbackUrl'])
+        self.assertEqual(message.message_sid, 'umid-1')
+        self.assertEqual(message.status, 'queued')
+        self.assertEqual(message.direction, 'outgoing')
+        self.assertEqual(message.partner, self.partner)
+
+    def test_rejected_send_is_an_error(self):
+        with self.assertRaises(ValidationError) as ctx:
+            self._send({'umid': 'umid-2', 'status': {
+                'code': 'REJECTED', 'description': 'bad sender'}})
+        self.assertIn('bad sender', str(ctx.exception))
+        self.assertFalse(self.env['connect.message'].sudo().search(
+            [('message_sid', '=', 'umid-2')]))
+
+    def test_default_sms_sender_is_used_without_a_callerid(self):
+        self.env['connect.8x8.outgoing_callerid'].search([]).unlink()
+        self.env['connect.settings'].sudo().set_param(
+            'eightx8_sms_sender', 'ODOO')
+        captured, message = self._send(
+            {'umid': 'umid-s', 'status': {'code': 'QUEUED'}})
+        self.assertEqual(captured['payload']['source'], 'ODOO')
+        self.assertEqual(message.from_number, 'ODOO')
+        self.assertIn(('ODOO', 'ODOO'),
+                      self.env['sms.composer']._list_all_numbers())
+
+    def test_inbound_message_creates_the_record_and_threads(self):
+        Message = self._as_webhook('connect.message')
+        event = {
+            'namespace': 'SMS', 'eventType': 'inbound_message_received',
+            'payload': {'umid': 'mo-1', 'source': '+15550009999',
+                        'destination': '+15550001234', 'body': 'Hi back',
+                        'timestamp': '2026-10-20T10:00:00Z'}}
+        Message.eightx8_receive(event)
+        message = self.env['connect.message'].sudo().search(
+            [('message_sid', '=', 'mo-1')])
+        self.assertEqual(len(message), 1)
+        self.assertEqual(message.status, 'received')
+        self.assertEqual(message.direction, 'incoming')
+        self.assertEqual(message.partner, self.partner)
+        self.assertEqual(message.res_model, 'res.partner')
+        # A redelivery is ignored.
+        Message.eightx8_receive(event)
+        self.assertEqual(self.env['connect.message'].sudo().search_count(
+            [('message_sid', '=', 'mo-1')]), 1)
+
+    def test_delivery_receipt_updates_the_status(self):
+        _captured, message = self._send(
+            {'umid': 'umid-3', 'status': {'code': 'QUEUED'}})
+        self._as_webhook('connect.message').eightx8_receive({
+            'eventType': 'outbound_message_status_changed',
+            'payload': {'umid': 'umid-3', 'status': {
+                'state': 'delivered', 'detail': 'delivered_to_recipient'}}})
+        self.assertEqual(message.status, 'delivered')
+        self._as_webhook('connect.message').eightx8_receive({
+            'eventType': 'outbound_message_status_changed',
+            'payload': {'umid': 'umid-3', 'status': {
+                'state': 'undelivered', 'errorCode': 15,
+                'errorMessage': 'Invalid destination'}}})
+        self.assertEqual(message.status, 'undelivered')
+        self.assertTrue(message.has_error)
+        self.assertEqual(message.error_code, '15')

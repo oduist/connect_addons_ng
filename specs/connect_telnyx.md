@@ -512,6 +512,25 @@ By default, an eligible personal AI default takes the call, otherwise
 routing resumes the prompt, IVR and `ring_users`. The ring group's Dial action still handles
 voicemail after an unsuccessful ring.
 
+### Personal assistant fallback (ADR-054)
+
+After direct dialing or a salesperson attempt, an eligible assistant takes
+precedence over the default end of the call or the call flow prompt.
+`connect.user.telnyx_fallback_assistant` requires an active, published
+Personal Receptionist with recording enabled and either a matching manager
+or the local `share_for_unanswered_calls` flag. The flag defaults to false.
+Disabling it requires reassigning other active users first, including those
+who use the assistant only for busy, no-answer or unreachable calls.
+
+The call stores the actual recipient and company before TeXML handoff.
+Shared initialization requires a matching call. Missed calls have no transfer
+targets. Direct calls retain the configured manager. Shared assistants omit
+memory. Private memory queries include the assistant's private metadata marker.
+Reject conflicting conversation and channel IDs when linking messages and media.
+Core permissions apply to standalone ordinary recordings. A Telnyx AI
+recording without its original call remains inaccessible through normal
+record rules because its company and contact can no longer be checked.
+
 ### exten.py - `connect.telnyx.exten`
 
 dst-Reference mechanics (copy of Twilio/FS); `dst` selection:

@@ -305,7 +305,13 @@ class TelnyxAIAssistant(models.Model):
     transfer_enabled = fields.Boolean(default=True)
     manager = fields.Many2one(
         "connect.user", ondelete="set null",
-        help="The manager represented by a personal receptionist.",
+        help="The transfer destination when someone calls the receptionist directly.",
+    )
+    share_for_unanswered_calls = fields.Boolean(
+        string="Allow All Users to Choose This Assistant", default=False, copy=False,
+        help="Any Connect user can select this assistant in Call Settings. "
+             "It answers missed calls on behalf of the person the caller tried to reach. "
+             "Turning this on leaves everyone's current call settings unchanged.",
     )
     transfer_callflows = fields.Many2many(
         "connect.telnyx.callflow",
@@ -367,6 +373,27 @@ class TelnyxAIAssistant(models.Model):
                 "A Telnyx AI Assistant ID must be unique.",
             )
         ]
+
+    @api.constrains("share_for_unanswered_calls", "manager", "receptionist_mode")
+    def _check_shared_assignments(self):
+        for rec in self:
+            if rec.share_for_unanswered_calls and rec.receptionist_mode == "personal":
+                continue
+            domain = [
+                ("telnyx_fallback_assistant", "=", rec.id),
+                "|", "|", "|",
+                ("telnyx_unavailable_action", "=", "ai_assistant"),
+                ("telnyx_busy_action", "=", "ai_assistant"),
+                ("telnyx_no_answer_action", "=", "ai_assistant"),
+                ("telnyx_unreachable_action", "=", "ai_assistant"),
+            ]
+            if rec.receptionist_mode == "personal":
+                domain.append(("id", "!=", rec.manager.id))
+            if self.env["connect.user"].sudo().search(domain, limit=1):
+                raise ValidationError(self.env._(
+                    "Change the affected users' call settings first. "
+                    "They still use this assistant for missed calls."
+                ))
 
     @api.constrains("time_limit_secs")
     def _check_time_limit(self):
@@ -1397,13 +1424,22 @@ class TelnyxAIAssistant(models.Model):
         if (tool_name in ("lookup_contact", "add_contact_note")
                 and not self.enable_contact_tools):
             raise ValidationError("Contact tools are disabled.")
-        call = self.env['connect.call']._telnyx_call_for_sid(call_control_id)
+        call = self.env["connect.call"].sudo()._telnyx_call_for_sid(call_control_id)
+        if self.receptionist_mode == "personal" and self.share_for_unanswered_calls:
+            if not call or call.telnyx_ai_assistant != self:
+                return {"ok": False, "error": "call_not_found"}
         company = call._telnyx_route_company()
         if company:
             if call.telnyx_ai_assistant != self:
                 return {"ok": False, "error": "call_not_found"}
             self = self.sudo().with_context(allowed_company_ids=[company.id], connect_scoped_call=True)
-        phone = self._tool_phone(payload, call_control_id)
+        if call.telnyx_ai_fallback_company:
+            if call.telnyx_ai_assistant != self or not call.telnyx_ai_fallback_user:
+                return {"ok": False, "error": "call_not_found"}
+            # The caller and recipient come from the handoff, never the model's arguments.
+            phone = call.caller
+        else:
+            phone = self._tool_phone(payload, call_control_id)
         partner, match_count = self._strict_partner_match(phone, company)
         if tool_name == "register_call_request":
             if not call:
@@ -1426,7 +1462,8 @@ class TelnyxAIAssistant(models.Model):
                 call.sudo().partner = partner
             return {"ok": True, "call_id": call.id}
         if tool_name == "lookup_contact":
-            return self._partner_values(partner, match_count=match_count)
+            return self._partner_values(
+                partner, match_count=match_count, fallback_user=call.telnyx_ai_fallback_user)
         note = (payload.get("note") or "").strip()
         if len(note) > 4000:
             raise ValidationError("Tool note is too long.")

@@ -332,7 +332,7 @@ class Call(models.Model):
             channel.call._queue_channel_update(channel)
 
         conversation_id = params.get('ConversationId')
-        if channel.call and conversation_id:
+        if channel.call and conversation_id and channel.call._telnyx_accepts_conversation(conversation_id):
             channel.call.write({
                 'telnyx_ai_conversation_id': conversation_id,
                 'telnyx_ai_last_sync_at': fields.Datetime.now(),
@@ -452,6 +452,14 @@ class Call(models.Model):
                 self.id, type(e).__name__)
             return self.voicemail_url if (self.voicemail_url or '').startswith('https://') else ''
 
+    def _telnyx_accepts_conversation(self, conversation_id):
+        self.ensure_one()
+        if self.telnyx_ai_conversation_id:
+            return self.telnyx_ai_conversation_id == conversation_id
+        return not self.sudo().search([
+            ('telnyx_ai_conversation_id', '=', conversation_id), ('id', '!=', self.id),
+        ], limit=1)
+
     @api.model
     def telnyx_link_ai_conversation(self, payload):
         """Link the assistant initialization event to the TeXML call ledger."""
@@ -466,12 +474,14 @@ class Call(models.Model):
             [('sid', '=', assistant_sid)], limit=1)
         call = self._telnyx_call_for_sid(call_control_id)
         if call:
-            if (call._telnyx_route_company() and call.telnyx_ai_assistant
-                    and assistant != call.telnyx_ai_assistant):
+            if (not assistant or (call.telnyx_ai_assistant and assistant != call.telnyx_ai_assistant)
+                    or (call.telnyx_ai_fallback_company and (
+                        not call.telnyx_ai_fallback_user or not call.telnyx_ai_assistant))
+                    or (conversation_id and not call._telnyx_accepts_conversation(conversation_id))):
                 return self.browse()
             call.write({
                 'telnyx_ai_assistant': assistant.id,
-                'telnyx_ai_conversation_id': conversation_id or False,
+                'telnyx_ai_conversation_id': conversation_id or call.telnyx_ai_conversation_id,
                 'telnyx_ai_last_sync_at': fields.Datetime.now(),
             })
         return call
@@ -505,11 +515,15 @@ class Call(models.Model):
     def _telnyx_find_ai_call(self, conversation):
         metadata = conversation.get('metadata') or {}
         conversation_id = conversation.get('id')
+        if not conversation_id:
+            return self.browse()
         call = self.sudo().search(
-            [('telnyx_ai_conversation_id', '=', conversation_id)], limit=1)
-        if call:
-            return call
+            [('telnyx_ai_conversation_id', '=', conversation_id)], limit=2)
         call_control_id = metadata.get('call_control_id')
+        if call:
+            if len(call) != 1 or (call_control_id and call_control_id not in call.channels.mapped('sid')):
+                return self.browse()
+            return call
         if call_control_id:
             channel = self.env['connect.channel'].sudo().search(
                 [('sid', '=', call_control_id)], limit=1)
@@ -532,7 +546,8 @@ class Call(models.Model):
         assistant = self.env['connect.telnyx.ai_assistant'].sudo().search(
             [('sid', '=', metadata.get('assistant_id'))], limit=1)
         if call._telnyx_route_company() and call.telnyx_ai_assistant:
-            if assistant and assistant != call.telnyx_ai_assistant:
+            if (metadata.get('assistant_id')
+                    and metadata['assistant_id'] != call.telnyx_ai_assistant.sid):
                 return False
             assistant = call.telnyx_ai_assistant
         messages_response = settings._telnyx_api_request(
@@ -575,6 +590,8 @@ class Call(models.Model):
             limit=1,
         )
         if recording:
+            if recording.call and recording.call != call:
+                return False
             # Core propagates changed analysis to the call and its chatter.
             # Do not publish it again on subsequent polls or clear a summary
             # while the insight endpoint still has no result.

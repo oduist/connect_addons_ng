@@ -53,8 +53,8 @@ option on the assistant and push it again after installing the bridge.
 
 Choose one receptionist mode on the assistant:
 
-- **Personal Receptionist** answers for one manager. It qualifies the caller
-  and can warm-transfer to that manager.
+- **Personal Receptionist** can transfer direct calls to its **Manager**.
+  It can also take messages for multiple users when they miss a call.
 - **Company Receptionist** replaces an IVR. Select department callflows such
   as Sales, Quality, or Director; their configured ring users become the human
   transfer candidates.
@@ -180,7 +180,9 @@ are stored in Odoo and published by automatic sync and **Push to Telnyx**.
   installed.
 - **Memory Enabled** asks Telnyx to retrieve recent conversations for the same
   caller. It is Telnyx conversation memory and is independent of the Odoo
-  `connect_memory` module.
+  `connect_memory` module. Shared assistants skip history on all calls.
+  Private assistants only request conversations saved with their own private
+  history marker. Conversations from before this change are excluded.
 
 For calls assigned to a company, contact matching and transfers follow
 that company's access rules. The assistant skips the phone-only history
@@ -402,9 +404,20 @@ the direct call. Salesperson calls resume the original flow unless the
 default selects an eligible AI assistant. Select **Voicemail** explicitly
 on a rule to use the employee’s mailbox instead of resuming the flow.
 
-For **AI Assistant**, publish a Telnyx **Personal Receptionist** with this
-user as **Manager**, enable **Record Calls** and select it under **Personal
-AI Assistant**. All AI rules for the user share this assistant.
+For **AI Assistant**, publish a Telnyx **Personal Receptionist** and enable
+**Record Calls**. By default, only its **Manager** can select it. All AI
+rules for a user share the same **Personal AI Assistant**.
+
+To share it, open **Connect → Telnyx → AI Assistants → Calling** and enable
+**Allow All Users to Choose This Assistant**. Existing choices stay in place.
+In **Connect → Users**, select **AI Assistant** and the shared receptionist
+for each person who wants it. Before turning sharing off, reassign anyone
+other than the Manager who still uses it.
+
+For missed calls the assistant takes a message for the person called.
+It does not transfer the caller to the Manager. A call flow with
+**Route to Salesperson** uses the same
+assistant for the salesperson it tried. Explicit outcome rules take precedence.
 
 The assistant introduces itself by the user's name and asks what the caller
 needs. The assistant audio, Telnyx AI transcript, and summary are attached to

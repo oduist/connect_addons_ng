@@ -12,6 +12,14 @@ button to unmute it. **End Call** also works while on hold.
 If the phone reports a failed request, check the **On hold** indicator
 before speaking or trying again.
 
+## Missed calls with a shared receptionist
+
+In **Call Settings**, select **AI Assistant** for the default action or for
+busy, unanswered or unreachable calls. Choose a **Personal AI Assistant**
+that your administrator has made available. All your AI rules use that
+assistant. It takes a message for you and skips previous callers’ history
+when shared. Direct calls to the assistant still use its configured manager.
+
 ## Use a second line
 
 During a conversation, choose **Second call** (+). Enter an employee name,

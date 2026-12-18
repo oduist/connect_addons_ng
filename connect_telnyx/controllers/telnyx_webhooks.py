@@ -2,6 +2,7 @@
 import json
 import logging
 import hmac
+from urllib.parse import quote
 
 from odoo.http import request, Controller, route
 from telnyx.lib.webhook_verification import (
@@ -246,10 +247,19 @@ class ConnectTelnyxController(Controller):
                 {'error': 'assistant_mismatch'}, status=403)
         calls = request.env['connect.call'].with_user(request.env.ref('connect.user_connect_webhook'))
         call = calls.telnyx_link_ai_conversation(dict(payload, assistant_id=assistant.sid))
+        shared = assistant.receptionist_mode == 'personal' and assistant.share_for_unanswered_calls
+        if shared and not call:
+            # A delayed or conflicting webhook must never expose the direct manager.
+            variables = assistant._partner_values(request.env['res.partner'])
+            variables.update({
+                'odoo_initial_greeting': "Sorry, I couldn't identify the call recipient. Please try again.",
+                'transfer_targets': [], 'unavailable_transfer_targets': [], 'transfer_available': False,
+            })
+            return request.make_json_response({'dynamic_variables': variables})
         if not call and calls._telnyx_call_for_sid(payload.get('call_control_id')):
             return request.make_json_response({'error': 'assistant_mismatch'}, status=403)
         company = call._telnyx_route_company()
-        phone = payload.get('telnyx_end_user_target')
+        phone = call.caller if call.telnyx_ai_fallback_user else payload.get('telnyx_end_user_target')
         partner, match_count = assistant.sudo()._strict_partner_match(phone, company)
         if call and partner and not call.partner:
             call.sudo().partner = partner
@@ -276,12 +286,14 @@ class ConnectTelnyxController(Controller):
                 }
             },
         }
-        # A phone-only history query cannot separate two companies.
-        if assistant.memory_enabled and phone and not company:
+        if assistant.memory_enabled and phone and not shared and not company:
+            # Only private conversations carry this marker, even after sharing is turned off.
+            result['conversation']['metadata']['odoo_memory_assistant'] = str(assistant.id)
             result['memory'] = {
                 'conversation_query': (
-                    'metadata->telnyx_end_user_target=eq.{}&limit=5'
-                    '&order=last_message_at.desc'.format(phone)
+                    'metadata->telnyx_end_user_target=eq.{}'
+                    '&metadata->odoo_memory_assistant=eq.{}&limit=5'
+                    '&order=last_message_at.desc'.format(quote(phone, safe=''), assistant.id)
                 )
             }
         return request.make_json_response(result)

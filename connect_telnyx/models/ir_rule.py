@@ -28,9 +28,10 @@ class IrRule(models.Model):
                 ])
             except AccessError:
                 calls = []
-            # A dotted domain requires a related call. Unlinked recordings
-            # still follow the core recording rules, including ownership.
-            return domain & (Domain('call', '=', False)
-                             | Domain('call.telnyx_ai_fallback_company', '=', False)
+            # A dotted domain requires a linked call. Keep ordinary standalone
+            # recordings under the core rules, but never lose AI call protection
+            # when its call is deleted (the relation uses ondelete='set null').
+            standalone = Domain('call', '=', False) & Domain('source', '!=', 'telnyx-ai')
+            return domain & (standalone | Domain('call.telnyx_ai_fallback_company', '=', False)
                              | Domain('call', 'in', calls))
         return domain

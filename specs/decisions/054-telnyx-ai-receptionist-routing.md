@@ -108,3 +108,18 @@ transfer with custom Call Control or conference orchestration that parks the
 caller, starts playback, calls and briefs the recipient, stops playback and
 bridges the legs — a separate feature with its own failure recovery, recording,
 webhook and bridge-state design.
+
+## Amendment 2026-12-17 — shared personal receptionists
+
+Sharing is an Odoo assignment permission. The assistant's Manager still
+handles direct transfers. Changing that field during a handoff would let two
+simultaneous calls overwrite each other's recipient. Both user and salesperson
+routing therefore bind the recipient and company to the original call before
+returning TeXML. The signed variables callback uses that binding and offers no
+transfer on a missed call. A missing or conflicting binding must never cause a
+shared assistant to speak for its Manager.
+
+Phone numbers identify neither a recipient nor a conversation. Suppress
+caller history on shared assistants and keep their conversations out of
+other assistants' memory queries. Tie requests and media to verified call
+and conversation identifiers, preserving company and contact access rules.

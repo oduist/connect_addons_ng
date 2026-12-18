@@ -190,7 +190,8 @@ class User(models.Model):
                 ))
             if 'ai_assistant' in actions and not user._telnyx_get_fallback_assistant():
                 raise ValidationError(self.env._(
-                    'Choose a published Personal Receptionist for this user with recording enabled.'
+                    'Choose a published Personal Receptionist with Record Calls enabled. '
+                    'Set this user as Manager or allow all users to choose the assistant.'
                 ))
 
     def _telnyx_eligible_for_call(self, call):
@@ -204,7 +205,8 @@ class User(models.Model):
         self.ensure_one()
         assistant = self.sudo().telnyx_fallback_assistant
         return assistant.filtered(lambda rec: rec.active and rec.sid and rec.record_calls
-                                  and rec.receptionist_mode == 'personal' and rec.manager == self)
+                                  and rec.receptionist_mode == 'personal'
+                                  and (rec.share_for_unanswered_calls or rec.manager == self))
 
     def _telnyx_append_fallback_assistant(self, response, call):
         self.ensure_one()
