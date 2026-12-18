@@ -305,7 +305,13 @@ class TelnyxAIAssistant(models.Model):
     transfer_enabled = fields.Boolean(default=True)
     manager = fields.Many2one(
         "connect.user", ondelete="set null",
-        help="The manager represented by a personal receptionist.",
+        help="The transfer destination when someone calls the receptionist directly.",
+    )
+    share_for_unanswered_calls = fields.Boolean(
+        string="Allow All Users to Choose This Assistant", default=False, copy=False,
+        help="Any Connect user can select this assistant in Call Settings. "
+             "It answers missed calls on behalf of the person the caller tried to reach. "
+             "Turning this on leaves everyone's current call settings unchanged.",
     )
     transfer_callflows = fields.Many2many(
         "connect.telnyx.callflow",
@@ -367,6 +373,27 @@ class TelnyxAIAssistant(models.Model):
                 "A Telnyx AI Assistant ID must be unique.",
             )
         ]
+
+    @api.constrains("share_for_unanswered_calls", "manager", "receptionist_mode")
+    def _check_shared_assignments(self):
+        for rec in self:
+            if rec.share_for_unanswered_calls and rec.receptionist_mode == "personal":
+                continue
+            domain = [
+                ("telnyx_fallback_assistant", "=", rec.id),
+                "|", "|", "|",
+                ("telnyx_unavailable_action", "=", "ai_assistant"),
+                ("telnyx_busy_action", "=", "ai_assistant"),
+                ("telnyx_no_answer_action", "=", "ai_assistant"),
+                ("telnyx_unreachable_action", "=", "ai_assistant"),
+            ]
+            if rec.receptionist_mode == "personal":
+                domain.append(("id", "!=", rec.manager.id))
+            if self.env["connect.user"].sudo().search(domain, limit=1):
+                raise ValidationError(self.env._(
+                    "Change the affected users' call settings first. "
+                    "They still use this assistant for missed calls."
+                ))
 
     @api.constrains("time_limit_secs")
     def _check_time_limit(self):
@@ -1191,6 +1218,15 @@ class TelnyxAIAssistant(models.Model):
         self.ensure_one()
         if not self.sid:
             return "<Response><Say>AI assistant is not synchronized.</Say></Response>"
+        call = self.env['connect.call']._telnyx_call_for_sid((request or {}).get('CallSid'))
+        if call._telnyx_route_company():
+            if (self.receptionist_mode == 'personal' and self.manager
+                    and not self.manager._telnyx_eligible_for_call(call)):
+                return '<Response><Hangup/></Response>'
+            if call.telnyx_ai_assistant and call.telnyx_ai_assistant != self:
+                return '<Response><Hangup/></Response>'
+            if not call.telnyx_ai_assistant:
+                call.telnyx_ai_assistant = self
         response = VoiceResponse()
         self._append_texml_assistant(response)
         return response.to_xml()
@@ -1216,7 +1252,7 @@ class TelnyxAIAssistant(models.Model):
                 values.append((label, user))
         return values
 
-    def _transfer_targets(self):
+    def _transfer_targets(self, call=None):
         self.ensure_one()
         if not self._has_transfer_configuration():
             return [], []
@@ -1226,9 +1262,11 @@ class TelnyxAIAssistant(models.Model):
         # Reserve part of the five-second variables webhook for Odoo work.
         deadline = monotonic() + 3
         for label, user in self._transfer_users():
+            if call and not user._telnyx_eligible_for_call(call):
+                continue
             target = user._telnyx_transfer_target(
                 check_registration=self.check_registration_before_transfer,
-                deadline=deadline)
+                deadline=deadline, company=call._telnyx_route_company() if call else None)
             if not target:
                 unavailable.append(label)
                 continue
@@ -1240,11 +1278,11 @@ class TelnyxAIAssistant(models.Model):
         return targets, unavailable
 
     @api.model
-    def _strict_partner_match(self, phone):
+    def _strict_partner_match(self, phone, company=None):
         Partner = self.env["res.partner"].sudo()
         if not phone:
             return Partner, 0
-        found = find_partner_matches(Partner, phone, self.env.company.country_id.code)
+        found = find_partner_matches(Partner, phone, (company or self.env.company).country_id.code, company)
         return (found if len(found) == 1 else Partner), len(found)
 
     def _language_values(self, partner=None):
@@ -1369,7 +1407,8 @@ class TelnyxAIAssistant(models.Model):
 
     def _resolve_partner_match(self, payload, call_control_id=None):
         self.ensure_one()
-        return self._strict_partner_match(self._tool_phone(payload, call_control_id))
+        call = self.env['connect.call']._telnyx_call_for_sid(call_control_id)
+        return self._strict_partner_match(self._tool_phone(payload, call_control_id), call._telnyx_route_company())
 
     def _resolve_partner(self, payload, call_control_id=None):
         return self._resolve_partner_match(payload, call_control_id)[0]
@@ -1385,13 +1424,24 @@ class TelnyxAIAssistant(models.Model):
         if (tool_name in ("lookup_contact", "add_contact_note")
                 and not self.enable_contact_tools):
             raise ValidationError("Contact tools are disabled.")
-        phone = self._tool_phone(payload, call_control_id)
-        partner, match_count = self._strict_partner_match(phone)
+        call = self.env["connect.call"].sudo()._telnyx_call_for_sid(call_control_id)
+        if self.receptionist_mode == "personal" and self.share_for_unanswered_calls:
+            if not call or call.telnyx_ai_assistant != self:
+                return {"ok": False, "error": "call_not_found"}
+        company = call._telnyx_route_company()
+        if company:
+            if call.telnyx_ai_assistant != self:
+                return {"ok": False, "error": "call_not_found"}
+            self = self.sudo().with_context(allowed_company_ids=[company.id], connect_scoped_call=True)
+        if call.telnyx_ai_fallback_company:
+            if call.telnyx_ai_assistant != self or not call.telnyx_ai_fallback_user:
+                return {"ok": False, "error": "call_not_found"}
+            # The caller and recipient come from the handoff, never the model's arguments.
+            phone = call.caller
+        else:
+            phone = self._tool_phone(payload, call_control_id)
+        partner, match_count = self._strict_partner_match(phone, company)
         if tool_name == "register_call_request":
-            channel = self.env["connect.channel"].sudo().search(
-                [("sid", "=", call_control_id)], limit=1
-            ) if call_control_id else self.env["connect.channel"]
-            call = channel.call
             if not call:
                 return {"ok": False, "error": "call_not_found"}
             title = (payload.get("title") or "").strip()[:255]
@@ -1412,12 +1462,13 @@ class TelnyxAIAssistant(models.Model):
                 call.sudo().partner = partner
             return {"ok": True, "call_id": call.id}
         if tool_name == "lookup_contact":
-            return self._partner_values(partner, match_count=match_count)
+            return self._partner_values(
+                partner, match_count=match_count, fallback_user=call.telnyx_ai_fallback_user)
         note = (payload.get("note") or "").strip()
         if len(note) > 4000:
             raise ValidationError("Tool note is too long.")
         if tool_name == "add_contact_note":
-            if not partner:
+            if not partner or (company and partner.company_id != company):
                 return {"ok": False, "error": "contact_not_found"}
             partner.sudo().message_post(
                 body=escape(note), subtype_xmlid="mail.mt_note"
@@ -1431,11 +1482,14 @@ class TelnyxAIAssistant(models.Model):
                 return {"ok": False, "error": "crm_not_available"}
             Lead = self.env["crm.lead"].sudo()
             lead = Lead.get_lead_by_number(phone) if phone else Lead
+            if company and lead and lead.company_id != company:
+                return {"ok": False, "error": "company_record_required"}
             if not lead:
                 lead = Lead.create({
                     "name": title,
                     "phone": phone,
                     "partner_id": partner.id if partner else False,
+                    **({"company_id": company.id, "user_id": False} if company else {}),
                 })
             if note:
                 lead.message_post(body=escape(note), subtype_xmlid="mail.mt_note")
@@ -1444,8 +1498,17 @@ class TelnyxAIAssistant(models.Model):
             return {"ok": False, "error": "helpdesk_not_available"}
         Ticket = self.env["helpdesk.ticket"].sudo()
         ticket = Ticket.get_ticket_by_number(phone) if phone else Ticket
+        if company and ticket and ticket.company_id != company:
+            return {"ok": False, "error": "company_record_required"}
         if not ticket:
+            values = {}
+            if company:
+                team = Ticket._connect_routing_team(company)
+                if not team:
+                    return {"ok": False, "error": "company_team_required"}
+                values.update(team_id=team.id, user_id=False)
             ticket = Ticket.create({
+                **values,
                 "name": title,
                 "partner_id": partner.id if partner else False,
                 "partner_phone": phone,

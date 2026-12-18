@@ -1,0 +1,21 @@
+-- Never apply carrier changes or submit queued purchases from a neutralized copy.
+UPDATE connect_settings
+   SET telnyx_auto_sync = false, telnyx_allow_orders = false, telnyx_verify_requests = true,
+       telnyx_monitor_account = false, telnyx_checked_at = NULL, telnyx_balance = NULL,
+       telnyx_available_credit = NULL, telnyx_issue_types = NULL, telnyx_issues = NULL;
+-- Never process the source database's outstanding analysis jobs in a copy.
+UPDATE connect_recording
+   SET transcription_pending = false, telnyx_analysis_requested = false
+ WHERE telnyx_recording_id IS NOT NULL OR source = 'telnyx-ai';
+DELETE FROM ir_config_parameter WHERE key = 'connect_telnyx.provisioning_binding';
+-- Never retain temporary regulatory inputs in a neutralized test copy.
+UPDATE connect_telnyx_number_order_requirement
+   SET answer = NULL, date_value = NULL, document = NULL, filename = NULL,
+       first_name = NULL, last_name = NULL, business_name = NULL, street_address = NULL,
+       extended_address = NULL, locality = NULL, administrative_area = NULL, postal_code = NULL,
+       expires_at = NULL;
+-- A neutralized copy cannot redeem invitations or use managed credentials.
+UPDATE connect_telnyx_device
+   SET state = 'revoked', invitation = NULL, expires_at = NULL, username = NULL, credential_sid = NULL,
+       revoked_at = NOW() AT TIME ZONE 'UTC'
+ WHERE state IN ('invited', 'pending', 'review', 'active');

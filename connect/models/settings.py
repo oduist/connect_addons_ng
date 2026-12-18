@@ -254,8 +254,8 @@ class Settings(models.Model):
         try:
             if not (number and res_model and res_id) or res_model not in self.env:
                 return
-            record = self.env[res_model].sudo().browse(int(res_id)).exists()
-            if not record or not hasattr(record, 'message_post'):
+            record = self.env[res_model].browse(int(res_id)).exists()
+            if not record or not hasattr(record, 'message_post') or not record.has_access('read'):
                 return
             if isinstance(user, int):
                 user = self.env['res.users'].browse(user)

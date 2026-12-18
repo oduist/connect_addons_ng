@@ -173,3 +173,10 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Unlinking during a call prevents later status events from restoring the link.
+
+## Contact document bridge (ADR-076)
+
+`res.partner._connect_document_types()` adds `employees` for `hr.employee.work_contact_id`.
+View only. No employee creation from a phone.
+The shared resolver applies entitlement, field permissions, record rules
+and active companies before counting or opening.

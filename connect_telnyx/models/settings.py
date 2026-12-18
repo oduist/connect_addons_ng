@@ -9,7 +9,7 @@ import requests
 from babel.core import Locale, UnknownLocaleError
 
 from odoo import fields, models, api, release
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from telnyx import Telnyx
 
 from odoo.addons.connect.models.license import ODUIST_MODULES
@@ -137,11 +137,17 @@ class Settings(models.Model):
              "Telnyx and recreates it, so past summaries keep the wording "
              "they were generated with.",
     )
-    telnyx_balance = fields.Char(readonly=True)
-    telnyx_auto_sync = fields.Boolean(default=True)
+    telnyx_balance = fields.Char(readonly=True, groups='connect.group_admin')
+    telnyx_auto_sync = fields.Boolean(default=False)
     telnyx_verify_requests = fields.Boolean(
         default=True, string="Verify Telnyx Requests"
     )
+    telnyx_recording_policy = fields.Selection([
+        ('legacy', 'Use route settings'), ('off', 'Off'),
+        ('mandatory', 'Mandatory'), ('user', 'Operator choice'),
+    ], required=True, default='legacy', string='Conversation recording',
+       help='Applies to Connect-generated Telnyx conversations. Voicemail, custom TeXML '
+            'and AI assistants have separate settings. Operator choice requires signed webhooks.')
     telnyx_fetch_call_prices = fields.Boolean(
         default=False,
         string="Fetch Call Prices",
@@ -420,6 +426,7 @@ class Settings(models.Model):
 
     @api.model
     def get_telnyx_client(self):
+        self._telnyx_check_binding(required=False)
         # connect.settings is admin-only; credentials are read with sudo()
         # below, so no caller-level model access check is needed here.
         api_key = self.sudo().get_param("telnyx_api_key")
@@ -429,14 +436,38 @@ class Settings(models.Model):
         return Telnyx(api_key=api_key, public_key=public_key or None)
 
     @api.model
+    def _telnyx_auto_record(self, route):
+        policy = self.sudo().get_param('telnyx_recording_policy') or 'legacy'
+        return bool(route) if policy == 'legacy' else policy == 'mandatory'
+
+    @api.model
+    def _telnyx_dial_recording(self, route, mode='record-from-answer-dual'):
+        if not self._telnyx_auto_record(route):
+            return {}
+        attrs = {
+            'record': mode,
+            'recordingStatusCallback': urljoin(self.get_param('api_url'), 'telnyx/webhook/recordingstatus'),
+        }
+        if mode != 'record-from-start':
+            attrs['recordingStatusCallbackEvent'] = 'in-progress completed absent'
+        return attrs
+
+    @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
-                           timeout=20):
+                            timeout=20, form=False):
         """Call Telnyx v2 endpoints not consistently exposed by SDK releases.
 
         The account key never appears in error messages or debug output.  The
         returned value is the decoded JSON body; callers normalize the few
         endpoints that wrap their result in ``data`` themselves.
         """
+        if method.upper() not in ('GET', 'HEAD'):
+            provisioning = path.lstrip('/').startswith((
+                'phone_numbers', 'number_orders', 'advanced_orders', 'messaging_profiles',
+                'texml_applications', 'ai/', 'requirement_groups', 'documents', 'addresses',
+                'whatsapp/', 'credential_connections', 'telephony_credentials', 'outbound_voice_profiles',
+                'external_requirements', 'number_order_phone_numbers', 'sub_number_orders', 'comments'))
+            self._telnyx_check_binding(required=provisioning)
         api_key = self.sudo().get_param("telnyx_api_key")
         if not api_key:
             raise ValidationError("Set Telnyx API key first!")
@@ -449,9 +480,9 @@ class Settings(models.Model):
                 headers={
                     "Authorization": "Bearer {}".format(api_key),
                     "Accept": "application/json",
-                    "Content-Type": "application/json",
+                    "Content-Type": "application/x-www-form-urlencoded" if form else "application/json",
                 },
-                json=payload,
+                **({'data': payload} if form else {'json': payload}),
                 params=params,
                 timeout=timeout,
                 allow_redirects=False,
@@ -500,6 +531,11 @@ class Settings(models.Model):
         return urls.get('mp3') or urls.get('wav') or ''
 
     def telnyx_sync(self):
+        from .inventory import CONFIRMED_SYNC
+        self._telnyx_require_admin()
+        if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
+            return self.action_telnyx_review_sync()
+        self._telnyx_check_binding()
         if not self.sudo().get_param("telnyx_api_key"):
             raise ValidationError("You must set the Telnyx API key!")
         api_url_check = self.check_api_url()
@@ -754,6 +790,7 @@ class Settings(models.Model):
 
     def _ensure_telnyx_messaging_profile(self):
         """Get or create the messaging profile used for Odoo messaging."""
+        self._telnyx_check_binding()
         client = self.get_telnyx_client()
         api_url = self.sudo().get_param('api_url')
         webhook_url = urljoin(api_url, 'telnyx/webhook/message')
@@ -805,17 +842,50 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'telnyx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
+        user = user or self.env.user
+        if not (self.env.su or self.env.user.has_group('connect.group_admin')
+                or (user == self.env.user and self.env.user.has_group('connect.group_user'))):
+            raise AccessError('You can only call from your own Connect phone.')
+        connect_user = user.connect_user
+        if not connect_user:
+            raise ValidationError("User does not have a PBX user defined!")
+        methods = connect_user._telnyx_call_methods()
+        method = kwargs.get('telnyx_method', next(iter(methods), None))
+        if not isinstance(method, str) or method not in methods:
+            raise ValidationError("This Telnyx phone is unavailable. Choose an active phone.")
+        if not isinstance(number, str) or not re.fullmatch(r'[+0-9(). *#-]{1,48}', number):
+            raise ValidationError('Enter an extension or a phone number.')
+        digits = re.sub(r'[(). -]', '', number)
+        exten = self.env['connect.telnyx.exten'].search([('number', '=', digits)], limit=1)
+        if exten:
+            number = exten.number
+        else:
+            number = strip_number(digits)
+            if not re.fullmatch(r'(?:\+|00)?[0-9]+', digits) or not re.fullmatch(r'[1-9][0-9]{0,14}', number):
+                raise ValidationError('Enter an extension or a phone number.')
+            if len(number) > MAX_EXTEN_LEN:
+                number = '+' + number
+        obj = self.env[res_model].browse(res_id).exists() if res_model and res_id else False
+        company = self.env['res.company'].browse(methods[method][2])
+        if res_model and res_id:
+            if not obj:
+                raise ValidationError('The source record no longer exists.')
+            obj.ensure_one()
+            obj.check_access('read')
+            if ('company_id' in obj._fields and obj._fields['company_id'].type == 'many2one'
+                    and obj._fields['company_id'].comodel_name == 'res.company' and obj.company_id):
+                if company and company != obj.company_id:
+                    raise ValidationError('Choose a phone that belongs to the company of this document.')
+                company = obj.company_id
+        if company and (company not in self.env.companies or company not in user.sudo().company_ids):
+            raise AccessError('Select a phone and document in an active company of the employee.')
         self.env["oduist.license"].check_license("connect", silent=False)
         account_sid = self._ensure_telnyx_account_sid()
         if not account_sid:
             raise ValidationError(
                 "Set the Telnyx Account SID in Telnyx settings first!")
-        number = strip_number(number)
-        if len(number) > MAX_EXTEN_LEN:
-            number = "+{}".format(number)
         client = self.get_telnyx_client()
         partner_id = False
-        obj = self.env[res_model].browse(res_id) if res_model and res_id else False
         caller_name = ""
         if res_model == "res.partner" and obj:
             partner_id = res_id
@@ -826,21 +896,14 @@ class Settings(models.Model):
         elif obj and hasattr(obj, "partner") and obj.partner:
             partner_id = obj.partner.id
             caller_name = obj.partner.display_name
-        if not user:
-            user = self.env.user
-        connect_user = user.connect_user
-        if not connect_user:
-            raise ValidationError("User does not have a PBX user defined!")
-        first_flow = self.env['connect.telnyx.user_callflow'].search([
-            ('user', '=', connect_user.id),
-            ('callflow_type', 'in', ['client', 'sip'])
-        ], order='prio', limit=1)
-        if not first_flow or not connect_user[
-                'telnyx_{}_username'.format(first_flow.callflow_type)]:
-            raise ValidationError("Enable and provision a Telnyx phone first.")
-        if first_flow.callflow_type == 'sip':
-            to = connect_user._telnyx_credential_uri(
-                connect_user.telnyx_sip_username)
+        if partner_id:
+            contact = self.env['res.partner'].with_user(user).with_context(
+                allowed_company_ids=[(company or user.company_id).id]).browse(partner_id)
+            if not contact.has_access('read') or (company and contact.company_id and contact.company_id != company):
+                partner_id = False
+                caller_name = ''
+        if method != 'client':
+            to = connect_user._telnyx_credential_uri(methods[method][1])
         else:
             # X- URI parameters surface as custom headers in the TelnyxRTC
             # notification, mirroring Twilio's client: URL parameters.
@@ -855,15 +918,11 @@ class Settings(models.Model):
                     ('X-CallerName', caller_name or ''),
                     ('X-From', (number or '').replace('+', '')),
                 ])
-        exten = self.env["connect.telnyx.exten"].search(
-            [("number", "=", number)], limit=1
-        )
         api_url = self.sudo().get_param("api_url")
         status_url = urljoin(api_url, "telnyx/webhook/callstatus")
         if exten:
             callerId = connect_user.telnyx_exten.number
-            texml = exten.sudo().render(
-                request={'Caller': callerId, 'Called': number}, params={})
+            texml = self.env['connect.call']._telnyx_inline_route(exten, company, callerId)
         else:
             default_number = self.env[
                 "connect.telnyx.outgoing_callerid"
@@ -875,7 +934,12 @@ class Settings(models.Model):
             texml = self.get_telnyx_external_call_route(
                 number, callerId, status_url
             )
-        record = connect_user.record_calls
+        # A generated Dial already records the bridge in mandatory mode.
+        # Avoid creating a second copy on the browser callback as well.
+        policy = self.sudo().get_param('telnyx_recording_policy') or 'legacy'
+        record = self._telnyx_auto_record(connect_user.record_calls)
+        if exten and (policy == 'mandatory' or 'record="record-from-' in str(texml)):
+            record = False
         record_status_url = urljoin(api_url, "telnyx/webhook/recordingstatus")
         texml_url = urljoin(api_url, "telnyx/webhook/callaction")
         debug(self, 'Originate destination TeXML: {}'.format(texml))
@@ -903,7 +967,7 @@ class Settings(models.Model):
                 'Record': True,
                 'RecordingChannels': 'dual',
                 'RecordingStatusCallback': record_status_url,
-                'RecordingStatusCallbackEvent': 'completed',
+                'RecordingStatusCallbackEvent': 'in-progress completed absent',
             })
         response = self._telnyx_api_request(
             'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
@@ -911,10 +975,19 @@ class Settings(models.Model):
         channel_sid = (response.get('sid')
                        or (response.get('data') or {}).get('sid'))
         if channel_sid:
+            activity = kwargs.get('telnyx_activity')
+            agenda = False
+            if (isinstance(activity, models.BaseModel) and activity._name == 'mail.activity'
+                    and activity.user_id == user and activity.res_model == res_model and activity.res_id == res_id):
+                agenda = {'activity': activity.id, 'user': user.id, 'model': res_model, 'id': res_id}
             self.env["connect.channel"].sudo().create(
                 {
                     "sid": channel_sid,
                     "technical_direction": "outbound-api",
+                    "telnyx_origin_company_id": company.id,
+                    "telnyx_agenda_source": agenda,
+                    "telnyx_capture_policy": policy,
+                    "telnyx_browser_callback": method == 'client',
                     "caller_user": user.id,
                     "caller_pbx_user": connect_user.id,
                     "partner": partner_id,
@@ -948,17 +1021,17 @@ class Settings(models.Model):
         try:
             client = self.sudo().get_telnyx_client()
             data = client.balance.retrieve().data
-            available = float(getattr(data, 'available_credit', 0) or 0)
-            if available > 0:
+            from .number_catalog import money
+            value = money(getattr(data, 'available_credit', None), signed=True)
+            if value is False or float(value) > 0:
                 return {'balance_blocked': False}
-            debug(self, 'Call failure (cause: {}, SIP {}) matches blocked '
-                  'balance: {}'.format(cause, sip_code, available))
+            debug(self, 'A call failure coincides with exhausted account credit.')
             if has_admin_group:
                 message = (
                     'The Telnyx account balance is exhausted (available '
                     'credit: {} {}). Calls are blocked until the account '
                     'is topped up.'.format(
-                        getattr(data, 'available_credit', available),
+                        value,
                         getattr(data, 'currency', 'USD')))
             else:
                 message = (
@@ -966,29 +1039,20 @@ class Settings(models.Model):
                     'calls are blocked. Please contact your administrator.')
             return {'balance_blocked': True, 'message': message}
         except Exception as e:
-            debug(self, 'telnyx_check_call_failure: {}'.format(e),
+            debug(self, 'telnyx_check_call_failure: {}'.format(type(e).__name__),
                   level='error')
             return {'balance_blocked': False}
 
     def get_telnyx_balance(self):
-        """Fetch current Telnyx account balance"""
+        """Refresh only account credit. No subscriber data in notifications."""
+        self._telnyx_require_admin()
+        self._telnyx_check_binding()
         try:
-            client = self.get_telnyx_client()
-            balance_item = client.balance.retrieve()
-            data = balance_item.data
-            balance = "{} {}".format(
-                getattr(data, 'balance', '0.00'),
-                getattr(data, 'currency', 'USD'),
-            )
-            self.set_param('telnyx_balance', balance)
-            self.connect_notify(
-                "Telnyx Balance: {}".format(balance), title="Balance Update"
-            )
-            return balance
-        except Exception as e:
-            error_msg = "Failed to fetch Telnyx balance: {}".format(str(e))
-            self.connect_notify(error_msg, title="Balance Error", warning=True)
-            raise ValidationError(error_msg)
+            values, _available = self._telnyx_credit_values()
+        except (UserError, KeyError, TypeError, ValueError):
+            raise ValidationError('Cannot read the Telnyx balance. Check account access.') from None
+        self.search([], limit=1).write(values)
+        return values['telnyx_balance']
 
     def write(self, vals):
         if self.env.context.get("skip_protected_fields"):
@@ -1019,3 +1083,4 @@ class Settings(models.Model):
             self.env.registry.clear_cache()
         else:
             self.clear_caches()
+        return res

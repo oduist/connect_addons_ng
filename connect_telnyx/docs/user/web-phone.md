@@ -1,0 +1,329 @@
+# Hold and resume a call
+
+In the Telnyx web phone, answer the call and select **Hold** (pause icon).
+Wait for **On hold** in the header. Your microphone is muted and the
+call timer continues. The keypad, forwarding and microphone controls are
+unavailable while the call is on hold.
+
+Select **Resume** (play icon) to return to the conversation. If you had
+muted your microphone before putting the call on hold, select the microphone
+button to unmute it. **End Call** also works while on hold.
+
+If the phone reports a failed request, check the **On hold** indicator
+before speaking or trying again.
+
+## Missed calls with a shared receptionist
+
+In **Call Settings**, select **AI Assistant** for the default action or for
+busy, unanswered or unreachable calls. Choose a **Personal AI Assistant**
+that your administrator has made available. All your AI rules use that
+assistant. It takes a message for you and skips previous callers’ history
+when shared. Direct calls to the assistant still use its configured manager.
+
+## Use a second line
+
+During a conversation, choose **Second call** (+). Enter an employee name,
+extension or international number. Select an employee or press **Hold and dial**.
+Wait for the other party to answer. **Switch calls** puts the current party
+on hold before returning to the other one. Each line keeps its own timer
+and microphone mute setting.
+
+If another person calls while you are talking, select **Hold and answer** or
+**Decline**. A third call is declined while both lines are occupied. **End Call**
+hangs up the current line and restores the remaining conversation. If the
+second call cannot connect, check the first line's hold indicator before
+speaking.
+
+## My ring groups
+
+Open **Telnyx → Ring Groups** to see groups you belong to, their extensions,
+ringing order policy and group timeout. You can read your own membership.
+An administrator manages group membership and routing. Do Not Disturb skips
+your devices when the group is called.
+
+## Transfer an incoming call
+
+After answering in the browser, select **Forward**, search for a colleague
+by name or Telnyx extension, and choose the extension. Resume a held call
+first. The caller goes directly to your colleague and your web phone
+disconnects. If the colleague does not answer, your web phone rings once
+more while the caller remains connected.
+
+If the phone reports that it could not confirm the transfer, check whether
+the call is still connected before retrying. For external transfers, your administrator must enable access.
+You can then search accessible contacts with an international phone number
+or enter a full number starting with +. External calls can incur charges.
+
+### Consult before transferring
+
+On an incoming customer call, use **Second call** and dial the colleague.
+The first caller is held during the private conversation. **Cancel** ends
+the consultation and takes you back to the customer. The phone returns
+to the customer automatically when the recipient is busy, unavailable
+or does not answer. You can try another colleague on the same call.
+
+Wait until **Complete transfer** becomes available and confirm only after
+the colleague agrees. Odoo connects the two parties without ringing again.
+Wait for confirmation before starting another call. If the phone reports
+an error, check the original line before retrying. Ordinary second calls
+to menus and service numbers have no transfer confirmation.
+
+## Call Analysis
+
+Open **Telnyx → Call Analysis** for counts and durations by direction and
+Telnyx outcome. A transfer with an answer counts once under **Transferred**.
+**Return attempted** means the operator was called back. It does not confirm
+that the operator answered. **Completed without employee attribution** can
+include a menu, announcement or an outgoing call.
+
+Group by **Telnyx fallback reason** to see why the last personal rule ran.
+Do Not Disturb uses Busy. A later answer can change the outcome while the
+original reason remains in the call form. Older calls may have no stored
+reason. The history's original call status stays visible.
+
+## My queues
+
+Open **Telnyx → Queues** to see queues that use your ring groups.
+You can read their extension, schedule, strategy and time limits. Answer
+offers like other calls. Do Not Disturb skips new offers. An administrator
+can pause you in a specific queue. Callers may hear music between attempts.
+
+### Sign in and pause
+
+Open **Telnyx → My Queues**. Each row shows your participation, the number
+of waiting callers and the queue capacity. Choose **Sign in** to receive
+offers or **Sign out** to stop them. For a temporary break, select
+**Pause**, enter a short reason and select **Start pause**. Use **Resume**
+when you return. The reason is visible to you and administrators.
+
+A signed-in phone can still be busy, offline, on Do Not Disturb or paused
+by an administrator. The desk checks registration on opening and periodically
+while visible. **Unknown** means the provider could not confirm registration.
+Use **Refresh** to check again.
+
+If **Phone codes** appears, dial the displayed code from your Telnyx phone.
+For example, queue 8925 uses `*71*8925` to sign in, `*72*8925` to sign out,
+`*73*8925` to take a break and `*74*8925` to resume.
+
+### Call flow versions
+
+You can view published Telnyx call flow diagrams in your selected
+companies. The diagram shows branches and node types. Phone numbers,
+contact details, private resources and draft changes stay hidden.
+
+Open **Telnyx → Call Flows**, choose a flow and click **Flow Designer**.
+Use the version list to switch between publications. Select a card to
+inspect its connections. Use **Fit to view** to see all branches.
+
+### Your conversation statistics
+
+**Telnyx → Call Dashboard** compares your visible conversations with the
+previous period. The original conversation includes related consultations.
+Use **Filters** to narrow the results or open the calls behind an indicator.
+
+## Your additional SIP phones
+
+Open **Connect → Telnyx → SIP Devices** to see your devices, their setup
+status and when they were connected or revoked. A Connect administrator
+pairs each phone with Linphone. Bring an empty Linphone profile to setup
+and check registration in the app after scanning the code. Answer a test
+call and check audio in both directions.
+
+When a call belongs to a company, only your additional phones for that
+company ring during the SIP step. For calls without an assigned company,
+all your additional phones can ring. The browser and primary desk phone
+keep their own logins. If a phone is lost,
+replaced or no longer needed, give its name to your administrator for
+revocation. Deleting the local app alone leaves its login active.
+
+### Call from another phone
+
+Type the number on the keypad and click **Call using** (the phone with
+a down arrow). Select the web phone, primary SIP phone or an active
+additional phone. Answer the selected handset to connect to the
+destination. For a document assigned to a company, choose a phone for
+the same company. If a device has been revoked, choose another phone.
+
+The standard desktop call button still uses the browser. On a small
+or touch screen the keypad and the Telnyx call action in a record
+offer a choice for each call. **Mobile dialer** opens the system dialer
+for public numbers. Those calls use your mobile plan and do not pass
+through Connect. Dial queue and mailbox codes in the web phone.
+
+## Find a contact or extension
+
+Open **Keypad** and type a name, extension or phone number. On the keypad
+use one digit per letter for T9 name matching. For example, enter
+`2264553` for Camille. Tap the phone icon beside a match to call it.
+The **Contacts** tab gives more space for search. A colleague can be on a
+call, on Do Not Disturb, or have no phone. An Odoo presence label describes
+the session and does not guarantee a handset is online.
+
+Use the country selector for a national number. Check the international
+preview before calling. **Intl** keeps the usual dialing rules. Extensions,
+international numbers starting with + or 00 and star codes keep their own
+routes.
+
+Select **Number details** next to a number or during a call. A contact name
+in search opens the same card. You can open a recent conversation, open
+or create a contact, and prepare email or SMS where available. Review the
+recipient and sender before sending. The card only shows the calls and
+contacts you can access.
+
+## Work through your call agenda
+
+Schedule a **Call** activity on a contact or supported business document.
+Open **Telnyx → Call Agenda**, or use the calendar button on the web
+phone. Search by activity, document, contact or number. Choose **Overdue**,
+**Today** or **Upcoming** to focus on a deadline.
+
+1. Select the activity. Click the document name to check the details.
+2. Check the number and select a phone. Click **Call** and answer the
+   selected phone to connect. The latest linked conversation appears below
+   the number. Click its status to open the call.
+3. If you have already spoken elsewhere, use **Log manually** instead.
+   Select direction and result, enter the duration and write a summary.
+   **Log a call** also works independently from the agenda header or a
+   number card. Manual entries have no carrier recording or charge.
+4. After a completed call, you can select **New task** next to its status
+   if you have Project access. The task form starts with the same customer.
+   Enter the task title and choose a project if needed. The conversation
+   and source document stay private. **Save** creates the task immediately
+   and returns you to the agenda with your draft result intact. Use
+   **Open task** to review it before leaving the agenda.
+5. Choose a new date and **Reschedule** to move an unfinished activity.
+   To complete it, enter the call result. **Use call summary** copies an
+   available summary so you can review it before saving.
+6. Optionally select **Add a follow-up To Do for me**, enter the next step
+   and its due date. **Complete activity** saves the result on the source
+   document and schedules the follow-up in the same operation.
+
+Only your own phone activities on accessible records appear here. If an
+activity has changed in another window, refresh before continuing.
+
+The follow-up checkbox appears when you can create activities on the
+source document.
+
+## Open a related record during a call
+
+You can find a contact by name or T9 even when their Phone field contains
+only a visible internal extension.
+
+In **Number details**, check the customer's name. Under **Related records**
+choose CRM, tickets, sales, projects, tasks, employees, applications or
+subscriptions. You see the actions you have access to. A single record
+opens immediately. For several matches, select one from the list.
+
+Select **+** beside the count or **New opportunity**, **New task** or
+another available action to open a form for that contact. Save or discard
+it to return to the phone. Employee records are available for viewing
+through HR. The counters refresh after you close a form.
+
+## Check the phone and practise
+
+Select the connection label in the phone header to open **Phone checks**.
+**Ready** indicates a registered web phone. **Offline** indicates a network
+problem. Wait for reconnection or select **Reconnect** when idle.
+Use **Test microphone** and speak for three seconds. The browser releases
+the microphone when the check ends or the dialog closes. **Play test sound**
+checks your speakers independently.
+
+Desktop alerts are optional. Enable them here and grant browser permission.
+A hidden tab can show an incoming-call alert without disclosing the number
+or name. When your browser blocks alerts, keep the phone open in Odoo.
+During a call, **Mini phone** opens a small window or a compact in-page
+panel, depending on browser support. Use **Expand** to return. Closing the
+mini window leaves the call active.
+
+A **Practice** badge means the browser simulates calls locally. Dial any
+number or select **Simulate incoming call** in Phone checks. Practise
+answering, holding, muting, switching lines and ending a call. No carrier
+is contacted and practice calls do not enter history. Odoo edits outside
+the simulated call still save real records.
+
+## Work in several tabs
+
+Only one tab handles the sound. To answer in another Odoo tab, choose
+**Answer here**. During a call select **Move controls here** to mute,
+hold, switch lines or hang up from that tab. **Return controls to phone**
+hands control back. Use the tab with audio for transfers, service codes
+and the keypad.
+
+To keep your call while closing work tabs, open **Phone checks** on
+the tab with audio and choose **Open separate phone window** before
+dialing. Leave this small window open and work in any Odoo tab.
+Closing the tab that controls the call leaves audio active in the phone
+window. Forcing the window with audio to close ends the call. A remaining
+tab then registers for future calls. There is no automatic redial.
+
+When a caller's number belongs to several visible customers, the phone
+leaves the name blank. Select the intended contact from search to see
+their related records.
+
+## Record part of a conversation
+
+If your administrator lets you choose, wait for the other party to answer
+and select **Record**. For an outgoing call the button appears after
+the second phone answers, even if the call timer started earlier. You will see **Starting recording** until Telnyx
+confirms. A red **Recording** indicator means capture is active. Select
+**Stop** to finish the segment. You can start another one on the same call.
+Open the call history to listen once Telnyx has delivered the file.
+
+The button follows the selected line. Holding a call leaves recording
+running. You can stop an existing recording while on hold. Each side
+of a transfer has its own channel. Check the indicator again after switching.
+
+**Automatic recording requested** means your administrator requires
+recording and confirmation is pending. **Recording status unknown** means
+the phone could not confirm what happened. Treat the line as potentially
+recorded and tell your administrator. Avoid starting another recording.
+
+### Listen to an archived call
+
+Open a recording from your call history as usual. If your company keeps
+a private cloud copy, Odoo plays it with your existing call permissions.
+You do not need a Google account or a bucket link. If the copy is temporarily
+unavailable, Odoo tries the original recording at Telnyx.
+
+### Private transcripts
+
+In **Connect → Calls → Recordings**, open your recording. **Private results**
+means you can read the summary there and the transcript under **Details**.
+Odoo does not copy those results to the shared call, contact or related
+documents. Other people who received the ring may have access to the call
+without access to the recording. A removal notice means the audio was
+cleared from Odoo after processing. The text is still available.
+
+### When a call fails
+
+If Telnyx confirms exhausted credit, the phone advises you to contact
+your administrator. It does not disclose the amount. An unavailable
+balance check leaves the original call error in place. If the phone
+cannot register after a database move, ask a Connect administrator to
+review the account binding before retrying.
+
+### Queue totals for supervisors
+
+On the Telnyx dashboard select **Company totals**. You can compare queue
+volume, callers who left, timeouts, overflow and waiting time. Queues
+you belong to are named individually. The remaining activity appears in
+**Other queues**. Return to your usual dashboard to open your own calls.
+
+## Why a call took the closed route
+
+Open the call's **Telnyx** tab. **Working hours decision** shows which
+check routed the caller outside normal hours, such as a holiday, special
+hours or a month limit. A special opening can allow a call on a holiday.
+**Schedule checked at** identifies the number, call flow, schedule node,
+ring group or queue. A person can answer after a closed route transfers
+the caller. The outcome still shows who answered. Calls without a saved
+schedule check have no decision.
+
+When the carrier reports a completed call before it identifies the
+incoming line, the direction can change from outgoing to incoming as
+the history refreshes. The original duration stays in the same row.
+This update does not ring your phone again.
+
+A finished call can show **Failed** if the carrier could not obtain the
+routing instructions. The fallback reason still describes the local
+decision. An administrator can check delivery in the call's Telnyx tab.

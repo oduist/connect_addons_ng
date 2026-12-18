@@ -642,3 +642,12 @@ Connect
   |                Endpoints}
   +-- Configuration {Settings, Debug Log (admin), License}
 ```
+
+## Contact document actions (ADR-076)
+
+Core resolves `res.partner._connect_document_types` from installed bridges
+in the employee's environment. CRM, Helpdesk, Sale, HR and Project register
+their own links. `connect_hr_recruitment` (Connect HR and Recruitment) and
+`connect_sale_subscription` (Connect Sale and Subscriptions) are optional
+adapters. The latter partitions the sale.order list by recurring status.
+Provider clients consume summaries without business-module dependencies.

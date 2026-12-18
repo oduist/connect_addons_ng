@@ -1,0 +1,177 @@
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+
+from ..models.inventory import BINDING, reset_unreviewed_sync
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxInventory(TelnyxTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.settings.set_param('telnyx_account_sid', 'org-inventory')
+        cls.employee = cls._create_web_phone_user('inventory_employee')
+        cls.config = cls.env['ir.config_parameter'].sudo()
+        cls.numbers = cls.env['connect.telnyx.number']
+        cls.number, cls.ignored = cls.numbers.create([
+            {'phone_number': '+12025550000', 'sid': 'first'},
+            {'phone_number': '+12025550001', 'sid': 'ignored', 'is_ignored': True}])
+
+    def setUp(self):
+        super().setUp()
+        self.remote = {
+            'phone_numbers': [
+                {'id': 'first', 'phone_number': self.number.phone_number, 'connection_id': 'old'},
+                {'id': 'ignored', 'phone_number': self.ignored.phone_number, 'connection_id': 'keep'}],
+            'phone_numbers/messaging': [
+                {'id': 'first', 'phone_number': self.number.phone_number,
+                 'features': {'sms': None, 'mms': None}, 'eligible_messaging_products': [None]}],
+            'texml_applications': [{'id': 'app', 'friendly_name': 'Number Calls',
+                                    'voice_url': 'https://old.example.test/hooks?private=hidden'}],
+            'messaging_profiles': [{'id': 'profile', 'name': 'Odoo Connect'}],
+        }
+
+    def carrier(self, method, path, **kwargs):
+        self.assertEqual(method, 'GET')
+        if path == 'whoami':
+            return {'data': {'organization_id': 'org-inventory'}}
+        rows = self.remote[path]
+        return {'data': rows, 'meta': {'total_pages': 1, 'total_results': len(rows)}}
+
+    def test_upgrade_clears_only_the_unreviewed_sync_default(self):
+        for binding, expected in ((False, False), (self.settings._telnyx_installation_key(), True)):
+            self.config.set_param(BINDING, binding)
+            self.settings.set_param('telnyx_auto_sync', True)
+            self.env.flush_all()
+            reset_unreviewed_sync(self.env.cr)
+            reset_unreviewed_sync(self.env.cr)
+            self.settings.invalidate_model(['telnyx_auto_sync'])
+            self.assertEqual(self.settings.get_param('telnyx_auto_sync'), expected)
+            self.assertEqual(self.settings.get_param('telnyx_account_sid'), 'org-inventory')
+            self.assertTrue(self.ignored.is_ignored)
+
+    def test_preview_authorize_and_sync_are_distinct(self):
+        self.config.set_param(BINDING, False)
+        self.settings.set_param('telnyx_allow_orders', True)
+        self.settings.set_param('telnyx_auto_sync', True)
+        self.settings.set_param('telnyx_monitor_account', True)
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'telnyx_sync') as sync:
+            review = self.settings.telnyx_review_sync()
+            self.assertEqual(review['binding'], 'unbound')
+            self.assertNotIn('private=hidden', str(review))
+            row = next(r for r in review['rows'] if r['id'] == 'ignored')
+            self.assertEqual(row['before'], row['after'])
+            self.assertEqual(row['action'], 'Ignored')
+            self.settings.telnyx_confirm_sync(review['when'], review['signature'], 'authorize')
+            sync.assert_not_called()
+            self.assertFalse(self.settings.get_param('telnyx_allow_orders'))
+            self.assertFalse(self.settings.get_param('telnyx_auto_sync'))
+            self.assertFalse(self.settings.get_param('telnyx_monitor_account'))
+            review = self.settings.telnyx_review_sync()
+            self.assertEqual(review['binding'], 'ready')
+            self.settings.telnyx_confirm_sync(review['when'], review['signature'], 'apply')
+            sync.assert_called_once()
+
+    def test_changed_inventory_and_expired_signature(self):
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'telnyx_sync') as sync:
+            plan = self.settings.telnyx_review_sync()
+            self.remote['phone_numbers'][0]['connection_id'] = 'another'
+            for when, signature in [(0, plan['signature']), (plan['when'], 'wrong'),
+                                    (plan['when'], plan['signature'])]:
+                with self.assertRaises(UserError):
+                    self.settings.telnyx_confirm_sync(when, signature, 'apply')
+            sync.assert_not_called()
+
+    def test_incomplete_inventory_never_applied(self):
+        with patch.object(type(self.settings), '_telnyx_api_request',
+                          return_value={'data': [], 'meta': {'total_pages': 1, 'total_results': 10}}):
+            with self.assertRaises(UserError):
+                self.settings._telnyx_inventory('phone_numbers')
+        with patch.object(type(self.settings), '_telnyx_api_request',
+                          return_value={'data': {'organization_id': 'other-account'}}):
+            with self.assertRaises(UserError):
+                self.settings.telnyx_review_sync()
+
+    def test_copy_and_neutralization_block_mutations(self):
+        self.assertEqual(self.settings._telnyx_binding_state(), 'ready')
+        self.config.set_param('connect.api_url', 'https://restored.example.test')
+        self.assertEqual(self.settings._telnyx_binding_state(), 'moved')
+        with patch('requests.request') as send:
+            with self.assertRaises(UserError):
+                self.settings._telnyx_api_request('POST', 'number_orders', payload={})
+            with self.assertRaises(UserError):
+                self.number.update_telnyx_number(Mock())
+            with self.assertRaises(UserError):
+                self.settings.get_telnyx_client()
+            self.config.set_param('database.is_neutralized', 'True')
+            with self.assertRaises(UserError):
+                self.settings.telnyx_review_sync()
+            with self.assertRaises(UserError):
+                self.settings._telnyx_api_request('POST', 'texml/Accounts/one/Calls')
+            send.assert_not_called()
+
+    def test_admin_only_and_local_writes_do_not_touch_carrier(self):
+        form = self.settings.search([], limit=1)
+        self.assertEqual(form.action_telnyx_review_sync()['tag'], 'connect_telnyx.sync_review')
+        self.assertNotEqual(getattr(type(form).action_telnyx_review_sync, '_api', None), 'model')
+        reader = self.settings.with_user(self.employee.user)
+        with self.assertRaises(AccessError):
+            reader.telnyx_review_sync()
+        with self.assertRaises(AccessError):
+            reader.telnyx_confirm_sync(0, '', 'authorize')
+        with self.assertRaises(AccessError):
+            self.numbers.with_user(self.employee.user).sync()
+        self.settings.set_param('telnyx_auto_sync', True)
+        with patch.object(type(self.settings), 'get_telnyx_client') as client:
+            self.number.write({'destination': 'user', 'user': self.employee.id})
+            self.number.write({'closed_message': 'Closed'})
+            client.assert_not_called()
+
+    def test_archival_preserves_ignored_and_reactivation(self):
+        client = Mock()
+        item = SimpleNamespace(id='first', phone_number=self.number.phone_number, customer_reference='First')
+        with patch.object(type(self.settings), 'get_telnyx_client', return_value=client), \
+                patch.object(type(self.numbers), 'update_telnyx_number') as update:
+            client.phone_numbers.list.return_value = []
+            self.numbers.sudo().sync()
+            self.assertFalse(self.number.active)
+            self.assertTrue(self.ignored.active)
+            self.assertTrue(self.number.exists())
+            client.phone_numbers.list.return_value = [item]
+            with self.assertRaises(ValidationError):
+                self.numbers.sudo().with_context(telnyx_reviewed_numbers=()).sync()
+            self.numbers.sudo().sync()
+            self.assertTrue(self.number.active)
+            update.assert_called_once()
+
+    def test_profile_changes_follow_the_reviewed_messaging_capabilities(self):
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):
+            plan = self.settings.telnyx_review_sync()
+            row = next(r for r in plan['rows'] if r['id'] == 'first')
+            self.assertEqual(row['messaging'], 'unavailable')
+            self.assertEqual(row['profile'], row['next_profile'])
+            self.remote['phone_numbers/messaging'][0]['features']['sms'] = {'domestic_two_way': True}
+            with self.assertRaises(UserError):
+                self.settings.telnyx_confirm_sync(plan['when'], plan['signature'], 'apply')
+            row = next(r for r in self.settings.telnyx_review_sync()['rows'] if r['id'] == 'first')
+            self.assertEqual(row['messaging'], 'available')
+            self.assertEqual(row['next_profile'], 'profile')
+            self.remote['phone_numbers/messaging'] = []
+            row = next(r for r in self.settings.telnyx_review_sync()['rows'] if r['id'] == 'first')
+            self.assertEqual(row['messaging'], 'unknown')
+            self.assertEqual(row['profile'], row['next_profile'])
+        client = Mock()
+        self.settings.set_param('telnyx_messaging_profile_id', 'profile')
+        with patch.object(type(self.numbers), 'get_number_app', return_value=SimpleNamespace(sid='voice')):
+            self.number.with_context(telnyx_reviewed_messaging=()).update_telnyx_number(client)
+            client.phone_numbers.messaging.update.assert_not_called()
+            self.number.with_context(telnyx_reviewed_messaging=('first',)).update_telnyx_number(client)
+            client.phone_numbers.messaging.update.assert_called_once_with('first', messaging_profile_id='profile')

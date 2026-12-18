@@ -1,0 +1,94 @@
+import test from "node:test"
+import assert from "node:assert/strict"
+import {watchRecording, setRecording} from "../static/src/components/phone/phone/recording.js"
+
+function phone(incoming = true) {
+    const capture = {state: "off", supported: true, revision: 3}
+    return {
+        session: {accepted: true, incoming, sid: "leg-a", call: {id: "uuid-a"}, capture},
+        state: {capture}, _showLines() {}, orm: {},
+    }
+}
+
+test("duplicate click and late recording start on a held line", async () => {
+    const p = phone(), line = p.session
+    let finish, count = 0
+    p.orm.call = async (model, method, [payload]) => {
+        count++
+        assert.equal(method, "start_softphone_recording")
+        assert.deepEqual(payload, {provider: "telnyx", channel_sid: "leg-a", revision: 3})
+        return new Promise(resolve => {finish = resolve})
+    }
+    const starting = setRecording(p, true)
+    assert.equal(p.state.capture.state, "starting")
+    await setRecording(p, true)
+    assert.equal(count, 1)
+    p.session = {accepted: true, sid: "leg-b"}
+    p.state.capture = null
+    finish({state: "on", supported: true, revision: 4})
+    await starting
+    clearTimeout(line.captureTimer)
+    assert.equal(line.capture.state, "on")
+    assert.equal(p.state.capture, null)
+})
+
+test("outbound recording keyed by SDK UUID and stopped while held", async () => {
+    const p = phone(false)
+    p.state.isHeld = true
+    let count = 0
+    p.orm.call = async (model, method, [payload]) => {
+        count++
+        assert.deepEqual(payload, {provider: "telnyx", rtc_id: "uuid-a", revision: 3})
+        assert.equal(method, "stop_softphone_recording")
+        return {state: "off", supported: true, revision: 4}
+    }
+    await setRecording(p, true)
+    assert.equal(count, 0)
+    p.session.capture.state = "on"
+    await setRecording(p, false)
+    assert.equal(count, 1)
+    assert.equal(p.state.capture.state, "off")
+})
+
+test("late state read cannot undo a start or revive an ended line", async () => {
+    const p = phone()
+    let finish
+    p.orm.call = () => new Promise(resolve => {finish = resolve})
+    const first = watchRecording(p, p.session)
+    p.state.capture = p.session.capture = {state: "on"}
+    finish({state: "off"})
+    await first
+    assert.equal(p.state.capture.state, "on")
+    const second = watchRecording(p, p.session)
+    p.session.ended = true
+    finish({state: "off"})
+    await second
+    assert.equal(p.state.capture.state, "on")
+})
+
+test("no recording RPC for a practice phone", async () => {
+    const p = phone()
+    p.practice = true
+    let calls = 0
+    p.orm.call = () => calls++
+    await watchRecording(p, p.session)
+    await setRecording(p, true)
+    assert.equal(calls, 0)
+})
+
+test("early SIP answer does not allow recording until the remote phone answers", async () => {
+    const p = phone(false)
+    let calls = 0
+    p.orm.call = async (model, method) => {
+        assert.equal(method, "get_softphone_recording_state")
+        calls++
+        return calls === 1 ? {state: "waiting", supported: false} :
+            {state: "off", supported: true, revision: 0}
+    }
+    await watchRecording(p, p.session)
+    assert.equal(p.state.capture.state, "waiting")
+    await setRecording(p, true)
+    assert.equal(calls, 1)
+    await watchRecording(p, p.session, 6)
+    assert.equal(p.state.capture.supported, true)
+})

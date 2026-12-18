@@ -56,3 +56,9 @@ From `__manifest__.py`:
     (**Connect ▸ Configuration ▸ Settings**, Connect Administrator only).
     Call-to-lead links appear on the standard **CRM** and **Connect** call
     screens; UTM phone numbers are edited under the standard Odoo UTM sources.
+
+## CRM in the phone
+
+A compatible Connect phone shows CRM under **Number details** for
+the exact customer. The count includes readable records
+in selected companies and shared records. Allow creation in Odoo to enable **New opportunity**.

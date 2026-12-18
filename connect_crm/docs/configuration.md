@@ -122,3 +122,12 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
+
+## Company-specific routes
+
+A call assigned to a routing company searches for an open lead within
+that company. A newer shared lead for the same number does not take
+priority. New leads and opportunities use the routing company even for
+an unknown caller. A configured salesperson outside that company is
+omitted. For a manual link, choose a lead in the company of the call.
+Calls without a routing company keep the existing lookup and defaults.

@@ -58,3 +58,9 @@ settings to existing apps rather than its own top-level menu.
     call/ticket links appear on the standard **Helpdesk** ticket and Connect
     call forms. Editing the settings requires the **Connect Administrator**
     group (`connect.group_admin`).
+
+## Tickets in the phone
+
+A compatible Connect phone shows Tickets under **Number details** for
+the exact customer. The count includes readable records
+in selected companies and shared records. Allow creation in Odoo to enable **New ticket**.

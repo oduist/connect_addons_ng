@@ -16,6 +16,11 @@ class HelpdeskCall(models.Model):
     )
     ref = fields.Reference(selection_add=[('helpdesk.ticket', 'Ticket')])
 
+    @api.constrains('ticket', 'routing_company_id')
+    def _check_ticket_company(self):
+        for call in self:
+            call._check_routed_document(call.ticket)
+
     @api.depends('ticket')
     def _get_ref(self):
         for rec in self:
@@ -31,14 +36,8 @@ class HelpdeskCall(models.Model):
         call = self
         try:
             if not call.ticket:
-                if call.direction == 'incoming':
-                    ticket = self.env['helpdesk.ticket'].get_ticket_by_number(
-                        call.caller,
-                    )
-                else:
-                    ticket = self.env['helpdesk.ticket'].get_ticket_by_number(
-                        call.called,
-                    )
+                tickets = call._routed_business_model('helpdesk.ticket')
+                ticket = tickets.get_ticket_by_number(call.caller if call.direction == 'incoming' else call.called)
                 if ticket:
                     debug(self, 'Call {} assign <{}> "{}"'.format(
                         call.id, ticket.id, ticket.name,
@@ -125,10 +124,17 @@ class HelpdeskCall(models.Model):
             if not self.partner:
                 data['partner_phone'] = self.called
         if data:
-            if default_team:
+            tickets = self._routed_business_model('helpdesk.ticket')
+            if self.sudo().routing_company_id:
+                team = tickets._connect_routing_team(tickets.env.company)
+                if not team:
+                    debug(self, 'Choose a Helpdesk team for the company of call {}'.format(self.id))
+                    return False
+                data.update(team_id=team.id, user_id=self._routed_assignee(data['user_id']))
+            elif default_team:
                 data['team_id'] = default_team.id
             debug(self, 'Ticket create data: {}'.format(data))
-            ticket = self.env['helpdesk.ticket'].create(data)
+            ticket = tickets.create(data)
             debug(self, 'Set ticket {} for call {}'.format(ticket.id, self.id))
             self.ticket = ticket
             return True
@@ -146,8 +152,13 @@ class HelpdeskCall(models.Model):
             'default_partner_phone': name_number,
             'default_partner_id': self.partner.id,
         }
+        tickets = self._routed_business_model('helpdesk.ticket')
+        if self.sudo().routing_company_id:
+            company = tickets.env.company
+            context.update(default_team_id=tickets._connect_routing_team(company).id,
+                           allowed_company_ids=[company.id])
         if not self.ticket:
-            ticket = self.env['helpdesk.ticket'].get_ticket_by_number(name_number)
+            ticket = tickets.get_ticket_by_number(name_number)
             if ticket:
                 self.ticket = ticket
         return {

@@ -1,0 +1,88 @@
+<odoo>
+    <record id="view_telnyx_device_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.device.list</field>
+        <field name="model">connect.telnyx.device</field>
+        <field name="arch" type="xml">
+            <list string="SIP Devices" duplicate="0" import="0">
+                <field name="name"/>
+                <field name="employee_id"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="enrolled_at"/>
+                <field name="revoked_at" optional="hide"/>
+                <field name="state" widget="badge" decoration-success="state == 'active'"
+                       decoration-warning="state in ('pending', 'review')" decoration-info="state == 'invited'"
+                       decoration-muted="state == 'revoked'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_telnyx_device_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.device.form</field>
+        <field name="model">connect.telnyx.device</field>
+        <field name="arch" type="xml">
+            <form string="SIP Device" duplicate="0">
+                <header>
+                    <button type="object" name="action_invite" string="Set up Linphone"
+                            class="btn-primary" invisible="state != 'draft'" groups="connect.group_admin"
+                            confirm="Use an empty Linphone profile. Scanning this code will configure its first SIP account. Continue?"/>
+                    <button type="object" name="action_invite" string="Replace QR code"
+                            invisible="state != 'invited'" groups="connect.group_admin"
+                            confirm="Invalidate the previous invitation and start another five minutes?"/>
+                    <button type="object" name="action_revoke" string="Revoke"
+                            invisible="state in ('draft', 'revoked')" groups="connect.group_admin"
+                            confirm="Cancel setup and remove this phone’s access at Telnyx? All other phones will keep working."/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,invited,active,revoked"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="Device name"/>
+                        <h1><field name="name" placeholder="e.g. Office mobile" readonly="state != 'draft'"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="employee_id" readonly="state != 'draft'" options="{'no_create':True}"
+                                   domain="[('telnyx_domain.sid', '!=', False)]"/>
+                            <field name="company_id" readonly="state != 'draft'" groups="base.group_multi_company"/>
+                            <field name="reference" invisible="state not in ('pending', 'review', 'active')" groups="connect.group_admin"/>
+                        </group>
+                        <group>
+                            <field name="authorized_by" invisible="not authorized_by"/>
+                            <field name="expires_at" invisible="state != 'invited'"/>
+                            <field name="enrolled_at" invisible="not enrolled_at"/>
+                            <field name="revoked_by" invisible="not revoked_by"/>
+                            <field name="revoked_at" invisible="state != 'revoked'"/>
+                        </group>
+                    </group>
+                    <div groups="connect.group_admin" invisible="state != 'draft'" class="text-muted">
+                        Give this phone its own login. It will ring together with the employee’s other SIP phones.
+                    </div>
+                    <div groups="connect.group_admin" invisible="state not in ('invited', 'pending')">
+                        <field name="qr_code" widget="telnyx_device_qr" nolabel="1"/>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'review'" groups="connect.group_admin">
+                        Setup could not be confirmed. Check the reference in Telnyx. After one minute, revoke this
+                        setup before creating a new one. The code cannot be used again.
+                    </div>
+                    <div class="alert alert-success" role="status" invisible="state != 'active'">
+                        This phone has its own SIP login. Check the registration indicator in Linphone.
+                    </div>
+                    <div class="text-muted" groups="!connect.group_admin">
+                        Contact your Connect administrator to connect, replace or revoke a phone.
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_telnyx_devices" model="ir.actions.act_window">
+        <field name="name">SIP Devices</field>
+        <field name="res_model">connect.telnyx.device</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Additional SIP phones will appear here</p>
+            <p>Ask a Connect administrator to pair a phone with Linphone.</p>
+        </field>
+    </record>
+    <menuitem id="menu_telnyx_devices" name="SIP Devices" parent="menu_connect_telnyx"
+              action="action_telnyx_devices" sequence="68" groups="connect.group_user,connect.group_admin"/>
+</odoo>

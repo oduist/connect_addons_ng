@@ -23,10 +23,11 @@ Open **Connect > Telnyx > Call Flows** and check **Route to Salesperson** on the
 contact's **Salesperson** to an active internal user with a configured Telnyx
 SIP or Web Phone.
 
-The flow tries the salesperson before playing its prompt. If there is no
-eligible salesperson, or their phone is busy, unreachable, or unanswered,
-the flow plays its configured prompt and continues through the usual IVR and
-ring group. If the caller hangs up during the attempt, the flow ends there.
+The flow tries the salesperson before playing its prompt. It rings their
+phones together and uses the single result returned by Telnyx. The
+[employee rules](#route-unsuccessful-employee-calls) can handle that result.
+Otherwise the flow continues through the prompt, IVR and ring group. Group
+calls always use the flow’s own rules. A caller hangup ends the attempt.
 Clear the checkbox to use the standard flow for every caller.
 
 ## AI Voice Assistants
@@ -52,8 +53,8 @@ option on the assistant and push it again after installing the bridge.
 
 Choose one receptionist mode on the assistant:
 
-- **Personal Receptionist** answers for one manager. It qualifies the caller
-  and can warm-transfer to that manager.
+- **Personal Receptionist** can transfer direct calls to its **Manager**.
+  It can also take messages for multiple users when they miss a call.
 - **Company Receptionist** replaces an IVR. Select department callflows such
   as Sales, Quality, or Director; their configured ring users become the human
   transfer candidates.
@@ -179,7 +180,17 @@ are stored in Odoo and published by automatic sync and **Push to Telnyx**.
   installed.
 - **Memory Enabled** asks Telnyx to retrieve recent conversations for the same
   caller. It is Telnyx conversation memory and is independent of the Odoo
-  `connect_memory` module.
+  `connect_memory` module. Shared assistants skip history on all calls.
+  Private assistants only request conversations saved with their own private
+  history marker. Conversations from before this change are excluded.
+
+For calls assigned to a company, contact matching and transfers follow
+that company's access rules. The assistant skips the phone-only history
+query because a caller may use the same number with several companies.
+It can identify a shared contact and record a request on the call. To
+add a note to a contact, lead or ticket it needs a record owned by the
+call's company. Configure a Helpdesk team in that company before creating
+tickets from the assistant.
 
 Recording and memory are off by default. CRM and Helpdesk tools are published
 only when the matching Odoo models are installed.
@@ -269,7 +280,7 @@ numbers is missing from it.
 | **System Voice Language** | Language filter for the system voice catalog. Default: English (United States). |
 | **System Voice Provider** | Provider filter for the system voice catalog. Default: Amazon Web Services. |
 | **System Voice** | Default TeXML `<Say>` voice, selected from voices matching the language and provider. Search by voice name, gender, or Telnyx ID. User and callflow voice overrides still win. Default: Joanna (`Polly.Joanna`). |
-| **Auto Sync** | Automatically push changes to Telnyx when creating/updating records in Odoo. |
+| **Sync carrier changes on save** | Opt in to automatic carrier updates from supported forms on an authorized installation. Leave it off when sharing a test account. |
 | **Verify Telnyx Requests** | Validate the `telnyx-signature-ed25519` header on incoming webhooks. Recommended for production. |
 | **Fetch Call Prices** | Retrieve call cost from Telnyx detail records after each call completes (best effort). |
 
@@ -288,7 +299,29 @@ AI assistants use the same catalog without the basic TeXML voices (`man`,
 
 ### Sync
 
-Click **SYNC TELNYX ACCOUNT** to import and wire up Telnyx resources:
+On upgrade from the previous automatic sync default, an installation
+without a reviewed binding starts with **Sync carrier changes on save**
+off. Existing credentials, application IDs and routing choices stay in
+place. Review the installation before opting back into automatic updates.
+
+Click **Review and sync account**. The first screen lists current and
+proposed voice and messaging assignments, application URLs and the target
+database. Check shared webhooks before continuing. **Authorize database**
+only saves the local binding. **Apply sync** is a separate confirmation.
+The review expires after five minutes and is checked again on submission.
+
+Repeat authorization after a move, a database rename, an API key rotation
+or a public Connect URL change. Verify the configured account SID before
+switching accounts. Keep copies neutralized. A neutralized installation
+cannot provision resources. A byte-identical copy with unchanged database
+name, UUID, credentials and URL must be neutralized before startup.
+
+Mark DIDs as **Ignored** to keep their existing assignments. This does not
+isolate a shared application webhook. Missing numbers are archived with
+their configuration. Changing an employee, schedule or other local routing
+destination does not initiate a carrier update.
+
+The confirmed sync imports and configures the following resources.
 
 - TeXML applications (created for each Odoo TeXML app)
 - SIP domains (credential connections + the routing TeXML app subdomain)
@@ -341,23 +374,119 @@ a user prompt, callflow prompt, or custom `<Say>` is preserved.
    web-phone destination was answered, ending that leg terminates the inbound
    call.
 
-Under **Connect → Users → Call Settings**, set **When Unavailable** to
-**Voicemail** or **AI Assistant**. Leave the field blank to end direct calls
-once the user's phones are exhausted. To use an assistant, publish a Telnyx
-**Personal Receptionist** with this user as **Manager** and enable **Record Calls**
-on the assistant. A call flow with **Route to Salesperson** uses the same
-assistant for the salesperson it tried. If the salesperson has no eligible
-assistant, the call continues to the flow's prompt.
+### Route unsuccessful employee calls
+
+Open **Connect → Users → Call Settings**. Set a separate action for each outcome.
+
+| Setting | When it applies | Example |
+|---|---|---|
+| When Busy | Telnyx reports busy | Forward to a colleague’s extension |
+| On No Answer | A phone rang without an answer | Record voicemail |
+| When Unreachable | No configured device can be dialled, or the attempt failed or was canceled while the caller stayed on the line | Connect a personal AI assistant |
+
+When you customize any rule, Odoo checks SIP registration before trying
+the employee’s phones. It skips confirmed unregistered devices. If the
+check fails, Odoo still tries the phone. If all devices are unregistered,
+**When Unreachable** applies immediately.
+
+For direct calls, Odoo tries all eligible devices in priority order first.
+If devices report different results, **On No Answer** takes precedence over
+**When Busy**, followed by **When Unreachable**. A failed attempt alone
+does not establish that the employee is offline.
+
+Choose **Use default**, **Voicemail**, **AI Assistant**, **Extension**, **Backup phone** or
+**Hang up** for each rule. For **Extension**, select a different configured
+Telnyx extension in **Forward to**. Avoid forwarding back to the same user.
+
+**Use default** preserves existing settings. Direct calls follow **Telnyx
+Default Action** (formerly **When Unavailable**). A blank default ends
+the direct call. Salesperson calls resume the original flow unless the
+default selects an eligible AI assistant. Select **Voicemail** explicitly
+on a rule to use the employee’s mailbox instead of resuming the flow.
+
+For **AI Assistant**, publish a Telnyx **Personal Receptionist** and enable
+**Record Calls**. By default, only its **Manager** can select it. All AI
+rules for a user share the same **Personal AI Assistant**.
+
+To share it, open **Connect → Telnyx → AI Assistants → Calling** and enable
+**Allow All Users to Choose This Assistant**. Existing choices stay in place.
+In **Connect → Users**, select **AI Assistant** and the shared receptionist
+for each person who wants it. Before turning sharing off, reassign anyone
+other than the Manager who still uses it.
+
+For missed calls the assistant takes a message for the person called.
+It does not transfer the caller to the Manager. A call flow with
+**Route to Salesperson** uses the same
+assistant for the salesperson it tried. Explicit outcome rules take precedence.
 
 The assistant introduces itself by the user's name and asks what the caller
 needs. The assistant audio, Telnyx AI transcript, and summary are attached to
 the original call record. Access requires the call's company and caller contact.
+
+### Control employee availability and ringing
+
+Set **Do Not Disturb Until** under **Call Settings** in the administrator’s
+local time. Until then, direct calls and assigned salesperson calls use
+**When Busy**. Ring groups and AI transfers skip the employee. Clear the
+date to resume early. Existing calls stay connected.
+
+Under **Telnyx Phone → Direct Calls**, keep **In priority order** to use
+separate SIP and web timeouts. Choose **Simultaneously** to dial both
+devices with a **Shared Ring Timeout**. Telnyx returns one combined result.
+Ring timeouts are in seconds, from 5 through 120.
+
+Select **Backup phone** on one or more employee rules to try the same
+external **Backup Number** in E.164 format. Configure a personal or default
+Telnyx outbound caller ID. The outbound leg can incur charges, follows the
+employee’s recording policy and ends the call when it finishes. Odoo blocks
+the original caller, original destination and locally managed Telnyx numbers.
+Use an extension for another person on this PBX.
+
+### Route calls by working hours
+
+1. In **Connect → Configuration → Working Schedules**, choose a calendar
+   with the correct time zone. Add public holidays and special working days
+   as needed. For a night shift, enter one interval ending at midnight and
+   another starting at midnight on the following day.
+2. Open **Connect → Telnyx → Numbers** or **Call Flows**. Under **Working
+   Hours**, select the **Working Schedule**. With no schedule the normal
+   route always applies. Saving the schedule needs no Telnyx sync.
+3. Keep **Months** at 1 through 12 and **Days of Month** at 1 through 31
+   for year-round service. Both ranges include their endpoints and use
+   local dates. For a winter service use 11 through 2. A day range of 25
+   through 5 covers the end of one month and the start of the next.
+4. Choose a **Closed Extension** for a user, another flow, an AI assistant
+   or a TeXML app. Otherwise Odoo plays the holiday message if present,
+   or the **Closed Message**, then hangs up. With both messages empty it
+   hangs up silently.
+
+The number is checked first. When open it continues to its normal destination.
+A call flow applies its own schedule before trying a salesperson or playing
+its menu, including when dialled by extension. A special working day replaces
+the calendar hours and holidays for that date. The two date ranges still
+apply. An IVR retry or an unanswered salesperson call continues in the
+original flow even if the office has just closed.
+
+On a signed call, **Telnyx → Working hours decision** in the call form
+shows the first check that took a closed branch. If every check was
+open, it shows the last one. The time displayed uses your Odoo time zone.
+If a busy or unanswered phone forwards to a scheduled destination, the
+call history can show both the employee outcome and the destination's
+hours. A delayed event after the caller hung up cannot change that check.
+
+The decision uses the calendar's local time. In **Call Analysis** filter
+on **Closed by schedule** or group by **Working hours decision** to see
+holidays, exceptional openings and date limits separately. The decision
+does not replace the final call outcome.
 
 ### Using the web phone
 
 Search contacts by name or phone number. Press **Enter** to dial the number
 currently in the input. During a call, each number key sends its own tone,
 including when you enter several digits quickly to navigate a phone menu.
+
+Hold and resume use the existing browser session. They need no conference
+or additional phone number. See the [web phone guide](../user/web-phone.md).
 
 ### Managing SIP domains and routing applications
 
@@ -414,9 +543,15 @@ Telnyx recording ID and requests a fresh link from the Telnyx API each time
 the audio is played or sent for transcription. Lists and forms only show a
 player that points at Odoo (`/connect/recording/<id>`,
 `/connect/voicemail/<id>`), so opening a call list makes no Telnyx API calls,
-and playback always goes through Odoo regardless of **Proxy Recordings**. The
-signed URLs are also redacted from Telnyx debug payloads so temporary download
-credentials are not persisted in `connect.debug`.
+and playback always goes through Odoo regardless of **Proxy Recordings**. New
+recordings show the protected Odoo address in **Media URL**. A recording
+callback no longer needs to contact Telnyx. Old entries may still have an
+expired provider link. If the recording API is unavailable, retry playback
+after recovery. Debug output omits signed URLs.
+
+Connect administrators can play a recording even before Odoo links it to
+a call. Other users still need access to the recording. Personal assistant
+recordings also require access to the linked call, company and contact.
 
 Deleting a recording in the Telnyx Portal or through its API makes it
 unplayable in Odoo. Assistant recordings are different: their audio is copied
@@ -516,3 +651,771 @@ configurable sender number. Incoming RCS messages arrive as
 - Outbound PSTN calls from SIP hardphones go directly through the credential
   connection. Internal assistant extensions use the configured Odoo SIP
   subdomain and TeXML router.
+
+## Reusable audio
+
+Open **Telnyx → Sounds**. Upload a complete 16-bit PCM WAV file up to
+10 MiB, mono or stereo, 8 to 48 kHz. Alternatively choose **Text to speech**,
+enter a Telnyx voice ID and up to 200 characters, then select **Generate
+Speech**. The provider may charge for generation. Editing the text alone
+keeps the previous audio until you generate again. Regenerating or replacing
+a file affects every linked call flow.
+
+Under **Playlists**, add saved sounds and drag rows into playback order.
+You can repeat a track. Under **Call Flows → Greeting**, choose an **Intro
+Playlist** to play once before the menu and a **Prompt Sound** to replace
+the spoken prompt. An invalid selection repeats the prompt only. The
+playlist does not change the music supplied during WebRTC hold.
+
+Allow HTTPS GET on the Odoo API host under `/telnyx/media/sound/`.
+Telnyx receives a signed link valid for 15 minutes. Keep the public
+endpoint accessible without an interactive login. Avoid logging URL query
+strings at the proxy. Remove references before deleting a sound or playlist.
+
+## Limit IVR attempts
+
+Enable **Gather Input** in a call flow and set **Maximum Attempts** from
+1 to 10. The default is three, including the first prompt. A valid digit
+or speech selection always follows its choice, even on the last attempt.
+
+- **Invalid Input Extension** routes an incorrect selection immediately.
+  Leave it empty to play **Invalid Input Message** and repeat the menu.
+- **On Silence** continues to the ring step by default. You can instead
+  repeat with **Silence Message**, choose an extension, or hang up.
+- Repeating for silence and repeating for wrong input share the same
+  limit. **When Attempts Run Out** plays the optional **Final Message**
+  and continues to ring users, routes to an extension or ends the call.
+
+Retries skip the opening playlist, working hours check and salesperson.
+
+## Named ring groups
+
+Open **Telnyx → Ring Groups**. Create a group and add each employee once.
+Use **Ring everyone** to ring all members together. Use **In order** to
+drag employees into priority order and set each ring time. The **Group
+Timeout** limits total ringing in either mode. Allow 5 to 120 seconds for
+each timer. Odoo skips inactive employees, employees on Do Not Disturb
+and employees without a phone.
+
+Use **If Unanswered** to route to an extension when nobody answers. Leave
+it empty to end the call. Set **Working Schedule** and a closed destination
+or message for after-hours routing. **Record Calls** applies to group legs.
+
+Assign the group directly to a number or use **Extension** on the group to
+make it available to IVR choices. In **Call Flows → Ring Users**, selecting
+a group replaces the ring list and uses the group's unanswered route.
+Clear the group to restore the previous ring list and voicemail behavior.
+
+## Incoming web phone transfers
+
+Assign a different Telnyx extension to each recipient. The operator can
+select employees in their active companies. The transfer rings the
+recipient’s available phones together and returns to the original web
+phone once on a failed Dial. Keep the signed transfer webhook reachable
+on the same API host. The recipient’s recording setting applies to the
+new Dial. An external number, group or menu cannot be entered as an
+employee transfer. See [Transfer an incoming call](../user/web-phone.md#transfer-an-incoming-call).
+
+### Call Analysis
+
+The Telnyx report follows the same access and company filters as Connect
+Call Analysis. It works with price collection disabled. No price total is
+calculated across currencies. Historical calls without identifiable Telnyx
+data are excluded. Fallback reasons are captured on new personal routes.
+
+### Queues
+
+Create a **Ring Group** with the employees in the desired order. Open
+**Telnyx → Queues**, select the group, set the strategy and limits and save.
+Use **Extension** to make the queue available to a menu. A DID can also
+route directly to **Queue**. The queue uses the group's members and recording
+setting. It has its own schedule, time limits and exits.
+
+- **Ring everyone** offers all available phones together. **In order** moves
+  through the roster before trying the same agent again. **Round robin**
+  remembers the last offer between calls. **Longest idle** and **Fewest
+  answered** use answered queue calls in the retained history. **Random**
+  shuffles eligible agents.
+- **Paused agents** excludes those employees from future offers. An existing
+  offer can still be answered. Do Not Disturb also skips the employee.
+- Capacity includes ringing callers. Overflow and timeout can use different
+  extensions. Empty exits hang up. One call can enter one queue.
+- Between attempts the caller hears one successive WAV track from the
+  playlist, then a pause. Use short clips that fit the retry interval.
+  Longer clips and MP3 tracks are skipped. The deadline is checked on
+  callbacks. Provider setup and callback delays can extend wall-clock time.
+- In **Telnyx → Call Analysis**, group by queue or queue outcome. Queue wait
+  seconds are set when the caller leaves the queue. A scheduled action
+  expires stale entries after the deadline and a 30-second grace period.
+- Telnyx may confirm an answer before reporting which employee picked up.
+  The queue counts the answer once. The employee is filled in when the
+  matching phone event arrives. An answer on a timeout or overflow route
+  stays separate from the queue's own result.
+
+### Offer a waiting call to one agent
+
+Open the queue and choose **Waiting calls**. The list shows callers
+visible in your selected companies, time spent in the queue and the time
+left. A Connect administrator can select a free agent for a waiting
+caller and choose **Offer call**. This may put the selected call ahead
+of others for one attempt. You can try the same agent again after a
+missed call. It never interrupts a call that is ringing.
+
+**Offer requested** means Odoo reserved the agent for the next queue
+check. Allow one retry interval plus provider latency. **Ringing** means
+Odoo sent the dialing instructions. The employee still needs to answer
+the phone. If the agent becomes unavailable or the next check arrives
+more than five seconds after the retry interval, the reservation expires
+and normal distribution resumes.
+The list refreshes automatically. A new attempt clears an obsolete
+selection. Offers stop in the last five seconds of the wait.
+
+### First web phone login
+
+When several tabs open the same unprovisioned web phone, the first request
+creates its Telnyx credential. Other tabs reuse the saved credential to
+request their session tokens. This does not rotate existing credentials.
+
+### Agent access and sign-in
+
+A queue accepts a primary ring group, additional groups and individual
+agents. The first occurrence of each employee wins in this order. A primary
+group is optional. Its recording flag or **Record queue calls** enables
+recording. Assignments grant read access to that queue and extension only.
+The member list and administrator pauses are private.
+
+Existing members start signed in. Enable **Require sign-in** to start new
+members signed out. A saved personal choice persists across restarts. A
+personal sign-in never cancels an administrative pause. A new status takes
+effect for the next offer. An existing ringing call can still be answered.
+
+**Enable agent dial codes** requires a numeric queue extension, working
+domain routing, signed requests and a registered employee phone. Exact
+extensions take precedence. Codes are listed in **My Queues**. Leave the
+option off if your dial plan uses these prefixes. Each code starts a
+short phone call, subject to your provider's rates.
+
+If both codes and ordinary extension calls fail before Odoo receives a
+webhook, inspect the test connection's outbound voice profile and its
+TeXML application's SIP subdomain. The domain application and Number Calls
+application are separate. A working inbound DID alone does not confirm
+that phones on the SIP domain can dial extensions.
+
+## Personal and shared voicemail
+
+Enable webhook signature verification and check the public key first.
+Go to **Connect → Telnyx → Mailboxes**. Choose a company and one of the
+following assignments.
+
+- **Personal** assigns one internal Odoo user. The employee's Voicemail
+  action uses their personal mailbox in their main company.
+- **Shared** assigns one or more internal users in the mailbox company.
+  Add only employees who should read the whole inbox, including older
+  messages. They need Connect access.
+
+Set a spoken greeting or a sound from the library, then choose a message
+limit from 5 to 600 seconds. The caller can finish with the pound key.
+**Notify by email** is optional. Odoo queues a separate link for each
+active reader with an email address. Configure outgoing mail in Odoo
+before enabling this option.
+
+Set a number's destination to **Mailbox** to take messages immediately.
+Use **Extension** on a mailbox for closed hours, groups or queue exits.
+In a Call Flow, enable **Voicemail** and select a mailbox for the default
+fallback. Existing call flows with only a voicemail prompt and employees
+without a personal mailbox retain their original call-based recordings.
+
+Administrators can change shared membership. Create another mailbox to
+change the company, type or personal owner after the first call. Removing
+a message in Odoo does not delete media from Telnyx. Keep the provider's
+recording retention period consistent with your access policy.
+
+### Telephone retrieval
+
+Assign a numeric extension to the mailbox, then enter a new six-digit
+telephone PIN. Give it only to assigned readers. The domain application
+must accept only your own Telnyx connections and verify signatures.
+Change the PIN when a team changes. Leave the field blank to keep it.
+**Disable telephone access** revokes telephone playback without affecting
+the inbox in Odoo. Three wrong entries on the same employee account lock
+that account out of this mailbox for five minutes.
+
+## Web phone call waiting
+
+The phone can hold one conversation while making or taking a second call
+on the same Telnyx client. Both calls use the configured SIP domain.
+The second line requires simultaneous calls on the connection and consumes
+a separate call leg. Normal outbound routing rules and charges apply.
+
+## Consultation and external transfer
+
+Use a verified SIP domain with access restricted to your Telnyx connections.
+Leave the internal service pattern `*97*` followed by 15 digits free.
+The phone uses it for a private consultation from an inbound web call.
+Allow POST callbacks to `/telnyx/webhook/consultation/<channel>`.
+The transfer moves the two parties into a private, two-person TeXML
+conference. A conference and additional call legs can incur charges.
+Operators see a successful transfer only after both participants join.
+Keep **Expire pending Telnyx transfers** enabled to release stale invitations.
+
+**Allow external transfers** in the employee's Connect settings is off by
+default. Set a Telnyx caller ID on the employee or a default outbound ID.
+External destinations must be international numbers outside your local
+Telnyx number list. Contact lookup respects the operator's Odoo permissions.
+The Telnyx tab on the original call lists every consultation attempt with
+its destination, outcome and duration. Open an attempt to see its own
+channels and recordings. This list is available to administrators.
+When a conference join notification is missing, Odoo checks the participant
+list before ending a waiting leg. An uncertain transfer stays available for
+a late confirmation. Check the original line before retrying.
+
+## Call flow versions
+
+A saved draft has no effect on a live number. Publication activates a
+validated version for new calls. A call in a visual menu continues on
+the version it entered. Restoring an older publication creates another
+version. Saved drafts, other publications and call history are retained.
+The first save assigns the flow to the current company.
+
+**Form settings** runs the existing call flow form, including its IVR,
+salesperson, working hours and voicemail settings. Restoring a graph does
+not restore the contents of the form, sound files or referenced resources.
+Keep referenced resources in service while callers may still use them.
+
+Enable webhook signature verification and allow POST requests to
+`/telnyx/webhook/flow/<step>` for visual routes. A menu can retry 1–10
+times before taking its silence or invalid choice exit. Queue timeout and
+overflow exits affect calls through that node only. Contact and external
+number nodes may incur carrier charges and require a default caller ID.
+Use an international destination outside this account's DID list.
+
+### Build and test a diagram
+
+1. Save a call flow and open **Flow Designer**. The first diagram runs the
+   existing form. Select **Form settings** and remove it to design a new
+   path. Removing the node keeps the original form intact.
+2. Select **Start** and add a **Schedule**. Use **Choose** to link an
+   existing calendar or **Create** to open its Odoo form. Select **Open**
+   on the node, then add an **IVR menu**. Configure the prompt, choices
+   and attempts. For speech, enter one distinct phrase per key.
+3. Click an exit, then click the destination card or add a new node.
+   The **Connections** lists do the same thing. Connect the menu choice
+   to a **Queue**. Route its **Timeout** exit to a shared **Mailbox**.
+   Connect **Overflow**, the schedule’s **Closed** exit and the menu’s
+   **Silence** and **Invalid input** exits as appropriate.
+4. Drag cards to move them or use **Arrange nodes** and **Fit to view**.
+   **Undo** and **Redo** apply to unsaved changes. **Check** highlights
+   incomplete connections. **Preview** accepts a local date and time,
+   menu answer and simulated queue result. Select **Trace path** to see
+   which nodes a caller would reach. External destinations are never dialed.
+5. **Save draft**, check the diagram and select **Publish**. Confirm the
+   change. Select a past version from the version list and choose
+   **Restore version** to use it for new calls.
+
+## Number catalog and purchases
+
+Only Connect administrators can open **Telnyx → Configuration → Number
+Catalog** and **Number Orders**. Select a country and number type, then
+filter by area, matching digits, capabilities or a consecutive range.
+Coverage is indicative. Review the features returned for each DID.
+
+Add up to ten numbers of the same type and country. **Review quote**
+checks each exact number and creates an order in Odoo. It does not reserve
+the numbers. One-time and recurring totals are separate. Missing prices
+and mixed currencies block a purchase. If the catalog is empty, **Special
+request** saves an advanced order for review. Avoid personal information
+in the description. Telnyx does not guarantee a price for a special request.
+
+Paid operations default to off. Only enable them in **Telnyx Settings**
+after reviewing the account, spending permissions and terms. For each
+order, verify the company, currency, one-time and monthly amounts. Type
+the confirmation shown on the request, then confirm the dialog. Quotes
+expire after 15 minutes. A price or inventory change requires a fresh
+review. You can cancel before submission starts.
+
+Keep **Process confirmed Telnyx number orders** enabled. It rechecks the
+quote, account and balance and saves the submission attempt before sending.
+If the response is lost, use **Check carrier status**. This only reads
+carrier state. Keep the existing order reference and check Mission Control
+before taking any further action. A partial result shows the status of
+each individual number. After 72 checks on an unresolved order, Odoo
+shows a warning and stops polling. Use **Resume status checks** to start a
+new series of read-only checks. You can still check an order manually.
+
+### Order notifications
+
+1. Enable webhook signature verification and set the Telnyx public key.
+   Authorize the installation, then copy **Order webhook** under **Telnyx API**.
+2. In [Mission Control notification settings](https://support.telnyx.com/en/articles/4277896-notification-settings),
+   create a dedicated profile with a webhook channel pointing to the exact
+   copied HTTPS address. Keep any existing profiles that serve other systems.
+3. Select **When a number order completes** and **Advanced Order All Updates**
+   for that channel. If you choose separate conditions, enable both advanced
+   order status changes and comment updates.
+4. Choose **Check order notifications** in Odoo. It compares the address and
+   enabled account settings. It cannot confirm delivery or change the profile.
+   Scheduled checks also work without a webhook.
+
+A signed `number_order.complete` or `advanced_order.status_update` event
+schedules a fresh status check. Only the API response changes fulfillment.
+A signed `advanced_order.new_comment` adds a notice to **History**. The notice
+contains no comment text. Open **History → Telnyx correspondence** to
+check the current thread. Repeated
+events with the same ID add only one entry.
+
+### Number documents and corrections
+
+Open **Telnyx → Number Orders → Documents** in the company that owns the
+request. **Check requirements** reads the current country and number type
+without buying or uploading anything. Open each row, enter the requested
+answer and save. Attach a PDF, PNG or JPEG up to 8 MB. Check the carrier's
+own rules for acceptable content. Identity checks can be offered after an
+order has a pending suborder.
+
+Only Connect administrators in the order company have access. Address
+validation, uploads, group submissions and identity requests disclose
+information to Telnyx or its provider. They require the same enabled,
+authorized installation as purchases and a separate confirmation. Validation
+checks the street address for emergency use. It cannot certify eligibility
+for a specific geographic number. Use the carrier portal if unsupported.
+
+1. Choose **Upload document** or **Validate and register address** for
+   each applicable row. Odoo first checks the exact reference to recover a
+   previous registration. If the result is incomplete or ambiguous, check
+   Mission Control. After registration Odoo keeps the carrier reference
+   and erases the local copy.
+2. Choose **Send responses** to create or update this order's requirement
+   group. **Request pre-approval** is optional where supported. The group is
+   applied when ordering. For an existing request use **Apply to pending order**.
+3. Use **Check group status** to find declined or expired items. Read the
+   details in the carrier portal, replace affected inputs and resend the
+   group. Unchanged values come from the original carrier group.
+4. For an action requirement, open the row and choose **Open verification**.
+   The Onfido link is fetched on demand. If the order summary omits a
+   suborder identifier, Odoo checks each pending number against its own
+   carrier order first. Use the carrier portal when more than four numbers
+   need this extra lookup, several suborders need separate checks or an
+   unfamiliar verification service is used.
+
+**Erase local inputs** clears unsent answers and files. An hourly job
+clears inputs older than seven days. Neutralizing a copy also clears
+them. Protect database backups separately. Remote records follow the
+carrier's retention policy. Erasing local inputs does not cancel an order
+or delete data held by Telnyx.
+
+### Activate, pause and release a DID
+
+On a successful order line choose **Set up**. Odoo links only the exact
+active number in the verified account. Open the number to assign a
+destination and schedule. **Set as default caller ID** changes the default
+for the whole Telnyx installation. **Preview routing** shows the existing
+voice and messaging destinations and their proposed replacements. Apply
+each change separately within ten minutes of the preview. Refresh if
+the account, app or profile has changed. Ignored numbers are skipped.
+
+Use **Check carrier status** to refresh a pending special request. A hold
+means Telnyx is waiting for inventory. An exception requires attention in
+the portal or a correction to the documents.
+
+On the **History** tab, **Save local note** keeps a note in Odoo.
+**Telnyx correspondence** opens the carrier conversation on demand. Only
+Connect administrators in the order company have access. The
+[advanced order guide](https://developers.telnyx.com/docs/numbers/phone-numbers/advanced-orders)
+describes the comments service. If the account does not support this
+request type or the conversation cannot be verified, use Mission Control.
+
+On an open request with number operations enabled, enter a short reply,
+choose **Review reply** and confirm **Send to Telnyx**. The reply goes to
+the carrier. Keep personal information and document contents out of it.
+If the conversation changes, refresh and read it again before replying.
+Odoo keeps delivery events. Reply text and author email addresses stay
+out of the local journal. The **Delivery is uncertain** warning stays
+visible when you reopen the conversation. Check the last reply in Mission
+Control. After a minute refresh the conversation and choose **Confirm
+manual review**. This permits another reply without resending the previous
+one. If the conversation remains unavailable, continue in the portal.
+
+When Telnyx reports `ordered`, it has created separate number orders.
+Odoo waits for their identifiers and checks up to four open orders per
+pass. Choose **Check linked orders** to refresh them manually. Each
+number has its own status and document requirements. A partially fulfilled
+request can include ready, pending and failed numbers. Use **Set up** on
+individual successful lines. **Apply to pending order** links documents
+to the pending numbers. If an identifier or the number count is inconsistent,
+review the request in the portal before proceeding. A status check never
+repeats the purchase.
+
+**Numbers → Pause incoming calls** rejects new calls in Odoo while
+preserving the routing configuration. **Resume incoming calls** restores
+the same routing. The pause does not affect outgoing calls, messages,
+other applications or carrier billing. The Telnyx outcome reads **Incoming
+calls paused** even if the carrier reports a no-answer status.
+
+Release is permanent. First pause the number and remove dependencies,
+including inbound routes, schedule, caller ID assignments, emergency
+settings, messaging and any carrier lock. Check the carrier portal for
+external uses. Enable paid operations only for an authorized installation.
+**Review release** creates a separate request. Check the exact number and
+charges, enter the displayed confirmation and confirm **Release number**.
+Cancel before submission to retain the number. If a carrier response is
+lost, use **Check carrier status**. Odoo checks inventory without repeating
+the deletion. Two complete absence checks at least a minute apart are
+required to resolve an uncertain release. Keep the archived row for history.
+
+### Companies and transfers
+
+A mailbox, published flow or AI fallback company scopes its call to that
+company. A consultation inherits the original routing company. Standard
+contact and ownership restrictions still apply to the call, channels and
+recordings.
+
+### Check delivery of call instructions
+
+On a finished call, open **Telnyx → Call instructions → Check delivery**.
+This administrator action reads the original channel's Telnyx events.
+It works independently of voice cost collection. It requires an authorized
+installation. Allow a few minutes for new events to appear.
+
+| Result | What to check |
+| --- | --- |
+| Application received after hangup | A delayed incoming request identified a completed leg. Check delivery before relying on the local outcome. |
+| Instructions delivered | Telnyx received every observed request's response. An announcement, a busy phone or a timeout is still possible. |
+| Some requests failed | Inspect the carrier timeline. A later successful request can be a retry or the next routing step. |
+| No instructions delivered | Even a completed call can consist entirely of a carrier error prompt. Check the code, longest wait, application URL, proxy and server response time. |
+
+Use **Late or failed instructions** in **Call Analysis** and group by
+**Instruction delivery**. A check with incomplete or mismatched information
+keeps the previous result. Long sessions above 1,000 events and calls
+without a fetchable instruction history require manual review in Mission
+Control. Checking delivery never retries a call, posts to chatter or creates
+business documents.
+
+### Check the cost of a conversation
+
+Open a call's **Telnyx → Voice charges** section as a Connect administrator.
+**Refresh voice charges** reads completed legs on demand, including attached
+consultations. For ongoing collection enable **Fetch Call Prices** in
+Telnyx settings. A scheduled job reconciles short batches and backs off
+when records are missing. Repeated refreshes prioritize incomplete legs
+on long transfers.
+
+Transport includes the SIP record for a WebRTC call. The Voice API and
+private transfer participant fees are separate. Conference fees for both
+parties appear on the consulted recipient's line. **Billed seconds** can
+exceed call duration. See **Carrier events** in the optional columns to
+investigate out-of-order status delivery.
+
+A zero amount requires an explicit carrier value. An empty field means
+no corresponding charge has been verified. Incomplete amounts can change.
+Amounts in different currencies are shown separately. Legacy single-leg
+prices can be refreshed while details remain available. Recording, storage,
+AI and other services are outside the voice figure. Use the account invoice
+for settlement.
+
+### Queue dashboard
+
+**Telnyx → Call Dashboard** uses only Telnyx conversations. Connect
+administrators also see queue activity with a queue filter. Select counts
+to inspect their history. Calls left unanswered in the queue include
+callers who left, timeouts and overflow. A later fallback can still handle
+the conversation. Average wait uses completed waits and excludes overflow
+and callers still waiting. The table compares periods and shows the
+longest completed wait. Employee dashboards omit the queue aggregates.
+
+## Connect an additional SIP phone with Linphone
+
+Each additional phone receives a separate Telnyx login on the employee’s
+credential connection. Check the Telnyx account authorization and the public
+HTTPS Connect API URL first. Set **Additional phones per employee** in
+Telnyx settings. The default is three and the maximum is five. Setting zero
+stops new setups. Existing phones stay connected. The primary SIP phone
+and browser are outside this limit.
+
+1. Open **Telnyx → SIP Devices** and create a record with a descriptive
+   name, an active employee with a provisioned domain and a company.
+2. Select **Set up Linphone**. Open an empty profile on the phone and
+   select QR code login. Scanning writes the first account in that profile.
+   Display the code in person and keep it out of screenshots and messages.
+3. Scan once within five minutes. **Replace QR code** invalidates the old
+   code. The credential is created on scan. Odoo sends the password over
+   HTTPS once and keeps only the credential identifier and username.
+4. Check registration in Linphone. Call the employee and confirm two-way
+   audio. **Active** means Telnyx issued the credential. An offline phone
+   can still be active. All SIP phones share the employee’s SIP priority
+   and timeout. The browser follows the existing ringing strategy.
+5. For a lost phone, failed download or replacement, select the device and
+   **Revoke**. The carrier removes just this credential. Remove the account
+   from the handset if available. Create a fresh setup for a replacement.
+
+For an employee working in several companies, assign each additional
+phone to the company it serves. Direct calls, groups, queues and transfers
+with an assigned routing company only use that company's additional phones.
+The browser and primary SIP login remain personal. Without an assigned
+company the SIP step still includes all of the employee's usable phones.
+
+Calls placed from an additional phone belong to its company. When calling
+from an Odoo document, the phone and document must have compatible
+companies. If the document identifies a company, Odoo also uses it for
+click-to-call through the primary phone or browser.
+
+An unused code reserves a place until expiration. An interrupted or
+ambiguous setup also reserves a place. Check its unique reference in
+Telnyx. After one minute **Revoke** looks for a matching credential on
+the correct connection before removing it. An unconfirmed deletion
+leaves the record in place. Resolve pending setups and revoke active
+devices before changing the employee or SIP connection.
+
+Do not cache the provisioning endpoint. Disable access logging of the
+path below `/telnyx/device/` in proxies and monitoring tools. A valid URL
+grants the first scanner access to that phone. Configure TLS through the
+proxy and forward the original HTTPS scheme to Odoo.
+
+The **Call using** option lets employees originate via an active phone
+on their own account in a selected company. Telnyx calls the chosen
+handset before connecting the destination. Check the outgoing caller ID,
+voice profile, number application and applicable carrier charges before
+using callbacks. Device selection grants no management rights.
+
+## Phone directory
+
+The web phone indexes contact and PBX names for numeric T9 search.
+Allow time on the first upgrade to compute the stored keys for large
+directories. Search respects contact rules and limits colleague extensions
+to active internal users in selected companies. A presence label describes
+Odoo activity. It is independent of SIP registration. The number card
+uses the current employee's document, composer and call history access.
+
+## Operator agenda
+
+Configure a Connect user, select Telnyx for click-to-call and provision a
+phone. Grant the appropriate Odoo business access separately. The agenda
+uses standard Call activities on contacts, opportunities, sales orders,
+tickets, projects, tasks, employees, applicants and invoices when those
+models are installed. The assigned employee needs access to the source
+record and the usual activity permissions. The agenda grants no additional
+business access. The provider callback uses the exact selected source for
+the call log even when several documents share a number.
+
+Install Connect Project and grant the operator normal task creation
+rights to offer **New task** after a completed agenda call. The call
+and the activity must still identify the same accessible contact.
+Saving a task leaves the activity open for feedback. The optional
+personal To Do works independently of Project.
+
+## Enable related records in the phone
+
+Install the Connect bridges for the applications you use. CRM, Helpdesk,
+Sale, Project and HR each expose actions on the number card. The optional
+`connect_hr_recruitment` and `connect_sale_subscription` add applications
+and subscriptions. Helpdesk and Subscriptions require Odoo Enterprise.
+Check the document's customer or work contact, employee access and selected
+companies if records are missing. A matching telephone number alone never
+adds a business record to the list.
+
+## Set up a practice phone
+
+Create a separate Connect employee for training. In the Telnyx page keep
+both **Primary phone** and **Enabled** under Web Phone off. Select
+**Practice phone**, save and reload Odoo as that employee. The training
+phone needs no Telnyx account. It cannot coexist with SIP or browser
+credentials, paired devices or pending invitations. No credentials are
+revoked automatically. Keep other providers disabled on a training account.
+
+Only the Telnyx phone is simulated. Use synthetic data and separate
+training users. Odoo form saves, messages elsewhere in Odoo, activity
+updates and manual call entries are real.
+
+A configured live phone keeps the **Phone checks** button available on
+registration failure. Check the HTTPS origin, sound permissions, account
+and domain, then reconnect when idle. Do not refresh an active call to
+test reconnection.
+
+## One phone across browser tabs
+
+The first Odoo tab owns the SDK and registers one web phone for the
+employee and database. Current browsers need a secure context, Web Locks
+and BroadcastChannel. Other tabs do not request client tokens. Allow
+pop-ups for the Odoo site if agents need to close their work tabs while
+talking. Only the separate phone window or first tab needs to stay open.
+An agent must allow microphone access to the site. On a browser without
+tab coordination, use one Odoo tab. Separate devices and browser profiles
+remain separate phones.
+
+## Choose a recording policy
+
+In **Telnyx → Settings → Telnyx API → Calls**, set **Conversation recording**.
+
+| Setting | What Connect does |
+|---|---|
+| Use route settings | Keeps the existing recording switches for employees, call flows, groups and queues. This is the upgrade default. |
+| Off | Omits ordinary recording instructions and disables manual starts. |
+| Mandatory | Requests automatic recording when a generated Dial connects. Employees cannot stop it. |
+| Operator choice | An employee can start and stop recording on their own active web phone. No automatic start. |
+
+For manual operation configure the API URL, account SID, verified webhooks
+and authorize the database under **Review and sync account**. A browser
+callback must target the web phone. For outbound calls the remote Dial
+must send an answered callback. A hardphone, an unverified call and a
+practice phone have no manual controls. Changes apply to new calls. An
+employee can still stop a segment they started before the change.
+
+Voicemail, AI assistants, custom TeXML and independent carrier settings
+have their own recording behavior. Review them separately. A mandatory
+policy requests capture and cannot guarantee that the carrier will deliver
+a file. Test delivery and arrange appropriate caller notices before use.
+The manual start requests a beep. If confirmation is lost, check the
+current call and recordings in Telnyx before taking further action.
+
+## Keep a private Google Cloud Storage copy
+
+Telnyx remains the original store. For an optional second copy, open
+**Telnyx → Settings → Recordings**. Check **Current company** first.
+Only newly completed Telnyx conversations assigned to that company
+are eligible. Mailboxes, assistant recordings, other providers, unassigned
+calls and historical imports are excluded.
+
+1. Prepare a dedicated private bucket for the company. Use a simple name
+   without dots. Install `google-cloud-storage` 3.x on every web and cron
+   worker and configure [Application Default Credentials](https://cloud.google.com/storage/docs/authentication).
+   Grant object create, read and delete only on that bucket. Keep credentials
+   outside Odoo. Test the bucket retention settings before enabling deletion.
+2. Authorize the Telnyx installation under **Review and sync account**.
+   Enter the Google project ID and bucket, save, then **Verify bucket**.
+   This creates, reads and deletes a small test file. No audio is sent.
+3. Enable **Archive new conversations** and save. Restoring a database or
+   changing its credentials or callback URL can invalidate the authorization.
+   Review the installation again before resuming.
+4. In **Recordings**, show the optional **Google Cloud Storage** column.
+   A background worker processes up to four items every two minutes.
+   Each file is limited to 100 MiB. On failure check the original audio,
+   worker credentials and verified destination, then **Retry copy**.
+   An item already queued for a different bucket cannot silently change
+   destination. Restore the original verified settings before retrying.
+
+Disable the archive before changing the destination. Existing copies keep
+their own bucket and generation. **Remove cloud copy** removes just that
+generation. Retry a failed removal once access is restored. The Telnyx
+original and Odoo history are retained. The provider's retention settings,
+bucket versioning, soft delete and lifecycle rules still apply.
+
+For archived recordings Connect's **Delete recording after transcription**
+takes effect only with **Also delete archived copies after transcription**.
+After successful analysis Odoo waits for confirmed cloud removal before
+deleting the Odoo recording. The transcript and summary remain on the call.
+This never orders deletion of the carrier's original.
+
+## Control transcription by company
+
+Select the company in Odoo, then open **Telnyx → Settings → Recordings**.
+Recording the audio and processing it with OpenAI are separate choices.
+
+| Telnyx transcription and summaries | Effect |
+|---|---|
+| Use Connect settings | Default. Follow **Transcribe Calls** for automatic jobs. An administrator may request a job manually. |
+| Administrator requests only | Keep automatic jobs off. An administrator opens the recording and confirms a request. |
+| No OpenAI processing | Block new requests and skip outstanding jobs when the worker picks them up. |
+
+The worker rechecks the recording company's policy. A neutralized database
+or a changed account binding blocks new analysis. Changing the policy
+cannot recall a request already sent. Telnyx assistant transcripts and
+insights are imported in every mode.
+
+**Keep results on the recording only** applies when a recording is created.
+Its text and summary are visible to the recording's authorized readers.
+They stay out of call history, contact chatter and linked documents. A later
+change to the setting cannot republish private results or retract earlier
+copies. Enable this setting before the first call that needs it.
+
+From **Connect → Calls → Recordings**, use **Queue transcription** for
+audio or **Queue summary** for an existing transcript. Confirm possible
+OpenAI charges. The Connect transcription job must be active. After a
+failure, fix the cause and choose **Retry analysis**. An existing transcript
+is reused. Short transcripts under eight words need no summary. A result
+already provided by the assistant takes precedence.
+
+After successful processing, **Delete Recording After Transcription**
+can remove the Odoo audio and preserve private text on the recording.
+An archived copy requires the additional archive cleanup setting. Keep
+the retention policy for the original at Telnyx configured separately.
+
+## Account checks and recovery
+
+Open **Telnyx → Settings → Telnyx API**. **Check balance and routes**
+reads account balance, available credit, phone numbers, TeXML applications
+and messaging profiles. It also checks the webhook verification setting.
+Review the last check time and any warnings. **Review and sync account**
+shows the individual changes. A check never applies changes.
+
+The warning threshold is in the account currency and compares **available
+credit**, which can differ from the account balance. Zero disables early
+warnings. Exhausted credit is still reported. Unavailable data is displayed
+as unknown. **Monitor account every 30 minutes** is off by default. When
+enabled, active Connect administrators receive an in-app notification on a
+change of issue type and once on recovery. Offline administrators can
+read the last result in Settings. No email is sent.
+
+### Moving or restoring a database
+
+1. Neutralize a test copy before starting workers. Keep outgoing connections
+   disabled while restoring. A full machine image including PostgreSQL and
+   the Odoo data directory can duplicate every local identity check.
+2. Keep the **Connect API URL**, Telnyx API key and account consistent.
+   The database name, UUID, PostgreSQL OID and deployment identity all
+   participate in the binding. Odoo creates a private marker named
+   `.connect-telnyx-instance` in its data directory, outside the filestore.
+   When the data directory is read-only, Odoo uses the service account's
+   `~/.local/state/odoo/` directory instead. Persist the marker across
+   restarts. Multiple machines serving the same database
+   need a shared directory or one stable `CONNECT_TELNYX_DEPLOYMENT_ID`
+   in every worker environment. Use a distinct value on other installations.
+   Restart all workers after changing it.
+3. After the first upgrade to this binding, a move or a key change, use
+   **Review and sync account**. Verify the account, public address, applications
+   and numbers. Choose **Authorize database** to restore the local binding.
+   This resets automatic synchronization, monitoring and paid number operations.
+   Recheck pending orders against the portal and verify private storage again.
+4. Only use **Apply sync** after reviewing the proposed webhook and number
+   changes. Shared applications can route calls from other installations.
+   Enable automatic updates or monitoring separately if needed.
+
+A neutralized copy cannot be authorized through the review screen. Start
+a new authorized installation for live operation. No pending order is
+automatically resubmitted after changing deployment identity.
+
+The review checks messaging separately from voice. Numbers with no listed
+SMS or MMS capability, an unverified product, or an incomplete messaging
+inventory keep their current profile. A change in capability invalidates
+the preview. **Create on sync** marks applications without a matching
+remote resource. Review these separately from changes to existing webhooks.
+
+## Assign a company to incoming calls
+
+On a Telnyx phone number, set **Inbound company**. Every new inbound call
+gets that company, even if nobody answers and the caller has no contact.
+For numbers activated from orders, Odoo starts with the order company.
+Use a schedule, mailbox, published flow and agents that serve the selected
+company. This setting is local. It does not update Telnyx or reclassify
+earlier calls. Leave it empty to retain the usual destination, contact
+or employee attribution.
+
+Set **Supervisor** in Odoo user settings for aggregate reporting across
+the selected companies. This does not grant access to new queues, costs,
+recordings, call details or order documents.
+
+Recheck group and queue membership after changing company access. Odoo
+skips employees without access to the inbound company on each new offer.
+A route to another company's calendar, published flow or mailbox stops.
+Set up a separate personal mailbox for each company an employee serves.
+
+Only one matching contact among the company's contacts and shared contacts
+is linked automatically. A shared contact can still identify a caller.
+Company-specific call notes and summaries stay off shared contact and
+shared document chatter. Look for them in the call or a linked document
+owned by the same company.
+
+For calls with an inbound company, CRM and Helpdesk search for documents
+in that company. New leads have the same owner even when the caller
+is unknown. If the configured Helpdesk team cannot take the call, Connect
+can use a single active team of that company. Where several teams qualify,
+select the right team manually. The same restriction applies to assistant
+tools. An assistant cannot choose between several unconfigured teams.

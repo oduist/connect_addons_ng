@@ -46,6 +46,19 @@ class Ticket(models.Model):
                 call.ticket = recs[0]
         return recs
 
+    @api.model
+    def _connect_routing_team(self, company):
+        """An elevated Helpdesk default may select any company's team."""
+        teams = self.env['helpdesk.team'].with_context(active_test=True)
+        default = self.env['connect.settings'].get_param('auto_create_tickets_team')
+        domain = [('company_id', '=', company.id), ('active', '=', True)]
+        if default:
+            selected = teams.search(domain + [('id', '=', default.id)], limit=1)
+            if selected:
+                return selected
+        candidates = teams.search(domain, limit=2)
+        return candidates if len(candidates) == 1 else teams
+
     def _search_ticket_by_number(self, number):
         open_stages_ids = self.env['helpdesk.stage'].sudo().search(
             [('fold', '=', False)],
@@ -58,6 +71,9 @@ class Ticket(models.Model):
             ('stage_id', '=', False),
             ('phone_normalized', '=', number),
         ]
+        if self.env.context.get('connect_scoped_call'):
+            domain.extend([('company_id', '=', self.env.company.id), '|',
+                           ('partner_id', '=', False), ('partner_id.company_id', 'in', [False, self.env.company.id])])
         found = self.search(domain, order='id desc')
         if len(found) > 1:
             logger.warning(

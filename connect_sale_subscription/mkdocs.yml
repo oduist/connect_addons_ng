@@ -1,0 +1,6 @@
+site_name: Connect Subscriptions
+nav:
+  - User Guide:
+      - Subscriptions in the phone: user/phone.md
+  - Admin Guide:
+      - Enable Subscriptions: admin/setup.md

@@ -141,3 +141,30 @@ decided up front:
 - Live verification against a real Telnyx account (TeXML signature
   format, subdomain routing, credential JWT) is required before release;
   install-level and UI-level checks run in the oduflow environment.
+
+## Web phone hold
+
+Use the current TelnyxRTC session's hold and unhold methods. A live test
+confirmed the held and active events without changing the parent call or
+redialling the sibling SIP device. Outgoing RTP counters continue to advance
+on hold, so mute the local audio track as well. Restore the user's prior
+microphone preference when active again. This requires neither a new
+conference nor extra PSTN legs.
+
+## Blind transfer of an incoming web-phone call
+
+A live test matched the SDK telnyxCallControlId to the answered child
+CallSid. Updating the inbound parent via TeXML Calls accepted replacement
+TeXML, disconnected the web phone, and delivered a new SIP INVITE without
+redialling the caller. Use the existing forward_softphone_call dispatcher
+and this operation for inbound employee transfers. No SIP feature codes or
+conference are needed. Do not infer the leg by caller number or time.
+
+In addition to the core access check, require the exact active web credential
+and its current operator. A previously rung colleague cannot transfer the
+call. Accept only an active employee's local Telnyx extension. Do not turn
+the picker into an outbound calling API. Bind the signed result callback
+to the original channel and parent. A failed transfer rings the transferring
+web phone once. A successful answer or caller hangup ends routing. Retain
+the original channel and its transfer destination for history. Outbound
+and attended transfer require separate leg and consultation handling.

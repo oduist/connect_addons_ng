@@ -1,0 +1,133 @@
+# 072 — Telnyx number inventory and orders
+
+## Problem
+
+The existing Sync updates carrier resources while discovering numbers.
+A restored database can still have credentials, application IDs and the
+original webhooks. A missed response after ordering is different from a
+rejected order. Retrying a purchase blindly could incur a second charge.
+
+## Decision
+
+Keep all configuration and order records in connect_telnyx. Establish an
+explicit administrative binding for provisioning to the Odoo database
+name, database UUID, public Connect URL and API key. Verify the carrier
+account identity. Neutralized databases may not provision resources.
+Moving or rotating requires reviewing the new binding. A route preview
+is a read-only inventory snapshot. Sign and recheck it at apply time.
+Preserve ignored DIDs and avoid silently deleting routes absent from the
+remote snapshot. Local PBX routing changes need no carrier updates.
+
+The previous default for automatic updates was enabled. It cannot serve
+as evidence that an administrator reviewed the current deployment. When
+upgrading an unbound installation, switch it off before loading data.
+Keep existing routing preferences, credentials and application IDs.
+Authorization and opting back into automatic updates are separate actions.
+
+Only Connect administrators in the order company have access to orders,
+their lines, documents, requirements, requests and event histories. Never
+grant Connect users access. Expose read-only catalog searches, then freeze
+the chosen inventory and exact carrier pricing in a server-side cart.
+Separate the administrative switch for paid operations from activation of
+webhooks. Require a deliberate confirmation of the quoted basket and its
+currency, validate again and reserve each DID against duplicate submission.
+
+Persist the purchase intent and a unique customer reference before the
+carrier request. Claim a confirmed job transactionally before issuing at
+most one purchase POST. An interrupted or uncertain attempt may only be
+reconciled by reference or ID. Its state is never a reason to issue a
+second order. Track each number and preserve history independently of the
+owned DID row. External actions are administrator-only and simulated in
+tests. No real purchase, paid special request or release is needed.
+
+Documents and address details do not belong in chatter, webhook logs,
+exception text or order snapshots. Restrict retention and grant no public
+file routes. Signed order events are hints to reconcile known orders
+against the carrier API, not authority to authorize a purchase or release.
+
+## Regulatory data
+
+Each order owns a single carrier requirement group. A company-scoped
+requirement row holds the typed response, the temporary file or postal
+address, and the per-requirement review state. Keep local files outside
+ir.attachment, remove local inputs within seven days and clear them on
+neutralization. Retain the carrier identifiers for reconciliation.
+Administrators explicitly authorize each transmission. Address validation
+and external identity checks can disclose personal information even if the
+order is never placed. Gate them behind the same installation, account and
+administrative switch as purchases. Reuse an existing group on correction.
+Fetch external identity links only when requested and never store a link.
+
+## Number activation and release
+
+Import only the exact active number on a successful order line. Keep local
+assignment and caller ID separate from explicit, reviewed voice or messaging
+profile changes at the carrier. Pause only the incoming Odoo dialplan.
+The carrier retains the number, messaging and billing. Reject the call before
+an extension or a schedule can override the pause.
+
+Reuse the order journal for release. Require a paused, unassigned number,
+check dependencies and the account twice, and address the carrier resource
+by its immutable ID. A committed claim precedes the single DELETE. An
+uncertain DELETE is reconciled from complete read-only inventories. Preserve
+the released row and order history. A new purchase of the same digits has a
+different carrier ID and must never inherit the old company's dialplan.
+
+## Restoration and deployment identity
+
+A backup restored under the same name can retain its database UUID, API
+key and public URL. Bind provisioning to the PostgreSQL database OID and
+a random deployment marker outside both the database and its filestore.
+All workers for one deployment must share the marker or use the same
+operator-provided deployment ID. The marker is a discriminator, not a
+carrier credential. Generate it atomically, never export it from the UI.
+A byte-for-byte server image including the marker and PostgreSQL cluster
+must still be neutralized before startup. A running clone cannot detect
+an identical physical image by inspecting its own contents.
+
+The first upgrade from the earlier fingerprint, movement, or a marker
+change requires local reauthorization through the existing review.
+Authorization disables paid operations, outbound automatic synchronization
+and scheduled monitoring. Do not replay old purchases or apply proposed
+webhook changes. Re-enable each opt-in separately. Require authorization
+before modifying even the first dependent carrier resource, including a
+new credential connection or outbound voice profile.
+
+## Special requests can create several number orders
+
+Telnyx reports `ordered` when a special request has generated one or
+more ordinary number orders. That status alone cannot authorize activation.
+Store the verified child order IDs and their progress on the existing
+request. Record each returned number on the existing line model with its
+own item ID and source order ID. Never submit the request a second time
+to discover the missing numbers. Poll small batches of unresolved children
+with read-only requests and allow a signed notification for a known child
+to advance the next check. Only an individually successful line may enter
+the normal inventory verification step. Keep partial outcomes visible.
+
+## Order notifications and correspondence
+
+The notification profile is an account-wide resource. Changes could
+redirect updates about orders from another database. Offer an explicit
+read-only check against the precise HTTPS endpoint, channel and enabled
+account conditions. Leave subscription changes to the account owner in
+Mission Control. A matched setting establishes configuration only.
+Continue bounded polling independently of notification delivery.
+
+Accept signed `advanced_order.status_update` and `advanced_order.new_comment`
+on the order callback alongside `number_order.complete`. Match one existing
+request and deduplicate by the event identifier. A status notification
+wakes reconciliation without replacing the order state. A comment creates
+a journal marker without copying its payload or reopening completed orders.
+
+The special request guide documents `advanced_number_order` for the
+Comments API. Some versions of its schema list only suborders and
+requirement groups. Check read support for the exact order before offering
+a reply and keep the portal available when it cannot be verified. Display
+the current thread on demand to administrators of the order company.
+Keep local case notes separate. A reply is an explicit external action
+with its own confirmation, an authorized installation and an enabled
+order switch. Commit a claim before one send attempt. On ambiguous
+delivery require a manual check and acknowledgment before another send.
+Keep message bodies, author addresses and drafts out of the local
+journal and chatter. No background job sends messages.

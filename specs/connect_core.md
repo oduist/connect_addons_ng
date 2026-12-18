@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.3.0
+- **Version:** 19.0.4.5.3
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific), `PyJWT`
 - **Application:** True
@@ -172,7 +172,7 @@ Order: `id desc`
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
 | `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
-| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Gated on the `connect` license check |
+| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. Gated on the `connect` license check |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
 ---
@@ -338,7 +338,7 @@ Order: `id desc`
 | `status` | Char | |
 | `recording_widget` | Html | Computed audio player |
 | `transcript` | Text | Provider-compatible copy synchronized to `call.transcript` |
-| `transcription_token` | Char | |
+| `transcription_token` | Char | Non-copyable. Administrator and webhook groups only |
 | `transcription_error` | Char | |
 | `transcription_price` | Char | Estimated Whisper cost in USD, stored with up to six decimal places |
 | `transcription_pending` | Boolean | Work-queue flag; set on create when `transcript_calls` is on, cleared after manual, callback, or cron processing |
@@ -359,7 +359,12 @@ Order: `id desc`
 | `_compute_users()` | Combine caller, called, and answered Odoo users for list display |
 | `_get_list_view_summary()` | Truncated summary for list views |
 | `_get_duration_human()` | Human-readable duration |
-| `_sync_analysis_to_call()` | Constrains: sync transcript and summary to the call ledger |
+| `_auto_transcribe()` | Apply provider limits after the global opt-in and before scheduling |
+| `_summary_only()` | Permit a missing summary without downloading or transcribing audio |
+| `_shareable_analysis()` | Recordings allowed to publish on their call. Providers may restrict this set |
+| `_sync_analysis_to_call()` | Synchronize only shareable results to the ledger on create, update and before deletion |
+| `_analysis_error()` | Store the failed step and exception class without raw prompts, credentials or URLs |
+| `_remove_processed_audio()` | Delete the row by default. Providers may preserve protected text while removing media |
 | `unlink()` | Preserve the latest recording analysis on its call before deletion |
 | `_delete_after_successful_transcription()` | Delete a successfully processed linked recording when automatic deletion is enabled |
 | `_format_transcription_price()` | Normalize estimated or callback-provided prices without losing sub-cent values |
@@ -689,9 +694,10 @@ validated RS256 against a public key stored in
 - `_serve_media()` fetches the provider's audio and streams it to the browser. It takes
   its credentials from `connect.settings.get_media_auth(media_url)`, which core answers
   with `None` and provider modules override (e.g. `connect_twilio` returns
-  `(account_sid, auth_token)` for Twilio hosts only). A failed fetch answers `502` and
-  logs the upstream status: the audio element itself shows nothing but a 0-second
-  recording, so the log is the only place the cause can appear (ADR-060).
+  `(account_sid, auth_token)` for Twilio hosts only). The proxy supports HTTP range responses,
+  enforces private, non-cacheable responses and uses a generic audio filename.
+  Failed downloads return `502` and log the upstream status or exception class
+  without provider credentials or URLs (ADR-060).
 
 ---
 
@@ -926,3 +932,75 @@ IDs after audio deletion. Repeated synchronization skips unchanged text.
 License refresh stores the advertised release in
 `ir.module.module.oduist_catalog_version`. Only Odoo manages the installed
 database version in `latest_version`.
+
+### Call Analysis
+
+The Calls submenu opens a pivot, graph, read-only calendar or the existing
+list/form on `connect.call`. The action limits company-specific partners to
+the selected companies and retains shared and unmatched calls. Standard call
+record rules apply to all aggregations. The pivot counts call IDs, sums
+`duration` and averages the stored Float `average_seconds` (including zero
+seconds). `contact_country` follows the current partner country and
+`recording_ids` is the inverse of `connect.recording.call`. The calendar
+uses `create_date`. Providers extend the search view for their own outcomes.
+
+When several devices ring together, a connected child leg takes priority
+over a declined or timed-out sibling in the live call status. A ringing
+child remains visible during an active parent call. A completed child
+takes priority over failed legs once the conversation has ended.
+
+### Company rules for calls and media
+
+The stored `company_id` on connect.call derives from routing_company_id,
+the contact or calling/answering user. The corresponding channel and
+recording fields follow the parent call or available contact and employee.
+Global rules restrict the records and private contacts to selected companies
+in addition to group rules. Unassigned records keep their ownership rules.
+Recording and transcription prices require Connect admin or webhook rights.
+`_routed_business_model` limits optional bridge searches to the explicit
+routing company and the `connect_scoped_call` context. It preserves the
+caller's access rights. `_routed_assignee` checks active internal employee
+membership. `_check_routed_document` rejects shared or foreign documents
+and documents with customers owned by another company.
+See ADR-073.
+
+### Conversation dashboard
+
+`connect.call.call_dashboard(scope, start, end, filters, days, company_report=False)` returns
+current and adjacent previous periods, local-day aggregates, counts,
+leader rankings and list domains. It validates filters, limits ranges to
+366 local dates and applies normal record rules to personal views.
+`connect.group_reporting` (Supervisor, implies User and is implied by Admin)
+may request the aggregate-only company view. Validate selected companies
+and employee access as the viewer before aggregation. Scope elevated ORM
+groups to calls assigned to a selected company and a shared or permitted
+contact. Suppress contact and recording filters, drilldowns, record IDs
+and media or cost information. Only the underlying roles confer row
+access. The stored
+`is_call_attempt` and `handled_call` booleans let adapters refine counting.
+The `connect.call_dashboard` client action and registry support optional
+provider panels. See ADR-073.
+
+Call origin visibility follows the source record (ADR-065).
+`_remember_originate_origin` ignores an inaccessible record and
+`origin_ref` recomputes for the current user. Raw origin fields are
+restricted to Connect Admin and Webhook.
+
+## Contact documents (ADR-076)
+
+`res.partner._connect_document_types()` is a private registration hook.
+`_connect_contact_documents(key=None, *, create_only=False)` resolves the selected contact
+with its ordinary read rules. It filters a bridge's model, link and optional
+criteria fields by read access, checks entitlement, applies the selected
+companies and returns native action parameters with record-rule-aware
+counts. Creation-only lookups skip counting and omit read-only actions.
+Applications may disable creation. Without access no count is
+returned. Neither the registry nor the domain accepts user-supplied models.
+
+## Deferred call registration (ADR-073)
+
+`process_call_event` still stores channel outcomes and duration if the
+root channel's `_ready_for_registration()` returns false. Skip document
+matching and registration for the entire call, including child callbacks.
+The default is true. An adapter opting out must confirm the missing
+context before running those hooks once.

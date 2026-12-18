@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 19.0.1.0.1
+- **Version:** 19.0.1.0.3
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
 - **License:** Other proprietary
@@ -164,3 +164,20 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
+
+## Contact document bridge (ADR-076)
+
+`res.partner._connect_document_types()` adds `tickets` for `helpdesk.ticket.partner_id`.
+Native creation uses the contact as the default customer and requires create permission.
+The shared resolver applies entitlement, field permissions, record rules
+and active companies before counting or opening.
+
+### Calls with a routing company
+
+Scope lookup and manual links to tickets in the exact routing company.
+Use `helpdesk.ticket._connect_routing_team` to validate the configured team
+or find the single eligible active team in that company. Omit an ineligible
+assignee. Ambiguous teams defer creation to the operator. Manual actions
+pass the scoped company list and an eligible team or an empty team field.
+The company constraint protects links created through a form context as
+well as direct writes. Unscoped calls preserve legacy behavior.

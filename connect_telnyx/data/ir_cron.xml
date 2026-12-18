@@ -1,6 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <data noupdate="1">
+        <record id="telnyx_monitor_account" model="ir.cron">
+            <field name="name">Check Telnyx credit and routes</field>
+            <field name="interval_number">30</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_settings"/>
+            <field name="code">model._cron_telnyx_monitor()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="telnyx_archive_conversations" model="ir.cron">
+            <field name="name">Process private Telnyx recording copies</field>
+            <field name="interval_number">2</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_recording"/>
+            <field name="code">model._cron_telnyx_archive()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="telnyx_expire_number_requirements" model="ir.cron">
+            <field name="name">Erase expired Telnyx order inputs</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">hours</field>
+            <field name="model_id" ref="model_connect_telnyx_number_order_requirement"/>
+            <field name="code">model._expire_inputs()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="telnyx_process_number_orders" model="ir.cron">
+            <field name="name">Process confirmed Telnyx number orders</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_telnyx_number_order"/>
+            <field name="code">model._process_number_orders()</field>
+            <field name="state">code</field>
+        </record>
         <record id="telnyx_fetch_call_prices" model="ir.cron">
             <field name="name">Fetch Call Prices from Telnyx</field>
             <field name="interval_number">5</field>
@@ -18,6 +50,22 @@
             <field name="code">model.telnyx_sync_ai_conversations_batch()</field>
             <field name="state">code</field>
             <field name="active">True</field>
+        </record>
+        <record id="telnyx_expire_queues" model="ir.cron">
+            <field name="name">Expire stale Telnyx queue entries</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_call"/>
+            <field name="code">model._expire_telnyx_queues()</field>
+            <field name="state">code</field>
+        </record>
+        <record id="telnyx_expire_consultations" model="ir.cron">
+            <field name="name">Expire pending Telnyx transfers</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_channel"/>
+            <field name="code">model._expire_telnyx_consultations()</field>
+            <field name="state">code</field>
         </record>
     </data>
 </odoo>

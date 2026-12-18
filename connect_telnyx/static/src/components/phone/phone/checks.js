@@ -1,0 +1,106 @@
+/** @odoo-module **/
+
+import { Component, onWillUnmount, useState } from "@odoo/owl"
+import { Dialog } from "@web/core/dialog/dialog"
+import { _t } from "@web/core/l10n/translation"
+
+export class PhoneChecks extends Component {
+    static template = "connect_telnyx.PhoneChecks"
+    static components = { Dialog }
+    static props = {
+        close: Function, health: Object, retry: Function,
+        incoming: Function, desktop: Function, practice: Boolean, separate: Function,
+    }
+
+    setup() {
+        this.title = _t("Phone checks")
+        this.health = useState(this.props.health)
+        this.state = useState({checking: false, level: 0, message: "", outputError: false})
+        this.secure = window.isSecureContext
+        this.supported = Boolean(window.RTCPeerConnection)
+        this.notify = this.secure && "Notification" in window
+        this.picture = Boolean(window.documentPictureInPicture?.requestWindow)
+        this.speaker = new Audio("/connect_telnyx/static/src/sounds/beep.mp3")
+        onWillUnmount(() => {
+            this.closed = true
+            this.speaker.pause()
+            this.stop()
+        })
+    }
+
+    stop() {
+        clearInterval(this.interval)
+        for (const track of this.stream?.getTracks() || []) track.stop()
+        this.stream = null
+        this.context?.close().catch(() => {})
+        this.context = null
+        this.state.checking = false
+    }
+
+    async testMicrophone() {
+        if (this.state.checking) return
+        this.state.checking = true
+        this.state.level = 0
+        this.state.message = _t("Allow microphone access and speak for three seconds.")
+        try {
+            if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
+                this.state.message = _t("Open this site over HTTPS in a browser with microphone support.")
+                return this.stop()
+            }
+            this.context = new AudioContext()
+            await this.context.resume()
+            if (this.closed) return
+            this.stream = await navigator.mediaDevices.getUserMedia({audio: true, video: false})
+            if (this.closed) return this.stop()
+            const analyser = this.context.createAnalyser()
+            analyser.fftSize = 1024
+            this.context.createMediaStreamSource(this.stream).connect(analyser)
+            const samples = new Uint8Array(analyser.fftSize)
+            let peak = 0
+            const deadline = Date.now() + 3000
+            this.interval = setInterval(() => {
+                analyser.getByteTimeDomainData(samples)
+                let input = 0
+                for (const v of samples) input = Math.max(input, Math.abs(v - 128))
+                this.state.level = Math.min(input * 3, 100)
+                peak = Math.max(peak, input)
+                if (Date.now() >= deadline) {
+                    this.state.message = peak >= 2 ? _t("Sound detected. Microphone released.")
+                        : _t("No sound detected. Check the selected input and its mute switch.")
+                    this.stop()
+                }
+            }, 70)
+        } catch (e) {
+            this.stop()
+            // Some Chromium builds report NotSupportedError on a denied site.
+            let denied = e.name === "NotAllowedError" || e.name === "PermissionDeniedError"
+            try {
+                denied ||= (await navigator.permissions.query({name: "microphone"})).state === "denied"
+            } catch { /* Microphone permission queries are optional. */ }
+            this.state.message = denied
+                ? _t("Access denied. Allow the microphone for this site and try again.")
+                : e.name === "NotFoundError" ? _t("No microphone found. Connect a microphone and try again.")
+                    : _t("Cannot use the microphone. Check whether another application is using it.")
+        }
+    }
+
+    async play() {
+        this.state.outputError = false
+        try {
+            this.speaker.currentTime = 0
+            await this.speaker.play()
+        } catch {
+            this.state.outputError = true
+        }
+    }
+
+    incoming() {
+        this.props.close()
+        this.props.incoming()
+    }
+
+    separate() {
+        this.props.separate()
+        this.props.close()
+    }
+}

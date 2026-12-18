@@ -13,11 +13,14 @@ class TelnyxTestCommon(TransactionCase):
         # no test is allowed to reach the network, so its value is fake.
         settings.set_param('telnyx_api_key', 'test-api-key')
         settings.set_param('telnyx_auto_sync', False)
+        settings.set_param('telnyx_recording_policy', 'legacy')
         # api_url is a non-stored compute: a set_param only lands in the
         # compute cache, so write the backing config parameter instead to
         # survive cache invalidation within a test.
         cls.env['ir.config_parameter'].sudo().set_param(
             'connect.api_url', 'https://odoo.example.test/')
+        cls.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
         routing_app = cls.env['connect.telnyx.texml'].with_context(
             install_mode=True).create({
                 'name': 'Test Domain Routing',

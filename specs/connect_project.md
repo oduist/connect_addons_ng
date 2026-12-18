@@ -257,3 +257,13 @@ even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
 Recordings follow changes to the task or fallback project.
+
+## Contact document bridge (ADR-076)
+
+When project.role exists, task creation also requires read access to that
+model because the native form writes role_ids even on a private task.
+
+`res.partner._connect_document_types()` adds `projects` for `project.project.partner_id` and `tasks` for `project.task.partner_id`.
+Native creation uses the contact as the default customer and requires create permission.
+The shared resolver applies entitlement, field permissions, record rules
+and active companies before counting or opening.

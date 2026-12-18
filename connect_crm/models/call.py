@@ -14,6 +14,11 @@ class CrmCall(models.Model):
     source = fields.Many2one('utm.source', ondelete='set null', tracking=True)
     ref = fields.Reference(selection_add=[('crm.lead', 'Lead')])
 
+    @api.constrains('lead', 'routing_company_id')
+    def _check_lead_company(self):
+        for call in self:
+            call._check_routed_document(call.lead)
+
     @api.depends('lead')
     def _get_ref(self):
         for rec in self:
@@ -33,10 +38,8 @@ class CrmCall(models.Model):
                     [('phone', '=', call.called)], limit=1,
                 )
             if not call.lead:
-                if call.direction == 'incoming':
-                    lead = self.env['crm.lead'].get_lead_by_number(call.caller)
-                else:
-                    lead = self.env['crm.lead'].get_lead_by_number(call.called)
+                leads = call._routed_business_model('crm.lead')
+                lead = leads.get_lead_by_number(call.caller if call.direction == 'incoming' else call.called)
                 if lead:
                     debug(self, 'Call {} assign <{}> "{}"'.format(call.id, lead.id, lead.name))
                     call.lead = lead
@@ -123,8 +126,11 @@ class CrmCall(models.Model):
             if not self.partner:
                 data['phone'] = self.called
         if data:
+            leads = self._routed_business_model('crm.lead')
+            if self.sudo().routing_company_id:
+                data.update(company_id=leads.env.company.id, user_id=self._routed_assignee(data['user_id']))
             debug(self, 'Lead create data: {}'.format(data))
-            lead = self.env['crm.lead'].create(data)
+            lead = leads.create(data)
             debug(self, 'Set lead {} for call {}'.format(lead.id, self.id))
             self.lead = lead
             return True
@@ -138,8 +144,11 @@ class CrmCall(models.Model):
             'default_phone': name_number,
             'default_partner_id': self.partner.id,
         }
+        leads = self._routed_business_model('crm.lead')
+        if self.sudo().routing_company_id:
+            context.update(default_company_id=leads.env.company.id, allowed_company_ids=leads.env.companies.ids)
         if not self.lead:
-            lead = self.env['crm.lead'].get_lead_by_number(name_number)
+            lead = leads.get_lead_by_number(name_number)
             if lead:
                 self.lead = lead
         return {

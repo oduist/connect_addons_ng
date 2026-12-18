@@ -2,3 +2,8 @@
 site_name: Telnyx
 nav:
   - Telnyx Integration: admin/telnyx-setup.md
+  - Voice acceptance on Odoo 19: admin/voice-acceptance.md
+  - User Guide:
+      - Hold and resume: user/web-phone.md
+      - Listen to sounds: user/sounds.md
+      - Voicemail: user/voicemail.md

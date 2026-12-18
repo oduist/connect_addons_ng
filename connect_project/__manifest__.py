@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Project',
-    'version': '19.0.1.0.2',
+    'version': '19.0.1.0.3',
     'category': 'Phone',
     'summary': 'Project integration for Oduist Connect',
     'author': 'Oduist',

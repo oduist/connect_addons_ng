@@ -3,6 +3,8 @@ import base64
 import json
 import time
 from urllib.parse import urlencode
+from unittest.mock import patch
+from xml.etree import ElementTree
 
 from odoo.tests import HttpCase, new_test_user, tagged
 
@@ -60,6 +62,40 @@ class TestTelnyxWebhookSignature(HttpCase):
             '/telnyx/webhook/texml/{}'.format(self.texml.id),
             urlencode(params), sign=sign)
 
+    def test_signed_order_callbacks_only_schedule_checks_and_mark_comments(self):
+        order = self.env['connect.telnyx.number.order']._new_order('special', 'US', 'local', 1, {})
+        order._change(state='submitted', carrier_id='advanced-407', carrier_status='hold', checks=72)
+        path = '/telnyx/webhook/number_order'
+
+        def notify(name, event_id, payload, signed=True):
+            body = json.dumps({'data': {'id': event_id, 'event_type': name, 'payload': payload}})
+            response = self._post_body(path, body, sign=signed, content_type='application/json')
+            self.assertEqual(response.status_code, 200)
+            self.env.invalidate_all()
+
+        status = {'order_id': order.carrier_id, 'new_status': 'ordered'}
+        comment = {'advanced_order_id': order.carrier_id, 'comment': 'Private carrier content'}
+        notify('advanced_order.status_update', 'evt-1', status, False)
+        notify('advanced_order.status_update', 'evt-1', {'order_id': 'other'})
+        notify('advanced_order.new_comment', 'evt-2', {'order_id': order.carrier_id})
+        notify('advanced_order.new_comment', 'evt-2', comment, False)
+        self.assertEqual(order.checks, 72)
+        self.assertNotIn('comment_notice', order.event_ids.mapped('kind'))
+        for _ in range(2):
+            notify('advanced_order.status_update', 'evt-1', status)
+        self.assertEqual(order.checks, 0)
+        self.assertTrue(order.next_check)
+        self.assertEqual(order.carrier_status, 'hold')
+        self.assertEqual(order.state, 'submitted')
+        self.assertEqual(order.event_ids.mapped('kind').count('callback'), 1)
+        order._change(state='succeeded', next_check=False)
+        for _ in range(2):
+            notify('advanced_order.new_comment', 'evt-2', comment)
+        self.assertEqual(order.event_ids.mapped('kind').count('comment_notice'), 1)
+        self.assertNotIn(comment['comment'], str(order.event_ids.read()))
+        self.assertFalse(order.next_check)
+        self.assertEqual(order.state, 'succeeded')
+
     def test_signed_form_webhook_is_accepted(self):
         response = self._post([
             ('To', '+15550001111'), ('From', '+15550002222'),
@@ -71,6 +107,140 @@ class TestTelnyxWebhookSignature(HttpCase):
         response = self._post([('To', '+15550001111')], sign=False)
         self.assertEqual(response.status_code, 200)
         self.assertIn('Invalid Telnyx request', response.text)
+
+    def test_signed_number_webhook_routes_after_hours_and_logs_call(self):
+        calendar = self.env['resource.calendar'].create({
+            'name': 'No office hours', 'tz': 'UTC', 'attendance_ids': [(5, 0, 0)],
+        })
+        schedule = self.env['connect.schedule'].create({
+            'name': 'Closed', 'calendar_id': calendar.id,
+        })
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550183', 'schedule_id': schedule.id,
+            'destination': 'callflow', 'callflow': self.callflow.id,
+            'closed_message': 'Sales & support are closed.',
+        })
+        app = self.env.ref('connect_telnyx.number_route_call')
+        sid = 'signed-closed-number'
+        response = self._post_body(
+            f'/telnyx/webhook/texml/{app.id}',
+            urlencode({'To': number.phone_number, 'From': '+12025550184',
+                       'Direction': 'inbound', 'CallSid': sid, 'CallStatus': 'initiated'}))
+        self.assertEqual(response.status_code, 200)
+        xml = ElementTree.fromstring(response.content)
+        self.assertEqual([node.tag for node in xml], ['Say', 'Hangup'])
+        self.assertEqual(xml.findtext('Say'), number.closed_message)
+        self.assertTrue(xml.find('Say').get('voice'))
+        call = self.env['connect.call']._telnyx_call_for_sid(sid)
+        self.assertEqual(call.direction, 'incoming')
+        self.assertEqual(call.called, number.phone_number)
+        self.assertEqual(call.telnyx_hours_state, 'closed')
+        self.assertEqual(call.telnyx_hours_point, 'number')
+        self.assertTrue(call.telnyx_hours_at)
+        self.assertFalse(call.telnyx_route_reason)
+
+    def test_signed_inbound_application_after_directionless_completion(self):
+        # Both endpoints of the test call belong to the same account. Only
+        # the inbound channel has an application request, delayed by 32s.
+        company = self.env.company
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550183', 'routing_company_id': company.id,
+            'destination': 'callflow', 'callflow': self.callflow.id})
+        caller = self.env['res.partner'].create({
+            'name': 'Late inbound caller', 'phone': '+12025550184', 'company_id': company.id})
+        status = {'To': number.phone_number, 'From': caller.phone, 'CallSid': 'v3:late-did',
+                  'CallStatus': 'completed', 'CallDuration': '4'}
+        app = self.env.ref('connect_telnyx.number_route_call')
+        route = f'/telnyx/webhook/texml/{app.id}'
+        calls = self.env['connect.call']
+
+        def find(sid):
+            self.env.invalidate_all()
+            return calls._telnyx_call_for_sid(sid)
+
+        with patch.object(type(calls), 'register_call') as register:
+            for sid in (status['CallSid'], 'v3:outbound-control'):
+                self._post_body('/telnyx/webhook/callstatus', urlencode(dict(status, CallSid=sid)))
+            call = find(status['CallSid'])
+            self.assertEqual(call.channels.telnyx_pending_company_id, company)
+            self.assertFalse(call.routing_company_id or call.partner)
+            self.assertEqual(call.direction, 'outgoing')
+            self.assertTrue(call.handled_call)
+            self.assertEqual(call.duration, 4)
+            # A reassignment in between deliveries must not reassign the call.
+            number.routing_company_id = False
+            incoming = dict(status, Direction='inbound', CallStatus='in-progress', CallDuration='0')
+            for changed in ({'From': '+12025550189'}, {'ParentCallSid': 'wrong-root'},
+                            {'Direction': 'outbound-api'}, {'To': '+12025550181'}):
+                result = self._post_body(route, urlencode(dict(incoming, **changed)))
+                self.assertEqual([e.tag for e in ElementTree.fromstring(result.content)], ['Hangup'])
+            self._post_body(route, urlencode(incoming), sign=False)
+            self.assertFalse(find(status['CallSid']).routing_company_id)
+            register.assert_not_called()
+            for _ in range(2):
+                result = self._post_body(route, urlencode(incoming))
+                self.assertEqual([e.tag for e in ElementTree.fromstring(result.content)], ['Hangup'])
+            register.assert_called_once()
+            self.assertEqual(find(status['CallSid']), call)
+            self.assertEqual(call.direction, 'incoming')
+            self.assertEqual(call.channels.technical_direction, 'inbound')
+            self.assertEqual(call.telnyx_delivery_state, 'late')
+            self.assertFalse(call.channels.telnyx_pending_company_id)
+            self.assertEqual(call.routing_company_id, company)
+            self.assertEqual(call.company_id, company)
+            self.assertEqual(call.channels.company_id, company)
+            self.assertEqual(call.partner, caller)
+            self.assertEqual(call.channels.partner, caller)
+            self.assertEqual(call.status, 'completed')
+            self.assertEqual(call.duration, 4)
+            self.assertFalse(call.handled_call or call.telnyx_route_reason or call.telnyx_attempt_ids)
+            control = find('v3:outbound-control')
+            self.assertEqual(control.direction, 'outgoing')
+            self.assertFalse(control.routing_company_id or control.partner)
+            self.assertTrue(control.handled_call)
+
+    def test_signed_direct_dial_uses_only_its_own_attempt(self):
+        self.connect_user.telnyx_busy_action = 'voicemail'
+        call = self.env['connect.call'].create({
+            'caller': '+12025550183', 'called': '+12025550184',
+            'status': 'in-progress', 'direction': 'incoming',
+        })
+        channel = self.env['connect.channel'].create({
+            'sid': 'signed-parent', 'call': call.id, 'caller': call.caller,
+            'called': call.called, 'technical_direction': 'inbound',
+        })
+        device = self.env['connect.telnyx.user_callflow'].create({
+            'user': self.connect_user.id, 'callflow_type': 'client', 'method': 'telnyx_render_client',
+        })
+        attempt = self.env['connect.telnyx.user_callflow_call'].create({
+            'call': call.id, 'callflow': device.id,
+        })
+        path = f'/telnyx/webhook/connect.user/call_action/{self.connect_user.id}'
+        body = urlencode({'CallSid': channel.sid, 'CallStatus': 'in-progress', 'DialCallStatus': 'busy'})
+        for key, tag in [(attempt.id + 1, 'Hangup'), (attempt.id, 'Record'), (attempt.id, 'Record')]:
+            response = self._post_body(f'{path}?attempt_id={key}', body)
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNotNone(ElementTree.fromstring(response.content).find(tag))
+
+    def test_queue_action_uses_signed_dial_result_and_url_step(self):
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Signed offer', 'direct_agents': [(4, self.connect_user.id)]})
+        call = self.env['connect.call'].create({'status': 'in-progress', 'telnyx_logged': True})
+        parent = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'signed-queue-parent', 'status': 'in-progress'})
+        call.write({'telnyx_queue_id': queue.id, 'telnyx_queue_state': 'ringing',
+                    'telnyx_queue_start': call.create_date, 'telnyx_queue_deadline': call.create_date,
+                    'telnyx_queue_step': {'parent': parent.id, 'agents': [self.connect_user.id], 'index': 3}})
+        url = f'/telnyx/webhook/connect.telnyx.queue/call_action/{queue.id}?step=3'
+        body = urlencode({'CallSid': parent.sid, 'CallStatus': 'completed', 'DialCallStatus': 'completed',
+                          'DialCallSid': 'signed-offer-leg'})
+        result = self._post_body(url, body)
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNotNone(ElementTree.fromstring(result.content).find('Hangup'))
+        call.invalidate_recordset()
+        self.assertEqual(call.telnyx_queue_state, 'answered')
+        self.assertEqual(call.telnyx_queue_step['answer_sid'], 'signed-offer-leg')
+        self.assertTrue(call.handled_call)
 
     def test_signed_complex_form_uses_original_raw_body(self):
         parts = [
@@ -110,6 +280,7 @@ class TestTelnyxWebhookSignature(HttpCase):
             '/telnyx/webhook/connect.user/call_action/{}'.format(
                 self.connect_user.id),
             '/telnyx/webhook/callaction',
+            '/telnyx/webhook/transfer/123',
             f'/telnyx/webhook/callflow/{self.callflow.id}/salesperson_action',
         ]
         for path in paths:
@@ -180,6 +351,102 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.partner, partner)
         self.assertEqual(call.telnyx_ai_conversation_id, 'signed-personal-conversation')
 
+    def test_assistant_variables_do_not_mix_company_contact_or_phone_history(self):
+        assistants = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True)
+        assistant = assistants.create({'name': 'Office', 'sid': 'office-ai', 'memory_enabled': True})
+        another = assistants.create({'name': 'Other', 'sid': 'other-ai'})
+        foreign = self.env['res.company'].create({'name': 'Isolated'})
+        contact = self.env['res.partner'].create({
+            'name': 'Isolated customer', 'phone': '+12025555086', 'company_id': foreign.id})
+        call = self.env['connect.call'].create({
+            'caller': contact.phone, 'direction': 'incoming', 'status': 'in-progress',
+            'telnyx_ai_assistant': assistant.id, 'routing_company_id': self.env.company.id})
+        self.env['connect.channel'].create({'sid': 'office-ai-call', 'call': call.id})
+        for actor, code in ((another, 403), (assistant, 200)):
+            response = self._post_body(
+                f'/telnyx/webhook/assistant/{actor.id}/variables',
+                json.dumps({'data': {'payload': {
+                    'assistant_id': actor.sid, 'call_control_id': 'office-ai-call',
+                    'telnyx_conversation_id': 'office-conversation',
+                    'telnyx_end_user_target': contact.phone}}}), content_type='application/json')
+            self.assertEqual(response.status_code, code)
+            self.assertNotIn(contact.name, response.text)
+        result = response.json()
+        self.assertNotIn('memory', result)
+        self.assertFalse(result['dynamic_variables']['found'])
+        self.assertFalse(result['conversation']['metadata']['odoo_partner_id'])
+        self.assertFalse(call.partner)
+        self.assertEqual(call.telnyx_ai_assistant, assistant)
+
+    def test_shared_assistant_uses_only_the_verified_recipient(self):
+        manager = self.env['connect.user'].with_context(
+            no_clear_cache=True, no_telnyx_create=True).create({
+                'user': new_test_user(self.env, login='shared_direct_manager').id,
+            })
+        assistant = self.env['connect.telnyx.ai_assistant'].create({
+            'name': 'Shared', 'sid': 'signed-shared', 'manager': manager.id,
+            'record_calls': True, 'memory_enabled': True, 'share_for_unanswered_calls': True,
+            'check_registration_before_transfer': False,
+        })
+        call = self.env['connect.call'].create({
+            'caller': '+12025550136', 'called': '+12025550139',
+            'direction': 'incoming', 'status': 'in-progress',
+            'telnyx_ai_assistant': assistant.id,
+            'telnyx_ai_fallback_user': self.connect_user.id,
+            'telnyx_ai_fallback_company': self.connect_user.user.company_id.id,
+        })
+        self.env['connect.channel'].create({'sid': 'shared-call', 'call': call.id})
+
+        def variables(sid, conversation):
+            response = self._post_body(
+                f'/telnyx/webhook/assistant/{assistant.id}/variables',
+                json.dumps({'payload': {
+                    'assistant_id': assistant.sid, 'call_control_id': sid,
+                    'telnyx_conversation_id': conversation, 'telnyx_end_user_target': call.caller,
+                }}), content_type='application/json',
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn('memory', response.json())
+            return response.json()['dynamic_variables']
+
+        greeting = variables('shared-call', 'shared-conversation')
+        self.assertIn(self.connect_user.name, greeting['odoo_initial_greeting'])
+        self.assertNotIn(manager.name, greeting['odoo_initial_greeting'])
+        self.assertFalse(greeting['transfer_targets'])
+        for sid in ['missing-call', 'shared-call']:
+            rejected = variables(sid, 'different-conversation')
+            self.assertNotIn(manager.name, rejected['odoo_initial_greeting'])
+            self.assertNotIn(self.connect_user.name, rejected['odoo_initial_greeting'])
+            self.assertFalse(rejected['transfer_targets'])
+        self.assertEqual(call.telnyx_ai_conversation_id, 'shared-conversation')
+
+    def test_direct_manager_and_private_memory_scope(self):
+        assistant = self.env['connect.telnyx.ai_assistant'].create({
+            'name': 'Direct', 'sid': 'signed-direct', 'manager': self.connect_user.id,
+            'record_calls': True, 'memory_enabled': True, 'share_for_unanswered_calls': True,
+            'check_registration_before_transfer': False,
+        })
+        call = self.env['connect.call'].create({
+            'caller': '+12025550131', 'called': '+12025550139',
+            'direction': 'incoming', 'status': 'in-progress',
+        })
+        self.env['connect.channel'].create({'sid': 'direct-call', 'call': call.id})
+        body = json.dumps({'payload': {
+            'assistant_id': assistant.sid, 'call_control_id': 'direct-call',
+            'telnyx_conversation_id': 'direct-conversation', 'telnyx_end_user_target': call.caller,
+        }})
+        path = f'/telnyx/webhook/assistant/{assistant.id}/variables'
+        shared = self._post_body(path, body, content_type='application/json').json()
+        self.assertNotIn('memory', shared)
+        self.assertNotIn('odoo_memory_assistant', shared['conversation']['metadata'])
+        self.assertFalse(shared['dynamic_variables']['personal_assistant_fallback'])
+        self.assertIn(self.connect_user.name, shared['dynamic_variables']['unavailable_transfer_targets'])
+        assistant.share_for_unanswered_calls = False
+        private = self._post_body(path, body, content_type='application/json').json()
+        self.assertEqual(private['conversation']['metadata']['odoo_memory_assistant'], str(assistant.id))
+        self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
+                      private['memory']['conversation_query'])
+
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made
         Odoo answer 500."""
@@ -188,3 +455,110 @@ class TestTelnyxWebhookSignature(HttpCase):
             data=urlencode([('CallSid', 'unsigned')]),
             headers={'Content-Type': 'application/x-www-form-urlencoded'})
         self.assertEqual(response.status_code, 200)
+
+    def test_queue_code_requires_signed_domain_and_current_membership(self):
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Agent domain', 'code_type': 'model_method',
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
+        domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
+            'friendly_name': 'Queue desk', 'subdomain': 'queue-signature',
+            'sid': 'connection-queue', 'application': app.id})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True})
+        # Changing domains invalidates the previous credentials.
+        self.connect_user.telnyx_client_username = 'agent-queue-test'
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Lab', 'agent_codes': True, 'direct_agents': [(4, self.connect_user.id)]})
+        self.env['connect.telnyx.exten'].create({
+            'number': '8960', 'dst': f'connect.telnyx.queue,{queue.id}'})
+
+        def dial(prefix, sid, sign=True, host=domain.domain_name, sender='agent-queue-test'):
+            return self._post_body(f'/telnyx/webhook/texml/{app.id}', urlencode({
+                'To': f'sip:*{prefix}*8960@{host}', 'From': f'sip:{sender}@sip.telnyx.com',
+                'CallSid': sid, 'CallStatus': 'initiated', 'Direction': 'inbound'}), sign=sign).text
+
+        self.assertIn('Invalid Telnyx request', dial(72, 'unsigned', sign=False))
+        self.assertIn('unavailable', dial(72, 'unknown-phone', sender='unknown'))
+        self.assertIn('unavailable', dial(72, 'wrong-domain', host='other.sip.telnyx.com'))
+        self.assertIn('Signed out.', dial(72, 'agent-out'))
+        self.assertIn('Signed in.', dial(71, 'agent-in'))
+        self.assertIn('Paused.', dial(73, 'agent-break'))
+        self.assertIn('Signed in.', dial(74, 'agent-resume'))
+        self.assertIn('Signed out.', dial(72, 'agent-out'))
+        self.connect_user.invalidate_recordset()
+        current = self.connect_user._queue_presence(queue)
+        self.assertEqual(current['state'], 'ready')
+        self.assertEqual(current['revision'], 4)
+        self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
+        self.assertIn('unavailable', dial(72, 'disabled-signatures', sign=False))
+
+    def test_signed_mailbox_callback_cannot_redirect_message(self):
+        box = self.env['connect.telnyx.mailbox'].create({
+            'name': 'Signed voicemail', 'owner_id': self.connect_user.user.id})
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550186', 'destination': 'mailbox', 'mailbox': box.id})
+        sid = 'signed-mailbox'
+        response = self._post_body('/telnyx/webhook/number', urlencode({
+            'To': number.phone_number, 'From': '+12025550184', 'Direction': 'inbound',
+            'CallSid': sid, 'CallStatus': 'initiated'}))
+        xml = ElementTree.fromstring(response.content)
+        self.assertEqual([node.tag for node in xml], ['Say', 'Record', 'Hangup'])
+        self.assertTrue(xml.find('Record').get('action').endswith('/webhook/callaction'))
+        call = self.env['connect.call']._telnyx_call_for_sid(sid)
+        self.assertEqual(call.telnyx_mailbox_id, box)
+        path = '/telnyx/webhook/vm_recordingstatus'
+        data = urlencode({'CallSid': sid, 'RecordingSid': 'vm_test_1', 'RecordingDuration': '9',
+                          'RecordingStatus': 'completed', 'mailbox_id': '0'})
+        self._post_body(path, data, sign=False)
+        self._post_body('/telnyx/webhook/recordingstatus', data)
+        self.assertFalse(self.env['connect.recording'].search([('sid', '=', 'vm_test_1')]))
+        self.assertFalse(self.env['connect.telnyx.voicemail'].search([('call_id', '=', call.id)]))
+        for _ in range(2):
+            self.assertEqual(self._post_body(path, data).status_code, 200)
+        msg = self.env['connect.telnyx.voicemail'].search([('call_id', '=', call.id)])
+        self.assertEqual(len(msg), 1)
+        self.assertEqual(msg.mailbox_id, box)
+        self.assertEqual(msg.duration, 9)
+        self.assertFalse(call.voicemail_url)
+
+    def test_mailbox_signed_pin_and_single_use_session(self):
+        from unittest.mock import patch
+        from odoo import release
+        field = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
+        self.connect_user.user.write({field: [(4, self.env.ref('connect.group_user').id)]})
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Voicemail domain', 'code_type': 'model_method',
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
+        domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
+            'friendly_name': 'Voicemail desk', 'subdomain': 'vm-signature',
+            'sid': 'connection-voicemail', 'application': app.id})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True})
+        self.connect_user.telnyx_client_username = 'voicemail-test'
+        box = self.env['connect.telnyx.mailbox'].create({
+            'name': 'Personal phone', 'owner_id': self.connect_user.user.id, 'phone_pin': '010203'})
+        self.env['connect.telnyx.exten'].create({
+            'number': '8960', 'dst': f'connect.telnyx.mailbox,{box.id}'})
+        self.env['connect.telnyx.voicemail'].create({
+            'mailbox_id': box.id, 'recording_id': 'test-mailbox-phone'})
+        request = {'To': f'sip:*98*8960@{domain.domain_name}', 'From': 'sip:voicemail-test@sip.telnyx.com',
+                   'CallSid': 'vm-pin-signed', 'CallStatus': 'initiated', 'Direction': 'inbound'}
+        answer = self._post_body(f'/telnyx/webhook/texml/{app.id}', urlencode(request))
+        self.assertIn('Gather', answer.text)
+        self.assertNotIn('010203', answer.text)
+        self.assertNotIn('Play', answer.text)
+
+        def keys(step, digits, sign=True):
+            return self._post_body('/telnyx/webhook/mailbox/listen/%s' % step,
+                                   urlencode(dict(request, Digits=digits)), sign=sign).text
+
+        with patch.object(type(self.env['connect.settings']), '_telnyx_get_recording_download_url',
+                          return_value='https://example.test/recording') as refresh:
+            self.assertNotIn('Play', keys(1, '010203', sign=False))
+            self.assertIn('Incorrect', keys(1, '123456'))
+            self.assertNotIn('Play', keys(1, '010203'))
+            refresh.assert_not_called()
+            self.assertIn('<Play>https://example.test/recording', keys(2, '010203'))
+            self.assertNotIn('Play', keys(2, '010203'))
+            self.assertIn('Play', keys(3, '1'))
+            self.assertIn('No more messages', keys(4, '2'))
+            self.assertNotIn('Play', keys(5, '1'))
+            self.assertEqual(refresh.call_count, 2)

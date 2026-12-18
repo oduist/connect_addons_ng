@@ -55,3 +55,12 @@ From `__manifest__.py`:
     This bridge adds **no menu of its own**. Linked calls surface on the existing
     **Connect** call views and through the **Calls** smart button on each task and
     project. Configuration lives on the shared Connect settings.
+
+## Projects and Tasks in the phone
+
+The standard Odoo 19 task form also requires read access to project roles.
+Give the employee Project User access to enable the **New task** shortcut.
+
+A compatible Connect phone shows Projects and Tasks under **Number details** for
+the exact customer. The count includes readable records
+in selected companies and shared records. Allow creation in Odoo to enable **New project** and **New task**.

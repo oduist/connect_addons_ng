@@ -7,12 +7,15 @@
             <list>
                 <field name="phone_number"/>
                 <field name="friendly_name"/>
+                <field name="routing_company_id" groups="connect.group_admin" optional="hide"/>
                 <field name="destination"/>
                 <field name="user"/>
                 <field name="callflow"/>
                 <field name="texml"/>
                 <field name="ai_assistant"/>
                 <field name="is_ignored"/>
+                <field name="inbound_paused" optional="show"/>
+                <field name="schedule_id" optional="hide"/>
             </list>
         </field>
     </record>
@@ -22,16 +25,41 @@
         <field name="model">connect.telnyx.number</field>
         <field name="arch" type="xml">
             <form>
+                <header groups="connect.group_admin">
+                    <field name="release_enabled" invisible="1"/>
+                    <button type="object" name="action_pause_inbound" string="Pause incoming calls"
+                            invisible="not id or not active or is_ignored or inbound_paused"
+                            confirm="Reject incoming calls in Odoo? Outgoing calls, messaging and Telnyx billing continue."/>
+                    <button type="object" name="action_resume_inbound" string="Resume incoming calls" class="btn-primary"
+                            invisible="not active or is_ignored or not inbound_paused"/>
+                    <button type="object" name="action_review_release" string="Review release" class="btn-outline-danger"
+                            invisible="not active or is_ignored or not inbound_paused or not release_enabled"/>
+                </header>
                 <sheet>
+                    <field name="active" invisible="1"/>
+                    <field name="inbound_paused" invisible="1"/>
+                    <field name="released_at" invisible="1"/>
+                    <div class="alert alert-warning" role="alert" invisible="not inbound_paused or released_at">
+                        Incoming calls are paused in Odoo. Messaging, outgoing calls and Telnyx billing continue.
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="not released_at">
+                        Released on <field name="released_at" class="oe_inline"/>. This record is retained for history.
+                    </div>
                     <group>
                         <group string="Number">
                             <field name="phone_number"/>
                             <field name="friendly_name"/>
+                            <field name="routing_company_id" groups="connect.group_admin"
+                                   options="{'no_create': True, 'no_open': True}" readonly="released_at"/>
                             <field name="is_ignored"/>
                         </group>
                         <group string="Routing">
                             <field name="destination"/>
                             <field name="user" invisible="destination != 'user'"/>
+                            <field name="mailbox" invisible="destination != 'mailbox'" required="destination == 'mailbox'"/>
+                            <field name="queue" invisible="destination != 'queue'" required="destination == 'queue'"/>
+                            <field name="ring_group" invisible="destination != 'ring_group'"
+                                   required="destination == 'ring_group'"/>
                             <field name="callflow" invisible="destination != 'callflow'"/>
                             <field name="texml"
                                    invisible="destination != 'texml'"
@@ -39,6 +67,33 @@
                             <field name="ai_assistant"
                                    invisible="destination != 'ai_assistant'"
                                    required="destination == 'ai_assistant'"/>
+                        </group>
+                    </group>
+                    <group string="Working Hours">
+                        <group>
+                            <field name="schedule_id" placeholder="Always open"/>
+                            <label for="month_from" string="Months" invisible="not schedule_id"/>
+                            <div class="o_row" invisible="not schedule_id">
+                                <field name="month_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="month_to" class="oe_inline"/>
+                            </div>
+                            <label for="day_from" string="Days of Month" invisible="not schedule_id"/>
+                            <div class="o_row" invisible="not schedule_id">
+                                <field name="day_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="day_to" class="oe_inline"/>
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="not schedule_id">
+                                Open during calendar hours within both ranges.
+                                Use 11 to 2 for November through February.
+                            </div>
+                        </group>
+                        <group string="When Closed" invisible="not schedule_id">
+                            <field name="closed_exten" domain="[('model', '!=', False)]"
+                                   placeholder="Play a message and hang up"/>
+                            <field name="closed_message" invisible="closed_exten"
+                                   placeholder="Leave empty to hang up silently"/>
                         </group>
                     </group>
                 </sheet>

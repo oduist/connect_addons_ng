@@ -154,3 +154,59 @@ generated `<Dial>` omitted `record` and the call was never recorded.
   selection and recording policy cannot disagree about the originating user.
 - No schema or data migration is required by any of these rules. Existing
   malformed call records are not rewritten.
+
+## Employee routing after an unsuccessful Dial
+
+Keep the existing per-device attempts for direct calls and store the outcome
+on each attempt. A phone that rang without an answer takes precedence over a
+busy phone, which takes precedence over an unreachable one. Otherwise, a
+disconnected last device would mask the result on a reachable phone. A
+failed or canceled child leg on a live parent means unreachable for this
+attempt only. Telnyx has no separate offline Dial status. When employee
+rules are customized, check SIP registration before trying a new device
+so a disconnected phone cannot turn into a no-answer timeout. Skip only
+confirmed offline phones. Bound the checks per routing step and still dial
+on API errors or unknown state. Keep the existing default path, generic
+groups, previews and repeated direct Dial instructions free of lookups.
+
+A salesperson Dial rings devices together and uses its single Dial result.
+Apply overrides to the salesperson originally rung. Inherit the existing
+direct-call action or salesperson continuation when there is no override.
+Group calls still belong to the flow because their result cannot identify
+one employee. Never advance on an answered leg or after caller hangup.
+
+Include the attempt ID in the direct Dial action URL so a retry without a
+child SID can still be correlated. Accept it only within the call and user
+already selected by the webhook. Older URLs continue to use the child SID.
+
+## Employee availability, simultaneous ringing and backup
+
+A future UTC DND deadline represents an intentional refusal. Use the busy
+rule before a direct or salesperson Dial and omit that person from group
+and AI transfer candidates. Re-evaluate the deadline for new calls without
+a scheduled job. Preserve the outcome of an already outstanding Dial.
+
+Keep sequential ringing as the upgrade default. Simultaneous ringing uses
+one TeXML Dial and one attempt with a snapshot of the device types, because
+only the combined Dial result is authoritative. Never advance to a second
+device after a simultaneous attempt. Keep the existing salesperson and
+group Dials independent.
+
+External fallback is an explicit, potentially billable administrator choice.
+Read the target only from the employee configuration. Require a live tracked
+call, a valid outbound caller ID and a fixed E.164 target. Reject calls to
+the original parties and local DIDs to prevent repeated forwarding through
+the public network. The backup Dial is terminal and inherits the duration
+and recording policy. Never use webhook digits to choose an external target.
+
+## Bounded IVR attempts
+
+A silent Gather can fall through to the next TeXML verb without calling
+its action. Keep that fall-through for existing ring groups. For custom
+silence handling, emit a POST Redirect to the same signed Gather endpoint
+after Gather, marking it as silence. Carry the attempt ordinal on both
+URLs. A duplicate delivery renders the same next attempt without consuming
+a second chance. A retry stays inside the menu, skipping the initial
+calendar, assigned salesperson and intro playlist. Invalid input and silence
+share a finite budget. The last unsuccessful attempt can send the caller
+to a configured extension, the ordinary ring/voicemail step, or hangup.

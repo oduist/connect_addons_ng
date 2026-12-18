@@ -67,6 +67,7 @@ class TeXMLApp(models.Model):
 
     def create_telnyx_app(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         try:
             application = client.texml_applications.create(
                 **self._texml_app_params())
@@ -125,6 +126,7 @@ class TeXMLApp(models.Model):
 
     def update_telnyx_app(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         if self.sid:
             try:
                 application = client.texml_applications.update(
@@ -145,6 +147,7 @@ class TeXMLApp(models.Model):
     def unlink(self):
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
+        self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self:
             if rec.sid:
@@ -159,6 +162,7 @@ class TeXMLApp(models.Model):
 
     @api.model
     def sync(self):
+        self.env['connect.settings']._telnyx_require_admin()
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self.search([]):
             rec.update_telnyx_app(client)
