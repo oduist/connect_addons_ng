@@ -641,11 +641,14 @@ messages are sent as RCS text with an optional SMS fallback from a
 configurable sender number. Incoming RCS messages arrive as
 `payload.type = RCS` on the messaging webhook.
 
-## Known limitations (v1)
+## Scope and requirements
 
 - WhatsApp voice calling is not integrated (messaging only); rich RCS
   cards/carousels are not composed from Odoo (text + SMS fallback only).
-- Attended transfer from the web phone is not available yet.
+- For an incoming web phone call, an operator can speak privately to a
+  colleague before completing the transfer. See [Consultation and external
+  transfer](#consultation-and-external-transfer) for SIP setup, permissions
+  and possible charges. This is separate from the AI assistant’s Transfer tool.
 - Call cost fetching relies on Telnyx detail records and may lag behind
   call completion.
 - Outbound PSTN calls from SIP hardphones go directly through the credential
