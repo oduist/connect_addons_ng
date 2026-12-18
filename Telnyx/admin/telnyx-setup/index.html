@@ -155,7 +155,7 @@
       <a class="docs-nav__link"
          href="../../user/web-phone/"
          >
-        Hold and resume
+        Web phone and call handling
       </a>
     </li>
   
@@ -858,11 +858,14 @@ Sending uses the <em>RCS Reply</em> chatter action or the composer wizard;
 messages are sent as RCS text with an optional SMS fallback from a
 configurable sender number. Incoming RCS messages arrive as
 <code>payload.type = RCS</code> on the messaging webhook.</p>
-<h2 id="known-limitations-v1">Known limitations (v1)</h2>
+<h2 id="scope-and-requirements">Scope and requirements</h2>
 <ul>
 <li>WhatsApp voice calling is not integrated (messaging only); rich RCS
   cards/carousels are not composed from Odoo (text + SMS fallback only).</li>
-<li>Attended transfer from the web phone is not available yet.</li>
+<li>For an incoming web phone call, an operator can speak privately to a
+  colleague before completing the transfer. See <a href="#consultation-and-external-transfer">Consultation and external
+  transfer</a> for SIP setup, permissions
+  and possible charges. This is separate from the AI assistant’s Transfer tool.</li>
 <li>Call cost fetching relies on Telnyx detail records and may lag behind
   call completion.</li>
 <li>Outbound PSTN calls from SIP hardphones go directly through the credential
@@ -1708,7 +1711,7 @@ tools. An assistant cannot choose between several unconfigured teams.</p>
         </li>
       
         <li>
-          <a class="docs-toc__link" href="#known-limitations-v1">Known limitations (v1)</a>
+          <a class="docs-toc__link" href="#scope-and-requirements">Scope and requirements</a>
           
         </li>
       
