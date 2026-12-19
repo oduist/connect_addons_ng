@@ -1468,3 +1468,20 @@ JSON with the same validator. Neither the result nor Base64MessageHistory
 is forwarded to downstream destinations. Only validated answers from
 opted-in nodes go into admin-only connect.call.telnyx_gather_data by node
 ID. The computed telnyx_gather_summary renders them on the call.
+
+### Confirmed callbacks (ADR-081)
+
+The optional assistant callback_employee adds callback_requested and
+callback_at to register_call_request. Only boolean true opts into an
+assignment. The scoped call supplies its E.164 remote party and company.
+Prefer the original missed-call recipient to the configured default.
+A row lock and unique source_call_id protect retries. The response includes
+callback_assigned, true while the request is open. An HTTP tool failure
+rolls back changes to the savepoint.
+
+connect.telnyx.callback stores the number, company, assigned user,
+request details, optional UTC instant and original time with offset.
+A standard phone activity drives its open/closed state and date in
+Call Agenda. Selected-company rules apply to everyone. Connect User
+can read assigned records and write only the deadline and resolution.
+Connect Admin manages assignments and has access to the source link.

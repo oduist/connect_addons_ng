@@ -1445,3 +1445,20 @@ is unknown. If the configured Helpdesk team cannot take the call, Connect
 can use a single active team of that company. Where several teams qualify,
 select the right team manually. The same restriction applies to assistant
 tools. An assistant cannot choose between several unconfigured teams.
+
+## Assign human callbacks
+
+In **AI Assistants → Odoo Tools**, choose a **Callback operator** and
+synchronize the assistant. Leave this blank to keep note-only handling.
+For a missed call answered by a personal assistant, Odoo uses the original
+employee instead. Both routes require an active Connect user in the call's
+company and an international caller number. Calls without a confirmed
+company, assistant or number cannot be promised a callback.
+
+The assistant must confirm the caller wants a human to call this same
+number. Only then can it set `callback_requested` on the request. An
+optional agreed time must include a UTC offset and be within the next
+year. The initial phone activity falls on that date in the operator's
+time zone, or today if no time was agreed. The activity does not dial.
+Retries reuse the same request, including after closure. Use **Telnyx →
+Callback Requests** to reassign work or inspect the original call.

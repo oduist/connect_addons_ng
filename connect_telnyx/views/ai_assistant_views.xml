@@ -126,6 +126,12 @@
                         <page string="Odoo Tools" name="odoo_tools">
                             <group>
                                 <field name="enable_contact_tools"/>
+                                <field name="callback_employee" groups="connect.group_admin"
+                                       options="{'no_create': True}"/>
+                                <div colspan="2" class="text-muted" groups="connect.group_admin">
+                                    Choose an operator to assign confirmed callbacks. For missed calls,
+                                    the original recipient gets the task. This never dials automatically.
+                                </div>
                                 <field name="enable_crm_tools"
                                        help="Published only when Connect CRM is installed."/>
                                 <field name="enable_helpdesk_tools"

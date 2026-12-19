@@ -40,6 +40,7 @@ from . import dashboard
 from . import device
 from . import directory
 from . import agenda
+from . import callback
 from . import recording_control
 from . import recording_archive
 from . import analysis

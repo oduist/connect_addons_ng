@@ -36,3 +36,4 @@ from . import test_recording_archive
 from . import test_analysis
 from . import test_account_monitor
 from . import test_voice_events
+from . import test_callback

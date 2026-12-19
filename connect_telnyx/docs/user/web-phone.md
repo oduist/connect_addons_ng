@@ -333,3 +333,16 @@ This update does not ring your phone again.
 A finished call can show **Failed** if the carrier could not obtain the
 routing instructions. The fallback reason still describes the local
 decision. An administrator can check delivery in the call's Telnyx tab.
+
+## Return a call promised by the assistant
+
+Open **Telnyx → Callback Requests** to see your open requests. Read the
+reason and check the requested time before calling. The form shows the
+time in your time zone and the original local time if one was agreed.
+Change **Call by** to move the phone task. The customer's original
+request stays visible. Enter **Operator notes** and click **Close request**
+after calling. Remove the **Open** filter to review previous requests.
+
+You can also call, reschedule or finish the same item from **Call Agenda**.
+A request can exist without a matching contact. You cannot delete it,
+change its phone number or reassign it to another employee.

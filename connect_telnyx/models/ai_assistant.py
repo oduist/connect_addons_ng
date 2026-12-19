@@ -142,7 +142,7 @@ REMOTE_FIELDS = {
     "record_calls",
     "language_mode", "default_lang",
     "memory_enabled", "enable_contact_tools", "enable_crm_tools",
-    "enable_helpdesk_tools", "active", "receptionist_mode",
+    "callback_employee", "enable_helpdesk_tools", "active", "receptionist_mode",
     "transfer_enabled", "manager", "transfer_callflows",
     "check_registration_before_transfer", "warm_transfer_instructions",
     "warm_transfer_message_delay_ms",
@@ -288,6 +288,12 @@ class TelnyxAIAssistant(models.Model):
         default=True,
         help="Allow the assistant to find one unambiguous Odoo contact and "
              "add internal notes to it.",
+    )
+    callback_employee = fields.Many2one(
+        "connect.user", string="Callback operator", ondelete="set null", copy=False,
+        groups="connect.group_admin",
+        help="Assign a phone activity when the caller explicitly requests a callback. "
+             "For missed calls the original recipient takes priority. Leave empty to disable.",
     )
     enable_crm_tools = fields.Boolean(
         default=False,
@@ -678,6 +684,17 @@ class TelnyxAIAssistant(models.Model):
                         "Factual summary of the reason, context, and outcome."
                     ),
                 },
+                **({
+                    "callback_requested": {
+                        "type": "boolean",
+                        "description": "True only after the caller agrees to a human callback on this number.",
+                    },
+                    "callback_at": {
+                        "type": "string",
+                        "description": "Optional agreed future local time in ISO 8601 with UTC offset. "
+                                       "Omit if no exact time was agreed.",
+                    },
+                } if self.sudo().callback_employee else {}),
                 "requested_action": {
                     "type": "string",
                     "description": "Agreed next step or requested follow-up.",
@@ -798,6 +815,15 @@ class TelnyxAIAssistant(models.Model):
             "once and end the call with the hangup tool instead of waiting or "
             "repeating yourself."
         ).format(mode_text)
+        if self.sudo().callback_employee:
+            policy += (
+                "\n- For a human callback, confirm the caller wants a call on this same number. "
+                "Then use register_call_request with callback_requested true. The current UTC time is "
+                "{{odoo_now_utc}}. Ask about the timezone before including an exact callback_at. "
+                "If no time is agreed, omit callback_at. Never invent a date or time. "
+                "Only say the request was assigned if the tool returns callback_assigned true. "
+                "Do not guarantee a specific response time."
+            )
         return "{}\n\n{}".format((self.instructions or "").strip(), policy)
 
     def _has_transfer_configuration(self):
@@ -1357,6 +1383,8 @@ class TelnyxAIAssistant(models.Model):
     def _partner_values(self, partner, match_count=None, fallback_user=None):
         self.ensure_one()
         language_values = self._language_values(partner)
+        if self.sudo().callback_employee:
+            language_values["odoo_now_utc"] = fields.Datetime.now().isoformat() + "Z"
         language_code = language_values["conversation_language"].replace(
             "-", "_"
         )
@@ -1433,17 +1461,25 @@ class TelnyxAIAssistant(models.Model):
             if call.telnyx_ai_assistant != self:
                 return {"ok": False, "error": "call_not_found"}
             self = self.sudo().with_context(allowed_company_ids=[company.id], connect_scoped_call=True)
+        callback = tool_name == "register_call_request" and payload.get("callback_requested") is True
+        if callback and not self.sudo().callback_employee:
+            return {"ok": False, "error": "callbacks_disabled"}
         if call.telnyx_ai_fallback_company:
             if call.telnyx_ai_assistant != self or not call.telnyx_ai_fallback_user:
                 return {"ok": False, "error": "call_not_found"}
             # The caller and recipient come from the handoff, never the model's arguments.
             phone = call.caller
         else:
-            phone = self._tool_phone(payload, call_control_id)
+            phone = self._tool_phone({} if callback else payload, call_control_id)
         partner, match_count = self._strict_partner_match(phone, company)
         if tool_name == "register_call_request":
             if not call:
                 return {"ok": False, "error": "call_not_found"}
+            if (any(not isinstance(payload.get(key, ""), str)
+                    for key in ("title", "summary", "requested_action", "callback_at"))
+                    or type(payload.get("callback_requested", False)) is not bool
+                    or (payload.get("callback_at") and not callback)):
+                raise ValidationError("Invalid callback or request details.")
             title = (payload.get("title") or "").strip()[:255]
             summary = (payload.get("summary") or "").strip()
             requested_action = (
@@ -1452,6 +1488,17 @@ class TelnyxAIAssistant(models.Model):
                 raise ValidationError("A request title and summary are required.")
             if len(summary) + len(requested_action) > 8000:
                 raise ValidationError("The registered request is too long.")
+            result = {"ok": True, "call_id": call.id}
+            if callback:
+                if not company or call.telnyx_ai_assistant != self:
+                    return {"ok": False, "error": "call_not_found"}
+                with self.env.cr.savepoint():
+                    assigned, created = self.env["connect.telnyx.callback"]._from_assistant(
+                        self.sudo(), call, title, "\n".join(filter(None, [summary, requested_action])),
+                        payload.get("callback_at"))
+                result.update(callback_assigned=bool(assigned.deadline), callback_requested=True)
+                if not created:
+                    return result
             body = "<strong>{}</strong><br/>{}".format(
                 escape(title), escape(summary))
             if requested_action:
@@ -1460,7 +1507,7 @@ class TelnyxAIAssistant(models.Model):
             call.sudo().message_post(body=body, subtype_xmlid="mail.mt_note")
             if partner and not call.partner:
                 call.sudo().partner = partner
-            return {"ok": True, "call_id": call.id}
+            return result
         if tool_name == "lookup_contact":
             return self._partner_values(
                 partner, match_count=match_count, fallback_user=call.telnyx_ai_fallback_user)

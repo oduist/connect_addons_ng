@@ -23,3 +23,5 @@ access_telnyx_number_order_event_admin,Number history,model_connect_telnyx_numbe
 access_telnyx_number_order_requirement_admin,Number documents,model_connect_telnyx_number_order_requirement,connect.group_admin,1,1,1,1
 access_telnyx_device_user,Own Telnyx SIP phones,model_connect_telnyx_device,connect.group_user,1,0,0,0
 access_telnyx_device_admin,Manage Telnyx SIP phones,model_connect_telnyx_device,connect.group_admin,1,1,1,1
+access_telnyx_callback_user,Assigned Telnyx callbacks,model_connect_telnyx_callback,connect.group_user,1,1,0,0
+access_telnyx_callback_admin,Manage Telnyx callbacks,model_connect_telnyx_callback,connect.group_admin,1,1,1,1

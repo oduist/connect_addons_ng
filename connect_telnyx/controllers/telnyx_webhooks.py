@@ -316,11 +316,13 @@ class ConnectTelnyxController(Controller):
             return request.make_json_response(
                 {'error': 'invalid_json'}, status=400)
         try:
-            result = assistant._execute_tool(
-                tool_name, payload,
-                call_control_id=request.httprequest.headers.get(
-                    'x-telnyx-call-control-id'),
-            )
+            # A failed tool must not commit partial CRM or activity changes.
+            with request.env.cr.savepoint():
+                result = assistant._execute_tool(
+                    tool_name, payload,
+                    call_control_id=request.httprequest.headers.get(
+                        'x-telnyx-call-control-id'),
+                )
         except Exception as exc:
             logger.warning('Telnyx AI tool %s failed: %s', tool_name, exc)
             return request.make_json_response(
