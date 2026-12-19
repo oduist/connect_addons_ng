@@ -1536,3 +1536,10 @@ An uncertain cancellation is checked by its existing ID. An absent
 event after cancellation is recorded as canceled. If you cannot confirm
 the outcome, keep the event on hold. Never duplicate a request to retry
 an ambiguous submission.
+
+## Book appointments during a call
+
+With Calendar installed, **AI Assistants → Appointments** lets an
+administrator choose a staff calendar, availability schedule and visit
+length. Booking tools start disabled. See the **Telnyx Calendar** admin
+guide for setup and caller verification.

@@ -1544,3 +1544,7 @@ call only for the same company, assistant and endpoints. New outbound
 calls retain the original schedule and link the successful conversation.
 An SMS, an unconfirmed dispatch or an attempt without a stable identifier
 does not create a call. See the [provider contract](https://developers.telnyx.com/docs/inference/ai-assistants/scheduled-events).
+
+Assistant extensions can add synchronization triggers through
+`_telnyx_remote_fields()`. The optional [Calendar bridge](connect_calendar_telnyx.md)
+uses this hook for opt-in booking tools. The provider has no Calendar dependency.

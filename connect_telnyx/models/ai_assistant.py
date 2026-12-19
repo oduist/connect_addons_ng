@@ -1130,10 +1130,14 @@ class TelnyxAIAssistant(models.Model):
             rec._create_remote()
         return records
 
+    @api.model
+    def _telnyx_remote_fields(self):
+        return REMOTE_FIELDS
+
     def write(self, vals):
         res = super().write(vals)
         if (self.env.context.get("skip_telnyx_ai_sync")
-                or not REMOTE_FIELDS.intersection(vals)
+                or not self._telnyx_remote_fields().intersection(vals)
                 or not self.env["connect.settings"].sudo().get_param(
                     "telnyx_auto_sync"
                 )):
