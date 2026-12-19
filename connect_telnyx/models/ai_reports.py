@@ -1,8 +1,6 @@
 """Optional structured intake and voice quality, independent of free-text summaries."""
-from datetime import date, timedelta
-import json
+from datetime import timedelta
 import logging
-import re
 from urllib.parse import urljoin
 
 from odoo import api, fields, models

@@ -1501,3 +1501,6 @@ provider failures, task result, turn and timeout counts, speech latency and
 loop signal on connect.call, protected against ordinary writes. The quality
 action reuses call access and company rules. Preserve absence separately
 from zero. A missing report does not affect recording reconciliation.
+
+The optional [CRM Telnyx bridge](connect_crm_telnyx.md) displays eligible
+intake details directly on the matching lead (ADR-082).

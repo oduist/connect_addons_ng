@@ -72,6 +72,7 @@ nav:
   - ElevenLabs Sales: '!include ./connect_elevenlabs_sale/mkdocs.yml'
   - CRM: '!include ./connect_crm/mkdocs.yml'
   - CRM Twilio Bridge: '!include ./connect_crm_twilio/mkdocs.yml'
+  - CRM Telnyx Bridge: '!include ./connect_crm_telnyx/mkdocs.yml'
   - Helpdesk: '!include ./connect_helpdesk/mkdocs.yml'
   - HR: '!include ./connect_hr/mkdocs.yml'
   - Recruitment: '!include ./connect_hr_recruitment/mkdocs.yml'
