@@ -1,0 +1,111 @@
+<odoo>
+    <record id="view_telnyx_scheduled_call_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.scheduled_call.list</field>
+        <field name="model">connect.telnyx.scheduled_call</field>
+        <field name="arch" type="xml">
+            <list decoration-muted="state == 'canceled'">
+                <field name="scheduled_at"/>
+                <field name="channel"/>
+                <field name="name"/>
+                <field name="to_number"/>
+                <field name="assistant_id"/>
+                <field name="user_id"/>
+                <field name="next_attempt_at"/>
+                <field name="attempt_count" optional="show"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="state" widget="badge" decoration-success="state == 'completed'"
+                       decoration-warning="state == 'review'" decoration-danger="state == 'failed'"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_telnyx_scheduled_call_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.scheduled_call.form</field>
+        <field name="model">connect.telnyx.scheduled_call</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary"
+                            invisible="state != 'draft' or not permission_confirmed"
+                            confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?"/>
+                    <button name="action_refresh" type="object" string="Refresh Status"
+                            invisible="state not in ['pending','in_progress']"/>
+                    <button name="action_prepare_move" type="object" string="Reschedule"
+                            invisible="state != 'pending' or attempt_count &gt; 0"
+                            confirm="Cancel the current Telnyx event and return it to draft? You must submit the new time separately."/>
+                    <button name="action_cancel" type="object" string="Cancel Event" invisible="state != 'pending'"
+                            confirm="Cancel the pending Telnyx event and stop any remaining retries?"/>
+                    <button name="action_reconcile" type="object" string="Check Provider Event"
+                            groups="connect.group_admin" invisible="state != 'review'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,pending,in_progress,completed"/>
+                </header>
+                <div class="alert alert-warning" role="alert" invisible="state != 'review'">
+                    The provider did not confirm the change. Ask an administrator to check the event in Telnyx.
+                    Do not submit a second request.
+                </div>
+                <sheet>
+                    <field name="can_configure" invisible="1"/>
+                    <div class="oe_title">
+                        <h1><field name="name" placeholder="Workshop reminder"
+                                   readonly="not can_configure or state != 'draft'"/></h1>
+                    </div>
+                    <group>
+                        <group string="Assistant outreach">
+                            <field name="channel" readonly="not can_configure or state != 'draft'"/>
+                            <field name="assistant_id" readonly="not can_configure or state != 'draft'"
+                                   domain="[('sid','!=',False)]" options="{'no_create':True}"/>
+                            <field name="caller_id" readonly="not can_configure or state != 'draft'"
+                                   options="{'no_create':True}" invisible="state != 'draft'"/>
+                            <field name="sender" invisible="state == 'draft'"/>
+                            <field name="to_number" placeholder="+12025550123" readonly="not can_configure or state != 'draft'"/>
+                            <field name="permission_confirmed" readonly="not can_configure or state != 'draft'"/>
+                        </group>
+                        <group string="Schedule">
+                            <field name="company_id" groups="base.group_multi_company" readonly="not can_configure or state != 'draft'"/>
+                            <field name="user_id" readonly="not can_configure" domain="[('share','=',False)]"
+                                   options="{'no_create':True}"/>
+                            <field name="scheduled_at" readonly="state != 'draft'"/>
+                            <field name="retries" invisible="channel != 'phone_call'" readonly="not can_configure or state != 'draft'"/>
+                            <field name="retry_seconds" invisible="channel != 'phone_call' or retries == 0"
+                                   readonly="not can_configure or state != 'draft'"/>
+                            <field name="next_attempt_at" invisible="not next_attempt_at"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="text" invisible="channel != 'sms_chat'" required="channel == 'sms_chat'"
+                               readonly="not can_configure or state != 'draft'"/>
+                        <field name="note"/>
+                    </group>
+                    <group string="Dispatch history" invisible="state == 'draft'">
+                        <field name="checked_at"/>
+                        <field name="attempt_count" invisible="channel != 'phone_call'"/>
+                        <field name="history" invisible="not history"/>
+                        <field name="call_ids" widget="many2many_tags" groups="connect.group_admin" invisible="not call_ids"/>
+                    </group>
+                    <group string="Telnyx references" groups="connect.group_admin" invisible="state == 'draft' and not prior_sid">
+                        <field name="event_sid" invisible="not event_sid"/>
+                        <field name="prior_sid" invisible="not prior_sid"/>
+                        <field name="conversation_sid" invisible="not conversation_sid"/>
+                        <field name="request_key" invisible="state != 'review'"/>
+                        <field name="reconcile_sid" invisible="state != 'review' or event_sid"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_scheduled_call" model="ir.actions.act_window">
+        <field name="name">Schedule Assistant</field>
+        <field name="res_model">connect.telnyx.scheduled_call</field>
+        <field name="view_mode">form</field>
+    </record>
+    <record id="action_telnyx_scheduled_calls" model="ir.actions.act_window">
+        <field name="name">Scheduled Calls &amp; SMS</field>
+        <field name="res_model">connect.telnyx.scheduled_call</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No scheduled assistant events</p>
+            <p>Use Callback Requests for calls that a human has promised to make.</p>
+        </field>
+    </record>
+    <menuitem id="menu_telnyx_scheduled_calls" name="Scheduled Calls &amp; SMS" parent="menu_connect_telnyx"
+              action="action_telnyx_scheduled_calls" sequence="13" groups="connect.group_user,connect.group_admin"/>
+</odoo>

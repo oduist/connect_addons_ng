@@ -1522,3 +1522,25 @@ Only a passed run can explicitly create a limited `canary-deploys` rule.
 Only a GET 404 indicates no rule. Check the entire rule and provider
 revision before DELETE. The provider has no atomic compare-and-delete
 here. General assistant synchronization never starts tests or rollouts.
+
+### Scheduled assistant events (ADR-084)
+
+`connect.telnyx.scheduled_call` owns the requested time, approved sender,
+recipient, channel, SMS text or voice retry limits, operator, notes, event
+key and provider history. Company rules apply globally. Connect User may
+read and process assigned events only, with write access to notes and a
+draft's time. Admin manages the configuration and recovers ambiguous
+results. Protect active events and their assistants from deletion.
+
+An explicit action locks the event and submits an idempotency key and
+`conversation_metadata.connect_event` to
+`ai/assistants/{assistant_id}/scheduled_events`. A move consists of a
+verified cancellation followed by a separate new submission. Validate
+event, channel, assistant and both numbers before applying any response.
+Uncertain writes enter review. The existing AI batch reads up to eight
+due events, never resubmits and never controls retry timing. Match
+terminal attempts to channels by exact provider ID. Reuse an existing
+call only for the same company, assistant and endpoints. New outbound
+calls retain the original schedule and link the successful conversation.
+An SMS, an unconfirmed dispatch or an attempt without a stable identifier
+does not create a call. See the [provider contract](https://developers.telnyx.com/docs/inference/ai-assistants/scheduled-events).

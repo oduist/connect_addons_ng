@@ -492,6 +492,8 @@ class Settings(models.Model):
             raise ValidationError(
                 "Telnyx API request failed: {}".format(exc)
             ) from exc
+        if 300 <= response.status_code < 400:
+            raise ValidationError("Unexpected redirect from the Telnyx API.")
         if allow_missing and method.upper() == 'GET' and response.status_code == 404:
             return None
         if response.status_code >= 400:

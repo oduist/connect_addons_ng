@@ -359,3 +359,23 @@ measure response time in milliseconds within one call. A high P95 can
 reveal a slow reply even when most replies were fast. Open the call for
 additional timing, turn counts and provider failures. **Unknown** means
 Telnyx could not assess the task. This assessment does not close Odoo tasks.
+
+## Handle a scheduled assistant call or SMS
+
+**Telnyx → Scheduled Calls & SMS** lists events assigned to you in your
+selected companies. An AI assistant handles these contacts. For a call
+that a colleague has promised to make, use **Callback Requests**.
+
+- In a draft, check the destination, channel and time in your Odoo time
+  zone. **Schedule with Telnyx** authorizes a real call or message. Check
+  the retry count before confirming.
+- **Refresh Status** shows the next attempt and the history in UTC.
+  Use **Operator notes** to record any follow-up.
+- **Reschedule** cancels an unattempted event and reopens its draft.
+  Choose the new time, save and schedule again. **Cancel Event** stops a
+  pending event or remaining retries.
+- If the result is uncertain, contact an administrator. A second event
+  could reach the same person twice.
+
+Only administrators create or delete events, change the recipient or
+assistant, choose the retry policy and confirm permission.

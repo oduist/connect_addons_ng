@@ -1505,3 +1505,34 @@ concurrently in the portal. If a request times out or Odoo reports unexpected
 rules, inspect Telnyx before retrying. Remote changes can survive an Odoo
 transaction failure. Deleting a local test does not delete the provider test.
 Only Connect administrators can access versions, tests and rollouts.
+
+## Schedule an assistant call or SMS
+
+Open **Telnyx → Scheduled Calls & SMS → New**, or click **Schedule**
+on a synced assistant. Choose the company, responsible Connect user,
+assistant and caller ID. The sender must support the requested channel
+in Telnyx. Enter the recipient's full international number, their agreed
+contact time, and the SMS body if applicable. Confirm the recipient's
+permission. A saved draft does not contact anyone.
+
+For voice calls choose up to ten additional attempts with 60–86400
+seconds between attempts. The default is zero retries. Telnyx applies
+this policy to busy, unanswered, failed and canceled attempts and counts
+the delay from the latest outcome. Each attempt may incur charges.
+SMS events do not support these retries.
+
+**Schedule with Telnyx** is the actual submission. The provider runs the
+schedule independently of Odoo. The AI conversation sync checks due events
+and imports terminal phone attempts with call control IDs. Use **Refresh
+Status** for a current result, including after a change in the portal.
+An attempt without an identifier stays in the event history. Only a
+confirmed conversation can be matched to the recording pipeline.
+
+If the status is **Check in Telnyx**, inspect the provider portal before
+doing anything else. For an uncertain submission, find the event whose
+conversation metadata contains the displayed request key under
+`connect_event`. Enter its event ID and click **Check Provider Event**.
+An uncertain cancellation is checked by its existing ID. An absent
+event after cancellation is recorded as canceled. If you cannot confirm
+the outcome, keep the event on hold. Never duplicate a request to retry
+an ambiguous submission.

@@ -8,7 +8,7 @@ from urllib.parse import urljoin
 from markupsafe import escape
 
 from odoo import api, fields, models, release
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -1143,6 +1143,9 @@ class TelnyxAIAssistant(models.Model):
         return res
 
     def unlink(self):
+        if self.env['connect.telnyx.scheduled_call'].sudo().search_count(
+                [('assistant_id', 'in', self.ids)], limit=1):
+            raise UserError('Resolve and remove linked scheduled events before deleting the assistant.')
         if (not self.env.context.get("skip_telnyx_ai_sync")
                 and self.env["connect.settings"].sudo().get_param(
                     "telnyx_auto_sync"

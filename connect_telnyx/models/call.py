@@ -685,6 +685,7 @@ class Call(models.Model):
         settings = self.env['connect.settings'].sudo()
         if not settings.get_param('telnyx_api_key') or settings._telnyx_binding_state() != 'ready':
             return False
+        self.env['connect.telnyx.scheduled_call']._sync_due()
         response = settings._telnyx_api_request(
             'GET', 'ai/conversations', params={
                 'metadata->telnyx_conversation_channel': 'eq.phone_call',

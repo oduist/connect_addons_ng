@@ -27,6 +27,8 @@
                     <button name="action_call_with_assistant" type="object"
                             string="Call with Assistant" class="btn-primary"
                             invisible="not sid"/>
+                    <button name="%(action_telnyx_scheduled_call)d" type="action" string="Schedule"
+                            context="{'default_assistant_id': id}" groups="connect.group_admin" invisible="not sid"/>
                     <button name="action_refresh_versions" type="object" string="Versions"
                             groups="connect.group_admin" invisible="not sid"/>
                     <button name="action_push_to_telnyx" type="object"
