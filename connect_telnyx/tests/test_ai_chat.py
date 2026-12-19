@@ -209,3 +209,18 @@ class TestTelnyxOperatorChat(MessagingCase):
             with self.assertRaises(AccessError):
                 method(*args)
         self.assertEqual(self.request.call_count, count)
+
+    def test_changed_version_requires_another_profile_review(self):
+        self.provider['ai/assistants/assistant-test']['version_id'] = 'another-version'
+        with self.assertRaisesRegex(UserError, 'Review'):
+            self.profile.list_assistant_chats()
+        self.assertFalse(self.writes)
+        self.profile.action_review()
+        self.assertEqual(len(self.profile.list_assistant_chats()), 2)
+
+    def test_carrier_error_with_message_id_is_not_confirmed(self):
+        chat = self.take()
+        self.provider['messages/whatsapp']['errors'] = [{'title': 'Not accepted'}]
+        self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Reply'),
+                         {'status': 'unconfirmed'})
+        self.assertEqual(len(self.writes), 2)

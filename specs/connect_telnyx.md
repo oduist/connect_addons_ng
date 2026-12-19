@@ -1664,3 +1664,9 @@ release. Check the WhatsApp window and the current conversation again before
 dispatch. Use native WhatsApp or RCS, then append one manual history turn.
 No SMS fallback. Protect the content-free `connect.message` delivery receipt
 with company and admin rules. Reusing the same turn cannot resubmit a reply.
+
+A new deployed version invalidates the operator view and WhatsApp initiation
+until another review. Any provider errors override the presence of a delivery
+ID. Helpdesk copies require explicit Boolean consent on the original call leg,
+a successful server-side ticket result and private originals still owned by
+that call. Copies do not inherit an access token.

@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from PIL import Image
@@ -8,6 +9,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
+from ..models.ai_assistant import TelnyxAIAssistant
 from ..models.ai_service_photos import MAX_BYTES, media_items
 from ..models.queue_agent import SIGNED_DOMAIN
 from .test_ai_messaging import MessagingCase
@@ -166,3 +168,53 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['from'], self.call.called)
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
+
+    def _saved_photos_and_ticket(self):
+        partner = self.env['res.partner'].create({'name': 'Workshop guest', 'phone': self.call.caller})
+        self.call.partner = partner
+        self.offer()
+        self.signed._receive_telnyx_photos(self.payload)
+        with patch('requests.get', side_effect=[self.response(), self.response()]):
+            self.call._process_telnyx_photos()
+        self.assertEqual(self.call.telnyx_photo_status, 'saved')
+        return SimpleNamespace(_name='helpdesk.ticket', id=411, company_id=self.env.company, partner_id=partner,
+                               partner_phone=self.call.caller, message_post=MagicMock())
+
+    def test_only_confirmed_ticket_from_odoo_can_receive_private_copies_once(self):
+        ticket = self._saved_photos_and_ticket()
+        with patch.object(TelnyxAIAssistant, '_execute_tool',
+                          side_effect=lambda *a, **k: {'ok': True, 'ticket_id': ticket.id}), \
+                patch.object(type(self.assistant), '_helpdesk_tool_available', return_value=True), \
+                patch.object(type(self.call), '_telnyx_photo_destination', return_value=ticket) as destination, \
+                patch.object(type(self.env['ir.attachment']), 'copy', autospec=True) as copy:
+            for consent in (False, 'true', 1):
+                self.invoke('upsert_helpdesk_ticket', attach_service_photos=consent, ticket_id=99)
+            destination.assert_not_called()
+            for _i in range(2):
+                result = self.invoke('upsert_helpdesk_ticket', attach_service_photos=True, ticket_id=99)
+                self.assertTrue(result['photos_attached'])
+            destination.assert_called_with(ticket.id)
+            self.assertEqual(self.call.telnyx_photo_ticket, ticket.id)
+            self.assertEqual(copy.call_count, 2)
+            self.assertEqual({c.args[0].id for c in copy.call_args_list}, set(self.call.telnyx_service_photos.ids))
+            for call in copy.call_args_list:
+                self.assertEqual(call.args[1], {'res_model': 'helpdesk.ticket', 'res_id': ticket.id,
+                                                'public': False, 'access_token': False})
+            ticket.message_post.assert_called_once()
+
+    def test_photo_copy_refuses_unrelated_ticket_or_moved_attachment(self):
+        ticket = self._saved_photos_and_ticket()
+        with patch.object(type(self.assistant), '_helpdesk_tool_available', return_value=True), \
+                patch.object(type(self.call), '_telnyx_photo_destination', return_value=ticket), \
+                patch.object(type(self.env['ir.attachment']), 'copy') as copy:
+            attach = self.call._attach_telnyx_photos
+            self.assertFalse(attach(self.assistant, 77, self.call.caller))
+            self.assertFalse(attach(self.assistant, ticket.id, '+12025550007'))
+            for field, value in (('company_id', False), ('partner_id', False), ('partner_phone', '+12025550008')):
+                with patch.object(ticket, field, value):
+                    self.assertFalse(attach(self.assistant, ticket.id, self.call.caller))
+            self.call.telnyx_service_photos[:1].write({'res_id': self.call.partner.id, 'res_model': 'res.partner'})
+            self.assertFalse(attach(self.assistant, ticket.id, self.call.caller))
+            self.assertFalse(self.call.telnyx_photo_ticket)
+            copy.assert_not_called()
+            ticket.message_post.assert_not_called()

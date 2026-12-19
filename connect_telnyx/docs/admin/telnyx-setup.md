@@ -1765,3 +1765,9 @@ incur provider charges. Check **Messages** for the receipt. An unconfirmed
 status means the provider may have accepted the reply. If only history is
 unconfirmed, the message was accepted but the assistant may lack context.
 Check both delivery and history in Telnyx before resending or resuming AI.
+
+After changing the deployed assistant version, choose **Review profile**
+again before starting or taking over chats. Treat an error alongside a
+message ID as unconfirmed delivery. When copying photos to Helpdesk, Connect
+checks that the originals still belong to the call and are private. Only
+the ticket returned by Odoo for this caller can receive the copies.

@@ -410,7 +410,7 @@ class WhatsAppInitiation(models.Model):
         plan = self._inspect(settings)
         if (not self._prepared(plan) or not plan['connected']
                 or any(plan.get(key) != self.review.get(key) for key in
-                       ('profile', 'assistant', 'numbers', 'rcs', 'whatsapp', 'waba', 'template'))):
+                       ('profile', 'assistant', 'version', 'numbers', 'rcs', 'whatsapp', 'waba', 'template'))):
             raise UserError('Review the current profile, assistant and senders before continuing.')
         return plan
 

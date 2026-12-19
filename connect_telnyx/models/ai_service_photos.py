@@ -141,11 +141,12 @@ class Assistant(models.Model):
     def _execute_tool(self, tool_name, payload, call_control_id=None):
         if tool_name not in TOOLS:
             result = super()._execute_tool(tool_name, payload, call_control_id)
-            if (tool_name == 'upsert_helpdesk_ticket' and result.get('ticket_id')
-                    and payload.get('attach_service_photos') is True):
+            if (tool_name == 'upsert_helpdesk_ticket' and result.get('ok') is True
+                    and result.get('ticket_id') and payload.get('attach_service_photos') is True):
                 call = self.env['connect.call']._telnyx_call_for_sid(call_control_id)
-                result['photos_attached'] = call._attach_telnyx_photos(
-                    self.sudo(), result['ticket_id'], payload.get('phone'))
+                result['photos_attached'] = bool(call and call.telnyx_call_sid == call_control_id
+                                                 and call._attach_telnyx_photos(
+                                                     self.sudo(), result['ticket_id'], payload.get('phone')))
             return result
         if not isinstance(payload, dict) or set(payload) != {'confirmed'} or payload['confirmed'] is not True:
             return {'ok': False, 'error': 'confirmation_required'}
@@ -255,16 +256,25 @@ class Call(models.Model):
         self._photo_ledger(item['id'], len(urls), incoming=False)
         return {'ok': True, 'status': 'submitted', 'count': len(urls)}
 
+    def _telnyx_photo_destination(self, ticket_id):
+        # The optional Helpdesk bridge owns the lookup and ticket creation.
+        return self.env['helpdesk.ticket'].sudo().browse(ticket_id).exists()
+
     def _attach_telnyx_photos(self, assistant, ticket_id, requested_phone):
-        if (not self or not self.telnyx_service_photos or not self._service_photo_route(assistant)
+        if (not self or type(ticket_id) is not int or ticket_id < 1
+                or self.telnyx_photo_status != 'saved' or not self.telnyx_service_photos
+                or not self._service_photo_route(assistant)
                 or not assistant._messaging_profile().keep_service_photos
                 or (requested_phone and requested_phone != self.caller)
                 or not assistant._helpdesk_tool_available()):
             return False
-        ticket = self.env['helpdesk.ticket'].sudo().browse(ticket_id).exists()
-        if (not ticket or ticket.company_id != self._telnyx_route_company()
-                or not self.partner or ticket.partner_id != self.partner
-                or ticket.partner_phone != self.caller or (self.ticket and self.ticket != ticket)):
+        ticket = self._telnyx_photo_destination(ticket_id)
+        if (not ticket or ticket._name != 'helpdesk.ticket' or ticket.id != ticket_id
+                or ticket.company_id != self._telnyx_route_company()
+                or not self.partner or ticket.partner_id != self.partner or ticket.partner_phone != self.caller
+                or ('ticket' in self._fields and self.ticket and self.ticket != ticket)
+                or any(image.public or image.res_model != self._name or image.res_id != self.id
+                       for image in self.telnyx_service_photos)):
             return False
         if self.telnyx_photo_ticket:
             return self.telnyx_photo_ticket == ticket.id

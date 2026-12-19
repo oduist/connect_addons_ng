@@ -220,7 +220,7 @@ class Chat(models.Model):
             result = settings._telnyx_api_request('POST', path, payload=payload, idempotency_key=key, timeout=12)
             data = result.get('data') if isinstance(result, dict) else None
             sid = identifier(data.get('id') if isinstance(data, dict) else None)
-            if (data.get('type', payload['type']) != payload['type']
+            if (data.get('errors') or data.get('type', payload['type']) != payload['type']
                     or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid
                     or messages.search_count([('message_sid', '=', sid)], limit=1)):
                 raise UserError('Unexpected message receipt.')
