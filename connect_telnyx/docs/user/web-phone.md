@@ -12,6 +12,13 @@ button to unmute it. **End Call** also works while on hold.
 If the phone reports a failed request, check the **On hold** indicator
 before speaking or trying again.
 
+## Accept a call from an assistant
+
+If the assistant asks whether you can take the call, wait for the question
+and answer clearly. Say yes to speak to the caller or decline to send them
+back to the assistant. Silence until the deadline also returns the caller.
+The caller hears ringback during this private exchange.
+
 ## Missed calls with a shared receptionist
 
 In **Call Settings**, select **AI Assistant** for the default action or for

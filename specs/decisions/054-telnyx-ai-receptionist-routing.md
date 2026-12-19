@@ -123,3 +123,21 @@ Phone numbers identify neither a recipient nor a conversation. Suppress
 caller history on shared assistants and keep their conversations out of
 other assistants' memory queries. Tie requests and media to verified call
 and conversation identifiers, preserving company and contact access rules.
+
+## Explicit acceptance of a human transfer
+
+A private briefing alone cannot establish consent. An administrator may request
+[Telnyx warm transfer acceptance](https://developers.telnyx.com/docs/inference/ai-assistants/warm-transfer-acceptance)
+on an assistant's managed Transfer tool. Always send both `enabled` and
+`require_acceptance` in this mode and keep the consult private. An unsupported
+consult must return the caller to the assistant. The documented launch path is
+a single-party `ai_assistant_start` call. TeXML deployments must verify this
+capability with their provider. Keep existing receptionists on briefing only.
+
+Before disclosing dynamic destinations for a strict transfer, read the current
+assistant (including the shared Transfer tool) within the existing registration
+budget. Omit destinations on timeout, a mismatched release, missing settings,
+or any ambiguous configuration. This also covers a locally saved change before
+the next manual push and a provider-side edit after a push. Retain the normal
+SIP lookup fallback only after this check. Do not retry a refused transfer or
+create a callback without caller confirmation.

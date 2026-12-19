@@ -135,6 +135,12 @@ that includes confirmed identity, reason, context and next step. The default
 `warm_transfer_message_delay_ms = 2000` delays that private audio after answer
 so a WebRTC media path can settle. Setting it to `0` publishes `null` and
 restores immediate playback as the documented rollback for the experiment.
+With `require_transfer_acceptance`, the shared tool requests a private consult
+with `require_acceptance=true` and `transfer_acceptance_timeout` (10–600 s).
+The variables webhook checks the deployed version, single shared dynamic
+Transfer tool, strict options and absence of traffic splitting before it
+reveals a target. Both GETs use one-second timeouts within the existing
+lookup budget. Turning the option off sends explicit false flags (ADR-054).
 The variables webhook checks each candidate's live telephony-credential
 registration status with a three-second shared lookup budget. Offline devices
 are omitted. API errors or an exhausted budget leave a configured fallback.

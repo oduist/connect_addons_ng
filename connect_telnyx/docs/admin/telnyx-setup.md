@@ -74,6 +74,21 @@ recipient with the confirmed caller name, reason, relevant context, and agreed
 next step. If no recipient is registered, the assistant offers to register the
 request instead.
 
+**Require the recipient to accept** asks the employee privately whether to
+take the call. Under **Calling**, choose 10 to 600 seconds (default 60) from
+the start of the consult. Save and push the assistant. Refusal, silence or an
+unsupported consult sends the caller back to the assistant. The assistant
+offers to take a message and asks before requesting a callback. Turning the
+option off and pushing again restores briefing only.
+
+Telnyx documents [acceptance](https://developers.telnyx.com/docs/inference/ai-assistants/warm-transfer-acceptance)
+for a single caller with `ai_assistant_start`. First test your TeXML route with
+a colleague who accepts, declines, then stays silent on three separate calls.
+Do not enable it for production until those tests succeed. Odoo withholds
+destinations while it cannot confirm the strict tool and active version,
+including during a traffic split. If transfers stop, finish any rollout and
+check the deployed assistant version and tool.
+
 **Warm Transfer Message Delay** defaults to `2000` ms. It gives a newly
 answered WebRTC call time to establish its media path before Telnyx plays the
 private briefing. Treat this as a reversible compatibility setting: if a test

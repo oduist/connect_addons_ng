@@ -1091,3 +1091,75 @@ class TestTelnyxAICompany(TelnyxAssistantCommon):
         self.assertFalse(self.assistant._execute_tool('lookup_contact', {}, channel.sid)['found'])
         wrong = self.Assistant.create({'name': 'Another agent', 'sid': 'other-agent'})
         self.assertFalse(wrong._execute_tool('lookup_contact', {}, channel.sid)['ok'])
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxAcceptance(TelnyxAssistantCommon):
+
+    def setUp(self):
+        super().setUp()
+        self.employee = self._create_web_phone_user('acceptance_manager')
+        self.assistant.write({
+            'manager': self.employee.id, 'transfer_enabled': True,
+            'check_registration_before_transfer': False,
+            'transfer_tool_sid': 'tool-acceptance', 'version_id': 'v-acceptance',
+        })
+
+    def deployed(self):
+        tool = dict(self.assistant._transfer_tool_payload(), shared=True)
+        return {'id': self.assistant.sid, 'version_id': self.assistant.version_id,
+                'tools': [tool]}
+
+    def test_strict_tool_and_normal_rollback(self):
+        self.assistant.write({'require_transfer_acceptance': True,
+                              'transfer_acceptance_timeout': 45})
+        params = self.assistant._transfer_tool_payload()['transfer']
+        self.assertEqual(params['warm_transfer_acceptance'], {
+            'enabled': True, 'require_acceptance': True, 'timeout_secs': 45,
+            'end_user_target_context_mode': 'private',
+        })
+        self.assertIn('explicit yes', params['warm_transfer_instructions'])
+        self.assertIn('return to the caller', self.assistant._effective_instructions())
+        self.assertEqual(params['voicemail_detection']['on_voicemail_detected']['action'],
+                         'stop_transfer')
+        self.assistant.require_transfer_acceptance = False
+        with patch.object(Settings, '_telnyx_api_request', autospec=True) as request:
+            self.assistant._sync_transfer_tool()
+            self.assertEqual(request.call_args.args[1:3], ('PATCH', 'ai/tools/tool-acceptance'))
+            rollback = request.call_args.kwargs['payload']['transfer']['warm_transfer_acceptance']
+            self.assertFalse(rollback['enabled'])
+            self.assertFalse(rollback['require_acceptance'])
+            self.assertTrue(self.assistant._transfer_targets()[0])
+            self.assertEqual(request.call_count, 1)
+
+    def test_only_verified_tool_releases_destination(self):
+        self.assistant.require_transfer_acceptance = True
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
+                          side_effect=[{'data': self.deployed()}, None]) as request:
+            targets, _missing = self.assistant._transfer_targets()
+            self.assertEqual(len(targets), 1)
+            self.assertIn('client-acceptance_manager', targets[0]['to'])
+            self.assertEqual([c.args[1] for c in request.call_args_list], ['GET', 'GET'])
+            self.assertTrue(request.call_args.kwargs['allow_missing'])
+
+    def test_drift_or_provider_failure_hides_targets(self):
+        self.assistant.require_transfer_acceptance = True
+        for changes in ({'enabled': False}, {'require_acceptance': False},
+                        {'end_user_target_context_mode': 'shared'}, {'timeout_secs': 90}):
+            remote = self.deployed()
+            remote['tools'][0]['transfer']['warm_transfer_acceptance'].update(changes)
+            with self.subTest(changes=changes), patch.object(
+                    Settings, '_telnyx_api_request', return_value=remote):
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+        for responses in ([ValidationError('unreachable')], [self.deployed(), {'rules': []}],
+                          [dict(self.deployed(), version_id='other')], [{}],
+                          [dict(self.deployed(), tools=self.deployed()['tools'] * 2)]):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=responses):
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+
+    def test_timeout_limits(self):
+        for timeout in (0, 9, 601):
+            with self.assertRaises(ValidationError):
+                self.assistant.transfer_acceptance_timeout = timeout
+        for timeout in (10, 600):
+            self.assistant.transfer_acceptance_timeout = timeout

@@ -145,7 +145,8 @@ REMOTE_FIELDS = {
     "structured_intake", "callback_employee", "enable_helpdesk_tools", "active", "receptionist_mode",
     "transfer_enabled", "manager", "transfer_callflows",
     "check_registration_before_transfer", "warm_transfer_instructions",
-    "warm_transfer_message_delay_ms",
+    "warm_transfer_message_delay_ms", "require_transfer_acceptance",
+    "transfer_acceptance_timeout",
 }
 
 
@@ -335,6 +336,14 @@ class TelnyxAIAssistant(models.Model):
     warm_transfer_instructions = fields.Text(
         required=True, default=DEFAULT_WARM_TRANSFER_INSTRUCTIONS,
     )
+    require_transfer_acceptance = fields.Boolean(
+        string="Require the recipient to accept",
+        help="Ask the recipient privately. On refusal, silence or an unsupported "
+             "consult, return the caller to the assistant.",
+    )
+    transfer_acceptance_timeout = fields.Integer(
+        string="Time to accept (seconds)", default=60, required=True,
+    )
     warm_transfer_message_delay_ms = fields.Integer(
         string="Warm Transfer Message Delay (ms)",
         default=2000,
@@ -451,6 +460,12 @@ class TelnyxAIAssistant(models.Model):
                         "'{}' must be between 0 and {} seconds.".format(
                             rec._fields[name].string, MAX_TURN_TAKING_SECS)
                     )
+
+    @api.constrains("transfer_acceptance_timeout")
+    def _check_transfer_acceptance_timeout(self):
+        for rec in self:
+            if not 10 <= rec.transfer_acceptance_timeout <= 600:
+                raise ValidationError("Allow 10 to 600 seconds for transfer acceptance.")
 
     @api.constrains("warm_transfer_message_delay_ms")
     def _check_warm_transfer_message_delay(self):
@@ -815,6 +830,13 @@ class TelnyxAIAssistant(models.Model):
             "once and end the call with the hangup tool instead of waiting or "
             "repeating yourself."
         ).format(mode_text)
+        if self.transfer_enabled and self.require_transfer_acceptance:
+            policy += (
+                "\n- Never bridge before the recipient explicitly accepts. "
+                "On refusal, timeout or failed consultation, return to the caller. "
+                "Keep the consultation private and offer to take a message or "
+                "request a callback. Wait for the caller's consent."
+            )
         if self.sudo().callback_employee:
             policy += (
                 "\n- For a human callback, confirm the caller wants a call on this same number. "
@@ -834,18 +856,64 @@ class TelnyxAIAssistant(models.Model):
             return bool(self.manager)
         return bool(self.transfer_callflows)
 
+    def _transfer_acceptance(self):
+        self.ensure_one()
+        return {
+            "enabled": self.require_transfer_acceptance,
+            "require_acceptance": self.require_transfer_acceptance,
+            "end_user_target_context_mode": "private",
+            "timeout_secs": self.transfer_acceptance_timeout,
+        }
+
+    def _strict_transfer_ready(self):
+        """Check the actual deployed tool before providing any SIP addresses."""
+        self.ensure_one()
+        if not (self.sid and self.version_id and self.transfer_tool_sid):
+            return False
+        path = "ai/assistants/{}".format(self.sid)
+        api_request = self.env["connect.settings"]._telnyx_api_request
+        try:
+            remote = self._unwrap(api_request("GET", path, timeout=1))
+            if (not isinstance(remote, dict) or remote.get("id") != self.sid
+                    or remote.get("version_id") != self.version_id
+                    or not isinstance(remote.get("tools"), list)):
+                return False
+            transfers = [t for t in remote["tools"]
+                         if isinstance(t, dict) and t.get("type") == "transfer"]
+            if len(transfers) != 1 or transfers[0].get("shared") is not True:
+                return False
+            transfer = transfers[0].get("transfer")
+            if not isinstance(transfer, dict) or transfer.get("targets") != "{{transfer_targets}}":
+                return False
+            option = transfer.get("warm_transfer_acceptance")
+            if (not isinstance(option, dict) or option.get("enabled") is not True
+                    or option.get("require_acceptance") is not True
+                    or option.get("end_user_target_context_mode", "private") != "private"
+                    or option.get("timeout_secs", 60) != self.transfer_acceptance_timeout):
+                return False
+            # A traffic split may select another revision with different tools.
+            return api_request("GET", path + "/canary-deploys", timeout=1,
+                               allow_missing=True) is None
+        except UserError:
+            logger.warning("Cannot confirm recipient acceptance for assistant %s", self.id)
+            return False
+
     def _transfer_tool_payload(self):
         self.ensure_one()
+        briefing = (self.warm_transfer_instructions or "").strip() or DEFAULT_WARM_TRANSFER_INSTRUCTIONS
+        if self.require_transfer_acceptance:
+            briefing += (
+                " Ask if the recipient accepts the call. Wait for an explicit yes "
+                "before completing the transfer. Never treat silence as agreement."
+            )
         return {
             "type": "transfer",
             "display_name": "Odoo warm transfer - {}".format(self.name),
             "transfer": {
                 "targets": "{{transfer_targets}}",
                 "from": "{{telnyx_agent_target}}",
-                "warm_transfer_instructions": (
-                    self.warm_transfer_instructions
-                    or DEFAULT_WARM_TRANSFER_INSTRUCTIONS
-                ),
+                "warm_transfer_instructions": briefing,
+                "warm_transfer_acceptance": self._transfer_acceptance(),
                 "warm_message_delay_ms": (
                     self.warm_transfer_message_delay_ms or None
                 ),
@@ -1310,6 +1378,8 @@ class TelnyxAIAssistant(models.Model):
         seen = set()
         # Reserve part of the five-second variables webhook for Odoo work.
         deadline = monotonic() + 3
+        if self.require_transfer_acceptance and not self._strict_transfer_ready():
+            return [], []
         for label, user in self._transfer_users():
             if call and not user._telnyx_eligible_for_call(call):
                 continue

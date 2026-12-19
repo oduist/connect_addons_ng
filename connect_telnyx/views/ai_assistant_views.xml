@@ -101,6 +101,17 @@
                                            invisible="not transfer_enabled"/>
                                     <field name="warm_transfer_message_delay_ms"
                                            invisible="not transfer_enabled"/>
+                                    <field name="require_transfer_acceptance"
+                                           invisible="not transfer_enabled"/>
+                                    <field name="transfer_acceptance_timeout"
+                                           invisible="not transfer_enabled or not require_transfer_acceptance"/>
+                                    <div class="text-muted" colspan="2"
+                                         invisible="not transfer_enabled or not require_transfer_acceptance">
+                                        Telnyx supports private acceptance on single-caller
+                                        ai_assistant_start calls. Test your TeXML route before
+                                        use. Transfers pause if the active settings cannot be
+                                        confirmed or a version rollout is running.
+                                    </div>
                                 </group>
                                 <group string="SIP / WebRTC Extension">
                                     <field name="domain"/>
