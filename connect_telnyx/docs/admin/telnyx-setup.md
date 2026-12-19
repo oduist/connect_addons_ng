@@ -1742,3 +1742,19 @@ Incoming chats on that profile stay in Telnyx. Connect does not create a
 contact or add the conversation to unrelated customer records. Other RCS
 agents still receive their messages in Connect, including the agent address
 and the text from the RCS message body.
+
+### Human replies in WhatsApp and RCS
+
+Only a Connect administrator with access to the profile's company can take
+a conversation. The change applies to one active conversation. The same
+operator must return it to the assistant. If the chat is already paused
+outside Connect, check it in Telnyx. Chats with an uncertain address,
+multiple current conversations for the same pair or an expired inactivity
+window are unavailable. History is read from Telnyx and excludes tool data.
+
+An operator reply uses the original sender and customer. WhatsApp requires
+an open customer service window. RCS never falls back to SMS. Messages can
+incur provider charges. Check **Messages** for the receipt. An unconfirmed
+status means the provider may have accepted the reply. If only history is
+unconfirmed, the message was accepted but the assistant may lack context.
+Check both delivery and history in Telnyx before resending or resuming AI.

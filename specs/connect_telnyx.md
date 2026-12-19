@@ -1643,3 +1643,21 @@ check both the connected profile ID and the receiving endpoint. Either match
 keeps the message out of the shared ledger. Ordinary RCS messages read
 `to[].agent_id` and `body.text`. Delivery status requires a nonempty message
 ID. Ordinary channel composers reject connected AI senders before SDK calls.
+
+### Operator handover (ADR-089)
+
+The existing administrator profile implements `list_assistant_chats`,
+`read_assistant_chat`, `set_assistant_chat_mode` and `reply_assistant_chat`.
+List at most 50 recent conversations per selected address. Require matched
+assistant, native channel, agent address, E.164 customer, inactivity window
+and any declared profile. Compare the detail with a fresh filtered list.
+Only one live match can be opened. Expose up to 30 plain customer, assistant
+or operator turns. Skip tools, system prompts and arbitrary metadata.
+
+Changes serialize with a transaction advisory lock and a revision bound to
+both endpoints, last activity and mode. PUT the per-conversation AI pause and
+opaque operator marker, then read both back. Only that operator can reply or
+release. Check the WhatsApp window and the current conversation again before
+dispatch. Use native WhatsApp or RCS, then append one manual history turn.
+No SMS fallback. Protect the content-free `connect.message` delivery receipt
+with company and admin rules. Reusing the same turn cannot resubmit a reply.

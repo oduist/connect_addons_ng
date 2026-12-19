@@ -1,0 +1,263 @@
+"""Read and hand over one Telnyx conversation without copying its history."""
+from datetime import datetime, timedelta, timezone
+import re
+
+from odoo import api, fields, models, tools
+from odoo.exceptions import AccessError, UserError, ValidationError
+
+from .ai_messaging import ADMIN, PROFILE, identifier, resource
+from .ai_results import IDENTIFIER
+
+
+CHANNELS = {'whatsapp': 'WhatsApp', 'whatsapp_chat': 'WhatsApp', 'rcs': 'RCS', 'rcs_chat': 'RCS'}
+ADDRESS = re.compile(r'\+[1-9][0-9]{7,14}')
+CHAT_RECEIPT = {'telnyx_operator_request', 'telnyx_operator_company', 'telnyx_operator_conversation',
+                'telnyx_operator_history'}
+STALE = 'The chat has changed or expired. Refresh the conversation before continuing.'
+
+
+def timestamp(raw):
+    if not isinstance(raw, str) or len(raw) > 40:
+        return None
+    try:
+        value = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+        return value.astimezone(timezone.utc) if value.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def rows(response):
+    if not isinstance(response, dict) or not isinstance(response.get('data'), list):
+        raise UserError('Telnyx did not return a list of conversations or messages.')
+    return response['data']
+
+
+class Chat(models.Model):
+    _inherit = PROFILE
+
+    def action_open_chats(self):
+        self._admin()
+        if self.state != 'active' or not (self.whatsapp_id or self.rcs_id):
+            raise UserError('Connect a WhatsApp or RCS sender first.')
+        return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.live_chats',
+                'name': 'Assistant chats', 'params': {'profile': self.id, 'name': self.name}}
+
+    def _chat_owner(self, conversation):
+        # The carrier receives an opaque marker instead of the employee name.
+        return tools.hmac(self.sudo().env, 'connect.telnyx.operator', (self.id, conversation, self.env.uid))
+
+    def _chat_info(self, item, plan):
+        if not isinstance(item, dict) or not isinstance(item.get('metadata'), dict):
+            return None
+        meta = item['metadata']
+        sid = item.get('id')
+        channel = CHANNELS.get(str(meta.get('telnyx_conversation_channel')))
+        customer = meta.get('telnyx_end_user_target')
+        sender = meta.get('telnyx_agent_target')
+        activity = timestamp(item.get('last_message_at'))
+        now = datetime.now(timezone.utc)
+        if (not channel or not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid)
+                or meta.get('assistant_id') != plan['assistant']
+                or any(k in meta and meta[k] != plan['profile'] for k in (
+                    'messaging_profile_id', 'telnyx_messaging_profile_id'))
+                or any(meta.get(k) for k in ('call_control_id', 'call_leg_id', 'telnyx_call_control_id'))
+                or not isinstance(customer, str) or not ADDRESS.fullmatch(customer) or customer == sender
+                or not sender or sender != (self.whatsapp_id.number if channel == 'WhatsApp' else plan['rcs'])
+                or not activity or not now - timedelta(minutes=self.idle_minutes) < activity <= now + timedelta(seconds=30)):
+            return None
+        paused = meta.get('ai_disabled', False)
+        if paused is False or paused == 'false':
+            mode = 'ai'
+        elif paused is True or paused == 'true':
+            mode = 'mine' if meta.get('odoo_operator') == self._chat_owner(sid) else 'other'
+        else:
+            return None
+        at = activity.isoformat()
+        revision = tools.hmac(self.sudo().env, 'connect.telnyx.chat.revision',
+                              (self.id, sid, channel, sender, customer, plan['assistant'], at, mode))
+        return {'id': sid, 'channel': channel, 'sender': sender, 'customer': customer,
+                'updated': at, 'mode': mode, 'revision': revision}
+
+    def _chat_candidates(self, settings, plan, sender, customer=None):
+        since = datetime.now(timezone.utc) - timedelta(minutes=self.idle_minutes)
+        params = {
+            'metadata->assistant_id': 'eq.' + plan['assistant'],
+            'metadata->telnyx_agent_target': 'eq.' + sender,
+            'last_message_at': 'gte.' + since.isoformat(), 'order': 'last_message_at.desc', 'limit': 50,
+        }
+        if customer:
+            params['metadata->telnyx_end_user_target'] = 'eq.' + customer
+        reply = settings._telnyx_api_request('GET', 'ai/conversations', params=params, timeout=8)
+        return [chat for item in rows(reply)[:50] if (chat := self._chat_info(item, plan))
+                and chat['sender'] == sender and (not customer or chat['customer'] == customer)]
+
+    def _chat_access(self, *, change=False):
+        settings = self._admin()
+        if change:
+            # Serialize local operators. A remote operator is checked by the
+            # read-back of the carrier's metadata, also just before sending.
+            self.env.cr.execute('SELECT pg_try_advisory_xact_lock(hashtext(%s), %s)', [PROFILE, self.id])
+            if not self.env.cr.fetchone()[0]:
+                raise UserError('Another operator is updating this profile. Refresh in a moment.')
+        plan = self._active_channel(settings, 'whatsapp' if self.whatsapp_id else 'rcs')
+        return settings, plan
+
+    def list_assistant_chats(self):
+        settings, plan = self._chat_access()
+        found = {}
+        for sender in (self.whatsapp_id.number, plan['rcs']):
+            if sender:
+                for chat in self._chat_candidates(settings, plan, sender):
+                    found[chat['id']] = chat
+        return sorted(found.values(), key=lambda row: row['updated'], reverse=True)
+
+    def _current_chat(self, settings, plan, conversation, revision=None):
+        sid = identifier(conversation)
+        response = settings._telnyx_api_request('GET', 'ai/conversations/' + sid, timeout=8)
+        info = self._chat_info(resource(response, sid), plan)
+        if not info or (revision is not None and revision != info['revision']):
+            raise UserError(STALE)
+        matches = self._chat_candidates(settings, plan, info['sender'], info['customer'])
+        matches = [chat for chat in matches if chat['channel'] == info['channel']]
+        if len(matches) != 1 or matches[0]['revision'] != info['revision']:
+            raise UserError('No unique, current conversation for this address. Check the chat in Telnyx.')
+        return info
+
+    def _chat_messages(self, settings, sid):
+        path = 'ai/conversations/%s/messages' % sid
+
+        def page(number):
+            return settings._telnyx_api_request('GET', path, params={
+                'page[number]': number, 'page[size]': 50}, timeout=8)
+
+        first = page(1)
+        messages = rows(first)[:50]
+        meta = first.get('meta')
+        count = meta.get('total_pages') if isinstance(meta, dict) else None
+        if type(count) is not int or not 0 <= count <= 100000:
+            raise UserError('Chat history is incomplete. Check this conversation in Telnyx.')
+        if count > 1:
+            messages += rows(page(count))[:50]
+        turns = []
+        for turn in messages:
+            if not isinstance(turn, dict) or turn.get('role') not in ('user', 'assistant') or turn.get('tool_calls'):
+                continue
+            body = turn.get('text')
+            if not isinstance(body, str) or not body.strip():
+                continue
+            at = timestamp(turn.get('sent_at')) or timestamp(turn.get('created_at'))
+            details = turn.get('metadata')
+            operator = isinstance(details, dict) and details.get('odoo_reply') == 'true'
+            role = 'operator' if operator and turn['role'] == 'assistant' else turn['role']
+            turns.append({'role': role, 'text': body[:2000] + ('…' if len(body) > 2000 else ''),
+                          'at': at.isoformat() if at else ''})
+        turns.sort(key=lambda t: t['at'])
+        return turns[-30:]
+
+    def read_assistant_chat(self, conversation):
+        settings, plan = self._chat_access()
+        chat = self._current_chat(settings, plan, conversation)
+        chat['messages'] = self._chat_messages(settings, chat['id'])
+        return chat
+
+    def set_assistant_chat_mode(self, conversation, revision, mode):
+        if mode not in ('mine', 'ai') or not isinstance(revision, str):
+            raise ValidationError('Choose an operator or assistant from the current chat.')
+        settings, plan = self._chat_access(change=True)
+        chat = self._current_chat(settings, plan, conversation, revision)
+        if (chat['mode'], mode) not in (('ai', 'mine'), ('mine', 'ai')):
+            raise UserError('Only the operator who took this conversation can return it to the assistant.')
+        paused = mode == 'mine'
+        settings._telnyx_api_request('PUT', 'ai/conversations/' + chat['id'], payload={
+            'metadata': {'ai_disabled': 'true' if paused else 'false',
+                         'odoo_operator': self._chat_owner(chat['id']) if paused else 'released'},
+        }, timeout=8)
+        current = self._current_chat(settings, plan, chat['id'])
+        if current['mode'] != mode or any(current[k] != chat[k] for k in ('sender', 'customer', 'channel')):
+            raise UserError('Telnyx did not confirm the requested mode. Refresh before replying.')
+        return current
+
+    def _chat_payload(self, settings, chat, text):
+        sender, customer = chat['sender'], chat['customer']
+        if chat['channel'] == 'WhatsApp':
+            result = settings._telnyx_api_request(
+                'GET', 'whatsapp/phone_numbers/%s/conversation_window' % sender,
+                params={'destination_number': customer}, timeout=8)
+            window = result.get('data') if isinstance(result, dict) else None
+            if not isinstance(window, dict) or window.get('window_active') is not True:
+                raise UserError('There is no open WhatsApp service window. Wait for a new customer message.')
+            return 'messages/whatsapp', {
+                'type': 'WHATSAPP', 'from': sender, 'to': customer,
+                'whatsapp_message': {'type': 'text', 'text': {'body': text}},
+            }
+        return 'messages/rcs', {
+            'type': 'RCS', 'agent_id': sender, 'to': customer, 'messaging_profile_id': self.profile_sid,
+            'agent_message': {'content_message': {'text': text}},
+        }
+
+    def reply_assistant_chat(self, conversation, revision, text):
+        if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1500 or not isinstance(revision, str):
+            raise ValidationError('Enter an operator reply of up to 1500 characters.')
+        settings, plan = self._chat_access(change=True)
+        self.env['oduist.license'].check_license('connect', silent=False)
+        chat = self._current_chat(settings, plan, conversation, revision)
+        if chat['mode'] != 'mine':
+            raise UserError('Take over this chat and wait for confirmation before replying.')
+        # One delivery per observed turn, even after a timeout in a second tab.
+        key = tools.hmac(self.sudo().env, 'connect.telnyx.operator.reply', (self.id, conversation, revision))
+        messages = self.env['connect.message'].sudo()
+        if messages.search_count([('telnyx_operator_request', '=', key)], limit=1):
+            raise UserError('A reply already has a receipt. Check Messages before sending another one.')
+        path, payload = self._chat_payload(settings, chat, text.strip())
+        self._current_chat(settings, plan, conversation, revision)
+        receipt = messages.create({
+            'message_type': chat['channel'], 'from_number': chat['sender'], 'to_number': chat['customer'],
+            'sender_user': self.env.uid, 'status': 'unconfirmed', 'body': 'Operator reply',
+            'telnyx_operator_request': key, 'telnyx_operator_company': self.company_id.id,
+            'telnyx_operator_conversation': conversation,
+        })
+        try:
+            result = settings._telnyx_api_request('POST', path, payload=payload, idempotency_key=key, timeout=12)
+            data = result.get('data') if isinstance(result, dict) else None
+            sid = identifier(data.get('id') if isinstance(data, dict) else None)
+            if (data.get('type', payload['type']) != payload['type']
+                    or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid
+                    or messages.search_count([('message_sid', '=', sid)], limit=1)):
+                raise UserError('Unexpected message receipt.')
+        except UserError:
+            return {'status': 'unconfirmed'}
+        receipt.write({'status': 'sent', 'message_sid': sid})
+        try:
+            # This endpoint adds history only. The chat endpoint would generate
+            # an assistant response and potentially contact the customer twice.
+            settings._telnyx_api_request('POST', 'ai/conversations/%s/message' % conversation,
+                                         payload={'role': 'assistant', 'name': 'Operator', 'content': text.strip(),
+                                                  'sent_at': datetime.now(timezone.utc).isoformat(),
+                                                  'metadata': {'odoo_reply': 'true', 'message_id': sid}},
+                                         idempotency_key='history-' + key, timeout=8)
+        except UserError:
+            return {'status': 'history_unconfirmed'}
+        receipt.telnyx_operator_history = True
+        return {'status': 'sent'}
+
+
+class OperatorReceipt(models.Model):
+    _inherit = 'connect.message'
+
+    telnyx_operator_request = fields.Char(copy=False, readonly=True, index='btree_not_null', groups=ADMIN)
+    telnyx_operator_company = fields.Many2one('res.company', copy=False, readonly=True, groups=ADMIN,
+                                             ondelete='restrict')
+    telnyx_operator_conversation = fields.Char('Operator conversation ID', groups=ADMIN, readonly=True, copy=False)
+    telnyx_operator_history = fields.Boolean('Added to assistant history', groups=ADMIN, readonly=True, copy=False)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su and any(CHAT_RECEIPT.intersection(vals) for vals in vals_list):
+            raise AccessError('Only Telnyx can create a chat receipt.')
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su and (CHAT_RECEIPT.intersection(vals)
+                                or any(self.sudo().mapped('telnyx_operator_request'))):
+            raise AccessError('Operator receipts are read-only.')
+        return super().write(vals)

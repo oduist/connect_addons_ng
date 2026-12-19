@@ -1,0 +1,211 @@
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from odoo.exceptions import AccessError, UserError
+from odoo.tests import tagged
+
+from .test_ai_messaging import MessagingCase
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxOperatorChat(MessagingCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable()
+        self.writes.clear()
+        self.now = datetime.now(timezone.utc)
+        self.customer = '+12025550073'
+        self.wa_chat = self.chat('conversation-a', 'whatsapp_chat', self.wa.number)
+        self.rcs_chat = self.chat('conversation-b', 'rcs_chat', self.rcs.agent_id)
+        self.path = 'ai/conversations/conversation-a'
+        self.provider['ai/conversations'] = [self.wa_chat, self.rcs_chat]
+        self.provider[self.path] = self.wa_chat
+        self.provider['ai/conversations/conversation-b'] = self.rcs_chat
+        self.provider[self.path + '/messages'] = [
+            {'role': 'user', 'text': 'Can I book?', 'sent_at': self.now.isoformat()},
+            {'role': 'assistant', 'text': 'Welcome', 'sent_at': (self.now - timedelta(seconds=2)).isoformat()},
+            {'role': 'tool', 'text': 'Customer records'},
+            {'role': 'assistant', 'text': 'Internal actions', 'tool_calls': [{'id': 'private'}]},
+            {'role': 'system', 'text': 'Internal prompt'},
+        ]
+        self.window = 'whatsapp/phone_numbers/%s/conversation_window' % self.wa.number
+        self.provider[self.window] = {'window_active': True}
+        self.provider['messages/whatsapp'] = {'id': 'whatsapp-receipt'}
+        self.provider['messages/rcs'] = {'id': 'rcs-receipt'}
+        self.noop = False
+        self.fail_history = False
+        check = patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)
+        check.start()
+        self.addCleanup(check.stop)
+
+    def chat(self, sid, channel, sender):
+        return {'id': sid, 'last_message_at': self.now.isoformat(), 'metadata': {
+            'assistant_id': self.assistant.sid, 'telnyx_conversation_channel': channel,
+            'telnyx_agent_target': sender, 'telnyx_end_user_target': self.customer,
+            'messaging_profile_id': self.profile.profile_sid,
+        }}
+
+    def carrier(self, method, path, **kwargs):
+        if method == 'PUT' and path.startswith('ai/conversations/'):
+            self.writes.append((method, path, kwargs['payload']))
+            if not self.noop:
+                self.provider[path]['metadata'].update(kwargs['payload']['metadata'])
+            return {'data': deepcopy(self.provider[path])}
+        if method == 'POST' and (path.startswith('messages/') or path.endswith('/message')):
+            self.writes.append((method, path, kwargs['payload']))
+            self.assertTrue(kwargs['idempotency_key'])
+            if path.endswith('/message'):
+                if self.fail_history:
+                    raise UserError('Delayed response')
+                return {}
+            return {'data': deepcopy(self.provider[path])}
+        return super().carrier(method, path, **kwargs)
+
+    def take(self, chat=None):
+        sid = (chat or self.wa_chat)['id']
+        info = next(c for c in self.profile.list_assistant_chats() if c['id'] == sid)
+        return self.profile.set_assistant_chat_mode(sid, info['revision'], 'mine')
+
+    def test_only_live_conversations_on_recognized_senders(self):
+        for key, value in (('assistant_id', 'other'), ('telnyx_agent_target', '+12025550079'),
+                           ('telnyx_conversation_channel', 'phone_call'), ('telnyx_end_user_target', 'name'),
+                           ('messaging_profile_id', 'other-profile'), ('call_control_id', 'voice'),
+                           ('ai_disabled', 'unknown')):
+            item = deepcopy(self.wa_chat)
+            item['id'] = 'unrelated-' + key
+            item['metadata'][key] = value
+            self.provider['ai/conversations'].append(item)
+        self.provider['ai/conversations'].extend([
+            dict(self.wa_chat, id='old', last_message_at=(self.now - timedelta(minutes=61)).isoformat()),
+            dict(self.wa_chat, id='malformed', last_message_at='today'), {}, None,
+        ])
+        result = self.profile.list_assistant_chats()
+        self.assertEqual({row['id'] for row in result}, {'conversation-a', 'conversation-b'})
+        self.assertNotIn('metadata', result[0])
+        self.assertNotIn('messages', result[0])
+
+    def test_display_filters_private_turns_and_orders_by_sent_time(self):
+        chat = self.profile.read_assistant_chat('conversation-a')
+        self.assertEqual([m['text'] for m in chat['messages']], ['Welcome', 'Can I book?'])
+        self.assertEqual(chat['mode'], 'ai')
+        with self.assertRaises(UserError):
+            self.profile.read_assistant_chat('../conversation-a')
+
+    def test_foreign_detail_or_second_live_chat_blocks_handover(self):
+        self.provider['ai/conversations'].append(dict(self.wa_chat, id='second-chat'))
+        with self.assertRaises(UserError):
+            self.take()
+        self.provider['ai/conversations'].pop()
+        self.provider[self.path] = self.rcs_chat
+        with self.assertRaises(UserError):
+            self.take()
+        self.assertFalse(self.writes)
+
+    def test_provider_must_confirm_local_operator(self):
+        self.noop = True
+        with self.assertRaisesRegex(UserError, 'did not confirm'):
+            self.take()
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.writes[0][1], self.path)
+
+    def test_take_then_resume_without_touching_neighbor_or_profile(self):
+        info = self.take()
+        self.assertEqual(info['mode'], 'mine')
+        other = self.profile.list_assistant_chats()
+        self.assertEqual(next(row['mode'] for row in other if row['channel'] == 'RCS'), 'ai')
+        result = self.profile.set_assistant_chat_mode(info['id'], info['revision'], 'ai')
+        self.assertEqual(result['mode'], 'ai')
+        self.assertEqual([write[1] for write in self.writes], [self.path, self.path])
+        self.assertEqual([write[2]['metadata']['ai_disabled'] for write in self.writes], ['true', 'false'])
+        self.assertEqual(self.profile.state, 'active')
+
+    def test_external_operator_and_changed_recipient_block_replies(self):
+        chat = self.take()
+        original = self.wa_chat['metadata']
+        original['odoo_operator'] = 'another-operator'
+        other = self.profile.read_assistant_chat(chat['id'])
+        self.assertEqual(other['mode'], 'other')
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(other['id'], other['revision'], 'Private')
+        with self.assertRaises(UserError):
+            self.profile.set_assistant_chat_mode(other['id'], other['revision'], 'ai')
+        original.update(odoo_operator=self.profile._chat_owner(chat['id']),
+                        telnyx_end_user_target='+12025550088')
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Changed address')
+        self.assertEqual(len(self.writes), 1)
+
+    def test_window_required_and_ai_mode_never_sends(self):
+        chat = self.profile.read_assistant_chat('conversation-a')
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Test')
+        chat = self.take()
+        self.provider[self.window]['window_active'] = False
+        with self.assertRaisesRegex(UserError, 'service window'):
+            self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Test')
+        self.assertEqual(self.request.call_args.kwargs['params'], {'destination_number': self.customer})
+        self.assertEqual(len(self.writes), 1)
+
+    def test_operator_reply_sent_once_and_appended_without_inference(self):
+        chat = self.take()
+        text = 'Friday at 10 works.'
+        self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], text), {'status': 'sent'})
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(chat['id'], chat['revision'], text)
+        self.assertEqual([w[1] for w in self.writes], [self.path, 'messages/whatsapp', self.path + '/message'])
+        outbound = self.writes[1][2]
+        self.assertEqual((outbound['from'], outbound['to']), (self.wa.number, self.customer))
+        self.assertEqual(outbound['whatsapp_message']['text']['body'], text)
+        self.assertEqual(self.writes[2][2]['content'], text)
+        receipt = self.env['connect.message'].sudo().search([('message_sid', '=', 'whatsapp-receipt')])
+        self.assertEqual(receipt.telnyx_operator_conversation, chat['id'])
+        self.assertEqual(receipt.telnyx_operator_company, self.env.company)
+        self.assertTrue(receipt.telnyx_operator_history)
+        self.assertNotIn(text, receipt.body)
+
+    def test_rcs_same_agent_no_fallback(self):
+        chat = self.take(self.rcs_chat)
+        self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'RCS only')
+        self.assertEqual(self.writes[1][1], 'messages/rcs')
+        self.assertEqual(self.writes[1][2], {
+            'type': 'RCS', 'messaging_profile_id': self.profile.profile_sid, 'agent_id': self.rcs.agent_id,
+            'to': self.customer, 'agent_message': {'content_message': {'text': 'RCS only'}},
+        })
+        self.assertFalse(any(args.args[1] == self.window for args in self.request.call_args_list))
+
+    def test_lost_receipt_or_history_never_resends(self):
+        chat = self.take()
+        self.provider['messages/whatsapp'] = {}
+        self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Text'),
+                         {'status': 'unconfirmed'})
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Different text')
+        self.assertEqual(len(self.writes), 2)
+        chat = self.take(self.rcs_chat)
+        self.fail_history = True
+        self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Hello'),
+                         {'status': 'history_unconfirmed'})
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Hello')
+        self.assertEqual(len(self.writes), 5)
+
+    def test_staff_cannot_read_private_receipts_or_open_chats(self):
+        user = self._create_connect_user('no_private_chat').user
+        self._grant_group(user, 'connect.group_user')
+        chat = self.take()
+        self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Operator reply')
+        receipt = self.env['connect.message'].sudo().search([('message_sid', '=', 'whatsapp-receipt')])
+        self.assertTrue(receipt)
+        with self.assertRaises(AccessError):
+            receipt.with_user(user).read(['to_number'])
+        staff = self.profile.with_user(user)
+        count = self.request.call_count
+        for method, args in ((staff.action_open_chats, ()), (staff.list_assistant_chats, ()),
+                             (staff.read_assistant_chat, (chat['id'],)),
+                             (staff.set_assistant_chat_mode, (chat['id'], chat['revision'], 'ai')),
+                             (staff.reply_assistant_chat, (chat['id'], chat['revision'], 'Test'))):
+            with self.assertRaises(AccessError):
+                method(*args)
+        self.assertEqual(self.request.call_count, count)

@@ -45,3 +45,4 @@ from . import test_ai_handoff
 from . import test_ai_briefing
 from . import test_ai_messaging
 from . import test_ai_service_photos
+from . import test_ai_chat
