@@ -115,6 +115,12 @@ class TestTelnyxServicePhotos(MessagingCase):
             self.assertEqual(photo.mimetype, 'image/jpeg')
         other = self._create_connect_user('no_private_photos').user
         self._grant_group(other, 'connect.group_user')
+        employee = self._create_connect_user('photo_recipient').user
+        self._grant_group(employee, 'connect.group_user')
+        self.call.answered_user = employee
+        visible = self.env['connect.message'].with_user(employee).search([('message_sid', '=', 'photo-event')])
+        self.assertEqual(visible.telnyx_service_call_id, self.call)
+        self.assertTrue(self.call.telnyx_service_photos.with_user(employee).read(['raw'])[0]['raw'])
         ledger = self.env['connect.message'].with_user(other)
         self.assertFalse(ledger.search([('message_sid', '=', 'photo-event')]))
         with self.assertRaises(AccessError):

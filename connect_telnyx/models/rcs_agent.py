@@ -73,6 +73,11 @@ class TelnyxRcsAgent(models.Model):
                 debug(self, 'Created RCS agent {}'.format(item.agent_id))
         missing = self.search([('agent_id', 'not in', list(seen))]) if seen \
             else self.search([])
+        linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('rcs_id')
+        reserved = missing.filtered(lambda row: row.id in linked.ids)
+        if reserved:
+            reserved.write({'enabled': False})
+            missing -= reserved
         if missing:
             debug(self, 'Removing missing RCS agents: {}'.format(
                 ', '.join(missing.mapped('agent_id'))))

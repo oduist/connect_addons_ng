@@ -42,6 +42,10 @@ class MessagingCase(TelnyxAssistantCommon):
                 {'id': 'number60', 'phone_number': self.number.phone_number,
                  'messaging_profile_id': self.profile.profile_sid, 'features': {'mms': {'domestic_two_way': True}}},
             ],
+            'whatsapp/phone_numbers/' + self.wa.number: {
+                'phone_number': self.wa.number, 'phone_number_id': self.wa.phone_number_id,
+                'waba_id': self.wa.waba_id, 'enabled': True,
+            },
             'messaging/rcs/agents': [
                 {'agent_id': self.rcs.agent_id, 'profile_id': self.profile.profile_sid, 'enabled': True},
             ],
@@ -146,6 +150,23 @@ class TestTelnyxMessagingProfile(MessagingCase):
             self.number.update_telnyx_number(client)
         client.phone_numbers.update.assert_called_once()
         client.phone_numbers.messaging.update.assert_not_called()
+
+    def test_missing_sender_sync_keeps_link_and_rechecks_status(self):
+        self.enable()
+        self.provider['whatsapp/phone_numbers'] = []
+        self.wa.sync()
+        self.assertTrue(self.wa.exists())
+        self.provider['whatsapp/phone_numbers/' + self.wa.number]['enabled'] = False
+        with self.assertRaises(UserError):
+            self.profile.action_review()
+        client = Mock()
+        client.messaging.rcs.agents.list.return_value = []
+        with patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
+            self.rcs.sync()
+        self.assertTrue(self.rcs.exists())
+        self.assertFalse(self.rcs.enabled)
+        self.assertEqual(self.profile.rcs_id, self.rcs)
+        self.assertEqual(self.profile.whatsapp_id, self.wa)
 
     def test_portal_template_prevents_full_tool_replacement(self):
         self.enable()

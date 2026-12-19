@@ -1,5 +1,6 @@
 """Dedicated Telnyx messaging profile review and controlled attachment."""
 from datetime import timedelta
+import re
 
 from odoo import api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -147,6 +148,17 @@ class Messaging(models.Model):
         if (len(phones) != len(numbers) or set(phones) != expected
                 or any(row.get('messaging_profile_id') != self.profile_sid for row in phones.values())):
             raise UserError('The dedicated profile must contain exactly the selected phone numbers.')
+        if self.whatsapp_id:
+            sender = self.whatsapp_id
+            if (not re.fullmatch(r'\+[1-9][0-9]{7,14}', sender.number or '')
+                    or not sender.phone_number_id or not sender.waba_id):
+                raise UserError('Synchronize the WhatsApp sender and its business account first.')
+            reply = settings._telnyx_api_request('GET', 'whatsapp/phone_numbers/' + sender.number, timeout=8)
+            details = reply.get('data') if isinstance(reply, dict) else None
+            if (not isinstance(details, dict) or details.get('phone_number') != sender.number
+                    or details.get('phone_number_id') != sender.phone_number_id
+                    or details.get('waba_id') != sender.waba_id or details.get('enabled') is not True):
+                raise UserError('The selected WhatsApp sender is unavailable or its account has changed.')
         if self.mms_number_id:
             item = phones[self.mms_number_id.phone_number]
             capability = (item.get('features') or {}).get('mms')
@@ -196,6 +208,7 @@ class Messaging(models.Model):
             'name': profile.get('name') or self.profile_sid, 'profile': self.profile_sid, 'assistant': sid,
             'version': version, 'model': remote.get('model'), 'numbers': self._inspect_endpoints(settings),
             'rcs': self.rcs_id.agent_id, 'template': template, 'connected': current == sid,
+            'whatsapp': self.whatsapp_id.phone_number_id, 'waba': self.whatsapp_id.waba_id,
             'default': default, 'messaging': 'messaging' in features,
             'idle': messaging.get('conversation_inactivity_minutes'),
         }

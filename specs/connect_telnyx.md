@@ -1604,6 +1604,8 @@ Disconnect PATCH only the profile's `ai_assistant_id` after identity checks.
 Both activation steps re-read the reviewed state and check the result.
 
 The inventory preview and ordinary number update preserve dedicated senders.
+Sender refresh preserves referenced records. Missing RCS agents are disabled.
+Review confirms WhatsApp availability, phone ID and business account ID.
 Odoo retains an identified shared WhatsApp template when updating a prepared
 assistant and refuses an unsafe replacement of a portal-only tool. For a
 messaging assistant, only a matching company-owned voice call can initialize

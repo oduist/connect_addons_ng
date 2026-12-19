@@ -163,6 +163,9 @@ class TelnyxWhatsappSender(models.Model):
         # Remove local senders missing in Telnyx
         missing = self.search([('number', 'not in', list(seen_numbers))]) if seen_numbers \
             else self.search([])
+        # A partial catalog must never discard an AI profile's endpoint.
+        linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('whatsapp_id')
+        missing = missing.filtered(lambda row: not row.no_sync and row.id not in linked.ids)
         if missing:
             debug(self, 'Removing missing WhatsApp Senders: {}'.format(', '.join(
                 [k.number for k in missing])))

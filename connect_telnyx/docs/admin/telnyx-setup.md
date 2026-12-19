@@ -1669,7 +1669,9 @@ represent the same service. This option can add provider charges.
    Connect SMS profile separate. Sync the senders and record the profile ID.
 2. Select **Messaging** on a synchronized AI assistant or open **Telnyx →
    Messages → Assistant Messaging**. Choose the routing company, profile,
-   senders and the idle time after which a new chat starts. For MMS choose a
+   senders and the idle time after which a new chat starts. Sync retains
+   linked senders if Telnyx omits them and disables missing RCS agents.
+   Review checks that your WhatsApp business account still owns the number. For MMS choose a
    number routed to this company and verify image support on your model.
 3. **Review profile** reads Telnyx. Check the version and every sender. The
    assistant must allow conversation history without PII redaction. If your
