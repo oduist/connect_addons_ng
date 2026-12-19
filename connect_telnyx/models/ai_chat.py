@@ -154,10 +154,19 @@ class Chat(models.Model):
         turns.sort(key=lambda t: t['at'])
         return turns[-30:]
 
+    def _chat_reply_key(self, chat):
+        return tools.hmac(self.sudo().env, 'connect.telnyx.operator.reply',
+                          (self.id, chat['id'], chat['revision']))
+
     def read_assistant_chat(self, conversation):
         settings, plan = self._chat_access()
         chat = self._current_chat(settings, plan, conversation)
         chat['messages'] = self._chat_messages(settings, chat['id'])
+        if chat['mode'] == 'mine':
+            receipt = self.env['connect.message'].sudo().search([
+                ('telnyx_operator_request', '=', self._chat_reply_key(chat))], limit=1)
+            if receipt:
+                chat['receipt'] = 'sent' if receipt.telnyx_operator_history else 'check'
         return chat
 
     def set_assistant_chat_mode(self, conversation, revision, mode):
@@ -204,7 +213,7 @@ class Chat(models.Model):
         if chat['mode'] != 'mine':
             raise UserError('Take over this chat and wait for confirmation before replying.')
         # One delivery per observed turn, even after a timeout in a second tab.
-        key = tools.hmac(self.sudo().env, 'connect.telnyx.operator.reply', (self.id, conversation, revision))
+        key = self._chat_reply_key(chat)
         messages = self.env['connect.message'].sudo()
         if messages.search_count([('telnyx_operator_request', '=', key)], limit=1):
             raise UserError('A reply already has a receipt. Check Messages before sending another one.')
@@ -220,7 +229,7 @@ class Chat(models.Model):
             result = settings._telnyx_api_request('POST', path, payload=payload, idempotency_key=key, timeout=12)
             data = result.get('data') if isinstance(result, dict) else None
             sid = identifier(data.get('id') if isinstance(data, dict) else None)
-            if (data.get('errors') or data.get('type', payload['type']) != payload['type']
+            if (result.get('errors') or data.get('errors') or data.get('type', payload['type']) != payload['type']
                     or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid
                     or messages.search_count([('message_sid', '=', sid)], limit=1)):
                 raise UserError('Unexpected message receipt.')

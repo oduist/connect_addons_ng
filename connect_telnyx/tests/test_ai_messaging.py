@@ -250,6 +250,15 @@ class TestTelnyxWhatsAppStart(MessagingCase):
             self.wizard.action_start_assistant()
         self.assertEqual(len(self.writes), 1)
 
+    def test_error_alongside_identifiers_does_not_confirm_a_template(self):
+        self.provider[self.path]['errors'] = [{'title': 'Needs review'}]
+        result = self.wizard.action_start_assistant()
+        self.assertEqual(result['params']['type'], 'warning')
+        receipt = self.env['connect.message'].sudo().search([
+            ('telnyx_whatsapp_request', '!=', False), ('to_number', '=', self.wizard.phone)])
+        self.assertEqual(receipt.status, 'unconfirmed')
+        self.assertFalse(receipt.message_sid)
+
     def test_profile_and_assistant_are_checked_on_every_initiation(self):
         self.provider['messaging_profiles/assistant-profile']['ai_assistant_id'] = 'another-assistant'
         with self.assertRaises(UserError):

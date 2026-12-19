@@ -172,8 +172,9 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 payload={'from': sender.number, 'to': customer, 'content': instructions,
                          'conversation_metadata': {'odoo_request': key}}, idempotency_key=key)
             item = response.get('data', response) if isinstance(response, dict) else {}
-            if not isinstance(item, dict):
-                item = {}
+            if (not isinstance(response, dict) or not isinstance(item, dict)
+                    or item.get('errors') or response.get('errors')):
+                raise UserError('Unconfirmed WhatsApp receipt.')
             message_sid = identifier(item.get('message_id'))
             conversation = identifier(item.get('conversation_id'))
             if messages.search_count([('message_sid', '=', message_sid)], limit=1):

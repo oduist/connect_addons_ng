@@ -8,7 +8,7 @@ export function sameRoute(first, second) {
 }
 
 export function selectConversation(state, chat) {
-    if (!sameRoute(state.chat, chat) || chat.mode !== "mine" || state.chat.mode !== "mine") {
+    if (!sameRoute(state.chat, chat) || chat.receipt || chat.mode !== "mine" || state.chat.mode !== "mine") {
         state.draft = ""
     }
     state.chat = chat
@@ -22,5 +22,5 @@ export function selectConversation(state, chat) {
 
 export function mayReply(state) {
     return Boolean(!state.pending && !state.stale && state.chat?.mode === "mine" &&
-        state.chat.revision && state.draft.trim() && state.draft.length <= 1500)
+        !state.chat.receipt && state.chat.revision && state.draft.trim() && state.draft.length <= 1500)
 }

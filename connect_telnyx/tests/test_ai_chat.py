@@ -164,6 +164,9 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual(receipt.telnyx_operator_company, self.env.company)
         self.assertTrue(receipt.telnyx_operator_history)
         self.assertNotIn(text, receipt.body)
+        self.assertEqual(self.profile.read_assistant_chat(chat['id'])['receipt'], 'sent')
+        self.wa_chat['last_message_at'] = (self.now + timedelta(seconds=1)).isoformat()
+        self.assertNotIn('receipt', self.profile.read_assistant_chat(chat['id']))
 
     def test_rcs_same_agent_no_fallback(self):
         chat = self.take(self.rcs_chat)
@@ -183,6 +186,7 @@ class TestTelnyxOperatorChat(MessagingCase):
         with self.assertRaises(UserError):
             self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Different text')
         self.assertEqual(len(self.writes), 2)
+        self.assertEqual(self.profile.read_assistant_chat(chat['id'])['receipt'], 'check')
         chat = self.take(self.rcs_chat)
         self.fail_history = True
         self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Hello'),

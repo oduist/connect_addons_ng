@@ -1670,3 +1670,7 @@ until another review. Any provider errors override the presence of a delivery
 ID. Helpdesk copies require explicit Boolean consent on the original call leg,
 a successful server-side ticket result and private originals still owned by
 that call. Copies do not inherit an access token.
+
+A live read looks up the current operator's turn receipt before offering
+another reply. A newer activity timestamp provides a fresh turn. Error
+envelopes take precedence over WhatsApp initiation identifiers as well.

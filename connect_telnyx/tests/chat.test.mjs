@@ -35,3 +35,13 @@ test('an uncertain, pending, oversized, unowned or empty draft cannot be sent', 
         assert.ok(!mayReply({...fixture(), ...change}))
     }
 })
+
+test('a receipt in another tab blocks a duplicate draft until the next turn', () => {
+    for (const receipt of ['sent', 'check']) {
+        const state = fixture()
+        selectConversation(state, {...selected, receipt})
+        assert.equal(state.draft, '')
+        state.draft = 'Retry?'
+        assert.ok(!mayReply(state))
+    }
+})

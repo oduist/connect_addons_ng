@@ -60,7 +60,13 @@
                                 </div>
                             </div>
                             <footer class="border-top p-3">
-                                <t t-if="current.mode === 'mine'">
+                                <span t-if="current.receipt === 'check'" class="text-warning" role="status">
+                                    Check delivery and history in Messages before contacting this customer again.
+                                </span>
+                                <span t-elif="current.receipt === 'sent'" class="text-muted" role="status">
+                                    Reply submitted. Refresh to see the next message.
+                                </span>
+                                <t t-elif="current.mode === 'mine'">
                                     <label for="tnx_operator_reply" class="fw-semibold mb-2">AI paused · You are replying</label>
                                     <textarea id="tnx_operator_reply" rows="3" maxlength="1500" class="form-control"
                                               t-model="state.draft" t-att-disabled="state.pending or state.stale" placeholder="Write a reply"/>

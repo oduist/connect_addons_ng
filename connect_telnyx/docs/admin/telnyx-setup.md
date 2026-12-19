@@ -1771,3 +1771,7 @@ again before starting or taking over chats. Treat an error alongside a
 message ID as unconfirmed delivery. When copying photos to Helpdesk, Connect
 checks that the originals still belong to the call and are private. Only
 the ticket returned by Odoo for this caller can receive the copies.
+
+A receipt for the current turn replaces the reply box, including when you
+return from another tab. Refresh after the next message arrives. If Telnyx
+reports an error alongside WhatsApp template IDs, the receipt stays unconfirmed.
