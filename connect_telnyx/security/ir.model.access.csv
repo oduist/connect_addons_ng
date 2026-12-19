@@ -25,3 +25,5 @@ access_telnyx_device_user,Own Telnyx SIP phones,model_connect_telnyx_device,conn
 access_telnyx_device_admin,Manage Telnyx SIP phones,model_connect_telnyx_device,connect.group_admin,1,1,1,1
 access_telnyx_callback_user,Assigned Telnyx callbacks,model_connect_telnyx_callback,connect.group_user,1,1,0,0
 access_telnyx_callback_admin,Manage Telnyx callbacks,model_connect_telnyx_callback,connect.group_admin,1,1,1,1
+access_telnyx_ai_version_admin,Manage Telnyx assistant versions,model_connect_telnyx_ai_version,connect.group_admin,1,1,1,1
+access_telnyx_ai_test_admin,Manage Telnyx assistant tests,model_connect_telnyx_ai_test,connect.group_admin,1,1,1,1

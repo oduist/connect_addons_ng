@@ -27,6 +27,8 @@
                     <button name="action_call_with_assistant" type="object"
                             string="Call with Assistant" class="btn-primary"
                             invisible="not sid"/>
+                    <button name="action_refresh_versions" type="object" string="Versions"
+                            groups="connect.group_admin" invisible="not sid"/>
                     <button name="action_push_to_telnyx" type="object"
                             string="Push to Telnyx"/>
                     <button name="create_extension" type="object"

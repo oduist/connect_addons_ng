@@ -1479,3 +1479,29 @@ report is retried at most once per 15 minutes while the conversation
 remains in the sync window. Only Telnyx voice conversations with a matching
 assistant and conversation ID qualify. Check **Telnyx → AI Call Quality**.
 A version identifies the assistant used during the call, even after edits.
+
+## Test a specific assistant version
+
+1. Open **Telnyx → AI Assistants** and click **Versions** on a synced assistant.
+   This refreshes the provider catalog. Unavailable versions disappear from
+   active choices and stay linked to historical tests.
+2. Select **New Test** on a version. Give the simulated customer a fictional
+   request, state what counts as success and set a limit of 1–600 seconds.
+3. **Run Web Chat Test** creates a Telnyx test and runs it against that exact
+   version. Telnyx may charge for the run. The assistant can invoke its tools
+   and change real data. Use a test assistant with isolated integrations.
+4. Under **Telnyx → Assistant Tests**, use **Refresh Result** to check progress.
+   Odoo keeps the verdict and rubric statuses. Review the conversation in
+   Telnyx. Duplicate the test for another attempt or a different target.
+
+### Try a candidate on a share of live traffic
+
+A passed test unlocks **Start Limited Rollout**. Review the percentage
+(1–99%, default 5%) before confirming. This affects real traffic. The main
+version receives the rest. Odoo refuses to replace existing rules. **End
+Rollout** checks that the rule and provider revision still match before
+returning all traffic to the main version. Avoid editing the deployment
+concurrently in the portal. If a request times out or Odoo reports unexpected
+rules, inspect Telnyx before retrying. Remote changes can survive an Odoo
+transaction failure. Deleting a local test does not delete the provider test.
+Only Connect administrators can access versions, tests and rollouts.

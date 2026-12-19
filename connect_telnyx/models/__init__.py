@@ -45,4 +45,5 @@ from . import recording_control
 from . import recording_archive
 from . import analysis
 from . import ai_reports
+from . import ai_release
 from . import account_monitor

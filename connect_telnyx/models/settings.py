@@ -454,7 +454,7 @@ class Settings(models.Model):
 
     @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
-                            timeout=20, form=False):
+                            timeout=20, form=False, idempotency_key=None, allow_missing=False):
         """Call Telnyx v2 endpoints not consistently exposed by SDK releases.
 
         The account key never appears in error messages or debug output.  The
@@ -480,6 +480,7 @@ class Settings(models.Model):
                 headers={
                     "Authorization": "Bearer {}".format(api_key),
                     "Accept": "application/json",
+                    **({"Idempotency-Key": idempotency_key} if idempotency_key else {}),
                     "Content-Type": "application/x-www-form-urlencoded" if form else "application/json",
                 },
                 **({'data': payload} if form else {'json': payload}),
@@ -491,6 +492,8 @@ class Settings(models.Model):
             raise ValidationError(
                 "Telnyx API request failed: {}".format(exc)
             ) from exc
+        if allow_missing and method.upper() == 'GET' and response.status_code == 404:
+            return None
         if response.status_code >= 400:
             try:
                 body = response.json()
