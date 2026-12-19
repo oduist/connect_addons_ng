@@ -1,9 +1,18 @@
-.o_telnyx_chats {
-    .o_content { overflow: auto; }
+.o_tnx_chat_action {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    > .o_control_panel { flex: 0 0 auto; }
+}
+.o_tnx_chat_action .o_telnyx_chats {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
     .o_tnx_chat_desk {
         margin: 0 auto;
         max-width: 1280px;
-        min-height: 480px;
+        min-height: 430px;
         height: 100%;
         display: flex;
         flex-direction: column;
@@ -45,6 +54,7 @@
         overflow-wrap: anywhere;
     }
     .o_tnx_thread {
+        min-height: 64px;
         flex: 1;
         overflow: auto;
         background: rgba(105, 117, 129, .034);
@@ -67,6 +77,10 @@
                 border-radius: .1rem .8rem .8rem .8rem;
             }
         }
+    }
+    @media (max-height: 680px) {
+        .o_tnx_chat_desk { padding: .6rem !important; }
+        .o_tnx_chat_body textarea { height: 3.6rem; }
     }
     @media (max-width: 767.98px) {
         .o_tnx_chat_panel {
