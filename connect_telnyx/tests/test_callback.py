@@ -121,7 +121,7 @@ class TestTelnyxCallbacks(TelnyxAssistantCommon):
     def test_activity_cannot_delegate_the_request(self):
         self.request()
         own = self.Callback.search([('source_call_id', '=', self.call.id)]).with_user(self.owner)
-        with self.assertRaises((AccessError, ValidationError)), self.env.cr.savepoint():
+        with self.assertRaises(ValidationError):
             own.activity_ids.write({'user_id': self.peer.user.id})
         self.assertEqual(own.activity_ids.user_id, self.owner)
         own.activity_ids.action_feedback(feedback='Closed from agenda')
