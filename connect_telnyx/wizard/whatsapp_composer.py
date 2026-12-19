@@ -2,8 +2,10 @@
 import json
 import re
 
-from odoo import api, fields, models
-from odoo.exceptions import ValidationError
+from odoo import api, fields, models, tools
+from odoo.exceptions import AccessError, UserError, ValidationError
+
+from ..models.ai_messaging import identifier
 
 
 class TelnyxWhatsappComposer(models.TransientModel):
@@ -32,7 +34,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
         res_id = ctx.get('active_id') or ctx.get('default_res_id')
         vals.update({'res_model': res_model, 'res_id': res_id})
         sender = self.env['connect.telnyx.whatsapp_sender'].get_default_sender(self.env.user)
-        if sender:
+        if sender and not vals.get("ai_profile_id"):
             vals['whatsapp_sender_id'] = sender.id
         phone = ctx.get('default_phone')
         try:
@@ -100,6 +102,8 @@ class TelnyxWhatsappComposer(models.TransientModel):
 
     def action_send_whatsapp(self):
         self.ensure_one()
+        if self.sudo().ai_profile_id:
+            raise UserError('Use Start WhatsApp with AI for this request.')
         if not self.phone:
             raise ValidationError('Recipient number is required')
         if not self.template_id and not (self.body and self.body.strip()):
@@ -119,4 +123,67 @@ class TelnyxWhatsappComposer(models.TransientModel):
             res_id=self.res_id,
             **kwargs,
         )
+        return {'type': 'ir.actions.act_window_close'}
+
+    ai_profile_id = fields.Many2one('connect.telnyx.ai.messaging', readonly=True, groups='connect.group_admin')
+    ai_opt_in = fields.Boolean('The customer agreed to WhatsApp contact', groups='connect.group_admin')
+
+    def action_start_assistant(self):
+        """One native template submission. Never forward the admin's instructions as the message."""
+        self.ensure_one()
+        self.check_access('write')
+        if not self.env.su and not self.env.user.has_group('connect.group_admin'):
+            raise AccessError('Only a Connect administrator can start an assistant conversation.')
+        self.flush_recordset()
+        self.env.cr.execute('SELECT id FROM connect_telnyx_whatsapp_composer WHERE id=%s FOR UPDATE', [self.id])
+        if not self.env.cr.fetchone():
+            raise UserError('Reopen the WhatsApp composer.')
+        self.invalidate_recordset()
+        self.check_access('write')
+        profile = self.ai_profile_id
+        sender = self.whatsapp_sender_id
+        if not profile or not self.ai_opt_in or sender != profile.whatsapp_id or self.template_id:
+            raise UserError('Use the configured WhatsApp sender and confirm customer permission.')
+        settings = profile._admin()
+        customer = (self.phone or '').strip()
+        instructions = (self.body or '').strip()
+        if (not re.fullmatch(r'\+[1-9][0-9]{7,14}', customer) or customer == sender.number
+                or not 1 <= len(instructions) <= 1500):
+            raise ValidationError('Enter a customer number in E.164 format and up to 1500 characters of instructions.')
+        key = tools.hmac(self.sudo().env, 'connect.telnyx.whatsapp.start', (self.id, self.create_uid.id))
+        messages = self.env['connect.message'].sudo()
+        if messages.search_count([('telnyx_whatsapp_request', '=', key)], limit=1):
+            raise UserError('This request has a receipt. Check Messages before starting another chat.')
+        plan = profile._active_channel(settings, 'whatsapp')
+        if not plan['template'] or not self.env['connect.telnyx.whatsapp_template'].search_count([
+                ('waba_id', '=', sender.waba_id), ('status', '=', 'APPROVED'),
+                ('telnyx_id', '!=', False)], limit=1):
+            raise UserError('Attach the WhatsApp template tool and sync an approved template for this account.')
+        self.env['oduist.license'].check_license('connect', silent=False)
+        receipt = messages.create({
+            'message_type': 'WhatsApp', 'from_number': sender.number, 'to_number': customer,
+            'sender_user': self.env.uid, 'status': 'unconfirmed', 'body': 'AI-selected WhatsApp template',
+            'telnyx_whatsapp_company': profile.company_id.id,
+            'telnyx_whatsapp_request': key, 'telnyx_whatsapp_assistant': plan['assistant'],
+        })
+        try:
+            response = settings._telnyx_api_request(
+                'POST', 'ai/assistants/%s/chat/whatsapp' % plan['assistant'],
+                payload={'from': sender.number, 'to': customer, 'content': instructions,
+                         'conversation_metadata': {'odoo_request': key}}, idempotency_key=key)
+            item = response.get('data', response) if isinstance(response, dict) else {}
+            if not isinstance(item, dict):
+                item = {}
+            message_sid = identifier(item.get('message_id'))
+            conversation = identifier(item.get('conversation_id'))
+            if messages.search_count([('message_sid', '=', message_sid)], limit=1):
+                raise UserError('Conflicting WhatsApp receipt.')
+        except UserError:
+            return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+                'title': 'WhatsApp delivery unconfirmed', 'type': 'warning', 'sticky': True,
+                'message': 'Check Telnyx and the receipt in Messages before contacting this customer again.',
+                'next': {'type': 'ir.actions.act_window_close'},
+            }}
+        receipt.write({'status': 'sent', 'message_sid': message_sid,
+                       'telnyx_whatsapp_conversation': conversation})
         return {'type': 'ir.actions.act_window_close'}

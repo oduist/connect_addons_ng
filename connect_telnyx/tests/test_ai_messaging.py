@@ -185,3 +185,73 @@ class TestTelnyxMessagingProfile(MessagingCase):
         with self.assertRaises(AccessError):
             self.profile.state = 'active'
         self.assertFalse(self.writes)
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxWhatsAppStart(MessagingCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable()
+        self.wizard = self.env['connect.telnyx.whatsapp_composer'].create({
+            'ai_profile_id': self.profile.id, 'whatsapp_sender_id': self.wa.id,
+            'phone': '+12025550088', 'body': 'Confirm the afternoon appointment.',
+            'ai_opt_in': True,
+        })
+        self.template = self.env['connect.telnyx.whatsapp_template'].create({
+            'name': 'workshop_appointment', 'language': 'en_US', 'status': 'APPROVED',
+            'waba_id': self.wa.waba_id, 'telnyx_id': 'template-whatsapp',
+        })
+        self.path = 'ai/assistants/assistant-test/chat/whatsapp'
+        self.provider[self.path] = {'message_id': 'start-id', 'conversation_id': 'native-chat-id'}
+        self.writes.clear()
+        license_check = patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)
+        license_check.start()
+        self.addCleanup(license_check.stop)
+
+    def test_submit_once_without_logging_instructions(self):
+        self.wizard.action_start_assistant()
+        self.assertEqual(len(self.writes), 1)
+        method, path, body = self.writes[0]
+        self.assertEqual((method, path), ('POST', self.path))
+        self.assertEqual(body['from'], self.wa.number)
+        self.assertEqual(body['to'], self.wizard.phone)
+        self.assertEqual(body['content'], self.wizard.body)
+        self.assertEqual(self.request.call_args.kwargs['idempotency_key'],
+                         body['conversation_metadata']['odoo_request'])
+        receipt = self.env['connect.message'].search([('message_sid', '=', 'start-id')])
+        self.assertEqual(receipt.telnyx_whatsapp_conversation, 'native-chat-id')
+        self.assertNotIn(self.wizard.body, receipt.body)
+        self.assertEqual(receipt.telnyx_whatsapp_company, self.env.company)
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_missing_permission_or_template_is_not_a_send(self):
+        self.wizard.ai_opt_in = False
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.wizard.ai_opt_in = True
+        self.template.status = 'PENDING'
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        with self.assertRaises(UserError):
+            self.wizard.action_send_whatsapp()
+        self.assertFalse(self.writes)
+
+    def test_missing_receipt_requires_review_without_repeating_send(self):
+        self.provider[self.path].pop('conversation_id')
+        result = self.wizard.action_start_assistant()
+        self.assertEqual(result['params']['type'], 'warning')
+        receipt = self.env['connect.message'].search([('telnyx_whatsapp_request', '!=', False),
+                                                      ('to_number', '=', self.wizard.phone)])
+        self.assertEqual(receipt.status, 'unconfirmed')
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_profile_and_assistant_are_checked_on_every_initiation(self):
+        self.provider['messaging_profiles/assistant-profile']['ai_assistant_id'] = 'another-assistant'
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.assertFalse(self.writes)

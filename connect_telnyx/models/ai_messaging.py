@@ -366,3 +366,50 @@ class Assistant(models.Model):
         return {'type': 'ir.actions.act_window', 'name': 'Assistant Messaging',
                 'res_model': PROFILE, 'view_mode': 'form', 'res_id': profile.id,
                 'context': {'default_assistant_id': self.id}}
+
+
+class WhatsAppInitiation(models.Model):
+    _inherit = PROFILE
+
+    def _active_channel(self, settings, channel):
+        self.ensure_one()
+        if self.state != 'active' or not self[channel + '_id']:
+            raise UserError('Connect the selected channel first.')
+        plan = self._inspect(settings)
+        if (not self._prepared(plan) or not plan['connected']
+                or any(plan.get(key) != self.review.get(key) for key in
+                       ('profile', 'assistant', 'numbers', 'rcs', 'whatsapp', 'waba', 'template'))):
+            raise UserError('Review the current profile, assistant and senders before continuing.')
+        return plan
+
+    def action_open_whatsapp(self):
+        self._admin()
+        if self.state != 'active' or not self.whatsapp_id:
+            raise UserError('Connect a WhatsApp profile first.')
+        return {'type': 'ir.actions.act_window', 'name': 'Start WhatsApp with AI',
+                'res_model': 'connect.telnyx.whatsapp_composer', 'view_mode': 'form', 'target': 'new',
+                'views': [(self.env.ref('connect_telnyx.view_ai_whatsapp_start').id, 'form')],
+                'context': {'default_ai_profile_id': self.id, 'default_whatsapp_sender_id': self.whatsapp_id.id}}
+
+
+class WhatsAppReceipt(models.Model):
+    _inherit = 'connect.message'
+
+    telnyx_whatsapp_request = fields.Char(copy=False, readonly=True, index='btree_not_null', groups=ADMIN)
+    telnyx_whatsapp_conversation = fields.Char(
+        'Assistant conversation ID', copy=False, readonly=True, index='btree_not_null', groups=ADMIN)
+    telnyx_whatsapp_company = fields.Many2one('res.company', copy=False, readonly=True,
+                                             ondelete='restrict', groups=ADMIN)
+    telnyx_whatsapp_assistant = fields.Char('Messaging assistant ID', copy=False, readonly=True, groups=ADMIN)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su and any(any(key.startswith('telnyx_whatsapp_') for key in vals) for vals in vals_list):
+            raise AccessError('Only Telnyx can create a WhatsApp initiation receipt.')
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su and (any(key.startswith('telnyx_whatsapp_') for key in vals)
+                                or any(self.sudo().mapped('telnyx_whatsapp_request'))):
+            raise AccessError('WhatsApp initiation receipts are read-only.')
+        return super().write(vals)

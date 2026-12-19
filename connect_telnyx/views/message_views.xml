@@ -14,4 +14,30 @@
              ('telnyx_service_call_id.called_users', 'in', [user.id])]
         )</field>
     </record>
+    <record id="rule_telnyx_whatsapp_receipts" model="ir.rule">
+        <field name="name">AI initiation receipts in selected companies</field>
+        <field name="model_id" ref="connect.model_connect_message"/>
+        <field name="domain_force">(
+            ['|', ('telnyx_whatsapp_company', '=', False), ('telnyx_whatsapp_company', 'in', company_ids)]
+            if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
+            else [('telnyx_whatsapp_company', '=', False)]
+        )</field>
+    </record>
+    <record id="view_telnyx_whatsapp_receipt" model="ir.ui.view">
+        <field name="name">connect.message.telnyx.whatsapp.receipt</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='message_sid']" position="after">
+                <field name="telnyx_whatsapp_assistant" groups="connect.group_admin"
+                       invisible="not telnyx_whatsapp_assistant"/>
+                <field name="telnyx_whatsapp_conversation" groups="connect.group_admin"
+                       invisible="not telnyx_whatsapp_conversation"/>
+                <div class="text-warning" groups="connect.group_admin"
+                     invisible="not telnyx_whatsapp_assistant or status != 'unconfirmed'">
+                    Delivery unconfirmed. Check Telnyx before starting another chat.
+                </div>
+            </xpath>
+        </field>
+    </record>
 </odoo>

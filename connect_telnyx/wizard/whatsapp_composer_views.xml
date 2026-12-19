@@ -28,4 +28,31 @@
         <field name="view_mode">form</field>
         <field name="target">new</field>
     </record>
+    <record id="view_ai_whatsapp_start" model="ir.ui.view">
+        <field name="name">connect.telnyx.whatsapp_composer.ai</field>
+        <field name="model">connect.telnyx.whatsapp_composer</field>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <form string="Start WhatsApp with AI">
+                <group groups="connect.group_admin">
+                    <field name="ai_profile_id" force_save="1"/>
+                    <field name="whatsapp_sender_id" readonly="1" force_save="1"/>
+                    <field name="phone" placeholder="+12025550123"/>
+                    <field name="body" string="Instructions for the assistant" required="1"
+                           placeholder="Confirm Friday’s 10 AM service appointment with the customer."/>
+                    <field name="ai_opt_in"/>
+                </group>
+                <div class="alert alert-info" role="status">
+                    Telnyx selects and sends an approved template using these instructions.
+                    Customer replies continue with the assistant. Messaging and AI charges apply.
+                </div>
+                <footer>
+                    <button name="action_start_assistant" type="object" string="Send approved template"
+                            class="btn-primary" groups="connect.group_admin"
+                            confirm="Start this WhatsApp conversation and send one message?"/>
+                    <button string="Cancel" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
 </odoo>

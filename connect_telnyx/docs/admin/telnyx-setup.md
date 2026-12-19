@@ -1718,3 +1718,18 @@ URLs**. Use direct HTTPS links, one per line, to up to ten public JPEG, PNG
 or WebP files totaling at most 5 MiB. Telnyx retrieves these files. Test them
 before activation. The assistant can send this set once per call after the
 customer agrees. Carrier MMS charges apply.
+
+### Start WhatsApp with the assistant
+
+From a connected profile choose **Start WhatsApp**. Enter the customer's
+international phone number and a short instruction containing the values
+the approved template needs. Confirm the customer's permission. **Send
+approved template** asks Telnyx to select and send a template from this
+sender's WhatsApp Business Account. The instruction is private. The template
+is chosen by the provider. Use the regular WhatsApp composer when you need
+to select a particular template yourself.
+
+The customer’s reply continues the same assistant conversation. The
+**Messages** receipt shows both the provider message ID and conversation ID.
+If delivery is unconfirmed, check Telnyx before trying again. Repeating the
+action in that same window is blocked.

@@ -57,3 +57,13 @@ For outbound help images the administrator chooses one fixed set of public
 HTTPS image URLs. After a caller requests it, the tool sends the approved
 set to that caller once using the messaging API's Idempotency-Key. The model
 cannot choose arbitrary files, links, sender numbers or recipients.
+
+## Starting an approved WhatsApp exchange
+
+Reuse the Telnyx WhatsApp composer with a distinct administrator-only form
+on the connected profile. The native WhatsApp chat endpoint picks one of the
+assistant's approved templates. Never represent an instruction as text that
+the customer saw. Record the provider's message and conversation IDs in the
+existing ledger. Serialize submissions, send one stable idempotency key and
+hold uncertain outcomes for review. Never fall back to a normal WhatsApp
+send after an ambiguous response.

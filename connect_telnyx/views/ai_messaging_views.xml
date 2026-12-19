@@ -36,6 +36,8 @@
                     <button name="action_connect" type="object" string="Connect profile"
                             invisible="state != 'prepared'"
                             confirm="Start AI replies on all senders of this dedicated profile? Telnyx usage charges may apply."/>
+                    <button name="action_open_whatsapp" type="object" string="Start WhatsApp"
+                            invisible="state != 'active' or not whatsapp_id"/>
                     <button name="action_disconnect" type="object" string="Disconnect"
                             invisible="state != 'active'"
                             confirm="Stop routing messages from this profile to the assistant?"/>

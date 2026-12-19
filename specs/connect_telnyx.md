@@ -1626,3 +1626,12 @@ Helpdesk tool can copy confirmed files to its own matched ticket for the same
 partner and company. Outbound MMS uses a fixed administrator-selected URL
 list and one idempotency key per call. Media receipts in `connect.message`
 are restricted to the call's company and participants.
+
+### Native WhatsApp initiation
+
+The admin-only assistant form of `connect.telnyx.whatsapp_composer` rechecks
+active routing, sender ownership, customer permission and the availability
+of an approved WABA template. It submits `ai/assistants/{id}/chat/whatsapp`
+with one request key per wizard. A company-scoped `connect.message` receipt
+records the provider IDs or an unconfirmed state. The original instructions
+are never sent by the normal free-form composer or copied to the ledger.
