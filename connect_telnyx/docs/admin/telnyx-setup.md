@@ -1543,3 +1543,32 @@ With Calendar installed, **AI Assistants → Appointments** lets an
 administrator choose a staff calendar, availability schedule and visit
 length. Booking tools start disabled. See the **Telnyx Calendar** admin
 guide for setup and caller verification.
+
+## Give an assistant approved answers
+
+On **AI Assistants → Knowledge**, enable **Search approved Odoo answers**
+and choose one to five results. Push the assistant when automatic sync is
+off. Set the company on its incoming route and choose the initial language
+on the assistant. Under **Telnyx → Assistant Knowledge**, write a short
+customer-facing answer. Choose the assistant, company and language and
+add words callers use for the topic. You can also set an expiry time.
+Select **Publish** after reviewing the text.
+
+The tool returns matching published answers for the routed company and
+initial conversation language. A call without an explicit company cannot
+search. Each answer sent to the assistant is shared with Telnyx and may be
+spoken to a caller. Keep individual account details, live prices and
+inventory out of articles. Editing or withdrawing an answer removes it
+from new searches immediately. Information already given to a conversation
+can remain in its context.
+
+### Public Telnyx storage
+
+For documents safe for every caller in every company and language, enter
+existing embedded bucket names separated by commas. **Check Embedded
+Buckets** checks their presence in the Telnyx account. Review each
+document separately. Confirm **Safe for all callers and companies**, then
+push the assistant. All approved buckets share one retrieval tool.
+Changing the list clears approval. Clear approval and push again to remove
+access. Telnyx manages indexing and may charge for storage and retrieval.
+These controls upload no files and start no embedding jobs.

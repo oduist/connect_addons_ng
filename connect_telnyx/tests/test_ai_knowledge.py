@@ -1,0 +1,112 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+from odoo import fields
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import tagged
+
+from ..models.settings import Settings
+from .test_ai_assistant import TelnyxAssistantCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxKnowledge(TelnyxAssistantCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.Article = cls.env['connect.telnyx.knowledge_article']
+        cls.lang = cls.env.ref('base.lang_en')
+        cls.assistant.write({'knowledge_enabled': True, 'default_lang': cls.lang.id, 'language_mode': 'fixed'})
+        cls.call = cls.env['connect.call'].create({
+            'caller': '+12025550129', 'called': '+12025550112', 'direction': 'incoming',
+            'status': 'in-progress', 'routing_company_id': cls.env.company.id,
+            'telnyx_ai_assistant': cls.assistant.id,
+        })
+        cls.sid = 'test-knowledge-leg'
+        cls.env['connect.channel'].create({'sid': cls.sid, 'call': cls.call.id})
+        cls.values = {
+            'name': 'What does the brake inspection cover?', 'answer': 'We check the pads and cables.',
+            'keywords': 'workshop service', 'assistant_id': cls.assistant.id,
+            'company_id': cls.env.company.id, 'lang_id': cls.lang.id,
+        }
+        cls.article = cls.Article.create(cls.values)
+
+    def _find(self, query='brake inspection'):
+        return self.assistant._execute_tool('search_approved_answers', {'query': query}, self.sid)
+
+    def test_only_published_answers_are_available_and_edits_require_approval(self):
+        self.assertEqual(self._find()['answers'], [])
+        self.article.action_publish()
+        found = self._find('workshop')['answers']
+        self.assertEqual(found, [{'question': self.article.name, 'answer': self.article.answer}])
+        self.assertFalse(self._find('unrelated')['answers'])
+        self.article.answer = 'We also inspect the rotor.'
+        self.assertFalse(self.article.approved_by)
+        self.assertFalse(self._find()['answers'])
+        self.article.action_publish()
+        self.assertEqual(self._find('rotor')['answers'][0]['answer'], self.article.answer)
+        self.article.action_withdraw()
+        self.assertFalse(self._find('rotor')['answers'])
+
+    def test_expiry_duplicate_and_draft_default(self):
+        self.article.action_publish()
+        copy = self.article.with_context(default_state='published').copy()
+        self.assertEqual(copy.state, 'draft')
+        self.assertFalse(copy.approved_at)
+        with self.assertRaises(AccessError):
+            copy.state = 'published'
+        self.article.expires_at = fields.Datetime.now() - timedelta(minutes=2)
+        with self.assertRaises(ValidationError):
+            self.article.action_publish()
+        self.assertFalse(self._find()['answers'])
+
+    def test_scope_and_language_are_not_supplied_by_the_model(self):
+        peer = self.env['res.company'].create({'name': 'Another workshop'})
+        other = self.Article.sudo().create(dict(self.values, company_id=peer.id, answer='Other company'))
+        other.action_publish()
+        self.assertEqual(self._find()['answers'], [])
+        self.article.action_publish()
+        self.assertEqual(len(self._find()['answers']), 1)
+        with patch.object(type(self.assistant), '_language_values', return_value={'conversation_language': 'fr-FR'}):
+            self.assertFalse(self._find()['answers'])
+        response = self.assistant._execute_tool('search_approved_answers', {
+            'query': 'workshop', 'company_id': peer.id}, self.sid)
+        self.assertFalse(response['ok'])
+        self.call.telnyx_ai_assistant = False
+        self.assertFalse(self._find()['ok'])
+        self.assertFalse(self.assistant._execute_tool('search_approved_answers', {'query': 'brake'}, 'unknown')['ok'])
+
+    def test_bounded_search_and_non_admin_denied(self):
+        self.assistant.knowledge_results = 1
+        self.article.action_publish()
+        self.Article.create(dict(self.values, name='Brake inspections')).action_publish()
+        self.assertEqual(len(self._find('brake')['answers']), 1)
+        self.assertFalse(self._find('x' * 257)['ok'])
+        person = self._create_web_phone_user('kb_agent', originate_provider='telnyx').user
+        with self.assertRaises(AccessError):
+            self.article.with_user(person).read(['answer'])
+        with self.assertRaises(AccessError):
+            self.article.with_user(person).action_withdraw()
+        with self.assertRaises(AccessError):
+            self.assistant.with_user(person).action_check_public_buckets()
+
+    def test_public_retrieval_uses_one_tool_for_reviewed_bucket_ids(self):
+        def retrieval():
+            return [tool for tool in self.assistant._tool_payload() if tool['type'] == 'retrieval']
+        self.assistant.public_buckets = 'public-repairs, public-bikes'
+        self.assertFalse(retrieval())
+        self.assistant.public_sources_approved = True
+        self.assertEqual(retrieval(), [{'type': 'retrieval', 'retrieval': {
+            'bucket_ids': ['public-repairs', 'public-bikes'], 'max_num_results': 3}}])
+        with patch.object(type(self.env['connect.settings']), '_telnyx_check_binding', return_value=True), \
+                patch.object(Settings, '_telnyx_api_request', return_value={'data': {'buckets': ['public-repairs']}}) as req:
+            with self.assertRaises(ValidationError):
+                self.assistant._push_remote('ai/assistants/assistant-test')
+            req.assert_called_once_with('GET', 'ai/embeddings/buckets')
+            req.return_value = {'data': {'buckets': ['public-repairs', 'public-bikes']}}
+            self.assertEqual(self.assistant.action_check_public_buckets()['tag'], 'display_notification')
+        self.assistant.public_buckets = 'public-repairs'
+        self.assertFalse(self.assistant.public_sources_approved)
+        self.assertFalse(retrieval())
+        with self.assertRaises(ValidationError):
+            self.assistant.public_buckets = 'public-repairs,public-repairs'

@@ -1548,3 +1548,17 @@ does not create a call. See the [provider contract](https://developers.telnyx.co
 Assistant extensions can add synchronization triggers through
 `_telnyx_remote_fields()`. The optional [Calendar bridge](connect_calendar_telnyx.md)
 uses this hook for opt-in booking tools. The provider has no Calendar dependency.
+
+### Assistant knowledge (ADR-086)
+
+`connect.telnyx.knowledge_article` is restricted to administrators in active
+companies. Publishing records the approver and date. Content edits revoke
+approval. A partial PostgreSQL GIN index on published text supports a
+bounded, parameterized search. The existing authenticated
+`search_approved_answers` tool uses the matched call, routed company and
+initial language. No caller-supplied identity or language is accepted.
+Only titles and answers of up to five eligible articles enter the result.
+
+Public documents are a separate assistant-wide option. Validate selected
+bucket IDs against `GET ai/embeddings/buckets` before pushing one native
+`retrieval` tool. No storage or embedding mutations are part of Sync.

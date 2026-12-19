@@ -40,3 +40,4 @@ from . import test_callback
 from . import test_ai_reports
 from . import test_ai_release
 from . import test_scheduled_call
+from . import test_ai_knowledge

@@ -48,3 +48,4 @@ from . import ai_reports
 from . import ai_release
 from . import scheduled_call
 from . import account_monitor
+from . import ai_knowledge
