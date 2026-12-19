@@ -1646,6 +1646,9 @@ ID. Ordinary channel composers reject connected AI senders before SDK calls.
 
 ### Operator handover (ADR-089)
 
+The `connect_telnyx.live_chats` Owl action opens from the connected
+administrator profile. Transcripts and drafts stay in current component
+memory. A change of address, channel or ownership invalidates the draft.
 The existing administrator profile implements `list_assistant_chats`,
 `read_assistant_chat`, `set_assistant_chat_mode` and `reply_assistant_chat`.
 List at most 50 recent conversations per selected address. Require matched

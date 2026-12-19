@@ -63,6 +63,7 @@
             'connect_telnyx/static/src/components/phone/*/*',
             'connect_telnyx/static/src/components/queues/*',
             'connect_telnyx/static/src/components/agenda/*',
+            'connect_telnyx/static/src/components/chat/*',
             'connect_telnyx/static/src/components/flow/*',
             'connect_telnyx/static/src/components/inventory/*',
             'connect_telnyx/static/src/components/dashboard/*',

@@ -1745,6 +1745,13 @@ and the text from the RCS message body.
 
 ### Human replies in WhatsApp and RCS
 
+Open **Active chats** on a connected messaging profile and choose a customer.
+Use **Refresh** for new messages. **Take over chat** pauses AI for this
+customer. When **AI paused** appears, write the reply and choose **Send reply**.
+After checking the history, clear any unsent draft and select **Return to AI**.
+The screen shows up to 30 recent text messages. Closing the page does not
+resume the assistant.
+
 Only a Connect administrator with access to the profile's company can take
 a conversation. The change applies to one active conversation. The same
 operator must return it to the assistant. If the chat is already paused
