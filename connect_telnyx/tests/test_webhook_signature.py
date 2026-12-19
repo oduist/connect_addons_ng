@@ -2,6 +2,7 @@
 import base64
 import json
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 from unittest.mock import patch
 from xml.etree import ElementTree
@@ -446,6 +447,50 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(private['conversation']['metadata']['odoo_memory_assistant'], str(assistant.id))
         self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
                       private['memory']['conversation_query'])
+
+    def test_signed_history_routes_only_to_the_live_assistant(self):
+        settings = self.env['connect.settings'].sudo()
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
+        settings.set_param('telnyx_private_analysis', False)
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Briefing domain', 'code_type': 'model_method',
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
+        domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
+            'friendly_name': 'Briefing desk', 'subdomain': 'briefing-signature',
+            'sid': 'connection-briefing', 'application': app.id})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True})
+        self.connect_user.telnyx_client_username = 'live-reception'
+        assistant = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Signed receptionist', 'sid': 'signed-brief', 'manager': self.connect_user.id,
+            'check_registration_before_transfer': False, 'live_briefing': True, 'record_calls': True,
+        })
+        call = self.env['connect.call'].create({
+            'caller': '+12025550180', 'status': 'in-progress', 'direction': 'incoming',
+            'telnyx_ai_assistant': assistant.id, 'routing_company_id': self.env.company.id,
+            'telnyx_call_sid': 'brief-http',
+        })
+        self.env['connect.channel'].create({'sid': 'brief-http', 'call': call.id})
+        url = f'/telnyx/webhook/assistant/{assistant.id}'
+        variables = self._post_body(url + '/variables', json.dumps({'data': {'payload': {
+            'call_control_id': 'brief-http', 'assistant_id': assistant.sid,
+            'conversation_id': 'http-chat', 'telnyx_end_user_target': call.caller,
+        }}}), content_type='application/json').json()['dynamic_variables']
+        self.assertIn('?X-Odoo-Brief=', variables['transfer_targets'][0]['to'])
+        body = urlencode({
+            'CallSid': 'brief-http', 'CallSessionId': 'brief-http-session',
+            'CallStatus': 'message_history_updated', 'Timestamp': datetime.now(timezone.utc).isoformat(),
+            'MessageHistory': json.dumps([{'role': 'user', 'content': 'Need a bike repair'}]),
+        })
+        self.assertEqual(self._post_body(url + '/history', body, sign=False).status_code, 403)
+        self.assertEqual(self._post_body('/telnyx/webhook/callstatus', body).status_code, 200)
+        self.env.invalidate_all()
+        self.assertFalse(call.telnyx_briefing_session)
+        self.assertEqual(self._post_body(url + '/history', body).status_code, 200)
+        self.env.invalidate_all()
+        self.assertEqual(call.telnyx_briefing_session, 'brief-http-session')
+        self.assertEqual(call.telnyx_briefing_data['lines'][0]['text'], 'Need a bike repair')
+        self.assertEqual(call.status, 'in-progress')
 
     def test_rejected_call_status_returns_an_empty_body(self):
         """A handler must return a response body; returning False made

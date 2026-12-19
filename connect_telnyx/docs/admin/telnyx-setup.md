@@ -89,6 +89,25 @@ destinations while it cannot confirm the strict tool and active version,
 including during a traffic split. If transfers stop, finish any rollout and
 check the deployed assistant version and tool.
 
+### Give the answering web phone a short briefing
+
+In **Calling**, configure a transfer destination, enable **Record Calls** and
+select **Show recent dialogue in the web phone**. Save and push the assistant.
+Use a verified webhook configuration and a bound installation. Keep this
+disabled for private conversations. **Keep results on the recording only**
+blocks the feature. Set it in the company that owns the route. Obtain the
+necessary permission to share the conversation before enabling it.
+
+The assistant sends full history updates to the signed TeXML endpoint. Odoo
+keeps only the six latest spoken turns (320 characters each) for the active
+call. The receiving web phone must preserve the transfer SIP header and
+Telnyx session ID. Test both on the actual route. No matching session means
+no text. The temporary copy expires when the call ends or at the assistant
+time limit, capped at an hour. A five-minute cleanup handles missing end
+events. The separate post-call recording follows the normal retention policy.
+
+### Tune the spoken introduction
+
 **Warm Transfer Message Delay** defaults to `2000` ms. It gives a newly
 answered WebRTC call time to establish its media path before Telnyx plays the
 private briefing. Treat this as a reversible compatibility setting: if a test

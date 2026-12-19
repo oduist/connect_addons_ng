@@ -1352,7 +1352,7 @@ class TelnyxAIAssistant(models.Model):
         if not self.sid:
             return
         connect = Connect()
-        connect.ai_assistant(self.sid)
+        connect.ai_assistant(self.sid, **self._briefing_attributes())
         response.append(connect)
 
     def _transfer_users(self):

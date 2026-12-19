@@ -10,6 +10,7 @@ from telnyx.lib.webhook_verification import (
     WebhookVerificationError,
 )
 
+from ..models.ai_briefing import MESSAGE_EVENTS
 from ..models.queue_agent import SIGNED_DOMAIN
 
 logger = logging.getLogger(__name__)
@@ -80,7 +81,11 @@ class ConnectTelnyxController(Controller):
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
             return ''
-        res = self._domain_model('connect.call')._on_telnyx_call_status(request.httprequest.form.to_dict())
+        params = request.httprequest.form.to_dict()
+        if params.get('CallStatus') in MESSAGE_EVENTS or 'MessageHistory' in params or 'Messages' in params:
+            # Telnyx falls back to StatusCallback when the dedicated URL is absent.
+            return ''
+        res = self._domain_model('connect.call')._on_telnyx_call_status(params)
         return f'{res}'
 
     @route('/telnyx/webhook/number', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
@@ -221,6 +226,18 @@ class ConnectTelnyxController(Controller):
             return None
         return value if isinstance(value, dict) else None
 
+    @route('/telnyx/webhook/assistant/<int:assistant_id>/history', methods=['POST'],
+           type='http', auth='public', csrf=False, readonly=False)
+    def assistant_history_webhook(self, assistant_id, **kw):
+        if not self.check_signature() or not request.env['connect.settings'].sudo().get_param(
+                'telnyx_verify_requests'):
+            return request.make_response('', status=403)
+        if len(self.signed_body() or b'') > 3 * MAX_AI_WEBHOOK_BYTES:
+            return request.make_response('', status=413)
+        self._domain_model('connect.call')._on_telnyx_history(
+            assistant_id, request.httprequest.form.to_dict())
+        return ''
+
     @route(
         '/telnyx/webhook/assistant/<int:assistant_id>/variables',
         methods=['POST'], type='http', auth='public', csrf=False, readonly=False,
@@ -245,7 +262,7 @@ class ConnectTelnyxController(Controller):
         if payload.get('assistant_id') not in (None, assistant.sid):
             return request.make_json_response(
                 {'error': 'assistant_mismatch'}, status=403)
-        calls = request.env['connect.call'].with_user(request.env.ref('connect.user_connect_webhook'))
+        calls = self._domain_model('connect.call')
         call = calls.telnyx_link_ai_conversation(dict(payload, assistant_id=assistant.sid))
         shared = assistant.receptionist_mode == 'personal' and assistant.share_for_unanswered_calls
         if shared and not call:
@@ -268,6 +285,8 @@ class ConnectTelnyxController(Controller):
             transfer_targets, unavailable_targets = [], []
         else:
             transfer_targets, unavailable_targets = assistant.sudo()._transfer_targets(call)
+            if assistant.sudo().live_briefing:
+                call._offer_telnyx_briefing(transfer_targets, payload.get('call_control_id'))
         variables = assistant._partner_values(
             partner, match_count=match_count, fallback_user=fallback_user)
         variables.update({

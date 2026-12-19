@@ -126,6 +126,8 @@
                                 <field name="time_limit_secs"/>
                                 <field name="user_idle_timeout_secs"/>
                                 <field name="record_calls"/>
+                                <field name="live_briefing" groups="connect.group_admin"
+                                       invisible="not transfer_enabled or not record_calls"/>
                                 <field name="memory_enabled"
                                        invisible="receptionist_mode == 'personal' and share_for_unanswered_calls"/>
                             </group>

@@ -213,7 +213,26 @@
             </div>
             <!--Dial panel-->
             <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone">
-                <div t-attf-class="o_phone_call_details flex-column {{ state.otherLine or state.showSecondDial ? 'o_tnx_compact' : '' }}">
+                <div t-if="canShowBriefing" class="o_tnx_briefing px-3">
+                    <button class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
+                            t-att-aria-expanded="state.briefing ? 'true' : 'false'">
+                        <i class="fa fa-comments-o me-1" aria-hidden="true"/>
+                        <t t-if="state.briefing">Back to caller</t>
+                        <t t-elif="practice">Sample AI briefing</t>
+                        <t t-else="">AI briefing</t>
+                    </button>
+                    <section t-if="state.briefing" aria-label="Recent assistant conversation" aria-live="polite">
+                        <small class="text-muted" t-if="practice">Practice conversation</small>
+                        <p t-if="state.briefing.loading">Loading recent dialogue…</p>
+                        <p t-elif="!state.briefing.lines.length">No recent dialogue is available.</p>
+                        <div t-foreach="state.briefing.lines" t-as="turn" t-key="turn_index" class="mb-2">
+                            <strong class="small text-primary" t-if="turn.role === 'user'">Caller</strong>
+                            <strong class="small text-muted" t-else="">Assistant</strong>
+                            <div t-out="turn.text" dir="auto"/>
+                        </div>
+                    </section>
+                </div>
+                <div t-if="!state.briefing" t-attf-class="o_phone_call_details flex-column {{ state.otherLine or state.showSecondDial ? 'o_tnx_compact' : '' }}">
                     <t t-if="state.isPartner">
                         <div class="o_partner_link" t-on-click="() => this._openPartner(state.callerId.partnerId)">
                             <img alt="Avatar" class="o_partner_avatar" t-if="state.callerId.partnerId" t-att-src="state.callerId.partnerIconUrl"/>

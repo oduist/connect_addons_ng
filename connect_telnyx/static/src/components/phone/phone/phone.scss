@@ -252,6 +252,15 @@
     }
 
     // In call style
+    .o_tnx_briefing {
+      flex-shrink: 0;
+      section {
+        max-height: 300px;
+        overflow: auto;
+        overflow-wrap: anywhere;
+      }
+    }
+
     .o_phone_call_details {
       display: flex;
       align-items: center;

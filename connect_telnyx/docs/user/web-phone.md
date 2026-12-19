@@ -19,6 +19,12 @@ and answer clearly. Say yes to speak to the caller or decline to send them
 back to the assistant. Silence until the deadline also returns the caller.
 The caller hears ringback during this private exchange.
 
+When you answer a transfer in the web phone, select **AI briefing** to read
+the last few turns if your administrator enabled sharing. Choose **Back to
+caller** to return. The panel closes automatically after 90 seconds, when
+switching lines or when the call ends. Reopen it for a fresh snapshot.
+You can try **Sample AI briefing** on a simulated incoming practice call.
+
 ## Missed calls with a shared receptionist
 
 In **Call Settings**, select **AI Assistant** for the default action or for

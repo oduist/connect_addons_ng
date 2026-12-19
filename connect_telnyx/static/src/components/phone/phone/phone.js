@@ -3,6 +3,7 @@
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
+import {briefingKey, closeBriefing, showBriefing} from "./briefing"
 import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
 import {MiniPhone} from "./mini"
@@ -84,6 +85,7 @@ export class Phone extends Component {
         }
         this.title = 'Connect Phone'
         this.state = useState({
+            briefing: null,
             remote: null, remoteElapsed: "", controlledBy: "",
             health: {
                 role: "connecting",
@@ -308,7 +310,22 @@ export class Phone extends Component {
         })
     }
 
+    get canShowBriefing() {
+        const line = this.session
+        return this.practice ? line?.accepted && line.incoming && !line.ended : Boolean(briefingKey(line))
+    }
+
+    _toggleBriefing() {
+        if (this.state.briefing) return closeBriefing(this)
+        return showBriefing(this, [
+            {role: "user", text: _t("I need a repair appointment for my bike.")},
+            {role: "assistant", text: _t("What needs fixing?")},
+            {role: "user", text: _t("The front brake. Could I bring it in on Friday?")},
+        ])
+    }
+
     _leavePhone() {
+        closeBriefing(this)
         clearTimeout(this.registrationTimer)
         clearTimeout(this.recoveryTimer)
         clearInterval(this.peerClock)
@@ -696,6 +713,7 @@ export class Phone extends Component {
 
     _activate(line) {
         if (!this.lines.select(line)) return false
+        closeBriefing(this)
         this.destroyCallCounter()
         Object.assign(this.state, {
             isContactList: false, isForward: false, isTransfer: false,
@@ -989,6 +1007,7 @@ export class Phone extends Component {
     }
 
     async endCall() {
+        closeBriefing(this)
         this.state.health.busy = false
         this.state.controlledBy = ""
         this.state.capture = null

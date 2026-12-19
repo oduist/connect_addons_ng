@@ -141,6 +141,12 @@ The variables webhook checks the deployed version, single shared dynamic
 Transfer tool, strict options and absence of traffic splitting before it
 reveals a target. Both GETs use one-second timeouts within the existing
 lookup budget. Turning the option off sends explicit false flags (ADR-054).
+Opt-in `live_briefing` on recorded transfers uses signed full-history posts
+at `/telnyx/webhook/assistant/<id>/history` and an employee-specific
+`X-Odoo-Brief` SIP header. A signed offer, matching session and original
+company are required by `connect.call.telnyx_read_briefing`. Only six
+spoken turns survive filtering. Terminal status clears the temporary fields.
+A five-minute job removes expired data after missed hangups (ADR-088).
 The variables webhook checks each candidate's live telephony-credential
 registration status with a three-second shared lookup budget. Offline devices
 are omitted. API errors or an exhausted budget leave a configured fallback.

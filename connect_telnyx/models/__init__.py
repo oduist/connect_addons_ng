@@ -50,3 +50,5 @@ from . import scheduled_call
 from . import account_monitor
 from . import ai_knowledge
 from . import ai_handoff
+
+from . import ai_briefing
