@@ -59,13 +59,17 @@ class ConnectMessage(models.Model):
         """Map a Telnyx v2 message payload to connect.message values."""
         from_info = payload.get('from', {}) or {}
         to_list = payload.get('to', []) or []
-        to_info = to_list[0] if to_list else {}
+        to_info = to_list if isinstance(to_list, dict) else (to_list[0] if to_list else {})
         media = payload.get('media', []) or []
+        is_rcs = self._telnyx_message_type(payload) == 'RCS'
+        body = payload.get('body')
+        text = body.get('text') if is_rcs and isinstance(body, dict) else payload.get('text')
         values = {
             'message_sid': payload.get('id'),
             'from_number': from_info.get('phone_number'),
-            'to_number': to_info.get('phone_number'),
-            'body': payload.get('text'),
+            'to_number': to_info.get('agent_id') if is_rcs and to_info.get('agent_id')
+                         else to_info.get('phone_number'),
+            'body': text,
             'num_media': len(media),
             'status': 'received',
         }
@@ -86,6 +90,8 @@ class ConnectMessage(models.Model):
             event_type = data.get('event_type')
             payload = data.get('payload', {}) or {}
             if event_type == 'message.received':
+                if self.env['connect.telnyx.ai.messaging']._owns_inbound_chat(payload):
+                    return ''
                 logger.info("Received Telnyx inbound message")
                 values = self._telnyx_message_values(payload)
                 values['message_type'] = self._telnyx_message_type(payload)
@@ -246,7 +252,10 @@ class ConnectMessage(models.Model):
                 # Update message status
                 logger.info("Received Telnyx delivery status")
                 to_list = payload.get('to', []) or []
-                status = to_list[0].get('status') if to_list else False
+                recipient = to_list if isinstance(to_list, dict) else (to_list[0] if to_list else {})
+                status = recipient.get('status') if isinstance(recipient, dict) else False
+                if not payload.get('id') or not status:
+                    return ''
                 message = (
                     self.env['connect.message']
                     .sudo()

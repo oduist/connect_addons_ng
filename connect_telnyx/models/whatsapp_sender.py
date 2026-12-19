@@ -242,6 +242,7 @@ class TelnyxWhatsappSender(models.Model):
         """
         self.ensure_one()
         self.env['oduist.license'].check_license('connect', silent=False)
+        self.env['connect.telnyx.ai.messaging']._check_manual_sender('whatsapp', self)
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
         if not template:

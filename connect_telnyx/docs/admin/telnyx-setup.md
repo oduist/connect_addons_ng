@@ -1733,3 +1733,12 @@ The customer’s reply continues the same assistant conversation. The
 **Messages** receipt shows both the provider message ID and conversation ID.
 If delivery is unconfirmed, check Telnyx before trying again. Repeating the
 action in that same window is blocked.
+
+### Dedicated senders
+
+While connected, a WhatsApp or RCS sender belongs to the assistant. The
+ordinary message composer refuses it, even for templates or SMS fallback.
+Incoming chats on that profile stay in Telnyx. Connect does not create a
+contact or add the conversation to unrelated customer records. Other RCS
+agents still receive their messages in Connect, including the agent address
+and the text from the RCS message body.

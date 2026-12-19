@@ -135,6 +135,38 @@ class Messaging(models.Model):
         profiles = self.sudo().search([])
         return set(profiles.mapped('whatsapp_id.number') + profiles.mapped('mms_number_id.phone_number'))
 
+    @api.model
+    def _owns_inbound_chat(self, payload):
+        """Keep private assistant conversations out of the shared contact ledger."""
+        if not isinstance(payload, dict):
+            return False
+        channel = str(payload.get('type') or '').lower()
+        if channel not in ('whatsapp', 'rcs'):
+            return False
+        active = self.sudo().search([('state', '=', 'active')])
+        if not active:
+            return False
+        if payload.get('messaging_profile_id') in active.mapped('profile_sid'):
+            return True
+        recipients = payload.get('to')
+        if isinstance(recipients, dict):
+            recipients = [recipients]
+        if not isinstance(recipients, list):
+            return False
+        if channel == 'whatsapp':
+            key, senders = 'phone_number', active.mapped('whatsapp_id.number')
+        else:
+            key, senders = 'agent_id', active.mapped('rcs_id.agent_id')
+        return any(isinstance(item, dict) and item.get(key) and item[key] in senders
+                   for item in recipients)
+
+    @api.model
+    def _check_manual_sender(self, channel, sender):
+        if self.sudo().search_count([
+                ('state', '=', 'active'), (channel + '_id', '=', sender.id)], limit=1):
+            raise UserError('This sender is reserved for an AI assistant. Ask a Connect administrator '
+                            'to take over the conversation or choose another sender.')
+
     def _profile(self, settings):
         sid = identifier(self.profile_sid)
         if settings.get_param('telnyx_messaging_profile_id') == sid:

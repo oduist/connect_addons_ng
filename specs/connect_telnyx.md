@@ -1635,3 +1635,11 @@ of an approved WABA template. It submits `ai/assistants/{id}/chat/whatsapp`
 with one request key per wizard. A company-scoped `connect.message` receipt
 records the provider IDs or an unconfirmed state. The original instructions
 are never sent by the normal free-form composer or copied to the ledger.
+
+### Dedicated chat isolation (ADR-089)
+
+Before partner lookup or chatter routing, inbound WhatsApp and RCS webhooks
+check both the connected profile ID and the receiving endpoint. Either match
+keeps the message out of the shared ledger. Ordinary RCS messages read
+`to[].agent_id` and `body.text`. Delivery status requires a nonempty message
+ID. Ordinary channel composers reject connected AI senders before SDK calls.

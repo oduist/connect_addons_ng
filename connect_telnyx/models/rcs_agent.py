@@ -109,6 +109,7 @@ class TelnyxRcsAgent(models.Model):
         """
         self.ensure_one()
         self.env['oduist.license'].check_license('connect', silent=False)
+        self.env['connect.telnyx.ai.messaging']._check_manual_sender('rcs', self)
         profile_id = self.profile_id or self.env['connect.settings'].sudo().get_param(
             'telnyx_messaging_profile_id')
         if not profile_id:

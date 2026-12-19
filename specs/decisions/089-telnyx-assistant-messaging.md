@@ -67,3 +67,25 @@ the customer saw. Record the provider's message and conversation IDs in the
 existing ledger. Serialize submissions, send one stable idempotency key and
 hold uncertain outcomes for review. Never fall back to a normal WhatsApp
 send after an ambiguous response.
+
+## Operator handover for a single conversation
+
+Keep the conversation in Telnyx. Open a live view from the existing,
+company-scoped administrator profile. There is no local chat table or copy
+of the transcript. A phone number alone never selects a conversation.
+Validate the provider's channel, exact sender, assistant, customer address
+and latest activity, including after any mode change. Reject an ambiguous
+or stale match. Do not copy dedicated inbound chat messages into contact
+chatter, and reserve the connected senders for this workflow.
+
+Use Telnyx's per-conversation `ai_disabled` flag with an opaque marker for
+the operator. Read it back before accepting the transfer. Recheck it before
+sending each reply on its original channel. Use the messaging API for the
+customer delivery and the manual conversation-message endpoint for history
+without invoking another inference. Keep only a restricted delivery receipt
+in Odoo. A missing delivery confirmation must never trigger a second send.
+Switching a single chat must not change the routing of the whole profile.
+
+[Update conversation metadata](https://developers.telnyx.com/api-reference/conversations/update-conversation-metadata),
+[add a manual message](https://developers.telnyx.com/api-reference/conversations/create-message)
+and [check a WhatsApp window](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-conversation-window-status-for-a-phone-number).

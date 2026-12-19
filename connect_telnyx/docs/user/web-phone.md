@@ -403,3 +403,9 @@ for identity documents or payment details.
 
 A customer can also ask the assistant for the public diagrams approved by
 your administrator. It sends the set to the calling number after confirmation.
+
+## When a sender belongs to an assistant
+
+If the WhatsApp or RCS composer says the sender is reserved, choose another
+sender or ask a Connect administrator to take over the chat. The dedicated
+sender already has an assistant answering customer messages.

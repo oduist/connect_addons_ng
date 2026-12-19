@@ -255,3 +255,50 @@ class TestTelnyxWhatsAppStart(MessagingCase):
         with self.assertRaises(UserError):
             self.wizard.action_start_assistant()
         self.assertFalse(self.writes)
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxDedicatedMessages(MessagingCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable()
+        self.messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+        self.event = {'id': 'private-chat-1', 'type': 'RCS', 'body': {'text': 'Private question'},
+                      'from': {'phone_number': '+12025550063'}, 'to': [{'agent_id': self.rcs.agent_id}]}
+
+    def test_inbound_chat_never_resolves_a_contact_or_creates_a_shared_message(self):
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
+                patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            for payload in (self.event,
+                            dict(self.event, type='WHATSAPP', to=[{'phone_number': self.wa.number}]),
+                            dict(self.event, messaging_profile_id=self.profile.profile_sid, to=[])):
+                self.messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': payload}})
+            lookup.assert_not_called()
+        self.assertFalse(self.messages.sudo().search_count([('message_sid', '=', self.event['id'])]))
+
+    def test_other_rcs_senders_keep_the_agent_address_and_nested_text(self):
+        payload = dict(self.event, to=[{'agent_id': 'other-agent'}])
+        self.assertFalse(self.profile._owns_inbound_chat(payload))
+        vals = self.messages._telnyx_message_values(payload)
+        self.assertEqual((vals['to_number'], vals['body']), ('other-agent', 'Private question'))
+        self.assertFalse(self.profile._owns_inbound_chat(dict(self.event, type='MMS')))
+        self.profile.action_disconnect()
+        self.assertFalse(self.profile._owns_inbound_chat(self.event))
+
+    def test_active_senders_are_reserved_for_controlled_handover(self):
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
+                patch.object(type(self.settings), 'get_telnyx_client') as client:
+            for send in (self.wa.send_whatsapp, self.rcs.send_rcs):
+                with self.assertRaisesRegex(UserError, 'reserved'):
+                    send('+12025550063', 'Do not send')
+            client.assert_not_called()
+
+    def test_incomplete_delivery_event_cannot_update_an_unconfirmed_receipt(self):
+        rec = self.messages.sudo().create({'status': 'unconfirmed', 'from_number': self.wa.number,
+                                          'to_number': '+12025550063', 'message_type': 'RCS'})
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
+            for target in ([{'status': 'delivered'}], {'status': 'delivered'}):
+                self.messages._telnyx_receive({'data': {'event_type': 'message.finalized',
+                                                       'payload': {'to': target}}})
+        self.assertEqual(rec.status, 'unconfirmed')
