@@ -57,9 +57,9 @@ class Callback(models.Model):
         _sql_constraints = [('one_per_call', 'UNIQUE(source_call_id)', 'A callback already exists for this call.')]
 
     def _phone_activities(self):
-        return self.activity_ids.filtered(lambda act: act.activity_type_id.category == 'phonecall')
+        return self.activity_ids.filtered(lambda act: act.active and act.activity_type_id.category == 'phonecall')
 
-    @api.depends('activity_ids.date_deadline', 'activity_ids.activity_type_id.category')
+    @api.depends('activity_ids.active', 'activity_ids.date_deadline', 'activity_ids.activity_type_id.category')
     def _compute_deadline(self):
         for rec in self:
             rec.deadline = min(rec._phone_activities().mapped('date_deadline'), default=False)
@@ -77,7 +77,7 @@ class Callback(models.Model):
         if values.issuperset({'open', 'closed'}):
             return []
         return [('activity_ids', 'any' if 'open' in values else 'not any',
-                 [('activity_type_id.category', '=', 'phonecall')])]
+                 [('active', '=', True), ('activity_type_id.category', '=', 'phonecall')])]
 
     def _set_deadline(self):
         for rec in self:
@@ -144,3 +144,14 @@ class Callback(models.Model):
         request.activity_schedule('mail.mail_activity_data_call', date_deadline=deadline,
                                   summary=title, user_id=user.id)
         return request, True
+
+
+class CallbackActivity(models.Model):
+    _inherit = 'mail.activity'
+
+    @api.constrains('user_id', 'res_id', 'res_model_id', 'active', 'activity_type_id')
+    def _check_callback_operator(self):
+        for activity in self.filtered(lambda act: act.res_model == CALLBACK and act.active):
+            request = self.env[CALLBACK].browse(activity.res_id)
+            if activity.user_id != request.user_id:
+                raise ValidationError('Reassign the callback request before assigning its activities.')
