@@ -22,6 +22,24 @@ from the changes themselves rather than from commit subjects. Work nobody
 outside the repository would notice — refactoring, formatting, tests, CI,
 version bumps, repository moves — is deliberately left out.
 
+## Unreleased
+
+### Added
+
+- **connect_telnyx** — Use AI Gather in a call flow to collect typed
+  answers and choose the next step. A confirmed human callback creates an
+  assigned phone activity. Scheduled assistant calls and SMS have their own
+  approval, retry and cancellation controls.
+- **connect_telnyx** — Review structured intake and call quality, test
+  a pinned assistant version in web chat and choose whether to send a
+  fraction of live traffic to a passing version.
+- **connect_crm_telnyx** — Review what the caller requested, including the
+  quantity and requested date, on the linked opportunity. Private calls
+  stay out of the panel.
+- **connect_calendar_telnyx** — Offer appointments over the phone using
+  Connect working hours and the employee's actual calendar. A confirmed
+  visit creates a private meeting. Employees can move their own appointments.
+
 ## 2026-10
 
 ### Changed

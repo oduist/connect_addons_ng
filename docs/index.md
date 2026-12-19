@@ -82,6 +82,8 @@ Connect consists of a core module plus provider integrations:
 | **connect_freeswitch** | FreeSWITCH integration. Owns its numbers, extensions, call flows, endpoints and caller IDs; adds Verto WebRTC client, XML dialplan generation, SIP gateways. |
 | **connect_asterisk** | Asterisk integration for existing PBXs. Owns its endpoints and DID mappings; adds JsSIP web phone and AMI event pipeline via a sidecar agent. |
 | **connect_telnyx** | Telnyx integration. Owns its numbers, extensions, call flows and caller IDs; adds Telnyx WebRTC phone widget, SIP domains (credential connections), TeXML apps, SMS, WhatsApp, RCS, native AI Assistants. |
+| **connect_calendar_telnyx** | Let a Telnyx assistant book private staff appointments within Connect working hours and available Calendar time. |
+| **connect_crm_telnyx** | Show confirmed request details from an accessible Telnyx recording on the linked CRM opportunity. |
 | **connect_livekit** | LiveKit integration. Self-hosted realtime stack: video rooms with guest links, SIP telephony via the livekit-sip bridge, browser web phone, native LiveKit voice agents. |
 | **connect_infobip** | Infobip integration. Event-driven Calls API, per-user WebRTC identities, SMS and WhatsApp. |
 | **connect_bird** | Bird.com integration. SMS and WhatsApp messaging, voice-call ledger, callback click-to-call. |
