@@ -69,7 +69,7 @@ class Callback(models.Model):
     def _search_state(self, operator, value):
         if operator not in ('=', '!=', 'in', 'not in'):
             return NotImplemented
-        values = set(value if isinstance(value, (tuple, list, set)) else [value])
+        values = set(value) if operator in ('in', 'not in') else {value}
         if operator in ('!=', 'not in'):
             values = {'open', 'closed'} - values
         if not values.intersection({'open', 'closed'}):
