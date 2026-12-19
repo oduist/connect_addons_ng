@@ -1,4 +1,5 @@
 """Route one signed step of a published call flow at a time."""
+import json
 import logging
 import secrets
 from urllib.parse import urljoin
@@ -6,6 +7,7 @@ from urllib.parse import urljoin
 from odoo import api, fields, models
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .ai_gather import gather_port, gather_texml, gather_values
 from .flow_graph import RESOURCES
 from .flow_version import ADMIN, VERSION
 from .queue_agent import SIGNED_DOMAIN
@@ -36,6 +38,15 @@ class RoutedCall(models.Model):
     telnyx_flow_version = fields.Many2one(VERSION, readonly=True, copy=False,
                                           ondelete='set null', groups=ADMIN, index=True)
     telnyx_flow_cursor = fields.Json(groups=ADMIN, readonly=True, copy=False)
+
+    telnyx_gather_data = fields.Json(groups=ADMIN, readonly=True, copy=False)
+    telnyx_gather_summary = fields.Text('AI Gather answers', groups=ADMIN, compute='_gather_summary')
+
+    @api.depends('telnyx_gather_data')
+    def _gather_summary(self):
+        for call in self:
+            call.telnyx_gather_summary = (json.dumps(call.telnyx_gather_data, ensure_ascii=False, indent=2)
+                                          if call.telnyx_gather_data else False)
 
     def _flow_lock(self):
         self.ensure_one()
@@ -73,10 +84,16 @@ class RoutedCall(models.Model):
             return hangup()
         nodes = {n['id']: n for n in version.graph}
         node = nodes.get(cursor['node'])
-        if not node or node['type'] not in ('menu', 'sound'):
+        if not node or node['type'] not in ('menu', 'sound', 'ai_gather'):
             return hangup()
         attempt = cursor['attempt']
-        if node['type'] == 'menu':
+        if node['type'] == 'ai_gather':
+            values = (gather_values(node, request.get('Base64Result'), encoded=True)
+                      if request.get('Status') == 'valid' else {})
+            port = gather_port(node, values)
+            if values and node.get('retain'):
+                call.telnyx_gather_data = {**(call.telnyx_gather_data or {}), node['id']: values}
+        elif node['type'] == 'menu':
             port = menu_port(node, request)
             if port in ('silence', 'invalid') and attempt < node.get('attempts', 1):
                 return version._run(parent, request, node['id'], attempt=attempt + 1, retry=port)
@@ -124,7 +141,8 @@ class FlowRouting(models.Model):
                 or call._telnyx_dial_ended(parent.sid)):
             return hangup()
         clean = {k: v for k, v in request.items() if not k.startswith('Dial')
-                 and k not in ('Digits', 'SpeechResult', 'step', 'attempt', 'silence')}
+                 and k not in ('Digits', 'SpeechResult', 'step', 'attempt', 'silence',
+                               'Base64Result', 'Base64MessageHistory', 'Status')}
         clean.setdefault('From', parent.caller)
         path = list((call.telnyx_flow_cursor or {}).get('path', []))
         for _ in range(len(nodes)):
@@ -147,13 +165,13 @@ class FlowRouting(models.Model):
                 continue
 
             cursor = {'node': key, 'parent': parent.id, 'attempt': attempt, 'path': path}
-            if kind in ('menu', 'sound'):
+            if kind in ('menu', 'sound', 'ai_gather'):
                 cursor['token'] = secrets.token_urlsafe(20)
             elif kind == 'queue':
                 cursor['queue'] = target.id
             call.telnyx_flow_cursor = cursor
 
-            if kind in ('menu', 'sound'):
+            if kind in ('menu', 'sound', 'ai_gather'):
                 return self._prompt(node, target, cursor['token'], retry)
             if kind == 'form':
                 return flow._render_form(clean)
@@ -171,6 +189,8 @@ class FlowRouting(models.Model):
         flow = self.flow_id
         base = self.env['connect.settings'].get_param('api_url')
         url = urljoin(base, 'telnyx/webhook/flow/' + token)
+        if node['type'] == 'ai_gather':
+            return gather_texml(node, url)
         voice = flow._get_say_voice()
         response = VoiceResponse()
         if retry:
@@ -235,6 +255,8 @@ class DesignerPreview(models.Model):
                 target = self.env[VERSION]._resolve(node, self)
                 opened, _prompt = check_schedule(target, node, now)
                 port = 'open' if opened else 'closed'
+            elif kind == 'ai_gather':
+                port = gather_port(node, gather_values(node, inputs.get(key)))
             elif kind == 'menu':
                 value = str(inputs.get(key) or '')
                 port = menu_port(node, {'Digits': value, 'SpeechResult': value})

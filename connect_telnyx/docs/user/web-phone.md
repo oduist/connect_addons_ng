@@ -115,6 +115,12 @@ Open **Telnyx → Call Flows**, choose a flow and click **Flow Designer**.
 Use the version list to switch between publications. Select a card to
 inspect its connections. Use **Fit to view** to see all branches.
 
+**AI Gather** asks callers for information before the next step. **Match**
+means a text answer matched the routing condition. **Collected** means
+the assistant obtained all required answers without a match.
+**Incomplete** handles missing or invalid data. Only administrators
+can see the prompts and any answers saved on the call.
+
 ### Your conversation statistics
 
 **Telnyx → Call Dashboard** compares your visible conversations with the

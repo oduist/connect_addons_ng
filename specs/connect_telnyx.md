@@ -1455,3 +1455,16 @@ over an inferred employee fallback in the public outcome. Never replace
 an employee answer, a mailbox receipt or an assistant conversation.
 Exact inbound evidence can repair a legacy unowned directionless root's
 direction without assigning ownership or running automation. See ADR-073.
+
+### AI Gather in published flows (ADR-071)
+
+The `ai_gather` node carries a greeting, up to eight required scalar
+answers, optional text equality routing and an opt-in retain flag. The
+existing signed flow endpoint consumes the original parent cursor once.
+Require both Status and the decoded Base64Result status to be valid.
+Match exactly the configured keys and types. Limit the encoded result to
+16 KiB. Route to matched, collected or incomplete. Preview checks plain
+JSON with the same validator. Neither the result nor Base64MessageHistory
+is forwarded to downstream destinations. Only validated answers from
+opted-in nodes go into admin-only connect.call.telnyx_gather_data by node
+ID. The computed telnyx_gather_summary renders them on the call.

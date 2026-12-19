@@ -41,3 +41,15 @@ timeout or overflow only when it was entered from the pinned graph.
 Decline stale callbacks, second entries into the same flow and paths that
 could re-enter a queue on the same ledger row. A missing referenced
 resource at runtime must not select a different destination.
+
+## AI Gather
+
+Use the existing versioned, single-use flow POST for TeXML AIGather.
+A node declares up to eight named scalar answers. The server generates
+the JSON Schema, validates the decoded result independently and routes
+only to wired exits. A value from a caller must never become a resource
+ID, phone number, expression or model name. Preview uses the same
+validator on sample JSON without invoking Telnyx. Discard history and
+answers by default. An administrator may opt into retaining just the
+validated fields on the company-scoped call. Public diagrams omit
+the greeting, field definitions, retention choice and comparison.

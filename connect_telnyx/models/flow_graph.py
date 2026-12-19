@@ -4,6 +4,8 @@ import re
 
 from odoo.exceptions import ValidationError
 
+from .ai_gather import check_gather, gather_issues
+
 RESOURCES = {
     'schedule': 'connect.schedule', 'sound': 'connect.telnyx.sound',
     'menu': 'connect.telnyx.sound', 'employee': 'connect.user', 'contact': 'res.partner',
@@ -11,7 +13,7 @@ RESOURCES = {
     'queue': 'connect.telnyx.queue', 'mailbox': 'connect.telnyx.mailbox',
     'texml': 'connect.telnyx.texml', 'ai': 'connect.telnyx.ai_assistant',
 }
-KINDS = set(RESOURCES) | {'start', 'form', 'number', 'hangup'}
+KINDS = set(RESOURCES) | {'start', 'form', 'number', 'hangup', 'ai_gather'}
 DEFAULT_GRAPH = [
     {'id': 'start', 'type': 'start', 'exits': {'next': 'form'}},
     {'id': 'form', 'type': 'form', 'exits': {}},
@@ -47,6 +49,9 @@ def check_shape(graph, layout):
             allowed.add('ref')
             if node.get('ref') not in (False, None) and not is_int(node['ref']):
                 raise ValidationError('Choose a resource by ID.')
+        if kind == 'ai_gather':
+            allowed.update({'answers', 'prompt', 'match', 'equals', 'retain'})
+            check_gather(node)
         if kind == 'menu':
             allowed.update({'prompt', 'choices', 'input', 'timeout', 'attempts', 'digits'})
             choices = node.get('choices', [])
@@ -87,6 +92,8 @@ def ports(node):
         return ['open', 'closed']
     if kind == 'menu':
         return ['key:' + c.get('key', '') for c in node.get('choices', [])] + ['invalid', 'silence']
+    if kind == 'ai_gather':
+        return (['matched'] if node.get('match') else []) + ['collected', 'incomplete']
     if kind == 'queue':
         return ['timeout', 'overflow']
     return []
@@ -104,7 +111,10 @@ def graph_errors(graph):
         issues.append({'node': 'start', 'message': 'Use exactly one Start node.'})
     for node in graph:
         kind, exits = node['type'], node['exits']
-        if kind == 'menu':
+        if kind == 'ai_gather':
+            for problem in gather_issues(node):
+                issue(node, problem)
+        elif kind == 'menu':
             choices = node.get('choices') or []
             if not node.get('ref') and not node.get('prompt', '').strip():
                 issue(node, 'Choose a prompt sound or enter a prompt.')

@@ -80,6 +80,9 @@
                             </list>
                         </field>
                     </group>
+                    <group string="AI Gather" groups="connect.group_admin" invisible="not telnyx_gather_summary">
+                        <field name="telnyx_gather_summary" nolabel="1" colspan="2"/>
+                    </group>
                     <group string="AI Assistant" invisible="not telnyx_ai_assistant">
                         <field name="telnyx_ai_assistant"/>
                         <field name="telnyx_ai_conversation_id"/>

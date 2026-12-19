@@ -14,6 +14,8 @@ export function ports(node, publishedView = false) {
             return ["open", "closed"]
         case "menu":
             return [...(node.choices || []).map(c => "key:" + c.key), "invalid", "silence"]
+        case "ai_gather":
+            return [...(node.match ? ["matched"] : []), "collected", "incomplete"]
         case "queue":
             return ["timeout", "overflow"]
         default:
@@ -26,6 +28,11 @@ export function newNode(type, id) {
     if (type === "menu") {
         Object.assign(node, {
             choices: [{key: "1", speech: ""}], input: "dtmf", timeout: 5, attempts: 1, digits: 1, prompt: "",
+        })
+    } else if (type === "ai_gather") {
+        Object.assign(node, {
+            prompt: "", answers: [{name: "reason", type: "string", description: ""}],
+            match: "", equals: "", retain: false,
         })
     } else if (type === "schedule") {
         Object.assign(node, {month_from: 1, month_to: 12, day_from: 1, day_to: 31})

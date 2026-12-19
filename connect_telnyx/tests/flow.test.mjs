@@ -52,3 +52,12 @@ test("long connections detour below cards along the path", () => {
     assert.match(path, /,340 H/)
     assert.ok(path.endsWith("754,81"))
 })
+
+test("AI Gather keeps incomplete routing separate and retention off by default", () => {
+    const node = newNode("ai_gather", "intake")
+    assert.equal(node.retain, false)
+    assert.deepEqual(ports(node), ["collected", "incomplete"])
+    node.match = "reason"
+    assert.deepEqual(ports(node), ["matched", "collected", "incomplete"])
+    assert.deepEqual(ports({type:"ai_gather", exits:{matched:"n1",collected:"n2",incomplete:"n3"}}, true), ports(node))
+})

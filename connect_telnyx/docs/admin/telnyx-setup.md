@@ -872,6 +872,29 @@ When a conference join notification is missing, Odoo checks the participant
 list before ending a waiting leg. An uncertain transfer stays available for
 a late confirmation. Check the original line before retrying.
 
+## Collect answers with AI Gather
+
+In **Flow Designer → Routing**, add **AI Gather**. Write a greeting,
+then define one to eight required fields. Each field needs a unique
+lowercase name and a description that tells the assistant what to ask.
+Use text for order numbers to keep leading zeros, integers for quantities
+and yes/no for confirmations. Telnyx processes the conversation and may
+charge for AI. Avoid secrets and payment information.
+
+For example, define a text field called `reason` and describe the allowed
+topics as repair, delivery or sales. Choose **Route by answer → reason**,
+enter `repair` and connect **Match** to the workshop. Connect **Collected**
+to reception and **Incomplete** to a regular menu. Comparison ignores
+case and surrounding whitespace. In **Preview**, enter
+`{"reason":"repair"}`, then try `{"reason":"sales"}` and an empty sample.
+Preview never contacts Telnyx. Publish only after all exits are wired.
+
+By default Odoo discards the answers after routing. Enable **Save answers
+on the call for administrators** to keep validated answers on the call's
+**Telnyx** tab for as long as that call exists. Message history is never
+copied by this node. Treat answers as caller input, not proof of identity.
+Use signed POST callbacks, as for a regular visual menu.
+
 ## Call flow versions
 
 A saved draft has no effect on a live number. Publication activates a

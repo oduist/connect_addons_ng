@@ -35,6 +35,7 @@ export class FlowDesigner extends Component {
             start: [_t("Start"), "play", "green"],
             schedule: [_t("Schedule"), "calendar", "blue"],
             sound: [_t("Sound"), "volume-up", "teal"],
+            ai_gather: [_t("AI Gather"), "comments", "ochre"],
             menu: [_t("IVR menu"), "th", "blue"],
             employee: [_t("Employee"), "user", "purple"],
             contact: [_t("Contact"), "address-book", "purple"],
@@ -49,12 +50,13 @@ export class FlowDesigner extends Component {
             hangup: [_t("Hang up"), "stop", "red"],
         }
         this.sections = [
-            [_t("Routing"), ["schedule", "sound", "menu"]],
+            [_t("Routing"), ["schedule", "sound", "menu", "ai_gather"]],
             [_t("Destinations"), ["employee", "contact", "extension", "group", "queue", "number", "mailbox"]],
             [_t("Other"), ["texml", "ai", "form", "hangup"]],
         ]
         this.text = {
             next: _t("Next"), open: _t("Open"), closed: _t("Closed"), invalid: _t("Invalid input"),
+            matched: _t("Match"), collected: _t("Collected"), incomplete: _t("Incomplete"),
             silence: _t("Silence"), timeout: _t("Timeout"), overflow: _t("Overflow"),
         }
         onWillStart(() => this.reload())
@@ -124,7 +126,7 @@ export class FlowDesigner extends Component {
     title(node) { return this.types[node.type][0] }
     subtitle(node) {
         if (this.state.labels[node.id]) return this.state.labels[node.id]
-        if (node.type === "menu" && node.prompt) return node.prompt
+        if (["menu", "ai_gather"].includes(node.type) && node.prompt) return node.prompt
         if (node.type === "number" && node.number) return node.number
         if (node.type === "start") return this.state.name
         if (node.type === "form") return _t("Run existing settings")
@@ -330,6 +332,28 @@ export class FlowDesigner extends Component {
         if (!this.editing || value === this.current[field]) return
         this.change()
         this.current[field] = value
+    }
+    gatherMatch(value) {
+        this.change()
+        this.current.match = value
+        if (!value) {
+            this.current.equals = ""
+            delete this.current.exits.matched
+        }
+    }
+    gatherAnswer(index, key, value) {
+        this.change()
+        const node = this.current, item = node.answers[index]
+        const selected = node.match && item.name === node.match
+        if (key) item[key] = value
+        else node.answers.splice(index, 1)
+        if (selected) {
+            node.match = key && item.type === "string" ? item.name : ""
+            if (!node.match) {
+                node.equals = ""
+                delete node.exits.matched
+            }
+        }
     }
     choice(index, field, value) {
         this.change()
