@@ -1592,3 +1592,21 @@ append mode on prompts. Omitting the graph preserves portal configuration.
 Explicit removal sends null on update. The optional `delegation_settings`
 block uses Telnyx-managed backend work. No new call leg or Odoo tool
 authorization is created by a conversational handoff.
+
+## Assistant messaging (ADR-089)
+
+`connect.telnyx.ai.messaging` is an admin-only company setting, unique by
+profile, assistant and each sender. Its reviewed snapshot lists channel
+inventory, assistant version, default profile, timeout, template reference
+and current ownership. Review has no side effects on the carrier. Preparation
+updates only the assistant's features and messaging options. Connect and
+Disconnect PATCH only the profile's `ai_assistant_id` after identity checks.
+Both activation steps re-read the reviewed state and check the result.
+
+The inventory preview and ordinary number update preserve dedicated senders.
+Odoo retains an identified shared WhatsApp template when updating a prepared
+assistant and refuses an unsafe replacement of a portal-only tool. For a
+messaging assistant, only a matching company-owned voice call can initialize
+personal variables or execute a business tool. Signed text requests receive
+no contact, transfer target or memory query. Live MMS uses Telnyx's native
+image-capable model during the voice conversation.

@@ -157,6 +157,8 @@ class Number(models.Model):
         reviewed = self.env.context.get('telnyx_reviewed_messaging')
         if reviewed is not None and self.sid not in reviewed:
             return
+        if self.phone_number in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
+            return
         # The carrier may reject a product between review and assignment.
         profile_id = self.env['connect.settings'].sudo().get_param(
             'telnyx_messaging_profile_id')

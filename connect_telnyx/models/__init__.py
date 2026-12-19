@@ -52,3 +52,4 @@ from . import ai_knowledge
 from . import ai_handoff
 
 from . import ai_briefing
+from . import ai_messaging

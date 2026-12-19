@@ -1,0 +1,355 @@
+"""Dedicated Telnyx messaging profile review and controlled attachment."""
+from datetime import timedelta
+
+from odoo import api, fields, models, release
+from odoo.exceptions import AccessError, UserError, ValidationError
+if release.version_info[0] >= 19:
+    from odoo.models import Constraint
+
+from .ai_results import IDENTIFIER
+
+
+ADMIN = 'connect.group_admin'
+PROFILE = 'connect.telnyx.ai.messaging'
+ASSISTANT = 'connect.telnyx.ai_assistant'
+PRIVATE = {'state', 'review', 'checked_at', 'checked_by'}
+ROUTING = {'profile_sid', 'assistant_id', 'company_id', 'whatsapp_id', 'rcs_id',
+           'mms_number_id', 'vision_confirmed', 'idle_minutes'}
+
+
+def identifier(value):
+    if not isinstance(value, str) or not IDENTIFIER.fullmatch(value):
+        raise ValidationError('Expected a Telnyx identifier.')
+    return value
+
+
+def resource(response, sid):
+    data = response.get('data', response) if isinstance(response, dict) else None
+    if not isinstance(data, dict) or data.get('id') != sid:
+        raise ValidationError('Telnyx returned an unexpected resource. Review the connection.')
+    return data
+
+
+class Messaging(models.Model):
+    _name = PROFILE
+    _description = 'Assistant Messaging Profile'
+    _order = 'name, id'
+
+    name = fields.Char(required=True)
+    company_id = fields.Many2one('res.company', required=True, default=lambda self: self.env.company,
+                                 ondelete='restrict', index=True)
+    assistant_id = fields.Many2one(ASSISTANT, required=True, ondelete='restrict', index=True)
+    profile_sid = fields.Char('Dedicated profile ID', required=True, copy=False)
+    whatsapp_id = fields.Many2one('connect.telnyx.whatsapp_sender', 'WhatsApp sender', ondelete='restrict')
+    rcs_id = fields.Many2one('connect.telnyx.rcs_agent', 'RCS agent', ondelete='restrict')
+    mms_number_id = fields.Many2one('connect.telnyx.number', 'MMS phone number', ondelete='restrict')
+    vision_confirmed = fields.Boolean('I verified that the voice model supports images', copy=False)
+    idle_minutes = fields.Integer('Start a new chat after (minutes)', required=True, default=60)
+    state = fields.Selection([('draft', 'Draft'), ('reviewed', 'Reviewed'), ('prepared', 'Prepared'),
+                              ('active', 'Connected')], required=True, readonly=True, copy=False, default='draft')
+    checked_at = fields.Datetime(readonly=True, copy=False)
+    checked_by = fields.Many2one('res.users', readonly=True, copy=False)
+    review = fields.Json(readonly=True, copy=False)
+    overview = fields.Text(compute='_compute_overview', string='Last profile check')
+
+    if release.version_info[0] >= 19:
+        _single_profile = Constraint('UNIQUE(profile_sid)', 'This messaging profile is already configured.')
+        _single_agent = Constraint('UNIQUE(assistant_id)', 'An assistant can have one default messaging profile.')
+        _single_whatsapp = Constraint('UNIQUE(whatsapp_id)', 'This WhatsApp number already has an AI profile.')
+        _single_rcs = Constraint('UNIQUE(rcs_id)', 'This RCS agent already has an AI profile.')
+        _single_mms = Constraint('UNIQUE(mms_number_id)', 'This MMS number already has an AI profile.')
+    else:
+        _sql_constraints = [
+            ('single_profile', 'UNIQUE(profile_sid)', 'This messaging profile is already configured.'),
+            ('single_agent', 'UNIQUE(assistant_id)', 'An assistant can have one default messaging profile.'),
+            ('single_whatsapp', 'UNIQUE(whatsapp_id)', 'This WhatsApp number already has an AI profile.'),
+            ('single_rcs', 'UNIQUE(rcs_id)', 'This RCS agent already has an AI profile.'),
+            ('single_mms', 'UNIQUE(mms_number_id)', 'This MMS number already has an AI profile.'),
+        ]
+
+    @api.depends('review')
+    def _compute_overview(self):
+        for rec in self:
+            plan = rec.review
+            if not plan:
+                rec.overview = False
+                continue
+            lines = [
+                'Profile — %s' % plan['name'],
+                'Assistant version — %s' % plan['version'],
+                'Phone numbers — %s' % (', '.join(plan['numbers']) or 'none'),
+                'RCS — %s' % (plan['rcs'] or 'none'),
+                'Existing default profile — %s' % (plan['default'] or 'none'),
+                'AI replies — %s' % ('enabled' if plan['connected'] else 'disconnected'),
+            ]
+            if rec.whatsapp_id:
+                lines.append('WhatsApp template tool — %s' % ('available' if plan['template'] else 'missing'))
+            rec.overview = '\n'.join(lines)
+
+    @api.constrains(*ROUTING)
+    def _check_routing(self):
+        for rec in self:
+            identifier(rec.profile_sid)
+            if not (rec.whatsapp_id or rec.rcs_id or rec.mms_number_id):
+                raise ValidationError('Choose a WhatsApp sender, RCS agent or MMS number.')
+            if not 1 <= rec.idle_minutes <= 1440:
+                raise ValidationError('Choose a conversation timeout between 1 and 1440 minutes.')
+            if rec.mms_number_id and (not rec.vision_confirmed
+                    or rec.mms_number_id.routing_company_id != rec.company_id):
+                raise ValidationError('Confirm image support and choose an MMS number routed to this company.')
+            if rec.whatsapp_id.number_id.routing_company_id and (
+                    rec.whatsapp_id.number_id.routing_company_id != rec.company_id):
+                raise ValidationError('Use a WhatsApp sender belonging to this company.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super().create([dict(vals, state='draft', review=False, checked_at=False, checked_by=False)
+                               for vals in vals_list])
+
+    def write(self, vals):
+        if PRIVATE.intersection(vals):
+            raise AccessError('Use the profile review and connection actions.')
+        if ROUTING.intersection(vals):
+            if any(rec.state == 'active' for rec in self):
+                raise UserError('Disconnect this profile before changing its routing.')
+            vals = dict(vals, state='draft', review=False, checked_at=False, checked_by=False)
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _prevent_active_unlink(self):
+        if any(rec.state == 'active' for rec in self):
+            raise UserError('Disconnect the profile before deleting its configuration.')
+
+    def _admin(self):
+        self.ensure_one()
+        self.check_access('write')
+        if not self.env.su and not self.env.user.has_group(ADMIN):
+            raise AccessError('Only a Connect administrator can manage AI messaging.')
+        settings = self.env['connect.settings'].sudo().with_company(self.company_id)
+        settings._telnyx_check_binding()
+        return settings
+
+    @api.model
+    def _dedicated_numbers(self):
+        profiles = self.sudo().search([])
+        return set(profiles.mapped('whatsapp_id.number') + profiles.mapped('mms_number_id.phone_number'))
+
+    def _profile(self, settings):
+        sid = identifier(self.profile_sid)
+        if settings.get_param('telnyx_messaging_profile_id') == sid:
+            raise UserError('Create a dedicated profile. The shared Connect SMS profile cannot run an assistant.')
+        return resource(settings._telnyx_api_request('GET', 'messaging_profiles/' + sid, timeout=8), sid)
+
+    def _inspect_endpoints(self, settings):
+        numbers = settings._telnyx_inventory('messaging_profiles/%s/phone_numbers' % identifier(self.profile_sid))
+        phones = {item.get('phone_number'): item for item in numbers.values()}
+        expected = set(self.whatsapp_id.mapped('number') + self.mms_number_id.mapped('phone_number'))
+        if (len(phones) != len(numbers) or set(phones) != expected
+                or any(row.get('messaging_profile_id') != self.profile_sid for row in phones.values())):
+            raise UserError('The dedicated profile must contain exactly the selected phone numbers.')
+        if self.mms_number_id:
+            item = phones[self.mms_number_id.phone_number]
+            capability = (item.get('features') or {}).get('mms')
+            if (not self.mms_number_id.active or self.mms_number_id.released_at
+                    or self.mms_number_id._release_pending()
+                    or not isinstance(capability, dict) or capability.get('domestic_two_way') is not True):
+                raise UserError('Use an active number with two-way MMS service.')
+        agents = settings._telnyx_inventory('messaging/rcs/agents', key='agent_id')
+        attached = {key for key, agent in agents.items() if agent.get('profile_id') == self.profile_sid}
+        if attached != set(self.rcs_id.mapped('agent_id')):
+            raise UserError('The RCS agents attached to this profile differ from the selected agent.')
+        if self.rcs_id and (not self.rcs_id.enabled or self.rcs_id.profile_id != self.profile_sid
+                            or agents[self.rcs_id.agent_id].get('enabled') is not True):
+            raise UserError('Enable this RCS agent on the same messaging profile and sync it first.')
+        return sorted(phones)
+
+    def _inspect(self, settings):
+        self.ensure_one()
+        self._check_routing()
+        agent = self.assistant_id
+        sid = identifier(agent.sid)
+        profile = self._profile(settings)
+        if (not agent.active or not settings.get_param('telnyx_verify_requests')
+                or profile.get('enabled') is not True or profile.get('redaction_enabled')):
+            raise UserError('Check assistant availability, signed webhooks and messaging profile privacy.')
+        current = profile.get('ai_assistant_id')
+        if current and current != sid:
+            raise UserError('Another assistant owns this profile. No changes were made.')
+        path = 'ai/assistants/' + sid
+        remote = resource(settings._telnyx_api_request(
+            'GET', path, params={'fetch_dynamic_variables_from_webhook': 'false'}, timeout=8), sid)
+        version = identifier(remote.get('version_id'))
+        if settings._telnyx_api_request('GET', path + '/canary-deploys', allow_missing=True, timeout=8) is not None:
+            raise UserError('Finish the assistant version rollout before connecting messaging.')
+        privacy = remote.get('privacy_settings') or {}
+        if privacy.get('data_retention') is not True or privacy.get('pii_redaction', 'disabled') != 'disabled':
+            raise UserError('This assistant privacy policy is incompatible with messaging. It was left unchanged.')
+        features = remote.get('enabled_features')
+        if not isinstance(features, list) or 'telephony' not in features:
+            raise UserError('Select a synchronized voice assistant with telephony enabled.')
+        messaging = remote.get('messaging_settings') or {}
+        default = messaging.get('default_messaging_profile_id')
+        if 'messaging' in features and default and default != self.profile_sid:
+            raise UserError('This assistant already uses another messaging profile.')
+        template = self._template_info(remote)
+        return {
+            'name': profile.get('name') or self.profile_sid, 'profile': self.profile_sid, 'assistant': sid,
+            'version': version, 'model': remote.get('model'), 'numbers': self._inspect_endpoints(settings),
+            'rcs': self.rcs_id.agent_id, 'template': template, 'connected': current == sid,
+            'default': default, 'messaging': 'messaging' in features,
+            'idle': messaging.get('conversation_inactivity_minutes'),
+        }
+
+    @staticmethod
+    def _template_info(remote):
+        tools = [tool for tool in remote.get('tools') or [] if isinstance(tool, dict)
+                 and tool.get('type') == 'whatsapp_template']
+        if not tools:
+            return False
+        key = tools[0].get('id') or tools[0].get('tool_id')
+        if len(tools) == 1 and tools[0].get('shared') is True and key and IDENTIFIER.fullmatch(str(key)):
+            return str(key)
+        return 'portal'
+
+    def _prepared(self, plan):
+        return plan['messaging'] and plan['default'] == self.profile_sid and plan['idle'] == self.idle_minutes
+
+    def _remember(self, plan):
+        state = 'active' if plan['connected'] else 'prepared' if self._prepared(plan) else 'reviewed'
+        super().write({'review': plan, 'state': state, 'checked_by': self.env.uid,
+                       'checked_at': fields.Datetime.now()})
+
+    def _checked_plan(self, settings):
+        if (not self.review or self.checked_by != self.env.user
+                or self.checked_at < fields.Datetime.now() - timedelta(minutes=15)):
+            raise UserError('Run a fresh review under your own account.')
+        plan = self._inspect(settings)
+        if plan != self.review:
+            raise UserError('The profile or assistant changed. Review the current configuration again.')
+        return plan
+
+    def action_review(self):
+        settings = self._admin()
+        self._remember(self._inspect(settings))
+        return True
+
+    def _assistant_options(self):
+        return {'enabled_features': ['telephony', 'messaging'],
+                'messaging_settings': {'default_messaging_profile_id': self.profile_sid,
+                                       'conversation_inactivity_minutes': self.idle_minutes}}
+
+    def action_prepare(self):
+        settings = self._admin()
+        plan = self._checked_plan(settings)
+        if plan['connected'] or self._prepared(plan):
+            raise UserError('This profile is already connected or prepared.')
+        settings._telnyx_api_request('POST', 'ai/assistants/' + plan['assistant'],
+                                     payload=self._assistant_options())
+        actual = self._inspect(settings)
+        if not self._prepared(actual) or actual['connected'] or actual['template'] != plan['template']:
+            raise UserError('Review the remote assistant. Telnyx did not confirm these settings.')
+        self._remember(actual)
+        self.assistant_id.with_context(skip_telnyx_ai_sync=True).write({'version_id': actual['version']})
+        return True
+
+    def action_connect(self):
+        settings = self._admin()
+        plan = self._checked_plan(settings)
+        if plan['connected'] or not self._prepared(plan):
+            raise UserError('Prepare this assistant on a disconnected profile first.')
+        settings._telnyx_api_request('PATCH', 'messaging_profiles/' + self.profile_sid,
+                                     payload={'ai_assistant_id': plan['assistant']})
+        actual = self._inspect(settings)
+        if actual != dict(plan, connected=True):
+            raise UserError('Review this profile in Telnyx. The expected connection could not be confirmed.')
+        self._remember(actual)
+        return True
+
+    def action_disconnect(self):
+        settings = self._admin()
+        sid = identifier(self.assistant_id.sid)
+        current = self._profile(settings).get('ai_assistant_id')
+        if current != sid:
+            raise UserError('The profile no longer belongs to this assistant. Review it again.')
+        settings._telnyx_api_request('PATCH', 'messaging_profiles/' + self.profile_sid,
+                                     payload={'ai_assistant_id': None})
+        if self._profile(settings).get('ai_assistant_id', 'unknown') not in (False, None, ''):
+            raise UserError('Disconnection is unconfirmed. Check the Telnyx profile before retrying.')
+        super().write({'state': 'draft', 'review': False, 'checked_at': False, 'checked_by': False})
+        return True
+
+
+class Assistant(models.Model):
+    _inherit = ASSISTANT
+
+    messaging_profile_ids = fields.One2many(
+        PROFILE, 'assistant_id', string='Messaging profiles', groups=ADMIN, copy=False)
+
+    def _messaging_profile(self):
+        self.ensure_one()
+        return self.sudo().messaging_profile_ids[:1]
+
+    def _messaging_call_allowed(self, call):
+        profile = self._messaging_profile()
+        return not profile or bool(call and call._telnyx_route_company() == profile.company_id
+                                   and call.telnyx_ai_assistant == self)
+
+    def _messaging_variables(self):
+        self.ensure_one()
+        variables = self._partner_values(self.env['res.partner'])
+        variables.update({'transfer_targets': [], 'unavailable_transfer_targets': [],
+                          'transfer_available': False})
+        return {'dynamic_variables': variables}
+
+    def _before_assistant_sync(self):
+        super()._before_assistant_sync()
+        profile = self._messaging_profile()
+        if not profile:
+            return
+        if not self.env.su and profile.company_id not in self.env.companies:
+            raise AccessError('Select the company that owns the messaging profile.')
+        settings = self.env['connect.settings'].sudo().with_company(profile.company_id)
+        settings._telnyx_check_binding()
+        plan = profile._inspect(settings)
+        if plan['template'] == 'portal':
+            raise UserError('Keep the WhatsApp template in the Telnyx tool library before pushing this assistant.')
+        if plan['connected'] != (profile.state == 'active') or (
+                plan['messaging'] and profile.state not in ('active', 'prepared')) or (
+                profile.state in ('active', 'prepared') and (not profile._prepared(plan)
+                or plan['template'] != profile.review.get('template'))):
+            raise UserError('Review the messaging profile and template before pushing this assistant.')
+
+    def _remote_payload(self):
+        payload = super()._remote_payload()
+        profile = self._messaging_profile()
+        if profile and profile.state in ('active', 'prepared'):
+            payload.update(profile._assistant_options())
+            template = profile.review.get('template')
+            if template and template != 'portal' and template not in payload['tool_ids']:
+                payload['tool_ids'].append(template)
+            payload['instructions'] += (
+                '\nOn text channels answer briefly in the customer’s language. '
+                'Never disclose caller history, transfer a voice call or use Odoo business tools in chat.'
+            )
+            if profile.mms_number_id:
+                payload['instructions'] += (
+                    '\nDuring a voice call discuss a photo only once it has arrived. '
+                    'Describe the visible issue, ask what happened and confirm the details '
+                    'before saving them in the request. Never ask for private documents.'
+                )
+        return payload
+
+    def unlink(self):
+        if self.sudo().mapped('messaging_profile_ids'):
+            raise UserError('Disconnect and remove the messaging configuration before deleting the assistant.')
+        return super().unlink()
+
+    def action_messaging_profile(self):
+        self.ensure_one()
+        self.check_access('write')
+        if not self.env.su and not self.env.user.has_group(ADMIN):
+            raise AccessError('Only a Connect administrator can manage AI messaging.')
+        profile = self.env[PROFILE].search([('assistant_id', '=', self.id)], limit=1)
+        return {'type': 'ir.actions.act_window', 'name': 'Assistant Messaging',
+                'res_model': PROFILE, 'view_mode': 'form', 'res_id': profile.id,
+                'context': {'default_assistant_id': self.id}}

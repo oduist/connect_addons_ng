@@ -32,3 +32,4 @@ access_telnyx_scheduled_call_admin,Manage scheduled events,model_connect_telnyx_
 access_telnyx_knowledge_admin,Manage approved assistant answers,model_connect_telnyx_knowledge_article,connect.group_admin,1,1,1,1
 access_telnyx_specialist_admin,Review Telnyx AI specialists,model_connect_telnyx_ai_specialist,connect.group_admin,1,1,1,1
 access_telnyx_dialogue_admin,Configure Telnyx dialogue steps,model_connect_telnyx_ai_step,connect.group_admin,1,1,1,1
+access_telnyx_ai_messaging_admin,Manage Telnyx assistant messaging,model_connect_telnyx_ai_messaging,connect.group_admin,1,1,1,1

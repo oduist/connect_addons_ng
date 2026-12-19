@@ -147,7 +147,7 @@ class InventorySettings(models.Model):
         return account
 
     @api.model
-    def _telnyx_inventory(self, path):
+    def _telnyx_inventory(self, path, key="id"):
         """Refuse incomplete pages. They must never trigger archival or reassignment."""
         result = {}
         for page in range(1, 101):
@@ -157,9 +157,9 @@ class InventorySettings(models.Model):
             if not isinstance(rows, list) or not isinstance(meta.get('total_pages'), int):
                 break
             for row in rows:
-                if not row.get('id') or row['id'] in result:
+                if not isinstance(row, dict) or not row.get(key) or row[key] in result:
                     raise UserError('Inconsistent Telnyx inventory. Refresh and retry.')
-                result[row['id']] = row
+                result[row[key]] = row
             if page >= meta['total_pages']:
                 if meta.get('total_results', len(result)) == len(result):
                     return result
@@ -207,6 +207,7 @@ class InventorySettings(models.Model):
                          'before': _location(profiles.get(profile, {}).get('webhook_url')),
                          'after': _location(urljoin(url, 'telnyx/webhook/message'))})
         rows = []
+        dedicated = self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
         for sid, remote in sorted(inventory.items()):
             phone = remote['phone_number']
             current = by_id.get(sid) or by_phone.get(phone)
@@ -214,6 +215,8 @@ class InventorySettings(models.Model):
             connection = remote.get('connection_id') or ''
             messaging = remote.get('messaging_profile_id') or ''
             capability = _messaging_capability(capabilities.get(sid), phone)
+            if phone in dedicated:
+                capability = 'assistant'
             update_profile = not skip and capability == 'available'
             rows.append({'id': sid, 'phone': phone, 'ignored': skip,
                          'before': connection, 'after': connection if skip else (voice or 'Create Number Calls'),

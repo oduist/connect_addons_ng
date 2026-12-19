@@ -263,6 +263,13 @@ class ConnectTelnyxController(Controller):
             return request.make_json_response(
                 {'error': 'assistant_mismatch'}, status=403)
         calls = self._domain_model('connect.call')
+        if assistant._messaging_profile():
+            channel = payload.get('telnyx_conversation_channel')
+            if channel and channel != 'phone_call':
+                return request.make_json_response(assistant._messaging_variables())
+            origin = calls._telnyx_call_for_sid(payload.get('call_control_id'))
+            if not assistant._messaging_call_allowed(origin):
+                return request.make_json_response(assistant._messaging_variables())
         call = calls.telnyx_link_ai_conversation(dict(payload, assistant_id=assistant.sid))
         shared = assistant.receptionist_mode == 'personal' and assistant.share_for_unanswered_calls
         if shared and not call:
@@ -334,6 +341,11 @@ class ConnectTelnyxController(Controller):
         if payload is None:
             return request.make_json_response(
                 {'error': 'invalid_json'}, status=400)
+        if assistant._messaging_profile():
+            sid = request.httprequest.headers.get('x-telnyx-call-control-id')
+            origin = request.env['connect.call']._telnyx_call_for_sid(sid)
+            if not assistant._messaging_call_allowed(origin):
+                return request.make_json_response({'error': 'voice_call_required'}, status=403)
         try:
             # A failed tool must not commit partial CRM or activity changes.
             with request.env.cr.savepoint():

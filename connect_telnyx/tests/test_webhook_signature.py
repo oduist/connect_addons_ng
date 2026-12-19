@@ -448,6 +448,32 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
                       private['memory']['conversation_query'])
 
+    def test_messaging_does_not_inherit_voice_contact_or_tool_authority(self):
+        agent = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Customer messaging', 'sid': 'msg-agent', 'memory_enabled': True,
+            'manager': self.connect_user.id,
+        })
+        sender = self.env['connect.telnyx.whatsapp_sender'].create({'number': '+12025550172'})
+        self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Customer chat', 'profile_sid': 'msg-profile', 'assistant_id': agent.id,
+            'whatsapp_id': sender.id,
+        })
+        partner = self.env['res.partner'].create({'name': 'Private caller', 'phone': '+12025550173'})
+        base = f'/telnyx/webhook/assistant/{agent.id}'
+        for channel in ('rcs', 'whatsapp_chat', None):
+            body = json.dumps({'data': {'payload': {
+                'telnyx_end_user_target': partner.phone, 'assistant_id': agent.sid,
+                'telnyx_conversation_channel': channel,
+            }}})
+            result = self._post_body(base + '/variables', body, content_type='application/json').json()
+            self.assertNotIn('memory', result)
+            self.assertNotIn(partner.name, str(result))
+            self.assertFalse(result['dynamic_variables']['transfer_targets'])
+        reply = self.url_open(base + '/tool/lookup_contact', data=json.dumps({'phone': partner.phone}),
+                              headers={'Content-Type': 'application/json', 'X-Odoo-Telnyx-Token': agent.tool_token})
+        self.assertEqual(reply.status_code, 403)
+        self.assertNotIn(partner.name, reply.text)
+
     def test_signed_history_routes_only_to_the_live_assistant(self):
         settings = self.env['connect.settings'].sudo()
         self.env['ir.config_parameter'].sudo().set_param(

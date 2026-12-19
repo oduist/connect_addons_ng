@@ -1660,3 +1660,34 @@ or leave it off for silent context. The foreground assistant continues to
 represent the same service. This option can add provider charges.
 **Keep provider settings** omits the option from future pushes.
 **Disable delegation** turns it off explicitly.
+
+## Connect messaging to a voice assistant
+
+1. Create a dedicated Telnyx messaging profile. Attach only your chosen
+   WhatsApp number, RCS agent and, for photos during a call, a two-way MMS
+   number. The same number may handle WhatsApp and MMS. Keep the general
+   Connect SMS profile separate. Sync the senders and record the profile ID.
+2. Select **Messaging** on a synchronized AI assistant or open **Telnyx →
+   Messages → Assistant Messaging**. Choose the routing company, profile,
+   senders and the idle time after which a new chat starts. For MMS choose a
+   number routed to this company and verify image support on your model.
+3. **Review profile** reads Telnyx. Check the version and every sender. The
+   assistant must allow conversation history without PII redaction. If your
+   policy requires redaction, keep messaging disabled. Complete any active
+   version rollout first.
+4. **Prepare assistant** enables messaging alongside voice and sets its
+   default profile. **Connect profile** starts Telnyx replies for all the
+   selected senders. These actions change your Telnyx configuration. Messages
+   and AI usage may incur charges. A review expires after 15 minutes.
+5. For WhatsApp outreach, attach an approved template tool in Telnyx.
+   Prefer a shared tool with a visible library ID so Connect can preserve it
+   during later voice updates. Review again after portal changes.
+6. **Disconnect** removes this assistant from the profile. Sender and
+   webhook assignments stay in place. The assistant retains its messaging
+   settings. Delete the disconnected configuration to release the numbers
+   for ordinary SMS synchronization.
+
+For an image during a call, have the customer send a photo to the configured
+MMS number from the calling phone. Telnyx supplies the image to the voice
+model. Confirm the issue verbally before recording it in the request. Text
+chat alone does not grant access to caller records or Odoo voice tools.
