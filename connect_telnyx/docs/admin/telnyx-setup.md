@@ -1572,3 +1572,57 @@ push the assistant. All approved buckets share one retrieval tool.
 Changing the list clears approval. Clear approval and push again to remove
 access. Telnyx manages indexing and may charge for storage and retrieval.
 These controls upload no files and start no embedding jobs.
+
+## Route conversations to AI specialists
+
+A company receptionist can pass a conversation to a specialist without
+dialing an employee. The specialist receives the conversation context.
+Review its instructions and public sources for every caller the
+receptionist serves before enabling this feature.
+
+1. In Telnyx, prepare a separate informational assistant, for example
+   **Repairs and warranty**. It can use hangup and public retrieval.
+   Leave recording, integrations, workflows, further handoffs and traffic
+   experiments off. Keep Odoo tools on the original assistant.
+2. Go to **Telnyx → AI Specialists**, enter a clear area of expertise and
+   the Telnyx assistant ID, then **Verify Specialist**. Odoo stores the
+   reviewed version and checks it again before publishing the receptionist.
+3. Choose **Company Receptionist** on the **Calling** tab of the main
+   assistant. Under **Conversation**, select the specialists. Keep the
+   original voice for continuity or let each specialist use its own voice.
+   Push the main assistant if automatic sync is off.
+
+A changed specialist version blocks the next push until you review it
+again. Telnyx routes by assistant ID. Editing a specialist in the portal
+can affect live calls immediately. Disconnect the route first when you
+need to test a change in isolation.
+
+### Script a conversation workflow
+
+The default **Keep the Telnyx workflow** leaves the provider graph
+untouched. **Use Odoo steps** replaces the whole graph. **Clear the
+Telnyx workflow** removes it on the next push, including automatic sync.
+
+For a workshop, add these steps under **Conversation**.
+
+| Step key | From step | Kind | When to enter | Instructions or destination |
+| --- | --- | --- | --- | --- |
+| welcome | | Say exactly | | Welcome to Northwind Bikes. |
+| intent | welcome | Prompt | | Ask what service the caller needs. |
+| sales | intent | Prompt | The caller wants a quote. | Confirm the model and quantity. |
+| repair | intent | Specialist | The caller agrees to speak with a repair specialist. | Repairs and warranty |
+
+A prompt adds to the global receptionist instructions. Each branch
+requires a different condition. A scripted message has one unconditional
+next step. A specialist ends a branch. When using Odoo steps, only
+specialist steps can hand off the conversation. The general specialist
+list is ignored. Human transfer targets stay on the Calling tab.
+
+### Delegate work to a background model
+
+Choose **Delegate to a model**, enter a supported Telnyx model ID and
+describe the work. Enable **Speak results to caller** for spoken results,
+or leave it off for silent context. The foreground assistant continues to
+represent the same service. This option can add provider charges.
+**Keep provider settings** omits the option from future pushes.
+**Disable delegation** turns it off explicitly.

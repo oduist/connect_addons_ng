@@ -1100,8 +1100,13 @@ class TelnyxAIAssistant(models.Model):
                 title="AI Assistant Voice", warning=True, sticky=True)
             return data
 
+    def _before_assistant_sync(self):
+        """Check optional remote dependencies before updating transfer tools."""
+        self.ensure_one()
+
     def _create_remote(self):
         self.ensure_one()
+        self._before_assistant_sync()
         self._ensure_summary_group()
         self._sync_transfer_tool()
         self._apply_remote_data(self._push_remote("ai/assistants"))
@@ -1110,6 +1115,7 @@ class TelnyxAIAssistant(models.Model):
         self.ensure_one()
         if not self.sid:
             return self._create_remote()
+        self._before_assistant_sync()
         self._sync_transfer_tool()
         self._apply_remote_data(
             self._push_remote("ai/assistants/{}".format(self.sid)))

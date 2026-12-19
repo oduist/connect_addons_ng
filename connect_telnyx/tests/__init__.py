@@ -41,3 +41,4 @@ from . import test_ai_reports
 from . import test_ai_release
 from . import test_scheduled_call
 from . import test_ai_knowledge
+from . import test_ai_handoff

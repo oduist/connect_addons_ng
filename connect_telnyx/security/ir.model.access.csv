@@ -30,3 +30,5 @@ access_telnyx_ai_test_admin,Manage Telnyx assistant tests,model_connect_telnyx_a
 access_telnyx_scheduled_call_user,Process assigned scheduled events,model_connect_telnyx_scheduled_call,connect.group_user,1,1,0,0
 access_telnyx_scheduled_call_admin,Manage scheduled events,model_connect_telnyx_scheduled_call,connect.group_admin,1,1,1,1
 access_telnyx_knowledge_admin,Manage approved assistant answers,model_connect_telnyx_knowledge_article,connect.group_admin,1,1,1,1
+access_telnyx_specialist_admin,Review Telnyx AI specialists,model_connect_telnyx_ai_specialist,connect.group_admin,1,1,1,1
+access_telnyx_dialogue_admin,Configure Telnyx dialogue steps,model_connect_telnyx_ai_step,connect.group_admin,1,1,1,1

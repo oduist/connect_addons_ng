@@ -32,6 +32,7 @@
         'views/ai_assistant_views.xml',
         'views/ai_release_views.xml',
         'views/ai_knowledge_views.xml',
+        'views/ai_handoff_views.xml',
         'views/texml_views.xml',
         'views/domain_views.xml',
         'views/user_views.xml',

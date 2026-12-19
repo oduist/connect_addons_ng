@@ -1562,3 +1562,21 @@ Only titles and answers of up to five eligible articles enter the result.
 Public documents are a separate assistant-wide option. Validate selected
 bucket IDs against `GET ai/embeddings/buckets` before pushing one native
 `retrieval` tool. No storage or embedding mutations are part of Sync.
+
+### Specialist handoffs, workflows and delegation (ADR-087)
+
+Administrators own `connect.telnyx.ai.specialist` and
+`connect.telnyx.ai.step`. The specialist ID and reviewed version belong to
+a separate terminal Telnyx assistant. Verify it via GET with dynamic
+variable webhook lookup off and no active canary rules. A changed version
+blocks the pre-publication hook before transfer tools are changed. Only
+company assistants can select specialists.
+
+A general `handoff` tool uses named assistant IDs and unified or distinct
+voices. A managed `conversation_flow` replaces that tool with explicit
+assistant edges. Validate unique keys, a single root, reachability, distinct
+prompt conditions and one unconditional exit per scripted message. Use
+append mode on prompts. Omitting the graph preserves portal configuration.
+Explicit removal sends null on update. The optional `delegation_settings`
+block uses Telnyx-managed backend work. No new call leg or Odoo tool
+authorization is created by a conversational handoff.
