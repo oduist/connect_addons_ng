@@ -125,6 +125,8 @@
                         </page>
                         <page string="Odoo Tools" name="odoo_tools">
                             <group>
+                                <field name="structured_intake" groups="connect.group_admin"/>
+                                <field name="collect_quality" groups="connect.group_admin"/>
                                 <field name="enable_contact_tools"/>
                                 <field name="callback_employee" groups="connect.group_admin"
                                        options="{'no_create': True}"/>

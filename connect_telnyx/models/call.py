@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
 import re
 
@@ -9,6 +8,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
+from .ai_results import split_insights
 from .texml_response import VoiceResponse
 from .schedule import HOURS, ROUTES
 from .utils import DIAL_OUTCOMES, find_partner_matches, format_telnyx_debug_payload
@@ -502,14 +502,10 @@ class Call(models.Model):
         return '\n'.join(lines)
 
     @api.model
-    def _telnyx_ai_summary(self, insights):
-        for batch in reversed(insights or []):
-            for insight in batch.get('conversation_insights') or []:
-                result = insight.get('result')
-                if result:
-                    return result if isinstance(result, str) else json.dumps(
-                        result, ensure_ascii=False)
-        return ''
+    def _telnyx_ai_results(self, items):
+        settings = self.env['connect.settings'].sudo()
+        return split_insights(items, settings.get_param('telnyx_ai_summary_insight_id'),
+                              settings.get_param('telnyx_intake_insight_id'))
 
     @api.model
     def _telnyx_find_ai_call(self, conversation):
@@ -534,7 +530,7 @@ class Call(models.Model):
         return self.browse()
 
     @api.model
-    def _telnyx_sync_ai_conversation(self, conversation, summary=None):
+    def _telnyx_sync_ai_conversation(self, conversation, summary=None, intake=None):
         settings = self.env['connect.settings']
         conversation_id = conversation.get('id')
         if not conversation_id:
@@ -566,7 +562,11 @@ class Call(models.Model):
                 logger.warning('Could not fetch Telnyx insights for conversation %s', conversation_id)
             else:
                 insights = insights_response.get('data', insights_response)
-                summary = self._telnyx_ai_summary(insights if isinstance(insights, list) else [])
+                if isinstance(insights, list):
+                    items = (item for batch in reversed(insights) if isinstance(batch, dict)
+                             for item in (batch.get('conversation_insights') or []))
+                    summary, extracted = self._telnyx_ai_results(items)
+                    intake = intake or extracted
         transcript = self._telnyx_ai_transcript(messages)
         channel = call.channels.filtered(
             lambda rec: rec.sid == metadata.get('call_control_id'))[:1]
@@ -633,6 +633,8 @@ class Call(models.Model):
             'telnyx_ai_conversation_id': conversation_id,
             'telnyx_ai_last_sync_at': fields.Datetime.now(),
         })
+        if intake and assistant.structured_intake and metadata.get('assistant_id') == assistant.sid:
+            recording._apply_telnyx_intake(intake)
         return recording
 
     @api.model
@@ -662,21 +664,21 @@ class Call(models.Model):
             or payload.get('insights')
             or []
         )
-        summary = ''
-        for item in insight_items:
-            if item.get('result'):
-                result = item['result']
-                summary = result if isinstance(result, str) else json.dumps(
-                    result, ensure_ascii=False)
-                break
+        summary, intake = self._telnyx_ai_results(insight_items)
         conversation_response = self.env[
             'connect.settings'
         ]._telnyx_api_request(
             'GET', 'ai/conversations/{}'.format(conversation_id)
         )
         conversation = conversation_response.get('data', conversation_response)
+        if conversation.get('id') != conversation_id:
+            return False
+        if call_control_id:
+            call = self._telnyx_find_ai_call(conversation)
+            if not call or call_control_id not in call.channels.mapped('sid'):
+                return False
         return self._telnyx_sync_ai_conversation(
-            conversation, summary=summary or None)
+            conversation, summary=summary or None, intake=intake)
 
     @api.model
     def telnyx_sync_ai_conversations_batch(self, limit=50):
@@ -694,7 +696,11 @@ class Call(models.Model):
             return False
         for conversation in conversations:
             try:
-                self._telnyx_sync_ai_conversation(conversation)
+                with self.env.cr.savepoint():
+                    recording = self._telnyx_sync_ai_conversation(conversation)
+                if recording and recording.call.telnyx_ai_assistant.collect_quality:
+                    with self.env.cr.savepoint():
+                        recording.call._telnyx_read_quality()
             except Exception:
                 logger.exception(
                     'Cannot sync Telnyx AI conversation %s',

@@ -35,6 +35,7 @@
         'views/number_views.xml',
         'views/order_views.xml',
         'views/call_views.xml',
+        'views/ai_report_views.xml',
         'views/recording_views.xml',
         'views/message_views.xml',
         'views/message_configuration_views.xml',

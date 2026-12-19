@@ -1462,3 +1462,20 @@ year. The initial phone activity falls on that date in the operator's
 time zone, or today if no time was agreed. The activity does not dial.
 Retries reuse the same request, including after closure. Use **Telnyx →
 Callback Requests** to reassign work or inspect the original call.
+
+## Structured intake and AI call quality
+
+Both controls are optional in **AI Assistants → Odoo Tools**.
+**Structured intake** publishes a separate Telnyx insight group with
+the normal summary and a second template for confirmed facts. Push the
+assistant to Telnyx after changing this setting if automatic sync is off.
+Additional Telnyx charges may apply. Existing summary-only assistants
+continue to use the original group. Inspect **AI intake** on the
+recording. Omitted values remain blank. Private results stay there.
+
+**Collect voice AI quality** requests Telnyx metrics during the normal
+conversation sync, after the provider has generated a report. A missing
+report is retried at most once per 15 minutes while the conversation
+remains in the sync window. Only Telnyx voice conversations with a matching
+assistant and conversation ID qualify. Check **Telnyx → AI Call Quality**.
+A version identifies the assistant used during the call, even after edits.

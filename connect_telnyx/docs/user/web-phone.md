@@ -346,3 +346,16 @@ after calling. Remove the **Open** filter to review previous requests.
 You can also call, reschedule or finish the same item from **Call Agenda**.
 A request can exist without a matching contact. You cannot delete it,
 change its phone number or reassign it to another employee.
+
+## Review an AI conversation
+
+The **AI intake** section on a recording shows the topic and any confirmed
+product, quantity, date, outcome and next step. Verify the values before
+acting on them. A requested date does not reserve a calendar slot.
+
+Open **Telnyx → AI Call Quality** to review your calls. Filter by loops,
+errors or failed tasks, or group by assistant version. Median and P95
+measure response time in milliseconds within one call. A high P95 can
+reveal a slow reply even when most replies were fast. Open the call for
+additional timing, turn counts and provider failures. **Unknown** means
+Telnyx could not assess the task. This assessment does not close Odoo tasks.

@@ -142,7 +142,7 @@ REMOTE_FIELDS = {
     "record_calls",
     "language_mode", "default_lang",
     "memory_enabled", "enable_contact_tools", "enable_crm_tools",
-    "callback_employee", "enable_helpdesk_tools", "active", "receptionist_mode",
+    "structured_intake", "callback_employee", "enable_helpdesk_tools", "active", "receptionist_mode",
     "transfer_enabled", "manager", "transfer_callflows",
     "check_registration_before_transfer", "warm_transfer_instructions",
     "warm_transfer_message_delay_ms",
@@ -969,6 +969,10 @@ class TelnyxAIAssistant(models.Model):
         group_id = self.env["connect.settings"].sudo().get_param(
             "telnyx_ai_summary_group_id"
         )
+        if self.sudo().structured_intake:
+            group_id = self.env["connect.settings"].sudo().get_param("telnyx_intake_group_id")
+            if not group_id:
+                raise ValidationError("Synchronize the structured intake group before publishing.")
         if group_id:
             payload["insight_settings"] = {"insight_group_id": group_id}
         return payload
@@ -1062,6 +1066,8 @@ class TelnyxAIAssistant(models.Model):
         """
         self.ensure_one()
         settings = self.env["connect.settings"]
+        if self.sudo().structured_intake:
+            self._ensure_intake_group()
         payload = self._remote_payload()
         try:
             return self._unwrap(
@@ -1190,6 +1196,10 @@ class TelnyxAIAssistant(models.Model):
                 group_id, insight_id
             ),
         )
+        intake_group = settings.get_param('telnyx_intake_group_id')
+        if intake_group:
+            settings._telnyx_api_request(
+                'POST', 'ai/conversations/insight-groups/%s/insights/%s/assign' % (intake_group, insight_id))
         return group_id
 
     @api.model

@@ -37,3 +37,4 @@ from . import test_analysis
 from . import test_account_monitor
 from . import test_voice_events
 from . import test_callback
+from . import test_ai_reports

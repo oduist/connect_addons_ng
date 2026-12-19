@@ -1485,3 +1485,19 @@ A standard phone activity drives its open/closed state and date in
 Call Agenda. Selected-company rules apply to everyone. Connect User
 can read assigned records and write only the deadline and resolution.
 Connect Admin manages assignments and has access to the source link.
+
+### Structured intake and quality (ADR-079)
+
+Assistant flags structured_intake and collect_quality are admin-only and
+default off. The separate telnyx_intake_group_id pairs the current summary
+with telnyx_intake_insight_id. Both signed assistant insights and polling
+split responses by ID. Accept a bounded JSON object or serialized JSON with
+only topic, product, quantity, requested_date, outcome and next_step. Keep
+the validated object on connect.recording and compute typed read-only fields.
+
+The batch sync reads ai/conversations/{id}/quality only for opted-in calls.
+Bind to call and assistant identifiers. Keep the actual assistant version,
+provider failures, task result, turn and timeout counts, speech latency and
+loop signal on connect.call, protected against ordinary writes. The quality
+action reuses call access and company rules. Preserve absence separately
+from zero. A missing report does not affect recording reconciliation.

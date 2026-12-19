@@ -20,6 +20,14 @@
                         confirm="Retry the failed OpenAI step? If a transcript exists, only the summary will be requested. Usage charges may apply."/>
             </button>
             <xpath expr="//group[@name='summary']" position="before">
+                <group string="AI intake" invisible="not telnyx_topic">
+                    <field name="telnyx_topic"/>
+                    <field name="telnyx_product" invisible="not telnyx_product"/>
+                    <field name="telnyx_quantity" invisible="not telnyx_quantity"/>
+                    <field name="telnyx_requested_date" invisible="not telnyx_requested_date"/>
+                    <field name="telnyx_outcome" invisible="not telnyx_outcome"/>
+                    <field name="telnyx_next_step" invisible="not telnyx_next_step"/>
+                </group>
                 <field name="telnyx_analysis_restricted" invisible="1"/>
                 <field name="telnyx_media_purged" invisible="1"/>
                 <div class="alert alert-info" role="status" invisible="not telnyx_analysis_restricted">

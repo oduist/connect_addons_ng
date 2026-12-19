@@ -4,7 +4,7 @@ from odoo.exceptions import AccessError, UserError
 
 ADMIN = 'connect.group_admin'
 INTERNAL = object()
-PROTECTED = {'telnyx_analysis_restricted', 'telnyx_analysis_requested', 'telnyx_media_purged'}
+PROTECTED = {'telnyx_intake', 'telnyx_analysis_restricted', 'telnyx_analysis_requested', 'telnyx_media_purged'}
 
 
 class AnalysisSettings(models.Model):
