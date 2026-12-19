@@ -53,3 +53,4 @@ from . import ai_handoff
 
 from . import ai_briefing
 from . import ai_messaging
+from . import ai_service_photos

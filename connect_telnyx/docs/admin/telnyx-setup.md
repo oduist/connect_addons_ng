@@ -1691,3 +1691,28 @@ For an image during a call, have the customer send a photo to the configured
 MMS number from the calling phone. Telnyx supplies the image to the voice
 model. Confirm the issue verbally before recording it in the request. Text
 chat alone does not grant access to caller records or Odoo voice tools.
+
+### Service photos and public instructions
+
+Native voice vision does not require saving files in Odoo. For a service
+case, select **Save confirmed service photos** on the dedicated profile.
+Set the profile's inbound messaging webhook to your Odoo base URL followed
+by `/telnyx/webhook/message` and enable signature checks. Push the assistant
+after changing its image tools. Verify your provider delivers both the
+in-call image and the signed MMS event before using this workflow.
+
+The caller agrees to storage, then sends one MMS from the calling phone
+to the number they called. Put only the eight-digit request code in the
+text. Send up to ten JPEG, PNG or WebP images within ten minutes during
+the call. The total limit is 5 MiB. Keep sensitive documents out of photos.
+On this dedicated endpoint, Odoo skips unmatched MMS and private results.
+A background job validates and stores the complete set on the original call.
+Links must come from `media.telnyx.com`. An unsupported or unavailable image
+rejects the set. The stored copies follow Odoo attachment access on the
+call. Include these files and any copies on tickets in your retention plan.
+
+To offer diagrams, set **Image set description** and **Approved public image
+URLs**. Use direct HTTPS links, one per line, to up to ten public JPEG, PNG
+or WebP files totaling at most 5 MiB. Telnyx retrieves these files. Test them
+before activation. The assistant can send this set once per call after the
+customer agrees. Carrier MMS charges apply.

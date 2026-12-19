@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- The core message form already shows message_sid; no extra Telnyx
-         fields are needed. This file is kept for the menu wiring parity
-         with connect_twilio (Messages menu lives in menu.xml). -->
+    <record id="rule_telnyx_service_messages" model="ir.rule">
+        <field name="name">Service media receipts follow the original call</field>
+        <field name="model_id" ref="connect.model_connect_message"/>
+        <field name="domain_force">
+            ['|', ('telnyx_service_call_id', '=', False),
+             ('telnyx_service_call_id.company_id', 'in', company_ids)]
+            if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else
+            ['|', ('telnyx_service_call_id', '=', False), '&amp;',
+             ('telnyx_service_call_id.company_id', 'in', company_ids),
+             '|', '|', ('telnyx_service_call_id.caller_user', '=', user.id),
+             ('telnyx_service_call_id.answered_user', '=', user.id),
+             ('telnyx_service_call_id.called_users', 'in', [user.id])]
+        </field>
+    </record>
 </odoo>

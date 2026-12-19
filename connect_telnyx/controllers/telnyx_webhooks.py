@@ -211,6 +211,12 @@ class ConnectTelnyxController(Controller):
         except ValueError:
             logger.error('Cannot parse Telnyx message webhook body!')
             return ''
+        data = event.get('data') if isinstance(event, dict) else None
+        if not isinstance(data, dict):
+            return ''
+        if data.get('event_type') == 'message.received' and self._domain_model(
+                'connect.call')._receive_telnyx_photos(data.get('payload')):
+            return ''
         message = request.env['connect.message'].with_user(request.env.ref("connect.user_connect_webhook"))
         res = message._telnyx_receive(event)
         return f'{res}'

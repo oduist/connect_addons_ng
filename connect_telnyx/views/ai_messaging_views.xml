@@ -65,6 +65,19 @@
                             <field name="vision_confirmed" invisible="not mms_number_id" readonly="state == 'active'"/>
                         </group>
                     </group>
+                    <group invisible="not mms_number_id" string="Service photos during a voice call">
+                        <group>
+                            <field name="keep_service_photos"/>
+                            <div class="text-muted" colspan="2">
+                                The caller must agree to storage and include the spoken code.
+                                Push the assistant after changing these tools.
+                            </div>
+                        </group>
+                        <group>
+                            <field name="service_image_caption" placeholder="Brake adjustment diagrams"/>
+                            <field name="service_image_urls" placeholder="One public HTTPS image per line"/>
+                        </group>
+                    </group>
                     <group invisible="not checked_at" string="Review">
                         <group>
                             <field name="overview" nolabel="1" colspan="2"/>

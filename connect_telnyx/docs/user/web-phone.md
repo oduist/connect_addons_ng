@@ -392,3 +392,14 @@ that a colleague has promised to make, use **Callback Requests**.
 
 Only administrators create or delete events, change the recipient or
 assistant, choose the retry policy and confirm permission.
+
+## Find a caller’s service photos
+
+Open the call and select **Telnyx**. **Receiving photos** means the customer’s
+MMS matched the request and its files are being checked. **Photos saved**
+lets you open the attachments. When the request expires or validation fails,
+ask the customer to start a new photo request with the assistant. Never ask
+for identity documents or payment details.
+
+A customer can also ask the assistant for the public diagrams approved by
+your administrator. It sends the set to the calling number after confirmation.

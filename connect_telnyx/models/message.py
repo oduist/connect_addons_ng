@@ -86,7 +86,7 @@ class ConnectMessage(models.Model):
             event_type = data.get('event_type')
             payload = data.get('payload', {}) or {}
             if event_type == 'message.received':
-                logger.info("Received Telnyx message webhook data:\n%s", payload)
+                logger.info("Received Telnyx inbound message")
                 values = self._telnyx_message_values(payload)
                 values['message_type'] = self._telnyx_message_type(payload)
                 if values['message_sid'] and self.sudo().search_count([
@@ -244,8 +244,7 @@ class ConnectMessage(models.Model):
                         ].connect_reload_view(target_msg.res_model)
             elif event_type in ['message.sent', 'message.finalized']:
                 # Update message status
-                logger.info(
-                    "Received Telnyx message status webhook:\n%s", payload)
+                logger.info("Received Telnyx delivery status")
                 to_list = payload.get('to', []) or []
                 status = to_list[0].get('status') if to_list else False
                 message = (

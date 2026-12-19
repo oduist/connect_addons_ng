@@ -80,6 +80,12 @@
                             </list>
                         </field>
                     </group>
+                    <group string="Service images" invisible="not telnyx_photo_status">
+                        <field name="telnyx_photo_status" widget="badge"/>
+                        <field name="telnyx_service_photos" widget="many2many_binary"
+                               invisible="telnyx_photo_status != 'saved'" readonly="1"/>
+                    </group>
+                    <field name="telnyx_diagrams_sid" invisible="not telnyx_diagrams_sid" groups="connect.group_admin"/>
                     <group string="AI Gather" groups="connect.group_admin" invisible="not telnyx_gather_summary">
                         <field name="telnyx_gather_summary" nolabel="1" colspan="2"/>
                     </group>

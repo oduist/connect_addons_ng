@@ -34,3 +34,26 @@ that Odoo cannot preserve on a full assistant push must block that push.
 [RCS routing](https://developers.telnyx.com/docs/messaging/messages/rcs-ai-assistant),
 [WhatsApp initiation](https://developers.telnyx.com/docs/messaging/whatsapp/ai-assistant-conversations)
 and [MMS during calls](https://developers.telnyx.com/docs/inference/ai-assistants/no-code-voice-assistant#mms-integration-during-voice-calls).
+
+## Service photos during a voice conversation
+
+Native MMS vision alone gives the assistant visual context. A separate
+administrator option permits an Odoo copy after the caller consents.
+A tool issues an eight-digit, ten-minute request for the active inbound
+call. Require a signed incoming MMS with the matching code, original sender,
+receiving number, active assistant, routing company and profile. Ignore
+ambiguous or expired matches. Keep media from these dedicated numbers out
+of ordinary contact matching. Normal messaging profiles are unaffected.
+
+A short-lived work item on the call holds the carrier links. The background
+job fetches only supported bounded Telnyx images and removes their metadata.
+Private Odoo attachments belong to the call. A second explicit confirmation
+can copy them into the matching Helpdesk ticket if the bridge is installed.
+A ticket ID supplied by the language model is never an attachment target.
+The message ledger keeps a count and delivery identifiers, without bearer
+links, photo codes or image data.
+
+For outbound help images the administrator chooses one fixed set of public
+HTTPS image URLs. After a caller requests it, the tool sends the approved
+set to that caller once using the messaging API's Idempotency-Key. The model
+cannot choose arbitrary files, links, sender numbers or recipients.

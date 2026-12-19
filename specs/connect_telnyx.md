@@ -1610,3 +1610,17 @@ messaging assistant, only a matching company-owned voice call can initialize
 personal variables or execute a business tool. Signed text requests receive
 no contact, transfer target or memory query. Live MMS uses Telnyx's native
 image-capable model during the voice conversation.
+
+### Service images
+
+The optional voice tools `request_service_photos` and `send_service_images`
+accept only explicit confirmation on a live inbound call. The former creates
+an eight-digit request bound to the call for ten minutes. The signed message
+handler requires a unique active match by sender, receiver, code, company,
+assistant and profile. It consumes the request once. A one-minute job stores
+up to ten validated, metadata-free images (5 MiB total) as private call
+attachments. The pending links expire after ten minutes. The optional
+Helpdesk tool can copy confirmed files to its own matched ticket for the same
+partner and company. Outbound MMS uses a fixed administrator-selected URL
+list and one idempotency key per call. Media receipts in `connect.message`
+are restricted to the call's company and participants.
