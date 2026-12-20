@@ -85,6 +85,59 @@ class TestTelnyxBooking(TransactionCase):
         with self.assertRaises(AccessError):
             self.assistant.with_user(self.owner).read(['booking_enabled'])
 
+    def _night_calendar(self):
+        self.calendar.write({
+            'tz': 'Europe/Warsaw',
+            'attendance_ids': [(5, 0, 0), (0, 0, {
+                'name': 'Late shift', 'dayofweek': '5', 'day_period': 'afternoon',
+                'hour_from': 22, 'hour_to': 24,
+            }), (0, 0, {
+                'name': 'Early shift', 'dayofweek': '6', 'day_period': 'morning',
+                'hour_from': 0, 'hour_to': 4,
+            })],
+        })
+
+    def test_midnight_and_missing_hour_on_spring_change(self):
+        self._night_calendar()
+        with patch.object(fields.Datetime, 'now', return_value=datetime(2027, 3, 26)):
+            previous = self._act('find_booking_slots', date='2027-03-27', after='23:45')
+            self.assertEqual(previous['slots'], ['2027-03-27T23:45:00+01:00'])
+            slots = self._act('find_booking_slots', date='2027-03-28', after='01:45')
+            self.assertEqual(slots['slots'][:2], ['2027-03-28T01:45:00+01:00', '2027-03-28T03:00:00+02:00'])
+            self.assertNotIn('repeated_times', slots)
+            for offset in ('+01:00', '+02:00'):
+                data = dict(self.data, start='2027-03-28T02:30:00' + offset)
+                self.assertEqual(self._act('book_appointment', **data)['error'], 'invalid_date_or_time')
+
+    def test_repeated_hour_remains_explicit_when_one_occurrence_is_taken(self):
+        self._night_calendar()
+        first = '2027-10-31T02:30:00+02:00'
+        second = '2027-10-31T02:30:00+01:00'
+        with patch.object(fields.Datetime, 'now', return_value=datetime(2027, 10, 26)):
+            def search():
+                return self._act('find_booking_slots', date='2027-10-31', after='02:30')
+            result = search()
+            self.assertIn('repeated_times', self.assistant._effective_instructions())
+            self.assertEqual(result['repeated_times'][first], 'before')
+            self.assertEqual(result['repeated_times'][second], 'after')
+            self.assertTrue(set(result['repeated_times']) <= set(result['slots']))
+            receipt = self._act('book_appointment', **dict(self.data, start=first))
+            self.assertEqual(receipt['start'], first)
+            result = search()
+            self.assertNotIn(first, result['slots'])
+            self.assertNotIn(first, result['repeated_times'])
+            self.assertEqual(result['repeated_times'][second], 'after')
+            row = self.Booking.search([('source_call_id', '=', self.call.id)]).with_user(self.owner)
+            self.assertIn('02:30 · Europe/Warsaw (UTC+02:00) · Before', row.service_start)
+            self.assertNotIn('schedule_id', row.fields_get())
+            row.proposed_at = row.start_at + timedelta(hours=1)
+            self.assertIn('02:30 · Europe/Warsaw (UTC+01:00) · After', row.service_proposal)
+            row.action_move()
+            self.assertFalse(row.service_proposal)
+            self.assertIn('After', row.service_start)
+            self.assertIn(first, search()['slots'])
+            self.assertNotIn(second, search()['slots'])
+
     def test_quality_tracks_visible_appointment_without_changing_provider_result(self):
         self.call.sudo().write({
             'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_task': 'failure',

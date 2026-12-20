@@ -25,6 +25,13 @@ holidays and special days come from Connect. Busy Odoo Calendar meetings
 of the organizer or attendee also block time. Calendar entries marked
 **Available** leave time open.
 
+Split an overnight shift into adjacent windows ending at midnight and
+starting at midnight. A visit can span that boundary. During a spring
+clock change, the assistant skips nonexistent local times. In autumn it
+can offer both occurrences of a repeated local time. Each has a different
+UTC offset. Refresh the assistant instructions to have it confirm whether
+the caller means before or after the change, even if only one is free.
+
 Connect serializes confirmations and time changes for the same employee.
 Concurrent voice requests check availability again before storing customer
 details. The employee profile and its last edit date stay unchanged.

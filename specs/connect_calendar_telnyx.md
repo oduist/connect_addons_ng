@@ -23,6 +23,11 @@ the visible intake call, independently of quality collection (ADR-082).
 - `find_booking_slots` evaluates effective Connect windows and subtracts busy
   organizer and attendee events, including private and all-day events.
   Times use the schedule's UTC offset, with arithmetic in UTC.
+  Merge adjacent windows across midnight and omit skipped wall times.
+  For repeated wall times only, `repeated_times` maps the offered ISO starts
+  to `before` or `after`, even if the other occurrence is busy. The booking's
+  computed `service_start` and `service_proposal` use the service calendar's
+  zone, numeric offset and occurrence without exposing its record to staff.
 - `book_appointment` accepts the service and an explicitly confirmed time.
   The source call must be incoming and associated with this assistant and
   routed company. A repeated request for the same booking is idempotent.

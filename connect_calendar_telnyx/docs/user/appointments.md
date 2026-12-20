@@ -7,7 +7,13 @@ appointments. Clear it to review completed or canceled requests.
 The appointment shows the customer number, requested service and
 reference. Your private Calendar meeting shows only a generic title.
 Odoo displays times in your profile time zone. The assistant quotes
-the time in the service schedule's time zone.
+the time in the service schedule's time zone. **Service time** shows
+the local date, time and UTC offset at the service location. You can also
+enable this column in the list. When you enter **New time**, check
+**Proposed service time** before confirming the change. If the clock goes
+back, agree with the customer which occurrence they want. For example,
+02:30 before the change in Warsaw is an hour earlier than 02:30 after it.
+
 If the assistant receives the same booking confirmation twice on one
 call, the appointment keeps its original reference.
 If two customers confirm the same time, only one gets the appointment.

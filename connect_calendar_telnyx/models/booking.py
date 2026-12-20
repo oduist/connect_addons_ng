@@ -36,6 +36,28 @@ def local(dt, tz):
     return pytz.utc.localize(dt).astimezone(tz)
 
 
+def clock_occurrence(instant, tz):
+    """Classify a real instant without assuming an hour or positive DST."""
+    wall = instant.replace(tzinfo=None)
+    offsets = {tz.localize(wall, is_dst=flag).utcoffset() for flag in (True, False)}
+    if len(offsets) == 2:
+        return 'before' if instant.utcoffset() == max(offsets) else 'after'
+    return None
+
+
+def service_time(env, dt, tz):
+    if not dt or not tz:
+        return False
+    instant = local(dt, tz)
+    offset = instant.isoformat(timespec='minutes')[-6:]
+    label = '%s · %s (UTC%s)' % (instant.strftime('%Y-%m-%d %H:%M'), tz.zone, offset)
+    occurrence = clock_occurrence(instant, tz)
+    if occurrence:
+        label += ' · ' + (env._('Before the clock change') if occurrence == 'before'
+                          else env._('After the clock change'))
+    return label
+
+
 def free_times(env, schedule, user, minutes, day, exclude=None):
     """Use UTC for interval arithmetic, with the schedule's local date as the search key."""
     tz = schedule._get_tz()
@@ -132,6 +154,8 @@ class Booking(models.Model):
     stop_at = fields.Datetime(required=True, readonly=True)
     minutes = fields.Integer(required=True, readonly=True)
     proposed_at = fields.Datetime('New time', copy=False)
+    service_start = fields.Char('Service time', compute='_compute_service_time')
+    service_proposal = fields.Char('Proposed service time', compute='_compute_service_time')
     note = fields.Text('Staff notes')
     state = fields.Selection(BOOKING_STATES, required=True, readonly=True, default='booked', copy=False)
 
@@ -160,6 +184,16 @@ class Booking(models.Model):
             ('one_call', 'UNIQUE(source_call_id)', 'This call already has a booking.'),
             ('reference_unique', 'UNIQUE(reference)', 'Booking reference already in use.'),
         ]
+
+    @api.depends('start_at', 'proposed_at', 'schedule_id.calendar_id.tz')
+    @api.depends_context('lang')
+    def _compute_service_time(self):
+        for booking in self:
+            # Only the zone is needed from the admin-only calendar binding.
+            schedule = booking.sudo().schedule_id
+            tz = schedule._get_tz() if schedule else None
+            booking.service_start = service_time(self.env, booking.start_at, tz)
+            booking.service_proposal = service_time(self.env, booking.proposed_at, tz)
 
     @api.model
     def _calendar(self, user):

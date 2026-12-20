@@ -15,6 +15,14 @@ active reservations for one employee at the database level. The database
 constraint arbitrates concurrent booking requests, not independent future
 edits to external calendars.
 
+On a backward clock change, identifying a slot by its local hour and
+zone alone can still book the wrong instant. Keep the existing ISO starts
+with explicit offsets. Add an optional `repeated_times` map for offered
+starts that occur twice, even if only one occurrence is available.
+Prompt for explicit confirmation of the occurrence. Show the service
+time and offset to the assigned employee without exposing the underlying
+schedule, including when previewing a proposed change.
+
 Use the existing token-authenticated tool route and a matching incoming
 call. Derive the number and company from the routed call. Never accept a
 customer identity, staff ID or calendar ID from the assistant. Require the

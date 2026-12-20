@@ -60,6 +60,7 @@
         <field name="arch" type="xml">
             <list default_order="start_at" decoration-muted="state == 'canceled'">
                 <field name="start_at"/>
+                <field name="service_start" optional="hide"/>
                 <field name="name"/>
                 <field name="user_id"/>
                 <field name="phone" widget="phone"/>
@@ -105,9 +106,11 @@
                         <group string="Calendar">
                             <field name="start_at" readonly="id"/>
                             <field name="stop_at" invisible="not id"/>
+                            <field name="service_start" invisible="not service_start"/>
                             <field name="schedule_id" groups="connect.group_admin" invisible="not id"/>
                             <field name="event_id" invisible="state == 'canceled' or not id"/>
                             <field name="proposed_at" invisible="not id or state != 'booked' or start_at &lt;= now"/>
+                            <field name="service_proposal" invisible="not service_proposal or state != 'booked'"/>
                         </group>
                     </group>
                     <group string="Appointment reminder" invisible="not id">

@@ -8,7 +8,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 from odoo.addons.connect_telnyx.models.flow_graph import E164
-from .booking import ADMIN, BOOKING, free_times, local, utc
+from .booking import ADMIN, BOOKING, clock_occurrence, free_times, local, utc
 
 
 TOOLS = {'find_booking_slots', 'book_appointment', 'move_appointment', 'cancel_appointment'}
@@ -105,6 +105,8 @@ class Assistant(models.Model):
                 '- Offer appointments in %s time. The current time is {{odoo_now_utc}}. '
                 'Ask for the date and service and use find_booking_slots. Only offer returned times. '
                 'Never guess availability. Confirm the local date, time, time zone and service aloud. '
+                'For any start listed in repeated_times, say whether it is before or after the clock '
+                'change and confirm that exact occurrence, even if only one is offered. '
                 'Require an explicit yes before booking or changing an appointment. Pass the exact '
                 'returned start with its UTC offset. Only confirm success after the tool returns ok. '
                 'Read the reference digit by digit, including leading zeroes. For a move or cancellation '
@@ -173,9 +175,15 @@ class Assistant(models.Model):
         if action == 'find_booking_slots':
             day = date.fromisoformat(data.get('date', ''))
             after = datetime.strptime(data.get('after', '00:00'), '%H:%M').time()
-            slots = [local(slot, tz) for slot in free_times(self.env, schedule, user, minutes, day)]
-            return {'ok': True, 'timezone': tz.zone, 'minutes': minutes,
-                    'slots': [slot.isoformat() for slot in slots if slot.time() >= after][:5]}
+            slots = (local(slot, tz) for slot in free_times(self.env, schedule, user, minutes, day))
+            offered = [slot for slot in slots if slot.time() >= after][:5]
+            result = {'ok': True, 'timezone': tz.zone, 'minutes': minutes,
+                      'slots': [slot.isoformat() for slot in offered]}
+            repeated = {slot.isoformat(): occurrence for slot in offered
+                        if (occurrence := clock_occurrence(slot, tz))}
+            if repeated:
+                result['repeated_times'] = repeated
+            return result
         if data.get('confirmed') is not True:
             return {'ok': False, 'error': 'confirmation_required'}
         if action != 'cancel_appointment':
