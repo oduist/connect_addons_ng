@@ -213,7 +213,7 @@
     }
     tr { border-bottom: 1px solid $line; }
     tr:hover { background: $soft; }
-    // In call style
+    &.o_tnx_conversation { flex: 1 1 auto; }
     .o_tnx_briefing {
       flex-shrink: 0;
       section {
@@ -227,7 +227,8 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: clamp(150px, calc(100dvh - 250px), 294px);
+      flex: 0 0 auto;
+      margin-block: auto;
       padding-block: 12px;
       overflow-wrap: anywhere;
 

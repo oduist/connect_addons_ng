@@ -219,7 +219,7 @@
                 </div>
             </div>
             <!--Dial panel-->
-            <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone">
+            <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone o_tnx_conversation">
                 <div t-if="canShowBriefing" class="o_tnx_briefing px-3">
                     <button class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
                             t-att-aria-expanded="state.briefing ? 'true' : 'false'">
