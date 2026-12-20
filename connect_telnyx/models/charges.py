@@ -174,7 +174,7 @@ def _room_table(source, legs):
     labels = [env._('Host'), env._('Caller')] + [
         env._('Guest %(number)s', number=i + 1) for i in range(len(source.sudo().telnyx_guests or []))
     ]
-    headings = [env._('Participant'), env._('Call (s)'), env._('Billed (s)'), env._('Transport'),
+    headings = [env._('Call (s)'), env._('Billed (s)'), env._('Transport'),
                 env._('Voice API'), env._('In room (s)'), env._('Room billed (s)'), env._('Room fee')]
     cells = defaultdict(dict)
     for seat, line in ((0, host), (1, caller)):
@@ -192,14 +192,21 @@ def _room_table(source, legs):
     for seat, label in enumerate(labels):
         data = cells[seat]
         sip, room = data.get(SIP, {}), data.get(PARTICIPANT, {})
-        values = [label, sip.get('seconds'), sip.get('billed'), amount(sip), amount(data.get(CONTROL, {})),
+        values = [sip.get('seconds'), sip.get('billed'), amount(sip), amount(data.get(CONTROL, {})),
                   room.get('seconds'), room.get('billed'), amount(room)]
-        rows.append(Markup('<tr>%s</tr>') % Markup('').join(
-            Markup('<td>%s</td>') % (value if value is not None else '—') for value in values))
+        cells_html = Markup('').join(Markup('<td>%s</td>') % (value if value is not None else '—')
+                                     for value in values)
+        rows.append(Markup(
+            '<tr><th scope="row" class="position-sticky start-0 bg-100 border-end fw-normal">%s</th>%s</tr>'
+        ) % (label, cells_html))
     return Markup(
+        '<p class="text-muted mb-2">%s</p>'
         '<div class="table-responsive"><table class="table table-sm text-nowrap">'
-        '<caption class="caption-top">%s</caption><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>'
+        '<caption class="visually-hidden">%s</caption><thead><tr>'
+        '<th scope="col" class="position-sticky start-0 bg-100 border-end">%s</th>'
+        '%s</tr></thead><tbody>%s</tbody></table></div>'
     ) % (env._('Conference breakdown · Included in known voice charges'),
+         env._('Conference breakdown'), env._('Participant'),
          Markup('').join(Markup('<th scope="col">%s</th>') % h for h in headings), Markup('').join(rows))
 
 

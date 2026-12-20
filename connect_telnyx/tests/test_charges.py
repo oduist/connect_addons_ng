@@ -186,6 +186,8 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.assertEqual(host.telnyx_fee_billed, '30')
         table = self.call.with_user(self.admin).telnyx_conference_breakdown
         self.assertEqual(table.count('Guest '), 2)
+        self.assertEqual(table.count('scope="row"'), 4)
+        self.assertEqual(table.count('position-sticky'), 5)
         self.assertEqual(table.count('>15<'), 4)
         self.assertEqual(table.count('>60<'), 4)
         for text in ('never-store', 'private-', '7912', 'v3:guest-', 'session-'):

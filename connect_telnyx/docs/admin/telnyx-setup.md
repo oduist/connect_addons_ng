@@ -1371,7 +1371,8 @@ investigate out-of-order status delivery.
 For a hosted room, open the original incoming call. **Conference breakdown**
 lists the host, original caller and each guest in invitation order. Compare
 the connected and billed seconds for the phone line with the time and
-billed seconds inside the room. Charges in the breakdown are already
+billed seconds inside the room. On a phone, scroll across the table to see
+the room charges beside the participant names. Charges in the breakdown are already
 included in **Known voice charges**. Guest transport and Voice API fees
 appear in the breakdown without creating extra calls in CRM.
 

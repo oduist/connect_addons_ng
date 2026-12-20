@@ -344,7 +344,8 @@ the host, 1 the caller, 2–5 the invitations. Exempt participants carry
 seconds without a fee. The admin-only `telnyx_conference_breakdown` shows
 connected and billed seconds for calls and conference attendance, with
 transport, control and participant amounts. Reuse the original two
-transports. Never infer a missing guest from the caller ID. Partial data
+transports. Pin the participant row headers when scrolling on narrow screens.
+Never infer a missing guest from the caller ID. Partial data
 cannot produce a complete numeric total.
 
 ### channel.py - `_inherit = 'connect.channel'`
