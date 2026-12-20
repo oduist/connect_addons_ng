@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
+from odoo.tests.common import new_test_user
 
 from odoo.addons.connect_telnyx.models.settings import Settings
 
@@ -153,8 +154,8 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertFalse(log._latest('+12025550137', 'sms-default'))
         receive_subscription(self.env)
         event = log._latest('+12025550137', 'sms-default')
-        user = self._create_connect_user('sms-subscriptions').user
-        self._grant_group(user, 'connect.group_user')
+        user = new_test_user(self.env(su=True), login='sms-subscriptions',
+                             groups='base.group_user,connect.group_user')
         with self.assertRaises(AccessError):
             event.with_user(user).read(['recipient'])
         with self.assertRaises(AccessError):
