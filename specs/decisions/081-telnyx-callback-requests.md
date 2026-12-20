@@ -28,3 +28,7 @@ selected companies. They cannot create, delete, reassign or change the
 origin, number or requested time. Administrators manage all requests
 within selected companies. Only administrators see the source link.
 The assignee's access to the underlying call is unchanged.
+
+The HTTP tool takes the local write lock in ADR-035 before assigning
+the activity. A simultaneous delivery can then observe the committed
+request and return its actual state instead of failing uniqueness.

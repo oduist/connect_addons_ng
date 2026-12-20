@@ -22,6 +22,8 @@ holidays and special days come from Connect. Busy Odoo Calendar meetings
 of the organizer or attendee also block time. Calendar entries marked
 **Available** leave time open.
 
+Forward the original Telnyx signature, timestamp, call ID and assistant
+token through your proxy. Connect checks these before changing the calendar.
 The assistant requires a matched incoming call routed to the configured
 company. A caller gets one appointment per call and an eight-digit
 reference. Later changes require the same assistant, company, calling

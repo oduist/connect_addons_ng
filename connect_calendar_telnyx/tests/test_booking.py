@@ -71,6 +71,9 @@ class TestTelnyxBooking(TransactionCase):
         def names():
             return [t['webhook']['name'] for t in self.assistant._tool_payload() if 'webhook' in t]
         self.assertIn('move_appointment', names())
+        local = self.assistant._local_voice_writes()
+        self.assertTrue({'book_appointment', 'move_appointment', 'cancel_appointment'} <= local)
+        self.assertFalse({'find_booking_slots', 'send_service_images', 'check_order_status'} & local)
         self.assertIn('Asia/Kolkata', self.assistant._effective_instructions())
         self.assertIn('odoo_now_utc', self.assistant._partner_values(self.env['res.partner']))
         self.assertEqual(self._slots()[0], self.stamp)

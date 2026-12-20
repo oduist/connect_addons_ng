@@ -55,6 +55,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             if item.get('webhook', {}).get('name') == 'lookup_contact')
         self.assertEqual(
             webhook['headers'][0]['value'], self.assistant.tool_token)
+        self.assertNotIn('phone', webhook['body_parameters']['properties'])
         self.assertIn('Odoo receptionist policy', payload['instructions'])
         self.assertIn('register a request', payload['instructions'])
         self.assertIn(
@@ -591,6 +592,14 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
         self.assertEqual(result['call_id'], call.id)
         self.assertTrue(call.message_ids.filtered(
             lambda message: 'Pricing request' in (message.body or '')))
+
+    def test_voice_note_history_cannot_be_replaced_by_a_client(self):
+        calls = self.env['connect.call']
+        with self.assertRaises(AccessError):
+            calls.with_context(default_telnyx_ai_note_keys=['injected']).create({'caller': '+12025550188'})
+        call = calls.create({'caller': '+12025550188'})
+        with self.assertRaises(AccessError):
+            call.with_context(telnyx_tool_internal=True).write({'telnyx_ai_note_keys': []})
 
     def test_contact_lookup_rejects_duplicate_phone_numbers(self):
         self.env['res.partner'].create({

@@ -135,6 +135,17 @@ The always-on `register_call_request` webhook tool stores the qualified title,
 summary and requested action as an internal note on the current `connect.call`.
 Contact/CRM/Helpdesk tools remain individually gated by their assistant flags.
 
+The assistant tool endpoint checks the Ed25519 signature when verification
+is enabled, then the assistant token and a single live leg for that assistant.
+The call supplies the customer number. A legacy conflicting phone argument
+cannot redirect a customer tool. Ignore it for call requests.
+`_prepare_voice_tool` updates the call row before local writes only.
+A concurrency conflict during that statement can restart the HTTP request
+before dispatch. `_post_voice_note` retains at most 32 keyed digests per call
+in the private `telnyx_ai_note_keys` field. The digest includes the target,
+assistant, tool and final note. The same note on a different call is independent.
+Never cache or replay customer responses or external message sends (ADR-035).
+
 Receptionist routing fields: `receptionist_mode` (`personal` / `company`),
 `transfer_enabled`, personal `manager`, company `transfer_callflows`,
 `check_registration_before_transfer`, `warm_transfer_instructions`,
@@ -699,7 +710,7 @@ error is played into a remaining live leg (ADR-053).
 | `/telnyx/webhook/texml/<id>` | TeXML app voice request |
 | `/telnyx/webhook/message` | Messaging v2 JSON events |
 | `/telnyx/webhook/assistant/<id>/variables` | Signed caller context and memory configuration |
-| `/telnyx/webhook/assistant/<id>/tool/<name>` | Token-authenticated allowlisted Odoo tool |
+| `/telnyx/webhook/assistant/<id>/tool/<name>` | Signed, token-authenticated Odoo tool bound to a live call |
 | `/telnyx/webhook/assistant/insights` | Signed conversation summary delivery |
 
 Unexpected tool exceptions roll back the savepoint and return HTTP 400

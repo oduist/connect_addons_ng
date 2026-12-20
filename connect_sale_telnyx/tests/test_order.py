@@ -1,5 +1,7 @@
 from datetime import timedelta
+import base64
 import json
+import time
 from unittest.mock import patch
 
 from lxml import html
@@ -136,12 +138,23 @@ class TestTelnyxOrderStatus(OrderCase):
 @tagged('post_install', '-at_install')
 class TestTelnyxOrderPortal(OrderCase, HttpCase):
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from nacl.signing import SigningKey
+        cls.key = SigningKey.generate()
+        cls.settings.telnyx_public_key = base64.b64encode(bytes(cls.key.verify_key)).decode()
+
     def _tool(self, name='check_order_status', payload=None, authenticated=True):
-        headers = {'Content-Type': 'application/json', 'x-telnyx-call-control-id': self.leg.sid}
+        body = json.dumps(payload or {}).encode()
+        timestamp = str(int(time.time()))
+        signature = self.key.sign(timestamp.encode() + b'|' + body).signature
+        headers = {'Content-Type': 'application/json', 'x-telnyx-call-control-id': self.leg.sid,
+                   'telnyx-timestamp': timestamp, 'telnyx-signature-ed25519': base64.b64encode(signature).decode()}
         if authenticated:
             headers['X-Odoo-Telnyx-Token'] = self.assistant.tool_token
         return self.url_open('/telnyx/webhook/assistant/%s/tool/%s' % (self.assistant.id, name),
-                             headers=headers, data=json.dumps(payload or {}))
+                             headers=headers, data=body)
 
     def test_tool_token_and_authenticated_approval_over_http(self):
         self.assertEqual(self._tool(authenticated=False).status_code, 403)

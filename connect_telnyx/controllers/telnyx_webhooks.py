@@ -404,6 +404,8 @@ class ConnectTelnyxController(Controller):
         methods=['POST'], type='http', auth='public', csrf=False, readonly=False,
     )
     def assistant_tool_webhook(self, assistant_id, tool_name, **kw):
+        if not self.check_signature():
+            return request.make_json_response({'error': 'invalid_signature'}, status=403)
         assistant = request.env['connect.telnyx.ai_assistant'].sudo().browse(
             assistant_id)
         supplied = request.httprequest.headers.get(
@@ -413,24 +415,21 @@ class ConnectTelnyxController(Controller):
             return request.make_json_response(
                 {'error': 'unauthorized'}, status=403)
         call_id = request.httprequest.headers.get('x-telnyx-call-control-id')
-        origin = request.env['connect.call']._telnyx_call_for_sid(call_id)
+        origin = assistant._voice_tool_call(call_id)
+        if not origin:
+            return request.make_json_response({'error': 'voice_call_required'}, status=403)
         if assistant._redaction() or origin._redaction_scope():
             return request.make_json_response({'error': 'protected_call'}, status=403)
         payload = self._ai_json_body()
         if payload is None:
             return request.make_json_response(
                 {'error': 'invalid_json'}, status=400)
-        if assistant._messaging_profile():
-            if not assistant._messaging_call_allowed(origin):
-                return request.make_json_response({'error': 'voice_call_required'}, status=403)
+        if not assistant._prepare_voice_tool(origin, tool_name, payload):
+            return request.make_json_response({'ok': False, 'error': 'caller_mismatch'}, status=400)
         try:
             # A failed tool must not commit partial CRM or activity changes.
             with request.env.cr.savepoint():
-                result = assistant._execute_tool(
-                    tool_name, payload,
-                    call_control_id=request.httprequest.headers.get(
-                        'x-telnyx-call-control-id'),
-                )
+                result = assistant._execute_tool(tool_name, payload, call_control_id=call_id)
         except Exception as exc:
             # A voice model may repeat the response verbatim. Keep record labels,
             # remote error bodies and SQL details out of the conversation.

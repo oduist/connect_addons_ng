@@ -496,6 +496,9 @@ deadlines. You place the return call yourself.
 Open **Telnyx → Callback Requests** to see your open requests. Read the
 reason and check the requested time before calling. The form shows the
 time in your time zone and the original local time if one was agreed.
+You can receive a request even when the caller has no saved contact.
+If the assistant repeats its confirmation on the same call, process the
+single request. It keeps the original promised time.
 Change **Call by** to move the phone task. The customer's original
 request stays visible. Enter **Operator notes** and click **Close request**
 after calling. Remove the **Open** filter to review previous requests.

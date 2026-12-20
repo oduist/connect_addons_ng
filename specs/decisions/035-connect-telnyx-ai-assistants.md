@@ -45,3 +45,23 @@ failures. Never return or log exception text from the tool dispatcher.
 Keep the savepoint boundary. Avoid replaying an arbitrary failed tool
 because some tools send messages. A competing order read can safely
 return the same refusal as an expired approval (ADR-102).
+
+## Authenticate and serialize local voice tools
+
+The [Telnyx webhook contract](https://developers.telnyx.com/docs/edge-compute/guides/ai-assistant-backend)
+includes an Ed25519 signature on tool calls. Verify the raw body when
+request verification is enabled, in addition to the per-assistant token.
+The [call header](https://developers.telnyx.com/docs/inference/ai-assistants/async-tools)
+identifies the leg separately. Require one live leg bound to that assistant.
+Do not let a phone argument select a different customer. Old tool definitions
+may still echo the same number. Call requests use the actual party.
+
+Two transactions can read the same old snapshot after a SELECT FOR UPDATE.
+Write-lock the call with a row update before local note, ticket, lead,
+callback and appointment mutations. Let Odoo retry a competing lock with
+a fresh snapshot before the action starts. Never retry a generic failed
+tool or one that sends a message. Reuse the normal document access checks
+and booking and callback constraints. Keep only a bounded set of keyed
+fingerprints on the call for local chatter entries. Recheck the target on
+each request, suppress identical notes for that target and accept corrections.
+No cached tool response, raw note or contact data is needed for this.

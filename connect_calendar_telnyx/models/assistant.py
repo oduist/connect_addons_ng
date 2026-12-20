@@ -28,6 +28,9 @@ class Assistant(models.Model):
                                           ondelete='restrict', copy=False)
     booking_sms_minutes = fields.Integer('Minutes before appointment', default=1440, groups=ADMIN)
 
+    def _local_voice_writes(self):
+        return super()._local_voice_writes() | (TOOLS - {'find_booking_slots'})
+
     def _sms_profile(self):
         self.ensure_one()
         number = self.booking_sms_sender

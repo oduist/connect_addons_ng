@@ -301,12 +301,22 @@ for delayed or missed callbacks. Sanitized development databases commonly have
 scheduled actions disabled; run that action manually when testing historical
 calls in such an environment.
 
-Telnyx signs context and insight callbacks with the account Ed25519 public
-key. Odoo tools use a separate random token per assistant. Rotate it from
-the assistant form if it may have been exposed. An invalid tool request
+Telnyx [signs context and tool requests](https://developers.telnyx.com/docs/edge-compute/guides/ai-assistant-backend)
+and insight callbacks. Keep request verification on. Forward the original
+body, signature, timestamp, `x-telnyx-call-control-id` and the separate
+`X-Odoo-Telnyx-Token` header without logging their values. Rotate the
+assistant token from the assistant form if it may have been exposed.
+An invalid tool request
 can return `invalid_tool_request`. For `tool_unavailable`, check the Odoo
 log for the assistant ID and error class. Check the outcome before
 repeating any request that can send a message.
+
+When upgrading, refresh the assistant's published tools to remove optional
+phone arguments. Older definitions may echo the current number. The live
+call determines which customer to use. `voice_call_required` means Connect
+could not verify the active call and assistant. `caller_mismatch` prevents
+access to another phone. Repeated deliveries of the same note on a call
+post once to the same record. Corrections can add a new note.
 
 ### Credentials
 

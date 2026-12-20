@@ -5,6 +5,10 @@ booking settings to the assistant and extends its remote fields, variables,
 instructions and authenticated tool handler. Disabled by default. There
 is no additional public route.
 
+Extend `_local_voice_writes` to serialize create, move and cancel on the
+matched call before any mutation (ADR-035). Searches do not take a write
+lock. Conflict checks on the booking still govern different calls.
+
 The bridge extends the AI quality list and form with non-stored
 `connect.call.telnyx_quality_booking` (ADR-079). Reuse the call report's
 reader and company checks for the protected inverse of `source_call_id`.

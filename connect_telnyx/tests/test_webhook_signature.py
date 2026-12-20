@@ -48,10 +48,10 @@ class TestTelnyxWebhookSignature(HttpCase):
             'route_to_salesperson': True,
         })
 
-    def _post_body(self, path, body, sign=True, content_type='application/x-www-form-urlencoded'):
+    def _post_body(self, path, body, sign=True, content_type='application/x-www-form-urlencoded', extra=None):
         body = body.encode() if isinstance(body, str) else body
         timestamp = str(int(time.time()))
-        headers = {'Content-Type': content_type}
+        headers = {'Content-Type': content_type, **(extra or {})}
         if sign:
             signature = self.signing_key.sign(
                 timestamp.encode() + b'|' + body).signature
@@ -498,12 +498,70 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
                       private['memory']['conversation_query'])
 
-    def test_tool_failure_rolls_back_without_speaking_or_logging_internal_details(self):
+    def _live_tool(self):
         agent = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
-            'name': 'Failure fixture', 'sid': 'tool-failure-test'})
+            'name': 'Tool fixture', 'sid': 'tool-http-test', 'enable_contact_tools': True,
+            'callback_employee': self.connect_user.id})
+        call = self.env['connect.call'].create({
+            'caller': '+12025550129', 'called': '+12025550119', 'direction': 'incoming',
+            'status': 'in-progress', 'routing_company_id': self.env.company.id,
+            'telnyx_ai_assistant': agent.id})
+        leg = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'voice-tools-qa', 'caller': call.caller, 'status': 'in-progress'})
+        return agent, leg
+
+    def test_tool_needs_signature_token_live_leg_and_same_party(self):
+        agent, leg = self._live_tool()
+        party, other = self.env['res.partner'].create([
+            {'name': name, 'phone': phone, 'company_id': self.env.company.id}
+            for name, phone in [('Customer', leg.caller), ('Different person', '+12025550128')]])
+        path = f'/telnyx/webhook/assistant/{agent.id}/tool/add_contact_note'
+        headers = {'X-Odoo-Telnyx-Token': agent.tool_token, 'x-telnyx-call-control-id': leg.sid}
+        data = {'note': 'Confirmed spare part dimensions'}
+
+        def submit(values=data, sign=True, **changes):
+            return self._post_body(path, json.dumps(values), sign=sign, content_type='application/json',
+                                   extra={**headers, **changes})
+
+        self.assertEqual(submit(sign=False).json()['error'], 'invalid_signature')
+        self.assertEqual(submit(**{'X-Odoo-Telnyx-Token': 'wrong'}).json()['error'], 'unauthorized')
+        self.assertEqual(submit(**{'x-telnyx-call-control-id': 'missing'}).json()['error'], 'voice_call_required')
+        self.assertEqual(submit(dict(data, phone=other.phone)).json()['error'], 'caller_mismatch')
+        self.assertFalse(leg.call.telnyx_ai_note_keys)
+        self.assertTrue(submit().json()['ok'])
+        self.assertTrue(submit(dict(data, phone=party.phone)).json()['ok'])
+        self.assertTrue(submit({'note': 'Correction to dimensions'}).json()['ok'])
+        self.env.invalidate_all()
+        self.assertEqual(len(party.message_ids.filtered(lambda m: data['note'] in (m.body or ''))), 1)
+        self.assertFalse(other.message_ids.filtered(lambda m: data['note'] in (m.body or '')))
+        self.assertEqual(len(leg.call.telnyx_ai_note_keys), 2)
+        self.assertNotIn('dimensions', str(leg.call.telnyx_ai_note_keys))
+        leg.call.telnyx_ai_assistant = False
+        self.assertEqual(submit().json()['error'], 'voice_call_required')
+        leg.call.telnyx_ai_assistant = agent
+        leg.status = 'completed'
+        self.assertEqual(submit().json()['error'], 'voice_call_required')
+
+    def test_confirmed_callback_retry_returns_the_existing_request(self):
+        agent, leg = self._live_tool()
+        path = f'/telnyx/webhook/assistant/{agent.id}/tool/register_call_request'
+        headers = {'X-Odoo-Telnyx-Token': agent.tool_token, 'x-telnyx-call-control-id': leg.sid}
+        body = json.dumps({'title': 'Call about bikes', 'summary': 'Pricing', 'phone': '+12025550134',
+                           'callback_requested': True})
+        for _ in range(2):
+            result = self._post_body(path, body, content_type='application/json', extra=headers)
+            self.assertTrue(result.json().get('callback_assigned'), result.text)
+        self.env.invalidate_all()
+        callbacks = self.env['connect.telnyx.callback'].search([('source_call_id', '=', leg.call.id)])
+        self.assertEqual(callbacks.ensure_one().phone, leg.caller)
+        self.assertEqual(len(callbacks.activity_ids), 1)
+        self.assertEqual(len(leg.call.message_ids.filtered(lambda m: 'Call about bikes' in (m.body or ''))), 1)
+
+    def test_tool_failure_rolls_back_without_speaking_or_logging_internal_details(self):
+        agent, leg = self._live_tool()
         private = 'private label for rollback test'
         path = f'/telnyx/webhook/assistant/{agent.id}/tool/lookup_contact'
-        headers = {'Content-Type': 'application/json', 'X-Odoo-Telnyx-Token': agent.tool_token}
+        headers = {'x-telnyx-call-control-id': leg.sid, 'X-Odoo-Telnyx-Token': agent.tool_token}
         for kind, code in ((RuntimeError, 'tool_unavailable'), (ValidationError, 'invalid_tool_request')):
             def failing(record, *args, **kwargs):
                 record.env['res.partner'].create({'name': private})
@@ -511,7 +569,7 @@ class TestTelnyxWebhookSignature(HttpCase):
 
             with patch.object(type(agent), '_execute_tool', failing), self.assertLogs(
                     'odoo.addons.connect_telnyx.controllers.telnyx_webhooks', level='WARNING') as logs:
-                response = self.url_open(path, data='{}', headers=headers)
+                response = self._post_body(path, '{}', content_type='application/json', extra=headers)
             self.env.invalidate_all()
             self.assertEqual(response.status_code, 400)
             self.assertEqual(response.json(), {'ok': False, 'error': code})
@@ -539,9 +597,10 @@ class TestTelnyxWebhookSignature(HttpCase):
             self.assertNotIn('memory', result)
             self.assertNotIn(partner.name, str(result))
             self.assertFalse(result['dynamic_variables']['transfer_targets'])
-        reply = self.url_open(base + '/tool/lookup_contact', data=json.dumps({'phone': partner.phone}),
-                              headers={'Content-Type': 'application/json', 'X-Odoo-Telnyx-Token': agent.tool_token})
+        reply = self._post_body(base + '/tool/lookup_contact', json.dumps({'phone': partner.phone}),
+                                content_type='application/json', extra={'X-Odoo-Telnyx-Token': agent.tool_token})
         self.assertEqual(reply.status_code, 403)
+        self.assertEqual(reply.json()['error'], 'voice_call_required')
         self.assertNotIn(partner.name, reply.text)
 
     def _direct_number_setup(self):

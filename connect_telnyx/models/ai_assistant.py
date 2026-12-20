@@ -722,19 +722,13 @@ class TelnyxAIAssistant(models.Model):
             tools.extend([
                 self._webhook_tool(
                     "lookup_contact",
-                    "Find the Odoo contact for the caller or a supplied phone.",
-                    {
-                        "phone": {
-                            "type": "string",
-                            "description": "Phone number; omit for current caller.",
-                        }
-                    },
+                    "Find the Odoo contact for the person on this call.",
+                    {},
                 ),
                 self._webhook_tool(
                     "add_contact_note",
                     "Add an internal note to the current Odoo contact.",
                     {
-                        "phone": {"type": "string"},
                         "note": {
                             "type": "string",
                             "description": "Short factual note from the call.",
@@ -748,7 +742,6 @@ class TelnyxAIAssistant(models.Model):
                 "upsert_crm_lead",
                 "Create or update the open CRM lead for this caller.",
                 {
-                    "phone": {"type": "string"},
                     "title": {"type": "string"},
                     "note": {"type": "string"},
                 },
@@ -759,7 +752,6 @@ class TelnyxAIAssistant(models.Model):
                 "upsert_helpdesk_ticket",
                 "Create or update the open Helpdesk ticket for this caller.",
                 {
-                    "phone": {"type": "string"},
                     "title": {"type": "string"},
                     "note": {"type": "string"},
                 },
@@ -1650,7 +1642,7 @@ class TelnyxAIAssistant(models.Model):
             if requested_action:
                 body += "<br/><strong>Requested action:</strong> {}".format(
                     escape(requested_action))
-            call.sudo().message_post(body=body, subtype_xmlid="mail.mt_note")
+            call._post_voice_note(tool_name, call, body)
             if partner and not call.partner:
                 call.sudo().partner = partner
             return result
@@ -1663,9 +1655,7 @@ class TelnyxAIAssistant(models.Model):
         if tool_name == "add_contact_note":
             if not partner or (company and partner.company_id != company):
                 return {"ok": False, "error": "contact_not_found"}
-            partner.sudo().message_post(
-                body=escape(note), subtype_xmlid="mail.mt_note"
-            )
+            call._post_voice_note(tool_name, partner, escape(note))
             return {"ok": True, "partner_id": partner.id}
         title = (payload.get("title") or "").strip()[:255]
         if not title:
@@ -1685,7 +1675,7 @@ class TelnyxAIAssistant(models.Model):
                     **({"company_id": company.id, "user_id": False} if company else {}),
                 })
             if note:
-                lead.message_post(body=escape(note), subtype_xmlid="mail.mt_note")
+                call._post_voice_note(tool_name, lead, escape(note))
             return {"ok": True, "lead_id": lead.id}
         if not self._helpdesk_tool_available():
             return {"ok": False, "error": "helpdesk_not_available"}
@@ -1707,5 +1697,5 @@ class TelnyxAIAssistant(models.Model):
                 "partner_phone": phone,
             })
         if note:
-            ticket.message_post(body=escape(note), subtype_xmlid="mail.mt_note")
+            call._post_voice_note(tool_name, ticket, escape(note))
         return {"ok": True, "ticket_id": ticket.id}
