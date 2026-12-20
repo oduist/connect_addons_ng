@@ -56,6 +56,30 @@ measurements and simulations on the Odoo 19 test environment.
 | Live prices and order status | A simulated assistant got USD 88.75 and then 94.53 after one price change in Odoo. A logged-in buyer approved the order from a 390 px portal page. Two concurrent requests returned one status and one refusal. A public share link could not approve the request. | Confirm the caller understands the pairing digits and wording. |
 | Inventory | In a disposable company, reserving three units changed the answer to unavailable. A portal-approved read returned partial delivery and a new approved call returned complete after the second transfer. Standard Odoo delivery SMS attempted two requests for the fictitious number. Odoo IAP rejected both with zero credits used. | Disable test company delivery notifications before creating transfers. Check spoken descriptions on a consenting test call. |
 
+### Message and reminder checks
+
+The temporary Odoo 19 database used two separate Connect users with
+Telnyx and Twilio selected. The browser offered the senders for each
+user's provider. A simulated submission used the edited phone number.
+Clearing it or leaving the provider undecided stopped the submission.
+Switching a draft with an MMS attachment to the other provider preserved
+the upload and stopped the send.
+
+The last delivery check used 24 signed HTTP requests to the Odoo worker
+with a disposable signing key. The five input messages were a STOP, a
+START, two masked receipts (SMS and MMS), and one unmasked SMS. Each
+arrived three times concurrently and once again after the responses.
+They produced two subscription events, three ordinary message entries
+and one post on the test contact. No email or SMS was queued. The worker
+log contained no failed queries, test numbers or message text.
+
+The remaining four requests confirmed both an SMS and an appointment
+reminder and then reported conflicting failures. Both kept the delivered
+state. The yellow question mark cleared in Messages and the appointment
+left **Check SMS**. Separate requests with another recipient or a late
+sender change had no effect. This checks Odoo processing. Verify handset
+delivery and the actual sender separately on an eligible test number.
+
 ### Browser noise suppression
 
 A virtual microphone in Chromium 156 on Linux played the same 14-second,
