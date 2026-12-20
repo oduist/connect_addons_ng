@@ -994,6 +994,14 @@ Only then can Odoo replace the caller's TeXML. The normal two-party
 consultation remains separate. Ignore guest exits for room lifetime and
 exclude hosted calls from transfer outcomes.
 
+Roster, mute and invite RPCs require the source SID and consultation code,
+the original operator, the bound conference, two live principal legs and
+a matching company. The Telnyx participant list is checked before each
+mutation. Only opaque keys and masked suffixes reach the UI. The
+`telnyx_guests` JSON reserves seats in a separate transaction before
+dialing. An unclear POST is resolved through a GET by participant label,
+without a second chargeable request.
+
 ### Consultation and external transfer (ADR-070)
 
 An active, owned incoming WebRTC channel reserves a single-use dial code

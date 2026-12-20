@@ -88,6 +88,14 @@ resume the original line. Hanging up as the host ends the conference for
 everyone. Use **Complete transfer** only when you intend to leave a normal
 consultation.
 
+Select **Participants** on the host line to check who is connected.
+**Mute** and **Unmute** change the selected person's conference audio.
+Use your regular microphone button for yourself. If **Invite** is available,
+enter an international number with the country code and confirm the call.
+Guests appear by their last four digits. Each number can be invited once.
+A missing reply may mean the phone is already ringing. Use **Refresh**
+to check, and avoid redialing.
+
 ### Consult before transferring
 
 On an incoming customer call, use **Second call** and dial the colleague.

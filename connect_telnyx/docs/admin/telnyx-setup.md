@@ -984,6 +984,14 @@ The conference supports six people, including both original participants.
 Each entry or exit is audible. When the host or original caller leaves,
 the room ends. Their conversation counts as an answered employee call.
 
+To invite telephone guests, also enable **Allow external transfers** and
+select an outgoing caller ID. The operator can send up to four invitations
+during one room. Each confirmed action can incur a charge. Local Telnyx
+numbers, the caller, the line being called and the caller ID cannot be
+invited back into the room. If the carrier response is missing, Odoo
+reserves that seat and checks its label on refresh. Further invitations
+remain blocked while the request is unresolved.
+
 ## Consultation and external transfer
 
 Use a verified SIP domain with access restricted to your Telnyx connections.

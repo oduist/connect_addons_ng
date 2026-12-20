@@ -214,6 +214,127 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             self.assertFalse(self.child.telnyx_forward_status)
             self.assertEqual(service.telnyx_consultation_status(payload), 'failed')
 
+    def _host_controls(self):
+        service, webhook, payload, event = self._hosted_pair()
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={}):
+            webhook._consultation_event(self.child.id, event)
+            self.child.status = 'completed'
+            webhook._consultation_event(self.child.id, dict(event, CallSid=self.parent.sid))
+        cid = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+12025550144', 'friendly_name': 'Outbound'})
+        self.operator.write({'telnyx_external_transfer': True, 'telnyx_outgoing_callerid': cid.id})
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
+        self.roster = [{'call_sid': sid, 'conference_sid': 'room-1', 'status': 'connected',
+                        'account_sid': 'test-account', 'muted': False} for sid in (self.parent.sid, 'v3:host')]
+        self.guest = dict(self.roster[0], call_sid='v3:guest')
+        self.request = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request'))
+        self.request.return_value = {'participants': self.roster}
+        return service, payload
+
+    def test_control_access_and_conference_roster_do_not_expose_provider_keys(self):
+        service, payload = self._host_controls()
+        for change in ({'channel_sid': self.parent.sid}, {'code': 'wrong'}, {'extra': 1}):
+            with self.assertRaises((AccessError, UserError)):
+                service.telnyx_conference_participants(dict(payload, **change))
+        for user in [self.target.user, self.env.ref('base.user_admin')]:
+            with self.assertRaises(AccessError):
+                service.with_user(user).telnyx_conference_participants(payload)
+        self.request.assert_not_called()
+        result = service.telnyx_conference_participants(payload)
+        self.assertEqual([p['key'] for p in result['participants']], ['host', 'caller'])
+        self.assertTrue(result['canInvite'])
+        self.assertNotIn('room-1', str(result))
+        self.assertNotIn('v3:', str(result))
+        self.assertNotIn(self.call.caller, str(result))
+        self.operator.telnyx_host_conference = False
+        with self.assertRaises(AccessError):
+            service.telnyx_conference_participants(payload)
+        self.request.assert_called_once()
+
+    def test_control_rechecks_participant_before_mute_and_checks_response(self):
+        service, payload = self._host_controls()
+        for key, mute in [('host', True), ('v3:parent', False), ('caller', 1)]:
+            with self.assertRaises(AccessError):
+                service.telnyx_conference_mute(payload, key, mute)
+        self.request.assert_not_called()
+        for result in [{'participants': []}, {'participants': self.roster * 2},
+                       {'participants': self.roster, 'next_page_uri': 'another'},
+                       {'participants': [dict(self.roster[0], account_sid='another'), self.roster[1]]},
+                       {'participants': [dict(self.roster[0], conference_sid='foreign'), self.roster[1]]},
+                       {'participants': [self.guest] + self.roster}]:
+            self.request.return_value = result
+            with self.assertRaises(UserError):
+                service.telnyx_conference_mute(payload, 'caller', True)
+        self.assertTrue(all(c.args[0] == 'GET' for c in self.request.call_args_list))
+        roster = {'participants': self.roster}
+        self.request.side_effect = [roster, dict(self.guest, muted=True), roster, dict(self.roster[0], muted=True)]
+        self.assertFalse(service.telnyx_conference_mute(payload, 'caller', True))
+        self.assertTrue(service.telnyx_conference_mute(payload, 'caller', True))
+        command = self.request.call_args
+        self.assertTrue(command.args[1].endswith('/Participants/v3%3Aparent'))
+        self.assertEqual(command.kwargs['payload'], {'Muted': 'true'})
+        self.assertTrue(command.kwargs['form'])
+
+    def test_guest_calls_are_bounded_masked_and_never_automatically_repeated(self):
+        service, payload = self._host_controls()
+        self.operator.telnyx_external_transfer = False
+        self.env.flush_all()
+        with self.assertRaises(AccessError):
+            service.telnyx_conference_invite(payload, '+12025550188')
+        self.operator.telnyx_external_transfer = True
+        self.env.flush_all()
+        for number in ['8250', '+1', self.parent.caller, self.parent.called, '+12025550144']:
+            with self.assertRaises(UserError):
+                service.telnyx_conference_invite(payload, number)
+        self.request.assert_not_called()
+        numbers = ['+1202555018%d' % index for index in range(4)]
+        roster = {'participants': self.roster}
+        for index, number in enumerate(numbers):
+            self.request.side_effect = [roster, dict(self.guest, call_sid='v3:guest%d' % index)]
+            self.assertTrue(service.telnyx_conference_invite(payload, number))
+            command = self.request.call_args
+            self.assertEqual(command.args[0], 'POST')
+            self.assertEqual(command.kwargs['payload']['To'], number)
+            self.assertEqual(command.kwargs['payload']['From'], '+12025550144')
+            self.assertEqual(command.kwargs['payload']['EndConferenceOnExit'], 'false')
+            self.assertEqual(command.kwargs['payload']['Label'], command.kwargs['idempotency_key'])
+            self.assertTrue(command.kwargs['form'])
+            with self.assertRaises(UserError):
+                service.telnyx_conference_invite(payload, number)
+        with self.assertRaises(UserError):
+            service.telnyx_conference_invite(payload, '+12025550185')
+        self.child.invalidate_recordset()
+        self.assertNotIn(numbers[0], str(self.child.telnyx_guests))
+        self.request.side_effect = [roster]
+        result = service.telnyx_conference_participants(payload)
+        self.assertFalse(result['canInvite'])
+        self.assertEqual(result['participants'][2]['suffix'], '0180')
+
+    def test_lost_dial_reply_recovers_by_label_and_never_dials_twice(self):
+        service, payload = self._host_controls()
+        number = '+12025550180'
+        self.request.side_effect = [{'participants': self.roster}, UserError('Timeout')]
+        self.assertFalse(service.telnyx_conference_invite(payload, number))
+        label = self.request.call_args.kwargs['payload']['Label']
+        with self.assertRaises(UserError):
+            service.telnyx_conference_invite(payload, number)
+        self.child.invalidate_recordset()
+        roster = {'participants': self.roster + [self.guest]}
+        self.request.side_effect = [roster, self.guest]
+        result = service.telnyx_conference_participants(payload)
+        self.assertEqual(self.request.call_args.args[0], 'GET')
+        self.assertTrue(self.request.call_args.args[1].endswith('/' + label))
+        self.assertEqual(result['participants'][2]['status'], 'connected')
+        self.assertEqual(len([c for c in self.request.call_args_list if c.args[0] == 'POST']), 1)
+        self.request.side_effect = [roster, dict(self.guest, muted=True)]
+        self.assertTrue(service.telnyx_conference_mute(payload, label, True))
+        self.assertTrue(self.request.call_args.args[1].endswith('/v3%3Aguest'))
+
     def _prepare_pair(self):
         from ..models.queue_agent import SIGNED_DOMAIN
         self.settings.set_param('telnyx_verify_requests', True)
