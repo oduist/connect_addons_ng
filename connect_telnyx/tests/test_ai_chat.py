@@ -228,3 +228,163 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual(self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Reply'),
                          {'status': 'unconfirmed'})
         self.assertEqual(len(self.writes), 2)
+
+    def _chat_employee(self, login):
+        user = self._create_connect_user(login).user
+        self._grant_group(user, 'connect.group_user')
+        return user
+
+    def _assign(self, user, sid='conversation-a'):
+        chat = self.profile.read_assistant_chat(sid)
+        self.profile.assign_assistant_chat(sid, chat['revision'], user.id, chat['assignee_id'])
+        return self.profile._chat_assignment(sid)
+
+    def test_staff_only_sees_assigned_chats_and_cannot_change_grants(self):
+        alice = self._chat_employee('alice_my_chats')
+        bob = self._chat_employee('bob_my_chats')
+        wa = self._assign(alice)
+        rcs = self._assign(bob, 'conversation-b')
+        model = self.env['connect.telnyx.ai.chat'].with_user(alice)
+        self.assertEqual(model.search([]), wa)
+        self.assertEqual(model.list_assistant_chats()[0]['id'], wa.id)
+        self.assertEqual([row['channel'] for row in model.list_assistant_chats()], ['WhatsApp'])
+        self.assertEqual([row['id'] for row in model.with_user(bob).list_assistant_chats()], [rcs.id])
+        self.assertEqual(wa.with_user(alice).read(['user_id'])[0]['user_id'][0], alice.id)
+        for field in ('profile_id', 'conversation_sid', 'route_token'):
+            self.assertNotIn(field, model.fields_get())
+            with self.assertRaises(AccessError):
+                wa.with_user(alice).read([field])
+        count = self.request.call_count
+        with self.assertRaises(AccessError):
+            wa.with_user(alice).write({'user_id': bob.id})
+        with self.assertRaises(AccessError):
+            wa.with_user(alice).unlink()
+        with self.assertRaises(AccessError):
+            model.create({'profile_id': self.profile.id, 'user_id': alice.id, 'conversation_sid': 'conversation-a'})
+        with self.assertRaises(AccessError):
+            self.profile.with_user(alice).assign_assistant_chat('conversation-a', 'fake', alice.id, False)
+        with self.assertRaises(AccessError):
+            self.profile.with_user(alice).action_disconnect()
+        other = rcs.with_user(alice)
+        for method, args in ((other.read, (['user_id'],)), (other.read_assistant_chat, ()),
+                             (other.set_assistant_chat_mode, ('foreign', 'mine')),
+                             (other.set_assistant_chat_mode, ('foreign', 'ai')),
+                             (other.reply_assistant_chat, ('foreign', 'No'))):
+            with self.assertRaises(AccessError):
+                method(*args)
+        self.assertEqual(self.request.call_count, count)
+        self.assertFalse(self.writes)
+
+    def test_employee_takes_replies_and_returns_only_the_whatsapp_chat(self):
+        employee = self._chat_employee('take_whatsapp')
+        assignment = self._assign(employee).with_user(employee)
+        self.assertFalse(self.writes)
+        chat = assignment.read_assistant_chat()
+        self.assertEqual((chat['id'], chat['mode']), (assignment.id, 'ai'))
+        self.assertNotIn('assignee_id', chat)
+        self.assertEqual([msg['text'] for msg in chat['messages']], ['Welcome', 'Can I book?'])
+        with self.assertRaises(UserError):
+            assignment.reply_assistant_chat(chat['revision'], 'Before takeover')
+        taken = assignment.set_assistant_chat_mode(chat['revision'], 'mine')
+        self.assertEqual((taken['id'], taken['mode']), (assignment.id, 'mine'))
+        self.assertEqual(assignment.read_assistant_chat()['mode'], 'mine')
+        self.assertEqual(assignment.reply_assistant_chat(taken['revision'], 'Welcome back!'), {'status': 'sent'})
+        receipt = self.env['connect.message'].sudo().search([('message_sid', '=', 'whatsapp-receipt')])
+        self.assertEqual(receipt.sender_user, employee)
+        self.assertNotIn('Welcome back!', receipt.body)
+        self.assertEqual(assignment.read_assistant_chat()['receipt'], 'sent')
+        with self.assertRaises(AccessError):
+            receipt.with_user(employee).read(['body'])
+        back = assignment.set_assistant_chat_mode(taken['revision'], 'ai')
+        self.assertEqual(back['mode'], 'ai')
+        self.assertFalse(self.rcs_chat['metadata'].get('ai_disabled'))
+        self.assertEqual([op[1] for op in self.writes],
+                         [self.path, 'messages/whatsapp', self.path + '/message', self.path])
+
+    def test_employee_rcs_reply_uses_the_bound_agent_without_profile_access(self):
+        employee = self._chat_employee('take_rcs')
+        self.provider['ai/conversations/conversation-b/messages'] = [{'role': 'user', 'text': 'Help'}]
+        assignment = self._assign(employee, 'conversation-b').with_user(employee)
+        row = assignment.read_assistant_chat()
+        self.assertEqual((row['channel'], row['id']), ('RCS', assignment.id))
+        taken = assignment.set_assistant_chat_mode(row['revision'], 'mine')
+        self.assertEqual(assignment.reply_assistant_chat(taken['revision'], 'Hello'), {'status': 'sent'})
+        self.assertEqual(self.writes[1][1], 'messages/rcs')
+        self.assertEqual(self.writes[1][2]['agent_id'], self.rcs.agent_id)
+        self.assertNotIn('sms_fallback', self.writes[1][2])
+        self.assertEqual(assignment.set_assistant_chat_mode(taken['revision'], 'ai')['mode'], 'ai')
+
+    def test_reassignment_and_revocation_invalidate_old_access(self):
+        alice = self._chat_employee('alice_reassign')
+        bob = self._chat_employee('bob_reassign')
+        original = self._assign(alice)
+        first = original.with_user(alice)
+        old = first.read_assistant_chat()
+        self.assertEqual(self._assign(bob), original)
+        with self.assertRaises(AccessError):
+            first.read_assistant_chat()
+        with self.assertRaises(AccessError):
+            first.set_assistant_chat_mode(old['revision'], 'mine')
+        with self.assertRaisesRegex(UserError, 'assignment changed'):
+            self.profile.assign_assistant_chat('conversation-a', old['revision'], False, alice.id)
+        second = original.with_user(bob)
+        chat = second.read_assistant_chat()
+        taken = second.set_assistant_chat_mode(chat['revision'], 'mine')
+        admin = self.profile.read_assistant_chat('conversation-a')
+        self.assertEqual((admin['mode'], admin['assignee_id']), ('delegated', bob.id))
+        with self.assertRaisesRegex(UserError, 'Return this chat'):
+            self._assign(alice)
+        self.profile.assign_assistant_chat('conversation-a', admin['revision'], False, bob.id)
+        self.assertEqual(len(self.writes), 1)
+        self.assertTrue(self.wa_chat['metadata']['ai_disabled'] == 'true')
+        self.assertFalse(original.exists())
+        self.assertEqual(second.list_assistant_chats(), [])
+        with self.assertRaises(AccessError):
+            second.reply_assistant_chat(taken['revision'], 'No')
+        with self.assertRaises(AccessError):
+            second.set_assistant_chat_mode(taken['revision'], 'ai')
+        result = self.profile.set_assistant_chat_mode('conversation-a', admin['revision'], 'ai')
+        self.assertEqual(result['mode'], 'ai')
+        self.assertEqual(len(self.writes), 2)
+
+    def test_later_chat_same_address_and_changed_route_do_not_inherit_grant(self):
+        employee = self._chat_employee('route_guard')
+        assignment = self._assign(employee).with_user(employee)
+        old = assignment.read_assistant_chat()
+        self.provider['ai/conversations'].append(dict(deepcopy(self.wa_chat), id='new-thread'))
+        self.wa_chat['metadata']['telnyx_end_user_target'] = '+12025550044'
+        self.assertFalse(assignment.list_assistant_chats())
+        count = sum(c.args[1].endswith('/messages') for c in self.request.call_args_list)
+        with self.assertRaises(AccessError):
+            assignment.read_assistant_chat()
+        with self.assertRaises(UserError):
+            assignment.set_assistant_chat_mode(old['revision'], 'mine')
+        self.assertEqual(sum(c.args[1].endswith('/messages') for c in self.request.call_args_list), count)
+        self.assertFalse(self.writes)
+
+    def test_company_boundary_and_ineligible_operator(self):
+        office = self.env['res.company'].create({'name': 'Out of scope for assistant chats'})
+        employee = self._chat_employee('company_chat')
+        employee.sudo().write({'company_ids': [(4, office.id)]})
+        assignment = self._assign(employee)
+        other = assignment.with_user(employee).with_context(allowed_company_ids=[office.id])
+        count = self.request.call_count
+        with self.assertRaises(AccessError):
+            other.read_assistant_chat()
+        self.assertFalse(other.list_assistant_chats())
+        self.assertEqual(count, self.request.call_count)
+        outsider = self._chat_employee('wrong_company_chat')
+        outsider.sudo().write({'company_id': office.id, 'company_ids': [(6, 0, [office.id])]})
+        with self.assertRaisesRegex(UserError, 'active Connect user'), self.env.cr.savepoint():
+            self._assign(outsider)
+        self.assertEqual(assignment.user_id, employee)
+        self.assertFalse(self.writes)
+
+    def test_disconnect_clears_grants_without_touching_chat_history(self):
+        staff = self._chat_employee('disconnect_chat')
+        assignment = self._assign(staff)
+        self.profile.action_disconnect()
+        self.assertFalse(assignment.exists())
+        self.assertFalse(self.env['connect.telnyx.ai.chat'].with_user(staff).list_assistant_chats())
+        self.assertEqual([(m, path) for m, path, body in self.writes],
+                         [('PATCH', 'messaging_profiles/assistant-profile')])

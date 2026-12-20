@@ -1659,8 +1659,9 @@ or operator turns. Skip tools, system prompts and arbitrary metadata.
 
 Changes serialize with a transaction advisory lock and a revision bound to
 both endpoints, last activity and mode. PUT the per-conversation AI pause and
-opaque operator marker, then read both back. Only that operator can reply or
-release. Check the WhatsApp window and the current conversation again before
+opaque operator marker, then read both back. The current operator can
+reply or release. A profile administrator can explicitly resume AI on a
+delegated pause. Check the WhatsApp window and the current conversation again before
 dispatch. Use native WhatsApp or RCS, then append one manual history turn.
 No SMS fallback. Protect the content-free `connect.message` delivery receipt
 with company and admin rules. Reusing the same turn cannot resubmit a reply.
@@ -1674,3 +1675,23 @@ that call. Copies do not inherit an access token.
 A live read looks up the current operator's turn receipt before offering
 another reply. A newer activity timestamp provides a fresh turn. Error
 envelopes take precedence over WhatsApp initiation identifiers as well.
+
+### Employee chat assignments (ADR-089)
+
+`connect.telnyx.ai.chat` stores a unique pair of `profile_id` and
+`conversation_sid`, an immutable `company_id`, a keyed `route_token` and
+the assigned `user_id`. The profile, provider reference and token require
+Connect Admin. The fingerprint includes the company, profile, assistant,
+conversation, channel and both addresses. No transcript or address is stored
+in the assignment. Administrator grants and changes require a current,
+unambiguous conversation in AI mode. Removing a grant is a local operation.
+Disconnecting the profile clears its grants.
+
+Connect User has read-only model access with a rule for the assignee.
+Connect Admin has CRUD in selected companies. The assignment's list, read,
+mode and reply methods use the local ID, validate ownership before elevated
+profile access and expose only a matching live chat. An operation holds a
+shared lock on its grant while checking and contacting the provider. The
+delegated pause can be released by the assignee or profile administrator.
+A pause set by another operator stays read-only. Replies use the actual
+employee for attribution and retain the standard restricted receipt.

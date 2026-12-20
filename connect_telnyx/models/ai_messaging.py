@@ -261,6 +261,8 @@ class Messaging(models.Model):
 
     def _remember(self, plan):
         state = 'active' if plan['connected'] else 'prepared' if self._prepared(plan) else 'reviewed'
+        if self.state == 'active' and state != 'active':
+            self._clear_chat_assignments()
         super().write({'review': plan, 'state': state, 'checked_by': self.env.uid,
                        'checked_at': fields.Datetime.now()})
 
@@ -320,6 +322,7 @@ class Messaging(models.Model):
                                      payload={'ai_assistant_id': None})
         if self._profile(settings).get('ai_assistant_id', 'unknown') not in (False, None, ''):
             raise UserError('Disconnection is unconfirmed. Check the Telnyx profile before retrying.')
+        self._clear_chat_assignments()
         super().write({'state': 'draft', 'review': False, 'checked_at': False, 'checked_by': False})
         return True
 

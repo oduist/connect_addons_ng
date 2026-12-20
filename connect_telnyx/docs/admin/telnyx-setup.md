@@ -1752,10 +1752,18 @@ After checking the history, clear any unsent draft and select **Return to AI**.
 The screen shows up to 30 recent text messages. Closing the page does not
 resume the assistant.
 
-Only a Connect administrator with access to the profile's company can take
-a conversation. The change applies to one active conversation. The same
-operator must return it to the assistant. If the chat is already paused
-outside Connect, check it in Telnyx. Chats with an uncertain address,
+An administrator can assign one live conversation to an active Connect
+user in the profile's company. Assignment leaves AI in control until that
+employee takes over. The employee can read, take, reply and return the
+assigned conversation to AI. Access does not extend to other conversations
+with the same number, configuration or delivery receipts.
+
+Return the conversation to AI before changing employees. Removing the
+assignment revokes the employee's access and leaves the current AI mode
+unchanged. If an assigned employee paused the assistant, an administrator
+can explicitly return the conversation to AI even after revocation.
+Disconnecting a profile removes its assignments and preserves Telnyx
+history. If a chat was paused outside Connect, check it in Telnyx. Chats with an uncertain address,
 multiple current conversations for the same pair or an expired inactivity
 window are unavailable. History is read from Telnyx and excludes tool data.
 

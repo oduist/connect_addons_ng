@@ -40,11 +40,15 @@ class Chat(models.Model):
         if self.state != 'active' or not (self.whatsapp_id or self.rcs_id):
             raise UserError('Connect a WhatsApp or RCS sender first.')
         return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.live_chats',
-                'name': 'Assistant chats', 'params': {'profile': self.id, 'name': self.name}}
+                'name': 'Assistant chats', 'params': {
+                    'profile': self.id, 'name': self.name, 'operatorDomain': self._chat_operator_domain(),
+                }}
 
-    def _chat_owner(self, conversation):
-        # The carrier receives an opaque marker instead of the employee name.
-        return tools.hmac(self.sudo().env, 'connect.telnyx.operator', (self.id, conversation, self.env.uid))
+    def _chat_owner(self, conversation, *, delegated=False):
+        # The delegated marker remains recognizable to the profile administrator
+        # even if they must revoke the assignment before resuming the assistant.
+        actor = 'assigned' if delegated else self.env.uid
+        return tools.hmac(self.sudo().env, 'connect.telnyx.operator', (self.id, conversation, actor))
 
     def _chat_info(self, item, plan):
         if not isinstance(item, dict) or not isinstance(item.get('metadata'), dict):
@@ -69,7 +73,11 @@ class Chat(models.Model):
         if paused is False or paused == 'false':
             mode = 'ai'
         elif paused is True or paused == 'true':
-            mode = 'mine' if meta.get('odoo_operator') == self._chat_owner(sid) else 'other'
+            owner = meta.get('odoo_operator')
+            if owner == self._chat_owner(sid, delegated=True):
+                mode = 'delegated'
+            else:
+                mode = 'mine' if owner == self._chat_owner(sid) else 'other'
         else:
             return None
         at = activity.isoformat()
@@ -91,14 +99,16 @@ class Chat(models.Model):
         return [chat for item in rows(reply)[:50] if (chat := self._chat_info(item, plan))
                 and chat['sender'] == sender and (not customer or chat['customer'] == customer)]
 
+    def _lock_chat_profile(self):
+        self.ensure_one()
+        self.env.cr.execute('SELECT pg_try_advisory_xact_lock(hashtext(%s), %s)', [PROFILE, self.id])
+        if not self.env.cr.fetchone()[0]:
+            raise UserError('Another operator is updating this profile. Refresh in a moment.')
+
     def _chat_access(self, *, change=False):
         settings = self._admin()
         if change:
-            # Serialize local operators. A remote operator is checked by the
-            # read-back of the carrier's metadata, also just before sending.
-            self.env.cr.execute('SELECT pg_try_advisory_xact_lock(hashtext(%s), %s)', [PROFILE, self.id])
-            if not self.env.cr.fetchone()[0]:
-                raise UserError('Another operator is updating this profile. Refresh in a moment.')
+            self._lock_chat_profile()
         plan = self._active_channel(settings, 'whatsapp' if self.whatsapp_id else 'rcs')
         return settings, plan
 
@@ -111,7 +121,7 @@ class Chat(models.Model):
                     found[chat['id']] = chat
         return sorted(found.values(), key=lambda row: row['updated'], reverse=True)
 
-    def _current_chat(self, settings, plan, conversation, revision=None):
+    def _current_chat(self, settings, plan, conversation, revision=None, *, assignment=None):
         sid = identifier(conversation)
         response = settings._telnyx_api_request('GET', 'ai/conversations/' + sid, timeout=8)
         info = self._chat_info(resource(response, sid), plan)
@@ -121,6 +131,10 @@ class Chat(models.Model):
         matches = [chat for chat in matches if chat['channel'] == info['channel']]
         if len(matches) != 1 or matches[0]['revision'] != info['revision']:
             raise UserError('No unique, current conversation for this address. Check the chat in Telnyx.')
+        if assignment is not None:
+            if not assignment._matches_chat(self, info):
+                raise AccessError('This conversation no longer matches the assignment.')
+            info = assignment._operator_view(info)
         return info
 
     def _chat_messages(self, settings, sid):
@@ -159,8 +173,13 @@ class Chat(models.Model):
                           (self.id, chat['id'], chat['revision']))
 
     def read_assistant_chat(self, conversation):
+        chat = self._read_chat(conversation)
+        chat.update(self._chat_assignee(chat))
+        return chat
+
+    def _read_chat(self, conversation, *, assignment=None):
         settings, plan = self._chat_access()
-        chat = self._current_chat(settings, plan, conversation)
+        chat = self._current_chat(settings, plan, conversation, assignment=assignment)
         chat['messages'] = self._chat_messages(settings, chat['id'])
         if chat['mode'] == 'mine':
             receipt = self.env['connect.message'].sudo().search([
@@ -170,18 +189,23 @@ class Chat(models.Model):
         return chat
 
     def set_assistant_chat_mode(self, conversation, revision, mode):
+        return self._set_chat_mode(conversation, revision, mode)
+
+    def _set_chat_mode(self, conversation, revision, mode, *, assignment=None):
         if mode not in ('mine', 'ai') or not isinstance(revision, str):
             raise ValidationError('Choose an operator or assistant from the current chat.')
         settings, plan = self._chat_access(change=True)
-        chat = self._current_chat(settings, plan, conversation, revision)
-        if (chat['mode'], mode) not in (('ai', 'mine'), ('mine', 'ai')):
-            raise UserError('Only the operator who took this conversation can return it to the assistant.')
+        chat = self._current_chat(settings, plan, conversation, revision, assignment=assignment)
+        admin_release = assignment is None and chat['mode'] == 'delegated' and mode == 'ai'
+        if not admin_release and (chat['mode'], mode) not in (('ai', 'mine'), ('mine', 'ai')):
+            raise UserError('This conversation is already controlled by another operator.')
         paused = mode == 'mine'
         settings._telnyx_api_request('PUT', 'ai/conversations/' + chat['id'], payload={
             'metadata': {'ai_disabled': 'true' if paused else 'false',
-                         'odoo_operator': self._chat_owner(chat['id']) if paused else 'released'},
+                         'odoo_operator': self._chat_owner(chat['id'], delegated=assignment is not None)
+                         if paused else 'released'},
         }, timeout=8)
-        current = self._current_chat(settings, plan, chat['id'])
+        current = self._current_chat(settings, plan, chat['id'], assignment=assignment)
         if current['mode'] != mode or any(current[k] != chat[k] for k in ('sender', 'customer', 'channel')):
             raise UserError('Telnyx did not confirm the requested mode. Refresh before replying.')
         return current
@@ -205,11 +229,14 @@ class Chat(models.Model):
         }
 
     def reply_assistant_chat(self, conversation, revision, text):
+        return self._reply_chat(conversation, revision, text)
+
+    def _reply_chat(self, conversation, revision, text, *, assignment=None):
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1500 or not isinstance(revision, str):
             raise ValidationError('Enter an operator reply of up to 1500 characters.')
         settings, plan = self._chat_access(change=True)
         self.env['oduist.license'].check_license('connect', silent=False)
-        chat = self._current_chat(settings, plan, conversation, revision)
+        chat = self._current_chat(settings, plan, conversation, revision, assignment=assignment)
         if chat['mode'] != 'mine':
             raise UserError('Take over this chat and wait for confirmation before replying.')
         # One delivery per observed turn, even after a timeout in a second tab.
@@ -218,7 +245,7 @@ class Chat(models.Model):
         if messages.search_count([('telnyx_operator_request', '=', key)], limit=1):
             raise UserError('A reply already has a receipt. Check Messages before sending another one.')
         path, payload = self._chat_payload(settings, chat, text.strip())
-        self._current_chat(settings, plan, conversation, revision)
+        self._current_chat(settings, plan, conversation, revision, assignment=assignment)
         receipt = messages.create({
             'message_type': chat['channel'], 'from_number': chat['sender'], 'to_number': chat['customer'],
             'sender_user': self.env.uid, 'status': 'unconfirmed', 'body': 'Operator reply',

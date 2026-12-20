@@ -71,8 +71,8 @@ send after an ambiguous response.
 ## Operator handover for a single conversation
 
 Keep the conversation in Telnyx. Open a live view from the existing,
-company-scoped administrator profile. There is no local chat table or copy
-of the transcript. A phone number alone never selects a conversation.
+company-scoped administrator profile or the employee's assignment.
+The transcript stays with the provider. A phone number alone never selects a conversation.
 Validate the provider's channel, exact sender, assistant, customer address
 and latest activity, including after any mode change. Reject an ambiguous
 or stale match. Do not copy dedicated inbound chat messages into contact
@@ -89,3 +89,26 @@ Switching a single chat must not change the routing of the whole profile.
 [Update conversation metadata](https://developers.telnyx.com/api-reference/conversations/update-conversation-metadata),
 [add a manual message](https://developers.telnyx.com/api-reference/conversations/create-message)
 and [check a WhatsApp window](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-conversation-window-status-for-a-phone-number).
+
+## Assigned conversations for Connect User
+
+An administrator delegates one live WhatsApp or RCS conversation from
+**Active chats**. Keep the company, employee, protected provider reference
+and a keyed fingerprint of the exact route on `connect.telnyx.ai.chat`.
+Do not store the transcript or copy the customer address into the assignment.
+A matching phone number on a later conversation never grants access.
+
+Use a company rule and an assignee rule. Employees have read-only ORM access
+to their assignments. Taking a chat, replying and returning it to AI are
+narrow operations that check the current assignment and revalidate the
+provider identity. The browser supplies a local assignment ID. Only the
+server resolves it to a profile and conversation. Messaging configuration,
+operator receipts and the unrestricted profile view remain administrator-only.
+
+An assignment does not pause the assistant. Require AI mode before assigning
+or changing the employee. A distinct opaque marker identifies a takeover
+through an assignment. The administrator can revoke access even while the
+conversation is paused, then explicitly return it to AI. A separate action
+prevents an access revocation from unexpectedly starting automated replies.
+Never take control of a pause placed by an unrelated operator. Discard local
+assignments on disconnect. Revoking access never deletes provider history.

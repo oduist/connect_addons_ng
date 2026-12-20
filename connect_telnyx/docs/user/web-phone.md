@@ -407,5 +407,14 @@ your administrator. It sends the set to the calling number after confirmation.
 ## When a sender belongs to an assistant
 
 If the WhatsApp or RCS composer says the sender is reserved, choose another
-sender or ask a Connect administrator to take over the chat. The dedicated
-sender already has an assistant answering customer messages.
+sender or ask a Connect administrator to assign you the conversation.
+The assistant continues answering until you take over.
+
+## Your assigned WhatsApp and RCS chats
+
+You can read, take over, reply to and return only the conversations assigned
+to you in your selected companies. You cannot delete or reassign a chat,
+change the sender or manage the AI profile. An assignment covers one active
+conversation. A new conversation with the same customer needs its own
+assignment. If an administrator removes your access, stop using that chat
+and refresh your list.

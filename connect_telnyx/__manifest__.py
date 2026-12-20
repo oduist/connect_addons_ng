@@ -13,6 +13,7 @@
         'security/ir.model.access.csv',
         'security/flow_rules.xml',
         'security/callback_rules.xml',
+        'security/ai_chat_rules.xml',
         'security/scheduled_call_rules.xml',
         'security/knowledge_rules.xml',
         'security/order_rules.xml',
