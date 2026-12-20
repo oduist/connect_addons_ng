@@ -10,6 +10,16 @@
                 <field name="telnyx_pool" invisible="not telnyx_pool_available"/>
                 <field name="outgoing_callerid" invisible="telnyx_pool"/>
             </xpath>
+            <xpath expr="//field[@name='body']" position="after">
+                <field name="telnyx_can_attach" invisible="1"/>
+                <field name="telnyx_uploads" widget="many2many_binary"
+                       options="{'accepted_file_extensions': '.jpg,.jpeg,.png,.webp,.pdf'}"
+                       invisible="not telnyx_can_attach or not comment_single_recipient"/>
+                <div class="text-muted" colspan="2" invisible="not telnyx_can_attach or not comment_single_recipient">
+                    Up to 10 JPEG, PNG, WebP or PDF files, 5 MiB combined. MMS charges and carrier limits apply.
+                    Image metadata is removed. Review PDF contents and metadata before sending.
+                </div>
+            </xpath>
         </field>
     </record>
 </odoo>

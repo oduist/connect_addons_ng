@@ -1985,3 +1985,24 @@ matching, contact routing and scheduling new SMS. Resolve pending reminders
 and scheduled texts before switching. Telnyx can accept a request without
 applying it. Check the verified setting after saving. An uncertain update
 temporarily enables local masking and pauses pool sending pending refresh.
+
+## Multiple MMS files
+
+Review **SMS Profile**. The outgoing number must have both messaging and
+MMS support and belong to the current company. Every number in a sender
+pool must support MMS for a pooled send. Enable signed requests and keep
+the Connect HTTPS URL reachable from Telnyx. The carrier fetches individual
+files from temporary links valid for 15 minutes. Keep signed query strings
+out of proxy analytics and logs.
+
+Use **Retrieve and expire Telnyx MMS files** to process incoming files and
+remove temporary copies from masked outgoing messages. It runs once a
+minute and uses the configured account to fetch validated Telnyx media
+without redirects. Incomplete or unsupported batches show **Files
+unavailable**. No incoming files are fetched for masked messages.
+
+Odoo commits the receipt before the outbound request. A lost provider
+response leaves the record unconfirmed. Verify the message log before
+trying again. [Telnyx MMS limits](https://developers.telnyx.com/docs/messaging/messages/mms-transcoding)
+and carrier-specific size and media restrictions apply. Verify delivery
+with a suitable test number before offering this channel.

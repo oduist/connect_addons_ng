@@ -99,5 +99,13 @@
             <field name="code">model._expire_telnyx_consultations()</field>
             <field name="state">code</field>
         </record>
+        <record id="telnyx_mms_files" model="ir.cron">
+            <field name="name">Retrieve and expire Telnyx MMS files</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_message"/>
+            <field name="code">model._cron_mms_files()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>

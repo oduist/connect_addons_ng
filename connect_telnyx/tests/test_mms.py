@@ -1,0 +1,192 @@
+from io import BytesIO
+import time
+from urllib.parse import urlsplit
+from unittest.mock import patch
+
+from PIL import Image
+
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import HttpCase, new_test_user, tagged
+
+from ..models.mms import MAX_BYTES, fetch, incoming, normalize, pack
+from ..models.queue_agent import SIGNED_DOMAIN
+from .common import TelnyxTestCommon
+
+
+def picture():
+    data = BytesIO()
+    image = Image.new('RGB', (8, 8), 'red')
+    image.save(data, format='PNG')
+    return data.getvalue()
+
+
+def media():
+    return [{'url': 'https://media.telnyx.com/example-%s.png' % index, 'size': len(picture()),
+             'content_type': 'image/png'} for index in (1, 2)]
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxMms(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.user = cls._create_connect_user('ordinary_mms', message_provider='telnyx').user
+        cls._grant_group(cls.user, 'connect.group_user')
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.settings.set_param('telnyx_messaging_profile_id', 'ordinary-mms')
+        cls.settings.set_param('telnyx_verify_requests', True)
+        cls.number = cls.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+            'phone_number': '+12025550092', 'sid': 'mms-sender', 'routing_company_id': cls.env.company.id})
+        cls.Messages = cls.env['connect.message'].with_user(cls.user)
+        cls.signed = cls.Messages.with_user(cls.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+
+    def setUp(self):
+        super().setUp()
+        self.writes = []
+        self.line = {'id': self.number.sid, 'phone_number': self.number.phone_number,
+                     'messaging_profile_id': 'ordinary-mms',
+                     'features': {'sms': {'domestic_two_way': True}, 'mms': {'domestic_two_way': True}}}
+        for model, method, kwargs in [
+                (type(self.settings), '_telnyx_api_request', {'side_effect': self.provider}),
+                (type(self.settings), '_telnyx_check_binding', {'return_value': True}),
+                (type(self.settings), '_telnyx_binding_state', {'return_value': 'ready'}),
+                (type(self.env['oduist.license']), 'check_license', {'return_value': True})]:
+            obj = patch.object(model, method, **kwargs)
+            obj.start()
+            self.addCleanup(obj.stop)
+        profiles = self.env['connect.telnyx.sms.profile']
+        self.profile = profiles.browse(profiles.action_open_current()['res_id'])
+
+    def provider(self, method, path, **kwargs):
+        if method == 'GET' and path == 'messaging_profiles/ordinary-mms':
+            return {'data': {'id': 'ordinary-mms', 'name': 'Standard', 'enabled': True}}
+        if method == 'GET' and path == 'phone_numbers/messaging':
+            return {'data': [self.line], 'meta': {'total_pages': 1}}
+        if method == 'POST' and path == 'messages':
+            self.writes.append(kwargs['payload'])
+            return {'data': {'id': 'test-mms-submitted'}}
+        raise AssertionError((method, path))
+
+    def test_batch_types_count_size_and_metadata(self):
+        with self.assertRaises(ValidationError):
+            pack([('image/png', picture())] * 11)
+        with self.assertRaises(ValidationError):
+            pack([('image/png', b'x' * (MAX_BYTES + 1))])
+        for mime, blob in [('image/jpeg', picture()), ('image/svg+xml', b'<svg/>'),
+                           ('application/pdf', b'invalid'), ('image/png', b'')]:
+            with self.assertRaises(ValidationError):
+                pack([(mime, blob)])
+        buf = BytesIO()
+        Image.new('RGB', (4, 4), 'red').save(buf, format='JPEG', exif=b'Exif\x00\x00secret-gps')
+        self.assertNotIn(b'secret-gps', normalize(buf.getvalue(), 'image/jpeg'))
+
+    def test_ordinary_composer_batch_one_submission_and_private_vault(self):
+        wizard = self.env['sms.composer'].with_user(self.user).create({
+            'body': 'Reference shots', 'composition_mode': 'numbers', 'outgoing_callerid': self.number.phone_number})
+        uploads = self.env['ir.attachment'].with_user(self.user).create([
+            {'name': 'test-%s.png' % index, 'res_model': wizard._name, 'res_id': wizard.id,
+             'raw': picture()} for index in (1, 2)])
+        wizard.telnyx_uploads = [(6, 0, uploads.ids)]
+        wizard._send_telnyx_attachments('+12025550137')
+        self.assertFalse(uploads.exists())
+        self.assertFalse(self.writes)
+        row = self.Messages.search([('body', '=', 'Reference shots'), ('sender_user', '=', self.user.id)])
+        self.assertEqual(row.num_media, 2)
+        self.assertIn('Download file 2', row.telnyx_mms_links)
+        self.assertEqual(row.sudo()._mms_file(1)[1], 'image/png')
+        with self.assertRaises(AccessError):
+            row.read(['telnyx_mms_data'])
+        with self.assertRaises(AccessError):
+            row.write({'body': 'Replacement'})
+        with self.assertRaises(UserError):
+            wizard._send_telnyx_attachments('+12025550137')
+        for _attempt in range(2):
+            row._submit_mms('+12025550137', row.body, self.settings.get_param('api_url'))
+        self.assertEqual(row.status, 'queued')
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(len(set(self.writes[0]['media_urls'])), 2)
+        self.assertEqual(self.writes[0]['from'], self.number.phone_number)
+        self.assertTrue(all(u.startswith('https://odoo.example.test/telnyx/media/mms/')
+                            for u in self.writes[0]['media_urls']))
+
+    def test_masked_batch_expires_without_exposing_links(self):
+        self.profile.mask_local = True
+        row = self.Messages._queue_mms('+12025550137', self.number.phone_number, False, 'Secret',
+                                       [('image/png', picture())], False, False)
+        self.assertFalse(row.body or row.telnyx_mms_links or row.partner)
+        self.assertTrue(row.to_number.endswith('****'))
+        self.assertTrue(row._mms_file(1))
+        row.telnyx_mms_until = int(time.time()) - 1
+        self.Messages.sudo()._cron_mms_files()
+        self.assertFalse(row._mms_file(1))
+        self.assertFalse(row.telnyx_mms_data)
+
+    def test_no_import_of_other_records_or_reused_uploads(self):
+        wizard = self.env['sms.composer'].with_user(self.user).create({'body': 'Files'})
+        private = self.env['ir.attachment'].with_user(self.user).create({
+            'name': 'test.png', 'res_model': 'res.partner', 'res_id': self.user.partner_id.id, 'raw': picture()})
+        wizard.telnyx_uploads = [(6, 0, private.ids)]
+        with self.assertRaises(UserError):
+            wizard._send_telnyx_attachments('+12025550137')
+        self.assertTrue(private.exists())
+        self.assertFalse(self.writes)
+
+    def test_incoming_two_protected_files_and_no_external_redirect(self):
+        payload = {'media': media(), 'id': 'incoming-batch', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',
+                   'text': 'Attached', 'from': {'phone_number': '+12025550137'},
+                   'to': [{'phone_number': self.number.phone_number}]}
+        self.assertEqual(self.Messages._mms_incoming_values(payload)['telnyx_mms_state'], 'failed')
+        event = {'data': {'event_type': 'message.received', 'payload': payload}}
+        self.signed._telnyx_receive(event)
+        self.signed._telnyx_receive(event)
+        row = self.Messages.sudo().search([('message_sid', '=', payload['id'])])
+        self.assertEqual(row.telnyx_mms_state, 'pending')
+        self.assertFalse(row.media_url)
+        with patch('odoo.addons.connect_telnyx.models.mms.requests.get') as request:
+            response = request.return_value.__enter__.return_value
+            response.status_code = 200
+            response.headers = {'Content-Type': 'image/png'}
+            response.iter_content.return_value = [picture()]
+            row._cron_mms_files()
+            self.assertEqual(request.call_count, 2)
+            self.assertFalse(request.call_args.kwargs['allow_redirects'])
+            self.assertEqual(row.telnyx_mms_state, 'saved')
+            self.assertFalse(row.telnyx_mms_job)
+            self.assertEqual(row._mms_file(2)[2], normalize(picture(), 'image/png'))
+            response.status_code = 302
+            with self.assertRaises(ValueError):
+                fetch(media()[0], 'mock')
+            request.reset_mock()
+            with self.assertRaises(ValueError):
+                fetch(dict(media()[0], url='https://outside.example/image.png'), 'mock')
+            request.assert_not_called()
+        self.assertFalse(incoming([media()[0], media()[0]]))
+        self.assertFalse(incoming([dict(media()[0], size=MAX_BYTES + 1)]))
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxMmsHttp(HttpCase):
+    def test_provider_link_scoped_by_file_expiry_and_ledger_owner(self):
+        user = new_test_user(self.env, login='mms-owner', password='mms-owner',
+                             groups='base.group_user,connect.group_user')
+        peer = new_test_user(self.env, login='mms-peer', password='mms-peer',
+                             groups='base.group_user,connect.group_user')
+        row = self.env['connect.message'].sudo().create({
+            'message_type': 'sms', 'from_number': '+12025550192', 'to_number': '+12025550137',
+            'num_media': 2, 'sender_user': user.id, 'telnyx_mms_state': 'saved',
+            'telnyx_mms_until': int(time.time()) + 600, 'telnyx_mms_data': pack([('image/png', picture())] * 2)})
+        links = row._mms_urls('/')
+        self.assertEqual(self.url_open(links[0]).content, normalize(picture(), 'image/png'))
+        self.assertEqual(self.url_open(links[1]).status_code, 200)
+        wrong = urlsplit(links[0]).path + '?' + urlsplit(links[1]).query
+        self.assertEqual(self.url_open(wrong).status_code, 404)
+        row.telnyx_mms_until = int(time.time()) - 1
+        self.assertEqual(self.url_open(row._mms_urls('/')[0]).status_code, 404)
+        path = '/telnyx/mms/%s/1' % row.id
+        self.authenticate(peer.login, 'mms-peer')
+        self.assertEqual(self.url_open(path).status_code, 404)
+        self.authenticate(user.login, 'mms-owner')
+        self.assertEqual(self.url_open(path).status_code, 200)
+        row.telnyx_masked = True
+        self.assertEqual(self.url_open(path).status_code, 404)

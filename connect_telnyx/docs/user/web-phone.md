@@ -532,3 +532,17 @@ A customer can still opt out across the entire pool.
 With message masking enabled, only a partial customer number and delivery
 details appear. The message is absent from contact chatter. Use a new
 message to follow up after verifying the recipient and their permission.
+
+## Send and open several MMS files
+
+In the SMS window for one customer, choose an MMS-capable number, type
+a short note and upload up to ten JPEG, PNG, WebP or PDF files. Keep the
+combined size below 5 MiB. Smaller files are more likely to reach a phone.
+Odoo removes image metadata. Check PDFs for private details before sending.
+One MMS can carry several files. Carrier charges and limits apply.
+
+Open the message in Connect to download each file. A received message can
+show **Receiving files** while processing. **Files unavailable** means the
+complete set could not be verified. **Delivery unconfirmed** on an outgoing
+message requires checking the carrier log before you send again. When
+masking is enabled, message history does not offer a file download.

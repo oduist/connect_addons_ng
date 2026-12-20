@@ -147,7 +147,9 @@ class ConnectMessage(models.Model):
             'num_media': len(media),
             'status': 'received',
         }
-        if media:
+        if media and self._telnyx_message_type(payload) == 'sms':
+            values.update(self._mms_incoming_values(payload))
+        elif media:
             values.update({
                 'media_url': media[0].get('url'),
                 'media_content_type': media[0].get('content_type'),
@@ -338,13 +340,13 @@ class ConnectMessage(models.Model):
                     return ''
                 if len(message) != 1:
                     return ''
-                if message.telnyx_pooled:
+                if message.telnyx_pooled or message.telnyx_mms_state:
                     if (not self.env['connect.call']._telnyx_signed_event()
                             or payload.get('messaging_profile_id') != message.telnyx_sms_profile_sid):
                         return ''
                     origin = payload.get('from')
                     phone = origin.get('phone_number') if isinstance(origin, dict) else None
-                    if isinstance(phone, str) and E164.fullmatch(phone):
+                    if message.telnyx_pooled and isinstance(phone, str) and E164.fullmatch(phone):
                         message.from_number = phone
                 if event_type == 'message.sent' and message.status in ('delivered', 'failed'):
                     return ''

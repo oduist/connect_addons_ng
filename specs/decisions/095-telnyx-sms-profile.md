@@ -26,3 +26,7 @@ when the account does not expose the redaction fields.
 See [number pools](https://developers.telnyx.com/docs/messaging/messages/number-pool),
 [sticky sender](https://developers.telnyx.com/docs/messaging/messages/sticky-sender)
 and [message redaction](https://developers.telnyx.com/docs/messaging/messages/message-redaction).
+
+For masked outbound MMS, the carrier still needs a short-lived source for
+the selected media (ADR-096). Close employee access immediately and remove
+the temporary files after the transfer window.

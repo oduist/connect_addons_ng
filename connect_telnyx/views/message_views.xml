@@ -38,7 +38,15 @@
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
         <field name="arch" type="xml">
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="invisible" add="telnyx_masked or telnyx_pooled" separator=" or "/>
+                <attribute name="invisible" add="telnyx_masked or telnyx_pooled or telnyx_mms_state" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='body']" position="after">
+                <field name="telnyx_mms_state" invisible="not telnyx_mms_state"/>
+                <field name="telnyx_mms_links" nolabel="1" colspan="2" widget="html" readonly="1"
+                       invisible="telnyx_mms_state != 'saved' or telnyx_masked"/>
+                <div role="alert" class="alert alert-warning" invisible="not telnyx_mms_state or status != 'unconfirmed'">
+                    Delivery unconfirmed. Check the Telnyx message log before trying again.
+                </div>
             </xpath>
             <xpath expr="//field[@name='message_sid']" position="after">
                 <field name="telnyx_pooled" invisible="not telnyx_pooled"/>

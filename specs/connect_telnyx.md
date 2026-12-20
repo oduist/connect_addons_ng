@@ -1864,3 +1864,15 @@ masked ledger entries are protected against manual updates. Masked incoming
 messages bypass contact lookup, CRM creation and chatter. Masked outgoing
 messages store no text, media or document link. This leaves subscription
 events and other channels independent.
+
+### Ordinary MMS files (ADR-096)
+
+`sms.composer.telnyx_uploads` accepts owned wizard uploads only. Validate
+limits and normalize images before committing one `connect.message` receipt
+and a private binary bundle. A postcommit callback rechecks company, sender,
+profile and STOP, then submits once. An uncertain submission is not retried.
+A signed per-file GET under `/telnyx/media/mms/` expires in 900 seconds.
+An authenticated download under `/telnyx/mms/` enforces ledger access and
+masking. The one-minute job clears temporary data and fetches ordinary
+inbound MMS using bounded authenticated requests to the Telnyx media host.
+It exposes no partial collection. Assistant photo routing retains priority.

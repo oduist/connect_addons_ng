@@ -49,3 +49,4 @@ from . import test_ai_chat
 
 from . import test_supervision
 from . import test_sms_profile
+from . import test_mms
