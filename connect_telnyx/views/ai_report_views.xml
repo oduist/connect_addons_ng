@@ -13,7 +13,12 @@
                     <field name="telnyx_quality_present" invisible="1"/>
                     <field name="telnyx_quality_at"/>
                     <field name="telnyx_ai_version" invisible="not telnyx_ai_version"/>
-                    <field name="telnyx_ai_task"/>
+                    <field name="telnyx_ai_task" string="Telnyx assessment"/>
+                    <label for="telnyx_quality_callback" groups="connect.group_user" invisible="not telnyx_quality_callback"/>
+                    <div class="o_row" groups="connect.group_user" invisible="not telnyx_quality_callback" name="quality_callback">
+                        <field name="telnyx_quality_callback" widget="badge" decoration-warning="telnyx_quality_callback == 'open'"/>
+                        <button name="action_telnyx_quality_callback" type="object" string="View callback" class="btn-link"/>
+                    </div>
                     <field name="telnyx_quality_ending" decoration-warning="telnyx_quality_ending and telnyx_ai_end_reason == 'timeout'"/>
                     <field name="telnyx_ai_end_reason" invisible="1"/>
                     <field name="telnyx_ai_loop"/>
@@ -39,8 +44,10 @@
                 <field name="create_date" string="Call"/>
                 <field name="telnyx_quality_assistant"/>
                 <field name="telnyx_ai_version" string="Version"/>
-                <field name="telnyx_ai_task" string="Task" widget="badge" decoration-success="telnyx_ai_task == 'success'"
+                <field name="telnyx_ai_task" string="Telnyx" widget="badge" decoration-success="telnyx_ai_task == 'success'"
                        decoration-warning="telnyx_ai_task == 'failure'"/>
+                <field name="telnyx_quality_callback" optional="show" widget="badge"
+                       decoration-warning="telnyx_quality_callback == 'open'"/>
                 <field name="telnyx_quality_present" column_invisible="1"/>
                 <field name="telnyx_first_speech_ms" string="First (ms)"
                        invisible="'telnyx_first_speech_ms' not in (telnyx_quality_present or [])"/>

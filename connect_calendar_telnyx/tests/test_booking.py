@@ -80,6 +80,32 @@ class TestTelnyxBooking(TransactionCase):
         with self.assertRaises(AccessError):
             self.assistant.with_user(self.owner).read(['booking_enabled'])
 
+    def test_quality_tracks_visible_appointment_without_changing_provider_result(self):
+        self.call.sudo().write({
+            'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_task': 'failure',
+            'answered_user': self.owner.id, 'called_users': [(4, self.peer.id)],
+        })
+        owner = self.call.with_user(self.owner)
+        peer = self.call.with_user(self.peer)
+        self.assertFalse(owner.telnyx_quality_booking)
+        appointment = self._book()
+        self.assertEqual(owner.telnyx_quality_booking, 'booked')
+        self.assertFalse(owner.telnyx_quality_callback)
+        self.assertNotIn('telnyx_report_booking_ids', owner.fields_get())
+        self.assertTrue(peer.has_access('read'))
+        self.assertFalse(peer.telnyx_quality_booking)
+        with self.assertRaises(AccessError):
+            peer.action_telnyx_quality_booking()
+        action = owner.action_telnyx_quality_booking()
+        self.assertEqual((action['res_model'], action['res_id']), (appointment._name, appointment.id))
+        appointment.with_user(self.owner).action_cancel()
+        self.assertEqual(owner.telnyx_quality_booking, 'canceled')
+        self.assertEqual(owner.telnyx_ai_task, 'failure')
+        self.call.sudo().telnyx_quality_at = False
+        self.assertFalse(owner.telnyx_quality_booking)
+        with self.assertRaises(AccessError):
+            owner.action_telnyx_quality_booking()
+
     def test_booking_and_replay_create_one_private_meeting_and_no_invitation(self):
         before = self.env['mail.mail'].search_count([])
         with patch('odoo.addons.connect_calendar_telnyx.models.booking.secrets.randbelow', return_value=31):

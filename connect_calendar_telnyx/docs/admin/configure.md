@@ -3,6 +3,10 @@
 The Calendar bridge installs automatically when Calendar and Connect
 Telnyx are installed. Appointment tools are off by default.
 
+The bridge also adds the current appointment status to **AI Call Quality**.
+No extra synchronization is needed. A link appears only for readers of
+both the original call and its appointment in the same routing company.
+
 1. Set the company on the incoming number or call route. Open the
    corresponding **AI Assistant → Appointments**.
 2. Select **Offer appointments**, the same company, an active Connect

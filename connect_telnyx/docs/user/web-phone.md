@@ -515,6 +515,16 @@ measure response time in milliseconds within one call. A high P95 can
 reveal a slow reply even when most replies were fast. Open the call for
 additional timing, turn counts and provider failures. **Unknown** means
 Telnyx could not assess the task. This assessment does not close Odoo tasks.
+Compare **Telnyx** with the **Callback** column. A **Succeeded** call can
+still have an **Open** callback if the assistant registered the request
+and a person still needs to call. Open the call and choose **View callback**
+under **AI voice quality** to check the request. **Closed** means the phone
+activity is no longer open. Check the notes for the outcome.
+
+With the Calendar bridge, **Appointment** shows the current booking status.
+Refresh after changes. A blank column can mean there is no linked record
+or you cannot access it. It does not indicate a failed task.
+
 An administrator can recover a missing report from an older call. You
 may see the recorded version even when the assistant has been removed.
 **Unlinked** means there is no accessible local assistant on the report.

@@ -17,6 +17,11 @@ the time in the service schedule's time zone.
 Use the appointment form for these actions. Changes do not send invitations
 or customer notifications. Confirm the outcome with the customer yourself.
 
+In **Telnyx → AI Call Quality**, compare **Appointment** with the
+assistant's assessment. When you have access to both records, open the
+original call and choose **View appointment** under **AI voice quality**.
+The status changes when the appointment is completed or canceled.
+
 ## Check an SMS reminder
 
 The SMS badge shows whether a customer requested a reminder and whether

@@ -1733,6 +1733,15 @@ Computed labels show unlinked historical assistants and readable call
 endings. Keep raw end reasons for searching and the timeout filter. The
 list shows time to first speech, P50 and P95 in milliseconds.
 
+The non-stored `telnyx_quality_callback` and the optional Calendar status
+display current local outcomes next to the provider assessment. Use
+`_quality_documents` to resolve the admin-only inverse of `source_call_id`
+in a batch. Apply user read rules to both sides, require the report and
+the same explicit route company in active companies, and never search by
+phone. The form actions repeat the lookup. No linked content is stored in
+the report. Reassigning or closing a request invalidates the displayed
+status and keeps `telnyx_ai_task` unchanged.
+
 The optional [CRM Telnyx bridge](connect_crm_telnyx.md) displays eligible
 intake details directly on the matching lead (ADR-082).
 

@@ -1867,6 +1867,14 @@ assistant and version against the [Telnyx quality report](https://developers.tel
 Incomplete or conflicting identifiers leave the call unchanged. This
 action never recreates an assistant or downloads audio or messages.
 
+**AI Call Quality** compares the Telnyx task assessment with current
+callback and, when Calendar is installed, appointment states. Each link
+requires access to the report and to the underlying record in the same
+route company. The employee who receives a reassigned callback needs
+separate access to the original call to see it in this report. Assignment
+alone never grants access to the call. A closed callback or a canceled
+visit does not change the provider's assessment.
+
 ## Test a specific assistant version
 
 1. Open **Telnyx → AI Assistants** and click **Versions** on a synced assistant.

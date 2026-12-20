@@ -5,6 +5,13 @@ booking settings to the assistant and extends its remote fields, variables,
 instructions and authenticated tool handler. Disabled by default. There
 is no additional public route.
 
+The bridge extends the AI quality list and form with non-stored
+`connect.call.telnyx_quality_booking` (ADR-079). Reuse the call report's
+reader and company checks for the protected inverse of `source_call_id`.
+The current booking state and `action_telnyx_quality_booking` require
+independent access to the report and appointment. No Calendar fields
+or model lookups are needed in the base Telnyx addon.
+
 - `find_booking_slots` evaluates effective Connect windows and subtracts busy
   organizer and attendee events, including private and all-day events.
   Times use the schedule's UTC offset, with arithmetic in UTC.

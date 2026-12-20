@@ -28,6 +28,32 @@
             </xpath>
         </field>
     </record>
+    <record id="view_quality_appointment_list" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality.appointment.list</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_quality_list"/>
+        <field name="arch" type="xml">
+            <field name="telnyx_quality_callback" position="after">
+                <field name="telnyx_quality_booking" optional="show" widget="badge"
+                       decoration-success="telnyx_quality_booking == 'done'"
+                       decoration-muted="telnyx_quality_booking == 'canceled'"/>
+            </field>
+        </field>
+    </record>
+    <record id="view_quality_appointment_form" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality.appointment.form</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_quality_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='quality_callback']" position="after">
+                <label for="telnyx_quality_booking" groups="connect.group_user" invisible="not telnyx_quality_booking"/>
+                <div class="o_row" groups="connect.group_user" invisible="not telnyx_quality_booking">
+                    <field name="telnyx_quality_booking" widget="badge" decoration-success="telnyx_quality_booking == 'done'"/>
+                    <button name="action_telnyx_quality_booking" type="object" string="View appointment" class="btn-link"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
     <record id="view_telnyx_booking_list" model="ir.ui.view">
         <field name="name">connect.telnyx.booking.list</field>
         <field name="model">connect.telnyx.booking</field>

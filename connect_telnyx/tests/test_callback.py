@@ -63,6 +63,50 @@ class TestTelnyxCallbacks(TelnyxAssistantCommon):
         self.assertFalse(self.request()['callback_assigned'])
         self.assertEqual(len(self.call.message_ids.filtered(lambda m: 'Workshop callback' in (m.body or ''))), 1)
 
+    def test_quality_checks_call_and_assignment_and_tracks_reassignment(self):
+        self.request()
+        callback = self.Callback.search([('source_call_id', '=', self.call.id)])
+        self.call.sudo().write({'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_task': 'success'})
+        owner = self.call.with_user(self.owner)
+        peer = self.call.with_user(self.peer.user)
+        self.assertFalse(owner.has_access('read'))
+        with self.assertRaises(AccessError):
+            owner.action_telnyx_quality_callback()
+        self.call.write({'answered_user': self.owner.id, 'called_users': [(4, self.peer.user.id)]})
+        self.assertTrue(peer.has_access('read'))
+        self.assertFalse(peer.telnyx_quality_callback)
+        with self.assertRaises(AccessError):
+            peer.action_telnyx_quality_callback()
+        self.assertNotIn('telnyx_report_callback_ids', owner.fields_get())
+        self.assertEqual(owner.telnyx_quality_callback, 'open')
+        self.assertEqual(owner.action_telnyx_quality_callback()['res_id'], callback.id)
+        callback.write({'user_id': self.peer.user.id})
+        self.assertFalse(owner.telnyx_quality_callback)
+        with self.assertRaises(AccessError):
+            owner.action_telnyx_quality_callback()
+        self.assertEqual(peer.telnyx_quality_callback, 'open')
+        callback.with_user(self.peer.user).write({'resolution': 'Called back.'})
+        callback.with_user(self.peer.user).action_finish()
+        self.assertEqual(peer.telnyx_quality_callback, 'closed')
+        self.assertEqual(peer.telnyx_ai_task, 'success')
+
+    def test_quality_never_links_by_phone_or_without_a_report(self):
+        self.request()
+        self.assertFalse(self.call.telnyx_quality_callback)
+        with self.assertRaises(AccessError):
+            self.call.action_telnyx_quality_callback()
+        other = self.env['connect.call'].sudo().create({
+            'caller': self.number, 'called': self.call.called, 'direction': 'incoming',
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id,
+            'telnyx_quality_at': fields.Datetime.now(),
+        })
+        self.call.sudo().telnyx_quality_at = fields.Datetime.now()
+        self.assertEqual((self.call | other).mapped('telnyx_quality_callback'), ['open', False])
+        self.call.routing_company_id = False
+        self.assertFalse(self.call.telnyx_quality_callback)
+        with self.assertRaises(AccessError):
+            self.call.action_telnyx_quality_callback()
+
     def test_retry_and_independent_operator_permissions(self):
         self.request()
         self.request()

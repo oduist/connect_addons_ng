@@ -108,6 +108,46 @@ class AIReport(models.Model):
     telnyx_ai_failures = fields.Char('Provider failures', readonly=True, copy=False)
     telnyx_quality_assistant = fields.Char('Assistant', compute='_quality_labels')
     telnyx_quality_ending = fields.Char('Call ending', compute='_quality_labels')
+    telnyx_report_callback_ids = fields.One2many(
+        'connect.telnyx.callback', 'source_call_id', readonly=True, copy=False, groups=ADMIN)
+    telnyx_quality_callback = fields.Selection(
+        [('open', 'Open'), ('closed', 'Closed')], string='Callback',
+        compute='_quality_callback_state', compute_sudo=False, groups='connect.group_user',
+        help='Current status of a callback you can access from this call. A blank is inconclusive.')
+
+    def _quality_documents(self, relation):
+        """Resolve the protected source link, then check both records as the reader."""
+        calls = self._filtered_access('read').filtered('telnyx_quality_at')
+        if not calls:
+            return {}
+        candidates = calls.sudo().mapped(relation)
+        readable = candidates.with_env(self.env)._filtered_access('read')
+        matches = {}
+        for document in readable:
+            call = document.sudo().source_call_id
+            if (call in calls and document.company_id in self.env.companies
+                    and document.company_id == call._telnyx_route_company()):
+                matches[call.id] = document
+        return matches
+
+    def _open_quality_document(self, relation):
+        self.ensure_one()
+        document = self._quality_documents(relation).get(self.id)
+        if not document:
+            raise AccessError('No accessible document for this report.')
+        return {'type': 'ir.actions.act_window', 'res_model': document._name,
+                'res_id': document.id, 'views': [(False, 'form')], 'target': 'current'}
+
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
+    @api.depends('telnyx_quality_at', 'routing_company_id', 'telnyx_report_callback_ids.user_id',
+                 'telnyx_report_callback_ids.company_id', 'telnyx_report_callback_ids.state')
+    def _quality_callback_state(self):
+        rows = self._quality_documents('telnyx_report_callback_ids')
+        for call in self:
+            call.telnyx_quality_callback = rows[call.id].state if call.id in rows else False
+
+    def action_telnyx_quality_callback(self):
+        return self._open_quality_document('telnyx_report_callback_ids')
 
     @api.depends('telnyx_ai_assistant.name', 'telnyx_ai_end_reason', 'telnyx_quality_at')
     @api.depends_context('lang', 'uid')

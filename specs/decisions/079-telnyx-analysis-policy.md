@@ -59,3 +59,17 @@ require the quality response to confirm the same assistant, version and
 conversation. Do not fetch messages, recordings or insights. Leave an
 existing report untouched. Use the same quality fields, company rules
 and readers as for scheduled collection.
+
+### Compare the assessment with local work
+
+The assistant can finish its part while a person still owes the customer
+a call. An appointment can also be canceled days after a successful call.
+Keep the provider assessment intact. Show current callback and appointment
+states alongside it without converting either state into a second AI score.
+
+Match by the original call only. A matching phone, contact or assistant is
+insufficient. Compute in the reader's context and check both records and the
+route company before displaying a status or opening the document. An absent
+document and a document the reader cannot see have the same appearance.
+Keep the appointment integration in the optional Calendar bridge. No copy
+of a booking, callback or their notes goes into a stored report.

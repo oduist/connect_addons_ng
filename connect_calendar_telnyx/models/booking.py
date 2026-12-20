@@ -16,6 +16,7 @@ from odoo.addons.connect_telnyx.models.flow_graph import E164
 
 BOOKING = 'connect.telnyx.booking'
 ADMIN = 'connect.group_admin'
+BOOKING_STATES = [('booked', 'Confirmed'), ('done', 'Completed'), ('canceled', 'Canceled')]
 SYNC = object()
 NO_OVERLAP = """EXCLUDE USING gist (
     int4range(user_id, user_id, '[]') WITH &&,
@@ -82,6 +83,28 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
     return available
 
 
+class BookingReport(models.Model):
+    _inherit = 'connect.call'
+
+    telnyx_report_booking_ids = fields.One2many(
+        BOOKING, 'source_call_id', readonly=True, copy=False, groups=ADMIN)
+    telnyx_quality_booking = fields.Selection(
+        BOOKING_STATES, string='Appointment', compute='_quality_booking_state',
+        compute_sudo=False, groups='connect.group_user',
+        help='Current status of an appointment you can access from this call. A blank is inconclusive.')
+
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
+    @api.depends('telnyx_quality_at', 'routing_company_id', 'telnyx_report_booking_ids.user_id',
+                 'telnyx_report_booking_ids.company_id', 'telnyx_report_booking_ids.state')
+    def _quality_booking_state(self):
+        rows = self._quality_documents('telnyx_report_booking_ids')
+        for call in self:
+            call.telnyx_quality_booking = rows[call.id].state if call.id in rows else False
+
+    def action_telnyx_quality_booking(self):
+        return self._open_quality_document('telnyx_report_booking_ids')
+
+
 class Booking(models.Model):
     _name = BOOKING
     _description = 'Telnyx customer appointment'
@@ -104,8 +127,7 @@ class Booking(models.Model):
     minutes = fields.Integer(required=True, readonly=True)
     proposed_at = fields.Datetime('New time', copy=False)
     note = fields.Text('Staff notes')
-    state = fields.Selection([('booked', 'Confirmed'), ('done', 'Completed'), ('canceled', 'Canceled')],
-                             required=True, readonly=True, default='booked', copy=False)
+    state = fields.Selection(BOOKING_STATES, required=True, readonly=True, default='booked', copy=False)
 
     sms_state = fields.Selection([
         ('off', 'No reminder'), ('scheduled', 'Scheduled'), ('canceled', 'Canceled'),
