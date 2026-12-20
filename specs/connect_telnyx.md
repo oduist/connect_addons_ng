@@ -1890,7 +1890,10 @@ The operator selects a single result from `telnyx_verification_selection`.
 one signed incoming browser leg, a unique caller and an exact document
 relationship under the activated company's read rules. Persist the pending
 request on `connect.channel`. Enforce profile budget, SMS country, code length,
-opt-outs and request limits. Issue a [Verify SMS](https://developers.telnyx.com/api-reference/verify/trigger-sms-verification)
+opt-outs and request limits. Flush pending contact phone edits before
+matching. Serialize reservations across independent calls on the installation
+row so concurrent requests must re-evaluate the same hourly limits on retry.
+Issue a [Verify SMS](https://developers.telnyx.com/api-reference/verify/trigger-sms-verification)
 after commit, without a custom code or automatic retry.
 
 Public GET/POST `/telnyx/verify` serves an isolated, non-cacheable HTML form.

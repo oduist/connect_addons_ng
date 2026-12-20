@@ -126,7 +126,11 @@ class VerifiedDocument(models.Model):
                 or not re.fullmatch(r'\+[1-9][0-9]{6,14}', leg.call.caller or '')):
             raise AccessError(BLOCKED)
         phone = leg.call.caller
-        match = self.env['res.partner'].sudo().search([
+        partners = self.env['res.partner'].sudo()
+        # The phone_mobile_search SQL expression can otherwise see a previous
+        # number after the contact was edited in this very transaction.
+        partners.flush_model(['phone', 'mobile', 'phone_sanitized'])
+        match = partners.search([
             ('company_id', 'in', [False, self.env.company.id]),
             '|', ('phone_sanitized', '=', phone), ('phone_mobile_search', '=', phone)], limit=2)
         if (match != partner or phone not in {normalized(partner.phone, partner.country_id.code),
@@ -271,6 +275,17 @@ class VerificationLeg(models.Model):
             raise UserError('This caller opted out of messages. Do not send a verification code.')
 
     def _reserve_verification(self, token, phone, data):
+        # Different calls (and even employees) can share a caller's limit.
+        # Take a write conflict on the installation *after* the profile GET.
+        # Under repeatable read the losing request must re-evaluate all limits
+        # before it can enqueue a billable SMS. A row lock alone cannot do this.
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.flush_recordset(['write_date'])
+        self.env.cr.execute(
+            'UPDATE connect_settings SET write_date = write_date WHERE id = %s', [settings.id])
+        if self.env.cr.rowcount != 1:
+            raise UserError(SETUP)
+        self._verification_limits(phone)
         now = fields.Datetime.now()
         hour = fields.Datetime.to_string(now - timedelta(hours=1))
         times = [stamp for stamp in self.telnyx_verify_times or [] if stamp >= hour]

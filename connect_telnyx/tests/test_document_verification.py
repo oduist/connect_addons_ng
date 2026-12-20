@@ -131,6 +131,10 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         self.provider.assert_not_called()
 
     def test_phone_match_and_opt_out(self):
+        self.another.mobile = self.number
+        with self.assertRaises(AccessError):
+            self.operator.telnyx_begin_verification(*self.args, True)
+        self.another.mobile = False
         self.another.phone = self.number
         with self.assertRaises(AccessError):
             self.operator.telnyx_begin_verification(*self.args, True)
@@ -139,6 +143,19 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         with self.assertRaisesRegex(UserError, 'opted out'):
             self.operator.telnyx_begin_verification(*self.args, True)
         self.provider.assert_not_called()
+
+    def test_refuse_second_reservation_on_another_leg_for_the_same_phone(self):
+        ref = self.begin()
+        self.operator.telnyx_cancel_verification(ref)
+        peer = self.channels.create({
+            'sid': 'v3:verify-peer-leg', 'technical_direction': 'inbound',
+            'called_user': self.peer.user.id, 'called_pbx_user': self.peer.id,
+            'caller': self.number, 'called': self.call.called,
+            'parent_channel': self.parent.id, 'call': self.call.id, 'status': 'in-progress'})
+        with self.assertRaisesRegex(UserError, 'limit'):
+            peer._reserve_verification('unreachable', self.number, {})
+        self.assertFalse(peer.telnyx_verify_hash)
+        self.assertEqual(len(self.sms), 1)
 
     def test_three_bad_codes_and_no_immediate_resend(self):
         ref = self.begin()
