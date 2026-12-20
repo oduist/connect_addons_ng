@@ -991,6 +991,8 @@ a request. Changing mode needs another approval. Calls to a personal
 extension, consultations, assistant and mailbox calls are excluded.
 The pilot limits each supervisory call to 120 seconds. Check **Telnyx →
 Supervision log** for requests, decisions, mode and connection status.
+The supervisor board shows employee and route names only. A pending
+request or active connection blocks transfers until supervision ends.
 Supervisors see their own requests and administrators see their active
 companies. The journal cannot be edited from the UI.
 

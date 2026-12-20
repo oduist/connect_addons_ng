@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.Supervision">
+        <main class="o_action o_telnyx_queues overflow-auto">
+            <div class="mx-auto p-3 p-md-4">
+                <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                    <div>
+                        <h1 class="h2 mb-1">Live supervision</h1>
+                        <p class="text-muted mb-0">The employee must approve each request before you can connect.</p>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-secondary" t-on-click="openLog">Supervision log</button>
+                        <button class="btn btn-secondary" t-on-click="() => this.run()" t-att-disabled="state.busy">Refresh</button>
+                    </div>
+                </header>
+                <div t-if="state.error" role="alert" class="alert alert-warning" t-out="state.error"/>
+                <div t-if="state.notice" role="status" class="alert alert-info" t-out="state.notice"/>
+                <t t-set="board" t-value="state.board"/>
+                <t t-if="board">
+                    <div t-if="!board.configured" class="alert alert-warning" role="alert">
+                        Ask your administrator to check the outgoing caller ID, account and signed webhooks.
+                    </div>
+                    <div t-if="board.current" class="bg-view border rounded p-3 d-flex gap-3 flex-wrap align-items-center">
+                        <div class="flex-grow-1" role="status">
+                            <span class="text-muted" t-out="board.current.route"/>
+                            <h2 class="h4 mt-1">
+                                <t t-out="board.current.employee"/> ·
+                                <t t-out="modes.find(m => m.id === board.current.mode).label"/>
+                            </h2>
+                            <span t-out="labels[board.current.state]"/>
+                        </div>
+                        <button class="btn btn-danger" t-att-disabled="state.busy or board.current.state === 'ending'"
+                                t-on-click="() => this.run('stop_supervision', board.current.id)">
+                            <t t-if="board.current.state === 'asking'">Cancel request</t><t t-else="">Stop</t>
+                        </button>
+                    </div>
+                    <t t-elif="board.configured">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-4" t-foreach="modes" t-as="mode" t-key="mode.id">
+                                <strong class="d-block mb-1" t-out="mode.label"/>
+                                <span class="text-muted" t-out="mode.purpose"/>
+                            </div>
+                        </div>
+                        <section class="bg-view border rounded px-3">
+                            <div t-if="!board.employees.length" class="text-center py-5">
+                                <h2 class="h5">No eligible calls</h2>
+                                <span class="text-muted">Answered web phone calls from your assigned queues and ring groups appear here.</span>
+                            </div>
+                            <div t-foreach="board.employees" t-as="employee" t-key="employee.key"
+                                 class="d-flex flex-wrap align-items-center gap-2 py-3 border-bottom">
+                                <div class="flex-grow-1">
+                                    <strong class="d-block" t-out="employee.name"/>
+                                    <span class="text-muted" t-out="employee.route"/>
+                                </div>
+                                <button t-foreach="modes" t-as="mode" t-key="mode.id" class="btn btn-outline-primary"
+                                        t-on-click="() => this.run('request_supervision', employee.key, mode.id)"
+                                        t-att-disabled="state.busy" t-out="mode.label"/>
+                            </div>
+                        </section>
+                    </t>
+                </t>
+            </div>
+        </main>
+    </t>
+</templates>

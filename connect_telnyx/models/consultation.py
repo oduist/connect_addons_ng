@@ -185,6 +185,7 @@ class ConsultChannel(models.Model):
     def _reserve_consultation(self, number, hosted=False):
         source = self
         source._consult_lock()
+        self.env['connect.telnyx.supervision']._check_transfer(source)
         if not source._active_operator() or source.telnyx_forward_status:
             return False
         if source.telnyx_consult_stage == 'dialing' and source.telnyx_consult_parent.status == 'in-progress':

@@ -113,6 +113,18 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         self.assertFalse(self.outside.supervision_board()['employees'])
         self.api.assert_not_called()
 
+    def test_pending_supervision_must_stop_before_a_transfer_or_conference(self):
+        request = self._ask()
+        with self.assertRaisesRegex(UserError, 'Stop supervision'):
+            self.leg._reserve_consultation(False, hosted=True)
+        with self.assertRaisesRegex(UserError, 'Stop supervision'):
+            self.leg.with_user(self.agent.user)._softphone_forward_telnyx({
+                'channel_sid': self.leg.sid, 'number': '123'})
+        self.supervisor.stop_supervision(request.id)
+        self.assertEqual(request.state, 'canceled')
+        self.assertTrue(self.leg._reserve_consultation('123'))
+        self.api.assert_not_called()
+
     def test_only_the_employee_can_consent_and_no_generic_audit_writes(self):
         request = self._ask('whisper')
         self.assertEqual(self.operator.supervision_notice(self.leg.sid)['mode'], 'whisper')

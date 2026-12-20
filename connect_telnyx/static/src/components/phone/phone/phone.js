@@ -9,6 +9,7 @@ import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
 import {Participants} from "./participants"
 import {forgetRoom, runRoomCommand, watchRoom} from "./hosted"
+import {checkSupervision, coachReference, forgetSupervision, respondToSupervision} from "./supervision"
 import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
 import {MiniPhone} from "./mini"
 import {startPhoneTabs} from "./tab_controls"
@@ -122,6 +123,7 @@ export class Phone extends Component {
             choices: [],
             hasConsultation: false,
             roomStage: null,
+            assistance: null,
             canComplete: false,
             handoff: false,
             isDialingPanel: false,
@@ -191,6 +193,15 @@ export class Phone extends Component {
         this.choosingDevice = false
         this.action = useService('action')
         this.notification = useService("notification")
+        const notices = useService("bus_service")
+        const refreshAssistance = () => {
+            for (const line of this.lines.lines.values()) checkSupervision(this, line)
+        }
+        notices.subscribe("connect_telnyx.supervision", refreshAssistance)
+        useExternalListener(document, "visibilitychange", () => {
+            if (!document.hidden) refreshAssistance()
+        })
+        onWillUnmount(() => notices.unsubscribe("connect_telnyx.supervision", refreshAssistance))
 
         this.notify = (message, {title = 'Connect', sticky = null, type = 'info'}) => {
             if (sticky === null) {
@@ -702,7 +713,8 @@ export class Phone extends Component {
                     line.accepted = true
                     line.started = Date.now()
                     startQuality(this, line)
-                    watchRecording(this, line)
+                    if (!coachReference(line)) watchRecording(this, line)
+                    checkSupervision(this, line)
                     if (line === this.session) {
                         this.state.inIncoming = false
                         this.state.phone_status = this.status.accepted
@@ -721,16 +733,25 @@ export class Phone extends Component {
         }
     }
 
+    _respondToSupervisor(action) {
+        return respondToSupervision(this, action)
+    }
+
+    supervisionUnconfirmed() {
+        this.notification.add(_t("Could not confirm the change. Check the supervision notice."), {type: "warning"})
+    }
+
     _showLines() {
         const second = this.lines.other
         this.state.roomStage = this.session?.room?.stage || null
+        this.state.assistance = this.session?.assistance || null
         this.state.otherLine = second ? {
             number: second.number, waiting: !second.accepted, elapsed: second.elapsed,
             recording: second.capture?.state === "on",
         } : null
         this.state.hasConsultation = Boolean(second && this.consultation)
         this.state.canForward = Boolean(this.session?.accepted && this.session.incoming &&
-                                        this.session.sid && !second)
+                                        this.session.sid && !coachReference(this.session) && !second)
     }
 
     _activate(line) {
@@ -756,6 +777,7 @@ export class Phone extends Component {
     _finishLine(line) {
         const active = this.session === line
         if (!this.lines.remove(line)) return
+        forgetSupervision(this, line)
         forgetRoom(line)
         if (active) showLineQuality(this, null)
         void finishQuality(this, line)
@@ -993,8 +1015,9 @@ export class Phone extends Component {
         } else {
             this.state.isDisplayLastState = this.state.isDisplay
             this._activate(line)
-            if (line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
+            if (!coachReference(line) && line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
         }
+        if (coachReference(line)) checkSupervision(this, line)
         // A webhook may see contacts hidden from this employee.
         if (!this.practice) this._resolveCaller(line)
     }
@@ -1084,6 +1107,7 @@ export class Phone extends Component {
         this.state.forwardPending = false
         this.state.canForward = false
         this.state.roomStage = null
+        this.state.assistance = null
         this.state.inCall = false
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false

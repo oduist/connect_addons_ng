@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="telnyx_supervision_board" model="ir.actions.client">
+        <field name="name">Live supervision</field>
+        <field name="tag">connect_telnyx.supervision</field>
+    </record>
+    <menuitem id="menu_telnyx_supervision_board" name="Live supervision" parent="menu_connect_telnyx"
+              action="telnyx_supervision_board" groups="connect.group_reporting" sequence="35"/>
     <record id="telnyx_supervision_list" model="ir.ui.view">
         <field name="name">connect.telnyx.supervision.list</field>
         <field name="model">connect.telnyx.supervision</field>

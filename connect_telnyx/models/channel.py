@@ -37,6 +37,7 @@ class Channel(models.Model):
         """Replace the caller's TeXML while the operator still owns the bridge."""
         channel = self._telnyx_operator_leg(payload)
         channel._consult_lock()
+        self.env['connect.telnyx.supervision']._check_transfer(channel)
         parent = channel.parent_channel
         number = str(payload.get('number') or '').strip()
         target = channel._transfer_employee(number)

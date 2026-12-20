@@ -85,8 +85,8 @@ live conversation. Check their name and requested mode on your web phone.
 **Listen** is for monitoring, **Coach** is for private advice to the
 employee and **Join** is for speaking to both parties. Follow your team's
 notice process. Allow or decline within 30 seconds. Silence does not
-grant access. Use **Stop** to end supervision without hanging up on the
-caller.
+grant access. Use **Stop supervision** to leave the call with the original
+two people. End supervision before transferring or starting a conference.
 
 Supervisors use **Telnyx → Live supervision** to select an eligible
 employee and a mode. After approval, answer the separate incoming call on

@@ -1,6 +1,37 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
+    <t t-name="connect_telnyx.supervision_notice" owl="1">
+        <t t-set="help" t-value="state.assistance"/>
+        <div t-if="help" class="o_tnx_waiting" role="status">
+            <div class="d-flex align-items-center gap-2">
+                <i class="fa fa-headphones text-primary" aria-hidden="true"/>
+                <strong class="text-truncate" t-out="help.host ? help.employee : help.supervisor"/>
+                <span t-if="help.mode === 'monitor'">Listen</span>
+                <span t-elif="help.mode === 'whisper'">Coach</span>
+                <span t-else="">Join</span>
+            </div>
+            <span t-if="help.stale">Checking supervision status…</span>
+            <t t-elif="help.state === 'asking'">
+                <span t-if="help.mode === 'monitor'">Allow this supervisor to listen?</span>
+                <span t-elif="help.mode === 'whisper'">Allow listening and private coaching?</span>
+                <span t-else="">Allow this supervisor to speak to both people?</span>
+            </t>
+            <span t-elif="help.state === 'joining'">Calling supervisor…</span>
+            <span t-elif="help.state === 'active'">Supervision active</span>
+            <span t-elif="help.state === 'ending'">Stop requested. Awaiting confirmation.</span>
+            <span t-else="">Connection not confirmed. Check the supervisor phone.</span>
+            <div t-if="help.state === 'asking' and !help.host" class="d-flex gap-2 mt-1">
+                <button class="btn btn-secondary btn-sm" t-att-disabled="help.busy or help.stale or state.isHeld"
+                        t-on-click="() => this._respondToSupervisor('decline')">Decline</button>
+                <button class="btn btn-primary btn-sm" t-att-disabled="help.busy or help.stale or state.isHeld"
+                        t-on-click="() => this._respondToSupervisor('allow')">Allow</button>
+            </div>
+            <button t-elif="help.state !== 'ending'" class="btn btn-outline-danger btn-sm mt-1 w-100"
+                    t-att-disabled="help.busy" t-on-click="() => this._respondToSupervisor('stop')">Stop supervision</button>
+        </div>
+    </t>
+
     <t t-name="connect_telnyx.live_captions" owl="1">
         <div class="o_tnx_briefing px-3">
             <button type="button" class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
@@ -127,6 +158,7 @@
                     <i class="fa fa-history" aria-hidden="true"/><span>History</span>
                 </button>
             </div>
+            <t t-if="state.assistance" t-call="connect_telnyx.supervision_notice"/>
             <div t-if="state.roomStage" class="o_tnx_waiting d-flex flex-wrap gap-2 align-items-center" role="status">
                 <span t-if="state.roomStage === 'waiting'"><i class="fa fa-spinner fa-spin me-1"/>Joining conference…</span>
                 <span t-elif="state.roomStage === 'connected'">You are hosting</span>
@@ -342,13 +374,13 @@
                         <i t-attf-class="fa {{ state.holdPending ? 'fa-spinner fa-spin' : state.isHeld ? 'fa-play' : 'fa-pause' }}"/>
                         <span t-if="state.isHeld">Resume</span><span t-else="">Hold</span>
                     </button>
-                    <button t-if="state.phone_status === status.accepted and !state.otherLine and !state.handoff and !state.roomStage"
+                    <button t-if="state.phone_status === status.accepted and !state.otherLine and !state.handoff and !state.roomStage and !state.assistance"
                             aria-label="Second call" title="Second call" t-on-click="_showSecondDial"
                             t-att-disabled="state.holdPending or state.forwardPending or state.switchPending"
                             t-attf-class="flex-item {{ state.showSecondDial ? 'active' : '' }}">
                         <i class="fa fa-plus"/><span>Add</span>
                     </button>
-                    <button t-if="state.phone_status === status.accepted and state.canForward" aria-label="Forward" t-att-disabled="state.isHeld or state.holdPending or state.forwardPending" t-attf-class="flex-item {{ state.isForward ? 'active' : '' }}" title="Forward" t-on-click="_onClickForward">
+                    <button t-if="state.phone_status === status.accepted and state.canForward and !state.assistance" aria-label="Forward" t-att-disabled="state.isHeld or state.holdPending or state.forwardPending" t-attf-class="flex-item {{ state.isForward ? 'active' : '' }}" title="Forward" t-on-click="_onClickForward">
                         <i class="fa icon-redo2"/><span>Forward</span>
                     </button>
                     <button t-if="state.phone_status === status.accepted" aria-label="Mute Microphone" t-att-aria-pressed="state.isMicrophoneMute ? 'true' : 'false'" t-att-disabled="state.isHeld or state.holdPending" t-attf-class="flex-item" t-attf-title="{{ state.isMicrophoneMute ? 'Unmute Microphone' : 'Mute Microphone' }}" t-on-click="_onClickMicrophoneMute">

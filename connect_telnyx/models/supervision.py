@@ -109,6 +109,11 @@ class Supervision(models.Model):
         return phone
 
     @api.model
+    def _check_transfer(self, channel):
+        if self.sudo().search_count([('channel_id', '=', channel.id), ('state', 'in', OPEN)], limit=1):
+            raise UserError('Stop supervision before transferring the call.')
+
+    @api.model
     def _scope(self, leg, phone):
         """Check the winning offer as well as today's membership."""
         if not leg or not _supervisor(phone):

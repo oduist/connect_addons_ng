@@ -1002,6 +1002,9 @@ The employee and supervisor can stop the separate call. The private bus
 carries an invalidation, never conversation data. UI reads and the cleanup
 cron recheck grants and poll the remote leg. Missing or contradictory
 identifiers must neither trigger another dial nor end a principal leg.
+Open sessions block transfers. The SIP reference selects the supervisor
+phone notice. Only a previously verified supervisor line can automatically
+disconnect when its session stops. The phone never auto-answers this leg.
 
 ### Moderated web phone conferences (ADR-070)
 
