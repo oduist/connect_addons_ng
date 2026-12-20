@@ -16,7 +16,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .ai_results import IDENTIFIER
 from .ai_service_photos import MAX_BYTES, MAX_FILES, IMAGE_FORMATS, image_url
 from .flow_graph import E164
-from .message import masked
+from .message import POOL_PENDING, masked, matches_text_receipt
 
 
 _log = logging.getLogger(__name__)
@@ -242,7 +242,7 @@ class Message(models.Model):
         partner = False if private else self.env['res.partner'].get_partner_by_number(recipient).id
         row = self.with_context({}).sudo().create({
             'sender_user': self.env.uid, 'to_number': masked(recipient) if private else recipient,
-            'from_number': 'Awaiting Telnyx sender' if pooled else sender,
+            'from_number': POOL_PENDING if pooled else sender,
             'body': False if private else text, 'num_media': len(files), 'message_type': 'mms',
             'partner': partner, 'res_model': False if private else model,
             'res_id': False if private else record_id, 'status': 'unconfirmed',
@@ -292,12 +292,16 @@ class Message(models.Model):
             idempotency_key=tools.hmac(row.env, 'connect.telnyx.mms.submit', (row.id, row.telnyx_mms_until)))
         item = result.get('data') if isinstance(result, dict) else None
         if (not isinstance(item, dict) or item.get('errors') or not isinstance(item.get('id'), str)
-                or not IDENTIFIER.fullmatch(item['id'])
-                or item.get('messaging_profile_id', profile.profile_sid) != profile.profile_sid):
+                or not IDENTIFIER.fullmatch(item['id'])):
             raise UserError(CHECK)
         values = {'message_sid': item['id'], 'status': 'queued'}
-        origin = item.get('from')
-        if (row.telnyx_pooled and isinstance(origin, dict)
-                and origin.get('phone_number') in {n['number'] for n in profile.snapshot['attached']}):
-            values['from_number'] = origin['phone_number']
+        sender = row.from_number
+        if row.telnyx_pooled and 'from' in item:
+            origin = item['from']
+            sender = origin.get('phone_number') if isinstance(origin, dict) else None
+            if not isinstance(sender, str) or sender not in {n['number'] for n in profile.snapshot['attached']}:
+                raise UserError(CHECK)
+            values['from_number'] = sender
+        if not matches_text_receipt(item, 'MMS', sender, recipient, profile.profile_sid):
+            raise UserError(CHECK)
         row.write(values)

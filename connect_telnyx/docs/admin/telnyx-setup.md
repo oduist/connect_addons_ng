@@ -2408,6 +2408,18 @@ are eligible, review the product offered for each number before using Sync.
    can change after eight days of inactivity, a sender change or a health
    check. Disabling it clears existing mappings.
 
+For both SMS and MMS, an accepted message can initially have an unknown
+sender. A signed [delivery event](https://developers.telnyx.com/docs/messaging/messages/receiving-webhooks)
+can supply a sender on the reviewed profile. Refresh the profile before
+using changed pool members. Once a number is confirmed it stays on that
+receipt. Check the Telnyx message ID if the carrier reports a different
+address, profile or channel. Odoo ignores the conflicting update.
+
+**Delivery unconfirmed** means that the carrier could not establish
+delivery. An earlier dispatch notification cannot change that outcome.
+A later definitive report can resolve it. Check the provider log before
+any manual follow-up.
+
 ### Decide which message records to mask
 
 **Mask new messages in Odoo** affects ordinary SMS and MMS history going

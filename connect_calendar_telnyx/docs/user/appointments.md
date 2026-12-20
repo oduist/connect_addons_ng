@@ -55,3 +55,6 @@ to cancel that reminder as well. Choose **Stop SMS Reminder** to keep the
 appointment and cancel only the text. A text already sent cannot be recalled.
 Moving a visit after a text has been sent does not send another one. If
 you see **Check in Telnyx**, ask an administrator to confirm delivery.
+**Delivery unconfirmed** means that the phone may already have received
+the reminder. Check with an administrator before contacting the customer
+again. Odoo will not send a second reminder.

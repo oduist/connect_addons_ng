@@ -41,3 +41,20 @@ or unstructured failure text. Distinguish the campaign lifecycle from carrier
 provisioning. Do not infer success from ACTIVE alone. A stale snapshot never
 authorizes or blocks a send. No brand submission, assignment or fee is part
 of this check.
+
+## Bind delivery events to the original message
+
+A [messaging webhook](https://developers.telnyx.com/docs/messaging/messages/receiving-webhooks)
+may be retried after a later event has already reached Odoo. For ordinary
+SMS, MMS and appointment reminders, match the message ID and reject any
+contradiction in the reported channel, profile, direction or addresses.
+Allow sparse receipts from accounts that omit address fields. A masked
+receipt can check only the retained part of the customer number. Never
+save extra customer data to make that check stronger.
+
+Only a signed event for the recorded pool can fill a missing sender,
+using a number on its reviewed list. Once known, the sender is fixed.
+An earlier dispatch event cannot replace a delivery outcome. No carrier
+confirmation is a separate outcome that allows later definitive evidence
+but never initiates a retry. The first definitive outcome stands.
+Keep the independent reminder log on the booking (ADR-085).

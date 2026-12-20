@@ -245,6 +245,65 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             receipt.write({'from_number': '+12025550139'})
 
+    def test_pool_rejects_foreign_or_conflicting_sender_and_late_receipts(self):
+        profile = self.ready()
+        customer = '+12025550137'
+        self.receipt.pop('from')
+        self.Messages.send(customer, 'Pool test', telnyx_pool=True)
+        row = self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')])
+
+        def notify(status='delivered', **changes):
+            payload = dict({'id': row.message_sid, 'messaging_profile_id': profile.profile_sid,
+                            'from': {'phone_number': self.number.phone_number},
+                            'to': [{'phone_number': customer, 'status': status}]}, **changes)
+            kind = 'message.sent' if status == 'sent' else 'message.finalized'
+            self.webhook._telnyx_receive({'data': {'event_type': kind, 'payload': payload}})
+
+        foreign = {'from': {'phone_number': '+12025550150'}}
+        for wrong in (foreign, {'from': []}, {'direction': 'inbound'}, {'type': 'MMS'},
+                      {'record_type': 'event'}, {'messaging_profile_id': 'another'},
+                      {'to': [{'phone_number': '+12025550138', 'status': 'delivered'}]},
+                      {'to': [{'status': 'delivered'}, {'status': 'delivery_failed'}]}):
+            notify(**wrong)
+            self.assertEqual(row.status, 'sent')
+            self.assertEqual(row.from_number, 'Awaiting Telnyx sender')
+        notify('delivery_unconfirmed')
+        self.assertEqual(row.from_number, self.number.phone_number)
+        notify('sent')
+        notify('delivered', **foreign)
+        self.assertEqual(row.status, 'delivery_unconfirmed')
+        notify()
+        notify('sent', **foreign)
+        notify('delivery_failed')
+        self.assertEqual((row.status, row.from_number, row.has_error), ('delivered', self.number.phone_number, False))
+
+    def test_unrelated_pool_response_cannot_confirm_dispatch(self):
+        self.ready()
+        self.receipt['to'] = [{'phone_number': '+12025550138', 'status': 'queued'}]
+        with self.assertRaisesRegex(ValidationError, 'Unconfirmed'):
+            self.Messages.send('+12025550137', 'Wrong receipt', telnyx_pool=True)
+        self.assertEqual(len(self.writes), 1)
+        self.assertFalse(self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')]))
+
+    def test_masked_recipient_check_keeps_only_the_existing_prefix(self):
+        profile = self.ready()
+        profile.mask_local = True
+        self.Messages.send('+12025550137', 'Test', telnyx_pool=True)
+        row = self.Messages.sudo().search([('message_sid', '=', 'pooled-msg')])
+        target = {'phone_number': '+13035550137', 'status': 'delivery_failed'}
+        payload = {'id': row.message_sid, 'messaging_profile_id': profile.profile_sid, 'to': target,
+                   'errors': [{'code': '40199', 'title': 'Recipient ending in 0137'}]}
+        event = {'data': {'event_type': 'message.finalized', 'payload': payload}}
+        self.webhook._telnyx_receive(event)
+        self.assertEqual(row.status, 'sent')
+        target['phone_number'] = '+12025550137'
+        self.webhook._telnyx_receive(event)
+        self.assertEqual((row.status, row.to_number), ('failed', '+1202555****'))
+        self.assertNotIn('0137', row.error_message or '')
+        target['status'] = 'delivered'
+        self.webhook._telnyx_receive(event)
+        self.assertEqual(row.status, 'failed')
+
     def test_no_pool_substitution_on_opt_out_or_number_drift(self):
         row = self.ready()
         receive_subscription(self.env, profile=row.profile_sid, sender=self.number.phone_number)

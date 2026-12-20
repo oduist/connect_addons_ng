@@ -14,6 +14,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_messaging import ADMIN, PROFILE
 from .ai_results import IDENTIFIER
+from .message import matches_text_receipt
 
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -252,7 +253,8 @@ class Call(models.Model):
             return {'ok': False, 'error': 'delivery_unconfirmed'}
         item = response.get('data') if isinstance(response, dict) else None
         if (not isinstance(item, dict) or item.get('errors') or not isinstance(item.get('id'), str)
-                or not IDENTIFIER.fullmatch(item['id'])):
+                or not IDENTIFIER.fullmatch(item['id'])
+                or not matches_text_receipt(item, 'MMS', self.called, self.caller, profile.profile_sid)):
             return {'ok': False, 'error': 'delivery_unconfirmed'}
         self.telnyx_diagrams_sid = item['id']
         self._photo_ledger(item['id'], len(urls), incoming=False)

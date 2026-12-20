@@ -494,6 +494,47 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_for_start, self.start)
         self.assertEqual(row.sms_state, 'delivered')
 
+    def test_mismatched_submission_stays_in_review_without_another_attempt(self):
+        api = self._mock_sms()
+        row = self._sms_booking()
+        due = row.sms_due
+        claim = self.Booking.sudo()._claim_sms(due)
+        api.return_value = {'data': {'id': 'wrong-number', 'to': [{'phone_number': '+12025550142'}]}}
+        row._send_claimed_sms(claim[1], due)
+        row._send_claimed_sms(claim[1], due)
+        api.assert_called_once()
+        self.assertEqual(row.sms_state, 'review')
+        self.assertFalse(row.sms_sid)
+
+    def test_delivery_checks_reminder_addresses_and_can_resolve_uncertainty(self):
+        from odoo.addons.connect_telnyx.models.queue_agent import SIGNED_DOMAIN
+
+        api = self._mock_sms()
+        row = self._sms_booking()
+        due = row.sms_due
+        claim = self.Booking.sudo()._claim_sms(due)
+        row._send_claimed_sms(claim[1], due)
+        webhook = self.Booking.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        target = {'phone_number': row.phone, 'status': 'delivery_unconfirmed'}
+        payload = {'id': row.sms_sid, 'type': 'SMS', 'to': [target],
+                   'from': {'phone_number': row.sms_sender}, 'messaging_profile_id': row.sms_profile}
+        for wrong in ({'from': {'phone_number': '+12025550142'}}, {'type': 'MMS'},
+                      {'direction': 'inbound'}, {'messaging_profile_id': 'other'},
+                      {'to': [dict(target, phone_number='+12025550142')]}, {'to': [target, target]}):
+            webhook._delivery_event({'event_type': 'message.finalized', 'payload': dict(payload, **wrong)})
+            self.assertEqual(row.sms_state, 'submitted')
+        event = {'event_type': 'message.finalized', 'payload': payload}
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'unconfirmed')
+        self.assertFalse(self.Booking.sudo()._claim_sms(due))
+        target['status'] = 'delivered'
+        webhook._delivery_event(event)
+        target['status'] = 'delivery_failed'
+        webhook._delivery_event(event)
+        self.assertEqual(row.sms_state, 'delivered')
+        api.assert_called_once()
+
     def test_no_retry_after_ambiguous_dispatch(self):
         api = self._mock_sms()
         api.side_effect = UserError('Timeout')

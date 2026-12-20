@@ -169,6 +169,13 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertEqual(payload['to'], self.call.caller)
         self.assertEqual(payload['media_urls'], self.profile._service_images())
 
+    def test_diagram_receipt_for_another_caller_does_not_confirm_delivery(self):
+        self.provider['messages'] = {'id': 'wrong-recipient', 'to': [{'phone_number': '+12025550094'}]}
+        result = self.invoke('send_service_images', confirmed=True)
+        self.assertEqual(result['error'], 'delivery_unconfirmed')
+        self.assertFalse(self.call.telnyx_diagrams_sid)
+        self.assertFalse(self.env['connect.message'].sudo().search_count([('message_sid', '=', 'wrong-recipient')]))
+
     def _saved_photos_and_ticket(self):
         partner = self.env['res.partner'].create({'name': 'Workshop guest', 'phone': self.call.caller})
         self.call.partner = partner

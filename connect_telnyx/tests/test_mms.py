@@ -124,6 +124,27 @@ class TestTelnyxMms(TelnyxTestCommon):
         self.assertTrue(all(u.startswith('https://odoo.example.test/telnyx/media/mms/')
                             for u in self.writes[0]['media_urls']))
 
+    def test_delivery_matches_both_numbers_and_channel_without_changing_inbound_files(self):
+        base = {'id': 'mms-confirmation', 'type': 'MMS', 'messaging_profile_id': 'ordinary-mms',
+                'from': {'phone_number': self.number.phone_number},
+                'to': [{'phone_number': '+12025550137', 'status': 'delivered'}]}
+        row = self.Messages.sudo().create({
+            'message_sid': base['id'], 'from_number': self.number.phone_number, 'to_number': '+12025550137',
+            'message_type': 'mms', 'status': 'queued', 'telnyx_mms_state': 'saved',
+            'telnyx_sms_profile_sid': 'ordinary-mms'})
+        webhook = self.Messages.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        for change in ({'type': 'SMS'}, {'from': {'phone_number': '+12025550150'}},
+                       {'to': [{'phone_number': '+12025550139', 'status': 'delivered'}]}):
+            webhook._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': dict(base, **change)}})
+            self.assertEqual(row.status, 'queued')
+        event = {'data': {'event_type': 'message.finalized', 'payload': base}}
+        webhook._telnyx_receive(event)
+        self.assertEqual(row.status, 'delivered')
+        row.status = 'received'
+        webhook._telnyx_receive(event)
+        self.assertEqual((row.status, row.telnyx_mms_state), ('received', 'saved'))
+
     def test_masked_batch_expires_without_exposing_links(self):
         self.profile.mask_local = True
         row = self.Messages._queue_mms('+12025550137', self.number.phone_number, False, 'Secret',

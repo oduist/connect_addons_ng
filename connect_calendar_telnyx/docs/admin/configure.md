@@ -79,6 +79,10 @@ configuration, a STOP, a late job (over ten minutes) or a past appointment
 prevents dispatch. If the result is uncertain, filter **Appointments** by
 **Check SMS**. Verify the provider log before following up. No automatic
 retry is attempted. Delivery confirmation requires a signed message webhook.
+The message ID and any reported addresses, profile and channel must agree
+with the booking. **Delivery unconfirmed** appears under **Check SMS** until
+the carrier reports a definitive outcome. The scheduled job will not
+repeat that reminder.
 
 After an interruption in webhook delivery, choose **Recover opt-outs** on
 the SMS profile. An effective block withdraws the reminder and keeps the

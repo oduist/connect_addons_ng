@@ -74,6 +74,11 @@ the claim under lock in a new transaction. A ten-minute grace period and
 configuration checks bound dispatch. An ambiguous send stays in review.
 Only a signed message.finalized for the matching ID updates a submitted
 reminder. No shared message or calendar invite is generated for the SMS.
+Use the common text receipt checks (ADR-095) at submission and delivery.
+A contradictory submission stays in review without a provider ID. A
+matching delivery report of `delivery_unconfirmed` sets `sms_state` to
+`unconfirmed`, visible under Check SMS. Only another matching signed
+final event can resolve it. A delivered or failed result cannot regress.
 
 The calendar bridge extends the ordinary SMS profile's strict redaction
 preflight. Block the switch for scheduled or uncertain reminders on that

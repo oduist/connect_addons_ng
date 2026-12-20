@@ -52,7 +52,8 @@
                 <field name="telnyx_mms_state" invisible="not telnyx_mms_state"/>
                 <field name="telnyx_mms_links" nolabel="1" colspan="2" widget="html" readonly="1"
                        invisible="telnyx_mms_state != 'saved' or telnyx_masked"/>
-                <div role="alert" class="alert alert-warning" invisible="not telnyx_mms_state or status != 'unconfirmed'">
+                <div role="alert" class="alert alert-warning"
+                     invisible="not ((telnyx_mms_state and status == 'unconfirmed') or (message_type in ('sms', 'mms') and status == 'delivery_unconfirmed'))">
                     Delivery unconfirmed. Check the Telnyx message log before trying again.
                 </div>
             </xpath>

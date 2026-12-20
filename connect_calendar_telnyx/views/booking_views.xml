@@ -67,7 +67,7 @@
                 <field name="minutes"/>
                 <field name="reference"/>
                 <field name="sms_state" widget="badge" decoration-success="sms_state == 'delivered'"
-                       decoration-warning="sms_state in ['blocked','missed','review']"
+                       decoration-warning="sms_state in ['blocked','missed','review','unconfirmed']"
                        decoration-danger="sms_state == 'failed'"/>
                 <field name="state" widget="badge" decoration-success="state == 'booked'"/>
                 <field name="company_id" groups="base.group_multi_company"/>
@@ -125,7 +125,7 @@
                     <group string="Appointment reminder" invisible="not id">
                         <group>
                             <field name="sms_state" widget="badge" decoration-success="sms_state == 'delivered'"
-                                   decoration-warning="sms_state in ['blocked', 'missed', 'review']"
+                                   decoration-warning="sms_state in ['blocked', 'missed', 'review', 'unconfirmed']"
                                    decoration-danger="sms_state == 'failed'"/>
                             <field name="sms_source" invisible="not sms_source"/>
                             <field name="sms_due" invisible="not sms_due"/>
@@ -142,7 +142,7 @@
                                     invisible="sms_state != 'scheduled'"
                                     confirm="Cancel just the SMS reminder and keep the appointment?"/>
                         </group>
-                        <div class="alert alert-warning" role="alert" colspan="2" invisible="sms_state != 'review'">
+                        <div class="alert alert-warning" role="alert" colspan="2" invisible="sms_state not in ('review','unconfirmed')">
                             Delivery is unconfirmed. Check the Telnyx message log before contacting the customer.
                         </div>
                     </group>
@@ -173,7 +173,7 @@
                 <field name="phone"/>
                 <field name="user_id"/>
                 <filter name="confirmed" string="Confirmed" domain="[('state','=','booked')]"/>
-                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','failed','blocked'])]"/>
+                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','unconfirmed','failed','blocked'])]"/>
                 <filter name="done" string="Completed" domain="[('state','=','done')]"/>
                 <filter name="canceled" string="Canceled" domain="[('state','=','canceled')]"/>
             </search>

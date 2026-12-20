@@ -395,6 +395,18 @@ message IDs and matches reply threads by channel and number pair. Both
 Telnyx failure states map to `failed`. Retry uses the selected provider and
 only resends plain SMS through Telnyx.
 
+`matches_text_receipt()` checks the reported direction, channel, profile
+and parties on SMS/MMS delivery events, pool and MMS submission receipts,
+service image submissions and appointment reminders. It supports a single
+recipient object or a one-item array. A reported address must match, even
+when the ID matches. Compare only the retained number prefix on masked rows.
+For a pending pool sender, require a signed event, the original profile and
+a known reviewed pool member. `_text_delivery()` validates all changes before
+writing sender and status together. An event cannot rewrite an incoming
+message or a conclusive outcome. A signed definitive report can resolve
+`delivery_unconfirmed`. Database concurrency errors propagate to the Odoo
+transaction retry loop (ADR-095).
+
 ### recording.py - `_inherit = 'connect.recording'`
 
 Recordings without a linked call keep the core recording access rules.

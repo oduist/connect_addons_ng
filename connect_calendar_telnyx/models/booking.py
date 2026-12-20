@@ -12,6 +12,7 @@ if release.version_info[0] >= 19:
 
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
 from odoo.addons.connect_telnyx.models.flow_graph import E164
+from odoo.addons.connect_telnyx.models.message import matches_text_receipt, text_target
 
 
 BOOKING = 'connect.telnyx.booking'
@@ -168,6 +169,7 @@ class Booking(models.Model):
         ('off', 'No reminder'), ('scheduled', 'Scheduled'), ('canceled', 'Canceled'),
         ('blocked', 'Unavailable'), ('missed', 'Too late'), ('review', 'Check in Telnyx'),
         ('submitted', 'Submitted'), ('delivered', 'Delivered'), ('failed', 'Failed'),
+        ('unconfirmed', 'Delivery unconfirmed'),
     ], string='SMS reminder', default='off', required=True, readonly=True, index=True, copy=False)
     sms_due = fields.Datetime('Send at', readonly=True, copy=False, index=True)
     sms_for_start = fields.Datetime('Appointment time in SMS', readonly=True, copy=False)
@@ -483,7 +485,8 @@ class Booking(models.Model):
             return
         item = result.get('data') if isinstance(result, dict) else None
         if (isinstance(item, dict) and not item.get('errors') and isinstance(item.get('id'), str)
-                and IDENTIFIER.fullmatch(item['id'])):
+                and IDENTIFIER.fullmatch(item['id'])
+                and matches_text_receipt(item, 'SMS', self.sms_sender, self.phone, self.sms_profile)):
             super().write({'sms_sid': item['id'], 'sms_state': 'submitted'})
 
     @api.model
@@ -514,15 +517,14 @@ class Booking(models.Model):
         rows = self.sudo().search([('sms_sid', '=', payload['id'])], limit=2)
         if len(rows) != 1:
             return False
-        target = payload.get('to')
-        if isinstance(target, list) and len(target) == 1:
-            target = target[0]
-        if (rows.sms_state != 'submitted' or not isinstance(target, dict)
-                or payload.get('messaging_profile_id', rows.sms_profile) != rows.sms_profile):
+        if (rows.sms_state not in ('submitted', 'unconfirmed') or not matches_text_receipt(
+                payload, 'SMS', rows.sms_sender, rows.phone, rows.sms_profile, delivery=True)):
             return True
-        status = target.get('status')
+        status = text_target(payload).get('status')
         if status in ('delivered', 'delivery_failed', 'sending_failed'):
             super(Booking, rows).write({'sms_state': 'delivered' if status == 'delivered' else 'failed'})
+        elif status == 'delivery_unconfirmed' and rows.sms_state == 'submitted':
+            super(Booking, rows).write({'sms_state': 'unconfirmed'})
         return True
 
 
