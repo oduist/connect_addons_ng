@@ -1,5 +1,7 @@
 import logging
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import api, fields, models
 
 from odoo.addons.connect.models.settings import debug
@@ -43,6 +45,8 @@ class CrmCall(models.Model):
                 if lead:
                     debug(self, 'Call {} assign <{}> "{}"'.format(call.id, lead.id, lead.name))
                     call.lead = lead
+        except TransactionRollbackError:
+            raise
         except Exception:
             logger.exception('CRM call matching error:')
 
@@ -51,6 +55,10 @@ class CrmCall(models.Model):
             try:
                 with self.env.cr.savepoint():
                     channel.call.sudo()._auto_create_lead()
+            except TransactionRollbackError:
+                # Entering the savepoint flushes pending call updates. A
+                # conflict there requires a fresh transaction from Odoo.
+                raise
             except Exception:
                 logger.exception('Auto create lead error (handled):')
         return super().register_call(channel, params)

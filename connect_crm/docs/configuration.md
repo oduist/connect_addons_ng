@@ -10,6 +10,10 @@ Open **Connect ▸ Configuration ▸ Settings** (Connect Administrator only) and
 switch to the **CRM** tab. These options are stored on the shared
 `connect.settings` singleton.
 
+When two phones hang up together, Odoo can retry a conflicting call update
+before posting to the lead. Check the completed call and its linked lead
+before manually creating a follow-up.
+
 ### Incoming calls
 
 | Field | Default | Description |
