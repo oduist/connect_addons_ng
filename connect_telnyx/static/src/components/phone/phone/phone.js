@@ -7,6 +7,9 @@ import {finishQuality, networkCheck, showLineQuality, startQuality} from "./netw
 import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
 import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
+import {Participants} from "./participants"
+import {forgetRoom, runRoomCommand, watchRoom} from "./hosted"
+import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
 import {MiniPhone} from "./mini"
 import {startPhoneTabs} from "./tab_controls"
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
@@ -118,6 +121,7 @@ export class Phone extends Component {
             secondNumber: '',
             choices: [],
             hasConsultation: false,
+            roomStage: null,
             canComplete: false,
             handoff: false,
             isDialingPanel: false,
@@ -719,6 +723,7 @@ export class Phone extends Component {
 
     _showLines() {
         const second = this.lines.other
+        this.state.roomStage = this.session?.room?.stage || null
         this.state.otherLine = second ? {
             number: second.number, waiting: !second.accepted, elapsed: second.elapsed,
             recording: second.capture?.state === "on",
@@ -751,6 +756,7 @@ export class Phone extends Component {
     _finishLine(line) {
         const active = this.session === line
         if (!this.lines.remove(line)) return
+        forgetRoom(line)
         if (active) showLineQuality(this, null)
         void finishQuality(this, line)
         this.desktopAlert?.close()
@@ -810,6 +816,47 @@ export class Phone extends Component {
                 id: 'p' + c.id, name: c.name, exten_number: c.phone_sanitized,
             }))).slice(0, 3)
         }
+    }
+
+    _confirmConference() {
+        const first = this.session
+        if (!this.props.token_data.hostConference || !first?.incoming || !first.sid ||
+            first.ended || this.practice || this.lines.other || this.state.switchPending) return
+        this.dialog.add(ConfirmationDialog, {
+            title: _t("Start conference"),
+            body: _t("Move the caller into a conference? Let them know first. Recording rules still apply. Telnyx may charge for the room and invitations."),
+            confirmLabel: _t("Start conference"),
+            confirm: () => {
+                if (first === this.session && !first.ended && !this.lines.other) return this._startConference(first)
+            },
+        })
+    }
+
+    _startConference(first) {
+        return withHeldLine(this, async () => {
+            try {
+                const code = await this.orm.call("connect.channel", "telnyx_prepare_conference", [first.sid])
+                if (first !== this.session || !first.held || first.ended || this.lines.other) return
+                if (!/^\*97\*[0-9]{15}$/.test(code || "")) {
+                    this.notifyError(_t("This line is no longer available for a conference."))
+                    return
+                }
+                const room = {payload: {channel_sid: first.sid, code}, stage: "waiting", deadline: Date.now() + 48000}
+                this.makeCall({phone: _t("Conference"), code, room})
+                if (this.session?.room === room) watchRoom(this, this.session)
+            } catch (error) {
+                this.notifyError(error.data?.message || _t("Could not start the conference."))
+            }
+        })
+    }
+
+    _participants() {
+        const line = this.session
+        const room = line?.room
+        if (!room || line.ended || line.held || room.close) return
+        room.close = this.dialog.add(Participants, {
+            perform: (...args) => runRoomCommand(this, line, room, ...args),
+        }, {onClose: () => { room.close = null }})
     }
 
     _dialSecond(number) {
@@ -1002,12 +1049,13 @@ export class Phone extends Component {
                 remoteElement: this.lines.nextAudioId(),
             })
             const line = this.lines.attach(call, phone)
+            if (line && props.room) line.room = props.room
             if (!line || !this._activate(line)) {
                 if (line) this.lines.remove(line)
                 call.hangup()
                 return
             }
-            this._resolveCaller(line)
+            if (!line.room) this._resolveCaller(line)
         } catch (error) {
             this.notifyError(this.getTelnyxErrorMessage(error))
             if (!this.session) this.endCall()
@@ -1035,6 +1083,7 @@ export class Phone extends Component {
         this.state.holdPending = false
         this.state.forwardPending = false
         this.state.canForward = false
+        this.state.roomStage = null
         this.state.inCall = false
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false

@@ -1000,7 +1000,10 @@ a matching company. The Telnyx participant list is checked before each
 mutation. Only opaque keys and masked suffixes reach the UI. The
 `telnyx_guests` JSON reserves seats in a separate transaction before
 dialing. An unclear POST is resolved through a GET by participant label,
-without a second chargeable request.
+without a second chargeable request. A manual roster read can confirm
+a missing second join only with both original participants connected.
+The owning phone keeps the room handle outside shared state. Close its
+dialog on hangup and discard responses after a line switch.
 
 ### Consultation and external transfer (ADR-070)
 

@@ -15,17 +15,17 @@ class HostedConference(models.Model):
     _inherit = 'connect.channel'
 
     @api.model
-    def _hosted_line(self, payload, lock=False):
+    def _hosted_line(self, payload, *, recover=False):
         if (not isinstance(payload, dict) or set(payload) != {'channel_sid', 'code'}
                 or not isinstance(payload['channel_sid'], str) or not isinstance(payload['code'], str)):
             raise AccessError('Select the conference on your phone.')
         source = self._owned_consultation(payload, active=False)
-        if lock:
-            source._consult_lock()
+        source._consult_lock()
+        stages = ('connected', 'joining', 'uncertain') if recover else ('connected',)
         host = source.telnyx_consult_peer
         if (not source.telnyx_hosted or source.telnyx_consult_code != payload['code']
                 or not source._may_host() or source.call._telnyx_route_company() not in self.env.companies
-                or source.telnyx_consult_stage != 'connected' or not source.telnyx_conference_sid
+                or source.telnyx_consult_stage not in stages or not source.telnyx_conference_sid
                 or not host or host != source.telnyx_consult_parent or host.status != 'in-progress'
                 or host.caller_pbx_user != source.called_pbx_user
                 or host.call.telnyx_consult_source != source.call
@@ -91,8 +91,10 @@ class HostedConference(models.Model):
 
     @api.model
     def telnyx_conference_participants(self, payload):
-        source = self._hosted_line(payload, lock=True)
+        source = self._hosted_line(payload, recover=True)
         parties = source._conference_roster()
+        if source.telnyx_consult_stage != 'connected':
+            source.write({'telnyx_consult_stage': 'connected', 'telnyx_forward_status': 'answered'})
         source._recover_invitation(parties)
         keys = source._party_keys()
         rows = []
@@ -111,7 +113,7 @@ class HostedConference(models.Model):
     def telnyx_conference_mute(self, payload, key, muted):
         if not isinstance(key, str) or key == 'host' or type(muted) is not bool:
             raise AccessError('Select a caller or guest microphone.')
-        source = self._hosted_line(payload, lock=True)
+        source = self._hosted_line(payload)
         sid = source._party_keys().get(key)
         if not sid:
             raise AccessError('Unknown conference participant.')
@@ -140,7 +142,7 @@ class HostedConference(models.Model):
         # uncertain HTTP reply must not send another paid invitation.
         with self.env.registry.cursor() as cr:
             worker = api.Environment(cr, self.env.uid, self.env.context)['connect.channel']
-            source = worker._hosted_line(payload, lock=True)
+            source = worker._hosted_line(payload)
             cid = source._external_transfer_cid(number)
             if (not cid or number in (source.parent_channel.caller, source.parent_channel.called)
                     or not re.fullmatch(r'\+[1-9][0-9]{6,14}', cid)):

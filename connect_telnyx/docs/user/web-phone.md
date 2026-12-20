@@ -94,7 +94,9 @@ Use your regular microphone button for yourself. If **Invite** is available,
 enter an international number with the country code and confirm the call.
 Guests appear by their last four digits. Each number can be invited once.
 A missing reply may mean the phone is already ringing. Use **Refresh**
-to check, and avoid redialing.
+to check, and avoid redialing. If the phone shows **Check who joined**,
+open **Participants** to verify both original lines before inviting a guest.
+Closing the participant list leaves the call connected.
 
 ### Consult before transferring
 

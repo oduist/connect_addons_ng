@@ -256,6 +256,20 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             service.telnyx_conference_participants(payload)
         self.request.assert_called_once()
 
+    def test_refresh_recovers_a_missing_second_join_only_with_a_verified_roster(self):
+        service, payload = self._host_controls()
+        self.child.telnyx_consult_stage = 'uncertain'
+        with self.assertRaises(AccessError):
+            service.telnyx_conference_mute(payload, 'caller', True)
+        self.request.return_value = {'participants': self.roster[:1]}
+        with self.assertRaises(UserError):
+            service.telnyx_conference_participants(payload)
+        self.assertEqual(self.child.telnyx_consult_stage, 'uncertain')
+        self.request.return_value = {'participants': self.roster}
+        self.assertTrue(service.telnyx_conference_participants(payload)['canInvite'])
+        self.assertEqual(self.child.telnyx_consult_stage, 'connected')
+        self.assertTrue(all(c.args[0] == 'GET' for c in self.request.call_args_list))
+
     def test_control_rechecks_participant_before_mute_and_checks_response(self):
         service, payload = self._host_controls()
         for key, mute in [('host', True), ('v3:parent', False), ('caller', 1)]:

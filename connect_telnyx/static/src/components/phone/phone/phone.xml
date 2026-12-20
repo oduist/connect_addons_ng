@@ -127,6 +127,15 @@
                     <i class="fa fa-history" aria-hidden="true"/><span>History</span>
                 </button>
             </div>
+            <div t-if="state.roomStage" class="o_tnx_waiting d-flex flex-wrap gap-2 align-items-center" role="status">
+                <span t-if="state.roomStage === 'waiting'"><i class="fa fa-spinner fa-spin me-1"/>Joining conference…</span>
+                <span t-elif="state.roomStage === 'connected'">You are hosting</span>
+                <span t-elif="state.roomStage === 'uncertain'">Check who joined</span>
+                <span t-else="">Conference ended. Check your original line.</span>
+                <button t-if="['connected','uncertain'].includes(state.roomStage)"
+                        t-att-disabled="state.isHeld or state.phone_status !== status.accepted"
+                        class="btn btn-primary btn-sm ms-auto" t-on-click="_participants">Participants</button>
+            </div>
             <div t-if="state.otherLine" class="o_tnx_waiting">
                 <div class="d-flex align-items-center gap-2">
                     <i t-if="state.otherLine.recording" class="fa fa-circle text-danger" aria-label="Recording"/>
@@ -137,7 +146,7 @@
                 </div>
                 <div class="d-flex gap-2 mt-2">
                     <button class="btn btn-primary btn-sm flex-grow-1" t-on-click="_switchLine"
-                            t-att-disabled="state.handoff or state.switchPending or state.holdPending or state.phone_status !== status.accepted">
+                            t-att-disabled="state.handoff or state.switchPending or state.holdPending or state.roomStage === 'waiting' or state.phone_status !== status.accepted">
                         <t t-if="state.otherLine.waiting">Hold and answer</t>
                         <t t-else="">Switch calls</t>
                     </button>
@@ -159,6 +168,9 @@
                         t-att-disabled="state.switchPending" title="Cancel consultation">Cancel</button>
             </div>
             <div t-if="state.showSecondDial" class="o_tnx_waiting">
+                <button t-if="props.token_data.hostConference and state.canForward" type="button"
+                        class="btn btn-outline-primary btn-sm mb-2 w-100" t-att-disabled="state.switchPending"
+                        t-on-click="_confirmConference"><i class="fa fa-users me-1"/>Start conference</button>
                 <label for="tnx_second_number" class="fw-bold mb-1">Call a second person</label>
                 <div class="d-flex gap-1">
                     <input id="tnx_second_number" type="text" class="form-control" autocomplete="off"
@@ -330,7 +342,7 @@
                         <i t-attf-class="fa {{ state.holdPending ? 'fa-spinner fa-spin' : state.isHeld ? 'fa-play' : 'fa-pause' }}"/>
                         <span t-if="state.isHeld">Resume</span><span t-else="">Hold</span>
                     </button>
-                    <button t-if="state.phone_status === status.accepted and !state.otherLine and !state.handoff"
+                    <button t-if="state.phone_status === status.accepted and !state.otherLine and !state.handoff and !state.roomStage"
                             aria-label="Second call" title="Second call" t-on-click="_showSecondDial"
                             t-att-disabled="state.holdPending or state.forwardPending or state.switchPending"
                             t-attf-class="flex-item {{ state.showSecondDial ? 'active' : '' }}">
