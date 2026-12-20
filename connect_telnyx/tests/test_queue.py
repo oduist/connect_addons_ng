@@ -1,6 +1,7 @@
 import base64
 from datetime import timedelta
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -8,6 +9,7 @@ from odoo.tests import tagged
 
 from .common import TelnyxTestCommon
 from .test_sound import wav_data
+from ..models.queue_agent import SIGNED_DOMAIN
 
 
 @tagged('post_install', '-at_install')
@@ -44,6 +46,117 @@ class TestTelnyxQueue(TelnyxTestCommon):
     def advance(self, step, status=None, sid='queue-a', parent='in-progress'):
         return str(self.queue.with_user(self.webhook).on_call_action(self.queue.id, {
             'CallSid': sid, 'CallStatus': parent, 'DialCallStatus': status, 'step': str(step)}))
+
+    def callback_wait(self, sid='queue-opt', signed=True, caller='+12025550129', **changes):
+        self.queue.write({'callback_employee': self.first.id, 'callback_minutes': 45,
+                          'paused': [(6, 0, (self.first | self.second).ids)]})
+        call = self.env['connect.call'].create(dict({
+            'caller': caller, 'direction': 'incoming', 'status': 'in-progress',
+            'routing_company_id': self.env.company.id}, **changes))
+        self.env['connect.channel'].create({
+            'call': call.id, 'status': 'in-progress', 'sid': sid, 'caller': caller})
+        target = self.ext.with_user(self.webhook).sudo()
+        if signed:
+            target = target.with_context(telnyx_signed_domain=SIGNED_DOMAIN)
+        return call, str(target.render({'CallSid': sid, 'From': caller}))
+
+    def choose_callback(self, sid='queue-opt', step=0, digit='1', signed=True, **extra):
+        target = self.queue.with_user(self.webhook)
+        if signed:
+            target = target.with_context(telnyx_signed_domain=SIGNED_DOMAIN)
+        return str(target.on_call_action(self.queue.id, dict({
+            'CallSid': sid, 'step': str(step), 'Digits': digit, 'CallStatus': 'in-progress'}, **extra)))
+
+    def test_queue_callback_signed_choice_creates_one_assigned_activity(self):
+        call, xml = self.callback_wait()
+        gather = ET.fromstring(xml).find('Gather')
+        self.assertEqual(gather.get('numDigits'), '1')
+        self.assertEqual(gather.get('action'), ET.fromstring(xml).findtext('Redirect'))
+        self.assertIn('45 minutes', gather.findtext('Say'))
+        before = fields.Datetime.now()
+        reply = self.choose_callback(From='+12025550008', user_id=self.outside.user.id)
+        self.assertIn(self.queue.callback_confirmation, reply)
+        self.assertIn('<Hangup', reply)
+        self.assertIn('<Hangup', self.choose_callback())
+        self.assertEqual(call.telnyx_queue_state, 'callback')
+        self.assertFalse(self.queue._waiting(fields.Datetime.now()))
+        requests = self.env['connect.telnyx.callback']
+        record = requests.search([('source_call_id', '=', call.id)])
+        self.assertEqual(len(record), 1)
+        self.assertEqual((record.phone, record.queue_id, record.user_id),
+                         (call.caller, self.queue, self.first.user))
+        self.assertEqual(len(record.activity_ids), 1)
+        self.assertEqual(record.activity_ids.user_id, self.first.user)
+        self.assertGreaterEqual(record.queue_due_at, before + timedelta(minutes=45))
+        self.assertFalse(record.queue_overdue)
+        self.assertTrue(record.with_user(self.first.user).has_access('read'))
+        self.assertFalse(record.with_user(self.second.user).has_access('read'))
+        self.assertNotIn('queue_id', record.with_user(self.first.user).fields_get())
+        with self.assertRaises(AccessError):
+            record.with_user(self.first.user).write({'queue_due_at': False})
+        self.assertEqual(self.queue.action_open_callbacks()['domain'], [('queue_id', '=', self.queue.id)])
+        with self.assertRaises(AccessError):
+            self.queue.with_user(self.first.user).action_open_callbacks()
+        report = call._queue_summary([('id', '=', call.id)])['summary']
+        self.assertEqual((report['callback'], report['lost'], report['open'], report['finished']), (1, 0, 0, 1))
+        record.queue_due_at = before - timedelta(minutes=2)
+        mine = requests.with_user(self.first.user)
+        overdue = [('queue_overdue', '=', True)]
+        self.assertIn(record, mine.search(overdue))
+        self.assertNotIn(record, mine.search([('queue_overdue', '=', False)]))
+        record.with_user(self.first.user).write({'deadline': before.date() + timedelta(days=1)})
+        self.assertTrue(record.queue_overdue)
+        record.with_user(self.first.user).resolution = 'Booked'
+        record.with_user(self.first.user).action_finish()
+        self.assertNotIn(record, mine.search(overdue))
+
+    def test_queue_callback_silence_replay_and_untrusted_digits_keep_place(self):
+        for i, params in enumerate([{'digit': ''}, {'digit': '9'}, {'digit': '11'},
+                                    {'signed': False}, {'DialCallStatus': 'busy'}]):
+            sid = 'q-no-opt-%s' % i
+            call, xml = self.callback_wait(sid)
+            self.assertIn('<Gather', xml)
+            deadline = call.telnyx_queue_deadline
+            result = self.choose_callback(sid, **params)
+            self.assertNotIn('<Gather', result)
+            self.assertIn('step=1', result)
+            self.assertEqual(self.choose_callback(sid), result)
+            self.assertNotIn('<Gather', self.choose_callback(sid, step=1))
+            self.assertEqual(call.telnyx_queue_deadline, deadline)
+            self.assertEqual(call.telnyx_queue_state, 'waiting')
+        self.assertFalse(self.env['connect.telnyx.callback'].search([('queue_id', '=', self.queue.id)]))
+
+    def test_queue_callback_revalidates_route_and_offered_terms(self):
+        company = self.env['res.company'].create({'name': 'Different queue company'})
+        for i, values in enumerate([{'caller': 'anonymous'}, {'direction': 'outgoing'}, {'signed': False},
+                                    {'routing_company_id': False}, {'routing_company_id': company.id}]):
+            sid = 'q-bad-%s' % i
+            call, xml = self.callback_wait(sid, **values)
+            self.assertNotIn('<Gather', xml)
+            self.choose_callback(sid)
+            self.assertEqual(call.telnyx_queue_state, 'waiting')
+        call, _ = self.callback_wait()
+        self.queue.callback_employee = self.second
+        self.choose_callback()
+        self.assertEqual(call.telnyx_queue_state, 'waiting')
+        ended, _ = self.callback_wait('q-expired')
+        ended.telnyx_queue_deadline = fields.Datetime.now()
+        self.choose_callback('q-expired')
+        self.assertEqual(ended.telnyx_queue_state, 'timeout')
+        self.assertFalse(self.env['connect.telnyx.callback'].search([('queue_id', '=', self.queue.id)]))
+
+    def test_queue_callback_releases_pending_dispatch_and_rejects_invalid_settings(self):
+        for vals in [{'callback_employee': self.outside.id}, {'callback_minutes': 0},
+                     {'callback_minutes': 1441}, {'callback_prompt': '  '}, {'callback_confirmation': False}]:
+            with self.assertRaises(ValidationError):
+                self.queue.write(dict({'callback_employee': self.first.id}, **vals))
+        call, _ = self.callback_wait()
+        self.queue.paused = False
+        self.queue.offer_waiting_call(call.id, 0, self.second.id)
+        self.assertEqual(self.second.telnyx_reserved_call, call)
+        self.choose_callback()
+        self.assertEqual(call.telnyx_queue_state, 'callback')
+        self.assertFalse(self.second.telnyx_reserved_call)
 
     def test_scoped_queue_and_extension(self):
         for rec in (self.queue, self.ext):

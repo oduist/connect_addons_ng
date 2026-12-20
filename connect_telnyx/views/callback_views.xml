@@ -3,12 +3,15 @@
         <field name="name">connect.telnyx.callback.list</field>
         <field name="model">connect.telnyx.callback</field>
         <field name="arch" type="xml">
-            <list create="0" decoration-muted="state == 'closed'" decoration-danger="deadline and deadline &lt; today">
+            <list create="0" decoration-muted="state == 'closed'" decoration-danger="queue_overdue or (deadline and deadline &lt; today)">
+                <field name="queue_overdue" column_invisible="True"/>
                 <field name="name" string="Request"/>
                 <field name="phone" widget="phone"/>
                 <field name="user_id"/>
                 <field name="deadline"/>
                 <field name="requested_at" optional="show"/>
+                <field name="queue_due_at" optional="show"/>
+                <field name="queue_id" optional="hide" groups="connect.group_admin"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'closed'" decoration-info="state == 'open'"/>
             </list>
@@ -32,9 +35,12 @@
                             <field name="user_id" groups="connect.group_admin" options="{'no_create': True}"/>
                             <field name="company_id" groups="base.group_multi_company"/>
                             <field name="source_call_id" groups="connect.group_admin"/>
+                            <field name="queue_id" invisible="not queue_id" groups="connect.group_admin"/>
                         </group>
                         <group>
                             <field name="deadline" readonly="state == 'closed'"/>
+                            <field name="queue_due_at" invisible="not queue_due_at"/>
+                            <field name="queue_overdue" invisible="not queue_overdue" class="text-danger"/>
                             <field name="requested_at" invisible="not requested_at"/>
                             <field name="requested_iso" invisible="not requested_at"/>
                         </group>
@@ -60,6 +66,9 @@
                 <filter name="closed" string="Closed" domain="[('state', '=', 'closed')]"/>
                 <separator/>
                 <filter name="assigned" string="My callbacks" domain="[('user_id', '=', uid)]"/>
+                <separator/>
+                <filter name="from_queue" string="From a queue" domain="[('queue_due_at', '!=', False)]"/>
+                <filter name="queue_overdue" string="Overdue queue callbacks" domain="[('queue_overdue', '=', True)]"/>
             </search>
         </field>
     </record>

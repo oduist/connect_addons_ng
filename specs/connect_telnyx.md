@@ -898,6 +898,16 @@ handler before contacting Telnyx.
 
 ### Dispatching a waiting call
 
+The optional queue callback uses a one-digit [TeXML Gather](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/gather)
+and the existing signed queue action. Bind the current offer to its company,
+caller, owner and terms. Consume it once on a waiting turn. On acceptance,
+release any pending offer, set the terminal outcome to `callback` and create
+one assigned `connect.telnyx.callback` with its original UTC `queue_due_at`.
+The shared per-call lock and unique constraint cover assistant requests too.
+Only admins see the queue relation. Compute and search missed deadlines
+using open activities. Count the wait in the queue average and report
+callbacks separately from lost calls.
+
 The admin-only `connect_telnyx.dispatch_board` client action calls
 `dispatch_board()` under the administrator's ordinary call rules. It
 exposes only the queue, visible caller, wait, remaining time and eligible

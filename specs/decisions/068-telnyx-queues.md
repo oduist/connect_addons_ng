@@ -76,3 +76,20 @@ one offer. If it expires or the phone is unavailable, release it and
 resume the ordinary strategy. Do not interrupt an existing ringing offer
 or advance the round-robin cursor for a manual selection. An answer still
 uses the normal channel evidence.
+
+## Leaving the queue for a human callback
+
+A queue may offer a callback once on a waiting turn, using a one-digit
+TeXML Gather and the existing signed action. Store the offer on the
+parent's current queue step. Require a live inbound caller, a routed
+company and a designated queue member. Revalidate all three before
+accepting the digit. A caller who declines or stays silent keeps the
+original queue deadline. Never interrupt Dial or create work on timeout.
+
+An accepted request releases any dispatch reservation, ends this queue
+with its own outcome and creates the assigned phone activity from ADR-081
+in the same transaction. Record the original time limit separately from
+the movable task date. No queue position is held after acceptance and
+nothing initiates an outbound call automatically. This avoids parallel
+waiting and callback orders for the same caller and preserves the existing
+employee access rules.

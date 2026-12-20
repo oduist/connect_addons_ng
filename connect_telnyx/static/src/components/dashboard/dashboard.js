@@ -13,6 +13,7 @@ class TelnyxQueueDashboard extends Component {
         this.columns = [
             {key: "total", label: _t("Offered"), states: []},
             {key: "answered", label: _t("Answered"), states: ["answered"]},
+            {key: "callback", label: _t("Callback requested"), states: ["callback"]},
             {key: "lost", label: _t("Left unanswered"), states: ["ended", "timeout", "overflow"]},
             {key: "ended", label: _t("Caller left"), states: ["ended"]},
             {key: "timeout", label: _t("Timed out"), states: ["timeout"]},

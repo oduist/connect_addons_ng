@@ -78,7 +78,7 @@ class Dashboard(models.Model):
             key = queue.id if visible is None or queue.id in visible else 0
             row = by_queue.setdefault(key, {
                 'id': key, 'name': queue.name if key else self.env._('Other queues'),
-                'total': 0, 'answered': 0, 'timeout': 0, 'ended': 0,
+                'total': 0, 'answered': 0, 'timeout': 0, 'ended': 0, 'callback': 0,
                 'overflow': 0, 'open': 0, 'lost': 0, 'wait': 0, 'finished': 0, 'longest': 0,
             })
             if visible is None:
@@ -86,9 +86,9 @@ class Dashboard(models.Model):
             row['total'] += volume
             if state in OPEN:
                 row['open'] += volume
-            elif state in ('answered', 'ended', 'timeout', 'overflow'):
+            elif state in ('answered', 'ended', 'timeout', 'overflow', 'callback'):
                 row[state] += volume
-                if state != 'answered':
+                if state not in ('answered', 'callback'):
                     row['lost'] += volume
                 if state != 'overflow':
                     row['finished'] += volume
@@ -96,7 +96,7 @@ class Dashboard(models.Model):
                     row['longest'] = max(row['longest'], longest or 0)
         rows = list(by_queue.values())
         overall = {key: sum(row[key] for row in rows) for key in
-                   ('total', 'answered', 'ended', 'timeout', 'overflow', 'lost', 'open', 'finished', 'wait')}
+                   ('total', 'answered', 'ended', 'timeout', 'overflow', 'callback', 'lost', 'open', 'finished', 'wait')}
         for row in [overall, *rows]:
             row['average'] = round(row['wait'] / row['finished'], 1) if row['finished'] else None
         return {'summary': overall, 'rows': sorted(rows, key=lambda row: (-row['total'], row['name']))}

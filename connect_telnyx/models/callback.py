@@ -46,6 +46,11 @@ class Callback(models.Model):
     details = fields.Text(readonly=True, required=True)
     requested_at = fields.Datetime('Requested time', readonly=True)
     requested_iso = fields.Char('Original local time', readonly=True)
+    queue_id = fields.Many2one('connect.telnyx.queue', index=True, readonly=True, copy=False,
+                               ondelete='set null', groups=ADMIN)
+    queue_due_at = fields.Datetime('Queue callback due', readonly=True, copy=False, index=True,
+                                   help='Original deadline set when the caller left the queue.')
+    queue_overdue = fields.Boolean('Overdue', compute='_compute_queue_overdue', search='_search_queue_overdue')
     resolution = fields.Text('Operator notes')
     deadline = fields.Date(compute='_compute_deadline', inverse='_set_deadline', string='Call by')
     state = fields.Selection([('open', 'Open'), ('closed', 'Closed')], compute='_compute_deadline',
@@ -58,6 +63,25 @@ class Callback(models.Model):
 
     def _phone_activities(self):
         return self.activity_ids.filtered(lambda act: act.active and act.activity_type_id.category == 'phonecall')
+
+    @api.depends('queue_due_at', 'state')
+    def _compute_queue_overdue(self):
+        now = fields.Datetime.now()
+        for rec in self:
+            rec.queue_overdue = rec.state == 'open' and bool(rec.queue_due_at and rec.queue_due_at < now)
+
+    @api.model
+    def _search_queue_overdue(self, operator, value):
+        if operator not in ('=', '!=', 'in', 'not in'):
+            return NotImplemented
+        choices = set(value) if operator in ('in', 'not in') else {value}
+        if operator in ('!=', 'not in'):
+            choices = {False, True} - choices
+        if len(choices) != 1:
+            return [] if choices else [('id', '=', 0)]
+        return ([] if True in choices else ['!']) + [
+            '&', ('state', '=', 'open'), '&', ('queue_due_at', '!=', False),
+            ('queue_due_at', '<', fields.Datetime.now())]
 
     @api.depends('activity_ids.active', 'activity_ids.date_deadline', 'activity_ids.activity_type_id.category')
     def _compute_deadline(self):
@@ -119,6 +143,18 @@ class Callback(models.Model):
         call = call.sudo()
         if not call or not assistant.active or call.telnyx_ai_assistant != assistant:
             raise ValidationError('Cannot identify the call for this assistant.')
+        employee = call.telnyx_ai_fallback_user or assistant.callback_employee
+        return self._assign_callback(call, employee, title, details, when)
+
+    @api.model
+    def _from_queue(self, queue, call):
+        title = self.env._('Callback from %s', queue.name)
+        details = self.env._('The caller left the queue and requested a return call within %s minutes.',
+                              queue.callback_minutes)
+        return self._assign_callback(call, queue.callback_employee, title, details, False, queue=queue)
+
+    @api.model
+    def _assign_callback(self, call, employee, title, details, when, *, queue=None):
         call.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_call WHERE id = %s FOR UPDATE', [call.id])
         if not self.env.cr.fetchone():
@@ -127,19 +163,20 @@ class Callback(models.Model):
         if existing:
             return existing, False
         company = call._telnyx_route_company()
-        employee = call.telnyx_ai_fallback_user or assistant.callback_employee
         number = call.caller if call.direction == 'incoming' else call.called if call.direction == 'outgoing' else ''
         if (not company or not employee or not employee._telnyx_eligible_for_call(call)
                 or not E164.fullmatch(number or '')):
             raise ValidationError('Cannot confirm the callback number or a responsible operator for this company.')
         appointment = requested_time(when)
+        due = fields.Datetime.now() + timedelta(minutes=queue.callback_minutes) if queue else False
         user = employee.user
         deadline = fields.Datetime.context_timestamp(
-            self.with_context(tz=user.tz or 'UTC'), appointment or fields.Datetime.now()).date()
+            self.with_context(tz=user.tz or 'UTC'), appointment or due or fields.Datetime.now()).date()
         request = self.sudo().with_company(company).create({
             'name': title, 'source_call_id': call.id, 'company_id': company.id,
             'phone': number, 'user_id': user.id, 'details': details,
             'requested_at': appointment, 'requested_iso': when or False,
+            'queue_id': queue.id if queue else False, 'queue_due_at': due,
         })
         request.activity_schedule('mail.mail_activity_data_call', date_deadline=deadline,
                                   summary=title, user_id=user.id)

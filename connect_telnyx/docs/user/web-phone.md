@@ -358,7 +358,13 @@ A finished call can show **Failed** if the carrier could not obtain the
 routing instructions. The fallback reason still describes the local
 decision. An administrator can check delivery in the call's Telnyx tab.
 
-## Return a call promised by the assistant
+## Return a call requested in a queue or through the assistant
+
+In **Callback Requests**, use **From a queue** to see callers who pressed
+1 instead of waiting. **Queue callback due** shows the original deadline in
+your time zone. **Overdue queue callbacks** finds open requests past that
+time, even when the phone task has been moved. Refresh the list for current
+deadlines. You place the return call yourself.
 
 Open **Telnyx → Callback Requests** to see your open requests. Read the
 reason and check the requested time before calling. The form shows the

@@ -762,6 +762,23 @@ data are excluded. Fallback reasons are captured on new personal routes.
 
 ### Queues
 
+To let callers leave a signed inbound queue, set **Callback owner** to a
+queue member and choose a window of 1–1440 minutes. Leaving the owner blank
+disables the offer. Keep the prompt short, include key 1 and use
+`{minutes}` for the window. Check both spoken messages with the system voice.
+The window runs continuously, including outside office hours.
+
+The first eligible waiting turn with at least ten seconds remaining offers
+the choice once. A ringing agent is never interrupted. The offer requires a
+signed request, a routed company, an active owner in that company and an
+incoming number in E.164 format. A caller who stays silent or presses another
+key keeps the original queue deadline. Pressing 1 releases the queue slot and
+creates a phone activity. No outbound call is placed automatically.
+
+Use **Callback requests** on the queue to see its open commitments. Filter
+by **Overdue queue callbacks** to triage missed deadlines. The queue report
+counts a callback separately from abandoned and answered calls.
+
 Create a **Ring Group** with the employees in the desired order. Open
 **Telnyx → Queues**, select the group, set the strategy and limits and save.
 Use **Extension** to make the queue available to a menu. A DID can also
