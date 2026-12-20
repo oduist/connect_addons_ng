@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError
-from odoo.tests import tagged
+from odoo.tests import new_test_user, tagged
 
 from .test_ai_messaging import MessagingCase
 
@@ -239,6 +239,24 @@ class TestTelnyxOperatorChat(MessagingCase):
         chat = self.profile.read_assistant_chat(sid)
         self.profile.assign_assistant_chat(sid, chat['revision'], user.id, chat['assignee_id'])
         return self.profile._chat_assignment(sid)
+
+    def test_connect_admin_can_assign_to_supervisor_with_implied_user_access(self):
+        admin = new_test_user(self.env, login='chat_admin', groups='base.group_user,connect.group_admin')
+        supervisor = new_test_user(self.env, login='chat_supervisor', groups='base.group_user,connect.group_reporting')
+        staff = self._chat_employee('chat_operator')
+        outsider = new_test_user(self.env, login='chat_outsider', groups='base.group_user')
+        self.assertFalse(admin.has_group('base.group_system'))
+        profile = self.profile.with_user(admin)
+        domain = profile.action_open_chats()['params']['operatorDomain']
+        available = self.env['res.users'].with_user(admin).search(domain)
+        self.assertIn(supervisor, available)
+        self.assertIn(staff, available)
+        self.assertNotIn(outsider, available)
+        chat = profile.read_assistant_chat('conversation-a')
+        profile.assign_assistant_chat(chat['id'], chat['revision'], supervisor.id, False)
+        model = self.env['connect.telnyx.ai.chat'].with_user(supervisor)
+        self.assertEqual([row['channel'] for row in model.list_assistant_chats()], ['WhatsApp'])
+        self.assertFalse(model.with_user(staff).list_assistant_chats())
 
     def test_staff_only_sees_assigned_chats_and_cannot_change_grants(self):
         alice = self._chat_employee('alice_my_chats')

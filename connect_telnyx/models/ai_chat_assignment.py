@@ -18,7 +18,8 @@ class ChatProfile(models.Model):
     _inherit = PROFILE
 
     def _chat_operator_domain(self):
-        field = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
+        # Match has_group() even when Connect User is implied by Supervisor.
+        field = 'all_group_ids' if release.version_info[0] >= 19 else 'groups_id'
         groups = [self.env.ref(xmlid).id for xmlid in (USER, ADMIN)]
         return [('active', '=', True), ('share', '=', False),
                 ('company_ids', 'in', [self.company_id.id]), (field, 'in', groups)]

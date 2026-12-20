@@ -1753,7 +1753,8 @@ The screen shows up to 30 recent text messages. Closing the page does not
 resume the assistant.
 
 Select **Assign chat** and choose an active Connect user in the profile’s
-company. Their name appears above the conversation. Use **Reassign** to
+company. The list includes supervisors who inherit Connect User access.
+The employee’s name appears above the conversation. Use **Reassign** to
 change the employee or **Remove assignment** to withdraw access. The
 employee opens **Telnyx → Messages → My Chats**.
 Assignment leaves AI in control until that

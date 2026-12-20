@@ -1656,7 +1656,9 @@ ID. Ordinary channel composers reject connected AI senders before SDK calls.
 
 The `connect_telnyx.live_chats` Owl action opens from the connected
 administrator profile or **My Chats**. The second entry point delegates
-all RPCs to the local assignment model. A private bus event for the affected
+all RPCs to the local assignment model. The administrator's employee picker
+checks active internal users in the profile company against effective Connect
+group membership, including inherited access. A private bus event for the affected
 employee carries the assignment ID and a removal flag only. Revocation clears
 the open thread and draft and discards late RPC results. Returning to a
 background tab also checks the assignment list using local record rules. Transcripts and drafts stay in current component
