@@ -86,6 +86,10 @@ def free_times(env, schedule, user, minutes, day, exclude=None):
 class BookingReport(models.Model):
     _inherit = 'connect.call'
 
+    @api.model
+    def _telnyx_followup_relations(self):
+        return dict(super()._telnyx_followup_relations(), booking='telnyx_report_booking_ids')
+
     telnyx_report_booking_ids = fields.One2many(
         BOOKING, 'source_call_id', readonly=True, copy=False, groups=ADMIN)
     telnyx_quality_booking = fields.Selection(

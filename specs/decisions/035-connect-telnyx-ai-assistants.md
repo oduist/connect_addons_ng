@@ -65,3 +65,5 @@ and booking and callback constraints. Keep only a bounded set of keyed
 fingerprints on the call for local chatter entries. Recheck the target on
 each request, suppress identical notes for that target and accept corrections.
 No cached tool response, raw note or contact data is needed for this.
+Use Connect Webhook as the audit actor for tool operations. An HTTP
+session's public or signed-in user is never the author of an AI request.

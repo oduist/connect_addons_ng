@@ -115,9 +115,15 @@ class AIReport(models.Model):
         compute='_quality_callback_state', compute_sudo=False, groups='connect.group_user',
         help='Current status of a callback you can access from this call. A blank is inconclusive.')
 
-    def _quality_documents(self, relation):
+    @api.model
+    def _telnyx_followup_relations(self):
+        return {'callback': 'telnyx_report_callback_ids'}
+
+    def _telnyx_followup_documents(self, relation, *, require_quality=False):
         """Resolve the protected source link, then check both records as the reader."""
-        calls = self._filtered_access('read').filtered('telnyx_quality_at')
+        calls = self._filtered_access('read')
+        if require_quality:
+            calls = calls.filtered('telnyx_quality_at')
         if not calls:
             return {}
         candidates = calls.sudo().mapped(relation)
@@ -129,6 +135,9 @@ class AIReport(models.Model):
                     and document.company_id == call._telnyx_route_company()):
                 matches[call.id] = document
         return matches
+
+    def _quality_documents(self, relation):
+        return self._telnyx_followup_documents(relation, require_quality=True)
 
     def _open_quality_document(self, relation):
         self.ensure_one()

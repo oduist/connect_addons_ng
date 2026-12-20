@@ -9,3 +9,9 @@ tool can also create a lead during a conversation.
 The lead, its linked call and recording must belong to one company.
 Both the call and recording must be accessible to the reader. Private
 recordings never appear here. No historical text is sent for reprocessing.
+
+**Recorded in Odoo** uses the same source call and checks the user's
+current companies and rights to the callback or appointment separately.
+Calendar adds appointment status when installed. Neither the quality
+report nor a separate AI analysis is required. Changing a request's
+assignee can remove its link even while the intake remains visible.

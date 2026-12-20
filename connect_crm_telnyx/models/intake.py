@@ -1,5 +1,6 @@
 """A read-time projection keeps private and inaccessible facts outside CRM."""
 from odoo import api, fields, models
+from odoo.exceptions import AccessError
 
 from odoo.addons.connect_telnyx.models.ai_results import INTAKE
 from odoo.addons.connect_telnyx.models.flow_graph import E164
@@ -7,6 +8,14 @@ from odoo.addons.connect_telnyx.models.flow_graph import E164
 
 READERS = 'connect.group_user,connect.group_admin'
 OPTIONS = {'compute': '_compute_telnyx_intake', 'compute_sudo': False, 'groups': READERS}
+FOLLOWUP = {'compute': '_compute_intake_followup', 'compute_sudo': False, 'groups': READERS}
+
+
+def _followup_dependencies(model):
+    relations = model.env['connect.call']._telnyx_followup_relations()
+    return ['telnyx_intake_recording', 'connect_calls.routing_company_id'] + [
+        'connect_calls.%s.%s' % (relation, field)
+        for relation in relations.values() for field in ('company_id', 'user_id', 'state')]
 
 
 class Lead(models.Model):
@@ -19,14 +28,24 @@ class Lead(models.Model):
     telnyx_requested_date = fields.Date('Requested date', **OPTIONS)
     telnyx_outcome = fields.Char('Conversation outcome', **OPTIONS)
     telnyx_next_step = fields.Char('Agreed next step', **OPTIONS)
+    telnyx_intake_callback = fields.Char('Callback', **FOLLOWUP)
+    telnyx_intake_booking = fields.Char('Appointment', **FOLLOWUP)
 
-    @api.depends_context('uid', 'company')
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('company_id', 'connect_calls.company_id', 'connect_calls.telnyx_ai_conversation_id',
                  'connect_calls.caller_user', 'connect_calls.answered_user', 'connect_calls.called_users',
                  'connect_calls.recording_ids.called_user', 'connect_calls.recording_ids.sid',
                  'connect_calls.recording_ids.source', 'connect_calls.recording_ids.telnyx_intake',
                  'connect_calls.recording_ids.telnyx_analysis_restricted')
     def _compute_telnyx_intake(self):
+        visible = self._visible_intake()
+        for lead in self:
+            rec = visible.get(lead._origin.id)
+            lead.telnyx_intake_recording = rec or False
+            for key in INTAKE:
+                lead['telnyx_' + key] = rec['telnyx_' + key] if rec else False
+
+    def _visible_intake(self):
         calls = self.env['connect.call']
         recordings = self.env['connect.recording']
         visible = {}
@@ -45,11 +64,38 @@ class Lead(models.Model):
             for call in eligible:
                 if call.id in by_call and call.lead.company_id == call.company_id:
                     visible.setdefault(call.lead.id, by_call[call.id])
-        for lead in self:
-            rec = visible.get(lead._origin.id)
-            lead.telnyx_intake_recording = rec or False
-            for key in INTAKE:
-                lead['telnyx_' + key] = rec['telnyx_' + key] if rec else False
+        return visible
+
+    @api.depends_context('uid', 'company', 'allowed_company_ids', 'lang')
+    @api.depends(_followup_dependencies)
+    def _compute_intake_followup(self):
+        calls = self.mapped('telnyx_intake_recording.call')
+        relations = calls._telnyx_followup_relations()
+        for key in ('callback', 'booking'):
+            rows = calls._telnyx_followup_documents(relations[key]) if key in relations else {}
+            for lead in self:
+                doc = rows.get(lead.telnyx_intake_recording.call.id)
+                lead['telnyx_intake_' + key] = (
+                    doc._fields['state'].convert_to_export(doc.state, doc) if doc else False)
+
+    def _open_intake_document(self, key):
+        self.ensure_one()
+        self.check_access('read')
+        if not self.fields_get(['telnyx_intake_recording'], attributes=['type']):
+            raise AccessError('No accessible document for this intake.')
+        rec = self._visible_intake().get(self.id)
+        relation = self.env['connect.call']._telnyx_followup_relations().get(key)
+        doc = rec and relation and rec.call._telnyx_followup_documents(relation).get(rec.call.id)
+        if not doc:
+            raise AccessError('No accessible document for this intake.')
+        return {'type': 'ir.actions.act_window', 'res_model': doc._name, 'res_id': doc.id,
+                'views': [(False, 'form')], 'target': 'current'}
+
+    def action_telnyx_intake_callback(self):
+        return self._open_intake_document('callback')
+
+    def action_telnyx_intake_booking(self):
+        return self._open_intake_document('booking')
 
 
 class Assistant(models.Model):

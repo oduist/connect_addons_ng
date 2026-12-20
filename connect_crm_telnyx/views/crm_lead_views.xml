@@ -20,6 +20,22 @@
                             <field name="telnyx_intake_recording"/>
                         </group>
                     </group>
+                    <group string="Recorded in Odoo" invisible="not telnyx_intake_callback and not telnyx_intake_booking">
+                        <group invisible="not telnyx_intake_callback">
+                            <label for="telnyx_intake_callback"/>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <field name="telnyx_intake_callback" class="w-auto" widget="badge"/>
+                                <button name="action_telnyx_intake_callback" type="object" string="View callback" class="btn-link"/>
+                            </div>
+                        </group>
+                        <group invisible="not telnyx_intake_booking">
+                            <label for="telnyx_intake_booking"/>
+                            <div class="d-flex flex-wrap gap-2 align-items-center">
+                                <field name="telnyx_intake_booking" class="w-auto" widget="badge"/>
+                                <button name="action_telnyx_intake_booking" type="object" string="View appointment" class="btn-link"/>
+                            </div>
+                        </group>
+                    </group>
                     <p class="text-muted">From the latest accessible AI call. Verify the details before making a commitment.</p>
                 </page>
             </xpath>

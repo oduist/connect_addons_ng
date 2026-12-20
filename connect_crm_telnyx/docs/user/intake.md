@@ -6,6 +6,14 @@ shows the outcome and agreed next step when the assistant captured them.
 The requested date does not change the expected closing date. Your notes
 stay intact.
 
+Compare **Agreed next step** with **Recorded in Odoo**. For example, a
+caller may have requested a meeting that the customer canceled later.
+**View callback** and **View appointment** open the current documents.
+An open callback still needs attention even if the AI says it finished.
+The links apply only to the call shown on this tab. An absent link can
+also mean that someone else handles the request. Check before creating
+another one.
+
 The tab appears only for eligible calls and recordings you can open.
 It uses the latest eligible call, even if an earlier call finished
 processing later. A private conversation stays on its recording.

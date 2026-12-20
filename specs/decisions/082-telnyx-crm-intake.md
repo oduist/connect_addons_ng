@@ -16,3 +16,18 @@ second copy of the details on the lead.
 An assistant tool may link a lead to its own call only when the phone
 on that lead matches the actual remote party and the company matches.
 Keep a pre-existing CRM link. Never accept a lead ID from the assistant.
+
+## Check the action against the actual Odoo document
+
+The assistant can describe a callback or appointment even when nobody
+has created one, or after staff have changed it. Keep the assistant's
+text separate from current Odoo states. Only show and open documents
+created from the very call selected for this intake. Use the same
+source and reader checks as AI Call Quality, without requiring the
+optional quality report. Re-evaluate the selected companies even
+when the main company has not changed.
+
+Let Calendar register its source relation on the call. This keeps CRM
+usable without Calendar and keeps the Calendar bridge free of a CRM
+dependency. A hidden or missing document must give the same result.
+Neither button can take a document ID from the caller.

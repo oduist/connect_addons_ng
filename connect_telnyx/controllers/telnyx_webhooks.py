@@ -406,8 +406,7 @@ class ConnectTelnyxController(Controller):
     def assistant_tool_webhook(self, assistant_id, tool_name, **kw):
         if not self.check_signature():
             return request.make_json_response({'error': 'invalid_signature'}, status=403)
-        assistant = request.env['connect.telnyx.ai_assistant'].sudo().browse(
-            assistant_id)
+        assistant = self._domain_model('connect.telnyx.ai_assistant').sudo().browse(assistant_id)
         supplied = request.httprequest.headers.get(
             'X-Odoo-Telnyx-Token', '')
         expected = assistant.tool_token or '' if assistant.exists() else ''

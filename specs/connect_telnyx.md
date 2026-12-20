@@ -145,6 +145,8 @@ before dispatch. `_post_voice_note` retains at most 32 keyed digests per call
 in the private `telnyx_ai_note_keys` field. The digest includes the target,
 assistant, tool and final note. The same note on a different call is independent.
 Never cache or replay customer responses or external message sends (ADR-035).
+Use `connect.user_connect_webhook` as author of these operations regardless
+of the HTTP session. The assigned employee is independent of that actor.
 
 Receptionist routing fields: `receptionist_mode` (`personal` / `company`),
 `transfer_enabled`, personal `manager`, company `transfer_callflows`,
@@ -1729,6 +1731,11 @@ can read assigned records and write only the deadline and resolution.
 Connect Admin manages assignments and has access to the source link.
 
 ### Structured intake and quality (ADR-079)
+
+`_telnyx_followup_relations` registers the callback source relation.
+Calendar adds the booking relation. `_telnyx_followup_documents` checks
+reader access on each call and document and requires the same active
+routing company. `_quality_documents` additionally requires a report.
 
 Assistant flags structured_intake and collect_quality are admin-only and
 default off. The separate telnyx_intake_group_id pairs the current summary

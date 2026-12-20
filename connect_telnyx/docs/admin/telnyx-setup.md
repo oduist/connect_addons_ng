@@ -317,6 +317,8 @@ call determines which customer to use. `voice_call_required` means Connect
 could not verify the active call and assistant. `caller_mismatch` prevents
 access to another phone. Repeated deliveries of the same note on a call
 post once to the same record. Corrections can add a new note.
+In the activity log, **Connect Webhook** is the technical author of
+new assistant requests. The assigned employee is responsible for follow-up.
 
 ### Credentials
 

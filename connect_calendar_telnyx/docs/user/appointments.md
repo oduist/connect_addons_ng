@@ -10,6 +10,8 @@ Odoo displays times in your profile time zone. The assistant quotes
 the time in the service schedule's time zone.
 If the assistant receives the same booking confirmation twice on one
 call, the appointment keeps its original reference.
+If you also work in CRM, **AI intake → View appointment** can open
+the visit created from that particular call.
 
 - To move a visit, agree on a new time, enter **New time**, then choose
   **Move Appointment**. Odoo rechecks availability before moving the meeting.

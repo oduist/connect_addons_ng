@@ -16,6 +16,10 @@ The current booking state and `action_telnyx_quality_booking` require
 independent access to the report and appointment. No Calendar fields
 or model lookups are needed in the base Telnyx addon.
 
+Register the booking relation through `_telnyx_followup_relations`.
+When installed, the CRM bridge can resolve the same appointment from
+the visible intake call, independently of quality collection (ADR-082).
+
 - `find_booking_slots` evaluates effective Connect windows and subtracts busy
   organizer and attendee events, including private and all-day events.
   Times use the schedule's UTC offset, with arithmetic in UTC.

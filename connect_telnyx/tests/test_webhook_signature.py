@@ -555,7 +555,10 @@ class TestTelnyxWebhookSignature(HttpCase):
         callbacks = self.env['connect.telnyx.callback'].search([('source_call_id', '=', leg.call.id)])
         self.assertEqual(callbacks.ensure_one().phone, leg.caller)
         self.assertEqual(len(callbacks.activity_ids), 1)
-        self.assertEqual(len(leg.call.message_ids.filtered(lambda m: 'Call about bikes' in (m.body or ''))), 1)
+        actor = self.env.ref('connect.user_connect_webhook')
+        self.assertEqual(callbacks.create_uid, actor)
+        note = leg.call.message_ids.filtered(lambda m: 'Call about bikes' in (m.body or ''))
+        self.assertEqual(note.ensure_one().author_id, actor.partner_id)
 
     def test_tool_failure_rolls_back_without_speaking_or_logging_internal_details(self):
         agent, leg = self._live_tool()
