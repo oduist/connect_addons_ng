@@ -881,8 +881,13 @@ admin), Configuration (100) > Settings.
 
 ## Frontend (connect_telnyx/static/src/)
 
-Port of the Twilio phone widget to **@telnyx/webrtc** (vendored UMD
-bundle `lib/telnyx-webrtc.js`, global `TelnyxWebRTC.TelnyxRTC`):
+Port of the Twilio phone widget to **@telnyx/webrtc 2.29.0** (vendored UMD
+bundle `lib/telnyx-webrtc.js`, global `TelnyxWebRTC.TelnyxRTC`).
+The file is the unmodified npm package's `lib/bundle.js`, with the upstream
+license beside it. Keep the loader's URL version in sync. A pending ICE
+offer can finish after a private invitation has hung up. In 2.27.3 this
+could create a new outgoing invite. Both ICE modes must discard offers
+for an ended call, covered by `tests/webrtc.test.mjs`.
 
 - `js/main.js` — fetches `get_telnyx_client_token()`
   (`{token, sip_domain}`), registers Telnyx-unique registry keys

@@ -266,7 +266,7 @@ export class Phone extends Component {
         onWillStart(async () => {
             if (!this.practice) {
                 try {
-                    await loadJS('/connect_telnyx/static/src/lib/telnyx-webrtc.js')
+                    await loadJS('/connect_telnyx/static/src/lib/telnyx-webrtc.js?v=2.29.0')
                 } catch {
                     this._health("error", _t("Unable to load the phone software. Check the network and reload."))
                 }

@@ -616,6 +616,11 @@ does not replace the final call outcome.
 
 ### Using the web phone
 
+After updating Connect, reload open Odoo tabs when calls have ended.
+The bundled Telnyx web phone 2.29.0 ignores late connection offers from
+a call that already ended. On the previous version, declining an AI
+invitation could make the same browser ring a second time.
+
 On the employee's **Telnyx** tab, enable **Save web phone quality** and
 reload the web phone to keep a numeric report with each verified browser
 leg. This option starts off. It requires signed webhooks and a matching
