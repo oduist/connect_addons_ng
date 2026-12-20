@@ -1,0 +1,6 @@
+site_name: Telnyx Sales
+nav:
+  - User Guide:
+      - Ask about a product price: user/sales.md
+  - Admin Guide:
+      - Publish prices for phone calls: admin/configure.md

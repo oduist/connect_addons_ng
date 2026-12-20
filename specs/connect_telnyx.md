@@ -1865,6 +1865,10 @@ Public documents are a separate assistant-wide option. Validate selected
 bucket IDs against `GET ai/embeddings/buckets` before pushing one native
 `retrieval` tool. No storage or embedding mutations are part of Sync.
 
+Separate the public sources from live sales facts. The optional
+[Sales bridge](connect_sale_telnyx.md) checks current prices for
+approved variants in the routed company on a verified voice call.
+
 ### Specialist handoffs, workflows and delegation (ADR-087)
 
 Administrators own `connect.telnyx.ai.specialist` and
