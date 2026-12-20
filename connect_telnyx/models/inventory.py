@@ -263,6 +263,7 @@ class InventorySettings(models.Model):
             self.sudo().search([], limit=1).write({
                 'telnyx_allow_orders': False, 'telnyx_allow_ports': False, 'telnyx_auto_sync': False,
                 'telnyx_allow_reservations': False,
+                'telnyx_verify_profile': False,
                 'telnyx_monitor_account': False, 'telnyx_balance': False,
                 'telnyx_available_credit': False, 'telnyx_checked_at': False,
                 'telnyx_issues': False, 'telnyx_issue_types': False,

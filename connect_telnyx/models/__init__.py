@@ -70,3 +70,4 @@ from . import redaction
 from . import contact_lookup
 from . import number_reservation
 from . import reputation
+from . import document_verification

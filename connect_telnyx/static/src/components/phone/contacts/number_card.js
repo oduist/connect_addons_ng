@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
-import { Component, useState } from "@odoo/owl"
+import { Component, onWillDestroy, useState } from "@odoo/owl"
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog"
 import { ManualCall } from "@connect_telnyx/components/agenda/agenda"
 import { Dialog } from "@web/core/dialog/dialog"
 import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog"
@@ -17,7 +18,13 @@ export class NumberCard extends Component {
         this.orm = useService("orm")
         this.action = useService("action")
         this.dialog = useService("dialog")
-        this.state = useState({card: this.props.card})
+        this.state = useState({card: this.props.card, check: null, working: false, notice: ""})
+        const orm = this.env.services.orm
+        onWillDestroy(() => {
+            this.closed = true
+            const ref = this.state.check?.reference
+            if (ref) orm.call("connect.user", "telnyx_cancel_verification", [ref]).catch(() => {})
+        })
         this.title = _t("Number details")
     }
 
@@ -49,6 +56,16 @@ export class NumberCard extends Component {
 
     async documentAction(doc, create = false) {
         const {id} = this.state.card.partner
+        if (this.state.card.verifyDocuments && !create) {
+            if (this.state.check || this.state.working) return
+            const selection = await this.orm.call("connect.user", "telnyx_verification_selection", [id, doc.key])
+            this.dialog.add(SelectCreateDialog, {
+                title: doc.label, resModel: selection.model, domain: selection.domain,
+                multiSelect: false, noCreate: true,
+                onSelected: ([target]) => this.confirmCheck(id, doc, target),
+            })
+            return
+        }
         const action = await this.orm.call("connect.user", "telnyx_contact_action", [id, doc.key, create])
         if (action.domain) {
             this.dialog.add(SelectCreateDialog, {
@@ -58,6 +75,47 @@ export class NumberCard extends Component {
             })
         } else {
             return this.open(action.model, action.id, action.context)
+        }
+    }
+
+    confirmCheck(partner, doc, target) {
+        if (this.closed || !target || this.state.working || this.state.check) return
+        this.dialog.add(ConfirmationDialog, {
+            title: _t("Confirm access to the caller's phone"),
+            body: _t("Has the caller asked to open this record and agreed to receive a verification text? Telnyx may charge for the SMS. Never ask for the SMS code."),
+            confirmLabel: _t("Send verification text"),
+            confirm: async () => {
+                if (this.closed || this.state.working || this.state.check) return
+                this.state.working = true
+                try {
+                    const check = await this.orm.call("connect.user", "telnyx_begin_verification",
+                        [partner, doc.key, target, true])
+                    this.state.check = {...check, label: doc.label}
+                    this.state.notice = ""
+                } finally {
+                    this.state.working = false
+                }
+            },
+        })
+    }
+
+    async finishCheck(cancel = false) {
+        const check = this.state.check
+        if (!check || this.state.working) return
+        this.state.working = true
+        try {
+            const method = cancel ? "telnyx_cancel_verification" : "telnyx_open_verified"
+            const result = await this.orm.call("connect.user", method, [check.reference])
+            if (check !== this.state.check || this.closed) return
+            if (result.waiting) {
+                this.state.notice = _t("Waiting for the caller. The code expires after five minutes.")
+                return
+            }
+            this.state.check = null
+            this.state.notice = ""
+            if (!cancel) await this.open(result.model, result.id)
+        } finally {
+            this.state.working = false
         }
     }
 

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="verify_caller" name="Confirm phone access">
+        <html lang="en">
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <meta name="robots" content="noindex, nofollow"/>
+                <title>Confirm your phone · Connect</title>
+                <style>
+                    * { box-sizing: border-box }
+                    body { margin: 0; background: #f3f6f7; color: #172f34; font: 16px/1.45 system-ui, sans-serif }
+                    main { width: min(460px, 100%); margin: clamp(0px, 6vh, 60px) auto; padding: 16px }
+                    article { border-radius: 20px; background: #fff; padding: clamp(20px, 6vw, 36px);
+                              border: 1px solid #d5e0df; box-shadow: 0 8px 32px #1237350a }
+                    header { color: #006451; font-size: 13px; font-weight: 720; letter-spacing: .06em }
+                    header span { display: inline-block; padding: 4px 10px; background: #e4f6ed; border-radius: 6px }
+                    h1 { font-size: clamp(25px, 6vw, 30px); letter-spacing: -.03em; margin: 18px 0 6px; line-height: 1.15 }
+                    p { margin: 10px 0 20px; color: #445960 }
+                    label { display: block; font-size: 15px; font-weight: 650; margin: 16px 0 6px }
+                    input:not([type=checkbox]) { border: 1px solid #8a9e9f; border-radius: 9px; display: block;
+                        font: 19px/1.5 ui-monospace, monospace; padding: 10px 12px; width: 100%; letter-spacing: .08em }
+                    input:focus-visible, button:focus-visible { outline: 3px solid #52b290; outline-offset: 3px }
+                    input::placeholder { color: #849397; font-size: 16px }
+                    label.agreement { font-size: 14px; font-weight: 440; display: flex; gap: 10px; align-items: flex-start }
+                    input[type=checkbox] { width: 19px; height: 19px; margin: 1px 0; accent-color: #006451; flex-shrink: 0 }
+                    button { background: #006451; border: 0; border-radius: 10px; padding: 14px 18px; width: 100%;
+                             cursor: pointer; margin-top: 16px; color: white; font: 650 16px system-ui, sans-serif }
+                    button:hover { background: #004e41 }
+                    aside { font-size: 14px; padding: 12px 14px; color: #624210; background: #fff5dc; border-radius: 9px }
+                    [role=alert] { color: #a73228; font-size: 15px; margin-top: 15px }
+                    footer { margin: 18px 8px; text-align: center; color: #526669; font-size: 13px }
+                </style>
+            </head>
+            <body>
+                <main>
+                    <article>
+                        <header><span>CONNECT</span></header>
+                        <t t-if="result == 'accepted'">
+                            <h1>Phone confirmed</h1>
+                            <p>You can close this page. Tell the employee you have finished.</p>
+                            <aside>Keep the SMS code private. Your confirmation applies only to this request.</aside>
+                        </t>
+                        <t t-else="">
+                            <h1>Confirm your phone</h1>
+                            <p>Continue only if you called us and asked the employee to look up a record.</p>
+                            <aside>Never read the SMS code aloud or send it to the employee. Enter it only on this page.</aside>
+                            <div t-if="result == 'failed'" role="alert">
+                                We could not confirm the request. Check both entries and the time limit.
+                            </div>
+                            <form method="post" action="/telnyx/verify" autocomplete="off">
+                                <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                <label for="reference">Reference from the employee</label>
+                                <input id="reference" name="reference" type="text" autocapitalize="characters"
+                                       spellcheck="false" maxlength="24" required="required" placeholder="XXXXX-XXXXX"/>
+                                <label for="code">Code from the text message</label>
+                                <input id="code" name="code" type="password" inputmode="numeric" pattern="[0-9]{6,10}"
+                                       autocomplete="one-time-code" maxlength="10" required="required"/>
+                                <label class="agreement">
+                                    <input type="checkbox" name="confirmed" value="yes" required="required"/>
+                                    <span>I want the employee handling this call to open the record we discussed.</span>
+                                </label>
+                                <button type="submit">Confirm my phone</button>
+                            </form>
+                        </t>
+                    </article>
+                    <footer>This check cannot approve a payment or change your account.</footer>
+                </main>
+            </body>
+        </html>
+    </template>
+</odoo>

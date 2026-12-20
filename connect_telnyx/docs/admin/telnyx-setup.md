@@ -1457,6 +1457,41 @@ Check the document's customer or work contact, employee access and selected
 companies if records are missing. A matching telephone number alone never
 adds a business record to the list.
 
+### Require phone confirmation for related records
+
+The optional **Caller verification** policy applies across this installation
+to existing records opened from **Number details** in the Telnyx web phone.
+It leaves standard Odoo permissions, other entry points and the creation
+of new records unchanged. Confirmation is an additional check of possession.
+SMS can be forwarded. It cannot establish identity or approve a payment,
+account change or document release.
+
+1. Configure a dedicated [Telnyx Verify SMS profile](https://developers.telnyx.com/docs/identity/verify).
+   Set an enforced positive daily spend limit, allow only the countries you
+   serve and configure 6–10 digits. Each delivery may be billed. Use a
+   [branded template](https://developers.telnyx.com/docs/identity/verify/custom-templates)
+   with the company's fixed HTTPS verification address and a warning to
+   keep the code private. Do not put codes or references in a URL.
+2. Authorize this Odoo installation. Enable signed Telnyx callbacks and
+   set the Connect API URL to the public HTTPS origin. Confirm that the
+   reverse proxy serves **/telnyx/verify** without logging request bodies.
+   In **Telnyx → Settings → Telnyx API → Caller verification**, enter the
+   existing profile ID and enable the policy. Keep the displayed address
+   available to employees. The form becomes available when configured.
+3. Use a test contact with one unique number and an assigned inbound company.
+   Answer in the employee's web phone. Check that the employee can already
+   read the chosen document. Have the caller confirm a test request on their
+   own device. Test expiry, cancellation and an unrelated contact.
+
+The web phone blocks access through this path when it cannot match the
+employee, phone, current company, signed active call, contact or record.
+The same applies after reauthorization clears the Verify profile. Configure
+the new profile explicitly. The employee must confirm consent for each SMS.
+An existing STOP blocks delivery. Wait a minute before resending. Limits
+are three requests per number and twelve per employee in a rolling hour.
+The code expires within five minutes and allows three attempts. A successful
+check is valid for one open within the remaining time, for at most 60 seconds.
+
 ## Set up a practice phone
 
 Create a separate Connect employee for training. In the Telnyx page keep

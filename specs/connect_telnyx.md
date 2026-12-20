@@ -1881,6 +1881,29 @@ Refreshing a price retains line identities. Local cancellation never sends a
 carrier DELETE. Neutralization or reauthorization disables reservations and
 contact lookups and clears company lookup caches.
 
+### Caller approval for existing related records (ADR-099)
+
+With `connect.settings.telnyx_verify_documents` enabled, reject direct
+`telnyx_contact_action` reads. Creation and ordinary Odoo access are unchanged.
+The operator selects a single result from `telnyx_verification_selection`.
+`telnyx_begin_verification` requires explicit consent, the matched employee,
+one signed incoming browser leg, a unique caller and an exact document
+relationship under the activated company's read rules. Persist the pending
+request on `connect.channel`. Enforce profile budget, SMS country, code length,
+opt-outs and request limits. Issue a [Verify SMS](https://developers.telnyx.com/api-reference/verify/trigger-sms-verification)
+after commit, without a custom code or automatic retry.
+
+Public GET/POST `/telnyx/verify` serves an isolated, non-cacheable HTML form.
+Require CSRF, a random reference, explicit confirmation and a numeric code.
+Match a keyed reference digest and [submit by verification ID](https://developers.telnyx.com/api-reference/verify/verify-verification-code-by-id).
+Require the exact accepted phone. Never persist or render the code. No public
+route reads or sends a document. `telnyx_open_verified` revalidates the
+employee, active leg, company, phone, bridge, record identity and record rules
+before consuming a one-use grant. Expire after three rejected attempts,
+five minutes total or 60 seconds after acceptance, whichever comes first.
+Cancellation and hangup erase pending data. The five-minute cleanup removes
+stale requests and hour-old rate counters. Neutralization erases any challenges.
+
 ### Contact line checks (ADR-098)
 
 `res.partner.action_telnyx_check_phone` and `action_telnyx_check_mobile`
