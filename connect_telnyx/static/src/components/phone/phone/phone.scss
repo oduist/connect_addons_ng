@@ -1,256 +1,218 @@
-.o_root_connect_phone {
-  $color-white: #ffffff;
-  $color-red: #d92929;
-  $color-gray: #90a0af;
-  $color-gray-medium: #c7c8c8ef;
-  $color-gray-light: #e9ecef;
-  $color-green-light: #41ff00;
-  $color-orange: #ffa500;
+.o_root_connect_phone.o_tnx_phone {
+  $ink: #232938;
+  $muted: #596377;
+  $line: #e3e6ee;
+  $soft: #f2f4f8;
+  $accent: #674361;
 
-  width: 326px;
-  max-width: 100vw;
-  height: 546px;
-  max-height: 100dvh;
-  overflow: hidden;
   position: fixed;
-  background-color: $color-white;
-  border-radius: 6px;
-  border: $o-brand-odoo 1px solid;
-  display: flex;
   bottom: 0;
-  font-size: 12px;
-  flex-flow: column nowrap;
   z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  width: 356px;
+  max-width: 100vw;
+  height: 548px;
+  max-height: 100dvh;
+  overflow: auto;
+  border: 0;
+  border-radius: 16px;
+  box-shadow: 0 12px 48px rgba(27, 21, 41, .22), 0 2px 8px rgba(27, 21, 41, .12);
+  background: white;
+  color: $ink;
+  font-size: 14px;
 
-  .flex-container {
-    display: flex;
-    justify-content: space-around;
+  button:focus-visible, select:focus-visible {
+    outline: 2px solid #337dc5;
+    outline-offset: -2px;
   }
-
-  .flex-item {
-    flex: 1;
-  }
-
+  button:disabled { opacity: .5; cursor: default; }
   .o_header_phone {
-    border-radius: 4px 4px 0 0;
-    position: relative;
-    background-color: $o-brand-odoo;
-    color: $color-white;
-    width: 100%;
-    height: 25px;
-
+    flex: none;
+    height: auto;
+    background: #443348;
+    color: white;
     .o_header_content {
-      font-size: 12px;
-      display: inline-flex;
-      color: $color-white;
-      margin-left: 5px;
-      margin-top: 5px;
-      width: 97%;
-      cursor: default;
-    }
-
-    .fa {
-      margin-top: 2px;
-    }
-
-    .o_header_title {
-      margin-left: 5px;
-    }
-
-    button.o_tnx_health, button.o_tnx_picture {
-      display: inline-flex;
-      gap: 5px;
+      display: flex;
       align-items: center;
-      border: none;
-      color: white;
-      border-radius: 4px;
-      font-size: 11px;
-      padding: 1px 5px;
-      background: rgba(0,0,0,.2);
-      margin: -2px 3px 0;
-      .fa { margin: 0; }
-      &:hover { background: rgba(0,0,0,.38); }
+      gap: 8px;
+      min-height: 46px;
+      padding: 6px 10px 6px 16px;
+      cursor: move;
+      user-select: none;
     }
-
+    .o_header_title { line-height: 1.2; }
+    button {
+      background: transparent;
+      color: white;
+      border: 0;
+      min-width: 30px;
+      min-height: 30px;
+      border-radius: 8px;
+      &:hover { background: rgba(255,255,255,.16); }
+    }
     button.o_tnx_health {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      background: rgba(255,255,255,.1);
       margin-left: auto;
       .fa { font-size: 8px; color: #ffce68; }
       &[data-status="ready"] .fa { color: #78ebc5; }
       &[data-status="error"] .fa, &[data-status="offline"] .fa { color: #ffa89f; }
-      &[data-status="practice"] { background: #ffda8b; color: #50370d; font-weight: 600; .fa { color: #83550b; } }
+      &[data-status="practice"] { background: #ffda8b; color: #50370d; .fa { color: #83550b; } }
     }
+  }
 
-    .o_header_close {
-      margin-left: 6px;
-      margin-right: 2px;
-      cursor: pointer;
+  .o_dial_panel {
+    display: flex;
+    flex: none;
+    background: white;
+    height: auto;
+    button {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 5px;
+      border: none;
+      background: transparent;
+      color: $muted;
+      &:where(:hover:not(:disabled)) { background: $soft; }
+      .fa { font-size: 18px; }
+    }
+  }
+  .o_phone_tabs {
+    border-bottom: 1px solid $line;
+    padding: 0 6px;
+    button {
+      flex-direction: column;
+      min-height: 58px;
+      font-size: 12px;
+      line-height: 1.2;
+      padding: 6px 1px;
+      span { max-width: 100%; overflow-wrap: anywhere; }
+      &.active { color: $accent; font-weight: 600; box-shadow: inset 0 -3px $accent; }
     }
   }
 
   .o_body_phone {
     display: flex;
-    flex-flow: column nowrap;
+    flex-direction: column;
     overflow: auto;
-
     .o_phone_number_content {
-      padding: 5px 10px;
-      position: relative;
-      border-bottom: 1px solid $o-brand-odoo;
-
+      flex: none;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      margin: 14px 16px 8px;
+      min-height: 48px;
+      border: 1px solid #d5d9e3;
+      border-radius: 10px;
+      &:focus-within { border-color: $accent; box-shadow: 0 0 0 2px #efe8ef; }
       .o_phone_number_input {
-        color: $o-brand-odoo;
         min-width: 0;
-        font-size: 16px;
-        font-weight: 600;
-        border: none;
         flex: 1;
-        width: 100%;
-
-        :focus {
-          outline: none;
-          box-shadow: none;
-          border-color: transparent;
-        }
+        font-size: 18px;
+        border: 0;
+        outline: none;
+        background: transparent;
+        color: $ink;
+        &::placeholder { font-size: 15px; color: $muted; }
       }
-
-      .o_phone_number_back {
-        cursor: pointer;
-        font-size: 20px;
-        position: absolute;
-        padding-right: 7px;
-        right: 0;
-        color: $o-brand-odoo;
-        top: 10px;
+      button {
+        border: 0;
+        color: $muted;
+        background: transparent;
+        min-width: 32px;
+        height: 34px;
+        font-size: 17px;
+        &:hover { background: $soft; }
       }
     }
-
-    .o_suggestion {
-      height: 369px;
-      overflow: auto;
-
-      .o_contact_table {
-        tr {
-          border-bottom: 1px solid $o-brand-odoo;
-
-          &:hover {
-            background-color: $color-gray-light;
-            cursor: pointer;
-          }
-        }
-
-        .o_contact_avatar {
-          margin: 5px;
-          width: 50px;
-          height: 50px;
-
-          img {
-            border-radius: 50%;
-          }
-        }
-
-        .o_contact_info {
-          cursor: default;
-          font-size: 15px;
-          color: $o-brand-odoo;
-          width: 176px;
-
-          .o_contact_phone {
-            margin-left: 5px;
-          }
-        }
-
-        .o_contact_call_button {
-          width: 60px;
-
-          .phone_call_contact {
-            width: 35px;
-            height: 30px;
-          }
-
-          button {
-            color: $o-brand-odoo;
-            border: none;
-            background: transparent;
-
-            .fa {
-              font-size: 25px;
-            }
-          }
-        }
-      }
+    .o_tnx_country {
+      width: 55px;
+      height: 32px;
+      border: 0;
+      border-right: 1px solid $line;
+      background: white;
+      color: $accent;
+      font-weight: 600;
     }
-
     .o_keypad {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 3px;
-      padding: 6px;
+      gap: 8px;
+      padding: 6px 16px;
       .o_keypad_button {
-        color: $o-brand-odoo;
-        display: inline-flex;
+        display: flex;
         justify-content: center;
         flex-direction: column;
         align-items: center;
         gap: 3px;
         line-height: 1;
-        height: 72px;
-        font-size: 34px;
+        height: clamp(42px, calc(25dvh - 73px), 64px);
+        font-size: 27px;
+        font-variant-numeric: tabular-nums;
+        color: $ink;
+        border: 0;
+        border-radius: 12px;
+        background: $soft;
         small {
           font-size: 10px;
           min-height: 10px;
-          letter-spacing: 1px;
-          color: #65566b;
+          font-weight: 600;
+          letter-spacing: 1.5px;
+          color: $muted;
         }
-        border: none;
-        background: transparent;
-        border-radius: 5px;
-
-        &:hover {
-          background: $color-gray-light
-        }
+        &:hover { background: #e8e4ed; }
+        &:active { background: #dbd1e0; }
+      }
+      &.o_tnx_dtmf .o_keypad_button { height: clamp(42px, calc(25dvh - 89px), 48px); }
+      &.o_tnx_small_keys {
+        gap: 4px;
+        .o_keypad_button { height: 36px; flex-direction: row; font-size: 20px; gap: 6px; }
       }
     }
-
-    .o_tnx_small_keys .o_keypad_button {
-      height: 39px;
-      flex-direction: row;
-      font-size: 21px;
-      gap: 6px;
-    }
-
-    .o_tnx_country {
-      width: 55px;
-      padding: 5px 0;
-      color: $o-brand-odoo;
-      font-weight: 600;
-      background: #f5f3f6;
-      border: 0;
-      border-radius: 4px;
-    }
-
     &.o_tnx_results {
       flex: 1 1 0;
-      min-height: 0;
-      .o_dial_contact_list {
-        height: auto;
-      }
+      min-height: 64px;
+      .o_dial_contact_list { height: auto; }
       .o_contact_table {
         width: 100%;
         table-layout: fixed;
-        td.o_contact_avatar, td.o_contact_call_button { width: 55px; }
-        .o_contact_avatar img { width: 35px; height: 35px; }
-        .o_contact_info {
-          padding-block: 4px;
-          font-size: 14px;
-          overflow-wrap: anywhere;
-          cursor: pointer;
-        }
-        .o_tnx_status { color: #655d66; font-size: 11px; }
+        td.o_contact_avatar, td.o_contact_call_button { width: 56px; }
+        .o_contact_avatar img { width: 36px; height: 36px; }
+        .o_contact_info { padding-block: 6px; overflow-wrap: anywhere; color: $ink; }
+        .o_tnx_status { color: $muted; font-size: 12px; }
         .o_tnx_dnd, .o_tnx_busy { color: #a64b13; }
         .o_tnx_online { color: #097347; }
       }
     }
-
+    .o_tnx_empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 48px 24px;
+      gap: 8px;
+      color: $muted;
+      strong { font-size: 16px; color: $ink; }
+      .fa { font-size: 28px; }
+    }
+    .o_history_list, .o_favorites_list {
+      height: auto;
+      .partner-icon { border: 0; }
+      .o_history_info { color: $ink; }
+      .o_history_info .info-card { width: clamp(130px, calc(100vw - 130px), 218px); }
+      .o_history_table tr td:hover { background: transparent; }
+    }
+    tr { border-bottom: 1px solid $line; }
+    tr:hover { background: $soft; }
     // In call style
     .o_tnx_briefing {
       flex-shrink: 0;
@@ -265,9 +227,12 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      height: 375px;
+      min-height: clamp(150px, calc(100dvh - 250px), 294px);
+      padding-block: 12px;
+      overflow-wrap: anywhere;
 
       .o_partner_link {
+        max-width: 100%;
         display: flex;
         flex-direction: column;
         align-items: center;
@@ -275,17 +240,25 @@
       }
 
       .o_partner_avatar {
-        width: 100px;
-        height: 100px;
+        margin-bottom: 10px;
+        width: 84px;
+        height: 84px;
         border-radius: 50%;
       }
 
       .o_partner_name {
         font-size: 18px;
-        color: $o-brand-odoo;
+        color: $ink;
         text-align: center;
       }
 
+      .o_tnx_caller { font-size: 21px; font-weight: 600; }
+      .o_tnx_timer {
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+        color: $muted;
+        margin-top: 6px;
+      }
       .custom-whatsapp {
           margin-right: 5px;
           color: #70bd53;
@@ -293,106 +266,47 @@
     }
   }
 
-  .o_dial_panel_position {
-    border-top: 1px solid $color-gray;
-    border-radius: 0 0 6px 6px;
-  }
 
-
-  .o_phone_lines_position {
-    bottom: 0;
-    position: fixed;
-    border-top: 1px solid $color-gray;
-    color: $o-brand-odoo;
-    justify-content: center;
-    font-size: 20px;
-    text-align: center;
-
-    div.active {
-      background: radial-gradient(transparent, $color-gray-medium);
-    }
-
-    .line-1 {
-      border-right: 1px solid #90a0af;
-    }
-
-    .col-6 {
-      padding-top: 5px;
-      cursor: pointer;
-    }
-
-    .inactive {
-      cursor: auto;
-    }
-
-    button.active {
-      color: $color-green-light;
-    }
-
-    button.hold {
-      color: $color-orange;
-    }
-  }
-
-  .o_phone_tabs {
-    border-bottom: 1px solid $o-brand-odoo;
-
-    .active {
-      background: radial-gradient(transparent, $color-gray-medium);
-    }
-  }
-
-  .o_dial_panel {
-    justify-content: center;
-    background-color: $color-gray-light;
-    display: flex;
-    height: 40px;
-    width: 100%;
-    flex-flow: row wrap;
-
-    button {
-      color: $o-brand-odoo;
-      border: none;
-      background: transparent;
-
-      .fa {
-        font-size: 30px;
-      }
-    }
-
-    .active {
-      background: radial-gradient(transparent, $color-gray-medium);
-    }
-  }
-
-  .mt-auto {
+  .o_tnx_footer {
+    flex: none;
+    padding: 10px 16px 16px;
     .o_dial_panel {
+      gap: 8px;
       button {
-        margin-top: 2px;
-
-        .call, .reject-call {
-          font-size: x-large;
-          border-radius: 50%;
-          padding: 5px;
-          color: #fefefe;
+        min-height: 44px;
+        border-radius: 12px;
+        background: $soft;
+        &:where(:hover:not(:disabled)) { background: #e8e4ed; }
+        &.active, &[aria-pressed="true"] { background: $accent; color: white; }
+        &.o_tnx_action {
+          flex: 1;
+          color: white;
+          min-height: 48px;
+          font-weight: 600;
+          font-size: 16px;
+          gap: 8px;
+          i { font-size: 21px; }
+          &:hover { filter: brightness(.9); }
         }
-
-        .call {
-          background: #70bd53;
-        }
-
-        .reject-call {
-          background: $color-red;
-        }
+        &.o_tnx_call { background: #087958; }
+        &.o_tnx_end { background: #bf3543; }
       }
     }
-  }
-
-  button:focus, input:focus {
-    outline: none;
+    .o_optional_dial_panel_position:not(:empty) {
+      margin-bottom: 10px;
+      gap: 4px;
+      button {
+        flex-direction: column;
+        font-size: 11px;
+        min-height: 52px;
+        padding: 6px 0;
+        line-height: 1.15;
+        span { max-width: 100%; overflow-wrap: anywhere; }
+      }
+    }
+    .o_dial_panel_position button:not(.o_tnx_action) { flex: 0 0 48px; }
   }
 }
-
 .o_hide {
   display: none !important;
 }
@@ -407,7 +321,7 @@
     width: 60px;
   }
 }
-.o_root_connect_phone {
+.o_root_connect_phone.o_tnx_phone {
   .o_tnx_waiting {
     background: #f5f4f7;
     border-bottom: 1px solid #ddd8df;
@@ -432,7 +346,7 @@
   }
 }
 
-.o_root_connect_phone {
+.o_root_connect_phone.o_tnx_phone {
   .o_tnx_remote {
     display: flex;
     flex-direction: column;
@@ -440,7 +354,7 @@
     background: white;
     color: #333;
     font-size: 14px;
-    height: calc(100% - 25px);
+    height: calc(100% - 46px);
     overflow: auto;
   }
   &.o_tnx_remote_active > :not(.o_header_phone):not(.o_tnx_remote) {

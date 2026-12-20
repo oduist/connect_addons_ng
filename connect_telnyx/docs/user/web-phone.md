@@ -1,4 +1,15 @@
-# Hold and resume a call
+# Telnyx web phone
+
+Use **Keypad** to enter a name or number. Choose the calling device to
+the left of **Call** or mute the ringer on the right. **Contacts** searches
+the directory. Star a number in **History** to keep it in **Favorites**.
+**Agenda** opens scheduled calls.
+
+During a call, select **DTMF** to enter digits for a voice menu and **Call**
+to return to the caller. **Mute** controls your microphone. **Add** starts
+a second call and **Forward** opens the transfer directory when available.
+
+## Hold and resume a call
 
 In the Telnyx web phone, answer the call and select **Hold** (pause icon).
 Wait for **On hold** in the header. Your microphone is muted and the

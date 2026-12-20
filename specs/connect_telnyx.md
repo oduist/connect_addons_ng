@@ -1232,6 +1232,14 @@ for the native selection dialog or context for the creation form. Unknown
 keys, stale contacts and forbidden actions raise the same access error.
 The frontend uses normal Odoo views and reloads the card after closing.
 
+## Web phone controls
+
+The Telnyx OWL phone scopes its layout to `.o_tnx_phone`. The first tab
+switches from Keypad to Call during a conversation. DTMF opens the in-call
+keypad. Device selection and ringer mute flank the idle Call button.
+Active calls expose microphone mute separately from ringer mute. Favorites
+uses a null initial value until the first search returns.
+
 ## Practice and web phone readiness (ADR-075)
 
 `connect.user.telnyx_practice` excludes primary SIP and browser phones,

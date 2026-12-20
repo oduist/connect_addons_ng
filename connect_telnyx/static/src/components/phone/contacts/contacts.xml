@@ -4,10 +4,16 @@
     <t t-name="connect_telnyx.contacts" owl="1">
         <div>
             <div t-attf-class="{{ state.isContactMode ? '' : 'o_hide' }} o_phone_number_content">
-                <input class="o_phone_number_input" t-att-placeholder="isForward ? 'Employee name or extension' : 'Enter name or number'" t-ref="contact-input" t-on-keyup="_onSearchContact" autocomplete="off"/>
-                <div aria-label="Clear" class="fa fa-times-circle o_phone_number_back" role="img" title="Clear" t-on-click="_onClickClearSearchContact"/>
+                <input aria-label="Search contacts" class="o_phone_number_input" t-att-placeholder="isForward ? 'Employee name or extension' : 'Enter name or number'" t-ref="contact-input" t-on-keyup="_onSearchContact" autocomplete="off"/>
+                <button aria-label="Clear" class="fa fa-times-circle o_phone_number_back" title="Clear" t-on-click="_onClickClearSearchContact"/>
             </div>
             <div class="o_dial_contact_list">
+                <div t-if="state.isContactMode and !searchQuery" class="o_tnx_empty">
+                    <i class="fa fa-search" aria-hidden="true"/>
+                    <strong>Search contacts</strong>
+                    <span t-if="isForward">Enter an employee name or extension.</span>
+                    <span t-else="">Enter a name, extension or phone number.</span>
+                </div>
                 <table class="o_contact_table">
                     <!-- Users -->
                     <t t-foreach="state.users" t-as="user" t-key="user.id">
