@@ -637,7 +637,8 @@ or authorize access to documents.
 
 When you compose an SMS or MMS from the saved contact, check **To**.
 The number you see is the one used for this message. Editing it leaves the
-contact unchanged. Clearing it stops sending. A number outside the saved
+contact unchanged. Clearing it hides **Send** until you enter a number.
+A number outside the saved
 phone and mobile fields gets a reminder to verify the destination.
 For a saved number the composer reuses available line guidance without a
 new paid request. An uncertain line type is a warning. A current opt-out

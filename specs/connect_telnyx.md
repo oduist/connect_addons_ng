@@ -2131,7 +2131,8 @@ when the company disables carrier checks. Require the exact saved number
 under existing contact read rules. Exclude unsaved edits and unrelated
 companies. In single-recipient Telnyx mode `sms.composer._telnyx_recipient`
 uses the visible `recipient_single_number_itf` and the target record's
-country. Do not silently restore a cleared number or rewrite the contact.
+country. Hide Send on an empty destination and reject submission on the server.
+Do not silently restore a cleared number or rewrite the contact.
 Show line guidance only for the matching saved number and authorized role.
 An unmatched edit gets a generic destination warning. The provider send
 methods recheck opt-outs independently of the composer's preview.

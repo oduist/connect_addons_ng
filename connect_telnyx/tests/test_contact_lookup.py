@@ -165,8 +165,13 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
             self.assertEqual(send.call_args.args[0], self.contact.mobile)
             self.assertEqual(self.contact.phone, '(202) 555-0137')
             wizard.recipient_single_number_itf = ''
+            self.assertTrue(wizard.telnyx_text_blocked)
+            self.assertIn('Enter a recipient', wizard.telnyx_text_warning)
             with self.assertRaises(UserError):
                 wizard.action_send_sms()
+            wizard.recipient_single_number_itf = self.number
+            self.assertFalse(wizard.telnyx_text_blocked)
+            self.assertIn('unlikely', wizard.telnyx_text_warning)
             send.assert_called_once()
         self.api.assert_called_once()
 

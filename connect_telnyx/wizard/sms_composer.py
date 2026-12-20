@@ -47,8 +47,13 @@ class SendSMS(models.TransientModel):
         for wizard in self:
             wizard.telnyx_text_warning = False
             wizard.telnyx_text_blocked = False
-            if (not wizard.telnyx_can_attach or not wizard.comment_single_recipient
-                    or wizard.res_model != 'res.partner' or not self.env.user.has_group(USER)):
+            if not wizard.telnyx_can_attach or not wizard.comment_single_recipient:
+                continue
+            if not (wizard.recipient_single_number_itf or '').strip():
+                wizard.telnyx_text_blocked = True
+                wizard.telnyx_text_warning = 'Enter a recipient number. No message will be sent to a cleared number.'
+                continue
+            if wizard.res_model != 'res.partner' or not self.env.user.has_group(USER):
                 continue
             contact = self.env['res.partner'].browse(wizard.res_id).exists()
             if (not contact or not contact.has_access('read') or not contact.active

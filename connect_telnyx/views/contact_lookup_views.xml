@@ -49,7 +49,7 @@
                                    nolabel="1" colspan="2" class="text-muted"/>
                         </group>
                     </group>
-                    <div class="text-muted">
+                    <div class="text-muted" invisible="not (telnyx_can_check_phone or telnyx_can_check_mobile or telnyx_phone_check or telnyx_mobile_check)">
                         Carrier results are reused until midnight UTC. These checks do not verify ownership,
                         message delivery, WhatsApp or RCS availability, or permission to send.
                     </div>
