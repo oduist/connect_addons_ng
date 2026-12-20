@@ -35,7 +35,8 @@ the whole width back to the page.
 Type the name of a button or a phrase in the search box. Matching module
 names keep their whole list. Matching page titles open from the top.
 From two characters onward the reader also looks inside other pages and
-shows the first match in each section. Case and extra spaces do not matter.
+shows the first match in each section. Matches in headings come before
+mentions in paragraphs. Case and extra spaces do not matter.
 
 Click an excerpt to jump to the highlighted passage. Press **Enter** for
 the first result or **Esc** to clear the search. Use your browser's find

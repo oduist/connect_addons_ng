@@ -63,7 +63,18 @@ function sectionHits(blocks, query) {
             after: block.text.slice(end, end + 54) + (block.text.length > end + 54 ? "…" : ""),
         });
     }
-    return hits;
+    return hits.sort((a, b) => hitRank(a) - hitRank(b));
+}
+
+function hitRank(hit) {
+    if (hit.title) {
+        return 3;
+    }
+    return hit.before || hit.after ? 2 : 1;
+}
+
+function pageRank(page) {
+    return page.hits.length ? hitRank(page.hits[0]) : 0;
 }
 
 export function searchGuide(index, term) {
@@ -80,8 +91,9 @@ export function searchGuide(index, term) {
             }
         }
         if (pages.length) {
+            pages.sort((a, b) => pageRank(a) - pageRank(b));
             matches.push({id: mod.id, title: mod.title, pages});
         }
     }
-    return matches;
+    return matches.sort((a, b) => pageRank(a.pages[0]) - pageRank(b.pages[0]));
 }

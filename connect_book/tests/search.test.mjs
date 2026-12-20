@@ -46,6 +46,19 @@ test("matching is literal, case insensitive and Unicode aware", () => {
     assert.deepEqual(find("([)"), []);
 });
 
+test("direct heading matches precede mentions in earlier pages or modules", () => {
+    const extended = indexGuide([...modules, {id: "review", title: "Reviews", pages: [
+        {id: "overview", title: "Overview", html: [{text: "Use AI Call Quality", heading: true}]},
+        {id: "metrics", title: "Metrics", html: [
+            {text: "View AI Call Quality."}, {text: "AI Call Quality", heading: true},
+        ]},
+    ]}], (blocks) => blocks);
+    const results = searchGuide(extended, "ai call quality");
+    assert.deepEqual(results.map((m) => m.id), ["review", "phone"]);
+    assert.deepEqual(results[0].pages.map((p) => p.id), ["metrics", "overview"]);
+    assert.equal(results[0].pages[0].hits[0].position, 1);
+});
+
 test("each reader searches only its own response and keeps excerpts short", () => {
     const other = indexGuide([{id: "admin", title: "Setup", pages: [
         {id: "setup", title: "Installation", html: [{text: "x".repeat(90) + "admin secret" + "y".repeat(90)}]},

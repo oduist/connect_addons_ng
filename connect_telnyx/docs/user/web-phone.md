@@ -508,16 +508,20 @@ The **AI intake** section on a recording shows the topic and any confirmed
 product, quantity, date, outcome and next step. Verify the values before
 acting on them. A requested date does not reserve a calendar slot.
 
+### AI Call Quality
+
 Open **Telnyx → AI Call Quality** to review your calls. Choose a row to
 see **AI voice quality** and **Response times and turns** above the call
 details. The regular Calls list keeps this information on the **Telnyx**
 tab. Filter by loops, errors, timeouts, unlinked assistants or failed tasks.
 Group by version or enable **Version** in the list's column selector.
+
 **First** shows time to first speech. P50 (median) and P95
 measure response time in milliseconds within one call. A high P95 can
 reveal a slow reply even when most replies were fast. Open the call for
 additional timing, turn counts and provider failures. **Unknown** means
 Telnyx could not assess the task. This assessment does not close Odoo tasks.
+
 Compare **Telnyx** with the **Callback** column. A **Succeeded** call can
 still have an **Open** callback if the assistant registered the request
 and a person still needs to call. Open the call and choose **View callback**

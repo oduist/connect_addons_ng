@@ -200,7 +200,9 @@ caller, not just these routes.
 component-local text index from the current book using an inert template.
 Keep module and page title matches. From two characters onward, search
 other pages by normalized literal text and return one escaped excerpt per
-matching section. The target is a block position, independent of repeated
+matching section. Rank names first, then whole headings, partial headings
+and body mentions, preserving navigation order for ties. The target is
+a block position, independent of repeated
 heading IDs. Enter opens the first result and Escape clears the query.
 On narrow screens the Contents control toggles the list, which collapses
 after a selection. The index never crosses books, issues network requests

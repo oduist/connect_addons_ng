@@ -54,10 +54,16 @@ export class BookApp extends Component {
     }
 
     get activePage() {
+        // Keep the markup object stable while the user changes the search or
+        // opens the mobile contents list. A replacement discards the highlight.
+        if (this.renderedPage?.id === this.state.activeId) {
+            return this.renderedPage;
+        }
         for (const mod of this.state.modules) {
             const page = mod.pages.find((p) => p.id === this.state.activeId);
             if (page) {
-                return { ...page, body: markup(page.html) };
+                this.renderedPage = { ...page, body: markup(page.html) };
+                return this.renderedPage;
             }
         }
         return null;
@@ -86,7 +92,7 @@ export class BookApp extends Component {
         if (!known) {
             return;
         }
-        const samePage = this.state.activeId === id;
+        const needsPatch = this.state.activeId !== id || this.state.browsing;
         this.clearHit();
         this.position = position;
         this.state.browsing = false;
@@ -96,7 +102,7 @@ export class BookApp extends Component {
         if (this.contentRef.el) {
             this.contentRef.el.scrollTop = 0;
         }
-        if (samePage) {
+        if (!needsPatch) {
             this.scrollToHeading();
         }
     }
@@ -109,7 +115,7 @@ export class BookApp extends Component {
         if (Number.isInteger(this.position) && this.contentRef.el) {
             const block = this.contentRef.el.querySelectorAll(TEXT_BLOCKS)[this.position];
             block?.classList.add("o_connect_book_hit");
-            block?.scrollIntoView({block: "center"});
+            block?.scrollIntoView({block: block.matches("h1,h2,h3,h4,h5,h6") ? "start" : "center"});
             this.position = null;
         }
         if (this.heading && this.contentRef.el) {

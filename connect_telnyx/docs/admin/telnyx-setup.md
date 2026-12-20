@@ -1854,6 +1854,8 @@ Additional Telnyx charges may apply. Existing summary-only assistants
 continue to use the original group. Inspect **AI intake** on the
 recording. Omitted values remain blank. Private results stay there.
 
+### AI Call Quality
+
 **Collect voice AI quality** requests Telnyx metrics during the normal
 conversation sync, after the provider has generated a report. A missing
 report is retried at most once per 15 minutes while the conversation
