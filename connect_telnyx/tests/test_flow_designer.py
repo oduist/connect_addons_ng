@@ -309,8 +309,26 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertIn('<Gather', str(self.signed(call)._flow_step(token, request)))
         self.assertEqual(call.telnyx_gather_data, {'intake': dict(answers, order='ab01')})
         self.assertNotIn('PRIVATE', call.telnyx_gather_summary)
+        for label in ('Version 1', 'Match → menu', 'Order', 'ab01', 'Items', 'Repair', 'No'):
+            self.assertIn(label, call.telnyx_gather_summary)
         self.assertNotIn('telnyx_gather_summary', call.with_user(self.employee.user).fields_get())
         self.assertIn('<Hangup', str(self.signed(call)._flow_step(token, request)))
+
+    def test_retained_answers_are_literal_and_stay_with_the_original_version(self):
+        self.publish(route(self.ai_node(retain=True), self.menu(), self.box(), END))
+        call, request, _xml = self.enter('retained-order')
+        self.publish(route(END))
+        result = {'status': 'valid', 'result': {'order': '0047 <b>test</b>', 'items': 0, 'repair': True}}
+        data = base64.b64encode(json.dumps(result).encode()).decode()
+        self.signed(call)._flow_step(call.telnyx_flow_cursor['token'], dict(
+            request, Status='valid', Base64Result=data))
+        summary = str(call.telnyx_gather_summary)
+        self.assertIn('Version 1', summary)
+        self.assertIn('Collected → end', summary)
+        self.assertIn('0047 &lt;b&gt;test&lt;/b&gt;', summary)
+        self.assertNotIn('<b>', summary)
+        self.assertIn('>0<', summary)
+        self.assertIn('Yes', summary)
 
     def test_ai_gather_no_retention_and_incomplete_result(self):
         self.publish(route(self.ai_node(), self.menu(), self.box(), END))

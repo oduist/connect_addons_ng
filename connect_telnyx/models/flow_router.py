@@ -1,13 +1,14 @@
 """Route one signed step of a published call flow at a time."""
-import json
 import logging
 import secrets
 from urllib.parse import urljoin
 
+from markupsafe import Markup
+
 from odoo import api, fields, models, tools
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
-from .ai_gather import gather_port, gather_texml, gather_values
+from .ai_gather import answer_card, gather_port, gather_texml, gather_values
 from .flow_graph import RESOURCES
 from .flow_version import ADMIN, VERSION
 from .queue_agent import SIGNED_DOMAIN
@@ -57,13 +58,21 @@ class RoutedCall(models.Model):
     telnyx_flow_cursor = fields.Json(groups=ADMIN, readonly=True, copy=False)
 
     telnyx_gather_data = fields.Json(groups=ADMIN, readonly=True, copy=False)
-    telnyx_gather_summary = fields.Text('AI Gather answers', groups=ADMIN, compute='_gather_summary')
+    telnyx_gather_summary = fields.Html('AI Gather answers', groups=ADMIN, compute='_gather_summary')
 
-    @api.depends('telnyx_gather_data')
+    @api.depends('telnyx_gather_data', 'telnyx_flow_version')
+    @api.depends_context('uid', 'allowed_company_ids', 'lang')
     def _gather_summary(self):
         for call in self:
-            call.telnyx_gather_summary = (json.dumps(call.telnyx_gather_data, ensure_ascii=False, indent=2)
-                                          if call.telnyx_gather_data else False)
+            answers = call.telnyx_gather_data
+            if not isinstance(answers, dict) or not answers:
+                call.telnyx_gather_summary = False
+                continue
+            version = call.telnyx_flow_version._filtered_access('read')
+            nodes = {n['id']: n for n in version.graph or [] if n['type'] == 'ai_gather'}
+            call.telnyx_gather_summary = Markup('').join(
+                answer_card(key, values, nodes.get(key), version)
+                for key, values in answers.items() if isinstance(values, dict) and values)
 
     def _flow_lock(self):
         self.ensure_one()

@@ -185,7 +185,9 @@ inspect its connections. Use **Fit to view** to see all branches.
 means a text answer matched the routing condition. **Collected** means
 the assistant obtained all required answers without a match.
 **Incomplete** handles missing or invalid data. Only administrators
-can see the prompts and any answers saved on the call.
+can see the prompts and any answers saved on the call. If saving was enabled,
+the administrator can check the selected branch on the call's **Telnyx** tab
+even after a new version goes live.
 
 ### Your conversation statistics
 

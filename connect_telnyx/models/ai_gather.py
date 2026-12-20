@@ -4,6 +4,7 @@ import json
 import re
 
 from lxml import etree
+from markupsafe import Markup
 
 from odoo.exceptions import ValidationError
 
@@ -106,3 +107,30 @@ def gather_port(node, values):
     if node.get('match') and values[node['match']].casefold() == node['equals'].strip().casefold():
         return 'matched'
     return 'collected'
+
+
+def answer_card(key, values, node, version):
+    """Render only retained answers. A removed version has no routing label."""
+    header = [key]
+    names = list(values)
+    if node:
+        names = [a['name'] for a in node['answers'] if a['name'] in values]
+        header.append(version.name)
+        if not node.get('match') or isinstance(values.get(node['match']), str):
+            port = gather_port(node, values)
+            label = version.env._('Match') if port == 'matched' else version.env._('Collected')
+            header.append('%s → %s' % (label, node['exits'][port]))
+    items = []
+    for name in names:
+        value = values[name]
+        if isinstance(value, bool):
+            value = version.env._('Yes') if value else version.env._('No')
+        items.append(Markup(
+            '<div class="col-12 col-sm-6 text-break">'
+            '<div class="small text-muted">%s</div>'
+            '<div class="fw-semibold" dir="auto">%s</div></div>') % (
+                name.replace('_', ' ').capitalize(), str(value)))
+    return Markup(
+        '<div class="border rounded p-3 mb-2">'
+        '<div class="small text-muted text-break mb-2">%s</div>'
+        '<div class="row g-2">%s</div></div>') % ('  ·  '.join(header), Markup('').join(items))

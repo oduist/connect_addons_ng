@@ -1711,7 +1711,10 @@ Match exactly the configured keys and types. Limit the encoded result to
 JSON with the same validator. Neither the result nor Base64MessageHistory
 is forwarded to downstream destinations. Only validated answers from
 opted-in nodes go into admin-only connect.call.telnyx_gather_data by node
-ID. The computed telnyx_gather_summary renders them on the call.
+ID. The computed HTML telnyx_gather_summary escapes all answers, keeps
+leading zeros, shows yes/no values and follows the original published
+version for field order and the chosen exit. If that version is no longer
+available, omit the exit and retain the saved fields.
 The signed URL-encoded POST must match the per-call fingerprint of From,
 To, AccountSid and ConnectionId supplied at graph entry. Conflicting
 identities and repeated routing fields leave the cursor unused. Repeated
