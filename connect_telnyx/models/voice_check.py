@@ -24,7 +24,6 @@ PHONE = re.compile(r'\+[1-9][0-9]{6,14}')
 LANGUAGE = re.compile(r'[a-z]{2,3}(?:-[A-Z]{2})?')
 USED = 'This request for a voice check has already been used.'
 DENIED = 'Voice check unavailable. Confirm the test number, company and web phone configuration.'
-RESULTS = ('fake', 'real', 'silence_timeout', 'error', 'missing')
 
 
 def voice_result(payload):
@@ -269,31 +268,67 @@ class VoiceChannel(models.Model):
                 and self.status == 'in-progress' and self.telnyx_capture_verified
                 and self.telnyx_rtc_uuid == item['rtc'])
 
+    def _voice_events_allowed(self):
+        item = self.telnyx_voice_session
+        settings = self.env['connect.settings']
+        return (item and item['state'] == 'pending' and self._voice_live()
+                and settings.get_param('telnyx_verify_requests') and settings._telnyx_binding_state() == 'ready'
+                and item['binding'] == settings._telnyx_installation_key())
+
+    def _voice_destination(self, number):
+        return bool(number and self.telnyx_voice_session['destination'] == tools.hmac(
+            self.env, 'connect.telnyx.voice.party', number))
+
+    def _voice_answered(self, child, result=None):
+        """Join separately signed answer and detection events in either order."""
+        item = self.telnyx_voice_session
+        if (not self._voice_events_allowed() or child.call != self.call or child.parent_channel != self
+                or child.parent_sid != self.sid or not child.telnyx_capture_verified
+                or child.status != 'in-progress' or child.called_pbx_user or child.caller_pbx_user
+                or not self._voice_destination(child.called) or item.get('child', child.id) != child.id):
+            return
+        if item.get('early_sid') == child.sid:
+            result = item['early_state']
+        update = dict(item, child=child.id)
+        update.pop('early_sid', None)
+        update.pop('early_state', None)
+        if result:
+            update['state'] = result
+        if update != item:
+            self.with_context(voice_write=CHANGING).write({'telnyx_voice_session': update})
+            if result:
+                self.env['connect.settings']._count_voice_sample(item, result)
+
     @api.model
     def _receive_voice_check(self, form):
         if (not self.env['connect.call']._telnyx_signed_event()
                 or not isinstance(form.get('CallSid'), str) or not 1 <= len(form['CallSid']) <= 512):
             return
-        child = self.sudo().search([('sid', '=', form['CallSid'])], limit=2)
-        if len(child) != 1 or not child.parent_channel:
+        channels = self.sudo()
+        child = channels.search([('sid', '=', form['CallSid'])], limit=2)
+        if child:
+            if len(child) != 1 or not child.parent_channel or child.status in CALL_END_STATUSES:
+                return
+            root = child.parent_channel
+        elif form.get('ParentCallSid') and form.get('To'):
+            root = channels.search([('sid', '=', form['ParentCallSid'])], limit=2)
+        else:
             return
-        root = child.parent_channel
+        if len(root) != 1 or not root.telnyx_voice_session or form.get('ParentCallSid', root.sid) != root.sid:
+            return
         root._consult_lock()
-        item = root.telnyx_voice_session
-        settings = root.env['connect.settings']
-        if (not item or item['state'] != 'pending' or not root._voice_live()
-                or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'
-                or item['binding'] != settings._telnyx_installation_key() or child.call != root.call
-                or child.parent_sid != root.sid or form.get('ParentCallSid', root.sid) != root.sid
-                or not child.telnyx_capture_verified or child.status != 'in-progress'
-                or child.called_pbx_user or child.caller_pbx_user or not child.called
-                or form.get('To', child.called) != child.called
-                or tools.hmac(root.env, 'connect.telnyx.voice.party', child.called) != item['destination']):
+        if not root._voice_events_allowed() or ('To' in form and not root._voice_destination(form['To'])):
             return
-        result = voice_result(form)
-        root.with_context(voice_write=CHANGING).write({
-            'telnyx_voice_session': dict(item, state=result, child=child.id)})
-        settings._count_voice_sample(item, result)
+        if child and child.telnyx_capture_verified and child.status == 'in-progress':
+            root._voice_answered(child, voice_result(form))
+            return
+        # A provider retry is not guaranteed. Hold only the categorical
+        # result and remote SID until an exact, independently signed answer.
+        item = root.telnyx_voice_session
+        if (not item.get('early_sid') and not item.get('child') and form.get('ParentCallSid') == root.sid
+                and root._voice_destination(form.get('To'))):
+            root.with_context(voice_write=CHANGING).write({'telnyx_voice_session': dict(
+                item, early_state=voice_result(form), early_sid=form['CallSid'])})
 
     def _telnyx_capture_snapshot(self):
         state = super()._telnyx_capture_snapshot()

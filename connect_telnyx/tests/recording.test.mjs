@@ -126,3 +126,21 @@ test("normal calls stay quiet and missing voice markers are inconclusive", async
     p.orm.call = async () => assert.fail("no events for an ended call")
     await watchRecording(p, line, 8)
 })
+
+test("pending analysis survives a manual stop and becomes inconclusive on status failure", async () => {
+    const p = phone(false), line = p.session
+    line.voiceRequested = true
+    line.capture.state = "on"
+    line.capture.voice = "pending"
+    p.orm.call = async () => ({state: "off", supported: true, revision: 4, voice: "pending"})
+    await setRecording(p, false)
+    assert.ok(line.captureTimer)
+    clearTimeout(line.captureTimer)
+    p.orm.call = async () => { throw Error("offline") }
+    await watchRecording(p, line, 7)
+    assert.equal(p.state.capture.voice, "missing")
+    assert.equal(p.state.capture.state, "off")
+    p.orm.call = async () => ({state: "off", supported: true, revision: 4, voice: "pending"})
+    await watchRecording(p, line, 75)
+    assert.equal(p.state.capture.voice, "missing")
+})

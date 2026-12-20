@@ -335,6 +335,11 @@ class Call(models.Model):
         if channel.call and channel.call.telnyx_queue_id:
             channel.call._queue_channel_update(channel)
 
+        if (params.get('CallStatus') == 'in-progress' and channel.parent_channel
+                and channel.parent_channel.telnyx_voice_session and self._telnyx_signed_event()):
+            channel.parent_channel._consult_lock()
+            channel.parent_channel._voice_answered(channel)
+
         conversation_id = params.get('ConversationId')
         if channel.call and conversation_id and channel.call._telnyx_accepts_conversation(conversation_id):
             channel.call.write({

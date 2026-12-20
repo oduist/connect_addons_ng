@@ -168,6 +168,19 @@ class TestTelnyxVoiceCheck(TelnyxTestCommon, HttpCase):
         self.assertEqual(self.settings.telnyx_voice_counts, before)
         self.assertEqual(root.status, 'in-progress')
 
+    def test_early_result_requires_own_verified_answer(self):
+        self._dial(self.service.telnyx_request_voice_check(self.dest, True))
+        self._post(self.path, self.result)
+        self.assertEqual(self.web.get_softphone_recording_state(self.key)['voice'], 'pending')
+        answer = {'CallSid': self.child, 'CallStatus': 'in-progress', 'Direction': 'outbound-dial',
+                  'ParentCallSid': self.parent, 'To': self.dest, 'From': self.source}
+        self._post('/telnyx/webhook/callstatus', dict(answer, CallSid='v3:unrelated', To='+12025550144'))
+        self.assertEqual(self.web.get_softphone_recording_state(self.key)['voice'], 'pending')
+        self._post('/telnyx/webhook/callstatus', answer)
+        self.assertEqual(self.web.get_softphone_recording_state(self.key)['voice'], 'fake')
+        self._post(self.path, self.result)
+        self.assertIn('ro · human · 1/1 classified · false alerts: 1/1', self.actor.telnyx_voice_report)
+
     def test_reset_and_sensitive_debug_output(self):
         root, ticket = self._connect()
         payload = dict(self.result, **{'SipHeader_X-Connect-Voice': ticket, 'DeepfakeError': 'do not keep'})

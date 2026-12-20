@@ -27,12 +27,14 @@ export async function watchRecording(phone, line, attempt = 0) {
     }
     if (line.ended || line.capture !== old || line.captureBusy) return
     const known = result && result.state !== "unavailable"
-    const awaitingVoice = line.voiceRequested && !line.incoming &&
+    const requested = line.voiceRequested && !line.incoming
+    const awaitingVoice = requested && attempt < 75 &&
         (result?.voice === "pending" || (!result?.voice && attempt < 5))
-    if (known && line.voiceRequested && !line.incoming && !result.voice) {
-        result = {...result, voice: awaitingVoice ? "pending" : "missing"}
+    if (requested && (!known || !result.voice || result.voice === "pending")) {
+        const base = known ? result : old || {state: "unavailable", supported: false}
+        result = {...base, voice: awaitingVoice ? "pending" : "missing"}
     }
-    if (known) present(phone, line, result)
+    if (known || requested) present(phone, line, result)
     const transient = !known || ["automatic", "starting", "stopping"].includes(result.state) ||
         result.state === "off" && !result.supported
     const ringing = result?.state === "waiting" || !known && old?.state === "waiting"
@@ -61,7 +63,7 @@ export async function setRecording(phone, start) {
         present(phone, line, {...capture, state: "error"})
     } finally {
         line.captureBusy = false
-        if (!line.ended && ["on", "error"].includes(line.capture.state)) {
+        if (!line.ended && (["on", "error"].includes(line.capture.state) || line.capture.voice === "pending")) {
             line.captureTimer = setTimeout(() => watchRecording(phone, line), 1500)
         }
     }

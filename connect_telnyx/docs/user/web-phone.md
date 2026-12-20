@@ -315,7 +315,8 @@ only check the approved test number. **Call** still dials normally.
 an independent method, such as calling a previously verified business
 number. A human voice can trigger an alert. A lack of alerts cannot
 confirm identity. If the check is unavailable or the person does not speak
-enough, the phone cannot draw a conclusion. Continue the conversation and
+enough, the phone cannot draw a conclusion. An early result remains hidden
+until the other line answers. Continue the conversation and
 follow your usual verification procedure. Odoo does not block or end the
 call, open records, change recording rules or mark the contact as suspicious.
 

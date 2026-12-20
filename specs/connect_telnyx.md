@@ -1895,7 +1895,10 @@ PSTN [Number](https://developers.telnyx.com/docs/voice/programmable-voice/texml-
 gets `deepfakeDetection` and `deepfakeDetectionCallbackUrl`.
 
 The signed **POST /telnyx/webhook/voice-check** form must match the answered
-child SID under that verified browser root and the intended number.
+child SID under that verified browser root and the intended number. If
+the classification arrives first, hold it privately only when both the
+parent SID and destination match. Publish it only after the same child's
+independently signed answer. Missing browser status becomes inconclusive.
 Reject mixed, unknown or duplicate identifiers. Accept one terminal category
 per check. Preserve neither numeric scores nor error bodies. The private
 `connect.channel.telnyx_voice_session` contributes only a categorical
