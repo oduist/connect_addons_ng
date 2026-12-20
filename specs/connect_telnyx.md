@@ -1423,7 +1423,7 @@ signature checks. The [English redaction request](https://developers.telnyx.com/
 uses canonical PCI, PII and PHI keys, in lower case. Send `recordingRedaction`
 on generated Dial and Conference, `redaction` on Record and `RecordingRedaction`
 on recorded originates and manual starts. It must not enable recording by itself.
-Retain the scope on the leg, including parent inheritance, and on the receipt
+Retain the scope on the leg, including parent inheritance at manual start, and on the receipt
 before the core create constraints run. Protected callbacks require the signed
 domain. A completion does not attest to the accuracy of the filtered audio.
 Keep only a local proxy path for normal playback. Exclude protected receipts

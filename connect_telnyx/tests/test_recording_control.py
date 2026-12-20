@@ -136,9 +136,18 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
 
     def test_manual_start_redaction_and_leg_snapshot(self):
         self.settings.set_param('telnyx_recording_redaction', 'pci,pii')
+        # Manual recording runs under a separate cursor, as in the RPC.
+        self.env.flush_all()
         self.rpc.start_softphone_recording(self.payload)
         self.assertEqual(self.send.call_args.kwargs['payload']['RecordingRedaction'], 'pci,pii')
+        self.leg.invalidate_recordset(['telnyx_redaction_scope'])
         self.assertEqual(self.leg.telnyx_redaction_scope, 'pci,pii')
+
+    def test_manual_start_preserves_parent_scope(self):
+        self.parent.telnyx_redaction_scope = 'pii'
+        self.env.flush_all()
+        self.rpc.start_softphone_recording(self.payload)
+        self.assertEqual(self.send.call_args.kwargs['payload']['RecordingRedaction'], 'pii')
 
     def test_start_stop_idempotent_and_late_completion(self):
         rpc, key = self.rpc, self.payload

@@ -171,7 +171,8 @@ class RecordingChannel(models.Model):
                 raise UserError('The active recording is unknown.')
             channel.write({'recording_state': pending, 'telnyx_capture_revision': revision,
                            'telnyx_capture_sid': False if start else previous})
-            scope = channel.telnyx_redaction_scope or settings._redaction()
+            scope = (channel.telnyx_redaction_scope or channel.parent_channel.telnyx_redaction_scope
+                     or settings._redaction())
             if start and scope and not channel.telnyx_redaction_scope:
                 channel.telnyx_redaction_scope = scope
             callback = urljoin(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
