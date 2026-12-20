@@ -12,6 +12,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
+from .ai_results import IDENTIFIER
 from .settings import (
     DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_PROVIDER_LABELS)
 from .texml_response import Connect, VoiceResponse
@@ -865,38 +866,85 @@ class TelnyxAIAssistant(models.Model):
             "timeout_secs": self.transfer_acceptance_timeout,
         }
 
-    def _strict_transfer_ready(self):
-        """Check the actual deployed tool before providing any SIP addresses."""
+    def _require_ai_admin(self):
+        if not (self.env.su or self.env.user.has_group("connect.group_admin")):
+            raise AccessError("Only Connect administrators can manage AI assistants.")
+        self.check_access("write")
+
+    @staticmethod
+    def _acceptance_collision(tool):
+        # Telnyx disables native acceptance on a name collision, including shared tools.
+        if not isinstance(tool, dict) or not isinstance(tool.get("type"), str):
+            return True
+        definition = tool.get(tool["type"])
+        names = [tool.get("name"), tool.get("type")]
+        if isinstance(definition, dict):
+            names.append(definition.get("name"))
+        return any(isinstance(name, str) and name.strip().lower() == "complete_transfer" for name in names)
+
+    def _transfer_check_problem(self):
+        """Return a local explanation. Do not copy any provider message or tool data."""
         self.ensure_one()
-        if not (self.sid and self.version_id and self.transfer_tool_sid):
-            return False
+        if not self.require_transfer_acceptance or not self._has_transfer_configuration():
+            return "Enable recipient acceptance and choose a manager or department first."
+        if not (IDENTIFIER.fullmatch(self.sid or "") and self.version_id and self.transfer_tool_sid):
+            return "Publish this assistant and its Transfer tool before checking the deployed version."
         path = "ai/assistants/{}".format(self.sid)
         api_request = self.env["connect.settings"]._telnyx_api_request
         try:
-            remote = self._unwrap(api_request("GET", path, timeout=1))
+            remote = self._unwrap(api_request(
+                "GET", path, params={"fetch_dynamic_variables_from_webhook": "false"}, timeout=1))
             if (not isinstance(remote, dict) or remote.get("id") != self.sid
                     or remote.get("version_id") != self.version_id
                     or not isinstance(remote.get("tools"), list)):
-                return False
+                return "Check the live assistant version and publish the reviewed configuration again."
+            if any(self._acceptance_collision(tool) for tool in remote["tools"]):
+                return "Review the tool list. Telnyx reserves complete_transfer for recipient acceptance."
             transfers = [t for t in remote["tools"]
                          if isinstance(t, dict) and t.get("type") == "transfer"]
             if len(transfers) != 1 or transfers[0].get("shared") is not True:
-                return False
+                return "Attach exactly one shared Transfer tool to the live assistant."
             transfer = transfers[0].get("transfer")
-            if not isinstance(transfer, dict) or transfer.get("targets") != "{{transfer_targets}}":
-                return False
+            expected = self._transfer_tool_payload()["transfer"]
+            if (not isinstance(transfer, dict)
+                    or any(transfer.get(name) != expected[name] for name in
+                           ("targets", "from", "warm_transfer_instructions"))
+                    or (transfer.get("warm_message_delay_ms") or 0) != (expected["warm_message_delay_ms"] or 0)):
+                return "Publish the current dynamic destinations, caller ID, briefing and delay from Odoo."
+            detection = transfer.get("voicemail_detection")
+            action = detection.get("on_voicemail_detected") if isinstance(detection, dict) else None
+            if (not isinstance(action, dict) or action.get("action") != "stop_transfer"
+                    or detection.get("detection_mode") != "premium"):
+                return "Restore premium voicemail detection with stop-transfer handling."
             option = transfer.get("warm_transfer_acceptance")
             if (not isinstance(option, dict) or option.get("enabled") is not True
                     or option.get("require_acceptance") is not True
                     or option.get("end_user_target_context_mode", "private") != "private"
                     or option.get("timeout_secs", 60) != self.transfer_acceptance_timeout):
-                return False
+                return "Check mandatory acceptance, private context and the configured timeout in the live tool."
             # A traffic split may select another revision with different tools.
-            return api_request("GET", path + "/canary-deploys", timeout=1,
-                               allow_missing=True) is None
-        except UserError:
-            logger.warning("Cannot confirm recipient acceptance for assistant %s", self.id)
-            return False
+            if api_request("GET", path + "/canary-deploys", timeout=1, allow_missing=True) is not None:
+                return "Finish the traffic split before enabling strict transfers."
+        except (UserError, ValueError, TypeError):
+            return "Telnyx did not confirm the active settings. Check the connection and try again."
+        return False
+
+    def _strict_transfer_ready(self):
+        return not self._transfer_check_problem()
+
+    def action_check_transfer_acceptance(self):
+        self.ensure_one()
+        self._require_ai_admin()
+        self.env["connect.settings"]._telnyx_check_binding()
+        problem = self._transfer_check_problem()
+        return {
+            "type": "ir.actions.client", "tag": "display_notification", "params": {
+                "type": "warning" if problem else "success", "sticky": True,
+                "title": "Transfer destinations withheld" if problem else "Acceptance settings confirmed",
+                "message": problem or (
+                    "No call was made. Test acceptance, refusal and silence separately on this TeXML route."),
+            },
+        }
 
     def _transfer_tool_payload(self):
         self.ensure_one()
@@ -1285,6 +1333,7 @@ class TelnyxAIAssistant(models.Model):
 
     @api.model
     def sync(self):
+        self._require_ai_admin()
         for rec in self.search([]):
             try:
                 with self.env.cr.savepoint():
@@ -1303,11 +1352,13 @@ class TelnyxAIAssistant(models.Model):
         return True
 
     def action_push_to_telnyx(self):
+        self._require_ai_admin()
         for rec in self:
             rec._update_remote()
         return True
 
     def action_rotate_tool_token(self):
+        self._require_ai_admin()
         for rec in self:
             rec.sudo().with_context(skip_telnyx_ai_sync=True).tool_token = (
                 secrets.token_urlsafe(32)
@@ -1317,6 +1368,7 @@ class TelnyxAIAssistant(models.Model):
 
     def action_call_with_assistant(self):
         self.ensure_one()
+        self._require_ai_admin()
         return {
             "type": "ir.actions.act_window",
             "name": "Call with Assistant",
@@ -1328,6 +1380,7 @@ class TelnyxAIAssistant(models.Model):
 
     def create_extension(self):
         self.ensure_one()
+        self._require_ai_admin()
         return self.env["connect.telnyx.exten"].create_extension(
             self, self._name)
 

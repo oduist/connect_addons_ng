@@ -81,6 +81,16 @@ unsupported consult sends the caller back to the assistant. The assistant
 offers to take a message and asks before requesting a callback. Turning the
 option off and pushing again restores briefing only.
 
+On the saved assistant, click **Check deployed acceptance**. Odoo reads
+the current tool, version and traffic split without placing a call.
+The same checks run before Odoo supplies any SIP destination. A warning
+identifies what to review. Reserve the tool name `complete_transfer` for
+Telnyx. A custom tool with that name disables the built-in acceptance step.
+If you change the caller ID, voicemail handling, briefing or delay, publish
+the reviewed settings again. Only Connect administrators can run this
+check, publish assistants, rotate tool tokens, create extensions or start
+outbound calls from **Call with Assistant**.
+
 Telnyx documents [acceptance](https://developers.telnyx.com/docs/inference/ai-assistants/warm-transfer-acceptance)
 for a single caller with `ai_assistant_start`. First test your TeXML route with
 a colleague who accepts, declines, then stays silent on three separate calls.
@@ -1952,6 +1962,10 @@ receptionist serves before enabling this feature.
 2. Go to **Telnyx → AI Specialists**, enter a clear area of expertise and
    the Telnyx assistant ID, then **Verify Specialist**. Odoo stores the
    reviewed version and checks it again before publishing the receptionist.
+   The warning lists incompatible settings together. Use a dedicated
+   specialist without message history callbacks, external tracing, external
+   fallback models or automatic transfer destinations. Keep any existing
+   assistant that needs these features separate.
 3. Choose **Company Receptionist** on the **Calling** tab of the main
    assistant. Under **Conversation**, select the specialists. Keep the
    original voice for continuity or let each specialist use its own voice.

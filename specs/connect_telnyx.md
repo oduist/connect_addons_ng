@@ -139,8 +139,12 @@ With `require_transfer_acceptance`, the shared tool requests a private consult
 with `require_acceptance=true` and `transfer_acceptance_timeout` (10–600 s).
 The variables webhook checks the deployed version, single shared dynamic
 Transfer tool, strict options and absence of traffic splitting before it
-reveals a target. Both GETs use one-second timeouts within the existing
-lookup budget. Turning the option off sends explicit false flags (ADR-054).
+reveals a target. The admin action `action_check_transfer_acceptance`
+uses the same checks for a reserved `complete_transfer` tool name, dynamic
+caller, warm briefing, delay and premium voicemail stop action. GET of the
+assistant disables dynamic webhook resolution. Both GETs use one-second
+timeouts within the existing lookup budget. Diagnostic messages contain
+only local text. Turning the option off sends explicit false flags (ADR-054).
 Opt-in `live_briefing` on recorded transfers uses signed full-history posts
 at `/telnyx/webhook/assistant/<id>/history` and an employee-specific
 `X-Odoo-Brief` SIP header. A signed offer, matching session and original
@@ -720,6 +724,11 @@ WhatsApp templates and RCS agents — user R / admin CRUD; the WhatsApp
 and RCS composers — user CRUD (transients); AI assistants — admin CRUD
 / user read / webhook read; the AI call wizard — admin CRUD only
 (transient). Plus the `sms.composer` user grant.
+
+Assistant sync, push, token rotation, extension creation, acceptance
+diagnostics and outbound assistant dispatch require admin access server-side.
+The controller calls the internal `_telnyx_link_ai_conversation` adapter.
+The polling job accepts only Connect Admin or a system environment.
 
 ---
 
@@ -1779,7 +1788,9 @@ Administrators own `connect.telnyx.ai.specialist` and
 a separate terminal Telnyx assistant. Verify it via GET with dynamic
 variable webhook lookup off and no active canary rules. A changed version
 blocks the pre-publication hook before transfer tools are changed. Only
-company assistants can select specialists.
+company assistants can select specialists. Reject external model fallback,
+enabled observability, automatic call fallback and message/history delivery
+to other systems. `_specialist_blockers` returns local category names only.
 
 A general `handoff` tool uses named assistant IDs and unified or distinct
 voices. A managed `conversation_flow` replaces that tool with explicit

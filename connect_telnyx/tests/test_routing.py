@@ -513,9 +513,9 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         for call, channel in [(other_call, other_channel), (self.call, self.channel)]:
             payload = {'call_control_id': channel.sid, 'assistant_id': self.assistant.sid,
                        'conversation_id': 'conversation-' + channel.sid}
-            self.assertEqual(call.telnyx_link_ai_conversation(payload), call)
-            self.assertEqual(call.telnyx_link_ai_conversation(payload), call)
-        self.assertFalse(other_call.telnyx_link_ai_conversation(dict(
+            self.assertEqual(call._telnyx_link_ai_conversation(payload), call)
+            self.assertEqual(call._telnyx_link_ai_conversation(payload), call)
+        self.assertFalse(other_call._telnyx_link_ai_conversation(dict(
             payload, call_control_id=other_channel.sid)))
         self.assertFalse(other_call._telnyx_find_ai_call({
             'id': self.call.telnyx_ai_conversation_id, 'metadata': {'call_control_id': other_channel.sid},

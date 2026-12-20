@@ -2,7 +2,7 @@
 import base64
 from unittest.mock import MagicMock, patch
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
@@ -1163,3 +1163,56 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
                 self.assistant.transfer_acceptance_timeout = timeout
         for timeout in (10, 600):
             self.assistant.transfer_acceptance_timeout = timeout
+
+    def test_check_published_acceptance_and_live_routing_use_same_gets(self):
+        self.assistant.require_transfer_acceptance = True
+        with patch.object(type(self.env['connect.settings']), '_telnyx_check_binding'), patch.object(
+                Settings, '_telnyx_api_request', side_effect=[self.deployed(), None] * 2) as request:
+            result = self.assistant.action_check_transfer_acceptance()
+            self.assertEqual(result['params']['type'], 'success')
+            self.assertIn('No call', result['params']['message'])
+            self.assertTrue(self.assistant._strict_transfer_ready())
+            self.assertEqual(request.call_args_list[:2], request.call_args_list[2:])
+            self.assertEqual([x.args[0] for x in request.call_args_list], ['GET'] * 4)
+            self.assertEqual(request.call_args_list[0].kwargs['params'],
+                             {'fetch_dynamic_variables_from_webhook': 'false'})
+
+    def test_reserved_transfer_name_conflict_withholds_sip_targets(self):
+        self.assistant.require_transfer_acceptance = True
+        for kind in ('webhook', 'function', 'client_side_tool'):
+            remote = self.deployed()
+            remote['tools'].append({'type': kind, kind: {'name': 'complete_transfer', 'url': 'PRIVATE'}})
+            with patch.object(type(self.env['connect.settings']), '_telnyx_check_binding'), patch.object(
+                    Settings, '_telnyx_api_request', return_value=remote):
+                result = self.assistant.action_check_transfer_acceptance()
+                self.assertEqual(result['params']['type'], 'warning')
+                self.assertIn('complete_transfer', result['params']['message'])
+                self.assertNotIn('PRIVATE', str(result))
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+
+    def test_changed_briefing_caller_and_voicemail_are_blocked(self):
+        self.assistant.require_transfer_acceptance = True
+        for changes in ({'from': 'another'}, {'warm_transfer_instructions': ''},
+                        {'warm_message_delay_ms': 100}, {'voicemail_detection': None},
+                        {'voicemail_detection': {'detection_mode': 'premium',
+                                                 'on_voicemail_detected': {'action': 'bridge'}}}):
+            remote = self.deployed()
+            remote['tools'][0]['transfer'].update(changes)
+            with patch.object(Settings, '_telnyx_api_request', return_value=remote):
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+        with patch.object(type(self.env['connect.settings']), '_telnyx_check_binding'), patch.object(
+                Settings, '_telnyx_api_request', side_effect=ValidationError('PRIVATE')):
+            result = self.assistant.action_check_transfer_acceptance()
+            self.assertNotIn('PRIVATE', str(result))
+            self.assertEqual(result['params']['type'], 'warning')
+
+    def test_reader_can_select_assistant_but_cannot_manage_or_dispatch(self):
+        reader = self.assistant.with_user(self.employee.user)
+        self.assertEqual(reader.read(['name'])[0]['name'], self.assistant.name)
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            for action in (reader.action_push_to_telnyx, reader.action_rotate_tool_token, reader.sync,
+                           reader.action_check_transfer_acceptance, reader.action_call_with_assistant,
+                           reader.create_extension, reader.env['connect.call'].telnyx_sync_ai_conversations_batch):
+                with self.subTest(action=action.__name__), self.assertRaises(AccessError):
+                    action()
+            request.assert_not_called()

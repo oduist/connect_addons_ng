@@ -81,6 +81,38 @@ class TestTelnyxHandoff(TelnyxAssistantCommon):
         self.assertEqual(self.http.call_args_list[0].kwargs['params'], {'fetch_dynamic_variables_from_webhook': 'false'})
         self.assertEqual([c.args[0] for c in self.http.call_args_list], ['GET', 'GET'])
 
+    def test_specialist_reports_categories_without_provider_data(self):
+        remote = dict(self.target, dynamic_variables_webhook_url='https://private.example.test/PRIVATE',
+                      insight_settings={'insight_group_id': 'PRIVATE'},
+                      telephony_settings={'recording_settings': {'enabled': True}},
+                      observability_settings={'status': 'enabled', 'secret_key_ref': 'PRIVATE'})
+        self.http.return_value = remote
+        with self.assertRaises(ValidationError) as err:
+            self.specialist.action_verify()
+        for reason in ('Dynamic variables webhook', 'Call recording', 'Conversation insights', 'External observability'):
+            self.assertIn(reason, str(err.exception))
+        self.assertNotIn('PRIVATE', str(err.exception))
+        self.assertNotIn('Remote prompt', str(err.exception))
+        self.assertFalse(self.specialist.verified_at)
+        self.http.assert_called_once()
+
+    def test_external_fallback_and_conversation_exports_disqualify_specialist(self):
+        for changes in (
+                {'fallback_config': {'external_llm': {'url': 'PRIVATE'}}},
+                {'telephony_settings': {'send_message_history_updates': True}},
+                {'telephony_settings': {'conversation_ended_full_history': True}},
+                {'telephony_settings': {'send_conversation_message_events': True}},
+                {'telephony_settings': {'fallback_destination': 'PRIVATE'}},
+                {'observability_settings': {'status': 'enabled'}},
+                {'observability_settings': []}, {'telephony_settings': {'recording_settings': []}}):
+            self.http.return_value = dict(self.target, **changes)
+            with self.assertRaises(ValidationError) as err:
+                self.specialist.action_verify()
+            self.assertNotIn('PRIVATE', str(err.exception))
+        self.target.update(observability_settings={'status': 'disabled'},
+                           telephony_settings={'recording_settings': {'enabled': False}})
+        self._approve()
+
     def test_dialogue_graph_round_trip_and_clear(self):
         self._approve()
         self.assistant.write({'dialogue_policy': 'steps', 'specialist_ids': [(4, self.specialist.id)],

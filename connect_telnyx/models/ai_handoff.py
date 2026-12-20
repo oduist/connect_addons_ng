@@ -79,27 +79,55 @@ class Specialist(models.Model):
                 or not isinstance(target.get('version_id'), str)
                 or not IDENTIFIER.fullmatch(target['version_id'])):
             raise ValidationError('Telnyx did not return this specialist and a stable version.')
-        tools = target.get('tools')
-        nested = ('websocket_settings', 'post_conversation_settings', 'telephony_settings',
-                  'delegation_settings', 'insight_settings')
-        if not all(isinstance(target.get(key) or {}, dict) for key in nested):
-            raise ValidationError('Unexpected specialist configuration.')
-        recording = (target.get('telephony_settings') or {}).get('recording_settings') or {}
-        if (not isinstance(tools, list) or any(
-                not isinstance(tool, dict) or tool.get('type') not in ('hangup', 'retrieval') for tool in tools)
-                or any(target.get(key) for key in ('mcp_servers', 'a2a_agents', 'integrations',
-                                                    'dynamic_variables_webhook_url', 'conversation_flow',
-                                                    'related_mission_ids', 'external_llm'))
-                or (target.get('websocket_settings') or {}).get('enabled')
-                or (target.get('post_conversation_settings') or {}).get('enabled')
-                or (target.get('delegation_settings') or {}).get('enabled')
-                or (target.get('insight_settings') or {}).get('insight_group_id')
-                or not isinstance(recording, dict) or recording.get('enabled')):
-            raise ValidationError('Use an informational specialist with only hangup or public retrieval tools, '
-                                  'no recording, workflow or external integrations.')
+        blockers = self._specialist_blockers(target)
+        if blockers:
+            raise ValidationError(
+                'Use a separate informational specialist. Review these settings in Telnyx before verifying again.\n'
+                + '\n'.join('• ' + item for item in blockers))
         if settings._telnyx_api_request('GET', path + '/canary-deploys', allow_missing=True, timeout=8) is not None:
             raise ValidationError('Use a single reviewed version without traffic experiments.')
         return target['version_id']
+
+    @staticmethod
+    def _specialist_blockers(target):
+        """Report categories only. No credential, URL or untrusted provider text belongs in the message."""
+        nested = ('websocket_settings', 'post_conversation_settings', 'telephony_settings',
+                  'delegation_settings', 'insight_settings', 'observability_settings', 'fallback_config')
+        if any(target.get(key) is not None and not isinstance(target[key], dict) for key in nested):
+            raise ValidationError('Unexpected specialist configuration.')
+        phone = target.get('telephony_settings') or {}
+        recording = phone.get('recording_settings')
+        tools = target.get('tools')
+        blockers = []
+        if not isinstance(tools, list) or any(
+                not isinstance(tool, dict) or tool.get('type') not in ('hangup', 'retrieval') for tool in tools):
+            blockers.append('Tools other than hangup and public retrieval')
+        if target.get('dynamic_variables_webhook_url'):
+            blockers.append('Dynamic variables webhook')
+        if recording is not None and (not isinstance(recording, dict) or recording.get('enabled')):
+            blockers.append('Call recording')
+        if (target.get('insight_settings') or {}).get('insight_group_id'):
+            blockers.append('Conversation insights')
+        if (target.get('observability_settings') or {}).get('status', 'disabled') != 'disabled':
+            blockers.append('External observability')
+        if any(phone.get(key) for key in ('send_conversation_message_events', 'send_message_history_updates',
+                                           'conversation_ended_full_history')):
+            blockers.append('Message or conversation history callbacks')
+        if phone.get('fallback_destination'):
+            blockers.append('Automatic call fallback')
+        if target.get('external_llm') or (target.get('fallback_config') or {}).get('external_llm'):
+            blockers.append('External language model')
+        if any(target.get(key) for key in ('mcp_servers', 'a2a_agents', 'integrations', 'related_mission_ids')):
+            blockers.append('External agents or integrations')
+        if target.get('conversation_flow'):
+            blockers.append('Conversation workflow')
+        if (target.get('websocket_settings') or {}).get('enabled'):
+            blockers.append('WebSocket connection')
+        if (target.get('post_conversation_settings') or {}).get('enabled'):
+            blockers.append('Post-conversation actions')
+        if (target.get('delegation_settings') or {}).get('enabled'):
+            blockers.append('Background delegation')
+        return blockers
 
     def action_verify(self):
         self.ensure_one()

@@ -321,7 +321,7 @@ class ConnectTelnyxController(Controller):
             origin = calls._telnyx_call_for_sid(payload.get('call_control_id'))
             if not assistant._messaging_call_allowed(origin):
                 return request.make_json_response(assistant._messaging_variables())
-        call = calls.telnyx_link_ai_conversation(dict(payload, assistant_id=assistant.sid))
+        call = calls._telnyx_link_ai_conversation(dict(payload, assistant_id=assistant.sid))
         shared = assistant.receptionist_mode == 'personal' and assistant.share_for_unanswered_calls
         if shared and not call:
             # A delayed or conflicting webhook must never expose the direct manager.

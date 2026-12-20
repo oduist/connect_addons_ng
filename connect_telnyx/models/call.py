@@ -485,7 +485,7 @@ class Call(models.Model):
         ], limit=1)
 
     @api.model
-    def telnyx_link_ai_conversation(self, payload):
+    def _telnyx_link_ai_conversation(self, payload):
         """Link the assistant initialization event to the TeXML call ledger."""
         self = self.sudo()
         assistant_sid = payload.get('assistant_id')
@@ -710,6 +710,8 @@ class Call(models.Model):
 
     @api.model
     def telnyx_sync_ai_conversations_batch(self, limit=50):
+        if not (self.env.su or self.env.user.has_group('connect.group_admin')):
+            raise AccessError('Only Connect administrators can synchronize assistant conversations.')
         settings = self.env['connect.settings'].sudo()
         if not settings.get_param('telnyx_api_key') or settings._telnyx_binding_state() != 'ready':
             return False

@@ -26,17 +26,17 @@
                 <header>
                     <button name="action_call_with_assistant" type="object"
                             string="Call with Assistant" class="btn-primary"
-                            invisible="not sid"/>
+                            groups="connect.group_admin" invisible="not sid"/>
                     <button name="%(action_telnyx_scheduled_call)d" type="action" string="Schedule"
                             context="{'default_assistant_id': id}" groups="connect.group_admin" invisible="not sid"/>
                     <button name="action_refresh_versions" type="object" string="Versions"
                             groups="connect.group_admin" invisible="not sid"/>
                     <button name="action_push_to_telnyx" type="object"
-                            string="Push to Telnyx"/>
+                            groups="connect.group_admin" string="Push to Telnyx"/>
                     <button name="create_extension" type="object"
-                            string="Create Extension"/>
+                            groups="connect.group_admin" string="Create Extension"/>
                     <button name="action_rotate_tool_token" type="object"
-                            string="Rotate Tool Token"/>
+                            groups="connect.group_admin" string="Rotate Tool Token"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -105,6 +105,10 @@
                                            invisible="not transfer_enabled"/>
                                     <field name="transfer_acceptance_timeout"
                                            invisible="not transfer_enabled or not require_transfer_acceptance"/>
+                                    <button name="action_check_transfer_acceptance" type="object"
+                                            string="Check deployed acceptance" class="btn-secondary" colspan="2"
+                                            groups="connect.group_admin"
+                                            invisible="not transfer_enabled or not require_transfer_acceptance"/>
                                     <div class="text-muted" colspan="2"
                                          invisible="not transfer_enabled or not require_transfer_acceptance">
                                         Telnyx supports private acceptance on single-caller

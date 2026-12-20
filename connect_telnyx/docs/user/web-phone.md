@@ -30,6 +30,11 @@ and answer clearly. Say yes to speak to the caller or decline to send them
 back to the assistant. Silence until the deadline also returns the caller.
 The caller hears ringback during this private exchange.
 
+If a transfer never reaches you, ask a Connect administrator to check the
+published acceptance settings. Odoo withholds your extension while it
+cannot confirm the private handoff. You can still select a configured
+assistant in your personal call settings.
+
 When you answer a transfer in the web phone, select **AI briefing** to read
 the last few turns if your administrator enabled sharing. Choose **Back to
 caller** to return. The panel closes automatically after 90 seconds, when

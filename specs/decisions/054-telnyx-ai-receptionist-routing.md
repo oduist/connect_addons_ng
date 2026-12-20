@@ -141,3 +141,18 @@ or any ambiguous configuration. This also covers a locally saved change before
 the next manual push and a provider-side edit after a push. Retain the normal
 SIP lookup fallback only after this check. Do not retry a refused transfer or
 create a callback without caller confirmation.
+
+Use the same read-only verification from the administrator's Calling tab
+and from the signed variables request. A deployed tool named
+`complete_transfer` can disable Telnyx's built-in acceptance tool. Withhold
+targets when that name is already in use, or a dynamic target, briefing,
+caller identity or voicemail handling no longer matches. The administrator
+gets a reason without webhook configuration or credentials. A passed check
+is evidence about the deployed configuration only. It cannot certify
+audio routing or acceptance on a particular TeXML call.
+
+Assistant publication, tool token rotation, extension creation and
+assistant-originated calls require Connect Admin at the server boundary.
+Keep the existing read ACL for employees selecting a configured assistant.
+Only the webhook adapter may attach assistant initialization data to a
+call. Conversation reconciliation runs as an administrator or system job.

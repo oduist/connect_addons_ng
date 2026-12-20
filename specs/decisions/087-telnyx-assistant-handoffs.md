@@ -16,6 +16,12 @@ version before publication detects drift. Native handoffs target the
 assistant ID, so portal changes after publication remain a provider-side
 operational responsibility.
 
+Reject deployments that would forward the conversation through enabled
+observability, an external fallback model, telephony history streaming or
+an automatic fallback destination. List the incompatible settings together
+using local labels. Never echo the values of webhook URLs, model keys,
+external destinations or tool definitions to the administrator.
+
 The managed company assistant owns one handoff tool with one or more
 named specialists. Choose a shared or separate voice. Human warm transfers
 are independent. Optional delegation is a separate Telnyx setting for a
