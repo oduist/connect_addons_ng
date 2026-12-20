@@ -982,6 +982,27 @@ lookups and duplicate destroy events affect only their originating line.
 A rejected waiting call leaves the current speaker connected. A third
 offer is declined. Removing an active line resumes the survivor.
 
+### Live supervision (ADR-093)
+
+`connect.telnyx.supervision` owns the approval workflow and immutable
+journal. Use the existing `connect.group_reporting` role plus a current
+`supervisors` assignment on the exact ring group or queue. An approved
+request requires a signed answered employee leg, its original offer and
+current membership, an explicit routing company and a bound account.
+Contact details and SIDs do not appear in the board. Employees have no
+generic model access. Supervisors can read only their own rows. Admins
+review all entries in active companies. Private transport fields are
+restricted. Unique open-request indexes guard the channel and supervisor.
+
+`request_supervision` creates a 30-second approval request. Only the
+answering employee can use `answer_supervision`. Commit the decision before
+sending the outbound TeXML command. Bind mode, identity and installation,
+dial only the assigned SIP credential and set an explicit 120-second limit.
+The employee and supervisor can stop the separate call. The private bus
+carries an invalidation, never conversation data. UI reads and the cleanup
+cron recheck grants and poll the remote leg. Missing or contradictory
+identifiers must neither trigger another dial nor end a principal leg.
+
 ### Moderated web phone conferences (ADR-070)
 
 `telnyx_host_conference` is an admin-only employee switch.

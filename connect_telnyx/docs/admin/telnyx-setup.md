@@ -969,6 +969,38 @@ on the same Telnyx client. Both calls use the configured SIP domain.
 The second line requires simultaneous calls on the connection and consumes
 a separate call leg. Normal outbound routing rules and charges apply.
 
+## Supervise a queue or ring group
+
+1. Give the supervisor the existing Connect **Supervisor** role. Set up a
+   live Telnyx web phone and an individual outgoing caller ID for that
+   employee.
+2. On the specific queue or ring group, choose the employee under
+   **Supervisors**. A queue needs its own assignment even if it uses
+   a supervised ring group. Administrator access alone does not grant
+   access to live audio.
+3. Set the inbound company on the number, authorize the installation and
+   configure the TeXML account, number application and signed callbacks.
+   Both employees need access to the same company.
+4. Review the customer notification and staff approval process before use.
+   Pilot all modes with three informed test participants. Confirm who hears
+   speech in each direction, especially **Coach**, before using customer
+   calls. Telnyx charges may apply.
+
+Only the employee who answered on a verified browser line can accept
+a request. Changing mode needs another approval. Calls to a personal
+extension, consultations, assistant and mailbox calls are excluded.
+The pilot limits each supervisory call to 120 seconds. Check **Telnyx →
+Supervision log** for requests, decisions, mode and connection status.
+Supervisors see their own requests and administrators see their active
+companies. The journal cannot be edited from the UI.
+
+Telnyx omits normal progress callbacks on a
+[supervised call](https://developers.telnyx.com/api-reference/texml-rest-commands/initiate-an-outbound-call).
+Odoo checks its separate call ID when available. A missing ID or an
+inconclusive stop leaves the end unverified. Hang up on the supervisor's
+web phone and check Telnyx before trying again. Do not rely on a timeout
+as proof that a session ended.
+
 ## Hosted conferences
 
 On the employee's **Telnyx Phone**, enable **Host conferences** for an

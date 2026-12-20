@@ -35,3 +35,5 @@ access_telnyx_dialogue_admin,Configure Telnyx dialogue steps,model_connect_telny
 access_telnyx_ai_chat_user,Read my assigned Telnyx conversations,model_connect_telnyx_ai_chat,connect.group_user,1,0,0,0
 access_telnyx_ai_chat_admin,Manage Telnyx chat assignments,model_connect_telnyx_ai_chat,connect.group_admin,1,1,1,1
 access_telnyx_ai_messaging_admin,Manage Telnyx assistant messaging,model_connect_telnyx_ai_messaging,connect.group_admin,1,1,1,1
+access_telnyx_supervision_report,Review own supervision requests,model_connect_telnyx_supervision,connect.group_reporting,1,0,0,0
+access_telnyx_supervision_admin,Review company supervision requests,model_connect_telnyx_supervision,connect.group_admin,1,1,1,1

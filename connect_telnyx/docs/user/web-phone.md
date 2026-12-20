@@ -78,6 +78,21 @@ the call is still connected before retrying. For external transfers, your admini
 You can then search accessible contacts with an international phone number
 or enter a full number starting with +. External calls can incur charges.
 
+### Ask for help during a call
+
+A supervisor assigned to your queue or group can request access to a
+live conversation. Check their name and requested mode on your web phone.
+**Listen** is for monitoring, **Coach** is for private advice to the
+employee and **Join** is for speaking to both parties. Follow your team's
+notice process. Allow or decline within 30 seconds. Silence does not
+grant access. Use **Stop** to end supervision without hanging up on the
+caller.
+
+Supervisors use **Telnyx → Live supervision** to select an eligible
+employee and a mode. After approval, answer the separate incoming call on
+your own web phone. Hang up that line to leave. If a stop is unconfirmed,
+hang up on the supervisor phone and check the connection status.
+
 ### Stay on a conference
 
 With hosting enabled, open **Second call** on an answered incoming line

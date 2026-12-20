@@ -38,6 +38,10 @@
                             <field name="require_login"/>
                             <field name="agent_codes"/>
                             <field name="record_calls"/>
+                            <field name="supervisors" widget="many2many_tags" groups="connect.group_admin"
+                                   options="{'no_create':True,'no_open':True}"
+                                   domain="[('telnyx_client_enabled','=',True), ('telnyx_practice','=',False)]"
+                                   placeholder="No supervision"/>
                             <field name="strategy"/>
                             <field name="paused" widget="many2many_tags" options="{'no_create':True}"/>
                             <field name="playlist"/>
