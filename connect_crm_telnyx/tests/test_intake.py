@@ -24,7 +24,8 @@ class TestTelnyxCRMIntake(TransactionCase):
 
     def call(self, sid, lead=None):
         call = self.env['connect.call'].create({
-            'routing_company_id': self.env.company.id, 'lead': lead.id if lead else False,
+            'routing_company_id': lead.company_id.id if lead else self.env.company.id,
+            'lead': lead.id if lead else False,
             'caller': self.lead.phone, 'called': '+12025550181', 'direction': 'incoming',
             'answered_user': self.owner.id, 'telnyx_ai_conversation_id': sid,
             'telnyx_ai_assistant': self.assistant.id, 'status': 'completed'})
@@ -70,7 +71,6 @@ class TestTelnyxCRMIntake(TransactionCase):
         lead = self.env['crm.lead'].with_company(extra).create({
             'name': 'Branch inquiry', 'company_id': extra.id, 'user_id': False})
         call = self.call('office', lead)
-        call.routing_company_id = extra
         self.facts(call, 'Office cargo bike')
         selected = lead.with_context(allowed_company_ids=[self.env.company.id, extra.id])
         single = lead.with_context(allowed_company_ids=[self.env.company.id])
