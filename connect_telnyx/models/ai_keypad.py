@@ -6,7 +6,7 @@ import re
 import uuid
 from urllib.parse import quote, urljoin, urlsplit
 
-from odoo import api, fields, models, tools
+from odoo import Command, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
@@ -372,6 +372,20 @@ class Call(models.Model):
         self._store_voice_state(telnyx_keypad_state='connected',
                                 telnyx_ai_ended_at=self.telnyx_ai_ended_at or now,
                                 telnyx_keypad_deadline=now + timedelta(seconds=self._keypad_limit() + 60))
+        # The private call is outside the channel ledger. Only the two-party
+        # confirmation grants access under the existing own-call rule.
+        data = self.telnyx_keypad_data
+        employee = self.telnyx_keypad_employee_id
+        agent = self.telnyx_ai_assistant
+        if (employee and agent and agent.active and agent.id == data.get('assistant')
+                and agent.version_id == data.get('version') and self._telnyx_route_company().id == data.get('company')
+                and self.company_id.id == data.get('company') and self.telnyx_call_sid == data.get('root')
+                and not self.answered_user and not self.answered_pbx_user
+                and self._keypad_choices().get(data.get('recipient'), (None, None))[1] == employee):
+            self.write({
+                'answered_user': employee.user.id, 'answered_pbx_user': employee.id,
+                'called_users': [Command.link(employee.user.id)], 'called_pbx_users': [Command.link(employee.id)],
+            })
 
     def _keypad_conference_event(self, params):
         data = self.telnyx_keypad_data

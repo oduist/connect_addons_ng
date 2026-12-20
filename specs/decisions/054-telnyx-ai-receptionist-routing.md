@@ -217,3 +217,12 @@ Keep the assistant's write authority suspended from the redirect through
 confirmation even when the customer line itself stays active. TeXML may
 replace the assistant without a conversation end event. Retain the minimum
 charge references described in ADR-073 after clearing the active offer.
+
+The employee phone leg has no independent ledger row. Attribute the
+original call to the employee only after the signed customer join or
+an exact two-participant check. Recheck the bound employee, user, browser
+identity, assistant and company at that point. Use the existing answered
+and called user fields and their record rules. Ringing, keypad consent,
+refusal and unconfirmed joins alone must not grant access to caller data.
+Leave the root channel attributed to its original endpoint. Rewriting
+it as an operator channel could confer unrelated live call controls.

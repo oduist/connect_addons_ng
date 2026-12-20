@@ -151,6 +151,10 @@ An explicit busy response shows **Busy**, a failed line shows
 **Unavailable**, and a ring timeout shows **No response**. **Declined**
 means the employee pressed 2. The caller hears the same offer to leave
 a message without the reason.
+After both parties join, the original call shows the confirmed employee
+under **Answered by**. An invitation or keypad decision alone grants no
+access. If the employee or browser assignment changed during connection,
+review the historical invitation before attributing the call.
 Odoo suspends assistant tools while connecting the caller. A confirmed
 connection ends the assistant's access even if Telnyx sends no conversation
 end event. Clear keypad confirmation first to change the consent policy.
@@ -1528,8 +1532,8 @@ cannot be reconciled by guessing from the phone number and time.
 If the employee never answered, the browser record can be absent.
 Odoo checks both the outbound transport and the control record for zero
 connected and billed seconds before accepting that result.
-**Billed seconds** refer to the original line on each row and can exceed
-call duration. Use **Carrier events** to investigate late events.
+**Billed (s)** refers to the original line on each row and can exceed
+**Call (s)**. Use **Carrier events** to investigate late events.
 
 For a hosted room, open the original incoming call. **Conference breakdown**
 lists the host, original caller and each guest in invitation order. Compare

@@ -193,6 +193,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.conference()
         self.assertFalse(self.invite()['ok'])
         self.assertEqual(self.call.telnyx_keypad_state, 'declined')
+        self.assertFalse(self.call.with_user(self.employee.user).has_access('read'))
         self.assertEqual(self.agent._voice_tool_call(self.leg.sid), self.call)
         self.assertEqual(set(self.call.telnyx_keypad_charge_ref), {'account', 'company', 'root', 'peer'})
         self.assertFalse(self.call.telnyx_keypad_data)
@@ -252,6 +253,8 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
 
     def test_customer_is_redirected_once_after_exact_employee_join(self):
         conf = self.accepted()
+        own = self.call.with_user(self.employee.user)
+        self.assertFalse(own.has_access('read'))
         self.assertEqual(conf.get('startConferenceOnEnter'), 'false')
         self.assertEqual(conf.get('maxParticipants'), '2')
         self.conference(FriendlyName='other')
@@ -260,6 +263,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.conference()
         self.conference()
         self.assertEqual(self.call.telnyx_keypad_state, 'joining')
+        self.assertFalse(own.has_access('read'))
         self.assertFalse(self.agent._voice_tool_call(self.leg.sid))
         self.assertFalse(self.call._telnyx_link_ai_conversation({
             'call_control_id': self.leg.sid, 'assistant_id': self.assistant.sid,
@@ -275,6 +279,14 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(self.call.telnyx_keypad_state, 'joining')
         self.conference(CallSid='v3:caller')
         self.assertEqual(self.call.telnyx_keypad_state, 'connected')
+        self.assertTrue(own.has_access('read'))
+        self.assertEqual(own.answered_user, self.employee.user)
+        self.assertEqual(own.answered_pbx_user, self.employee)
+        self.assertIn(self.employee.user, own.called_users)
+        self.assertIn(self.employee, own.called_pbx_users)
+        self.assertFalse(self.leg.called_user)
+        with self.assertRaises(AccessError):
+            own.read(['telnyx_keypad_charge_ref'])
         self.assertTrue(self.call.telnyx_ai_ended_at)
         self.assertFalse(self.agent._voice_tool_call(self.leg.sid))
         self.conference(StatusCallbackEvent='participant-leave')
@@ -282,6 +294,15 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(self.call.telnyx_keypad_state, 'ended')
         self.assertEqual(self.call.telnyx_result, 'transferred')
         self.assertFalse(self.call.telnyx_keypad_data)
+
+    def test_reassigned_browser_cannot_gain_history_from_a_delayed_join(self):
+        self.accepted()
+        self.conference()
+        self.employee.telnyx_client_username = 'reassigned'
+        self.conference(CallSid='v3:caller')
+        self.assertEqual(self.call.telnyx_keypad_state, 'connected')
+        self.assertFalse(self.call.answered_user)
+        self.assertFalse(self.call.with_user(self.employee.user).has_access('read'))
 
     def test_do_not_disturb_between_consent_and_join_releases_only_invitee(self):
         self.accepted()
@@ -311,10 +332,12 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.call._expire_telnyx_keypad()
         self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
         self.assertFalse(self.agent._voice_tool_call(self.leg.sid))
+        self.assertFalse(self.call.with_user(self.employee.user).has_access('read'))
         self.assertEqual(len(self.commands), 2)
         self.parties = [{'call_sid': sid, 'status': 'connected', 'conference_sid': 'room-1'}
                         for sid in ('v3:caller', 'v3:employee')]
         self.call._store_voice_state(telnyx_keypad_deadline=expired)
         self.call._expire_telnyx_keypad()
         self.assertEqual(self.call.telnyx_keypad_state, 'connected')
+        self.assertTrue(self.call.with_user(self.employee.user).has_access('read'))
         self.assertEqual(len(self.commands), 2)

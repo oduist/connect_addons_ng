@@ -66,13 +66,13 @@
                                 <field name="call"/>
                                 <field name="status"/>
                                 <field name="telnyx_progress" optional="hide"/>
-                                <field name="duration"/>
-                                <field name="telnyx_fee_billed"/>
-                                <field name="telnyx_fee_transport" width="112px" class="text-wrap"/>
-                                <field name="telnyx_fee_browser" width="112px" class="text-wrap" optional="show"/>
-                                <field name="telnyx_fee_control" width="112px" class="text-wrap"/>
-                                <field name="telnyx_fee_conference" width="112px" class="text-wrap"/>
-                                <field name="telnyx_fee_complete" string="Complete"/>
+                                <field name="duration" string="Call (s)" width="60px"/>
+                                <field name="telnyx_fee_billed" string="Billed (s)" width="73px"/>
+                                <field name="telnyx_fee_transport" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_browser" width="102px" class="text-wrap" optional="show"/>
+                                <field name="telnyx_fee_control" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_conference" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_complete" string="Complete" width="79px"/>
                                 <field name="telnyx_fee_checked" optional="hide"/>
                             </list>
                         </field>

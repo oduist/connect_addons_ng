@@ -123,6 +123,7 @@ off the customer line in all three cases.
 | Press 2 | The caller heard the assistant again and received a spoken response to a follow-up question. |
 | Wait through the 10-second keypad prompt | The private leg ended. The caller heard the assistant again and received a second reply. |
 | Let the web phone ring without answering | The phone stopped ringing after 15 seconds. The caller heard the assistant and a reply to another question. |
+| Reject the ringing phone before pickup | The browser reported busy. After the final result superseded the pending check, the caller heard the offer to take a message and a reply to another question. |
 | Caller hangs up during ringing | The employee's phone stopped ringing in under one second. Odoo marked the invitation **Caller left**. |
 
 When the caller hung up after the two-way audio check, the employee line

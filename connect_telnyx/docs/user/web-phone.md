@@ -38,6 +38,10 @@ or the reason your line was unavailable.
 Rejecting a ringing web phone can show as **Busy** to the administrator.
 To explicitly decline after answering, press **2**.
 
+After you and the caller connect, look for the original incoming call in
+**Calls**. It shows you as the answering employee. An invitation alone
+does not give you access to the caller's history.
+
 If the assistant asks whether you can take the call, wait for the question
 and answer clearly. Say yes to take the call. Check that you and the caller
 can hear each other. Declining or staying silent until the deadline ends

@@ -213,6 +213,12 @@ temporary asking state, including when a browser immediately signals
 busy. Reject GPT Live locally and on the published model because a
 system message cannot start a forced response on those sessions.
 
+On confirmation revalidate the original binding. For an unattributed
+call set `answered_user` and `answered_pbx_user` and link the corresponding
+called users on the original call. Preserve existing ledger rules, caller
+channel identity and employee access restrictions on invitation data.
+Do not grant access for a pending, declined or unconfirmed invitation.
+
 Disabling transfers or removing the last destination excludes the shared
 Transfer ID from `tool_ids`. Send an explicit list, retaining contributions
 from messaging, and skip changes to the library entry. Keep the local ID
