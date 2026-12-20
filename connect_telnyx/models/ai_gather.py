@@ -109,9 +109,9 @@ def gather_port(node, values):
     return 'collected'
 
 
-def answer_card(key, values, node, version):
+def answer_card(key, values, node, version, positions):
     """Render only retained answers. A removed version has no routing label."""
-    header = [key]
+    header = [version.env._('Step %s', positions[key])] if key in positions else [key]
     names = list(values)
     if node:
         names = [a['name'] for a in node['answers'] if a['name'] in values]
@@ -119,7 +119,9 @@ def answer_card(key, values, node, version):
         if not node.get('match') or isinstance(values.get(node['match']), str):
             port = gather_port(node, values)
             label = version.env._('Match') if port == 'matched' else version.env._('Collected')
-            header.append('%s → %s' % (label, node['exits'][port]))
+            target = positions.get(node['exits'][port])
+            if target:
+                header.append('%s → %s' % (label, version.env._('Step %s', target)))
     items = []
     for name in names:
         value = values[name]

@@ -10,6 +10,7 @@ import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog
 import { useSetupAction } from "@web/search/action_hook"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { arrange, connector, HEAD, newNode, ports, removeNode, ROW, WIDTH } from "./layout"
+import { previewInputs, sampleKey } from "./preview"
 
 const clone = value => JSON.parse(JSON.stringify(value))
 const clamp = (n, min, max) => Math.min(Math.max(min, n), max)
@@ -28,7 +29,7 @@ export class FlowDesigner extends Component {
         this.state = useState({
             graph: [], layout: {}, labels: {}, versions: [], models: {}, issues: [], path: [],
             selectedId: "start", zoom: 1, pending: false, dirty: false, history: false,
-            link: null, preview: false, inputs: {}, at: "", checked: false, serial: 0,
+            link: null, preview: false, inputs: {}, samples: {}, raw: {}, at: "", checked: false, serial: 0,
             back: 0, forward: 0, palette: false, inspector: false, filter: "", notice: "",
         })
         this.types = {
@@ -134,9 +135,22 @@ export class FlowDesigner extends Component {
         if (!this.state.editable) return _t("Published")
         return _t("Choose a destination")
     }
-    display(node) {
+    stepLabel(node) {
         const order = this.state.graph.findIndex(n => n.id === node.id) + 1
-        return order + ". " + this.title(node) + (this.state.labels[node.id] ? " · " + this.state.labels[node.id] : "")
+        return order + ". " + this.title(node)
+    }
+    display(node) {
+        const description = this.state.labels[node.id] || (this.state.editable && node.prompt)
+        const brief = description && description.length > 52 ? description.slice(0, 51) + "…" : description
+        return this.stepLabel(node) + (brief ? " · " + brief : "")
+    }
+    sampleKey(node, field) { return sampleKey(node, field) }
+    clearTrace() {
+        if (this.state.path.length) this.state.path = []
+    }
+    resetPreview() {
+        const inputs = Object.fromEntries(this.state.graph.filter(n => n.type === "queue").map(n => [n.id, "timeout"]))
+        Object.assign(this.state, {inputs, samples: {}, raw: {}, at: "", path: []})
     }
     versionLabel(v) {
         return "v" + v.number + " · " + formatDateTime(deserializeDateTime(v.date)) +
@@ -183,8 +197,8 @@ export class FlowDesigner extends Component {
         Object.assign(this.state, {
             ...data, history, labels: data.labels || {}, layout: {...arrange(data.graph), ...data.layout},
             back: 0, forward: 0, dirty: false, issues: [], path: [], link: null, preview: false, checked: false, notice: "",
-            inputs: Object.fromEntries(data.graph.filter(n => n.type === "queue").map(n => [n.id, "timeout"])),
         })
+        this.resetPreview()
         this.state.selectedId = this.node(old) ? old : "start"
         this.undoStack = []
         this.redoStack = []
@@ -232,7 +246,7 @@ export class FlowDesigner extends Component {
     async check(preview = false) {
         const s = this.state
         const at = s.at ? new Date(s.at).toISOString().slice(0, 19).replace("T", " ") : false
-        const result = await this.rpc("designer_preview", s.graph, s.layout, s.inputs, at)
+        const result = await this.rpc("designer_preview", s.graph, s.layout, preview ? previewInputs(s) : {}, at)
         Object.assign(s, {issues: result.issues, path: preview ? result.path : [], checked: true, notice: ""})
         if (s.issues.length) {
             s.preview = false

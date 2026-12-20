@@ -1,6 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {arrange, connector, newNode, ports, removeNode} from "../static/src/components/flow/layout.js"
+import {previewInputs, sampleKey} from "../static/src/components/flow/preview.js"
 
 function graph() {
     return [
@@ -60,4 +61,34 @@ test("AI Gather keeps incomplete routing separate and retention off by default",
     node.match = "reason"
     assert.deepEqual(ports(node), ["matched", "collected", "incomplete"])
     assert.deepEqual(ports({type:"ai_gather", exits:{matched:"n1",collected:"n2",incomplete:"n3"}}, true), ports(node))
+})
+
+test("preview preserves strings, zero and explicit No without filling missing answers", () => {
+    const node = newNode("ai_gather", "intake")
+    node.answers = [{name: "order", type: "string"}, {name: "items", type: "integer"},
+        {name: "repair", type: "boolean"}, {name: "confirmed", type: "boolean"}]
+    const before = JSON.stringify(node)
+    const samples = Object.fromEntries(node.answers.map((field, i) =>
+        [sampleKey(node, field), ["0047", "0", "false", ""][i]]))
+    const form = {graph: [node], samples, inputs: {}, raw: {}}
+    assert.deepEqual(JSON.parse(previewInputs(form).intake), {order: "0047", items: 0, repair: false})
+    for (const invalid of ["3.5", "1e9", "9007199254740992"]) {
+        samples[sampleKey(node, node.answers[1])] = invalid
+        assert.equal(JSON.parse(previewInputs(form).intake).items, invalid)
+    }
+    assert.equal(JSON.stringify(node), before)
+})
+
+test("preview sends only current fields and the selected mode", () => {
+    const node = newNode("ai_gather", "intake")
+    const key = sampleKey(node, node.answers[0])
+    const other = newNode("ai_gather", "more")
+    const form = {graph: [node, other, ...graph()], samples: {[key]: "repair"}, raw: {},
+        inputs: {intake: '{"reason":"sales"}', removed: "old", menu: "2"}}
+    assert.deepEqual(previewInputs(form), {intake: '{"reason":"repair"}', more: '{}', menu: '2', queue: 'timeout'})
+    form.raw.intake = true
+    assert.equal(previewInputs(form).intake, form.inputs.intake)
+    form.raw.intake = false
+    node.answers[0].name = "purpose"
+    assert.equal(previewInputs(form).intake, '{}')
 })

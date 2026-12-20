@@ -309,7 +309,7 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertIn('<Gather', str(self.signed(call)._flow_step(token, request)))
         self.assertEqual(call.telnyx_gather_data, {'intake': dict(answers, order='ab01')})
         self.assertNotIn('PRIVATE', call.telnyx_gather_summary)
-        for label in ('Version 1', 'Match → menu', 'Order', 'ab01', 'Items', 'Repair', 'No'):
+        for label in ('Step 2', 'Version 1', 'Match → Step 3', 'Order', 'ab01', 'Items', 'Repair', 'No'):
             self.assertIn(label, call.telnyx_gather_summary)
         self.assertNotIn('telnyx_gather_summary', call.with_user(self.employee.user).fields_get())
         self.assertIn('<Hangup', str(self.signed(call)._flow_step(token, request)))
@@ -324,7 +324,7 @@ class TestTelnyxDesigner(TelnyxTestCommon):
             request, Status='valid', Base64Result=data))
         summary = str(call.telnyx_gather_summary)
         self.assertIn('Version 1', summary)
-        self.assertIn('Collected → end', summary)
+        self.assertIn('Collected → Step 5', summary)
         self.assertIn('0047 &lt;b&gt;test&lt;/b&gt;', summary)
         self.assertNotIn('<b>', summary)
         self.assertIn('>0<', summary)

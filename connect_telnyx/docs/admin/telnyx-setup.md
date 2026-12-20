@@ -1118,9 +1118,17 @@ For example, define a text field called `reason` and describe the allowed
 topics as repair, delivery or sales. Choose **Route by answer → reason**,
 enter `repair` and connect **Match** to the workshop. Connect **Collected**
 to reception and **Incomplete** to a regular menu. Comparison ignores
-case and surrounding whitespace. In **Preview**, enter
-`{"reason":"repair"}`, then try `{"reason":"sales"}` and an empty sample.
-Preview never contacts Telnyx. Publish only after all exits are wired.
+case and surrounding whitespace.
+
+In **Preview**, type `repair` in **reason** and choose **Trace path**.
+Check the highlighted branch, then try `sales` and an empty answer.
+Fill every required field for a complete result. **No** is an explicit
+answer and **No answer** exercises the incomplete path. Use the optional
+**JSON** switch to try a raw sample such as `{"reason":"repair"}`.
+The trace uses the same step numbers as the diagram. **Clear samples**
+removes the answers and test time. Samples never become part of a draft
+or a publication. Preview never contacts Telnyx. Publish only after all
+exits are wired.
 
 By default Odoo discards the answers after routing. Enable **Save answers
 on the call for administrators** to keep validated answers on the call's

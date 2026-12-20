@@ -178,28 +178,62 @@
     </t>
 
     <t t-name="connect_telnyx.FlowPreview">
-        <h2 class="h4">Preview</h2>
-        <p class="text-muted">Trace a path without placing calls, sending messages or running custom code.</p>
-        <label class="form-label" for="tnxWhen">Time on this device</label>
-        <input id="tnxWhen" type="datetime-local" class="form-control" t-model="state.at"/>
-        <div t-foreach="state.graph.filter(n => ['menu', 'queue', 'ai_gather'].includes(n.type))" t-as="n" t-key="n.id" class="mt-3">
-            <label class="form-label" t-att-for="'test_' + n.id" t-out="display(n)"/>
-            <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-model="state.inputs[n.id]" placeholder="Key or phrase, blank for silence"/>
-            <textarea t-elif="n.type === 'ai_gather'" t-att-id="'test_' + n.id" class="form-control" rows="3"
-                      t-model="state.inputs[n.id]" placeholder="Sample JSON answers, blank for incomplete"/>
-            <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-model="state.inputs[n.id]">
-                <option value="timeout">Timeout</option>
-                <option value="overflow">Overflow</option>
-            </select>
+        <div class="d-flex align-items-baseline gap-2">
+            <h2 class="h4">Preview</h2>
+            <button type="button" class="btn btn-link btn-sm ms-auto p-0" t-on-click="resetPreview" t-att-disabled="state.pending">Clear samples</button>
         </div>
+        <p class="text-muted">Use sample data. This test makes no calls, sends no messages and runs no custom code.</p>
+        <fieldset t-att-disabled="state.pending" t-on-input="clearTrace" t-on-change="clearTrace">
+            <label class="form-label" for="tnxWhen">Time on this device</label>
+            <input id="tnxWhen" type="datetime-local" class="form-control" t-model="state.at"/>
+            <div t-foreach="state.graph.filter(n => ['menu', 'queue', 'ai_gather'].includes(n.type))" t-as="n" t-key="n.id" class="mt-3">
+                <div t-if="n.type === 'ai_gather'" class="border rounded p-2 text-break">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <strong t-out="stepLabel(n)"/>
+                        <label class="d-flex gap-1 align-items-center small ms-auto">
+                            <input type="checkbox" class="form-check-input m-0" t-model="state.raw[n.id]"/>JSON
+                        </label>
+                    </div>
+                    <div class="text-muted small" t-out="n.prompt"/>
+                    <textarea t-if="state.raw[n.id]" t-att-id="'test_' + n.id" class="form-control mt-2 font-monospace"
+                              aria-label="Sample JSON answers" rows="4" t-model="state.inputs[n.id]"
+                              placeholder="Sample JSON answers, blank for incomplete"/>
+                    <t t-else="">
+                        <div class="mt-2" t-foreach="n.answers || []" t-as="a" t-key="a_index">
+                            <t t-set="key" t-value="sampleKey(n, a)"/>
+                            <t t-set="fieldId" t-value="'test_' + n.id + '_' + a_index"/>
+                            <label class="form-label mb-1" t-att-for="fieldId" t-out="a.name || '…'"/>
+                            <select t-if="a.type === 'boolean'" t-att-id="fieldId" class="form-select"
+                                    t-model="state.samples[key]" t-att-aria-describedby="fieldId + '_help'">
+                                <option value="">No answer</option>
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
+                            </select>
+                            <input t-else="" type="text" class="form-control" t-att-id="fieldId" maxlength="1000"
+                                   autocomplete="off" t-att-inputmode="a.type === 'integer' ? 'numeric' : 'text'"
+                                   t-model="state.samples[key]" t-att-aria-describedby="fieldId + '_help'"/>
+                            <div t-att-id="fieldId + '_help'" class="text-muted small mt-1" t-out="a.description"/>
+                        </div>
+                        <div class="text-muted small mt-2">Leave a field empty to test Incomplete.</div>
+                    </t>
+                </div>
+                <t t-else="">
+                    <label class="form-label text-break" t-att-for="'test_' + n.id" t-out="display(n)"/>
+                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-model="state.inputs[n.id]" placeholder="Key or phrase, blank for silence"/>
+                    <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-model="state.inputs[n.id]">
+                        <option value="timeout">Timeout</option>
+                        <option value="overflow">Overflow</option>
+                    </select>
+                </t>
+            </div>
+        </fieldset>
         <button class="btn btn-primary w-100 my-3" t-att-disabled="state.pending" t-on-click="() => this.task(() => this.check(true))">
             <i class="fa fa-play me-1"/>Trace path
         </button>
-        <ol class="tnx_path">
+        <ol class="tnx_path list-unstyled ps-0 text-break" aria-live="polite">
             <li t-foreach="state.path" t-as="step" t-key="step_index">
-                <strong t-out="title(node(step.node))"/>
-                <span class="text-muted ms-1" t-if="step.port" t-out="portLabel(step.port)"/>
-                <div class="text-muted text-truncate" t-if="state.labels[step.node]" t-out="state.labels[step.node]"/>
+                <strong t-out="display(node(step.node))"/>
+                <div class="text-muted" t-if="step.port"><i class="fa fa-level-down me-1"/><t t-out="portLabel(step.port)"/></div>
             </li>
         </ol>
     </t>

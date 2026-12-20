@@ -1708,7 +1708,12 @@ existing signed flow endpoint consumes the original parent cursor once.
 Require both Status and the decoded Base64Result status to be valid.
 Match exactly the configured keys and types. Limit the encoded result to
 16 KiB. Route to matched, collected or incomplete. Preview checks plain
-JSON with the same validator. Neither the result nor Base64MessageHistory
+JSON with the same validator. The designer builds this sample from typed
+controls or the optional raw JSON input. Preserve text references and
+explicit false or zero values. Omit blank fields. Clear the trace on
+edits and keep samples outside the graph, undo history and publication.
+Trace, diagram and answer card use the same one-based node numbers.
+Neither the result nor Base64MessageHistory
 is forwarded to downstream destinations. Only validated answers from
 opted-in nodes go into admin-only connect.call.telnyx_gather_data by node
 ID. The computed HTML telnyx_gather_summary escapes all answers, keeps

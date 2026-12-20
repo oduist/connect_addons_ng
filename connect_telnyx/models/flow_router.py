@@ -70,8 +70,9 @@ class RoutedCall(models.Model):
                 continue
             version = call.telnyx_flow_version._filtered_access('read')
             nodes = {n['id']: n for n in version.graph or [] if n['type'] == 'ai_gather'}
+            positions = {n['id']: i for i, n in enumerate(version.graph or [], 1)}
             call.telnyx_gather_summary = Markup('').join(
-                answer_card(key, values, nodes.get(key), version)
+                answer_card(key, values, nodes.get(key), version, positions)
                 for key, values in answers.items() if isinstance(values, dict) and values)
 
     def _flow_lock(self):
