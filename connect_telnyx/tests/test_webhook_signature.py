@@ -639,7 +639,30 @@ class TestTelnyxWebhookSignature(HttpCase):
         another.telnyx_caption_until = fields.Datetime.now() - timedelta(seconds=2)
         self.assertFalse(self.reader.telnyx_live_captions(other.sid))
         self.caption_channels._expire_captions()
+        self.assertEqual(another.telnyx_caption_data, {'phase': 'stopping', 'operator': self.connect_user.id})
+        xml = another._stop_captions('<Response><Dial>1234</Dial></Response>')
+        self.assertEqual([verb.tag for verb in ElementTree.fromstring(xml)], ['Stop', 'Dial'])
         self.assertFalse(another.telnyx_caption_data)
+
+    def test_caption_policy_change_keeps_dial_and_early_leg_end_discards_speech(self):
+        settings = self._caption_setup()
+        prompt = self._caption_inbound('caption-changed')
+        url = urlsplit(prompt.find('Gather').get('action'))
+        settings.set_param('telnyx_private_analysis', True)
+        response = self._post_body(url.path, urlencode({'CallSid': 'caption-changed', 'Digits': '1'}))
+        xml = ElementTree.fromstring(response.content)
+        self.assertIsNone(xml.find('Start'))
+        self.assertIsNotNone(xml.find('Dial/Sip'))
+        settings.set_param('telnyx_private_analysis', False)
+        parent, leg, path, dial = self._caption_connected('caption-browser-closed')
+        self._post_body(path, urlencode({'CallSid': parent.sid, 'TranscriptionStatus': 'completed',
+                                        'TranscriptionSid': 'last', 'TranscriptionText': 'Goodbye'}))
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), ['Goodbye'])
+        leg.status = 'completed'
+        self.assertEqual(parent.telnyx_caption_data, {'phase': 'stopping', 'operator': self.connect_user.id})
+        self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
+        parent.status = 'completed'
+        self.assertFalse(parent.telnyx_caption_data)
 
     def test_signed_history_routes_only_to_the_live_assistant(self):
         settings = self.env['connect.settings'].sudo()

@@ -119,16 +119,34 @@ class CaptionChannel(models.Model):
             raise AccessError('Only the live captions service can change the temporary buffer.')
         result = super().write(vals)
         if vals.get('status') in CALL_END_STATUSES:
-            self.sudo().filtered('telnyx_caption_until')._clear_captions()
+            self.sudo().filtered('telnyx_caption_data')._clear_captions()
+            for leg in self.sudo().filtered('parent_channel'):
+                parent = leg.parent_channel
+                data = parent.telnyx_caption_data or {}
+                if data.get('phase') == 'live' and data['operator'] == leg.called_pbx_user.id:
+                    parent._retire_captions()
         return result
 
     def _clear_captions(self):
         if self:
             self.sudo().write(dict.fromkeys(BUFFER, False))
 
+    def _retire_captions(self):
+        # A browser can hang up before the Dial action arrives. Destroy text
+        # and tokens now but remember to stop the carrier before the next leg.
+        data = self.telnyx_caption_data or {}
+        if data.get('phase') == 'live' and self.status not in CALL_END_STATUSES:
+            self.write({'telnyx_caption_data': {'phase': 'stopping', 'operator': data['operator']},
+                        'telnyx_caption_until': False})
+        else:
+            self._clear_captions()
+
     @api.model
     def _expire_captions(self):
-        self.sudo().search([('telnyx_caption_until', '<=', fields.Datetime.now())], limit=500)._clear_captions()
+        for parent in self.sudo().search([('telnyx_caption_until', '<=', fields.Datetime.now())], limit=500):
+            parent._consult_lock()
+            if parent.telnyx_caption_until and parent.telnyx_caption_until <= fields.Datetime.now():
+                parent._retire_captions()
 
     @api.model
     def _caption_parent(self, params):
@@ -152,8 +170,16 @@ class CaptionChannel(models.Model):
         if not parent or params.get('CallStatus') in CALL_END_STATUSES:
             return _hangup()
         parent._consult_lock()
-        number = parent._caption_number('asking', reference)
-        if not number:
+        data = parent.telnyx_caption_data or {}
+        if (data.get('phase') != 'asking' or data['reference'] != reference
+                or not parent.telnyx_caption_until or parent.telnyx_caption_until <= fields.Datetime.now()
+                or parent.status in CALL_END_STATUSES or parent.call.status in CALL_END_STATUSES):
+            return _hangup()
+        number = parent.env['connect.telnyx.number'].browse(data['number']).exists()
+        if (not number or not number.active or number.inbound_paused or number.released_at
+                or number.phone_number != parent.called or number.destination != 'user'
+                or number.user.id != data['operator'] or not number.routing_company_id
+                or number.routing_company_id != parent.call._telnyx_route_company()):
             return _hangup()
         # Construct the request exclusively from the bound parent. A Gather
         # can neither select a user nor submit a Dial result.
@@ -161,7 +187,7 @@ class CaptionChannel(models.Model):
                    'Called': parent.called, 'To': parent.called}
         original = number.user.telnyx_render(request)
         root = _direct_browser(original, number.user)
-        if params.get('Digits') != '1' or root is None:
+        if params.get('Digits') != '1' or root is None or number._caption_route(parent) != data['route']:
             parent._clear_captions()
             return original
         base = self.env['connect.settings'].sudo().get_param('api_url')
@@ -227,7 +253,7 @@ class CaptionChannel(models.Model):
         return [line['text'] for line in parent.telnyx_caption_data['lines']]
 
     def _stop_captions(self, xml):
-        if not self or (self.sudo().telnyx_caption_data or {}).get('phase') != 'live':
+        if not self or (self.sudo().telnyx_caption_data or {}).get('phase') not in ('live', 'stopping'):
             return xml
         self._clear_captions()
         root = ET.fromstring(str(xml))

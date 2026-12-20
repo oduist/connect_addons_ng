@@ -1274,6 +1274,10 @@ with one request in flight and an eight-second display timeout. Drop stale
 replies on close, tab hide, hold and line switch. The first Dial action or
 a managed transfer stops transcription. Terminal status clears the buffer
 and a cron purges expired prompts (90 seconds) and live sessions (1 hour).
+If the browser ends first or the hour elapses, discard the speech and keys.
+Keep only a stop flag and operator ID until the next Dial action, managed
+transfer or parent hangup. Changing capture policy during the prompt
+keeps the original direct destination eligible for a plain call.
 
 ### Network quality (ADR-090)
 

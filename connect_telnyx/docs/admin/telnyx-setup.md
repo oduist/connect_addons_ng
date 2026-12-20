@@ -557,7 +557,9 @@ Transcription can incur Telnyx charges. Test that the route forwards the
 for [real-time transcription](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/transcription).
 A route that only delivers a transcript after hangup cannot show live text.
 The phone only reads the last 12 final fragments. Odoo clears this buffer
-on call end and sweeps abandoned buffers after an hour.
+when the employee disconnects and sweeps abandoned buffers after an hour.
+Disabling transcription during the prompt still lets the caller reach
+the same employee without captions.
 
 ### Managing SIP domains and routing applications
 
