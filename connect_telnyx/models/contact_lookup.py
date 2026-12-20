@@ -1,4 +1,4 @@
-"""Bounded, opt-in carrier checks on saved contact numbers."""
+"""Bounded, opt-in carrier and caller name checks on saved contact numbers."""
 import json
 import re
 from urllib.parse import quote
@@ -14,6 +14,8 @@ USER = 'connect.group_user'
 INTERNAL = object()
 LIMIT = 100
 NO_CHECK = 'The lookup could not be confirmed. Check Telnyx before trying again tomorrow.'
+CNAM = 'caller-name'
+NO_NAME = 'No confirmed caller name. Check Telnyx before trying again tomorrow.'
 LINE_TYPES = {'fixed line', 'mobile', 'voip', 'fixed line or mobile', 'toll free', 'premium rate',
               'shared cost', 'personal number', 'pager', 'uan', 'voicemail', 'unknown'}
 
@@ -32,7 +34,8 @@ def normalized(value, country):
 
 def parse_response(response, number):
     data = response.get('data') if isinstance(response, dict) else None
-    if (not isinstance(data, dict) or data.get('phone_number') != number
+    if (not isinstance(data, dict) or response.get('errors') or data.get('errors')
+            or data.get('phone_number') != number
             or type(data.get('valid_number')) is not bool):
         return {'state': 'unconfirmed'}
     if not data['valid_number']:
@@ -48,6 +51,32 @@ def parse_response(response, number):
             or not isinstance(kind, str) or kind not in LINE_TYPES):
         return {'state': 'unconfirmed'}
     return {'state': 'done', 'carrier': name.strip(), 'type': kind}
+
+
+def us_number(number):
+    if not number or not number.startswith('+1'):
+        return False
+    try:
+        return phonenumbers.region_code_for_number(phonenumbers.parse(number)) == 'US'
+    except phonenumbers.NumberParseException:
+        return False
+
+
+def caller_name(response, number):
+    data = response.get('data') if isinstance(response, dict) else None
+    if (not isinstance(data, dict) or response.get('errors') or data.get('errors')
+            or data.get('record_type', 'number_lookup') != 'number_lookup'
+            or data.get('phone_number') != number or data.get('valid_number') is not True
+            or data.get('country_code', 'US') != 'US' or not us_number(number)):
+        return False
+    block = data.get('caller_name')
+    if not isinstance(block, dict) or block.get('error_code') or block.get('errors'):
+        return False
+    name = block.get('caller_name')
+    if (not isinstance(name, str) or not name.isprintable() or not 1 <= len(name) <= 80
+            or any(c in name for c in '<>%') or not name.strip()):
+        return False
+    return name.strip()
 
 
 def advice(entry, stopped):
@@ -71,6 +100,9 @@ class Settings(models.Model):
     telnyx_lookup_access = fields.Selection(
         [('off', 'Disabled'), ('admin', 'Connect administrators'), ('user', 'Connect users')],
         string='Carrier checks on contacts', company_dependent=True, default='off', groups=ADMIN)
+    telnyx_lookup_cnam = fields.Boolean(
+        'Allow US caller name checks', company_dependent=True, default=False, groups=ADMIN,
+        help='Enable separate paid CNAM requests for the same users. Only the requester sees the name.')
     telnyx_lookup_limit = fields.Integer(
         string='Daily checks per company', company_dependent=True, default=20, groups=ADMIN,
         help='1 to 100. Counts attempts, including timeouts. Resets at midnight UTC.')
@@ -102,9 +134,12 @@ class Settings(models.Model):
         for row in self:
             row.telnyx_lookup_usage = len(row._lookup_page()['checks'])
 
-    def _lookup_key(self, number):
-        return tools.hmac(self.sudo().env, 'connect.telnyx.contact-check',
-                          (self.env.company.id, self._telnyx_installation_key(), number))
+    def _lookup_key(self, number, kind='carrier'):
+        # Preserve existing carrier reservations through an upgrade.
+        identity = (self.env.company.id, self._telnyx_installation_key(), number)
+        if kind == CNAM:
+            identity += (CNAM,)
+        return tools.hmac(self.sudo().env, 'connect.telnyx.contact-check', identity)
 
     def _store_lookup_page(self, page):
         self.with_context(lookup_internal=INTERNAL, skip_protected_fields=True).write({
@@ -114,16 +149,18 @@ class Settings(models.Model):
         self.ensure_one()
         self.flush_recordset()
         self.env.cr.execute('SELECT id FROM connect_settings WHERE id=%s FOR UPDATE', [self.id])
-        self.invalidate_recordset(['telnyx_lookup_access', 'telnyx_lookup_limit', 'telnyx_lookup_book'])
+        self.invalidate_recordset(['telnyx_lookup_access', 'telnyx_lookup_cnam',
+                                   'telnyx_lookup_limit', 'telnyx_lookup_book'])
 
     @api.model
     def _reset_contact_checks(self):
         settings = self.sudo().search([], limit=1)
         for company in self.env['res.company'].sudo().with_context(active_test=False).search([]):
             current = settings.with_company(company)
-            if current.telnyx_lookup_book or current.telnyx_lookup_access in ('user', 'admin'):
+            if (current.telnyx_lookup_book or current.telnyx_lookup_cnam
+                    or current.telnyx_lookup_access in ('user', 'admin')):
                 current.with_context(lookup_internal=INTERNAL, skip_protected_fields=True).write({
-                    'telnyx_lookup_access': 'off', 'telnyx_lookup_book': False})
+                    'telnyx_lookup_access': 'off', 'telnyx_lookup_cnam': False, 'telnyx_lookup_book': False})
 
 
 class Partner(models.Model):
@@ -136,6 +173,12 @@ class Partner(models.Model):
     telnyx_mobile_advice = fields.Char(compute='_compute_contact_checks', groups=USER, string='Mobile SMS guidance')
     telnyx_can_check_phone = fields.Boolean(compute='_compute_contact_checks', groups=USER)
     telnyx_can_check_mobile = fields.Boolean(compute='_compute_contact_checks', groups=USER)
+    telnyx_can_name_phone = fields.Boolean(compute='_compute_contact_checks', groups=USER)
+    telnyx_can_name_mobile = fields.Boolean(compute='_compute_contact_checks', groups=USER)
+    telnyx_phone_name_note = fields.Char(compute='_compute_contact_checks', groups=USER,
+                                         string='Phone caller name request')
+    telnyx_mobile_name_note = fields.Char(compute='_compute_contact_checks', groups=USER,
+                                          string='Mobile caller name request')
 
     def _can_lookup(self, settings):
         access = settings.telnyx_lookup_access
@@ -176,6 +219,12 @@ class Partner(models.Model):
                 row['telnyx_%s_check' % column] = summary
                 row['telnyx_%s_advice' % column] = note
                 row['telnyx_can_check_%s' % column] = bool(number and not entry and not note)
+                cnam = bool(number and settings.telnyx_lookup_cnam and us_number(number))
+                prior = page['checks'].get(settings._lookup_key(number, CNAM)) if cnam else None
+                can_request = cnam and not prior and len(page['checks']) < settings.telnyx_lookup_limit
+                row['telnyx_can_name_%s' % column] = can_request
+                row['telnyx_%s_name_note' % column] = (
+                    'Caller name requested at %s UTC. Names are not saved.' % prior['at'] if prior else False)
 
     def action_telnyx_check_phone(self):
         return self._check_contact_line('phone')
@@ -183,7 +232,25 @@ class Partner(models.Model):
     def action_telnyx_check_mobile(self):
         return self._check_contact_line('mobile')
 
-    def _check_contact_line(self, column):
+    def action_telnyx_phone_name(self):
+        return self._check_contact_line('phone', CNAM)
+
+    def action_telnyx_mobile_name(self):
+        return self._check_contact_line('mobile', CNAM)
+
+    def _check_contact_number(self, column, kind, settings):
+        self.check_access('read')
+        if (not self or not self.active or not settings or not self._can_lookup(settings)
+                or self.company_id and self.company_id != self.env.company):
+            raise AccessError('Carrier checks are unavailable for this contact.')
+        number = self._lookup_number(column)
+        if not number:
+            raise UserError('Save a valid phone number on this contact first.')
+        if kind == CNAM and (not settings.telnyx_lookup_cnam or not us_number(number)):
+            raise AccessError('Caller name checks are unavailable for this number.')
+        return number
+
+    def _check_contact_line(self, column, kind='carrier'):
         self.ensure_one()
         self.check_access('read')
         if not self.env.user.has_group(USER):
@@ -194,17 +261,13 @@ class Partner(models.Model):
         with self.env.registry.cursor() as cr:
             env = api.Environment(cr, self.env.uid, ctx)
             contact = env['res.partner'].browse(self.id).exists()
-            contact.check_access('read')
             settings = env['connect.settings'].sudo().search([], limit=1)
-            if (not contact or not contact.active or not settings or not contact._can_lookup(settings)
-                    or contact.company_id and contact.company_id != env.company):
-                raise AccessError('Carrier checks are unavailable for this contact.')
-            number = contact._lookup_number(column)
-            if not number:
-                raise UserError('Save a valid phone number on this contact first.')
+            if not settings:
+                raise AccessError('Carrier checks are unavailable.')
             settings._lock_lookups()
+            number = contact._check_contact_number(column, kind, settings)
             settings._telnyx_check_binding()
-            key = settings._lookup_key(number)
+            key = settings._lookup_key(number, kind)
             page = settings._lookup_page()
             if key in page['checks']:
                 return {'type': 'ir.actions.client', 'tag': 'reload'}
@@ -216,19 +279,40 @@ class Partner(models.Model):
             day = page['date']
         settings = self.env['connect.settings'].sudo()
         settings._telnyx_check_binding()
-        if settings._lookup_key(number) != key:
+        if settings._lookup_key(number, kind) != key:
             raise UserError('The Telnyx account changed. Review it before checking a number.')
+        name = False
         try:
             response = settings._telnyx_api_request(
-                'GET', 'number_lookup/' + quote(number, safe=''), params={'type': 'carrier'}, timeout=8)
-            result = parse_response(response, number)
+                'GET', 'number_lookup/' + quote(number, safe=''), params={'type': kind}, timeout=8)
+            if kind == CNAM:
+                name = caller_name(response, number)
+                result = {'state': 'done' if name else 'unconfirmed'}
+            else:
+                result = parse_response(response, number)
         except UserError:
             result = {'state': 'unconfirmed'}
         with self.env.registry.cursor() as cr:
-            settings = api.Environment(cr, self.env.uid, ctx)['connect.settings'].sudo().search([], limit=1)
+            env = api.Environment(cr, self.env.uid, ctx)
+            settings = env['connect.settings'].sudo().search([], limit=1)
             settings._lock_lookups()
             page = settings._lookup_page()
             if page['date'] == day and page['checks'].get(key) == attempt:
+                if name:
+                    contact = env['res.partner'].browse(self.id).exists()
+                    settings._telnyx_check_binding()
+                    current = contact._check_contact_number(column, kind, settings)
+                    if current != number or settings._lookup_key(current, kind) != key:
+                        raise UserError('The contact number or account changed. Refresh the contact.')
                 page['checks'][key] = dict(result, at=attempt['at'])
                 settings._store_lookup_page(page)
+            else:
+                name = False
+        if kind == CNAM:
+            return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+                'title': 'Caller ID label · unverified' if name else 'Caller name unavailable',
+                'message': ('%s · Shown once. This label does not prove identity.' % name) if name else NO_NAME,
+                'sticky': True, 'type': 'info' if name else 'warning',
+                'next': {'type': 'ir.actions.act_window_close'},
+            }}
         return {'type': 'ir.actions.client', 'tag': 'reload'}

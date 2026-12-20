@@ -3,7 +3,7 @@ UPDATE connect_settings
    SET telnyx_auto_sync = false, telnyx_allow_orders = false, telnyx_verify_requests = true,
        telnyx_allow_ports = false, telnyx_allow_reservations = false,
        telnyx_verify_profile = NULL,
-       telnyx_lookup_access = NULL, telnyx_lookup_book = NULL,
+       telnyx_lookup_access = NULL, telnyx_lookup_cnam = NULL, telnyx_lookup_book = NULL,
        telnyx_monitor_account = false, telnyx_checked_at = NULL, telnyx_balance = NULL,
        telnyx_available_credit = NULL, telnyx_issue_types = NULL, telnyx_issues = NULL;
 -- Never process the source database's outstanding analysis jobs in a copy.

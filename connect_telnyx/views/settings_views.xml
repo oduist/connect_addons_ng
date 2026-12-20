@@ -123,11 +123,14 @@
                                 <group string="Number lookup" colspan="2">
                                     <field name="telnyx_lookup_access"
                                            readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_lookup_cnam" invisible="telnyx_lookup_access not in ['admin', 'user']"
+                                           readonly="telnyx_installation_state != 'ready'"/>
                                     <field name="telnyx_lookup_limit" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
                                     <field name="telnyx_lookup_usage" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
                                     <div class="text-muted" colspan="2">
                                         Each check shares a saved number with Telnyx and may incur a charge.
-                                        Contacts with the same number in the current company reuse today's result.
+                                        Carrier results are shared until midnight UTC. A separate caller name
+                                        check uses one more attempt and shows the name only to the requester.
                                     </div>
                                 </group>
                                 <group string="Caller verification" colspan="2">

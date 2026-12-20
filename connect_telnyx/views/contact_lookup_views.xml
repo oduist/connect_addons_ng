@@ -11,6 +11,8 @@
                     <field name="telnyx_lookup_visible" invisible="1"/>
                     <field name="telnyx_can_check_phone" invisible="1"/>
                     <field name="telnyx_can_check_mobile" invisible="1"/>
+                    <field name="telnyx_can_name_phone" invisible="1"/>
+                    <field name="telnyx_can_name_mobile" invisible="1"/>
                     <group>
                         <group string="Phone" invisible="not phone">
                             <field name="phone" readonly="1" nolabel="1" colspan="2"/>
@@ -21,6 +23,11 @@
                                    nolabel="1" colspan="2" class="fw-semibold"/>
                             <field name="telnyx_phone_advice" invisible="not telnyx_phone_advice"
                                    nolabel="1" colspan="2"/>
+                            <button type="object" name="action_telnyx_phone_name" string="Check caller name"
+                                    icon="fa-id-card-o" class="btn-secondary" invisible="not telnyx_can_name_phone"
+                                    confirm="Share this phone number with Telnyx for a separate paid US caller name check? Only you will see the label. It cannot be retrieved again today."/>
+                            <field name="telnyx_phone_name_note" invisible="not telnyx_phone_name_note"
+                                   nolabel="1" colspan="2" class="text-muted"/>
                         </group>
                         <group string="Mobile" invisible="not mobile or mobile == phone">
                             <field name="mobile" readonly="1" nolabel="1" colspan="2"/>
@@ -31,10 +38,15 @@
                                    nolabel="1" colspan="2" class="fw-semibold"/>
                             <field name="telnyx_mobile_advice" invisible="not telnyx_mobile_advice"
                                    nolabel="1" colspan="2"/>
+                            <button type="object" name="action_telnyx_mobile_name" string="Check caller name"
+                                    icon="fa-id-card-o" class="btn-secondary" invisible="not telnyx_can_name_mobile"
+                                    confirm="Share this mobile number with Telnyx for a separate paid US caller name check? Only you will see the label. It cannot be retrieved again today."/>
+                            <field name="telnyx_mobile_name_note" invisible="not telnyx_mobile_name_note"
+                                   nolabel="1" colspan="2" class="text-muted"/>
                         </group>
                     </group>
                     <div class="text-muted">
-                        Results are reused until midnight UTC. A carrier check does not verify ownership,
+                        Carrier results are reused until midnight UTC. These checks do not verify ownership,
                         message delivery, WhatsApp or RCS availability, or permission to send.
                     </div>
                 </page>

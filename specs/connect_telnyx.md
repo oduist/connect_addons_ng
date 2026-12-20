@@ -2117,6 +2117,15 @@ response or an Odoo retry reuses this attempt. Finish only the matching entry.
 The counter and results do not cross company boundaries. No partner write,
 automatic lookup, permission grant or alternate sender selection is involved.
 
+The company-dependent `telnyx_lookup_cnam` adds separate `action_telnyx_phone_name`
+and `action_telnyx_mobile_name` buttons. Require a US numbering region and the
+same role and company as the carrier check. Reserve a separate key under
+the same daily cap for `type=caller-name`. Accept only an error-free, matching
+response with boolean validity, a standard CNAM block and a bounded plain
+label. Re-read the contact, role, number and installation in the completion
+transaction before showing the result to the requesting user. Only a
+timestamp and outcome remain. Clear the flag on neutralization or reauthorization.
+
 ### SMS subscription control (ADR-094)
 
 `connect.telnyx.sms.consent` is an administrator-only immutable event log.

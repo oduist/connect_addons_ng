@@ -2292,6 +2292,15 @@ response is saved. The contact remains unchanged. Authorizing a new installation
 clears these results and disables checks for all companies. Review the limit
 and access separately in each company before enabling checks again.
 
+Enable **Allow US caller name checks** only if the same staff may request
+[standard US CNAM](https://developers.telnyx.com/docs/identity/number-lookup).
+It starts disabled. A caller name query has its [own price](https://telnyx.com/pricing/number-lookup)
+and uses one more attempt from the shared limit. It does not activate a
+subscription for incoming calls. The result appears once to the requester.
+The daily log keeps the time and outcome without the label. Each number is
+eligible once per check type per UTC day. The carrier and caller name buttons
+work independently. Enhanced names and caller identity are never requested.
+
 ## SMS opt-outs
 
 Keep request verification enabled and direct the messaging profile's inbound

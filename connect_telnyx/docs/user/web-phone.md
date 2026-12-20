@@ -628,6 +628,13 @@ An opt-out on the default profile takes priority. A carrier check does not
 give you permission to send or prove that someone owns a number. Your
 contact details and notes remain as entered.
 
+For eligible US numbers, **Check caller name** requests the registered
+caller ID label. This is a separate paid check. Confirm the number before
+proceeding. Only you see the result. After you dismiss it, the label cannot
+be retrieved again that UTC day, even from a second contact. It can be
+outdated or shared by several people. Never use it to identify a customer
+or authorize access to documents.
+
 ## When a customer opts out of text messages
 
 If a customer texts STOP, SMS and MMS from every number on that messaging

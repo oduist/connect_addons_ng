@@ -5,7 +5,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
-from ..models.contact_lookup import advice, normalized, parse_response
+from ..models.contact_lookup import advice, caller_name, normalized, parse_response, us_number
 from .common import TelnyxTestCommon, receive_subscription
 
 
@@ -17,7 +17,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         super().setUpClass()
         cls.settings = cls.env['connect.settings'].sudo().search([], limit=1)
         cls.settings.write({
-            'telnyx_lookup_access': 'user', 'telnyx_lookup_limit': 2,
+            'telnyx_lookup_access': 'user', 'telnyx_lookup_limit': 2, 'telnyx_lookup_cnam': False,
             'telnyx_messaging_profile_id': 'sms-default',
         })
         cls.settings._store_lookup_page({})
@@ -108,6 +108,97 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         self.env.invalidate_all()
         self.assertIn('opted out', self.staff.telnyx_phone_advice)
         self.assertTrue(self.env['connect.telnyx.sms.consent']._latest(self.number, 'sms-default').blocked)
+
+    def test_cnam_separate_permission_and_us_only(self):
+        self.assertFalse(self.staff.telnyx_can_name_phone)
+        with self.assertRaises(AccessError):
+            self.staff.action_telnyx_phone_name()
+        self.settings.write({'telnyx_lookup_cnam': True, 'telnyx_lookup_access': 'admin'})
+        self.env.flush_all()
+        with self.assertRaises(AccessError):
+            self.staff.action_telnyx_phone_name()
+        with self.assertRaises(AccessError):
+            self.contact.with_user(self.outside).action_telnyx_mobile_name()
+        self.assertTrue(us_number(self.number))
+        for number in ['+14165550137', '+442079460137', '+48225550137', '+1', False]:
+            self.assertFalse(us_number(number))
+        self.contact.phone = '+14165550137'
+        self.env.flush_all()
+        admin_contact = self.contact.with_user(self.admin)
+        self.assertFalse(admin_contact.telnyx_can_name_phone)
+        self.assertTrue(admin_contact.telnyx_can_name_mobile)
+        with self.assertRaises(AccessError):
+            admin_contact.action_telnyx_phone_name()
+        self.api.assert_not_called()
+
+    def test_cnam_name_shown_once_without_storage_or_contact_writes(self):
+        self.settings.telnyx_lookup_cnam = True
+        other = self.env['res.partner'].create({'name': 'Different contact', 'mobile': self.number})
+        self.env.flush_all()
+        before = self.contact.read(['name', 'comment', 'phone', 'write_date'])
+        self.assertTrue(self.staff.telnyx_can_name_phone)
+        self.staff.action_telnyx_check_phone()
+        self.env.invalidate_all()
+        self.assertTrue(self.staff.telnyx_can_name_phone)
+        action = self.staff.action_telnyx_phone_name()
+        self.api.assert_called_with('GET', 'number_lookup/%2B12025550137',
+                                    params={'type': 'caller-name'}, timeout=8)
+        self.assertEqual(action['tag'], 'display_notification')
+        self.assertIn('Do not import', action['params']['message'])
+        self.assertIn('unverified', action['params']['title'])
+        self.env.invalidate_all()
+        self.assertFalse(self.staff.telnyx_can_name_phone)
+        self.assertIn('not saved', self.staff.telnyx_phone_name_note)
+        self.assertIn('Example Network', self.staff.telnyx_phone_check)
+        self.assertEqual(self.settings.telnyx_lookup_usage, 2)
+        self.assertEqual(self.contact.read(['name', 'comment', 'phone', 'write_date']), before)
+        for value in (self.number, 'Do not import'):
+            self.assertNotIn(value, self.settings.telnyx_lookup_book)
+        self.assertEqual(other.with_user(self.admin).action_telnyx_mobile_name()['tag'], 'reload')
+        with self.assertRaises(UserError):
+            self.staff.action_telnyx_mobile_name()
+        self.assertEqual(self.api.call_count, 2)
+
+    def test_cnam_lost_reply_keeps_one_attempt_and_no_error_details(self):
+        self.settings.telnyx_lookup_cnam = True
+        self.env.flush_all()
+        self.api.side_effect = ValidationError('Failure with private customer information')
+        result = self.staff.action_telnyx_mobile_name()
+        self.assertEqual(result['params']['type'], 'warning')
+        self.assertEqual(self.staff.action_telnyx_mobile_name()['tag'], 'reload')
+        self.env.invalidate_all()
+        self.assertNotIn('private customer', str(result) + self.settings.telnyx_lookup_book)
+        self.assertEqual(self.settings.telnyx_lookup_usage, 1)
+        self.api.assert_called_once_with('GET', 'number_lookup/%2B12025550138',
+                                         params={'type': 'caller-name'}, timeout=8)
+
+    def test_cnam_rechecks_saved_contact_before_disclosing_name(self):
+        self.settings.telnyx_lookup_cnam = True
+        self.env.flush_all()
+
+        def changed(*args, **kwargs):
+            self.contact.phone = '+12025550150'
+            self.env.flush_all()
+            return self.api.return_value
+
+        self.api.side_effect = changed
+        with self.assertRaisesRegex(UserError, 'changed'):
+            self.staff.action_telnyx_phone_name()
+        self.assertNotIn('Do not import', self.settings.telnyx_lookup_book)
+
+    def test_cnam_rejects_mismatches_alternative_data_sets_and_markup(self):
+        good = {'phone_number': self.number, 'country_code': 'US', 'valid_number': True,
+                'caller_name': {'caller_name': '  Example Studio  '},
+                'enhanced_caller_name': {'caller_name': 'Wrong'}, 'caller_identity': {'name': 'Wrong'}}
+        self.assertEqual(caller_name({'data': good}, self.number), 'Example Studio')
+        for change in [
+                {'phone_number': '+12025550138'}, {'valid_number': 1}, {'country_code': 'CA'},
+                {'record_type': 'other'}, {'caller_name': None}, {'caller_name': []},
+                {'caller_name': {'caller_name': 'Wrong', 'error_code': '10001'}},
+                *[{'caller_name': {'caller_name': name}}
+                  for name in ('', ' ', [], 'a' * 81, '<b>Name</b>', '%s', 'hidden\nline', 'text\u202e')]]:
+            self.assertFalse(caller_name({'data': dict(good, **change)}, self.number))
+        self.assertFalse(caller_name({'data': good, 'errors': [{'code': '10001'}]}, self.number))
 
     def test_permissions_bound_company_and_saved_number(self):
         with self.assertRaises(AccessError):
