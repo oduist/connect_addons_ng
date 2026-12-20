@@ -379,15 +379,13 @@ generic event dict → core `process_channel_event()`, retaining
 `_telnyx_receive()` parses Telnyx v2 JSON envelopes (`message.received`,
 `message.sent`, `message.finalized`); `send()` implements the core
 abstract contract via `client.messages.send()`;
-`telnyx_client_send()`; `_compute_direction()` override checks
-`connect.telnyx.number` and `connect.telnyx.whatsapp_sender`. `send()`
-is co-installation safe: it guards on
-`connect.settings._get_message_provider() != 'telnyx'` and falls
-through to `super()`, so the core per-user dispatcher
-(`connect.user.message_provider`) picks the sending module. **Known
-limitation:** co-installing connect_twilio and connect_telnyx still
-leaves the last-loaded module owning `_compute_direction()` and the
-`sms.composer` override (ADR-032 §9).
+`_owned_message_addresses()` contributes `connect.telnyx.number` and
+`connect.telnyx.whatsapp_sender` to the direction fallback. The selected
+transport handles composition, send and retry (ADR-032 §9). Both Telnyx
+and Twilio check the receipt batch before any retry. Masked, pooled, MMS,
+operator and service media receipts cannot become regular SMS retries.
+Receipts with an identified messaging profile cannot be retried through
+the other provider.
 
 The webhook reads routing configuration with elevated privileges without
 granting the webhook group model access. It ignores previously saved inbound
@@ -729,8 +727,11 @@ Explicit tool results keep their individual machine-readable reasons.
 
 ### sms_composer.py — inherits `sms.composer`
 
-Same as the Twilio one (raw SQL over `connect_telnyx_number`); subject
-to the co-installation limitation of ADR-032 §9.
+Show the available active numbers for the selected provider using the
+ORM and recheck the selected sender on submit. A Telnyx pool, attached
+files or previous submission prevents sending the draft through another
+provider. The Telnyx composer retains control of SMS and MMS when both
+Telnyx and Twilio are installed.
 
 ### whatsapp_composer.py - `connect.telnyx.whatsapp_composer` (ADR-033)
 
@@ -2187,7 +2188,7 @@ timestamp and outcome remain. Clear the flag on neutralization or reauthorizatio
 Resolve ordinary SMS and MMS opt-outs on the bound default profile even
 when the company disables carrier checks. Require the exact saved number
 under existing contact read rules. Exclude unsaved edits and unrelated
-companies. In single-recipient Telnyx mode `sms.composer._telnyx_recipient`
+companies. In single-recipient Telnyx mode the core helper `composer_recipient`
 uses the visible `recipient_single_number_itf` and the target record's
 country. Hide Send on an empty destination and reject submission on the server.
 Do not silently restore a cleared number or rewrite the contact.

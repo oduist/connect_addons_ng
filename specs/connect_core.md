@@ -294,7 +294,7 @@ Order: `create_date DESC`
 | Method | Description |
 |--------|-------------|
 | `_compute_name()` | Display name from numbers |
-| `_compute_direction()` | Abstract - determines direction by checking sender_user/status. Integration modules override to check provider-specific number ownership. |
+| `_compute_direction()` | Check sender and received status first, then consult `_owned_message_addresses()` once per batch. Adapters chain the address sets. Recompute on sender, status or source number changes. |
 | `_compute_direction_display()` | Arrow icon based on direction |
 | `_compute_status_display()` | Status badge icon |
 | `_compute_ref()` | Reference to linked business record |
@@ -303,7 +303,13 @@ Order: `create_date DESC`
 | `_reference_models()` | Dynamic selection of reference models |
 | `get_receive_message_values()` | Parse incoming webhook params into field values |
 | `send(recipient, body, res_id=None, res_model=None, outgoing_callerid=None, **kwargs)` | Messaging dispatcher terminal (mirror of `originate_call()`). Provider modules override: each handles the message when `connect.settings._get_message_provider()` returns its key, otherwise falls through to `super()`. The core base raises a `UserError` when no provider can handle the message. |
-| `action_retry()` | Retry failed message - calls `self.env['connect.message'].send()` |
+| `action_retry()` | Provider dispatch for failed messages. Selected adapters call the chained `_check_retry_provider(provider)` on the batch before sending. Core enforces ledger read access. |
+
+`composer_numbers` resolves the selected provider and reads its numbers
+through the caller's ORM permissions. `composer_recipient` formats the
+editable number in the source record's country and does not restore a
+cleared single recipient. `_check_composer_provider` validates the chosen
+sender again at submission. The form and delivery remain in each adapter.
 
 **Important:** The core `send()` only dispatches — the actual transport is
 implemented by messaging provider modules (`connect_twilio`, `connect_bird`).

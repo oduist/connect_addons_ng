@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-import re
-from odoo import api, models, fields, release
+from odoo import api, models, fields
 from odoo.exceptions import UserError
+
+from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
 from ..models.mms import LIMIT, MAX_BYTES, MAX_FILES
 from ..models.contact_lookup import USER
@@ -22,24 +23,6 @@ class SendSMS(models.TransientModel):
     telnyx_pool_available = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool = fields.Boolean('Use sticky sender pool')
 
-    def _telnyx_recipient(self):
-        self.ensure_one()
-        # A correction in the single-recipient dialog takes precedence over
-        # the stored number. Clearing the editor must never restore the old one.
-        value = self.recipient_single_number_itf
-        if not self.comment_single_recipient:
-            value = value or self.recipient_single_number
-        if not value:
-            return False
-        if release.version_info[0] < 17:
-            return re.sub(r"[^\d+]+", "", value)
-        if self.comment_single_recipient:
-            record = self._get_records()
-            if record and len(record) == 1:
-                record.check_access('read')
-                return record._phone_format(number=value)
-        return self._phone_format(number=value)
-
     @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('telnyx_can_attach', 'comment_single_recipient', 'res_model', 'res_id',
                  'recipient_single_number_itf', 'recipient_single_number')
@@ -59,7 +42,7 @@ class SendSMS(models.TransientModel):
             if (not contact or not contact.has_access('read') or not contact.active
                     or contact.company_id and contact.company_id != self.env.company):
                 continue
-            recipient = wizard._telnyx_recipient()
+            recipient = composer_recipient(wizard)
             if not recipient:
                 continue
             for column in ('phone', 'mobile'):
@@ -105,11 +88,7 @@ class SendSMS(models.TransientModel):
 
     @api.model
     def _list_all_numbers(self):
-        self._cr.execute(
-            "SELECT phone_number, COALESCE(phone_number, phone_number) "
-            "FROM connect_telnyx_number ORDER BY 2"
-        )
-        return self._cr.fetchall()
+        return composer_numbers(self, super(), 'telnyx', 'connect.telnyx.number')
 
     def _send_telnyx_attachments(self, recipient):
         self.ensure_one()
@@ -137,14 +116,21 @@ class SendSMS(models.TransientModel):
         self.write({'telnyx_submitted': True, 'telnyx_uploads': [(5, 0, 0)]})
         attachments.unlink()
 
+    def action_send_sms(self):
+        # A previous dialog can survive a change of the employee's provider.
+        # Do this before another adapter can submit only the text.
+        if (self.telnyx_uploads or self.telnyx_pool or self.telnyx_submitted) and (
+                self.env['connect.settings']._get_message_provider() != 'telnyx'):
+            raise UserError('This draft requires Telnyx. Check your messaging provider before sending.')
+        return super().action_send_sms()
+
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
-            if self.telnyx_uploads:
-                raise UserError('Telnyx MMS files cannot be sent by another provider.')
             return super()._action_send_sms()
+        self.env['connect.message']._check_composer_provider(self, 'telnyx')
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')
-        number = self._telnyx_recipient()
+        number = composer_recipient(self)
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         if self.telnyx_uploads:

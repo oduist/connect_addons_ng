@@ -655,6 +655,10 @@ or authorize access to documents.
 When you compose an SMS or MMS from the saved contact, check **To**.
 The number you see is the one used for this message. Editing it leaves the
 contact unchanged. Clearing it hides **Send** until you enter a number.
+If both Telnyx and Twilio are installed, **From** shows numbers for your
+selected messaging provider. If that selection changes while you have
+files or a sender pool in the draft, sending stops. Check the provider
+and review the draft before sending it again.
 A number outside the saved
 phone and mobile fields gets a reminder to verify the destination.
 For a saved number the composer reuses available line guidance without a

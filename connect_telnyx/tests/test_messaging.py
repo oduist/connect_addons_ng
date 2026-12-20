@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import new_test_user
 
@@ -29,6 +29,51 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             'friendly_name': 'Default sender',
             'is_default': True,
         })
+
+    def test_sender_choices_and_retry_follow_my_provider(self):
+        own = self.env['connect.telnyx.number'].sudo().create({'phone_number': '+12025550123'})
+        wizard = self.env['sms.composer']
+        choices = dict(wizard._list_all_numbers())
+        self.assertIn(own.phone_number, choices)
+        if 'connect.twilio.number' in self.env:
+            peer = self.env['connect.twilio.number'].sudo().create({'phone_number': '+12025550124'})
+            self.assertNotIn(peer.phone_number, dict(wizard._list_all_numbers()))
+            self.assertIn(peer.phone_number, self.env['connect.message']._owned_message_addresses())
+        self.assertIn(own.phone_number, self.env['connect.message']._owned_message_addresses())
+        draft = wizard.create({'composition_mode': 'numbers', 'outgoing_callerid': own.phone_number})
+        own.active = False
+        self.assertNotIn(own.phone_number, dict(wizard._list_all_numbers()))
+        with patch.object(type(self.env['connect.message']), 'send') as send:
+            with self.assertRaisesRegex(ValidationError, 'Select a sender'):
+                draft.action_send_sms()
+            send.assert_not_called()
+
+    def test_provider_change_cannot_submit_an_attachment_or_pool_draft_as_text(self):
+        wizard = self.env['sms.composer'].create({'body': 'Sensitive draft', 'composition_mode': 'numbers'})
+        pdf = self.env['ir.attachment'].sudo().create({
+            'name': 'work.pdf', 'raw': b'%PDF-1.0', 'res_model': wizard._name, 'res_id': wizard.id})
+        with patch.object(type(self.settings), '_get_message_provider', return_value='twilio'), patch.object(
+                type(self.env['connect.message']), 'send') as send:
+            for vals in ({'telnyx_pool': True}, {'telnyx_pool': False, 'telnyx_uploads': [(6, 0, pdf.ids)]}):
+                wizard.sudo().write(vals)
+                with self.assertRaisesRegex(UserError, 'requires Telnyx'):
+                    wizard.action_send_sms()
+            self.assertEqual(wizard.sudo().telnyx_uploads, pdf)
+            send.assert_not_called()
+
+    def test_receipt_restrictions_follow_the_message_across_provider_changes(self):
+        messages = self.env['connect.message']
+        for marker in ({'telnyx_masked': True}, {'telnyx_pooled': True},
+                       {'telnyx_sms_profile_sid': 'test-profile'}, {'telnyx_mms_state': 'removed'}):
+            receipt = messages.sudo().create(dict(marker, from_number='+12025550124',
+                                                   to_number='+12025550128', status='failed', body='Test'))
+            with self.assertRaises(ValidationError):
+                receipt._check_retry_provider('twilio')
+            if 'connect.twilio.number' in self.env:
+                with patch.object(type(self.settings), '_get_message_provider', return_value='twilio'), patch.object(
+                        type(messages), 'send') as send, self.assertRaises(ValidationError):
+                    receipt.action_retry()
+                send.assert_not_called()
 
     def test_repeated_inbound_event_routes_once_as_webhook_user(self):
         message = self.env['connect.message'].with_user(

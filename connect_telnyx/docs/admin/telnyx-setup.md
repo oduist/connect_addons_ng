@@ -2352,6 +2352,12 @@ configured users. Opening the composer makes no lookup request.
 
 ## SMS opt-outs
 
+When Twilio is also installed, upgrade both providers and Connect, then
+choose the messaging provider on each Connect user. Verify **From** and
+the visible recipient on a test contact. An account change cannot bypass
+Telnyx restrictions on retrying masked messages or pool and MMS receipts.
+Users must start a new message for those receipts.
+
 Keep request verification enabled and direct the messaging profile's inbound
 webhook to `/telnyx/webhook/message`. **Telnyx → Messages → SMS Subscription
 History** shows verified changes, newest first. Filter by recipient and

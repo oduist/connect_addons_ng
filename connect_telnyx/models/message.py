@@ -121,32 +121,13 @@ class ConnectMessage(models.Model):
             actual = False
         return SimpleNamespace(id=item['id']), actual or 'Awaiting Telnyx sender'
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: check Telnyx numbers and WhatsApp senders to
-        determine direction.
-
-        Known limitation (ADR-032): co-installing connect_twilio and
-        connect_telnyx leaves the last-loaded module owning this compute
-        and send() until a core dispatcher hook exists.
-        """
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.telnyx.number'].search([]).mapped(
-                    'phone_number'
-                )
-                our_whatsapp = self.env[
-                    'connect.telnyx.whatsapp_sender'
-                ].search([]).mapped('number')
-                all_our_numbers = set(our_numbers) | set(our_whatsapp)
-                if rec.from_number in all_our_numbers:
-                    rec.direction = 'outgoing'
-                else:
-                    rec.direction = 'incoming'
+    @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.telnyx.number'].sudo().with_context(active_test=False)
+        senders = self.env['connect.telnyx.whatsapp_sender'].sudo().with_context(active_test=False)
+        return (super()._owned_message_addresses()
+                | set(numbers.search([]).mapped('phone_number'))
+                | set(senders.search([]).mapped('number')))
 
     @api.model
     def _telnyx_message_type(self, payload):
@@ -560,13 +541,22 @@ class ConnectMessage(models.Model):
                 'The Telnyx API did not return a message ID.')
         return message
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        # Check restricted receipt markers only after the ledger ACL check.
+        for rec in self.sudo():
+            if rec.telnyx_masked or rec.telnyx_pooled or rec.telnyx_mms_state:
+                raise ValidationError('Start a new message using the SMS composer.')
+            if rec.telnyx_operator_request or rec.telnyx_service_call_id:
+                raise ValidationError('Review the original conversation before sending another message.')
+            if provider != 'telnyx' and rec.telnyx_sms_profile_sid:
+                raise ValidationError('Select the original messaging provider before retrying.')
+
     def action_retry(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super().action_retry()
-        self.check_access('read')
+        self._check_retry_provider('telnyx')
         for rec in self:
-            if rec.telnyx_masked or rec.telnyx_pooled:
-                raise ValidationError('Start a new message using the SMS composer.')
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue
             if rec.message_type != 'sms' or rec.num_media:

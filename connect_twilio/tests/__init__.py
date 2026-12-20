@@ -18,3 +18,4 @@ from . import test_s3_utils
 from . import test_s3_settings
 from . import test_s3_recording
 from . import test_shared_defaults
+from . import test_sms_composer

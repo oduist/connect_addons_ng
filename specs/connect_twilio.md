@@ -168,8 +168,8 @@ Extends core message with Twilio message handling - implements the abstract `sen
 | `receive()` | Twilio webhook: process incoming SMS/WhatsApp messages. Runs as the webhook user, so the `connect.twilio.message_configuration` lookup is `sudo()`d — that model is admin-only by design, and reading it unprivileged raised an `AccessError` the handler's own `except` swallowed, silently discarding the message while still answering 200 (so Twilio never retried) |
 | `send()` | **Implements abstract:** Send message via Twilio API. Dispatch guard: when `connect.settings._get_message_provider()` is not `'twilio'`, falls through to `super()` (co-installation with other messaging providers, e.g. `connect_bird`). |
 | `client_send()` | Low-level: `client.messages.create()` wrapper |
-| `action_retry()` | Re-send `failed` messages through `send()` (same recipient/body/target, original `from_number` as caller ID); non-`failed` records are skipped |
-| `_compute_direction()` | Override: check against Twilio-owned numbers to determine direction |
+| `action_retry()` | Delegate unless Twilio is selected. Run all receipt checks before retrying failed rows with the original caller ID. Account or service identifiers prevent a retry through another participating provider. |
+| `_owned_message_addresses()` | Add Twilio numbers and WhatsApp senders to the common direction fallback. |
 
 ---
 
@@ -673,14 +673,15 @@ twice and no URL carrying one can validate (ADR-059).
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `outgoing_callerid` | Selection | List of available outgoing numbers (raw SQL over the `connect_twilio_number` table) |
+| `outgoing_callerid` | Selection | Readable numbers for the current messaging provider, checked again before sending |
+| `twilio_can_send_sms` | Boolean | Computed per user to show the Twilio selector only for the chosen transport |
 
 **Methods:**
 
 | Method | Description |
 |--------|-------------|
 | `_list_all_numbers()` | Return available outgoing numbers for selection |
-| `_action_send_sms()` | Override: send SMS via `connect.message.send()` (Twilio implementation) |
+| `_action_send_sms()` | Delegate unless Twilio is selected. Format the visible single-recipient number with the source record's country. Reject a cleared destination. |
 
 ### whatsapp_composer.py - `connect.whatsapp_composer` (TransientModel)
 

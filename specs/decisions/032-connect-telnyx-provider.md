@@ -108,11 +108,11 @@ decided up front:
    v2 JSON envelopes (`data.event_type` = `message.received` /
    `message.sent` / `message.finalized`), parsed natively (not
    Twilio-form-shaped). Sending uses `client.messages.send()`.
-   **Known limitation:** like connect_twilio, the module implements the
-   core abstract `connect.message.send()` and inherits `sms.composer`;
-   co-installing connect_twilio and connect_telnyx leaves the last-loaded
-   module owning SMS sending. Fixing this needs a core dispatcher hook
-   (mirroring `originate_call`) — deferred, tracked for a core follow-up.
+   The SMS composer, sender list, retry and `connect.message.send()`
+   delegate by the user's selected transport (ADR-031). This includes
+   the co-installed Twilio adapter. Reject a provider change for an MMS
+   or pool draft, and prohibit plain retries of masked or media receipts.
+   Both adapters contribute owned addresses to the direction fallback.
 
 10. **v1 scope exclusions** (deliberate, to keep the port reviewable):
     WhatsApp (senders/templates/composer — Telnyx WhatsApp is a separate
