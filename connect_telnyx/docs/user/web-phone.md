@@ -525,8 +525,9 @@ acting on them. A requested date does not reserve a calendar slot.
 
 Open **Telnyx → AI Call Quality** to review your calls. Choose a row to
 see **AI voice quality** and **Response times and turns** above the call
-details. The regular Calls list keeps this information on the **Telnyx**
-tab. Filter by loops, errors, timeouts, unlinked assistants or failed tasks.
+details. For caller, destination, status and duration, open **Calls → Calls**.
+The standard call form keeps AI results on the **Telnyx** tab.
+In **AI Call Quality**, filter by loops, errors, timeouts, unlinked assistants or failed tasks.
 Group by version or enable **Version** in the list's column selector.
 
 **First** shows time to first speech. P50 (median) and P95

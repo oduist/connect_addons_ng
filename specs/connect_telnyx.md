@@ -1779,8 +1779,10 @@ phone. The form actions repeat the lookup. No linked content is stored in
 the report. Reassigning or closing a request invalidates the displayed
 status and keeps `telnyx_ai_task` unchanged.
 
-The quality action selects its own primary call form with the same report
-group moved above the call details. Standard call forms keep the group on
+The quality action selects its own list, search and primary call form
+explicitly. Each uses priority 90 so Odoo's default resolution still
+selects the core ledger views. The report group moves above the call
+details in this action. Standard call forms keep the group on
 the Telnyx tab. Show the complete version on the form and make the list
 column optional. Both forms include the installed bridge extensions.
 

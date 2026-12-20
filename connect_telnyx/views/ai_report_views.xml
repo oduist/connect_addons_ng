@@ -57,6 +57,7 @@
     <record id="view_telnyx_quality_list" model="ir.ui.view">
         <field name="name">connect.call.telnyx.quality.list</field>
         <field name="model">connect.call</field>
+        <field name="priority">90</field>
         <field name="arch" type="xml">
             <list create="0" edit="0" delete="0" default_order="create_date desc"
                   decoration-danger="telnyx_ai_errors or telnyx_ai_loop == 'yes'">
@@ -83,6 +84,7 @@
     <record id="view_telnyx_quality_search" model="ir.ui.view">
         <field name="name">connect.call.telnyx.quality.search</field>
         <field name="model">connect.call</field>
+        <field name="priority">90</field>
         <field name="arch" type="xml">
             <search>
                 <field name="telnyx_ai_assistant"/>
