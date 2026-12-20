@@ -33,7 +33,7 @@ Roll up the root call and its consultation children. Avoid cross-company
 rollups. Deduplicate by product and detail ID, use decimal amounts, keep
 currencies separate and mark incomplete totals explicitly. Preserve a true
 zero only when Telnyx reports it in a known currency. The scope is voice
-transport, control and private consultation participants. Ancillary
+transport, control and conference participants. Ancillary
 recording, storage and AI fees are outside this figure. Preserve historical
 single-leg prices as legacy data until exact costs arrive.
 
@@ -169,3 +169,21 @@ Where the carrier proves inbound direction for an otherwise unlinked
 directionless root, correct that direction only. Do not select a company
 from today's number, replay routing or generate documents during a
 diagnostic check. Missing or partial evidence leaves the last result intact.
+
+## Hosted rooms (ADR-070)
+
+Telnyx can replace the returning caller's leg and session identifiers.
+A historical two-party test showed that both changed. For a hosted room
+use the second browser leg as the conference anchor. Map each additional
+invitation through its exact provider call SID, SIP detail and Call Control
+leg. Only one remaining participant can be the original caller, and only
+after all invitations match, including the host. Ambiguity, an unanswered
+invitation or an extra participant leaves the subtotal incomplete. Never
+attribute a fee using phone digits or timing.
+
+Retain normalized detail amounts and seconds on the host leg, with local
+seat numbers for presentation. Guest calls are created by the conference
+API. Do not invent additional CRM calls to hold their costs. Count the
+host and caller transports once, independently of their participation
+fees. Only a Connect administrator with access to the consultation and
+original call can review the room breakdown.

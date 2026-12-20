@@ -1368,6 +1368,19 @@ parties appear on the consulted recipient's line. **Billed seconds** can
 exceed call duration. See **Carrier events** in the optional columns to
 investigate out-of-order status delivery.
 
+For a hosted room, open the original incoming call. **Conference breakdown**
+lists the host, original caller and each guest in invitation order. Compare
+the connected and billed seconds for the phone line with the time and
+billed seconds inside the room. Charges in the breakdown are already
+included in **Known voice charges**. Guest transport and Voice API fees
+appear in the breakdown without creating extra calls in CRM.
+
+An exempt participant has no room fee. A dash means no verified value.
+If an invitation has no confirmed participant, two records disagree or
+an unknown participant appears, the total stays **Incomplete**. Refresh
+after the [Telnyx detail records](https://developers.telnyx.com/api-reference/detail-records/search-detail-records)
+arrive. Do not redial a guest to obtain a cost.
+
 A zero amount requires an explicit carrier value. An empty field means
 no corresponding charge has been verified. Incomplete amounts can change.
 Amounts in different currencies are shown separately. Legacy single-leg

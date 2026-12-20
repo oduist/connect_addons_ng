@@ -336,6 +336,17 @@ only alongside a true `telnyx_is_price_fetched` and `telnyx_price_unit`
 when a single currency is complete. Legacy amounts remain labelled until
 refreshed. Mixed currencies have separate subtotals. See ADR-073.
 
+For hosted rooms the consultation host is the anchor. Match the transport
+and control of up to four guests by exact invited SID, with the control
+leg and matching session, when provided, identifying the participant in
+that room. Require one remaining caller. In `telnyx_fee_items`, seat 0 is
+the host, 1 the caller, 2–5 the invitations. Exempt participants carry
+seconds without a fee. The admin-only `telnyx_conference_breakdown` shows
+connected and billed seconds for calls and conference attendance, with
+transport, control and participant amounts. Reuse the original two
+transports. Never infer a missing guest from the caller ID. Partial data
+cannot produce a complete numeric total.
+
 ### channel.py - `_inherit = 'connect.channel'`
 
 `_on_telnyx_call_status()` maps TeXML params (Twilio-shaped) to the

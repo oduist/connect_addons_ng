@@ -109,7 +109,8 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.refresh()
         basic = self.call.with_user(self.employee)
         self.assertTrue(basic.read(['duration']))
-        for key in ('telnyx_price', 'telnyx_price_unit', 'telnyx_charge_summary', 'telnyx_charge_lines'):
+        for key in ('telnyx_price', 'telnyx_price_unit', 'telnyx_charge_summary', 'telnyx_charge_lines',
+                    'telnyx_conference_breakdown'):
             with self.assertRaises(AccessError):
                 basic.read([key])
         with self.assertRaises(AccessError):
@@ -148,6 +149,98 @@ class TestTelnyxCharges(TelnyxTestCommon):
         self.refresh()
         self.assertEqual(self.call.telnyx_charge_state, 'partial')
         self.assertFalse(self.call.telnyx_is_price_fetched)
+
+    def hosted(self, count=2):
+        consultation = self.env['connect.call'].create({
+            'direction': 'internal', 'status': 'completed', 'routing_company_id': self.call.company_id.id,
+            'telnyx_consult_source': self.call.id, 'telnyx_logged': True})
+        host = self.env['connect.channel'].create({
+            'call': consultation.id, 'sid': 'v3:host', 'status': 'completed'})
+        guests = [{'sid': 'v3:guest-%s' % i, 'suffix': '7912', 'key': 'private-%s' % i} for i in range(count)]
+        self.child.write({'telnyx_hosted': True, 'telnyx_consult_parent': host.id,
+                          'telnyx_consult_peer': host.id, 'telnyx_conference_sid': 'room-sid',
+                          'telnyx_forward_status': 'answered', 'telnyx_consult_stage': 'ended',
+                          'telnyx_guests': guests})
+        self.make_fee('host', '0', '0.0006')
+        for i in range(count):
+            self.make_fee('guest-%s' % i, '0.003', '0.0005')
+        # A returning caller can have two entirely new identifiers.
+        for key in ['moved', 'host'] + ['guest-%s' % i for i in reversed(range(count))]:
+            self.rows.append({'record_type': PARTICIPANT, 'conference_id': 'cdr-room',
+                              'uuid': 'party-' + key, 'call_leg_id': 'leg-' + key,
+                              'call_session_id': 'session-' + key, 'call_sec': 15, 'billed_sec': 60,
+                              'cost': '0.002', 'currency': 'USD', 'is_telnyx_billable': True,
+                              'originating_number': 'never-store'})
+        return host
+
+    def test_hosted_room_charges_and_seconds_per_seat_without_extra_calls(self):
+        host = self.hosted()
+        self.rows[-1]['id'] = self.rows[-1].pop('uuid')
+        self.refresh()
+        self.assertEqual(len(self.call.telnyx_charge_lines), 3)
+        self.assertEqual(self.call.telnyx_charge_state, 'complete')
+        self.assertEqual(self.call.telnyx_charge_summary, '0.0206 USD')
+        self.assertEqual(host.telnyx_fee_conference, '0.008 USD')
+        self.assertEqual(host.telnyx_fee_transport, '0 USD')
+        self.assertEqual(host.telnyx_fee_control, '0.0006 USD')
+        self.assertEqual(host.telnyx_fee_billed, '30')
+        table = self.call.with_user(self.admin).telnyx_conference_breakdown
+        self.assertEqual(table.count('Guest '), 2)
+        self.assertEqual(table.count('>15<'), 4)
+        self.assertEqual(table.count('>60<'), 4)
+        for text in ('never-store', 'private-', '7912', 'v3:guest-', 'session-'):
+            self.assertNotIn(text, str(host.telnyx_fee_items) + table)
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_summary, '0.0206 USD')
+        self.assertEqual(len(host.telnyx_fee_items), 10)
+
+    def test_hosted_incomplete_guest_does_not_relabel_the_caller(self):
+        host = self.hosted()
+        late = self.rows.pop()
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+        self.assertFalse(self.call.telnyx_is_price_fetched)
+        self.assertTrue(host.telnyx_fee_next)
+        self.assertEqual(host.telnyx_fee_conference, '0.002 USD')
+        self.assertNotIn('party-moved', str(host.telnyx_fee_items))
+        self.rows.append(late)
+        self.refresh()
+        self.assertTrue(host.telnyx_fee_complete)
+        self.assertTrue(self.call.telnyx_is_price_fetched)
+        self.rows.append(dict(late, uuid='extra', call_leg_id='extra', cost='1000'))
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+        self.assertNotIn('1000', self.call.telnyx_charge_summary)
+        self.assertFalse(self.call.telnyx_is_price_fetched)
+
+    def test_hosted_rejects_unconfirmed_duplicate_and_conflicting_links(self):
+        host = self.hosted()
+        first, second = self.child.telnyx_guests
+        for sid in (None, 'v3:host', first['sid'], 'v3:root', 'unknown'):
+            self.child.telnyx_guests = [first, dict(second, sid=sid)]
+            self.refresh()
+            self.assertFalse(host.telnyx_fee_complete)
+            self.assertFalse(self.call.telnyx_is_price_fetched)
+        self.child.telnyx_guests = [first, second]
+        self.rows[-1]['call_session_id'] = 'other'
+        self.refresh()
+        self.assertFalse(host.telnyx_fee_complete)
+        self.rows[-1]['call_session_id'] = 'session-guest-0'
+        self.rows[-1]['uuid'] = self.rows[-2]['uuid']
+        self.refresh()
+        self.assertFalse(host.telnyx_fee_complete)
+
+    def test_hosted_room_four_guests_exempt_and_separate_currencies(self):
+        host = self.hosted(count=4)
+        self.rows[-1].update(is_telnyx_billable=False, cost=None, currency=None)
+        self.rows[-2]['currency'] = 'EUR'
+        self.refresh()
+        self.assertTrue(host.telnyx_fee_complete)
+        self.assertEqual(self.call.telnyx_charge_state, 'separate')
+        self.assertFalse(self.call.telnyx_is_price_fetched)
+        self.assertEqual(self.call.telnyx_charge_summary, '0.002 EUR + 0.0276 USD')
+        self.assertIn('Exempt', self.call.telnyx_conference_breakdown)
+        self.assertIn('Guest 4', self.call.telnyx_conference_breakdown)
 
     def test_child_arrives_first_and_stale_events_do_not_reopen(self):
         parent = {'CallSid': 'v3:parent-late', 'CallStatus': 'ringing', 'Direction': 'inbound',

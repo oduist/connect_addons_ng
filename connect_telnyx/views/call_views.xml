@@ -74,6 +74,8 @@
                                 <field name="telnyx_fee_checked" optional="hide"/>
                             </list>
                         </field>
+                        <field name="telnyx_conference_breakdown" nolabel="1" colspan="2"
+                               invisible="not telnyx_conference_breakdown"/>
                     </group>
                     <group string="Consultation attempts" groups="connect.group_admin" invisible="not telnyx_consultation_ids">
                         <field name="telnyx_consultation_ids" nolabel="1" colspan="2">

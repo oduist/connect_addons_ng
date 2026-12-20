@@ -117,6 +117,8 @@ A missing reply may mean the phone is already ringing. Use **Refresh**
 to check, and avoid redialing. If the phone shows **Check who joined**,
 open **Participants** to verify both original lines before inviting a guest.
 Closing the participant list leaves the call connected.
+Each guest call and time in the conference can incur separate charges.
+An administrator can review the breakdown on the original incoming call.
 
 ### Consult before transferring
 
