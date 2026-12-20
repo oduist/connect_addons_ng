@@ -101,7 +101,7 @@
                                            invisible="not transfer_enabled or keypad_acceptance"/>
                                     <field name="warm_transfer_message_delay_ms"
                                            invisible="not transfer_enabled or keypad_acceptance"/>
-                                    <field name="require_transfer_acceptance"
+                                    <field name="require_transfer_acceptance" readonly="keypad_acceptance"
                                            invisible="not transfer_enabled"/>
                                     <field name="keypad_acceptance"
                                            invisible="not transfer_enabled or not require_transfer_acceptance"/>

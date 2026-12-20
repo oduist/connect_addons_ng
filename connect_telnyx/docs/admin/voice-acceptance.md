@@ -86,7 +86,7 @@ answered. Neither employee could read the text after transfer. Two-way
 audio continued on the new connection. Repeat these checks on queues,
 physical phones and each customer's audio environment.
 
-#### Private transfer from an AI receptionist
+#### Private transfer with spoken acceptance
 
 A temporary assistant on a TeXML number offered one registered web phone.
 The employee heard a private question. A signal sent by the employee
@@ -110,6 +110,21 @@ Keep strict handoffs off customer routes until all three cases pass on
 the actual calling line. Verify the sound at both ends even if **Check
 deployed acceptance** succeeds. Do not remove the consent requirement
 to work around missing audio.
+
+#### Private transfer with keypad confirmation
+
+On the same test number, an Odoo-managed assistant invited a registered
+browser on a separate line. A private test tone from the employee stayed
+off the customer line in all three cases.
+
+| Employee action | What reached the customer |
+| --- | --- |
+| Press 1 | Each phone received the other phone's test signal after both conference joins. |
+| Press 2 | The caller heard the assistant again and received a spoken response to a follow-up question. |
+| Wait through the 10-second keypad prompt | The private leg ended. The caller heard the assistant again and received a second reply. |
+
+These checks used synthetic audio on real Telnyx calls. Repeat them with
+the actual language, network and devices before deployment.
 
 ### Message and reminder checks
 
@@ -180,8 +195,9 @@ does not save audio.
 5. The administrator can reconcile individual detail records. A queue
    test cost USD 0.005 for transport and call control. One completed
    consultation transfer totaled USD 0.0104, including USD 0.004 for two
-   conference participants. These historical figures exclude separate
-   recording, storage and assistant fees. Rates and destinations vary.
+   conference participants. These historical figures predate the separate
+   WebRTC column and exclude recording, storage and assistant fees.
+   Rates and destinations vary.
 
 ## Repeating the checks
 

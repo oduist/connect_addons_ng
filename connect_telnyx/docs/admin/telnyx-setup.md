@@ -142,12 +142,16 @@ Odoo sends a fixed instruction to offer a message without disclosing the
 employee's decision. For diagnostics, open the call's **Telnyx** tab and
 check **Keypad confirmation** and **Invited employee**. If the connection
 is unconfirmed, check participant activity in Telnyx before taking action.
+Odoo suspends assistant tools while connecting the caller. A confirmed
+connection ends the assistant's access even if Telnyx sends no conversation
+end event. Clear keypad confirmation first to change the consent policy.
 
 #### Test the audio on your TeXML route before using it with customers
 
 The deployment check reads settings only. In the [Odoo 19 pilot](voice-acceptance.md),
-conversation history showed replies after refusal and timeout while the
-caller heard silence. Use two test phones and make three separate calls.
+spoken acceptance left the caller in silence after refusal or timeout.
+Keypad confirmation kept the assistant audible in both cases. Test the
+selected mode with two phones and make three separate calls.
 
 1. Accept. Check that the consultation stays private and that both people
    can hear each other once connected.
@@ -1501,18 +1505,26 @@ Telnyx settings. A scheduled job reconciles short batches and backs off
 when records are missing. Repeated refreshes prioritize incomplete legs
 on long transfers.
 
-Transport includes the SIP record for a WebRTC call. The Voice API and
-private transfer participant fees are separate. Conference fees for both
-parties appear on the consulted recipient's line. **Billed seconds** can
-exceed call duration. See **Carrier events** in the optional columns to
-investigate out-of-order status delivery.
+**Transport** covers SIP. **WebRTC** shows the separate browser fee, even
+when its detail ID and price match SIP. **Voice API** and **Conference**
+show control and participant fees. Refresh an older browser call to
+include its WebRTC fee. See [Telnyx browser billing](https://telnyx.com/release-notes/webrtc-billing-and-reporting).
+
+For an ordinary consultation, both conference fees appear on the consulted
+recipient's line. For keypad confirmation the incoming line also includes
+the private call, its browser connection and any confirmed conference.
+Declining can still incur an invitation fee. A failed local registration
+check incurs none. An older invitation without a verified call reference
+cannot be reconciled by guessing from the phone number and time.
+**Billed seconds** refer to the original line on each row and can exceed
+call duration. Use **Carrier events** to investigate late events.
 
 For a hosted room, open the original incoming call. **Conference breakdown**
 lists the host, original caller and each guest in invitation order. Compare
 the connected and billed seconds for the phone line with the time and
 billed seconds inside the room. On a phone, scroll across the table to see
 the room charges beside the participant names. Charges in the breakdown are already
-included in **Known voice charges**. Guest transport and Voice API fees
+included in **Known voice charges**. Guest transport, WebRTC and Voice API fees
 appear in the breakdown without creating extra calls in CRM.
 
 An exempt participant has no room fee. A dash means no verified value.

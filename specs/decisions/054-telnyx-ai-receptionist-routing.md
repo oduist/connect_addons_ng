@@ -213,3 +213,7 @@ call, room and participant. Use idempotent commands and bounded cleanup.
 An uncertain redirect must not start a second call or terminate a potentially
 connected pair. No recording or live assistant briefing on the private leg.
 The invitation and conference can incur additional carrier charges.
+Keep the assistant's write authority suspended from the redirect through
+confirmation even when the customer line itself stays active. TeXML may
+replace the assistant without a conversation end event. Retain the minimum
+charge references described in ADR-073 after clearing the active offer.

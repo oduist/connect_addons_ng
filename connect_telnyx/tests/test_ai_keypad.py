@@ -101,6 +101,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(self.assistant._transfer_targets(self.call), ([], []))
         self.assertNotIn('Use the Transfer tool', self.remote['instructions'])
         self.assertIn(TOOL, self.remote['instructions'])
+        self.assertNotIn('Retry a transfer only', self.remote['instructions'])
         self.assertIn('{{odoo_keypad_choices}}', self.remote['instructions'])
         self.assertEqual(self.remote['dynamic_variables']['odoo_keypad_choices'], 'none')
         self.assertFalse(self.assistant._transfer_check_problem())
@@ -163,6 +164,8 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         with self.assertRaises(AccessError):
             self.call.write({'telnyx_keypad_state': 'connected'})
         with self.assertRaises(AccessError):
+            self.call.write({'telnyx_keypad_charge_ref': {'started': False}})
+        with self.assertRaises(AccessError):
             self.call.with_context(default_telnyx_keypad_data={}).create({})
 
     def test_no_registration_means_no_call_or_dial_fallback(self):
@@ -171,6 +174,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertFalse(self.invite()['ok'])
         self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
         self.assertFalse(self.call.telnyx_keypad_data)
+        self.assertEqual(self.call.telnyx_keypad_charge_ref, {'started': False})
         self.assertFalse(self.commands)
 
     def test_decline_injects_one_safe_message_without_bridging(self):
@@ -182,6 +186,8 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.conference()
         self.assertFalse(self.invite()['ok'])
         self.assertEqual(self.call.telnyx_keypad_state, 'declined')
+        self.assertEqual(self.agent._voice_tool_call(self.leg.sid), self.call)
+        self.assertEqual(set(self.call.telnyx_keypad_charge_ref), {'account', 'company', 'root', 'peer'})
         self.assertFalse(self.call.telnyx_keypad_data)
         self.assertFalse(self.call.telnyx_keypad_deadline)
         self.assertEqual(len(self.commands), 2)
@@ -207,6 +213,17 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
         self.assertNotIn('Texml', self.commands[-1][1])
 
+    def test_gather_retry_returns_the_same_room_without_renewing_acceptance(self):
+        conf = self.accepted()
+        deadline = fields.Datetime.now() + timedelta(seconds=8)
+        self.call._store_voice_state(telnyx_keypad_deadline=deadline)
+        replay = self.callback('decision', Digits='1')
+        self.assertEqual(ElementTree.fromstring(replay).find('Dial/Conference').text, conf.text)
+        self.assertEqual(self.call.telnyx_keypad_deadline, deadline)
+        self.assertFalse(self.callback('decision', Digits='2'))
+        self.assertEqual(self.call.telnyx_keypad_state, 'waiting')
+        self.assertEqual(len(self.commands), 1)
+
     def test_customer_is_redirected_once_after_exact_employee_join(self):
         conf = self.accepted()
         self.assertEqual(conf.get('startConferenceOnEnter'), 'false')
@@ -217,6 +234,10 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.conference()
         self.conference()
         self.assertEqual(self.call.telnyx_keypad_state, 'joining')
+        self.assertFalse(self.agent._voice_tool_call(self.leg.sid))
+        self.assertFalse(self.call._telnyx_link_ai_conversation({
+            'call_control_id': self.leg.sid, 'assistant_id': self.assistant.sid,
+            'conversation_id': self.call.telnyx_ai_conversation_id}))
         self.assertEqual(len(self.commands), 2)
         path, payload = self.commands[-1]
         self.assertEqual(path, 'texml/Accounts/account/Calls/v3%3Acaller')
@@ -228,6 +249,8 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(self.call.telnyx_keypad_state, 'joining')
         self.conference(CallSid='v3:caller')
         self.assertEqual(self.call.telnyx_keypad_state, 'connected')
+        self.assertTrue(self.call.telnyx_ai_ended_at)
+        self.assertFalse(self.agent._voice_tool_call(self.leg.sid))
         self.conference(StatusCallbackEvent='participant-leave')
         self.call.status = 'completed'
         self.assertEqual(self.call.telnyx_keypad_state, 'ended')
@@ -261,6 +284,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.call._store_voice_state(telnyx_keypad_deadline=expired)
         self.call._expire_telnyx_keypad()
         self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
+        self.assertFalse(self.agent._voice_tool_call(self.leg.sid))
         self.assertEqual(len(self.commands), 2)
         self.parties = [{'call_sid': sid, 'status': 'connected', 'conference_sid': 'room-1'}
                         for sid in ('v3:caller', 'v3:employee')]

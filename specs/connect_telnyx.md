@@ -201,6 +201,10 @@ message and `trigger_response` on the live customer leg. Keep the final
 administrators. The protected `telnyx_keypad_data` and
 `telnyx_keypad_deadline` expire with the transfer. The consultation
 expiry job checks uncertain joins against conference participants.
+Replayed acceptance before the employee joins returns the same room and
+deadline. Suspend tool and variable access on redirect or an uncertain
+join. Set the assistant end timestamp when the customer joins even if
+the underlying customer line remains in progress.
 
 Disabling transfers or removing the last destination excludes the shared
 Transfer ID from `tool_ids`. Send an explicit list, retaining contributions
@@ -386,10 +390,21 @@ and `telnyx_on_call_action()`.
 
 ### charges.py — exact detail records
 
-`connect.channel.telnyx_fee_items` holds normalized SIP, Call Control and
-private conference participant detail. Match by CallSid, fs_channel_id
-and the peer's telnyx_leg_id and conference_id. Use the SIP transport
-view once for WebRTC. Product and detail ID form the deduplication key.
+`connect.channel.telnyx_fee_items` holds normalized SIP, WebRTC, Call Control
+and private conference participant detail. Match by CallSid, fs_channel_id
+and the peer's telnyx_leg_id and conference_id. For SIP marked is_webrtc,
+verify the separate browser row by channel, session and detail ID.
+Expose `telnyx_fee_browser` to admins. Product and detail ID form the
+deduplication key even for equal amounts.
+
+After a keypad invitation, retain only the incoming and employee leg SIDs,
+company, account binding and conference attempt flag in protected
+`telnyx_keypad_charge_ref`. Distinguish a local rejection before dialing
+from an unconfirmed POST. Attribute the exact outbound and inbound browser
+transport pair in the invitation session to the incoming leg, along with
+browser media, control and both verified conference participants. Do not
+replace its billed duration. Incomplete evidence leaves a partial total.
+
 `action_refresh_voice_charges` and `telnyx_fetch_call_prices_batch` require
 Connect admin. The cron retries bounded batches with backoff. The primary
 call includes same-company consultation attempts. Expose a numeric price

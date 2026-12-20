@@ -803,8 +803,7 @@ class TelnyxAIAssistant(models.Model):
             "qualified request should be saved.\n"
             "- If a transfer does not connect, for any reason, say so to the "
             "caller, never wait in silence, and continue the conversation by "
-            "offering to register the request instead. Retry a transfer only "
-            "if the caller asks for one.\n"
+            "offering to register the request instead. {}\n"
             "\n"
             "How to speak:\n"
             "- Answer in at most two short sentences. Say the one thing that "
@@ -822,7 +821,9 @@ class TelnyxAIAssistant(models.Model):
             "- If the caller does not answer after two attempts, say goodbye "
             "once and end the call with the hangup tool instead of waiting or "
             "repeating yourself."
-        ).format(mode_text, self._transfer_instructions())
+        ).format(mode_text, self._transfer_instructions(),
+                 "Never retry a transfer." if self.keypad_acceptance else
+                 "Retry a transfer only if the caller asks for one.")
         if self.transfer_enabled and self.require_transfer_acceptance:
             policy += (
                 "\n- Never bridge before the recipient explicitly accepts. "

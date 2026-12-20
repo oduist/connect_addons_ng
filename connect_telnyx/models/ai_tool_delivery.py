@@ -7,7 +7,7 @@ from .flow_graph import E164
 
 _INTERNAL = object()
 _NOTES = 'telnyx_ai_note_keys'
-_PROTECTED = {_NOTES, 'telnyx_ai_ended_at', 'telnyx_keypad_data', 'telnyx_keypad_state',
+_PROTECTED = {_NOTES, 'telnyx_ai_ended_at', 'telnyx_keypad_data', 'telnyx_keypad_state', 'telnyx_keypad_charge_ref',
               'telnyx_keypad_employee_id', 'telnyx_keypad_deadline'}
 _CUSTOMER = {'lookup_contact', 'add_contact_note', 'upsert_crm_lead', 'upsert_helpdesk_ticket'}
 _MUTATIONS = (_CUSTOMER - {'lookup_contact'}) | {'register_call_request'}
@@ -24,7 +24,7 @@ class Assistant(models.Model):
         leg = self.env['connect.channel'].sudo().search([('sid', '=', sid)], limit=2)
         if (len(leg) != 1 or leg.status not in ('initiated', 'ringing', 'in-progress')
                 or not leg.call or leg.call.telnyx_ai_assistant != self
-                or leg.call.telnyx_ai_ended_at
+                or leg.call._telnyx_ai_closed()
                 or not self._messaging_call_allowed(leg.call)):
             return calls
         return leg.call
@@ -58,6 +58,13 @@ class Call(models.Model):
 
     telnyx_ai_note_keys = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
     telnyx_ai_ended_at = fields.Datetime(copy=False, readonly=True, groups='base.group_no_one')
+
+    def _telnyx_ai_closed(self):
+        # A redirect can replace the assistant without ending the customer
+        # leg or delivering conversation_ended. Fail closed during the switch.
+        self.ensure_one()
+        return bool(self.telnyx_ai_ended_at or self.telnyx_keypad_state in (
+            'joining', 'unknown', 'connected', 'ended'))
 
     @api.model_create_multi
     def create(self, vals_list):

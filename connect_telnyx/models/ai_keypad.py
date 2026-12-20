@@ -110,6 +110,7 @@ class Call(models.Model):
     telnyx_keypad_employee_id = fields.Many2one(
         'connect.user', string='Invited employee', readonly=True, copy=False, groups='connect.group_admin')
     telnyx_keypad_data = fields.Json(readonly=True, copy=False, groups='base.group_no_one')
+    telnyx_keypad_charge_ref = fields.Json(readonly=True, copy=False, groups='base.group_no_one')
     telnyx_keypad_deadline = fields.Datetime(
         readonly=True, copy=False, groups='base.group_no_one', index='btree_not_null')
 
@@ -232,6 +233,7 @@ class Call(models.Model):
             return UNAVAILABLE
         self._store_voice_state(telnyx_keypad_employee_id=employee.id)
         settings = self.env['connect.settings']
+        charge_ref = {'started': False}
         try:
             status = employee._telnyx_registration_status(employee.telnyx_client_username, timeout=1)
             app = self.env['connect.telnyx.texml'].search([
@@ -247,6 +249,8 @@ class Call(models.Model):
                 'StatusCallback': self._keypad_url('status'), 'StatusCallbackMethod': 'POST',
                 'StatusCallbackEvent': 'completed',
             }
+            # A timeout after this point can still produce billable transport.
+            charge_ref = {name: data[name] for name in ('root', 'company', 'account')}
             result = self.telnyx_ai_assistant._unwrap(settings._telnyx_api_request(
                 'POST', self._keypad_path() + '/Calls', payload=payload, timeout=3,
                 idempotency_key=self._keypad_command('invite')))
@@ -257,12 +261,14 @@ class Call(models.Model):
                     != settings.get_param('telnyx_account_sid')):
                 raise ValidationError('The invitation was not confirmed.')
         except UserError:
+            self._store_voice_state(telnyx_keypad_charge_ref=charge_ref)
             self._finish_keypad('unavailable')
             return UNAVAILABLE
         data = dict(data, peer=peer, recipient=key, conversation=self.telnyx_ai_conversation_id)
         data.pop('choices')
         self._store_voice_state(
             telnyx_keypad_data=data, telnyx_keypad_state='inviting',
+            telnyx_keypad_charge_ref=dict(charge_ref, peer=peer),
             telnyx_keypad_deadline=fields.Datetime.now() + timedelta(seconds=RING_SECONDS + DIGIT_SECONDS + 15))
         return {'ok': True, 'status': 'asking'}
 
@@ -312,7 +318,8 @@ class Call(models.Model):
 
     def _keypad_decision(self, digit):
         data = self.telnyx_keypad_data
-        if self.telnyx_keypad_state != 'inviting':
+        replay = self.telnyx_keypad_state == 'waiting' and digit == '1'
+        if self.telnyx_keypad_state != 'inviting' and not replay:
             return False
         if digit != '1':
             self._finish_keypad('declined' if digit == '2' else 'unanswered', notify=True)
@@ -321,8 +328,11 @@ class Call(models.Model):
         if not employee or employee != self.telnyx_keypad_employee_id:
             self._finish_keypad('unavailable', notify=True)
             return False
-        self._store_voice_state(telnyx_keypad_state='waiting',
-                                telnyx_keypad_deadline=fields.Datetime.now() + timedelta(seconds=15))
+        if not replay:
+            self._store_voice_state(
+                telnyx_keypad_state='waiting',
+                telnyx_keypad_charge_ref=dict(self.telnyx_keypad_charge_ref or {}, conference=True),
+                telnyx_keypad_deadline=fields.Datetime.now() + timedelta(seconds=15))
         return self._keypad_conference(customer=False)
 
     def _keypad_join(self, conference):
@@ -346,8 +356,10 @@ class Call(models.Model):
             _logger.warning('Awaiting confirmation of keypad transfer for call %s', self.id)
 
     def _keypad_connected(self):
-        self._store_voice_state(telnyx_keypad_state='connected', telnyx_keypad_deadline=(
-            fields.Datetime.now() + timedelta(seconds=self._keypad_limit() + 60)))
+        now = fields.Datetime.now()
+        self._store_voice_state(telnyx_keypad_state='connected',
+                                telnyx_ai_ended_at=self.telnyx_ai_ended_at or now,
+                                telnyx_keypad_deadline=now + timedelta(seconds=self._keypad_limit() + 60))
 
     def _keypad_conference_event(self, params):
         data = self.telnyx_keypad_data

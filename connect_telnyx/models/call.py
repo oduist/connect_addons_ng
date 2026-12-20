@@ -510,7 +510,8 @@ class Call(models.Model):
             [('sid', '=', assistant_sid)], limit=1)
         call = self._telnyx_call_for_sid(call_control_id)
         if call:
-            if (not assistant or (call.telnyx_ai_assistant and assistant != call.telnyx_ai_assistant)
+            if (not assistant or call._telnyx_ai_closed()
+                    or (call.telnyx_ai_assistant and assistant != call.telnyx_ai_assistant)
                     or (call.telnyx_ai_fallback_company and (
                         not call.telnyx_ai_fallback_user or not call.telnyx_ai_assistant))
                     or (conversation_id and not call._telnyx_accepts_conversation(conversation_id))):

@@ -28,10 +28,11 @@ before speaking or trying again.
 If you hear an invitation to press a key, open the web phone keypad.
 Press **1** to take the call or **2** to decline. You have 10 seconds
 after the prompt. Answering the phone alone keeps the caller with the
-assistant. After acceptance, listen for the connection tone, then say hello.
+assistant. A single press is enough. After acceptance, listen for the
+connection tone, then say hello.
 If you decline or do nothing, the caller can continue speaking with AI.
-The private line closes after a refusal. You should receive only one
-invitation per call.
+The private line closes after a refusal. The assistant can invite one
+employee per call.
 
 If the assistant asks whether you can take the call, wait for the question
 and answer clearly. Say yes to take the call. Check that you and the caller

@@ -6,7 +6,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import new_test_user, tagged
 
-from ..models.charges import CONTROL, PARTICIPANT, SIP, summarize
+from ..models.charges import CONTROL, PARTICIPANT, SIP, WEBRTC, summarize
 from .common import TelnyxTestCommon
 
 
@@ -42,7 +42,7 @@ class TestTelnyxCharges(TelnyxTestCommon):
                 'telnyx_session_id': 'session-' + key, 'billed_sec': 30, 'call_sec': 26}
         self.rows += [
             dict(base, record_type=SIP, cost=transport, is_callcontrol=True,
-                 call_control_id='v3:' + key, is_webrtc=True, caller_name='never-store'),
+                 call_control_id='v3:' + key, is_webrtc=False, caller_name='never-store'),
             dict(base, record_type=CONTROL, cost=voice, telnyx_leg_id='leg-' + key)]
 
     def carrier(self, method, path, params=None, **kw):
@@ -55,6 +55,93 @@ class TestTelnyxCharges(TelnyxTestCommon):
 
     def refresh(self):
         self.call.with_user(self.admin).action_refresh_voice_charges()
+
+    def browser(self, sip, fee):
+        sip['is_webrtc'] = True
+        self.rows.append({**{k: sip[k] for k in ('id', 'fs_channel_id', 'telnyx_session_id', 'currency')},
+                          'record_type': WEBRTC, 'cost': fee})
+        return self.rows[-1]
+
+    def invitation(self, transferred=True):
+        self.call.routing_company_id = self.env.company
+        binding = patch.object(type(self.call), '_keypad_account', return_value='bound')
+        binding.start()
+        self.addCleanup(binding.stop)
+        ref = {'root': self.root.sid, 'peer': 'v3:invite', 'company': self.env.company.id, 'account': 'bound'}
+        self.call._store_voice_state(telnyx_keypad_state='ended' if transferred else 'declined',
+                                     telnyx_keypad_charge_ref=dict(ref, conference=transferred))
+        self.make_fee('invite', '0', '0.0006')
+        self.rows[-2].update(direction='outbound', billed_sec=18)
+        browser = dict(self.rows[-2], id='browser', fs_channel_id='browser-channel', cost='0.0006',
+                       direction='inbound', call_control_id=None, is_callcontrol=False)
+        self.rows.append(browser)
+        self.browser(browser, '0.0006')
+        if transferred:
+            self.rows.extend({'record_type': PARTICIPANT, 'uuid': 'party-' + k, 'conference_id': 'conf-19',
+                              'call_leg_id': 'leg-' + k, 'cost': '0.002', 'currency': 'USD',
+                              'call_session_id': 'session-' + k, 'is_telnyx_billable': True}
+                             for k in ('invite', 'moved'))
+        return browser
+
+    def test_same_id_media_is_billable_and_requires_exact_session(self):
+        media = self.browser(self.rows[0], '0.001')
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_summary, '0.006 USD')
+        self.assertEqual(self.root.telnyx_fee_browser, '0.001 USD')
+        self.assertEqual(self.root.telnyx_fee_control, '0.001 USD')
+        self.assertEqual(len(self.root.telnyx_fee_items), 3)
+        media['telnyx_session_id'] = 'another'
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+        self.assertFalse(self.call.telnyx_is_price_fetched)
+        media['telnyx_session_id'] = 'session-root'
+        media['id'] = 'another'
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+
+    def test_invitation_costs_keep_duration_and_include_both_conference_parties(self):
+        self.invitation()
+        self.browser(self.rows[0], '0.001')
+        for _ in range(2):
+            self.refresh()
+            self.assertEqual(self.call.telnyx_charge_state, 'complete')
+            self.assertEqual(self.call.telnyx_charge_summary, '0.0118 USD')
+            self.assertEqual(self.root.telnyx_fee_billed, '30')
+            self.assertEqual(self.root.telnyx_fee_transport, '0.0046 USD')
+            self.assertEqual(self.root.telnyx_fee_control, '0.0016 USD')
+            self.assertEqual(self.root.telnyx_fee_browser, '0.0016 USD')
+            self.assertEqual(self.root.telnyx_fee_conference, '0.004 USD')
+            self.assertNotIn('v3:invite', str(self.root.telnyx_fee_items))
+        self.rows.pop(-2)
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+        self.assertFalse(self.call.telnyx_is_price_fetched)
+
+    def test_declined_invitation_rejects_extra_transport_or_changed_binding(self):
+        browser = self.invitation(transferred=False)
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_summary, '0.0068 USD')
+        self.assertFalse(self.root.telnyx_fee_conference)
+        self.rows.append(dict(browser, id='conflicting'))
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+        self.rows.pop()
+        for ref in (False, dict(self.call.telnyx_keypad_charge_ref, account='changed'),
+                    dict(self.call.telnyx_keypad_charge_ref, company=-1)):
+            self.call._store_voice_state(telnyx_keypad_charge_ref=ref)
+            self.requests.clear()
+            self.refresh()
+            self.assertEqual(self.call.telnyx_charge_state, 'partial')
+            self.assertFalse(any('v3:invite' in r.values() for r in self.requests))
+
+    def test_preflight_failure_and_unconfirmed_post_are_different(self):
+        self.call._store_voice_state(telnyx_keypad_state='unavailable',
+                                     telnyx_keypad_charge_ref={'started': False})
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'complete')
+        self.call._store_voice_state(telnyx_keypad_charge_ref={'root': self.root.sid})
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
 
     def test_exact_costs_and_zero(self):
         self.refresh()
@@ -110,11 +197,13 @@ class TestTelnyxCharges(TelnyxTestCommon):
         basic = self.call.with_user(self.employee)
         self.assertTrue(basic.read(['duration']))
         for key in ('telnyx_price', 'telnyx_price_unit', 'telnyx_charge_summary', 'telnyx_charge_lines',
-                    'telnyx_conference_breakdown'):
+                    'telnyx_conference_breakdown', 'telnyx_keypad_charge_ref'):
             with self.assertRaises(AccessError):
                 basic.read([key])
         with self.assertRaises(AccessError):
             self.root.with_user(self.employee).read(['telnyx_fee_items'])
+        with self.assertRaises(AccessError):
+            self.root.with_user(self.employee).read(['telnyx_fee_browser'])
         with self.assertRaises(AccessError):
             basic.action_refresh_voice_charges()
         with self.assertRaises(AccessError):

@@ -18,6 +18,7 @@ ADMIN = 'connect.group_admin'
 DELAYS = (5, 15, 30, 60, 180, 360, 720, 1440)
 SIP = 'sip-trunking'
 CONTROL = 'call-control'
+WEBRTC = 'webrtc'
 PARTICIPANT = 'conference-participant'
 
 
@@ -70,8 +71,7 @@ def _seconds(value):
 
 
 def _fee(row):
-    # The WebRTC view can mirror the transport charge. Read transport only
-    # once from SIP. The separately billed Voice API product can share its ID.
+    # SIP, WebRTC and Voice API may have the same ID and even the same amount.
     product = row['record_type']
     ref = _party_id(row) if product == PARTICIPANT else _identifier(row.get('id'))
     amount = money(row.get('cost'), signed=True)
@@ -81,6 +81,18 @@ def _fee(row):
     return {'product': product, 'id': ref, 'amount': amount, 'currency': currency,
             'seconds': _seconds(row.get('call_sec')), 'billed': _seconds(row.get('billed_sec')),
             'webrtc': bool(row.get('is_webrtc'))}
+
+
+def _browser_fees(settings, sip):
+    if sip.get('is_webrtc') is False:
+        return []
+    if sip.get('is_webrtc') is not True:
+        raise IncompleteDetail()
+    media = _single(_records(settings, WEBRTC, 'fs_channel_id', sip.get('fs_channel_id')))
+    if (media.get('id') != _identifier(sip.get('id'))
+            or media.get('telnyx_session_id') != _identifier(sip.get('telnyx_session_id'))):
+        raise IncompleteDetail()
+    return [_fee(media)]
 
 
 def _participant_fee(row, seat):
@@ -99,11 +111,65 @@ def _matches_participant(party, control):
             and (not session or not party.get('call_session_id') or party['call_session_id'] == session))
 
 
+def _conference_parties(settings, control):
+    anchor = _single(_records(settings, PARTICIPANT, 'call_leg_id', control.get('telnyx_leg_id')))
+    parties = _records(settings, PARTICIPANT, 'conference_id', anchor.get('conference_id'))
+    if (len({_party_id(p) for p in parties}) != len(parties)
+            or len({_identifier(p.get('call_leg_id')) for p in parties}) != len(parties)
+            or _party_id(anchor) not in {_party_id(p) for p in parties if _matches_participant(p, control)}):
+        raise IncompleteDetail()
+    return parties
+
+
+def _private_fees(parties):
+    if len(parties) != 2:
+        raise IncompleteDetail()
+    return [_participant_fee(party, seat) for seat, party in enumerate(parties)]
+
+
+def _invitation_fees(settings, call, items):
+    """Keep the original call duration and attribute the private browser leg to it."""
+    ref = call.telnyx_keypad_charge_ref
+    state = call.telnyx_keypad_state
+    if state == 'unavailable' and ref == {'started': False}:
+        return
+    if (not isinstance(ref, dict) or ref.get('root') != call.telnyx_call_sid
+            or ref.get('company') != call.company_id.id or call._telnyx_route_company() != call.company_id
+            or not ref.get('account') or ref['account'] != call._keypad_account()
+            or not ref.get('peer') or ref['peer'] == ref['root']):
+        raise IncompleteDetail()
+    peer = _single(_records(settings, SIP, 'call_control_id', ref['peer']))
+    if (peer.get('is_callcontrol') is not True or peer.get('is_webrtc') is not False
+            or peer.get('direction') != 'outbound'):
+        raise IncompleteDetail()
+    control = _control_record(settings, peer)
+    session = _records(settings, SIP, 'telnyx_session_id', peer.get('telnyx_session_id'))
+    if len(session) != 2 or peer not in session:
+        raise IncompleteDetail()
+    browser = _single([row for row in session if row.get('id') != peer.get('id')])
+    if (browser.get('is_webrtc') is not True or browser.get('is_callcontrol') is not False
+            or browser.get('direction') != 'inbound' or browser.get('call_control_id')
+            or browser.get('fs_channel_id') == peer.get('fs_channel_id')):
+        raise IncompleteDetail()
+    fees = [_fee(peer), _fee(control), _fee(browser), *_browser_fees(settings, browser)]
+    seen = {(item['product'], item['id']) for item in items}
+    if any((item['product'], item['id']) in seen for item in fees):
+        raise IncompleteDetail()
+    items.extend(dict(item, keypad=True) for item in fees)
+    if state == 'ended' and ref.get('conference'):
+        parties = _conference_parties(settings, control)
+        if not any(p.get('call_session_id') == peer['telnyx_session_id']
+                   and _matches_participant(p, control) for p in parties):
+            raise IncompleteDetail()
+        items.extend(dict(item, keypad=True) for item in _private_fees(parties))
+    elif ref.get('conference') or state not in ('declined', 'unanswered', 'canceled', 'unavailable'):
+        raise IncompleteDetail()
+
+
 def _hosted_fees(settings, source, control, parties, items):
     """Seat 0 is the host, 1 the original caller, and 2–5 are guest invitations."""
     guests = source.telnyx_guests or []
-    if (not isinstance(guests, list) or len(guests) > GUESTS or len(parties) > GUESTS + 2
-            or len({_identifier(p.get('call_leg_id')) for p in parties}) != len(parties)):
+    if not isinstance(guests, list) or len(guests) > GUESTS or len(parties) > GUESTS + 2:
         raise IncompleteDetail()
     host = _single([p for p in parties if _matches_participant(p, control)])
     items.append(_participant_fee(host, 0))
@@ -122,6 +188,7 @@ def _hosted_fees(settings, source, control, parties, items):
         participant = _single([p for p in remaining if _matches_participant(p, guest_control)])
         charges = [dict(_fee(sip), seat=seat), dict(_fee(guest_control), seat=seat),
                    _participant_fee(participant, seat)]
+        charges.extend(dict(item, seat=seat) for item in _browser_fees(settings, sip))
         if any((item['product'], item['id']) in seen for item in charges):
             raise IncompleteDetail()
         seen.update((item['product'], item['id']) for item in charges)
@@ -146,6 +213,11 @@ def summarize(legs):
             } != set(range(expected)):
                 complete = False
         if not leg.telnyx_fee_items or not leg.telnyx_fee_complete:
+            complete = False
+        # Older reconciliations omitted the separately billed browser product.
+        fees = leg.telnyx_fee_items or []
+        if ({item['id'] for item in fees if item['product'] == SIP and item.get('webrtc')}
+                != {item['id'] for item in fees if item['product'] == WEBRTC}):
             complete = False
         for item in leg.telnyx_fee_items or []:
             if item.get('exempt'):
@@ -174,7 +246,7 @@ def _room_table(source, legs):
     labels = [env._('Host'), env._('Caller')] + [
         env._('Guest %(number)s', number=i + 1) for i in range(len(source.sudo().telnyx_guests or []))
     ]
-    headings = [env._('Call (s)'), env._('Billed (s)'), env._('Transport'),
+    headings = [env._('Call (s)'), env._('Billed (s)'), env._('Transport'), env._('WebRTC'),
                 env._('Voice API'), env._('In room (s)'), env._('Room billed (s)'), env._('Room fee')]
     cells = defaultdict(dict)
     for seat, line in ((0, host), (1, caller)):
@@ -192,7 +264,8 @@ def _room_table(source, legs):
     for seat, label in enumerate(labels):
         data = cells[seat]
         sip, room = data.get(SIP, {}), data.get(PARTICIPANT, {})
-        values = [sip.get('seconds'), sip.get('billed'), amount(sip), amount(data.get(CONTROL, {})),
+        values = [sip.get('seconds'), sip.get('billed'), amount(sip), amount(data.get(WEBRTC, {})),
+                  amount(data.get(CONTROL, {})),
                   room.get('seconds'), room.get('billed'), amount(room)]
         cells_html = Markup('').join(Markup('<td>%s</td>') % (value if value is not None else '—')
                                      for value in values)
@@ -224,6 +297,7 @@ class ChargeChannel(models.Model):
     telnyx_fee_next = fields.Datetime(groups=ADMIN, index=True, readonly=True, copy=False)
     telnyx_fee_tries = fields.Integer(groups=ADMIN, readonly=True, copy=False)
     telnyx_fee_transport = fields.Char(groups=ADMIN, string='Transport', compute='_show_fees')
+    telnyx_fee_browser = fields.Char(groups=ADMIN, string='WebRTC', compute='_show_fees')
     telnyx_fee_control = fields.Char(groups=ADMIN, string='Voice API', compute='_show_fees')
     telnyx_fee_conference = fields.Char(groups=ADMIN, string='Conference', compute='_show_fees')
     telnyx_fee_billed = fields.Char(groups=ADMIN, string='Billed seconds', compute='_show_fees')
@@ -244,10 +318,11 @@ class ChargeChannel(models.Model):
                 if item.get('exempt') or (item.get('seat', 0) >= 2 and item['product'] != PARTICIPANT):
                     continue
                 by_product[item['product']][item['currency']] += Decimal(item['amount'])
-                if item['product'] == SIP and item.get('billed') is not None:
+                if item['product'] == SIP and not item.get('keypad') and item.get('billed') is not None:
                     billed = str(item['billed'])
             leg.telnyx_fee_billed = billed
             leg.telnyx_fee_transport = display_amounts(by_product[SIP])
+            leg.telnyx_fee_browser = display_amounts(by_product[WEBRTC])
             leg.telnyx_fee_control = display_amounts(by_product[CONTROL])
             leg.telnyx_fee_conference = display_amounts(by_product[PARTICIPANT])
 
@@ -261,18 +336,23 @@ class ChargeChannel(models.Model):
         self.ensure_one()
         sip = _single(_records(settings, SIP, 'call_control_id', self.sid))
         items.append(_fee(sip))
+        items.extend(_browser_fees(settings, sip))
         if not isinstance(sip.get('is_callcontrol'), bool):
             raise IncompleteDetail()
         source = self.sudo().search([
             ('telnyx_consult_peer', '=', self.id), ('telnyx_forward_status', '=', 'answered'),
             '|', ('telnyx_conference_sid', '!=', False), ('telnyx_consult_stage', 'in', ('connected', 'ended'))],
             limit=2)
-        if len(source) > 1 or (source and not sip['is_callcontrol']):
+        invitation = not self.parent_channel and self.call.telnyx_keypad_state
+        if (len(source) > 1 or ((source or invitation) and not sip['is_callcontrol'])
+                or (invitation and (source or self.sid != self.call.telnyx_call_sid))):
             raise IncompleteDetail()
         if not sip['is_callcontrol']:
             return
         control = _control_record(settings, sip)
         items.append(_fee(control))
+        if invitation:
+            return _invitation_fees(settings, self.call.sudo(), items)
         if not source:
             return
         if source.telnyx_hosted and (
@@ -281,17 +361,10 @@ class ChargeChannel(models.Model):
                 or source.parent_channel.call != source.call or source.call.company_id != self.call.company_id
                 or not source.call.with_env(self.env).has_access('read')):
             raise IncompleteDetail()
-        anchor = _single(_records(settings, PARTICIPANT, 'call_leg_id', control.get('telnyx_leg_id')))
-        parties = _records(settings, PARTICIPANT, 'conference_id', anchor.get('conference_id'))
-        if (len({_party_id(p) for p in parties}) != len(parties)
-                or _party_id(anchor) not in {_party_id(p) for p in parties if _matches_participant(p, control)}):
-            raise IncompleteDetail()
+        parties = _conference_parties(settings, control)
         if source.telnyx_hosted:
             return _hosted_fees(settings, source, control, parties, items)
-        if len(parties) != 2:
-            raise IncompleteDetail()
-        fees = [_fee(party) for party in parties if party.get('is_telnyx_billable') is not False]
-        items.extend(fees)
+        items.extend(_private_fees(parties))
 
     def _refresh_cost(self, settings):
         """Keep verified amounts on partial refresh. A later pass may fill gaps."""

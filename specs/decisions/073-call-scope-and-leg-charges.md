@@ -6,8 +6,8 @@ The existing report domains restrict partner companies in the menus but
 direct reads still expose the ledger in other companies. An unanswered
 attempt can arrive after a transfer. Overwriting one call SID with the last
 event discards chargeable legs. In this account TeXML reports null prices.
-Detail records for transport and call control share IDs, and a second
-WebRTC view can mirror the transport line. A transfer has additional
+Detail records for transport, call control and WebRTC can share IDs
+and even amounts. A transfer has additional
 participant lines, sometimes with a new identifier on the returning leg.
 
 ## Decision
@@ -23,8 +23,8 @@ regular employees.
 Keep each accepted leg and its original status in the ledger. On Telnyx
 channels retain only the necessary fee fields from exact detail record
 matches. Read SIP trunking by CallSid, then Call Control by its channel ID.
-When WebRTC mirrors the SIP transport record, count that transport once.
-Keep Call Control separate even if its ID matches. For a confirmed private
+Keep WebRTC and Call Control separate even if their IDs match SIP.
+For a confirmed private
 two-party transfer, locate the participant by the consulted leg ID and
 obtain the two rows of its conference by conference ID. Do not infer identity
 from phone numbers or wall-clock proximity.
@@ -33,7 +33,7 @@ Roll up the root call and its consultation children. Avoid cross-company
 rollups. Deduplicate by product and detail ID, use decimal amounts, keep
 currencies separate and mark incomplete totals explicitly. Preserve a true
 zero only when Telnyx reports it in a known currency. The scope is voice
-transport, control and conference participants. Ancillary
+transport, browser media, control and conference participants. Ancillary
 recording, storage and AI fees are outside this figure. Preserve historical
 single-leg prices as legacy data until exact costs arrive.
 
@@ -41,6 +41,35 @@ Limit retries, back off on missing rows and rate limits, and support manual
 reconciliation of an individual call. A late terminal callback schedules
 a new read of its own leg. Duplicate or stale callbacks cannot reopen a
 finished call. These are service detail records, not an invoice.
+
+### Employee invitation on the original AI call
+
+The private keypad invitation uses an independent outbound TeXML call.
+It must not become another customer conversation, but its transport and
+control fees belong to the incoming call. Retain the verified invitation
+SID with the incoming SID, company and installation/account binding in
+protected call state after expiring the short-lived invitation. There is
+no need to keep dialed credentials, keypad input or the conference name.
+
+Read the invitation by its own SID. A separate browser transport record
+has the same session and a different channel. Require the exact pair
+and count each SIP record and its applicable WebRTC fee once.
+Use the invitation's control leg to verify both conference participants
+on a transfer. Attribute these costs to the incoming row while keeping
+its own billed seconds. Treat missing or ambiguous matches as incomplete,
+including old attempts without a verified reference. A confirmed local
+registration failure did not start an invitation and adds no charge.
+
+### Browser media is a separate product
+
+The pilot account balance and itemized product totals agreed only when
+including the WebRTC fee. A browser leg could have identical SIP and
+WebRTC amounts or different amounts with the very same ID. This matches
+[Telnyx billing for WebRTC](https://telnyx.com/release-notes/webrtc-billing-and-reporting).
+Supersede the earlier assumption that one was merely a second view.
+Use the SIP browser flag and exact channel, session and detail identity.
+Do not synthesize amounts from public rates. Reconcile historical records
+on manual refresh without launching an unbounded retroactive import.
 
 ## Reporting
 
