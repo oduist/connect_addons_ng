@@ -19,7 +19,10 @@
                     <button class="o_tnx_health" title="Phone checks" aria-label="Phone checks"
                             t-att-data-status="state.health.status" t-on-click="_checks">
                         <i class="fa fa-circle" aria-hidden="true"/>
-                        <span t-esc="state.health.label"/>
+                        <span t-if="state.health.audio?.mos and state.health.status === 'ready' and !state.isHeld">
+                            MOS <t t-out="state.health.audio.mos"/>
+                        </span>
+                        <span t-else="" t-esc="state.health.label"/>
                     </button>
                     <button t-if="state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">

@@ -1267,6 +1267,13 @@ Derive loss and estimated MOS from the counters. The non-stored
 `connect.call.telnyx_network_summary` is scoped to the current user,
 selected companies and visible legs. Raw data is restricted to administrators.
 
+The browser reads peer statistics after one second and then every five
+seconds. It skips held lines, ignores late results, handles counter resets
+and uses the selected candidate pair when audio round-trip reports are
+missing. Only scalar counters leave the audio tab. The SDK bandwidth check
+is a separate 64 KiB test with an eight-second timeout and a ten-second
+cooldown on the registered idle phone.
+
 `connect.user.telnyx_practice` excludes primary SIP and browser phones,
 credentials and additional devices. The token response uses
 `{practice: true, token: false}` and no callback methods are available.

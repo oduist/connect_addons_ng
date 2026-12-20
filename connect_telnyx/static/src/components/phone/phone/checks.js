@@ -9,13 +9,15 @@ export class PhoneChecks extends Component {
     static components = { Dialog }
     static props = {
         close: Function, health: Object, retry: Function,
+        network: Function, saveQuality: Boolean,
         incoming: Function, desktop: Function, practice: Boolean, separate: Function,
     }
 
     setup() {
         this.title = _t("Phone checks")
         this.health = useState(this.props.health)
-        this.state = useState({checking: false, level: 0, message: "", outputError: false})
+        this.state = useState({checking: false, level: 0, message: "", outputError: false,
+            testing: false, speed: null, testFailed: false})
         this.secure = window.isSecureContext
         this.supported = Boolean(window.RTCPeerConnection)
         this.notify = this.secure && "Notification" in window
@@ -35,6 +37,13 @@ export class PhoneChecks extends Component {
         this.context?.close().catch(() => {})
         this.context = null
         this.state.checking = false
+    }
+
+    async testNetwork() {
+        if (this.props.practice || this.state.testing || this.health.busy) return
+        Object.assign(this.state, {testing: true, speed: null, testFailed: false})
+        const speed = await this.props.network()
+        if (!this.closed) Object.assign(this.state, {testing: false, speed, testFailed: !speed})
     }
 
     async testMicrophone() {

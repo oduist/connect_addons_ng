@@ -525,6 +525,11 @@ by this feature. Reports follow the lifetime of the channel. The provider's
 own [SDK reports](https://developers.telnyx.com/docs/voice/webrtc/guides/call-quality)
 are managed separately.
 
+**Test network** sends a 64 KiB speed probe over the registered signalling
+connection. It runs only on demand in the idle audio tab. In-call figures
+use browser audio counters and do not require SDK debug logging. A network
+test never creates a call or a stored report.
+
 Search contacts by name or phone number. Press **Enter** to dial the number
 currently in the input. During a call, each number key sends its own tone,
 including when you enter several digits quickly to navigate a phone menu.

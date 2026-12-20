@@ -253,6 +253,13 @@ through HR. The counters refresh after you close a form.
 
 Select the connection label in the phone header to open **Phone checks**.
 
+On the registered phone, select **Test network** before placing a call.
+The upload and download rates measure the connection to Telnyx without using
+the microphone or dialing anyone. Audio can travel over another route.
+During a call, open the same dialog for the current line's audio statistics.
+If available, the estimated MOS replaces **Ready** in the phone header.
+Held calls retain their last sample. Practice calls have no network data.
+
 If your administrator enabled quality history, open the call's **Telnyx**
 tab after hanging up. **Web phone quality** shows your line's estimated
 speech score (MOS), incoming packet loss, jitter and round-trip delay.

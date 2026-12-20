@@ -3,6 +3,7 @@
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
+import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
 import {briefingKey, closeBriefing, showBriefing} from "./briefing"
 import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
@@ -88,6 +89,7 @@ export class Phone extends Component {
             briefing: null,
             remote: null, remoteElapsed: "", controlledBy: "",
             health: {
+                audio: null,
                 role: "connecting",
                 online: navigator.onLine, busy: false, retrying: false, status: "connecting",
                 label: _t("Connecting"), detail: "",
@@ -434,6 +436,8 @@ export class Phone extends Component {
         this.state.isDisplay = false
         this.dialog.add(PhoneChecks, {
             health: this.state.health, practice: this.practice,
+            network: () => networkCheck(this),
+            saveQuality: Boolean(this.props.token_data.saveQuality),
             incoming: () => {
                 if (!this.practice || this.session) return
                 if (this.peers.owner) this.userAgent.incoming()
@@ -681,6 +685,7 @@ export class Phone extends Component {
                     clearTimeout(line.answerTimeout)
                     line.accepted = true
                     line.started = Date.now()
+                    startQuality(this, line)
                     watchRecording(this, line)
                     if (line === this.session) {
                         this.state.inIncoming = false
@@ -713,6 +718,7 @@ export class Phone extends Component {
 
     _activate(line) {
         if (!this.lines.select(line)) return false
+        showLineQuality(this, line)
         closeBriefing(this)
         this.destroyCallCounter()
         Object.assign(this.state, {
@@ -733,6 +739,8 @@ export class Phone extends Component {
     _finishLine(line) {
         const active = this.session === line
         if (!this.lines.remove(line)) return
+        if (active) showLineQuality(this, null)
+        void finishQuality(this, line)
         this.desktopAlert?.close()
         if (!this.state.handoff) this._forgetConsultation()
         if (!active) {
