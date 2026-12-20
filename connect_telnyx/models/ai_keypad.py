@@ -104,7 +104,7 @@ class Call(models.Model):
     telnyx_keypad_state = fields.Selection([
         ('inviting', 'Waiting for a decision'), ('waiting', 'Accepted, waiting for employee'),
         ('joining', 'Connecting caller'), ('connected', 'Connected'), ('ended', 'Transferred'),
-        ('declined', 'Declined'), ('unanswered', 'No response'), ('unavailable', 'Unavailable'),
+        ('declined', 'Declined'), ('busy', 'Busy'), ('unanswered', 'No response'), ('unavailable', 'Unavailable'),
         ('canceled', 'Caller left'), ('unknown', 'Connection unconfirmed'),
     ], string='Keypad confirmation', readonly=True, copy=False, groups='connect.group_admin')
     telnyx_keypad_employee_id = fields.Many2one(
@@ -401,7 +401,8 @@ class Call(models.Model):
                 return self._keypad_decision(params.get('Digits'))
             if stage == 'status' and params.get('CallStatus') in CALL_END_STATUSES:
                 if self.telnyx_keypad_state in PENDING:
-                    self._finish_keypad('unanswered', notify=True)
+                    outcome = {'busy': 'busy', 'failed': 'unavailable'}.get(params['CallStatus'], 'unanswered')
+                    self._finish_keypad(outcome, notify=True)
                 elif self.telnyx_keypad_state == 'connected':
                     self._finish_keypad('ended')
         return False

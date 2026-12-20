@@ -32,7 +32,9 @@ assistant. A single press is enough. After acceptance, listen for the
 connection tone, then say hello.
 If you decline or do nothing, the caller can continue speaking with AI.
 The private line closes after a refusal. The assistant can invite one
-employee per call.
+employee per call. If the caller leaves while the phone rings, the
+invitation closes automatically. The caller does not hear your decision
+or the reason your line was unavailable.
 
 If the assistant asks whether you can take the call, wait for the question
 and answer clearly. Say yes to take the call. Check that you and the caller

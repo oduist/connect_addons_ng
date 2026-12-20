@@ -53,7 +53,10 @@ no need to keep dialed credentials, keypad input or the conference name.
 
 Read the invitation by its own SID. A separate browser transport record
 has the same session and a different channel. Require the exact pair
-and count each SIP record and its applicable WebRTC fee once.
+and count each SIP record and its applicable WebRTC fee once. A browser
+that never answered may have no transport record of its own. Accept that
+only when both products on the invitation show an explicit unconnected
+attempt with zero seconds, valid amounts and no conference or digit.
 Use the invitation's control leg to verify both conference participants
 on a transfer. Attribute these costs to the incoming row while keeping
 its own billed seconds. Treat missing or ambiguous matches as incomplete,

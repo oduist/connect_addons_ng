@@ -198,6 +198,24 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertNotIn(self.employee.name, str(payload))
         self.assertNotIn(self.employee.telnyx_client_username, str(payload))
 
+    def test_employee_busy_is_private_and_never_prompts_a_retry(self):
+        self.assertTrue(self.offer())
+        self.invite()
+        self.callback('status', CallStatus='busy')
+        self.callback('status', CallStatus='completed')
+        self.assertEqual(self.call.telnyx_keypad_state, 'busy')
+        self.assertEqual(len(self.commands), 2)
+        self.assertNotIn('busy', str(self.commands[-1][1]))
+        self.assertFalse(self.invite()['ok'])
+
+    def test_employee_line_failure_is_unavailable(self):
+        self.assertTrue(self.offer())
+        self.invite()
+        self.callback('status', CallStatus='failed')
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertEqual(len(self.commands), 2)
+        self.assertTrue(self.commands[-1][0].endswith('/ai_assistant_add_messages'))
+
     def test_no_digit_or_timeout_is_not_consent(self):
         self.assertTrue(self.offer())
         self.invite()

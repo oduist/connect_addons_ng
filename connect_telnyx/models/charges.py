@@ -127,6 +127,12 @@ def _private_fees(parties):
     return [_participant_fee(party, seat) for seat, party in enumerate(parties)]
 
 
+def _unanswered(row):
+    """Only explicit carrier evidence can explain a missing browser transport."""
+    return all(type(row.get(key)) is int and row[key] == expected for key, expected in (
+        ('attempted', 1), ('connected', 0), ('completed', 0), ('call_sec', 0), ('billed_sec', 0)))
+
+
 def _invitation_fees(settings, call, items):
     """Keep the original call duration and attribute the private browser leg to it."""
     ref = call.telnyx_keypad_charge_ref
@@ -144,14 +150,22 @@ def _invitation_fees(settings, call, items):
         raise IncompleteDetail()
     control = _control_record(settings, peer)
     session = _records(settings, SIP, 'telnyx_session_id', peer.get('telnyx_session_id'))
-    if len(session) != 2 or peer not in session:
+    if peer not in session:
         raise IncompleteDetail()
-    browser = _single([row for row in session if row.get('id') != peer.get('id')])
-    if (browser.get('is_webrtc') is not True or browser.get('is_callcontrol') is not False
-            or browser.get('direction') != 'inbound' or browser.get('call_control_id')
-            or browser.get('fs_channel_id') == peer.get('fs_channel_id')):
+    fees = [_fee(peer), _fee(control)]
+    if (len(session) == 1 and not ref.get('conference')
+            and state in ('unanswered', 'busy', 'canceled', 'unavailable')):
+        if not (_unanswered(peer) and _unanswered(control)):
+            raise IncompleteDetail()
+    elif len(session) == 2:
+        browser = _single([row for row in session if row.get('id') != peer.get('id')])
+        if (browser.get('is_webrtc') is not True or browser.get('is_callcontrol') is not False
+                or browser.get('direction') != 'inbound' or browser.get('call_control_id')
+                or browser.get('fs_channel_id') == peer.get('fs_channel_id')):
+            raise IncompleteDetail()
+        fees.extend([_fee(browser), *_browser_fees(settings, browser)])
+    else:
         raise IncompleteDetail()
-    fees = [_fee(peer), _fee(control), _fee(browser), *_browser_fees(settings, browser)]
     seen = {(item['product'], item['id']) for item in items}
     if any((item['product'], item['id']) in seen for item in fees):
         raise IncompleteDetail()
@@ -162,7 +176,7 @@ def _invitation_fees(settings, call, items):
                    and _matches_participant(p, control) for p in parties):
             raise IncompleteDetail()
         items.extend(dict(item, keypad=True) for item in _private_fees(parties))
-    elif ref.get('conference') or state not in ('declined', 'unanswered', 'canceled', 'unavailable'):
+    elif ref.get('conference') or state not in ('declined', 'busy', 'unanswered', 'canceled', 'unavailable'):
         raise IncompleteDetail()
 
 
@@ -504,7 +518,7 @@ class ChargeCall(models.Model):
         epoch = fields.Datetime.to_datetime('1970-01-01')
         legs = legs.sorted(key=lambda leg: (leg.telnyx_fee_complete, leg.telnyx_fee_checked or epoch, leg.id))
         self._reconcile_legs(legs[:6])
-        return {'type': 'ir.actions.client', 'tag': 'reload'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     @api.model
     def telnyx_fetch_call_prices_batch(self):

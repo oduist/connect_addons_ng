@@ -205,6 +205,9 @@ Replayed acceptance before the employee joins returns the same room and
 deadline. Suspend tool and variable access on redirect or an uncertain
 join. Set the assistant end timestamp when the customer joins even if
 the underlying customer line remains in progress.
+Map the invitation leg's busy and failed callbacks to `busy` and
+`unavailable`. Only a signed digit 2 means `declined`. A ring timeout
+and absence of a keypad decision both map to `unanswered`.
 
 Disabling transfers or removing the last destination excludes the shared
 Transfer ID from `tool_ids`. Send an explicit list, retaining contributions
@@ -403,7 +406,10 @@ company, account binding and conference attempt flag in protected
 from an unconfirmed POST. Attribute the exact outbound and inbound browser
 transport pair in the invitation session to the incoming leg, along with
 browser media, control and both verified conference participants. Do not
-replace its billed duration. Incomplete evidence leaves a partial total.
+replace its billed duration. An unanswered invitation may have a single SIP
+row in its session. Both SIP and control must explicitly report an attempt,
+no connection or completion, zero call and billed seconds and valid amounts.
+Incomplete evidence leaves a partial total.
 
 `action_refresh_voice_charges` and `telnyx_fetch_call_prices_batch` require
 Connect admin. The cron retries bounded batches with backoff. The primary

@@ -142,6 +142,10 @@ Odoo sends a fixed instruction to offer a message without disclosing the
 employee's decision. For diagnostics, open the call's **Telnyx** tab and
 check **Keypad confirmation** and **Invited employee**. If the connection
 is unconfirmed, check participant activity in Telnyx before taking action.
+An explicit busy response shows **Busy**, a failed line shows
+**Unavailable**, and a ring timeout shows **No response**. **Declined**
+means the employee pressed 2. The caller hears the same offer to leave
+a message without the reason.
 Odoo suspends assistant tools while connecting the caller. A confirmed
 connection ends the assistant's access even if Telnyx sends no conversation
 end event. Clear keypad confirmation first to change the consent policy.
@@ -1516,6 +1520,9 @@ the private call, its browser connection and any confirmed conference.
 Declining can still incur an invitation fee. A failed local registration
 check incurs none. An older invitation without a verified call reference
 cannot be reconciled by guessing from the phone number and time.
+If the employee never answered, the browser record can be absent.
+Odoo checks both the outbound transport and the control record for zero
+connected and billed seconds before accepting that result.
 **Billed seconds** refer to the original line on each row and can exceed
 call duration. Use **Carrier events** to investigate late events.
 

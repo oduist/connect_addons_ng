@@ -122,6 +122,14 @@ off the customer line in all three cases.
 | Press 1 | Each phone received the other phone's test signal after both conference joins. |
 | Press 2 | The caller heard the assistant again and received a spoken response to a follow-up question. |
 | Wait through the 10-second keypad prompt | The private leg ended. The caller heard the assistant again and received a second reply. |
+| Let the web phone ring without answering | The phone stopped ringing after 15 seconds. The caller heard the assistant and a reply to another question. |
+| Caller hangs up during ringing | The employee's phone stopped ringing in under one second. Odoo marked the invitation **Caller left**. |
+
+When the caller hung up after the two-way audio check, the employee line
+closed in about three seconds. Odoo matched nine detail rows for that
+call. Transport was USD 0.0038, WebRTC and Voice API were USD 0.0014 each
+and both participants together cost USD 0.004. The voice subtotal was
+USD 0.0106, excluding the assistant and other services.
 
 These checks used synthetic audio on real Telnyx calls. Repeat them with
 the actual language, network and devices before deployment.

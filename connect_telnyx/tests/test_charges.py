@@ -134,6 +134,29 @@ class TestTelnyxCharges(TelnyxTestCommon):
             self.assertEqual(self.call.telnyx_charge_state, 'partial')
             self.assertFalse(any('v3:invite' in r.values() for r in self.requests))
 
+    def test_ringing_without_answer_requires_explicit_carrier_evidence_on_both_rows(self):
+        self.invitation(transferred=False)
+        del self.rows[-2:]
+        peer, control = self.rows[-2:]
+        for item in (peer, control):
+            item.update(attempted=1, connected=0, completed=0, call_sec=0, billed_sec=0, cost='0')
+        # A keypad digit proves the private call was answered.
+        self.refresh()
+        self.assertEqual(self.call.telnyx_charge_state, 'partial')
+        for state in ('unanswered', 'canceled', 'busy', 'unavailable'):
+            self.call._store_voice_state(telnyx_keypad_state=state)
+            self.refresh()
+            self.assertEqual(self.call.telnyx_charge_state, 'complete')
+            self.assertEqual(self.call.telnyx_charge_summary, '0.005 USD')
+            self.assertEqual(len(self.root.telnyx_fee_items), 4)
+        for item, field, value in ((peer, 'billed_sec', 6), (control, 'cost', None),
+                                   (peer, 'connected', 1), (control, 'attempted', False)):
+            original = item[field]
+            item[field] = value
+            self.refresh()
+            self.assertEqual(self.call.telnyx_charge_state, 'partial')
+            item[field] = original
+
     def test_preflight_failure_and_unconfirmed_post_are_different(self):
         self.call._store_voice_state(telnyx_keypad_state='unavailable',
                                      telnyx_keypad_charge_ref={'started': False})
