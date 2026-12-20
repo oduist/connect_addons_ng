@@ -30,7 +30,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             'is_default': True,
         })
 
-    def test_sender_choices_and_retry_follow_my_provider(self):
+    def test_sender_choices_follow_my_provider_and_recheck_archived_numbers(self):
         own = self.env['connect.telnyx.number'].sudo().create({'phone_number': '+12025550123'})
         wizard = self.env['sms.composer']
         choices = dict(wizard._list_all_numbers())
@@ -40,7 +40,8 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             self.assertNotIn(peer.phone_number, dict(wizard._list_all_numbers()))
             self.assertIn(peer.phone_number, self.env['connect.message']._owned_message_addresses())
         self.assertIn(own.phone_number, self.env['connect.message']._owned_message_addresses())
-        draft = wizard.create({'composition_mode': 'numbers', 'outgoing_callerid': own.phone_number})
+        draft = wizard.create({'composition_mode': 'numbers', 'body': 'Check sender',
+                               'outgoing_callerid': own.phone_number})
         own.active = False
         self.assertNotIn(own.phone_number, dict(wizard._list_all_numbers()))
         with patch.object(type(self.env['connect.message']), 'send') as send:
