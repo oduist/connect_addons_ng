@@ -1712,6 +1712,11 @@ JSON with the same validator. Neither the result nor Base64MessageHistory
 is forwarded to downstream destinations. Only validated answers from
 opted-in nodes go into admin-only connect.call.telnyx_gather_data by node
 ID. The computed telnyx_gather_summary renders them on the call.
+The signed URL-encoded POST must match the per-call fingerprint of From,
+To, AccountSid and ConnectionId supplied at graph entry. Conflicting
+identities and repeated routing fields leave the cursor unused. Repeated
+Status or Base64Result takes the incomplete exit. Discard history before
+dispatch and mask both encoded values in debug output.
 
 ### Confirmed callbacks (ADR-081)
 

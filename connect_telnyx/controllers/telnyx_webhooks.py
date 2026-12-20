@@ -158,9 +158,18 @@ class ConnectTelnyxController(Controller):
     @route('/telnyx/webhook/flow/<string:step>', methods=['POST'], type='http',
            auth='public', csrf=False, readonly=False, save_session=False)
     def flow_step(self, step, **kw):
-        if not self.check_signature():
+        req = request.httprequest
+        if req.mimetype != 'application/x-www-form-urlencoded' or not self.check_signature():
             return '<Response><Hangup/></Response>'
-        result = self._domain_model('connect.call')._flow_step(step, request.httprequest.form)
+        # Inspect the signed MultiDict before the default first-value projection.
+        repeated = {name for name, values in req.form.lists() if len(values) != 1}
+        if repeated - {'Status', 'Base64Result', 'Base64MessageHistory'}:
+            return '<Response><Hangup/></Response>'
+        form = req.form.to_dict()
+        form.pop('Base64MessageHistory', None)
+        if repeated.intersection({'Status', 'Base64Result'}):
+            form.pop('Base64Result', None)
+        result = self._domain_model('connect.call')._flow_step(step, form)
         return self._texml_response(result)
 
     @route('/telnyx/webhook/callflow/<int:flow_id>/gather', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)

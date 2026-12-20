@@ -53,3 +53,11 @@ validator on sample JSON without invoking Telnyx. Discard history and
 answers by default. An administrator may opt into retaining just the
 validated fields on the company-scoped call. Public diagrams omit
 the greeting, field definitions, retention choice and comparison.
+
+The [AI Gather callback](https://developers.telnyx.com/api-reference/callbacks/texml-ai-gather)
+is a signed form. Require unambiguous routing fields. Bind the response to
+the parties, account and connection supplied on entry, using a local
+fingerprint so a SIP URI is never copied into the cursor. An identity
+conflict cannot consume the prompt. A repeated status or result on an
+otherwise valid call can safely take the wired incomplete exit. Neither
+the encoded history nor the result belongs in diagnostic payloads.

@@ -11,6 +11,8 @@ from odoo import fields, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
+from ..models.utils import format_telnyx_debug_payload
+
 
 @tagged('post_install', '-at_install')
 class TestTelnyxWebhookSignature(HttpCase):
@@ -126,6 +128,67 @@ class TestTelnyxWebhookSignature(HttpCase):
         response = self._post([('To', '+15550001111')], sign=False)
         self.assertEqual(response.status_code, 200)
         self.assertIn('Invalid Telnyx request', response.text)
+
+    def _signed_gather(self, sid):
+        def menu(key):
+            return {'id': key, 'type': 'menu', 'prompt': key, 'input': 'dtmf',
+                    'choices': [{'key': '1'}],
+                    'exits': {'key:1': 'end', 'invalid': 'end', 'silence': 'end'}}
+
+        graph = [
+            {'id': 'start', 'type': 'start', 'exits': {'next': 'intake'}},
+            {'id': 'intake', 'type': 'ai_gather', 'prompt': 'Order number?', 'retain': True,
+             'answers': [{'name': 'order', 'type': 'string', 'description': 'Keep leading zeros'}],
+             'match': 'order', 'equals': '0047',
+             'exits': {'matched': 'Workshop', 'collected': 'end', 'incomplete': 'Reception'}},
+            menu('Workshop'), menu('Reception'), {'id': 'end', 'type': 'hangup', 'exits': {}}]
+        draft = self.callflow.designer_save(graph, {}, 0)
+        self.callflow.designer_publish(draft['revision'])
+        number = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+            'phone_number': '+12025550168', 'destination': 'callflow',
+            'callflow': self.callflow.id, 'routing_company_id': self.env.company.id})
+        identity = {'CallSid': sid, 'From': '+12025550169', 'To': number.phone_number,
+                    'AccountSid': 'qa-account', 'ConnectionId': '12345'}
+        response = self._post_body('/telnyx/webhook/number', urlencode(dict(
+            identity, Direction='inbound', CallStatus='in-progress')))
+        action = ElementTree.fromstring(response.content).find('AIGather').get('action')
+        result = json.dumps({'status': 'valid', 'result': {'order': '0047'}}).encode()
+        data = dict(identity, Status='valid', Base64Result=base64.b64encode(result).decode(),
+                    Base64MessageHistory=base64.b64encode(b'private conversation').decode())
+        return urlsplit(action).path, data, self.env['connect.call']._telnyx_call_for_sid(sid)
+
+    def test_gather_identity_conflict_does_not_consume_the_prompt(self):
+        action, data, call = self._signed_gather('signed-gather-origin')
+        initial = call.telnyx_flow_cursor
+        self.assertNotIn(data['From'], str(initial))
+        for field in ('From', 'To', 'Caller', 'Called', 'ParentCallSid', 'AccountSid', 'ConnectionId'):
+            response = self._post_body(action, urlencode(dict(data, **{field: '+12025550199'})))
+            self.assertIn('<Hangup', response.text, field)
+        for field in ('CallSid', 'From', 'ConnectionId'):
+            response = self._post_body(action, urlencode(data) + '&' + field + '=other')
+            self.assertIn('<Hangup', response.text, field)
+        call.invalidate_recordset()
+        self.assertFalse(call.telnyx_gather_data)
+        self.assertEqual(call.telnyx_flow_cursor, initial)
+        self.assertIn('Workshop', self._post_body(action, urlencode(data)).text)
+        self.assertIn('<Hangup', self._post_body(action, urlencode(data)).text)
+        call.invalidate_recordset()
+        self.assertEqual(call.telnyx_gather_data, {'intake': {'order': '0047'}})
+        for field in ('Base64Result', 'Base64MessageHistory'):
+            self.assertNotIn(data[field], format_telnyx_debug_payload({'form': data}))
+
+    def _incomplete_gather(self, extra):
+        action, data, call = self._signed_gather('signed-gather-incomplete')
+        self.assertIn('Reception', self._post_body(action, urlencode(data) + extra).text)
+        call.invalidate_recordset()
+        self.assertFalse(call.telnyx_gather_data)
+        self.assertIn('<Hangup', self._post_body(action, urlencode(data)).text)
+
+    def test_repeated_gather_status(self):
+        self._incomplete_gather('&Status=invalid')
+
+    def test_repeated_gather_result(self):
+        self._incomplete_gather('&Base64Result=other')
 
     def test_signed_number_webhook_routes_after_hours_and_logs_call(self):
         calendar = self.env['resource.calendar'].create({

@@ -1127,6 +1127,9 @@ on the call for administrators** to keep validated answers on the call's
 **Telnyx** tab for as long as that call exists. Message history is never
 copied by this node. Treat answers as caller input, not proof of identity.
 Use signed POST callbacks, as for a regular visual menu.
+If the form contains more than one status or result, the call follows
+**Incomplete** without storing any answers. A conflicting caller, destination,
+account or application stops that request without advancing the call.
 
 ## Call flow versions
 

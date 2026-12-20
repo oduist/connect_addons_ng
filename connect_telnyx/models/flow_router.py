@@ -4,7 +4,7 @@ import logging
 import secrets
 from urllib.parse import urljoin
 
-from odoo import api, fields, models
+from odoo import api, fields, models, tools
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .ai_gather import gather_port, gather_texml, gather_values
@@ -16,6 +16,23 @@ from .schedule import check_schedule
 from .texml_response import Dial, Gather, VoiceResponse
 
 _logger = logging.getLogger(__name__)
+
+
+def _origin_stamp(parent, request, keys):
+    values = tuple((name, request.get(name)) for name in keys)
+    return tools.hmac(parent.sudo().env, 'connect.telnyx.flow.origin', (parent.id, values))
+
+
+def _gather_origin_matches(parent, request, cursor):
+    # SIP callers may be mapped to an extension on the ledger. Compare
+    # against the signed form that entered the graph, never a display name.
+    origin = cursor.get('origin')
+    if not origin or request.get('ParentCallSid'):
+        return False
+    if any(alias in request and request[alias] != request.get(name)
+           for alias, name in (('Caller', 'From'), ('Called', 'To'))):
+        return False
+    return secrets.compare_digest(origin['stamp'], _origin_stamp(parent, request, origin['keys']))
 
 
 def menu_port(node, request):
@@ -88,6 +105,8 @@ class RoutedCall(models.Model):
             return hangup()
         attempt = cursor['attempt']
         if node['type'] == 'ai_gather':
+            if not _gather_origin_matches(parent, request, cursor):
+                return hangup()
             values = (gather_values(node, request.get('Base64Result'), encoded=True)
                       if request.get('Status') == 'valid' else {})
             port = gather_port(node, values)
@@ -144,7 +163,15 @@ class FlowRouting(models.Model):
                  and k not in ('Digits', 'SpeechResult', 'step', 'attempt', 'silence',
                                'Base64Result', 'Base64MessageHistory', 'Status')}
         clean.setdefault('From', parent.caller)
-        path = list((call.telnyx_flow_cursor or {}).get('path', []))
+        previous = call.telnyx_flow_cursor or {}
+        path = list(previous.get('path', []))
+        origin = previous.get('origin')
+        if not previous and any(node['type'] == 'ai_gather' for node in self.graph):
+            entry = dict(From=request.get('From') or request.get('Caller') or parent.caller,
+                         To=request.get('To') or request.get('Called') or parent.called,
+                         AccountSid=request.get('AccountSid'), ConnectionId=request.get('ConnectionId'))
+            keys = [name for name, value in entry.items() if value]
+            origin = {'keys': keys, 'stamp': _origin_stamp(parent, entry, keys)}
         for _ in range(len(nodes)):
             node = nodes.get(key)
             if not node or len(path) >= 800:
@@ -165,6 +192,8 @@ class FlowRouting(models.Model):
                 continue
 
             cursor = {'node': key, 'parent': parent.id, 'attempt': attempt, 'path': path}
+            if origin and kind in ('menu', 'sound', 'ai_gather', 'queue'):
+                cursor['origin'] = origin
             if kind in ('menu', 'sound', 'ai_gather'):
                 cursor['token'] = secrets.token_urlsafe(20)
             elif kind == 'queue':
