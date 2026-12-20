@@ -30,8 +30,45 @@ conversations were used. Results describe this account and these clients.
 | Published flow | Live | A calendar led to a menu. Digit 3 selected a queue. Its timeout recorded a message in an assigned shared mailbox. A failed draft did not change the active route. |
 | Mailbox | Live | Authorized member playback, byte ranges, folder changes, phone PIN and a denied nonmember. Notification delivery was tested without sending real email. |
 | Recording | Live | User-controlled start and stop on inbound and browser-originated calls. The browser waits for confirmation of the remote answer. Mandatory and disabled recording were checked separately. Two-channel audio and authorized replay were verified. |
-| AI receptionist | Simulated | Signed variable requests, contact matching, employee eligibility, unavailable transfer, recorded insights and duplicate delivery. A paid AI conversation transferring a caller to a physical phone remains unverified. |
+| AI receptionist | Live demo and simulation | Two demo calls have real Telnyx quality reports. Signed variable requests, contact matching, employee eligibility, unavailable transfer, recorded insights and duplicate delivery used fixtures. A live AI conversation transferring a caller to a physical phone remains unverified. |
 | Customer cloud storage and analysis | Isolated test | The Google Cloud Storage SDK uploaded to a local emulator and verified the downloaded digest. Speech recognition and summary responses used fixtures, including failure and retry. No customer bucket or paid model was used. |
+
+## Additional checks on 20 December 2026
+
+These results separate observations from the provider account, local audio
+measurements and simulations on the Odoo 19 test environment.
+
+| Feature | Evidence | Still to check with the carrier |
+| --- | --- | --- |
+| AI Call Quality | Two historical calls of 53 and 56 seconds took 285 and 434 ms to first speech. One ended by assistant hangup and one by timeout. The timeout filter returned only the latter. | More calls and languages are needed to characterize typical latency. |
+| Scheduled outreach | An isolated carrier returned a lost submission receipt. Odoo recovered it by request key using GET. No answer, busy and a 34-second conversation generated three distinct entries after one submission. Two more reads filled a late ID and duration without duplication. | The provider account had no scheduled events to inspect. Verify actual dispatch timing and retries on a consenting test line. |
+| Specialist and human handoff | Four existing assistants failed the read-only specialist check for recording, insights and a variables webhook. A test assistant without a published Transfer tool withheld destinations. | Use an isolated specialist. Check a human accepting, refusing and remaining silent on separate calls. |
+| Queue callback and captions | Signed fixture requests checked opt-in and replay. The browser displayed the sample transcript and hid it when switching lines. | Check live digit collection, when transcription updates arrive, and stopping on transfer. |
+| Supervision and hosted rooms | Browser and server tests checked assigned supervisors, the employee prompt and the roster, invitation and mute controls. | Use consenting test participants. Confirm audible directions, especially that only the employee can hear coaching. |
+| Web phone connection | An isolated browser loopback received 304 packets with zero loss and 2 ms jitter. The local estimate was MOS 4.41. | Repeat across a real network and compare with remote call statistics. |
+
+### Browser noise suppression
+
+A virtual microphone in Chromium 156 on Linux played the same 14-second,
+48 kHz mono input six times. The source combined nine seconds from the
+bakery demo call with continuous synthetic fan noise. Each pair used the
+web phone's microphone constraints with noise suppression on and off.
+Echo cancellation and automatic gain control stayed on. Each track
+confirmed the requested setting. Align the recorded PCM to the input
+before comparing RMS levels. A more negative dBFS value means a quieter
+signal.
+
+| Input segment | Off | On, three runs |
+| --- | ---: | ---: |
+| Noise alone, seconds 1–2.7 | −23.0 dBFS | −40.2 to −40.0 dBFS |
+| Voiced 50 ms frames above −20.9 dBFS in the clean source | −15.8 dBFS | −16.3 dBFS |
+| Noise alone, seconds 12.3–13.7 | −29.8 dBFS | −47.7 dBFS |
+
+The filter lowered the noise in these pauses by 17–18 dB. The level in
+voiced frames fell by about 0.5 dB. A single clip cannot establish speech
+intelligibility. Test a real room and a Telnyx filter separately before
+choosing a default for employees. The web phone's microphone check
+does not save audio.
 
 ## How to read the ledger
 

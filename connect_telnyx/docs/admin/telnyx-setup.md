@@ -572,7 +572,8 @@ Use a direct employee, group, queue or call flow on an open line.
 Switching to a mailbox, custom TeXML, assistant or implicit extension
 resets the line filter. To evaluate speech, compare the same short phrase
 and background sound with each filter separately. Listen for clipped
-syllables, especially at the beginning of a sentence.
+syllables, especially at the beginning of a sentence. See the
+[browser comparison and test conditions](voice-acceptance.md#browser-noise-suppression).
 
 ### Offer live captions on an incoming number
 
