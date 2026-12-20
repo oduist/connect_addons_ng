@@ -173,3 +173,12 @@ existing inventory review for any routing repairs.
 See [Telnyx porting](https://developers.telnyx.com/docs/numbers/porting/getting-started),
 [requirements](https://developers.telnyx.com/docs/numbers/porting/port-in-requirements)
 and [activation windows](https://developers.telnyx.com/docs/numbers/porting/allowed-foc-dates).
+
+Use an administrator-only transient form for subscriber details, optional
+authorization and invoice uploads, carrier correspondence or a date request.
+Discard it when the operation is staged. Only the request in memory carries
+new material across commit. Never store PINs or tax identifiers. Let Mission
+Control handle country-specific secrets or multi-order work. Read comments
+on demand. A lost carrier acknowledgement leaves the permanent case pending.
+Only evidence from a follow-up read can reconcile an order or submission.
+No cron may replay a write. Keep the porting switch separate from paid orders.

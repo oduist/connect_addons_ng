@@ -1928,3 +1928,12 @@ number or ID requires exact membership and an unambiguous single-number response
 and conflicting terminal states. Snapshot only approved fields and a digest for change detection. Convert
 offset-aware requested and confirmed cutover times to UTC. The post-port routing check only reads
 inventory, the number application and the active local destination. No inventory mutation on refresh.
+
+Port changes require both the paid-operations and porting switches. New deployment authorization
+clears both. An administrator-only `connect.telnyx.port.change` transient carries one operation.
+Comments and time windows load on demand. Subscriber and binary inputs leave the wizard on staging.
+The pending reference is durable before dispatch. The post-commit callback checks the same company,
+account, active switches, precise order fingerprint and permitted action before a single request.
+Lost responses are reconciled via GET by customer reference, attached documents, comment digest or
+order state. No job resubmits a pending change. The portal review action applies only to reversible
+subscriber or requested-date edits. Confirmation is separate from document uploads and attachment.

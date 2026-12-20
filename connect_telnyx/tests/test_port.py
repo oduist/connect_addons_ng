@@ -1,6 +1,8 @@
 from copy import deepcopy
+from datetime import timedelta
 from unittest.mock import patch
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import new_test_user, tagged
 
@@ -28,6 +30,11 @@ class TestNumberPort(TelnyxTestCommon):
         super().setUp()
         self.api = []
         self.inventory = []
+        self.exists = True
+        self.comments = []
+        self.date = fields.Datetime.now() + timedelta(days=7)
+        self.windows = [{'started_at': self.date.isoformat() + 'Z',
+                         'ended_at': (self.date + timedelta(hours=1)).isoformat() + 'Z'}]
         self.check = {'phone_number': self.phone, 'portable': True, 'fast_portable': True}
         self.order = {'id': 'case-120', 'phone_numbers': [{'phone_number': self.phone[1:]}],
                       'porting_phone_numbers_count': 1, 'status': {'value': 'draft'},
@@ -48,9 +55,29 @@ class TestNumberPort(TelnyxTestCommon):
             self.assertEqual(params['payload'], {'phone_numbers': [self.phone]})
             return {'data': [self.check]}
         if method == 'GET' and path in ('porting_orders', 'phone_numbers'):
-            rows = [self.order] if path == 'porting_orders' else self.inventory
+            rows = ([self.order] if self.exists else []) if path == 'porting_orders' else self.inventory
             return {'data': deepcopy(rows), 'meta': {'total_pages': 1, 'total_results': len(rows)}}
         if (method, path) == ('GET', 'porting_orders/case-120'):
+            return {'data': deepcopy(self.order)}
+        if (method, path) == ('GET', 'porting_orders/case-120/allowed_foc_windows'):
+            return {'data': self.windows}
+        if path == 'porting_orders/case-120/comments':
+            if method == 'GET':
+                return {'data': self.comments}
+            if method == 'POST':
+                return {'data': dict(params['payload'], id='comment-1',
+                                     user_type='user', porting_order_id='case-120')}
+        if (method, path) == ('POST', 'porting_orders'):
+            self.exists = True
+            self.order['customer_reference'] = params['payload']['customer_reference']
+            return {'data': [deepcopy(self.order)]}
+        if (method, path) == ('POST', 'documents'):
+            return {'data': {'id': 'doc-1', 'customer_reference': params['payload']['customer_reference']}}
+        if (method, path) == ('PATCH', 'porting_orders/case-120'):
+            self.order.update(params['payload'])
+            return {'data': deepcopy(self.order)}
+        if (method, path) == ('POST', 'porting_orders/case-120/actions/confirm'):
+            self.order['status']['value'] = 'in-process'
             return {'data': deepcopy(self.order)}
         raise AssertionError((method, path))
 
@@ -135,3 +162,108 @@ class TestNumberPort(TelnyxTestCommon):
         self.port.action_check_route()
         self.assertEqual(self.port.route, 'ready')
         self.assertTrue(all(method == 'GET' for method, _ in self.api))
+
+    def enable(self):
+        self.settings.set_param('telnyx_allow_orders', True)
+        self.settings.set_param('telnyx_allow_ports', True)
+        self.port.invalidate_recordset()
+
+    def reviewed(self, task=None):
+        return self.port.with_context(port_review=self.port._review_token(), port_task=task)
+
+    def form(self, task):
+        action = self.reviewed(task).action_change()
+        return self.env[action['res_model']].with_user(self.admin).browse(action['res_id'])
+
+    def test_create_once_and_recover_missing_draft_response(self):
+        self.exists = False
+        self.port.action_portability()
+        with self.assertRaises(UserError):
+            self.reviewed().action_create_draft()
+        self.enable()
+        self.reviewed().action_create_draft()
+        with self.assertRaises(UserError):
+            self.reviewed().action_create_draft()
+        reference = self.port.request_ref
+        data = {'phone_numbers': [self.phone], 'customer_reference': reference}
+        self.port._send_once(reference, 'draft', data)
+        self.port._send_once(reference, 'draft', data)
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
+        self.assertEqual(self.port.state, 'draft')
+        self.assertFalse(self.port.pending)
+        self.port._update(pending='draft', request_ref=reference, carrier_id=False)
+        self.port.action_refresh()
+        self.assertFalse(self.port.pending)
+        self.assertEqual(self.port.carrier_id, 'case-120')
+        self.assertEqual(self.api.count(('POST', 'porting_orders')), 1)
+
+    def test_carrier_change_requires_fresh_review_and_two_switches(self):
+        self.order.update(requirements_met=True, requirements=[])
+        self.port.action_refresh()
+        self.settings.set_param('telnyx_allow_orders', True)
+        with self.assertRaises(UserError):
+            self.reviewed().action_submit_port()
+        self.enable()
+        previous = self.reviewed()
+        self.order['status']['value'] = 'exception'
+        with self.assertRaises(UserError):
+            previous.action_submit_port()
+        self.port.action_refresh()
+        with self.assertRaises(UserError):
+            previous.action_submit_port()
+        self.reviewed().action_submit_port()
+        self.assertEqual(self.port.pending, 'submit')
+        self.port._send_once(self.port.request_ref, 'submit', {})
+        self.assertEqual(self.port.state, 'in-process')
+        self.assertFalse(self.port.pending)
+        with self.assertRaises(UserError):
+            self.reviewed().action_submit_port()
+        self.assertEqual(self.api.count(('POST', 'porting_orders/case-120/actions/confirm')), 1)
+
+    def test_documents_and_windows(self):
+        self.enable()
+        self.port.action_refresh()
+        wiz = self.form('loa')
+        with self.assertRaises(AccessError):
+            wiz.write({'task': 'date'})
+        wiz.document = b'JVBERi0xLjQ='
+        upload = wiz._payload()
+        wiz.action_send()
+        self.assertFalse(wiz.exists())
+        self.port._send_once(self.port.request_ref, 'loa', upload)
+        self.assertEqual(self.port.staged_loa, 'doc-1')
+        self.assertFalse(self.port.loa_ref)
+        self.reviewed().action_link_documents()
+        self.port._send_once(self.port.request_ref, 'attach', {'documents': {'loa': 'doc-1'}})
+        self.assertEqual(self.port.loa_ref, 'doc-1')
+        self.assertFalse(self.port.staged_loa)
+        wiz = self.form('date')
+        self.assertTrue(wiz.overview)
+        wiz.cutover = self.date + timedelta(days=1)
+        with self.assertRaises(UserError):
+            wiz.action_send()
+        wiz.cutover = self.date
+        payload = wiz._payload()
+        wiz.action_send()
+        self.port._send_once(self.port.request_ref, 'date', payload)
+        self.assertEqual(self.port.requested_at, self.date)
+        self.assertFalse(self.port.confirmed_at)
+
+    def test_comments_are_transient_and_order_bound(self):
+        self.port.action_refresh()
+        self.comments = [{'body': 'Sensitive note', 'porting_order_id': 'case-120',
+                          'user_type': 'admin', 'created_at': '2026-03-20T14:00:00Z'}]
+        wiz = self.form('reply')
+        self.assertIn('Sensitive note', wiz.overview)
+        self.assertFalse(wiz.can_send)
+        self.enable()
+        wiz = self.form('reply')
+        wiz.body = 'Please review the invoice'
+        payload = wiz._payload()
+        wiz.action_send()
+        self.port._send_once(self.port.request_ref, 'reply', payload)
+        self.assertFalse(self.port.pending)
+        self.assertNotIn('invoice', ' '.join(self.port.event_ids.mapped('label')))
+        self.comments[0]['porting_order_id'] = 'different'
+        with self.assertRaises(UserError):
+            self.form('reply').overview

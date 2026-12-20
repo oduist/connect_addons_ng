@@ -2074,3 +2074,25 @@ After **Ported**, select **Check voice route**. It compares active Telnyx invent
 TeXML application and the active company destination in Odoo. Nothing is reconfigured. Review any
 mismatch in the inventory preview and verify calls in and out, hours, emergency settings and messaging
 separately. See [Telnyx porting](https://developers.telnyx.com/docs/numbers/porting/getting-started).
+
+### Prepare a port order
+
+For a reviewed deployment, turn on **Allow paid number operations** and **Allow porting changes**
+only for the period when an authorized administrator needs to make changes. Portability and reading
+existing orders remain available separately. Procedures and costs depend on the losing carrier.
+
+1. With a positive check less than 24 hours old, choose **Create carrier draft**. Confirm that there is
+   no existing transfer. A draft does not transfer the number.
+2. Enter the subscriber, authorized representative, billing phone and address as shown on the current
+   service record. Handle PINs, tax IDs and any country-specific steps directly in Mission Control.
+3. Upload the signed authorization and recent invoice separately. Use PDF, PNG or JPEG up to 8 MB.
+   Review the returned IDs, then **Link uploaded documents**. Replacing an existing document is explicit.
+4. Choose a future cutover within one of the displayed windows. Odoo rechecks availability when sending.
+   Use **Carrier comments** to review corrections and respond. Do not include sensitive account data.
+5. Refresh, review the complete order in Mission Control, and confirm **Submit transfer** only after
+   checking requirements, ownership, charges and possible interruption. Keep the existing service active.
+
+A pending request can mean the operator accepted the action without returning an acknowledgement.
+Reconcile in Mission Control and refresh in Odoo. For customer or date edits, compare the actual
+values and acknowledge only when the change is no longer processing. Never send a second request
+to resolve uncertainty. A transfer never triggers automatic activation, release or cancellation.

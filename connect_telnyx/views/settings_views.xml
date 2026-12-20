@@ -29,6 +29,7 @@
                                     <field name="telnyx_auto_sync" string="Sync carrier changes on save"
                                            readonly="telnyx_installation_state != 'ready'"/>
                                     <field name="telnyx_allow_orders" readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_allow_ports" readonly="telnyx_installation_state != 'ready' or not telnyx_allow_orders"/>
                                     <button colspan="2" name="action_telnyx_review_sync" type="object"
                                             string="Review and sync account" class="btn btn-primary"/>
                                     <separator string="Number orders" colspan="2"/>
