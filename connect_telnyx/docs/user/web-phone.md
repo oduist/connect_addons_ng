@@ -520,3 +520,15 @@ the customer to opt back in. Changing the sender does not remove a block.
 Check the status of scheduled texts before following up. A withdrawn
 message cannot be rescheduled. Ask an administrator to review uncertain
 cancellations. Voice calls have separate permission requirements.
+
+## Select a consistent SMS sender
+
+If your administrator has enabled it, choose **Use sticky sender pool** in
+the SMS composer. Telnyx chooses the sender and tries to reuse it for that
+recipient. Check **From** in message history for the number actually used.
+**Awaiting Telnyx sender** means the carrier has not reported it yet.
+A customer can still opt out across the entire pool.
+
+With message masking enabled, only a partial customer number and delivery
+details appear. The message is absent from contact chatter. Use a new
+message to follow up after verifying the recipient and their permission.

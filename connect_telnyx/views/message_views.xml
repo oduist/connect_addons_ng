@@ -37,7 +37,15 @@
         <field name="model">connect.message</field>
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_retry']" position="attributes">
+                <attribute name="invisible" add="telnyx_masked or telnyx_pooled" separator=" or "/>
+            </xpath>
             <xpath expr="//field[@name='message_sid']" position="after">
+                <field name="telnyx_pooled" invisible="not telnyx_pooled"/>
+                <field name="telnyx_masked" invisible="not telnyx_masked"/>
+                <div class="text-muted" invisible="not telnyx_masked">
+                    The message content and part of the external number are hidden. Start a new message to contact this recipient.
+                </div>
                 <field name="telnyx_operator_conversation" groups="connect.group_admin"
                        invisible="not telnyx_operator_conversation"/>
                 <field name="telnyx_operator_history" groups="connect.group_admin"

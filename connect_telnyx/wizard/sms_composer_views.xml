@@ -6,7 +6,9 @@
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
-                <field name="outgoing_callerid"/>
+                <field name="telnyx_pool_available" invisible="1"/>
+                <field name="telnyx_pool" invisible="not telnyx_pool_available"/>
+                <field name="outgoing_callerid" invisible="telnyx_pool"/>
             </xpath>
         </field>
     </record>

@@ -272,6 +272,8 @@ class ScheduledCall(models.Model):
             raise ValidationError('This outgoing number belongs to another company.')
         profile = False
         if row.channel == 'sms_chat':
+            if row.env['connect.telnyx.sms.profile']._current()._blocked_automation():
+                raise UserError('Scheduled SMS requires a verified profile with visible incoming numbers.')
             profile = row.env['connect.telnyx.sms.consent']._check_send(row.to_number, row.caller_id.number)
         super(ScheduledCall, row).write({'assistant_sid': _identifier(row.assistant_id.sid),
                                          'sms_profile_sid': profile,

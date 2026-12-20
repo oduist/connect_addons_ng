@@ -1,0 +1,28 @@
+# 095. Review the ordinary Telnyx messaging profile in Odoo
+
+One admin-only record represents the ordinary messaging profile selected by
+the existing Connect installation. A reviewed local snapshot never stores the
+full provider response (which may contain secrets). Refresh is read-only at
+Telnyx. Separate explicit confirmation is required for a narrow PATCH.
+Compare a fresh provider snapshot before changing it and read the result
+back. Unknown outcomes require another refresh. Preserve pool weights and
+other profile settings. Dedicated assistant profiles have their own contract.
+
+The carrier owns sticky sender mappings. Do not copy individual recipient
+mappings or rotate numbers to work around an opt-out. Expose the pool only
+by explicit administrator choice and only to a company with a fully identified
+pool of eligible numbers. Revalidate it before dispatch. Store the sender
+reported by Telnyx. Never substitute a personal caller ID on error.
+
+Local masking and carrier redaction have different boundaries. Local masking
+removes message content, contact references and external number suffixes
+from new ordinary ledger entries, and suppresses customer creation and chatter.
+Signed subscription events still need complete numbers in their restricted log.
+Redacted incoming webhooks cannot support local opt-out matching. Require a
+choice between that level and scheduled texts, and keep the provider block in
+force. Never imply retroactive deletion of data or provider authorization
+when the account does not expose the redaction fields.
+
+See [number pools](https://developers.telnyx.com/docs/messaging/messages/number-pool),
+[sticky sender](https://developers.telnyx.com/docs/messaging/messages/sticky-sender)
+and [message redaction](https://developers.telnyx.com/docs/messaging/messages/message-redaction).

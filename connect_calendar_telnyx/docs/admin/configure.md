@@ -52,3 +52,8 @@ configuration, a STOP, a late job (over ten minutes) or a past appointment
 prevents dispatch. If the result is uncertain, filter **Appointments** by
 **Check SMS**. Verify the provider log before following up. No automatic
 retry is attempted. Delivery confirmation requires a signed message webhook.
+
+The SMS profile must allow unmasked incoming numbers so that STOP can
+cancel future reminders. Resolve pending or uncertain reminders before
+switching on carrier-level webhook masking. Masking only the Odoo message
+history is compatible with appointment reminders.

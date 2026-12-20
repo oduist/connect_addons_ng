@@ -407,6 +407,16 @@ class Booking(models.Model):
         return True
 
 
+class SmsProfile(models.Model):
+    _inherit = 'connect.telnyx.sms.profile'
+
+    def _check_strict(self):
+        super()._check_strict()
+        if self.env[BOOKING].sudo().search_count([
+                ('sms_state', 'in', ('scheduled', 'review')), ('sms_profile', '=', self.profile_sid)], limit=1):
+            raise UserError('Resolve appointment reminders before masking incoming webhooks.')
+
+
 class SmsConsent(models.Model):
     _inherit = 'connect.telnyx.sms.consent'
 

@@ -44,3 +44,7 @@ lock, the original configuration, active deployment and ADR-094 subscription
 in a fresh transaction. Prefer manual review over replay after a crash. A
 signed delivery report can update only the submitted message with its exact
 provider ID. An incoming reply still follows normal SMS routing.
+
+Do not schedule reminders with masked provider webhooks. Block the switch
+while a reminder is pending. Local ledger masking preserves signed opt-out
+processing and is compatible with appointment reminders (ADR-095).

@@ -1949,3 +1949,39 @@ A STOP withdraws authorization from matching drafts and flags pending
 assistant SMS for cancellation during the next AI synchronization. Check
 **Scheduled Outreach** for uncertain results. A message already in transit
 may still arrive. A later START does not re-submit a canceled message.
+
+## SMS profile and sender pool
+
+Open **Telnyx → Messages → SMS Profile**. The first visit reads the
+ordinary messaging profile. **Refresh from Telnyx** reloads numbers and
+settings and resets proposed carrier changes. Account numbers, eligible
+numbers and numbers actually assigned to this profile can differ. If none
+are eligible, review the product offered for each number before using Sync.
+
+1. For a pool, assign each attached SMS number to the same company in
+   Odoo. Clear ignored, duplicated or assistant-only senders from the pool.
+2. Select **Keep the same sender for a recipient** and use **Apply to Telnyx**
+   within 15 minutes of the review. The change affects the whole profile.
+   Existing pool weights and health rules are preserved. For a new pool
+   the two weights are equal and unhealthy senders are skipped.
+3. After verification, enable **Offer sticky sender in the composer**.
+   Direct sending remains available. [Telnyx sticky sender](https://developers.telnyx.com/docs/messaging/messages/sticky-sender)
+   can change after eight days of inactivity, a sender change or a health
+   check. Disabling it clears existing mappings.
+
+### Decide which message records to mask
+
+**Mask new messages in Odoo** affects ordinary SMS and MMS history going
+forward. It removes the content, media and contact link, masks the last
+four digits of the external number and skips contact and chatter creation.
+The subscription history keeps the full number for processing opt-outs.
+The original customer record, calendar appointment, assistant and provider
+records are separate. Masking does not erase older records.
+
+[Telnyx redaction](https://developers.telnyx.com/docs/messaging/messages/message-redaction)
+requires account activation. Reports-only redaction leaves inbound customer
+matching available. Masked incoming webhooks also prevent local subscription
+matching, contact routing and scheduling new SMS. Resolve pending reminders
+and scheduled texts before switching. Telnyx can accept a request without
+applying it. Check the verified setting after saving. An uncertain update
+temporarily enables local masking and pauses pool sending pending refresh.

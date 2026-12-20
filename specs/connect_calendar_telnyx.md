@@ -39,3 +39,7 @@ the claim under lock in a new transaction. A ten-minute grace period and
 configuration checks bound dispatch. An ambiguous send stays in review.
 Only a signed message.finalized for the matching ID updates a submitted
 reminder. No shared message or calendar invite is generated for the SMS.
+
+The calendar bridge extends the ordinary SMS profile's strict redaction
+preflight. Block the switch for scheduled or uncertain reminders on that
+profile. Refuse masked webhooks at setup and again before dispatch.

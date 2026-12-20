@@ -38,6 +38,7 @@ class Assistant(models.Model):
                 or number.routing_company_id != self.booking_company
                 or not E164.fullmatch(number.phone_number or '') or not profile
                 or not settings.get_param('telnyx_verify_requests')
+                or self.env['connect.telnyx.sms.profile']._current()._blocked_automation()
                 or number.phone_number in self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
                 or self.env['connect.telnyx.number'].sudo().search_count([
                     ('phone_number', '=', number.phone_number)], limit=2) != 1):

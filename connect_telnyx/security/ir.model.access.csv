@@ -38,3 +38,4 @@ access_telnyx_ai_messaging_admin,Manage Telnyx assistant messaging,model_connect
 access_telnyx_supervision_report,Review own supervision requests,model_connect_telnyx_supervision,connect.group_reporting,1,0,0,0
 access_telnyx_supervision_admin,Review company supervision requests,model_connect_telnyx_supervision,connect.group_admin,1,1,1,1
 access_telnyx_sms_consent_admin,Telnyx subscription history,model_connect_telnyx_sms_consent,connect.group_admin,1,1,1,1
+access_telnyx_sms_profile_admin,Telnyx SMS profile,model_connect_telnyx_sms_profile,connect.group_admin,1,1,1,1

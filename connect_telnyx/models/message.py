@@ -1,21 +1,95 @@
 # -*- coding: utf-8 -*-
 import ast
 import logging
+from types import SimpleNamespace
 
 from markupsafe import Markup
 
-from odoo import models, api, SUPERUSER_ID
-from odoo.exceptions import ValidationError
+from odoo import models, api, fields, SUPERUSER_ID
+from odoo.exceptions import AccessError, UserError, ValidationError
 
+from .ai_results import IDENTIFIER
+from .flow_graph import E164
 from .settings import format_connect_response
+from .sms_consent import BLOCKED
 
 logger = logging.getLogger(__name__)
 
 FAILED_STATUSES = ['sending_failed', 'delivery_failed']
 
 
+PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid'}
+
+
+def masked(number):
+    if not isinstance(number, str) or len(number) < 8:
+        return '****'
+    if number.endswith('****') and number[:-4].lstrip('+').isdigit():
+        return number
+    return number[:-4] + '****' if E164.fullmatch(number) else '****'
+
+
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
+
+    telnyx_pooled = fields.Boolean('Sender pool', readonly=True, copy=False)
+    telnyx_masked = fields.Boolean('Content hidden', readonly=True, copy=False)
+    telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su and any(
+                any(vals.get(k) or self.env.context.get('default_' + k) for k in PROFILE_FIELDS)
+                for vals in vals_list):
+            raise AccessError('Only the messaging adapter can create profile receipts.')
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su and (PROFILE_FIELDS.intersection(vals)
+                                or any(row.telnyx_masked or row.telnyx_pooled for row in self)):
+            raise AccessError('Telnyx profile receipts are read-only.')
+        return super().write(vals)
+
+    @api.model
+    def _masked_receipt(self, values, payload):
+        if values.get('message_type') != 'sms':
+            return False
+        phone = values.get('from_number')
+        profile = self.env['connect.telnyx.sms.profile']._current()
+        if not profile._private() and not (isinstance(phone, str) and '*' in phone):
+            return False
+        if values.get('message_sid') and values.get('to_number'):
+            self.with_context({}).sudo().create({
+                'from_number': masked(phone), 'to_number': values['to_number'],
+                'message_sid': values['message_sid'], 'message_type': 'sms', 'status': 'received',
+                'telnyx_masked': True, 'telnyx_sms_profile_sid': payload.get('messaging_profile_id'),
+            })
+        return True
+
+    @api.model
+    def _send_from_pool(self, profile, recipient, body):
+        if not profile:
+            raise ValidationError('Review the Telnyx messaging profile first.')
+        self.env['connect.telnyx.sms.consent']._check_send(recipient, False, profile.profile_sid)
+        profile._check_pool()
+        try:
+            response = self.env['connect.settings'].sudo()._telnyx_api_request(
+                'POST', 'messages/number_pool', payload={'messaging_profile_id': profile.profile_sid,
+                                                         'to': recipient, 'text': body, 'type': 'SMS'})
+        except UserError as exc:
+            if '40300' in str(exc):
+                raise ValidationError(BLOCKED) from None
+            raise ValidationError('Check the Telnyx message log before trying this pool message again.') from None
+        item = response.get('data') if isinstance(response, dict) else None
+        if (not isinstance(item, dict) or not isinstance(item.get('id'), str)
+                or not IDENTIFIER.fullmatch(item['id']) or item.get('errors')
+                or item.get('messaging_profile_id', profile.profile_sid) != profile.profile_sid):
+            raise ValidationError('Unconfirmed sender pool message. Check the Telnyx message log before retrying.')
+        origin = item.get('from')
+        actual = origin.get('phone_number') if isinstance(origin, dict) else None
+        if actual not in {line['number'] for line in profile.snapshot['attached']}:
+            actual = False
+        return SimpleNamespace(id=item['id']), actual or 'Awaiting Telnyx sender'
 
     @api.depends('status', 'sender_user')
     def _compute_direction(self):
@@ -97,6 +171,8 @@ class ConnectMessage(models.Model):
                 values['message_type'] = self._telnyx_message_type(payload)
                 if values['message_sid'] and self.sudo().search_count([
                         ('message_sid', '=', values['message_sid'])]):
+                    return ''
+                if self._masked_receipt(values, payload):
                     return ''
                 from_number = values.get('from_number')
                 to_number = values.get('to_number')
@@ -215,19 +291,14 @@ class ConnectMessage(models.Model):
                     if obj.exists() and hasattr(obj, 'message_post'):
                         body = Markup(
                             "<div class='d-flex flex-row px-1'>"
-                            "<span class='px-1'>{}</span></div>".format(
-                                values.get('body')
-                            )
-                        )
+                            "<span class='px-1'>{}</span></div>"
+                        ).format(values.get('body') or '')
                         if message.media_url:
                             body = Markup(
                                 "<div class='d-flex flex-row'>"
                                 "<span class='px-1'>{}</span>"
-                                "<br/>{}</div>".format(
-                                    values.get('body'),
-                                    message.media_widget,
-                                )
-                            )
+                                "<br/>{}</div>"
+                            ).format(values.get('body') or '', message.media_widget)
                         link = Markup(
                             '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                             'Message</a></small>'.format(message.id)
@@ -265,6 +336,18 @@ class ConnectMessage(models.Model):
                 )
                 if not message or not status:
                     return ''
+                if len(message) != 1:
+                    return ''
+                if message.telnyx_pooled:
+                    if (not self.env['connect.call']._telnyx_signed_event()
+                            or payload.get('messaging_profile_id') != message.telnyx_sms_profile_sid):
+                        return ''
+                    origin = payload.get('from')
+                    phone = origin.get('phone_number') if isinstance(origin, dict) else None
+                    if isinstance(phone, str) and E164.fullmatch(phone):
+                        message.from_number = phone
+                if event_type == 'message.sent' and message.status in ('delivered', 'failed'):
+                    return ''
                 message.update({'status': 'failed' if status in FAILED_STATUSES else status})
                 if status in FAILED_STATUSES:
                     errors = payload.get('errors') or []
@@ -272,7 +355,7 @@ class ConnectMessage(models.Model):
                     message.update(
                         {
                             'error_code': error.get('code'),
-                            'error_message': error.get('title'),
+                            'error_message': False if message.telnyx_masked else error.get('title'),
                             'has_error': True,
                         }
                     )
@@ -311,7 +394,13 @@ class ConnectMessage(models.Model):
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
         self.env['oduist.license'].check_license('connect', silent=False)
+        self.check_access('create')
         sender_user = self.env.user
+        profile = self.env['connect.telnyx.sms.profile']._current()
+        pooled = kwargs.get('telnyx_pool') is True
+        private = profile._private()
+        if res_model and res_id:
+            self.env[res_model].browse(res_id).check_access('read')
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
@@ -321,7 +410,11 @@ class ConnectMessage(models.Model):
             'res_model': res_model,
             'status': 'sent',
         }
-        if outgoing_callerid:
+        if pooled:
+            if outgoing_callerid:
+                raise ValidationError('Choose a specific number or the sender pool.')
+            message, sender = self._send_from_pool(profile, recipient, body)
+        elif outgoing_callerid:
             sender = outgoing_callerid
         else:
             number = sender_user.connect_user.telnyx_outgoing_callerid
@@ -334,23 +427,29 @@ class ConnectMessage(models.Model):
                     'You dont have an outgoing callerid number!'
                 )
             sender = number.number
-        message = self.telnyx_client_send(recipient, sender, body)
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        if not pooled:
+            message = self.telnyx_client_send(recipient, sender, body)
+        if private:
+            message_data.update(to_number=masked(recipient), res_id=False, res_model=False, body=False)
+        partner = self.env['res.partner'] if private else self.env['res.partner'].get_partner_by_number(recipient)
         errors = getattr(message, 'errors', None) or []
         error = errors[0] if errors else None
         message_data.update(
             {
                 'from_number': sender,
+                'telnyx_sms_profile_sid': profile.profile_sid,
+                'telnyx_pooled': pooled,
+                'telnyx_masked': private,
                 'partner': partner.id,
                 'num_media': len(getattr(message, 'media', None) or []),
                 'error_code': getattr(error, 'code', None) if error else False,
-                'error_message': getattr(error, 'title', None) if error else False,
+                'error_message': getattr(error, 'title', None) if error and not private else False,
                 'message_sid': message.id,
             }
         )
-        message = self.env['connect.message'].sudo().create(message_data)
+        message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         # Add message to chatter
-        if res_model and res_id:
+        if res_model and res_id and not private:
             mt_note = self.env.ref('mail.mt_note').id
             obj = (
                 self.env[res_model]
@@ -362,7 +461,7 @@ class ConnectMessage(models.Model):
                     '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                     'Message</a></small>'.format(message.id)
                 )
-                chat_body = Markup(str(body) + '<br/>' + str(link))
+                chat_body = Markup('{}<br/>{}').format(str(body), link)
                 kwargs = {
                     'body': chat_body,
                     'subtype_id': mt_note,
@@ -393,7 +492,13 @@ class ConnectMessage(models.Model):
                 )
 
     def telnyx_client_send(self, recipient, sender, body):
+        self.check_access('create')
+        if not isinstance(sender, str) or not E164.fullmatch(sender):
+            raise ValidationError('Choose a valid outgoing SMS number.')
+        if sender in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
+            raise ValidationError('This number is reserved for an assistant.')
         self.env['connect.telnyx.sms.consent']._check_send(recipient, sender)
+        private = self.env['connect.telnyx.sms.profile']._current()._private()
         try:
             client = self.env['connect.settings'].get_telnyx_client()
             response = client.messages.send(
@@ -402,12 +507,16 @@ class ConnectMessage(models.Model):
                 text=body,
             )
             message = response.data
-            logger.info('Message to %s is sent.', recipient)
+            logger.info('Telnyx message submitted.')
         except Exception as e:
             # Surface the provider error: "invalid from address",
             # "number not in the messaging profile" and friends are
             # actionable, "unexpected error" is not.
-            logger.exception('Cannot send a Telnyx message:')
+            if '40300' in str(e):
+                raise ValidationError(BLOCKED) from None
+            if private:
+                raise ValidationError('Check delivery in Telnyx before trying again.') from None
+            logger.warning('Cannot send a Telnyx message.')
             raise ValidationError(
                 'Unable to send the message: {}'.format(
                     format_connect_response(e)))
@@ -419,7 +528,10 @@ class ConnectMessage(models.Model):
     def action_retry(self):
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super().action_retry()
+        self.check_access('read')
         for rec in self:
+            if rec.telnyx_masked or rec.telnyx_pooled:
+                raise ValidationError('Start a new message using the SMS composer.')
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue
             if rec.message_type != 'sms' or rec.num_media:

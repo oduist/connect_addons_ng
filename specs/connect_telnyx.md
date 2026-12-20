@@ -1847,3 +1847,20 @@ cancellation during sync. Unconfirmed outcomes go to review.
 The message controller propagates verified webhook provenance to
 `connect.message._telnyx_receive`. The optional Calendar bridge consumes
 exact-ID appointment delivery notifications before shared ledger routing.
+
+### Ordinary SMS profile (ADR-095)
+
+`connect.telnyx.sms.profile` is admin-only. Opening it for the first time
+reads the bound messaging profile and a paginated number inventory. Review
+only allowlisted fields. Recheck before a confirmed PATCH and verify by GET.
+Changing Odoo-only masking or availability never writes to the provider.
+When readback is uncertain, pause automation and pooled sending and mask
+the ordinary ledger. Provider-level masked webhooks preclude SMS scheduling.
+
+An explicitly selected company pool sends to `messages/number_pool` without
+a caller ID after scope, inventory and consent checks. The provider response
+or a matching signed message status supplies the sender. Pool receipts and
+masked ledger entries are protected against manual updates. Masked incoming
+messages bypass contact lookup, CRM creation and chatter. Masked outgoing
+messages store no text, media or document link. This leaves subscription
+events and other channels independent.
