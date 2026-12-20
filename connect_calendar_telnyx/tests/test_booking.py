@@ -130,13 +130,33 @@ class TestTelnyxBooking(TransactionCase):
             row = self.Booking.search([('source_call_id', '=', self.call.id)]).with_user(self.owner)
             self.assertIn('02:30 · Europe/Warsaw (UTC+02:00) · Before', row.service_start)
             self.assertNotIn('schedule_id', row.fields_get())
-            row.proposed_at = row.start_at + timedelta(hours=1)
+            self.assertFalse(row.clock_span)
+            span = row.with_context(tz='Europe/Chisinau').clock_span
+            self.assertIn('03:30 (UTC+03:00)', span)
+            self.assertIn('03:00 (UTC+02:00)', span)
+            with self.assertRaises(AccessError):
+                row.with_user(self.peer).action_propose_after()
+            self.assertEqual(row.service_occurrence, 'before')
+            row.action_propose_after()
+            row.action_propose_after()
+            self.assertEqual(row.service_occurrence, 'after')
+            self.assertEqual(row.proposed_at, row.start_at + timedelta(hours=1))
+            self.assertEqual(row.event_id.start, row.start_at)
             self.assertIn('02:30 · Europe/Warsaw (UTC+01:00) · After', row.service_proposal)
             row.action_move()
             self.assertFalse(row.service_proposal)
             self.assertIn('After', row.service_start)
             self.assertIn(first, search()['slots'])
             self.assertNotIn(second, search()['slots'])
+            row.action_propose_before()
+            self.assertEqual(row.proposed_at, row.start_at - timedelta(hours=1))
+
+    def test_staff_cannot_choose_a_second_occurrence_on_an_ordinary_day(self):
+        row = self._book().with_user(self.owner)
+        with self.assertRaises(UserError):
+            row.action_propose_after()
+        self.assertFalse(row.proposed_at)
+        self.assertFalse(row.service_occurrence)
 
     def test_quality_tracks_visible_appointment_without_changing_provider_result(self):
         self.call.sudo().write({

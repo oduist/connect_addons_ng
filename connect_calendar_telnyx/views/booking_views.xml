@@ -104,13 +104,22 @@
                             <field name="company_id" groups="base.group_multi_company" invisible="not id"/>
                         </group>
                         <group string="Calendar">
-                            <field name="start_at" readonly="id"/>
-                            <field name="stop_at" invisible="not id"/>
+                            <field name="start_at" readonly="id" invisible="clock_span"/>
+                            <field name="stop_at" invisible="not id or clock_span"/>
+                            <field name="clock_span" invisible="not clock_span"/>
+                            <field name="minutes" string="Duration (min)" invisible="not id"/>
                             <field name="service_start" invisible="not service_start"/>
                             <field name="schedule_id" groups="connect.group_admin" invisible="not id"/>
                             <field name="event_id" invisible="state == 'canceled' or not id"/>
                             <field name="proposed_at" invisible="not id or state != 'booked' or start_at &lt;= now"/>
                             <field name="service_proposal" invisible="not service_proposal or state != 'booked'"/>
+                            <field name="service_occurrence" invisible="1"/>
+                            <button name="action_propose_before" type="object"
+                                    string="Propose time before clock change" class="btn-link" colspan="2"
+                                    invisible="service_occurrence != 'after' or state != 'booked' or start_at &lt;= now"/>
+                            <button name="action_propose_after" type="object"
+                                    string="Propose time after clock change" class="btn-link" colspan="2"
+                                    invisible="service_occurrence != 'before' or state != 'booked' or start_at &lt;= now"/>
                         </group>
                     </group>
                     <group string="Appointment reminder" invisible="not id">

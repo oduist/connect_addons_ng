@@ -36,13 +36,15 @@ def local(dt, tz):
     return pytz.utc.localize(dt).astimezone(tz)
 
 
-def clock_occurrence(instant, tz):
-    """Classify a real instant without assuming an hour or positive DST."""
+def clock_options(instant, tz):
+    """Map a repeated wall time to both UTC starts without assuming a one-hour shift."""
     wall = instant.replace(tzinfo=None)
-    offsets = {tz.localize(wall, is_dst=flag).utcoffset() for flag in (True, False)}
-    if len(offsets) == 2:
-        return 'before' if instant.utcoffset() == max(offsets) else 'after'
-    return None
+    alternatives = {utc(tz.localize(wall, is_dst=flag)) for flag in (True, False)}
+    return dict(zip(('before', 'after'), sorted(alternatives))) if len(alternatives) == 2 else {}
+
+
+def clock_occurrence(instant, tz):
+    return next((name for name, dt in clock_options(instant, tz).items() if dt == utc(instant)), None)
 
 
 def service_time(env, dt, tz):
@@ -156,6 +158,9 @@ class Booking(models.Model):
     proposed_at = fields.Datetime('New time', copy=False)
     service_start = fields.Char('Service time', compute='_compute_service_time')
     service_proposal = fields.Char('Proposed service time', compute='_compute_service_time')
+    service_occurrence = fields.Selection([('before', 'Before'), ('after', 'After')],
+                                          compute='_compute_service_time')
+    clock_span = fields.Char('Your local time', compute='_compute_clock_span')
     note = fields.Text('Staff notes')
     state = fields.Selection(BOOKING_STATES, required=True, readonly=True, default='booked', copy=False)
 
@@ -194,6 +199,22 @@ class Booking(models.Model):
             tz = schedule._get_tz() if schedule else None
             booking.service_start = service_time(self.env, booking.start_at, tz)
             booking.service_proposal = service_time(self.env, booking.proposed_at, tz)
+            choice = booking.proposed_at or booking.start_at
+            booking.service_occurrence = clock_occurrence(local(choice, tz), tz) if choice and tz else False
+
+    @api.depends('start_at', 'stop_at')
+    @api.depends_context('uid', 'tz')
+    def _compute_clock_span(self):
+        for booking in self:
+            booking.clock_span = False
+            if not booking.start_at or not booking.stop_at:
+                continue
+            begin = fields.Datetime.context_timestamp(booking, booking.start_at)
+            end = fields.Datetime.context_timestamp(booking, booking.stop_at)
+            if begin.utcoffset() != end.utcoffset():
+                booking.clock_span = ' → '.join(
+                    '%s (UTC%s)' % (dt.strftime('%Y-%m-%d %H:%M'), dt.isoformat(timespec='minutes')[-6:])
+                    for dt in (begin, end))
 
     @api.model
     def _calendar(self, user):
@@ -296,6 +317,22 @@ class Booking(models.Model):
                 row._move_sms(start)
         except ExclusionViolation as exc:
             raise ValidationError(CONFLICT) from exc
+        return True
+
+    def action_propose_before(self):
+        return self._propose_occurrence('before')
+
+    def action_propose_after(self):
+        return self._propose_occurrence('after')
+
+    def _propose_occurrence(self, occurrence):
+        """Only change the proposal. Moving the meeting still requires confirmation."""
+        row = self._lock_booking()
+        tz = row.schedule_id._get_tz()
+        choices = clock_options(local(row.proposed_at or row.start_at, tz), tz)
+        if row.start_at <= fields.Datetime.now() or occurrence not in choices:
+            raise UserError('Select a repeated service time before the appointment begins.')
+        self.proposed_at = choices[occurrence]
         return True
 
     def action_move(self):

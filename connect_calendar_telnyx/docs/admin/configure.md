@@ -31,6 +31,9 @@ clock change, the assistant skips nonexistent local times. In autumn it
 can offer both occurrences of a repeated local time. Each has a different
 UTC offset. Refresh the assistant instructions to have it confirm whether
 the caller means before or after the change, even if only one is free.
+The assigned employee can select either occurrence as a proposal. Availability
+is rechecked on confirmation. When the employee's profile clock changes
+during a visit the form shows both offsets alongside the elapsed minutes.
 
 Connect serializes confirmations and time changes for the same employee.
 Concurrent voice requests check availability again before storing customer

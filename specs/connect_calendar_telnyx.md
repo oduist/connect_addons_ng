@@ -28,6 +28,11 @@ the visible intake call, independently of quality collection (ADR-082).
   to `before` or `after`, even if the other occurrence is busy. The booking's
   computed `service_start` and `service_proposal` use the service calendar's
   zone, numeric offset and occurrence without exposing its record to staff.
+  `clock_span` exposes the two profile offsets only for visits spanning a
+  local clock change. `service_occurrence` describes the proposal or the
+  current start. Under the normal booking lock, `_propose_occurrence`
+  resolves a repeated service time to one of the two UTC instants and writes
+  only `proposed_at`. Only the ordinary move can update the calendar or SMS.
 - `book_appointment` accepts the service and an explicitly confirmed time.
   The source call must be incoming and associated with this assistant and
   routed company. A repeated request for the same booking is idempotent.

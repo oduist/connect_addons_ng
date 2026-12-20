@@ -13,6 +13,11 @@ enable this column in the list. When you enter **New time**, check
 **Proposed service time** before confirming the change. If the clock goes
 back, agree with the customer which occurrence they want. For example,
 02:30 before the change in Warsaw is an hour earlier than 02:30 after it.
+Use **Propose time before clock change** or **Propose time after clock change**
+to choose the other occurrence. The existing meeting and reminder stay in
+place until you select **Move Appointment** and confirm. If your own clock
+changes during the visit, **Your local time** shows both UTC offsets.
+**Duration (min)** is the time actually reserved.
 
 If the assistant receives the same booking confirmation twice on one
 call, the appointment keeps its original reference.
