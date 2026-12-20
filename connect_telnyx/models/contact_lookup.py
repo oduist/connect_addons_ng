@@ -132,8 +132,8 @@ class Partner(models.Model):
     telnyx_lookup_visible = fields.Boolean(compute='_compute_contact_checks', groups=USER)
     telnyx_phone_check = fields.Char(compute='_compute_contact_checks', groups=USER, string='Phone check')
     telnyx_mobile_check = fields.Char(compute='_compute_contact_checks', groups=USER, string='Mobile check')
-    telnyx_phone_advice = fields.Char(compute='_compute_contact_checks', groups=USER, string='SMS guidance')
-    telnyx_mobile_advice = fields.Char(compute='_compute_contact_checks', groups=USER, string='SMS guidance')
+    telnyx_phone_advice = fields.Char(compute='_compute_contact_checks', groups=USER, string='Phone SMS guidance')
+    telnyx_mobile_advice = fields.Char(compute='_compute_contact_checks', groups=USER, string='Mobile SMS guidance')
     telnyx_can_check_phone = fields.Boolean(compute='_compute_contact_checks', groups=USER)
     telnyx_can_check_mobile = fields.Boolean(compute='_compute_contact_checks', groups=USER)
 

@@ -18,7 +18,7 @@
                         <field name="telnyx_ai_task" string="Telnyx assessment"/>
                         <label for="telnyx_quality_callback" groups="connect.group_user" invisible="not telnyx_quality_callback"/>
                         <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" invisible="not telnyx_quality_callback" name="quality_callback">
-                            <field name="telnyx_quality_callback" widget="badge" decoration-warning="telnyx_quality_callback == 'open'"/>
+                            <field name="telnyx_quality_callback" class="w-auto" widget="badge" decoration-warning="telnyx_quality_callback == 'open'"/>
                             <button name="action_telnyx_quality_callback" type="object" string="View callback" class="btn-link"/>
                         </div>
                         <field name="telnyx_quality_ending" decoration-warning="telnyx_quality_ending and telnyx_ai_end_reason == 'timeout'"/>

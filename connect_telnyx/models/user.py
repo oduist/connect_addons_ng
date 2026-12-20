@@ -148,15 +148,15 @@ class User(models.Model):
     telnyx_busy_action = fields.Selection(
         FALLBACK_ACTIONS, string='When Busy', required=True, default='default')
     telnyx_busy_exten = fields.Many2one(
-        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+        'connect.telnyx.exten', string='Busy destination', ondelete='set null')
     telnyx_no_answer_action = fields.Selection(
         FALLBACK_ACTIONS, string='On No Answer', required=True, default='default')
     telnyx_no_answer_exten = fields.Many2one(
-        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+        'connect.telnyx.exten', string='No answer destination', ondelete='set null')
     telnyx_unreachable_action = fields.Selection(
         FALLBACK_ACTIONS, string='When Unreachable', required=True, default='default')
     telnyx_unreachable_exten = fields.Many2one(
-        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+        'connect.telnyx.exten', string='Unreachable destination', ondelete='set null')
     telnyx_fallback_assistant = fields.Many2one(
         'connect.telnyx.ai_assistant', string='Personal AI Assistant', ondelete='set null',
     )

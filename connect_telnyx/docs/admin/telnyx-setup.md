@@ -9,6 +9,8 @@ Once the full application loads, the usual company and call permissions apply.
 
 ## Prerequisites
 
+- Install the `telnyx` and `PyNaCl` Python packages in Odoo's environment.
+  The webhook verifier imports `nacl` from PyNaCl.
 - A Telnyx account ([telnyx.com](https://telnyx.com))
 - An API key — Telnyx Portal ([portal.telnyx.com](https://portal.telnyx.com/)) → **Account → API Keys**
 - The account **Public Key** (same page) — used to verify webhook signatures
@@ -447,7 +449,8 @@ does not establish that the employee is offline.
 
 Choose **Use default**, **Voicemail**, **AI Assistant**, **Extension**, **Backup phone** or
 **Hang up** for each rule. For **Extension**, select a different configured
-Telnyx extension in **Forward to**. Avoid forwarding back to the same user.
+Telnyx extension in **Busy destination**, **No answer destination** or
+**Unreachable destination**. Avoid forwarding back to the same user.
 
 **Use default** preserves existing settings. Direct calls follow **Telnyx
 Default Action** (formerly **When Unavailable**). A blank default ends

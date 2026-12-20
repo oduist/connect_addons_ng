@@ -6,7 +6,7 @@
 - **Technical:** `connect_telnyx`
 - **Version:** 19.0.1.5.0
 - **Depends:** `connect`
-- **Python deps:** `telnyx`, `nacl` (PyNaCl)
+- **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
 - **License:** Other proprietary
 
@@ -453,7 +453,8 @@ and unknown statuses fail closed); callflow-managing constraints
 The three `telnyx_{busy,no_answer,unreachable}_action` selections default to
 `default` (inherit `telnyx_unavailable_action` on direct calls). Overrides
 select voicemail, the validated personal assistant, a corresponding
-`telnyx_*_exten` destination or hangup. Direct Dial action URLs carry
+`telnyx_*_exten` destination or hangup. Each extension field names the
+trigger in form and export labels. Direct Dial action URLs carry
 `attempt_id`, scoped to the call and user. Older URLs use `DialCallSid`.
 When at least one rule is customized, use `_telnyx_registration_status`
 before a new employee Dial (0.8 s budget per step, unknown state remains
@@ -844,7 +845,7 @@ bundle `lib/telnyx-webrtc.js`, global `TelnyxWebRTC.TelnyxRTC`):
 ```
 connect_telnyx
   depends: ['connect']
-  python:  ['telnyx', 'nacl']
+  python:  ['telnyx', 'PyNaCl']
 ```
 
 ## Sound library (ADR-066)

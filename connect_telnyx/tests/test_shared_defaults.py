@@ -8,6 +8,16 @@ from odoo.tools.safe_eval import safe_eval
 @tagged('at_install', '-post_install')
 class TestTelnyxSharedDefaults(TransactionCase):
 
+    def test_shared_fields_are_distinct_in_export_and_configuration(self):
+        for model, names in (
+            ('connect.user', ['telnyx_busy_exten', 'telnyx_no_answer_exten', 'telnyx_unreachable_exten']),
+            ('connect.call', ['telnyx_photo_status', 'telnyx_service_photos']),
+            ('res.partner', ['telnyx_phone_advice', 'telnyx_mobile_advice']),
+        ):
+            with self.subTest(model=model):
+                definitions = self.env[model].with_context(lang='en_US').fields_get(names, ['string'])
+                self.assertEqual(len({definitions[name]['string'] for name in names}), len(names))
+
     def test_required_provider_columns_work_before_the_provider_loads(self):
         # A temporary table exercises PostgreSQL's actual default expressions
         # without creating a second settings singleton or bypassing user ACLs.

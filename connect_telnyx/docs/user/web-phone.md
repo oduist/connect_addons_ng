@@ -561,7 +561,8 @@ assistant, choose the retry policy and confirm permission.
 
 ## Find a caller’s service photos
 
-Open the call and select **Telnyx**. **Receiving photos** means the customer’s
+Open the call and select **Telnyx**. Check **Service photo status**.
+**Receiving photos** means the customer’s
 MMS matched the request and its files are being checked. **Photos saved**
 lets you open the attachments. When the request expires or validation fails,
 ask the customer to start a new photo request with the assistant. Never ask
@@ -603,7 +604,8 @@ has enabled it, choose **Check phone** or **Check mobile** and confirm the
 paid request. For local numbers, set the contact's country first. Each result
 belongs to that number and is reused until midnight UTC.
 
-Read the carrier and SMS guidance. A mobile line can often receive texts.
+Check the carrier and SMS guidance for **Phone** and **Mobile** separately.
+A mobile line can often receive texts.
 For a fixed line or an uncertain result, ask which channel the person prefers.
 An opt-out on the default profile takes priority. A carrier check does not
 give you permission to send or prove that someone owns a number. Your

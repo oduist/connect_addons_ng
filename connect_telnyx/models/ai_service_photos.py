@@ -173,7 +173,7 @@ class Call(models.Model):
     telnyx_photo_status = fields.Selection([
         ('waiting', 'Waiting for photos'), ('pending', 'Receiving photos'), ('saved', 'Photos saved'),
         ('expired', 'Request expired'), ('failed', 'Photos unavailable'),
-    ], readonly=True, copy=False, string='Service photos')
+    ], readonly=True, copy=False, string='Service photo status')
     telnyx_photo_ticket = fields.Integer(readonly=True, copy=False, groups=TEMP)
     telnyx_diagrams_sid = fields.Char(readonly=True, copy=False, groups=ADMIN, string='Image set message')
 
