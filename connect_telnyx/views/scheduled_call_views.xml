@@ -29,7 +29,7 @@
                             invisible="state != 'draft' or not permission_confirmed"
                             confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?"/>
                     <button name="action_refresh" type="object" string="Refresh Status"
-                            invisible="state not in ['pending','in_progress']"/>
+                            invisible="state not in ['pending','in_progress','completed','failed']"/>
                     <button name="action_prepare_move" type="object" string="Reschedule"
                             invisible="state != 'pending' or attempt_count &gt; 0 or sms_revoked"
                             confirm="Cancel the current Telnyx event and return it to draft? You must submit the new time separately."/>
@@ -90,7 +90,8 @@
                         <field name="prior_sid" invisible="not prior_sid"/>
                         <field name="conversation_sid" invisible="not conversation_sid"/>
                         <field name="request_key" invisible="state != 'review'"/>
-                        <field name="reconcile_sid" invisible="state != 'review' or event_sid"/>
+                        <field name="reconcile_sid" invisible="state != 'review' or event_sid"
+                               placeholder="Leave empty to search by request key"/>
                     </group>
                 </sheet>
             </form>

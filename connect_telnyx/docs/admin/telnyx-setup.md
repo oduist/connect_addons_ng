@@ -1874,18 +1874,26 @@ For voice calls choose up to ten additional attempts with 60–86400
 seconds between attempts. The default is zero retries. Telnyx applies
 this policy to busy, unanswered, failed and canceled attempts and counts
 the delay from the latest outcome. Each attempt may incur charges.
-SMS events do not support these retries.
+SMS events do not support these retries. Confirm the sender's messaging
+profile first so Odoo can match any incoming STOP to the scheduled SMS.
 
-**Schedule with Telnyx** is the actual submission. The provider runs the
+**Schedule with Telnyx** saves the submission in Odoo before sending it.
+If permission or the sender changes before dispatch, review the draft and
+confirm permission again. The provider runs the
 schedule independently of Odoo. The AI conversation sync checks due events
 and imports terminal phone attempts with call control IDs. Use **Refresh
 Status** for a current result, including after a change in the portal.
 An attempt without an identifier stays in the event history. Only a
-confirmed conversation can be matched to the recording pipeline.
+confirmed conversation can be matched to the recording pipeline. Refresh
+completed or failed events to import missing attempt IDs, durations or a
+late conversation ID. A conflicting identity stops the import. The call
+keeps any recording restrictions that applied at submission.
 
-If the status is **Check in Telnyx**, inspect the provider portal before
-doing anything else. For an uncertain submission, find the event whose
-conversation metadata contains the displayed request key under
+If the status is **Check in Telnyx**, leave **Event ID to check** blank
+and click **Check Provider Event**. Odoo searches up to five pages by the
+exact request key and verifies the event before linking it. If there are
+too many results or no unique match, find the event in the provider portal
+whose conversation metadata contains the displayed key under
 `connect_event`. Enter its event ID and click **Check Provider Event**.
 An uncertain cancellation is checked by its existing ID. An absent
 event after cancellation is recorded as canceled. If you cannot confirm

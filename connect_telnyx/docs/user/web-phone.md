@@ -524,11 +524,14 @@ that a colleague has promised to make, use **Callback Requests**.
   zone. **Schedule with Telnyx** authorizes a real call or message. Check
   the retry count before confirming.
 - **Refresh Status** shows the next attempt and the history in UTC.
+  You can refresh a completed or failed event if an attempt or its
+  duration is missing. Refresh never calls or texts the recipient.
   Use **Operator notes** to record any follow-up.
 - **Reschedule** cancels an unattempted event and reopens its draft.
   Choose the new time, save and schedule again. **Cancel Event** stops a
   pending event or remaining retries.
-- If the result is uncertain, contact an administrator. A second event
+- If a draft needs new permission or the result is uncertain, contact
+  an administrator. A second event
   could reach the same person twice.
 
 Only administrators create or delete events, change the recipient or

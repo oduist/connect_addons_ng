@@ -78,6 +78,8 @@ class ScheduledCall(models.Model):
     checked_at = fields.Datetime('Last checked', readonly=True, copy=False)
     history = fields.Text('Provider attempts (UTC)', readonly=True, copy=False)
     attempt_count = fields.Integer(readonly=True, copy=False)
+    attempt_receipts = fields.Json(readonly=True, copy=False, groups=ADMIN)
+    recording_policy = fields.Char(readonly=True, copy=False, groups=ADMIN)
     call_ids = fields.Many2many('connect.call', string='Call history', readonly=True, copy=False, groups=ADMIN)
     conversation_sid = fields.Char('Conversation', readonly=True, copy=False, groups=ADMIN)
 
@@ -127,7 +129,7 @@ class ScheduledCall(models.Model):
                               sms_profile_sid=False, sms_revoked=False,
                               reconcile_sid=False, cancel_uncertain=False, next_attempt_at=False,
                               checked_at=False, history=False, attempt_count=0, call_ids=False,
-                              conversation_sid=False))
+                              conversation_sid=False, attempt_receipts=False, recording_policy=False))
         return super().create(clean)
 
     def write(self, vals):
@@ -138,7 +140,7 @@ class ScheduledCall(models.Model):
             raise AccessError('Employees can only process assigned events and change their time.')
         if CONFIG.intersection(vals) and any(rec.state != 'draft' for rec in self):
             raise UserError('Prepare a new time before changing a submitted event.')
-        if {'to_number', 'caller_id', 'assistant_id', 'channel', 'text', 'company_id', 'retries'}.intersection(vals):
+        if (CONFIG - {'name', 'scheduled_at', 'permission_confirmed'}).intersection(vals):
             vals = dict(vals, permission_confirmed=vals.get('permission_confirmed', False))
         return super().write(vals)
 
@@ -200,56 +202,104 @@ class ScheduledCall(models.Model):
         channels = self.env['connect.channel'].search([('sid', '=', sid)], limit=2)
         if channels:
             if len(channels) != 1 or not channels.call:
-                return False
+                raise ValidationError('The attempt does not identify a unique call.')
             call = channels.call
             if (call.company_id != self.company_id or call.caller != self.sender
                     or call.called != self.to_number or call.direction != 'outgoing'
-                    or call.telnyx_ai_assistant != self.assistant_id):
-                return False
+                    or call.telnyx_ai_assistant != self.assistant_id or call.status != status
+                    or channels.status != status or channels.technical_direction != 'outbound-api'
+                    or (call.scheduled_datetime and call.scheduled_datetime != self.scheduled_at)
+                    or (conversation and not call._telnyx_accepts_conversation(conversation))
+                    or self.search_count([('id', '!=', self.id), ('call_ids', 'in', [call.id])], limit=1)):
+                raise ValidationError('The attempt conflicts with an existing call.')
+            updates = {}
+            if conversation and not call.telnyx_ai_conversation_id:
+                updates['telnyx_ai_conversation_id'] = conversation
+            if self.recording_policy and not call.telnyx_ai_redaction:
+                updates['telnyx_ai_redaction'] = self.recording_policy
+            if duration and not call.duration and call in self.call_ids:
+                updates['duration'] = duration
+                if not channels.duration:
+                    channels.duration = duration
+            if updates:
+                call.write(updates)
             return call.id
         if conversation and self.env['connect.call'].search_count(
                 [('telnyx_ai_conversation_id', '=', conversation)], limit=1):
-            return False
+            raise ValidationError('This conversation already belongs to another call.')
         common = dict(caller=self.sender, called=self.to_number, status=status, duration=duration)
         call = self.env['connect.call'].create(dict(
             common, direction='outgoing', routing_company_id=self.company_id.id, telnyx_logged=True,
             telnyx_ai_assistant=self.assistant_id.id, telnyx_ai_conversation_id=conversation,
-            scheduled_datetime=self.scheduled_at))
+            telnyx_ai_redaction=self.recording_policy, scheduled_datetime=self.scheduled_at))
         self.env['connect.channel'].create(dict(
             common, call=call.id, sid=sid, technical_direction='outbound-api',
             telnyx_origin_company_id=self.company_id.id))
         return call.id
 
-    def _store_remote(self, data):
-        attempts = data.get('call_attempts') or []
-        if not isinstance(attempts, list) or len(attempts) > 11 or (attempts and self.channel != 'phone_call'):
+    def _attempts(self, attempts):
+        if attempts is None:
+            attempts = []
+        if (not isinstance(attempts, list) or len(attempts) > self.retries + 1
+                or (attempts and self.channel != 'phone_call')):
             raise ValidationError('Invalid Telnyx attempt list.')
-        next_at = _utc(data.get('scheduled_at_fixed_datetime'))
         if len(attempts) < self.attempt_count:
             raise ValidationError('Telnyx returned a shorter attempt history.')
-        conversation = _identifier(data['conversation_id']) if data.get('conversation_id') else False
-        lines, seen, links = [], set(), []
+        previous = self.attempt_receipts or {}
+        receipts, seen = {}, set()
         for item in attempts:
             if not isinstance(item, dict):
                 raise ValidationError('Unexpected attempt data.')
             count = item.get('attempt_number')
             status = item.get('call_status')
-            duration = item.get('call_duration') or 0
-            if (type(count) is not int or count < 1 or count in seen or type(duration) is not int
-                    or duration < 0 or status not in (*ATTEMPT_END, 'ringing', 'in-progress')):
+            duration = item.get('call_duration')
+            if (type(count) is not int or not 1 <= count <= len(attempts) or str(count) in receipts
+                    or (duration is not None and (type(duration) is not int or not 0 <= duration < 2**31))
+                    or status not in (*ATTEMPT_END, 'ringing', 'in-progress')):
                 raise ValidationError('Invalid attempt number, duration or status.')
-            seen.add(count)
-            at = _utc(item.get('attempted_at'))
-            lines.append('#%s  %s  %s  (%s s)' % (count, at, status, duration))
-            sid = item.get('telnyx_call_control_id')
-            if status in ATTEMPT_END and isinstance(sid, str) and CONTROL.fullmatch(sid):
-                link = self._link_attempt(sid, status, duration, conversation if status == 'completed' else False)
-                if link:
-                    links.append((4, link))
+            prior = previous.get(str(count), {})
+            at = fields.Datetime.to_string(_utc(item.get('attempted_at')))
+            sid = item.get('telnyx_call_control_id') or prior.get('sid')
+            if (sid and (not isinstance(sid, str) or not CONTROL.fullmatch(sid) or sid in seen)
+                    or prior.get('sid') and prior['sid'] != sid
+                    or prior and prior['at'] != at
+                    or prior.get('status') in ATTEMPT_END and prior['status'] != status
+                    or count < len(attempts) and (status == 'completed' or status not in ATTEMPT_END)):
+                raise ValidationError('The provider returned conflicting attempts.')
+            if sid:
+                seen.add(sid)
+            if prior.get('status') in ATTEMPT_END and prior.get('duration'):
+                if duration and duration != prior['duration']:
+                    raise ValidationError('An earlier call duration changed.')
+                duration = prior['duration']
+            receipts[str(count)] = dict(sid=sid, at=at, status=status, duration=duration or 0)
+        return receipts
+
+    def _store_remote(self, data):
+        if self.state in ('completed', 'failed') and data['status'] != self.state:
+            raise ValidationError('A terminal event cannot be reopened.')
+        if self.assistant_sid != self.assistant_id.sid:
+            raise ValidationError('The linked assistant has changed. Check this event in Telnyx.')
+        next_at = _utc(data.get('scheduled_at_fixed_datetime'))
+        receipts = self._attempts(data.get('call_attempts'))
+        conversation = _identifier(data['conversation_id']) if data.get('conversation_id') else False
+        if self.state == 'completed' and self.conversation_sid:
+            if conversation and conversation != self.conversation_sid:
+                raise ValidationError('The completed conversation has changed.')
+            conversation = self.conversation_sid
+        lines, links = [], []
+        for count in range(1, len(receipts) + 1):
+            item = receipts[str(count)]
+            status, duration, sid = item['status'], item['duration'], item['sid']
+            lines.append('#%s  %s  %s  (%s s)' % (count, item['at'], status, duration))
+            if status in ATTEMPT_END and sid:
+                linked = conversation if status == 'completed' and data['status'] == 'completed' else False
+                links.append((4, self._link_attempt(sid, status, duration, linked)))
         super().write({
             'event_sid': data['scheduled_event_id'], 'state': data['status'],
             'next_attempt_at': next_at if data['status'] == 'pending' else False,
-            'history': '\n'.join(lines), 'attempt_count': len(lines), 'call_ids': links,
+            'history': '\n'.join(lines), 'attempt_count': len(lines), 'attempt_receipts': receipts,
+            'call_ids': links,
             'checked_at': fields.Datetime.now(), 'conversation_sid': conversation,
             'cancel_uncertain': False, 'reconcile_sid': False,
         })
@@ -258,41 +308,85 @@ class ScheduledCall(models.Model):
         super().write({'state': 'review', 'cancel_uncertain': cancel})
         return True
 
-    def action_submit(self):
-        row = self._lock_event({'draft'})
-        row._check_operator()
-        row._check_inputs()
-        if not row.permission_confirmed or row.scheduled_at <= fields.Datetime.now():
+    def _submission_identity(self):
+        self._check_operator()
+        self._check_inputs()
+        if not self.permission_confirmed or self.sms_revoked or self.scheduled_at <= fields.Datetime.now():
             raise ValidationError('Confirm permission and choose a future date and time.')
-        if not E164.fullmatch(row.caller_id.number or ''):
+        if not self.assistant_id.active:
+            raise ValidationError('Choose an active assistant.')
+        if not E164.fullmatch(self.caller_id.number or ''):
             raise ValidationError('Choose a valid outgoing number.')
-        number = self.env['connect.telnyx.number'].sudo().search(
-            [('phone_number', '=', row.caller_id.number)], limit=1)
-        if number.routing_company_id and number.routing_company_id != row.company_id:
+        number = self.env['connect.telnyx.number'].search(
+            [('phone_number', '=', self.caller_id.number)], limit=2)
+        if len(number) > 1 or (number and (number.is_ignored or number.released_at or number._release_pending())):
+            raise ValidationError('Choose an unambiguous active outgoing number.')
+        if number.routing_company_id and number.routing_company_id != self.company_id:
             raise ValidationError('This outgoing number belongs to another company.')
         profile = False
-        if row.channel == 'sms_chat':
-            if row.env['connect.telnyx.sms.profile']._current()._blocked_automation():
+        if self.channel == 'sms_chat':
+            if self.env['connect.telnyx.sms.profile']._current()._blocked_automation():
                 raise UserError('Scheduled SMS requires a verified profile with visible incoming numbers.')
-            profile = row.env['connect.telnyx.sms.consent']._check_send(row.to_number, row.caller_id.number)
-        super(ScheduledCall, row).write({'assistant_sid': _identifier(row.assistant_id.sid),
-                                         'sms_profile_sid': profile,
-                                         'sender': row.caller_id.number})
+            profile = self.env['connect.telnyx.sms.consent']._check_send(self.to_number, self.caller_id.number)
+            if not profile:
+                raise ValidationError('Confirm the sender’s messaging profile before scheduling an SMS.')
+        return {'assistant_sid': _identifier(self.assistant_id.sid), 'sms_profile_sid': profile,
+                'sender': self.caller_id.number, 'recording_policy': self.assistant_id._redaction()}
+
+    def action_submit(self):
+        row = self._lock_event({'draft'})
+        super(ScheduledCall, row).write(dict(row._submission_identity(), state='review'))
+        registry, uid, company, event_id = self.env.registry, self.env.uid, row.company_id.id, self.id
+        key = row.request_key
+        installation = row.env['connect.settings']._telnyx_installation_key()
+
+        @self.env.cr.postcommit.add
+        def submit():
+            try:
+                with registry.cursor() as cr:
+                    env = api.Environment(cr, uid, {'allowed_company_ids': [company]})
+                    env[MODEL].browse(event_id)._send_committed(key, installation)
+            except Exception:
+                _logger.warning('Check the outcome of scheduled Telnyx event %d', event_id)
+
+        return True
+
+    def _send_committed(self, key, installation):
+        """Only the callback of a committed submission can dispatch this request."""
+        row = self._lock_event({'review'})
+        settings = row.env['connect.settings']
+        if (row.event_sid or row.request_key != key or row.cancel_uncertain or row.reconcile_sid
+                or settings._telnyx_installation_key() != installation):
+            return
+        try:
+            if any(row[name] != value for name, value in row._submission_identity().items()):
+                raise ValidationError('Review the changed sender or assistant.')
+        except UserError:
+            # Nothing has been sent. Force a fresh permission check before another submission.
+            super(ScheduledCall, row).write({
+                'state': 'draft', 'permission_confirmed': False, 'sms_revoked': False,
+                'request_key': uuid.uuid4().hex, 'sender': False, 'assistant_sid': False,
+                'sms_profile_sid': False, 'recording_policy': False,
+            })
+            return
         try:
             with self.env.cr.savepoint():
-                result = row.env['connect.settings']._telnyx_api_request(
+                result = settings._telnyx_api_request(
                     'POST', row._path(), payload=row._payload(), idempotency_key=row.request_key)
-                row._store_remote(row._validate_remote(result))
+                data = row._validate_remote(result)
+                if (not data.get('call_attempts') and data['status'] == 'pending'
+                        and _utc(data.get('scheduled_at_fixed_datetime')) != row.scheduled_at):
+                    raise ValidationError('The provider did not confirm the requested time.')
+                row._store_remote(data)
         except (UserError, ValueError, TypeError):
-            return row._review()
-        return True
+            _logger.warning('Telnyx did not confirm scheduled event %d', row.id)
 
     def _read_event(self, event, recover=False):
         response = self.env['connect.settings']._telnyx_api_request('GET', self._path(event), timeout=6)
         return self._validate_remote(response, event, recover)
 
     def action_refresh(self):
-        row = self._lock_event({'pending', 'in_progress'})
+        row = self._lock_event({'pending', 'in_progress', 'completed', 'failed'})
         row._store_remote(row._read_event(row.event_sid))
         return True
 
@@ -300,14 +394,39 @@ class ScheduledCall(models.Model):
         if not self.env.su and not self.env.user.has_group(ADMIN):
             raise AccessError('Only administrators can reconcile an uncertain remote event.')
         row = self._lock_event({'review'})
-        sid = _identifier(row.event_sid or row.reconcile_sid)
+        sid = _identifier(row.event_sid or row.reconcile_sid or row._find_submission())
         response = row.env['connect.settings']._telnyx_api_request(
             'GET', row._path(sid), allow_missing=row.cancel_uncertain)
         if response is None and row.cancel_uncertain:
-            super(ScheduledCall, row).write({'state': 'canceled', 'cancel_uncertain': False})
+            super(ScheduledCall, row).write({
+                'state': 'canceled', 'cancel_uncertain': False, 'next_attempt_at': False})
         else:
             row._store_remote(row._validate_remote(response, sid, recover=not row.event_sid))
         return True
+
+    def _find_submission(self):
+        """Look up the unique request key. Never guess from numbers or dispatch time."""
+        matches = []
+        for page in range(1, 6):
+            body = self.env['connect.settings']._telnyx_api_request('GET', self._path(), timeout=6, params={
+                'conversation_channel': self.channel, 'page[number]': page, 'page[size]': 100,
+            })
+            if not isinstance(body, dict) or not isinstance(body.get('data'), list):
+                break
+            meta = body.get('meta')
+            pages = meta.get('total_pages') if isinstance(meta, dict) else None
+            if (type(pages) is not int or pages > 5 or page > pages
+                    or meta.get('page_number', page) != page):
+                break
+            for item in body['data']:
+                metadata = item.get('conversation_metadata') if isinstance(item, dict) else None
+                if isinstance(metadata, dict) and metadata.get('connect_event') == self.request_key:
+                    matches.append(_identifier(item.get('scheduled_event_id')))
+            if page == pages:
+                if len(matches) == 1:
+                    return matches[0]
+                break
+        raise UserError('Cannot identify one submission. Check the request key in Telnyx and enter its event ID.')
 
     def _cancel_event(self, move):
         row = self._lock_event({'pending'})
@@ -326,7 +445,9 @@ class ScheduledCall(models.Model):
         vals = {'state': 'canceled', 'next_attempt_at': False}
         if move:
             vals.update(state='draft', prior_sid=row.event_sid, event_sid=False,
-                        request_key=uuid.uuid4().hex, assistant_sid=False, sender=False)
+                        request_key=uuid.uuid4().hex, assistant_sid=False, sender=False,
+                        sms_profile_sid=False, recording_policy=False, conversation_sid=False,
+                        attempt_receipts=False, checked_at=False)
         super(ScheduledCall, row).write(vals)
         return True
 

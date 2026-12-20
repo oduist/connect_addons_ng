@@ -44,8 +44,15 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.provider = provider.start()
         self.addCleanup(provider.stop)
 
+    def submit(self, row):
+        # TransactionCase does not commit. Run only this submission's callback explicitly.
+        row.action_submit()
+        self.assertEqual(row.state, 'review')
+        self.provider.assert_not_called()
+        row._send_committed(row.sudo().request_key, self.env['connect.settings']._telnyx_installation_key())
+
     def test_submit_once_retry_ledger_and_conversation_match(self):
-        self.event.with_user(self.employee).action_submit()
+        self.submit(self.event.with_user(self.employee))
         self.assertEqual(self.event.state, 'pending')
         params = self.provider.call_args.kwargs
         self.assertEqual(params['idempotency_key'], self.event.request_key)
@@ -84,7 +91,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', 'v3:busy-first')]), 1)
 
     def test_prepare_move_requires_a_new_confirmation(self):
-        self.event.action_submit()
+        self.submit(self.event)
         key = self.event.request_key
         self.provider.side_effect = [self.pending, {}]
         with self.assertRaises(UserError):
@@ -117,9 +124,10 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.provider.assert_not_called()
 
     def test_sms_has_no_call_retry_fields_or_fake_call(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
         row = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder'))
         self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
-        row.action_submit()
+        self.submit(row)
         payload = self.provider.call_args.kwargs['payload']
         self.assertNotIn('retry_interval_secs', payload)
         self.assertNotIn('max_retries_client_errors', payload)
@@ -144,7 +152,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
 
     def test_uncertain_send_requires_exact_reconciliation(self):
         self.provider.side_effect = ValidationError('Timed out')
-        self.event.action_submit()
+        self.submit(self.event)
         self.assertEqual(self.event.state, 'review')
         with self.assertRaises(UserError):
             self.event.action_submit()
@@ -161,7 +169,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(self.event.state, 'pending')
 
     def test_cancel_checks_dispatch_and_ownership_and_handles_lost_confirmation(self):
-        self.event.action_submit()
+        self.submit(self.event)
         self.provider.return_value = dict(self.pending, status='in_progress')
         with self.assertRaises(UserError):
             self.event.action_cancel()
@@ -176,12 +184,12 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(self.event.state, 'canceled')
 
     def test_due_sync_only_reads_and_preserves_attempts_without_an_id(self):
-        self.provider.return_value = dict(self.pending, scheduled_at_fixed_datetime='2024-12-04T10:00:00+02:00')
-        self.event.action_submit()
+        self.submit(self.event)
         self.provider.reset_mock()
         self.provider.return_value = dict(self.pending, status='failed', call_attempts=[{
             'attempted_at': '2024-12-04T10:00:00+02:00', 'attempt_number': 1, 'call_status': 'no-answer'}])
-        self.Events._sync_due()
+        with patch.object(fields.Datetime, 'now', return_value=self.when + timedelta(minutes=5)):
+            self.Events._sync_due()
         self.assertEqual(self.event.state, 'failed')
         self.assertIn('08:00:00  no-answer', self.event.history)
         self.assertFalse(self.event.call_ids)
@@ -195,7 +203,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         row = self.Events.create(vals)
         draft = self.Events.create(vals)
         self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
-        row.action_submit()
+        self.submit(row)
         self.provider.reset_mock()
         receive_subscription(self.env)
         self.assertTrue(row.sms_revoked)
@@ -219,10 +227,151 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
         row = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder'))
         self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
-        row.action_submit()
+        self.submit(row)
         receive_subscription(self.env)
         self.provider.reset_mock()
         self.provider.return_value = dict(self.provider.return_value, status='in_progress')
         self.Events._sync_due()
         self.assertEqual(row.state, 'review')
         self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
+
+    def test_callback_rechecks_identity_and_consent_after_commit(self):
+        from .common import receive_subscription
+
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        row = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder'))
+        row.action_submit()
+        key, installation = row.request_key, settings._telnyx_installation_key()
+        row._send_committed(key, 'another-installation')
+        row._send_committed('another-event', installation)
+        self.assertEqual(row.state, 'review')
+        receive_subscription(self.env)
+        row._send_committed(key, installation)
+        self.assertEqual(row.state, 'draft')
+        self.assertFalse(row.permission_confirmed)
+        self.assertNotEqual(row.request_key, key)
+        self.provider.assert_not_called()
+
+    def test_mismatched_submission_time_is_never_silently_accepted(self):
+        self.provider.return_value = dict(self.pending, scheduled_at_fixed_datetime='2024-12-04T10:00:00Z')
+        self.submit(self.event)
+        self.assertEqual(self.event.state, 'review')
+        self.assertFalse(self.event.event_sid)
+        self.provider.assert_called_once()
+
+    def test_recover_by_key_pages_then_verifies_exact_event(self):
+        self.provider.side_effect = ValidationError('Timed out')
+        self.submit(self.event)
+        self.provider.reset_mock()
+        row = dict(self.pending, conversation_metadata={'connect_event': self.event.request_key})
+        wrong = dict(row, scheduled_event_id='unrelated', conversation_metadata={'connect_event': 'different'})
+        self.provider.side_effect = [
+            {'data': [wrong], 'meta': {'total_pages': 2, 'page_number': 1}},
+            {'data': [row], 'meta': {'total_pages': 2, 'page_number': 2}},
+            {'data': row},
+        ]
+        self.event.action_reconcile()
+        self.assertEqual(self.event.state, 'pending')
+        self.assertEqual(self.event.event_sid, 'example-event')
+        self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'] * 3)
+        self.assertTrue(self.provider.call_args.args[1].endswith('/example-event'))
+
+    def test_no_guessing_from_duplicate_keys_incomplete_pages_or_reused_ids(self):
+        self.event.action_submit()
+        row = dict(self.pending, conversation_metadata={'connect_event': self.event.request_key})
+        self.provider.side_effect = [
+            {'data': [row, dict(row, scheduled_event_id='duplicate')], 'meta': {'total_pages': 1}},
+            {'data': [row], 'meta': {'total_pages': 6}},
+            {'data': [self.pending], 'meta': {'total_pages': 1}},
+            {'data': [row], 'meta': {'total_pages': 1}},
+            dict(row, telnyx_end_user_target='+12025550180'),
+        ]
+        with self.assertRaises(AccessError):
+            self.event.with_user(self.employee).action_reconcile()
+        for _ in range(4):
+            with self.assertRaises(UserError):
+                self.event.action_reconcile()
+        self.assertTrue(all(x.args[0] == 'GET' for x in self.provider.call_args_list))
+        self.assertEqual(self.event.state, 'review')
+        self.assertFalse(self.event.event_sid)
+
+    def test_late_call_id_duration_and_conversation_are_merged_once(self):
+        self.submit(self.event)
+        attempt = {'attempt_number': 1, 'attempted_at': self.when.isoformat() + 'Z', 'call_status': 'completed'}
+        self.provider.return_value = dict(self.pending, status='completed', call_attempts=[attempt])
+        self.event.action_refresh()
+        self.assertFalse(self.event.call_ids)
+        attempt.update(telnyx_call_control_id='v3:late')
+        owned = self.event.with_user(self.employee)
+        owned.action_refresh()
+        call = self.event.call_ids
+        self.assertTrue(call)
+        self.assertFalse(call.telnyx_ai_conversation_id)
+        attempt.update(call_duration=31)
+        self.provider.return_value.update(conversation_id='conversation-late')
+        owned.action_refresh()
+        owned.action_refresh()
+        self.assertEqual(self.event.call_ids, call)
+        self.assertEqual(call.duration, 31)
+        self.assertEqual(call.channels.duration, 31)
+        self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-late')
+        self.assertEqual(self.event.attempt_count, 1)
+        self.assertNotIn('v3:late', owned.history)
+        with self.assertRaises(AccessError):
+            owned.read(['attempt_receipts'])
+        self.provider.return_value.update(conversation_id='different')
+        with self.assertRaises(ValidationError):
+            self.event.action_refresh()
+        self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-late')
+
+    def test_conflicting_attempt_receipts_do_not_create_more_calls(self):
+        self.submit(self.event)
+        attempt = {'attempt_number': 1, 'attempted_at': self.when.isoformat() + 'Z',
+                   'call_status': 'busy', 'telnyx_call_control_id': 'v3:first'}
+        self.provider.return_value = dict(self.pending, call_attempts=[attempt])
+        self.event.action_refresh()
+        original = self.event.call_ids
+        for items in (
+                [dict(attempt, telnyx_call_control_id='v3:changed')],
+                [dict(attempt, call_status='completed')],
+                [attempt, dict(attempt, attempt_number=2)],
+                [attempt, dict(attempt, attempt_number=4, telnyx_call_control_id='v3:forged')],
+                [dict(attempt, call_duration=False)], [dict(attempt, attempted_at='2031-02-20T12:15:00Z')],
+                [dict(attempt, attempt_number=n, telnyx_call_control_id='v3:%d' % n) for n in range(1, 5)]):
+            self.provider.return_value.update(call_attempts=items)
+            with self.assertRaises(ValidationError):
+                self.event.action_refresh()
+        self.assertEqual(self.event.call_ids, original)
+        self.assertEqual(original.status, 'busy')
+
+    def test_same_assistant_and_numbers_do_not_authorize_another_schedule(self):
+        self.submit(self.event)
+        attempt = {'attempt_number': 1, 'attempted_at': self.when.isoformat() + 'Z',
+                   'call_status': 'completed', 'telnyx_call_control_id': 'v3:shared'}
+        self.provider.return_value = dict(self.pending, call_attempts=[attempt], status='completed')
+        self.event.action_refresh()
+        self.provider.reset_mock()
+        self.provider.return_value = dict(self.pending, scheduled_event_id='second-event')
+        second = self.Events.create(self.values)
+        self.submit(second)
+        self.provider.return_value.update(call_attempts=[attempt], status='completed', conversation_id='mismatch')
+        with self.assertRaises(ValidationError):
+            second.action_refresh()
+        self.assertFalse(second.call_ids)
+        self.assertFalse(self.event.call_ids.telnyx_ai_conversation_id)
+
+    def test_protected_assistant_at_dispatch_stays_private_after_policy_changes(self):
+        self.assistant.write({
+            'recording_redaction': 'pii', 'record_calls': True,
+            'dialogue_policy': 'clear', 'delegation_policy': 'disabled',
+            'language_mode': 'fixed', 'transcription_language': 'en',
+            'default_lang': self.env['res.lang'].search([('code', '=', 'en_US')], limit=1).id,
+        })
+        self.submit(self.event)
+        self.assistant.write({'recording_redaction': 'off'})
+        attempt = {'attempt_number': 1, 'attempted_at': self.when.isoformat() + 'Z',
+                   'call_status': 'completed', 'telnyx_call_control_id': 'v3:sensitive'}
+        self.provider.return_value = dict(self.pending, call_attempts=[attempt], status='completed')
+        self.event.action_refresh()
+        self.assertEqual(self.event.call_ids._redaction_scope(), 'pii')

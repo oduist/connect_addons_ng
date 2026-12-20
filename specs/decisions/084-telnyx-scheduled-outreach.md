@@ -29,3 +29,21 @@ Snapshot the messaging profile for scheduled SMS. A signed STOP flags pending
 events for cancellation on the next sync (ADR-094). Reuse the remote identity
 and pending-state checks. A race with dispatch or an ambiguous cancellation
 requires review. Never move or automatically re-submit a revoked event.
+
+## Commit the submission before contacting Telnyx
+
+The carrier can accept a future dispatch even when the originating Odoo
+transaction rolls back. Save a review state and the original request key
+first. A single post-commit callback checks the saved permission, sender,
+assistant, company, subscribing profile and installation again before POST.
+Losing that callback leaves an event for manual review. Neither a worker
+restart nor a lost response justifies another POST. The operator can locate
+an uncertain submission by its exact metadata key through a bounded,
+read-only search or supply the provider event ID for a verified read.
+
+Keep a private snapshot of each observed attempt. A later read can add a
+previously missing call control ID, duration or conversation. It cannot
+replace a terminal attempt or attach an existing call to two schedules.
+Keep the original schedule separate from the next retry date because
+Telnyx advances that date after each unsuccessful attempt. Allow explicit
+refresh after completion to reconcile late data without polling indefinitely.

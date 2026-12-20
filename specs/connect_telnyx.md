@@ -1730,15 +1730,24 @@ read and process assigned events only, with write access to notes and a
 draft's time. Admin manages the configuration and recovers ambiguous
 results. Protect active events and their assistants from deletion.
 
-An explicit action locks the event and submits an idempotency key and
+An explicit action locks the event and commits a review state, unique
+request key, sender, assistant, SMS profile and recording policy before
+external dispatch. The post-commit callback rechecks access, binding,
+installation, opt-out and sender, then submits an idempotency key and
 `conversation_metadata.connect_event` to
 `ai/assistants/{assistant_id}/scheduled_events`. A move consists of a
 verified cancellation followed by a separate new submission. Validate
 event, channel, assistant and both numbers before applying any response.
-Uncertain writes enter review. The existing AI batch reads up to eight
+Uncertain writes remain in review. Admin recovery uses a supplied event ID
+or up to five pages of 100 events for this assistant and channel, followed
+by a GET with an exact request key check. The existing AI batch reads up to eight
 due events, never resubmits and never controls retry timing. Match
 terminal attempts to channels by exact provider ID. Reuse an existing
-call only for the same company, assistant and endpoints. New outbound
+call only for the same company, assistant, endpoints and terminal outcome
+when no other event owns it. Admin-only `attempt_receipts` stores stable
+attempt numbers, timestamps, outcomes, IDs and durations. Explicit refresh
+of a completed or failed event fills delayed fields without reopening the
+event, creating duplicates or replacing a linked conversation. New outbound
 calls retain the original schedule and link the successful conversation.
 An SMS, an unconfirmed dispatch or an attempt without a stable identifier
 does not create a call. See the [provider contract](https://developers.telnyx.com/docs/inference/ai-assistants/scheduled-events).
