@@ -164,7 +164,8 @@ class Partner(models.Model):
         return wizard._voice_action()
 
 
-KINDS = [('outbound', 'WhatsApp voice'), ('shared', 'Shared phone and WhatsApp line')]
+KINDS = [('outbound', 'WhatsApp voice'), ('inbound', 'WhatsApp inbound'),
+         ('shared', 'Shared phone and WhatsApp line')]
 
 
 class Channel(models.Model):

@@ -118,6 +118,7 @@
                 <separator/>
                 <filter name="telnyx" string="Telnyx" domain="[('telnyx_result','!=',False)]"/>
                 <filter name="telnyx_whatsapp" string="WhatsApp outbound" domain="[('telnyx_wa_kind','=','outbound')]"/>
+                <filter name="telnyx_whatsapp_inbound" string="WhatsApp inbound" domain="[('telnyx_wa_kind','=','inbound')]"/>
                 <filter name="telnyx_wa_shared" string="Shared WhatsApp line" domain="[('telnyx_wa_kind','=','shared')]"/>
                 <separator/>
                 <filter name="telnyx_closed" string="Closed by schedule"

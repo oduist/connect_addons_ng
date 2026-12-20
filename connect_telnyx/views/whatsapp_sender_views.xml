@@ -36,7 +36,7 @@
                             <field name="quality_rating"/>
                             <field name="calling_enabled"/>
                             <field name="voice_checked" invisible="not voice_checked"/>
-                            <field name="voice_pilot" invisible="not calling_enabled and not voice_pilot"/>
+                            <field name="voice_pilot" invisible="not voice_pilot and (not calling_enabled or not number_id)"/>
                             <field name="number_id"/>
                             <field name="is_default"/>
                             <field name="no_sync"/>
@@ -44,6 +44,33 @@
                         <group string="Identifiers">
                             <field name="phone_number_id"/>
                             <field name="waba_id"/>
+                        </group>
+                    </group>
+                    <group string="External number · WhatsApp inbound" groups="connect.group_admin"
+                           invisible="number_id and not byon_flow_id">
+                        <group>
+                            <field name="byon_flow_id" options="{'no_create':True}"
+                                   domain="[('published_version_id','!=',False)]"/>
+                            <field name="byon_status" widget="badge" decoration-success="byon_status == 'active'"
+                                   decoration-warning="byon_status == 'review'"/>
+                            <field name="byon_connection" invisible="not byon_connection"/>
+                            <field name="byon_checked" invisible="not byon_checked"/>
+                            <div colspan="2" class="d-flex gap-2 flex-wrap" invisible="not byon_flow_id">
+                                <button name="action_check_byon" string="Check and enable inbound" type="object"
+                                        class="btn-primary" invisible="not calling_enabled"
+                                        confirm="Review the existing Telnyx route and enable it here if all checks pass? An unsuccessful check pauses new calls. No carrier settings will change."/>
+                                <button name="action_pause_byon" string="Pause inbound" type="object"
+                                        class="btn-secondary" invisible="not byon_connection"/>
+                            </div>
+                        </group>
+                        <group>
+                            <div colspan="2" class="text-muted">
+                                Use a dedicated TeXML application for a WhatsApp number hosted outside Telnyx.
+                                Configure both URLs in Telnyx using POST. Keep the application free of ordinary
+                                numbers, SIP subdomains and fallback URLs. Repeat the check after portal changes.
+                            </div>
+                            <field name="byon_voice_url" widget="CopyClipboardChar"/>
+                            <field name="byon_status_url" widget="CopyClipboardChar"/>
                         </group>
                     </group>
                     <group string="Business Profile">

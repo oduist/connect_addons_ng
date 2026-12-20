@@ -250,13 +250,15 @@ class Call(models.Model):
         return matches if len(matches) == 1 else partners.browse()
 
     @api.model
-    def _telnyx_company_event(self, channel):
+    def _telnyx_company_event(self, channel, *, byon_company=None):
         """Snapshot DID, device or document ownership once, at call creation."""
         existing = channel.call or channel.parent_channel.call
         company = existing._telnyx_route_company()
         if not existing and not channel.parent_sid:
             if channel.caller_pbx_user:
                 company = channel.telnyx_origin_company_id
+            elif byon_company and channel.technical_direction == 'inbound' and self._telnyx_signed_event():
+                company = byon_company
             elif channel.called and (channel.technical_direction == 'inbound' or (
                     not channel.technical_direction and channel.status in CALL_END_STATUSES
                     and not channel.called_pbx_user and self._telnyx_signed_event())):
@@ -297,7 +299,7 @@ class Call(models.Model):
         return scoped, channel
 
     @api.model
-    def _on_telnyx_call_status(self, params):
+    def _on_telnyx_call_status(self, params, *, byon_company=None):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
         # Channel processing via Telnyx adapter → core
@@ -323,7 +325,7 @@ class Call(models.Model):
             error_data = self._telnyx_ai_conversation_error(params)
 
         # Core call processing
-        self, channel = self._telnyx_company_event(channel)
+        self, channel = self._telnyx_company_event(channel, byon_company=byon_company)
         call_id = self.process_call_event(channel, error_data)
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True

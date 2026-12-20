@@ -166,6 +166,11 @@ class TelnyxWhatsappSender(models.Model):
         # A partial catalog must never discard an AI profile's endpoint.
         linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('whatsapp_id')
         missing = missing.filtered(lambda row: not row.no_sync and row.id not in linked.ids)
+        # A partial catalog must not discard a locally configured inbound route.
+        byon = missing.sudo().filtered('byon_flow_id')
+        if byon:
+            byon.write({'calling_enabled': False})
+            missing -= byon
         if missing:
             debug(self, 'Removing missing WhatsApp Senders: {}'.format(', '.join(
                 [k.number for k in missing])))

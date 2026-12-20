@@ -14,6 +14,7 @@ from telnyx.lib.webhook_verification import (
 from ..models.ai_briefing import MESSAGE_EVENTS
 from ..models.queue_agent import SIGNED_DOMAIN
 from ..models.utils import payment_form
+from ..models.whatsapp_routing import REJECT as WHATSAPP_REJECT
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +117,27 @@ class ConnectTelnyxController(Controller):
                 '<Response><Say>Invalid Telnyx request!</Say></Response>')
         res = self._domain_model('connect.telnyx.number').route_call(request.httprequest.form.to_dict())
         return self._texml_response(res)
+
+    def _whatsapp_event(self, progress):
+        req = request.httprequest
+        if (req.mimetype != 'application/x-www-form-urlencoded' or req.args or len(req.form) > 64
+                or not all(len(req.form.getlist(key)) == 1 for key in req.form)
+                or not request.env['connect.settings'].sudo().get_param('telnyx_verify_requests')
+                or not self.check_signature()):
+            return WHATSAPP_REJECT
+        return self._domain_model('connect.telnyx.whatsapp_sender')._byon_event(
+            req.form.to_dict(), progress=progress)
+
+    @route('/telnyx/webhook/whatsapp/voice', methods=['POST'], type='http', auth='public',
+           csrf=False, readonly=False, save_session=False)
+    def whatsapp_voice(self, **kw):
+        return self._texml_response(self._whatsapp_event(False))
+
+    @route('/telnyx/webhook/whatsapp/status', methods=['POST'], type='http', auth='public',
+           csrf=False, readonly=False, save_session=False)
+    def whatsapp_voice_status(self, **kw):
+        self._whatsapp_event(True)
+        return ''
 
     @route('/telnyx/webhook/consultation/<int:channel_id>', methods=['POST'],
            type='http', auth='public', csrf=False, readonly=False, save_session=False)

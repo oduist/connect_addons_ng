@@ -2452,6 +2452,32 @@ The token is hidden from Connect users. A separate Meta call permission check in
 number. The application never sends an invitation on its own. An ambiguous originate result needs
 manual reconciliation in Telnyx. The ordinary phone button still places a telephone call.
 
+### External WhatsApp numbers
+
+For an external number with WhatsApp calling through Telnyx and ordinary
+phone service elsewhere, use a separate inbound pilot. No number purchase,
+porting, outgoing caller ID or Meta call permission is implied.
+
+1. Enable signed requests and authorize this installation. Publish an inbound
+   Call Flow in the correct company. Include a schedule node if you need opening hours.
+2. Sync **WhatsApp Senders**, open the external number and choose **Check calling**.
+   The sender must be enabled for calling and have no ordinary Telnyx number in Odoo.
+3. Use a dedicated [TeXML application](https://developers.telnyx.com/api-reference/texml-applications/retrieve-a-texml-application).
+   Copy the **Voice URL** and **Status URL** shown on the sender. Configure both
+   in Telnyx with POST. Leave the fallback URL and SIP subdomain empty. Never put
+   ordinary numbers on this application. Assign the external WhatsApp route in Telnyx.
+4. Choose the published flow and select **Check and enable inbound**. Odoo
+   [reads the connection](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-connection-id-for-a-whatsapp-calling-byon-number).
+   Wait for changes to propagate before rechecking. If checks fail the route stays
+   paused. No Telnyx settings are changed. **Pause inbound** blocks new calls locally.
+5. After a portal change, recheck the application and pilot with a consenting caller.
+   Confirm the flow, company, **WhatsApp inbound** filter and completed duration.
+   An unexpected or missing connection ID on a new call blocks routing. Confirm the
+   signed request fields on your account before moving customer traffic.
+
+This pilot has been checked with simulated carrier responses and signed
+test requests. The test account had no eligible WhatsApp number.
+
 ## Bring a number to Telnyx
 
 In **Telnyx → Configuration → Number Porting** select the correct company and create a case

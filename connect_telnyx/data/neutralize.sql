@@ -11,6 +11,8 @@ UPDATE connect_recording
    SET transcription_pending = false, telnyx_analysis_requested = false
  WHERE telnyx_recording_id IS NOT NULL OR source = 'telnyx-ai';
 DELETE FROM ir_config_parameter WHERE key = 'connect_telnyx.provisioning_binding';
+UPDATE connect_telnyx_whatsapp_sender
+   SET byon_stamp = NULL, byon_connection = NULL, byon_checked = NULL;
 UPDATE connect_user SET telnyx_voice_mode = 'off', telnyx_voice_number = NULL,
     telnyx_voice_expected = NULL, telnyx_voice_language = NULL;
 UPDATE connect_settings SET telnyx_voice_counts = NULL;

@@ -125,3 +125,31 @@ validation. No permission request messages are sent.
 
 See [Telnyx WhatsApp Business Calling](https://developers.telnyx.com/docs/messaging/whatsapp/business-calling)
 and [Meta call permission schema](https://skmtc.dev/meta/apis/whatsapp-business-messaging/docs/:Version/:Phone-Number-ID/call_permissions/get).
+
+## Separate inbound WhatsApp routing for an external number
+
+The [BYON route](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-connection-id-for-a-whatsapp-calling-byon-number)
+identifies an account connection for a number whose ordinary telephone
+service stays elsewhere. This permits a separate inbound pilot. It does
+not identify the transport on a shared Telnyx DID.
+
+An administrator selects a company-owned published Call Flow on an
+existing WhatsApp sender. Confirm the already-provisioned connection
+using GET only. Require a dedicated, active TeXML application with no
+SIP subdomain, voice fallback or ordinary numbers. Check the external
+number against both inventories. Do not bind a shadow DID, change
+carrier routing, infer callback permission or make the external number
+available as an outgoing caller ID.
+
+Use signed POSTs to `/telnyx/webhook/whatsapp/voice` and
+`/telnyx/webhook/whatsapp/status` on this application only. A dedicated
+entry point allows rejection before creating a call or trying an
+extension. Require the reviewed [TeXML connection and account](https://developers.telnyx.com/docs/voice/programmable-voice/texml-fundamentals),
+sender, inbound direction and two matching E.164 parties on a new root.
+Resolve company and contact before core registration. Bind further status
+events to that root, including completion after a local pause. Reuse
+normal flow execution and call permissions. Never look up remote settings
+while a caller waits. A changed binding, mismatched caller, local number
+collision or inconclusive recheck blocks new calls on this route. Portal
+changes require another review. The portal owner must keep the application
+dedicated after verification.
