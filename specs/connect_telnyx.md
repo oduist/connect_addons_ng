@@ -1802,6 +1802,20 @@ the call name, Telnyx tab and admin list. Audit creation dates are unchanged.
 An SMS, an unconfirmed dispatch or an attempt without a stable identifier
 does not create a call. See the [provider contract](https://developers.telnyx.com/docs/inference/ai-assistants/scheduled-events).
 
+`scheduled_budget.py` adds an opt-in company budget to existing settings.
+Administrators set monthly, voice attempt and whole SMS allowances in USD.
+Use four decimal places and decimal arithmetic. Zero on an enabled policy
+pauses a channel or both. Store `budget_month` (first day of the scheduled
+UTC month) and `budget_amount` on each admitted event. All allowed attempts
+count. A draft preview and totals are restricted to administrators.
+Override injected defaults and deny ordinary writes to reservations.
+Serialize competing admissions by updating the singleton before summing
+the company's reservations. Check the same amount, permission and limits
+again in the post-commit callback. Release unsent operations and confirmed
+pre-attempt cancellations. Keep ambiguous and terminal reservations and
+block deletion through their budget month. No planning amount enters the
+provider payload, historical charges or main call price. See ADR-084.
+
 Assistant extensions can add synchronization triggers through
 `_telnyx_remote_fields()`. The optional [Calendar bridge](connect_calendar_telnyx.md)
 uses this hook for opt-in booking tools. The provider has no Calendar dependency.

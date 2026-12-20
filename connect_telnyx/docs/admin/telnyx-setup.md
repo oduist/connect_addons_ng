@@ -578,6 +578,22 @@ with its default options and may charge for processing. The filter starts
 for new calls on a signed, bound installation. It follows the incoming line
 through the queue and transfers until hangup. **Off** is the default.
 
+The [Telnyx Voice API rate card](https://telnyx.com/pricing/voice-api)
+listed these processing prices on 20 December 2026. A leg is one call
+connection. Check your account terms and the billed legs before rollout.
+
+| Published tier | USD per leg per minute | Five minutes on one leg |
+| --- | ---: | ---: |
+| Standard | 0.002 | 0.010 |
+| AICoustics | 0.003 | 0.015 |
+| Krisp | 0.005 | 0.025 |
+
+These are processing charges only. The public table does not give a
+separate rate for every engine name in TeXML. Confirm the tier for
+Denoiser and DeepFilterNet before estimating their cost. Compare against
+the [browser microphone test](voice-acceptance.md#browser-noise-suppression)
+before combining filters.
+
 Use a direct employee, group, queue or call flow on an open line.
 Switching to a mailbox, custom TeXML, assistant or implicit extension
 resets the line filter. To evaluate speech, compare the same short phrase
@@ -1921,6 +1937,36 @@ this policy to busy, unanswered, failed and canceled attempts and counts
 the delay from the latest outcome. Each attempt may incur charges.
 SMS events do not support these retries. Confirm the sender's messaging
 profile first so Odoo can match any incoming STOP to the scheduled SMS.
+
+### Monthly planning budget
+
+Select the company, then open **Telnyx → Configuration → Settings →
+Scheduled calls and SMS**. Enable **Limit scheduled outreach** to check
+new submissions against a monthly USD amount. It is off by default. Allow
+for the entire call including voice, assistant use and possible add-ons.
+For SMS choose an allowance for the full text including multiple segments.
+Zero pauses new submissions for that channel. A zero monthly budget
+pauses both channels when the limit is enabled.
+
+For example, with a 10 USD budget and 0.40 USD per call attempt, a call
+with two retries reserves 1.20 USD. A second such call needs at least
+1.20 USD remaining. Odoo counts the full amount in the first scheduled
+UTC month even if a retry crosses into another month. Check **Outreach
+budget** on the draft for that month. **Reserved this UTC month** in
+settings always shows the current month.
+
+Odoo reserves before submission. A confirmed cancellation before the
+first attempt releases the amount. Rescheduling applies a fresh check.
+Failed or completed events and uncertain outcomes keep the reservation.
+Existing reservations retain their original amounts when rates change.
+Keep those rows until the budget month has passed.
+
+This limit uses your estimates. It cannot cap the Telnyx invoice or stop
+an event already submitted. It excludes unpriced schedules from before
+activation, portal changes, appointment reminders and other communications.
+Review existing schedules when enabling it. Check actual billing separately.
+
+### Submit and reconcile
 
 **Schedule with Telnyx** saves the submission in Odoo before sending it.
 If permission or the sender changes before dispatch, review the draft and

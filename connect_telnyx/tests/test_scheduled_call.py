@@ -51,6 +51,121 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.provider.assert_not_called()
         row._send_committed(row.sudo().request_key, self.env['connect.settings']._telnyx_installation_key())
 
+    def _budget(self, limit=0.3, voice=0.1, sms=0.02):
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.write({'telnyx_outreach_budget': True, 'telnyx_outreach_limit': limit,
+                        'telnyx_outreach_voice': voice, 'telnyx_outreach_sms': sms})
+        return settings
+
+    def test_budget_counts_retries_before_post_and_keeps_amounts_private(self):
+        settings = self._budget()
+        owned = self.event.with_user(self.employee)
+        self.assertIn('0.3000 USD planned', self.event.budget_preview)
+        self.assertFalse({'budget_amount', 'budget_month', 'budget_preview'}.intersection(owned.fields_get()))
+        self.assertFalse(settings.with_user(self.employee).get_param('telnyx_outreach_limit'))
+        owned.action_submit()
+        self.assertEqual(self.event.budget_amount, 0.3)
+        self.assertEqual(self.event.budget_month, self.when.date().replace(day=1))
+        other = self.Events.create(dict(self.values, retries=0))
+        with self.assertRaisesRegex(UserError, 'company budget') as error:
+            other.with_user(self.employee).action_submit()
+        self.assertNotIn('0.3', str(error.exception))
+        self.assertEqual(other.state, 'draft')
+        self.provider.assert_not_called()
+        owned._send_committed(self.event.request_key, settings._telnyx_installation_key())
+        self.assertEqual(self.event.state, 'pending')
+        self.assertEqual(self.provider.call_count, 1)
+        self.assertNotIn('budget', str(self.provider.call_args.kwargs['payload']))
+        self.provider.return_value = dict(self.pending, status='failed')
+        self.event.action_refresh()
+        self.assertEqual(self.event.state, 'failed')
+        with self.assertRaises(UserError):
+            self.event.unlink()
+        with self.assertRaises(UserError):
+            other.action_submit()
+
+    def test_new_month_has_its_own_budget_and_prior_reservations_keep_their_rates(self):
+        settings = self._budget()
+        other_company = self.env['res.company'].create({'name': 'Independent service'})
+        self.assertFalse(settings.with_company(other_company).telnyx_outreach_budget)
+        next_month = (self.when.replace(day=1) + timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0)
+        self.event.scheduled_at = next_month - timedelta(minutes=1)
+        self.event.action_submit()
+        settings.telnyx_outreach_voice = 0.05
+        self.assertEqual(self.event.budget_amount, 0.3)
+        other = self.Events.create(dict(self.values, scheduled_at=next_month))
+        other.action_submit()
+        self.assertNotEqual(other.budget_month, self.event.budget_month)
+        self.assertEqual(other.budget_amount, 0.15)
+        self.assertEqual(other._reserved_usd(other_company, other.budget_month), 0)
+        self.provider.assert_not_called()
+
+    def test_budget_recheck_before_dispatch_releases_unsent_reservation(self):
+        settings = self._budget()
+        self.event.action_submit()
+        key = self.event.request_key
+        settings.telnyx_outreach_limit = 0.25
+        self.event._send_committed(key, settings._telnyx_installation_key())
+        self.assertEqual(self.event.state, 'draft')
+        self.assertFalse(self.event.permission_confirmed)
+        self.assertFalse(self.event.budget_month)
+        self.assertEqual(self.event.budget_amount, 0.0)
+        self.assertNotEqual(key, self.event.request_key)
+        self.provider.assert_not_called()
+
+    def test_budget_sms_exact_decimal_boundary_and_paused_channels(self):
+        settings = self._budget(limit=0.3001, sms=0.0001)
+        settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        self.event.action_submit()
+        values = dict(self.values, channel='sms_chat', retries=0, text='Visit reminder')
+        sms = self.Events.create(values)
+        sms.action_submit()
+        self.assertEqual(sms.budget_amount, 0.0001)
+        with self.assertRaises(UserError):
+            self.Events.create(values).action_submit()
+        settings.write({'telnyx_outreach_limit': 100, 'telnyx_outreach_sms': 0})
+        paused = self.Events.create(values)
+        self.assertIn('paused', paused.budget_preview)
+        with self.assertRaises(UserError):
+            paused.action_submit()
+        settings.telnyx_outreach_limit = 0
+        with self.assertRaises(UserError):
+            self.Events.create(self.values).action_submit()
+        self.provider.assert_not_called()
+
+    def test_unattempted_move_releases_budget_but_lost_cancellation_does_not(self):
+        self._budget()
+        self.submit(self.event)
+        self.provider.side_effect = [self.pending, {}]
+        self.event.with_user(self.employee).action_prepare_move()
+        self.assertFalse(self.event.budget_month)
+        self.assertEqual(self.event.budget_amount, 0)
+        self.provider.reset_mock(side_effect=True)
+        self.provider.return_value = dict(self.pending, scheduled_event_id='replacement')
+        self.submit(self.event)
+        self.provider.side_effect = [self.provider.return_value, UserError('Lost cancellation')]
+        self.event.action_cancel()
+        self.assertEqual(self.event.state, 'review')
+        self.assertEqual(self.event.budget_amount, 0.3)
+        with self.assertRaises(UserError):
+            self.Events.create(self.values).action_submit()
+
+    def test_budget_cannot_be_forged_and_legacy_events_are_unpriced(self):
+        unpriced = self.Events.with_context(default_budget_amount=4, default_budget_month='2029-01-01').create(self.values)
+        self.assertFalse(unpriced.budget_month)
+        self.assertEqual(unpriced.budget_amount, 0)
+        with self.assertRaises(AccessError):
+            self.Events.create(dict(self.values, budget_amount=5))
+        with self.assertRaises(AccessError):
+            unpriced.write({'budget_amount': 5})
+        self.submit(unpriced)
+        self.assertFalse(unpriced.budget_month)
+        self._budget()
+        self.event.action_submit()
+        self.assertEqual(self.event.budget_amount, 0.3)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self._budget(voice=-1)
+
     def test_submit_once_retry_ledger_and_conversation_match(self):
         self.submit(self.event.with_user(self.employee))
         self.assertEqual(self.event.state, 'pending')

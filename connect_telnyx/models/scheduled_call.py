@@ -125,6 +125,7 @@ class ScheduledCall(models.Model):
             if set(vals) - CONFIG - LOCAL:
                 raise AccessError('Provider event data cannot be set manually.')
             clean.append(dict(vals, state='draft', request_key=uuid.uuid4().hex,
+                              budget_amount=0.0, budget_month=False,
                               event_sid=False, assistant_sid=False, sender=False, prior_sid=False,
                               sms_profile_sid=False, sms_revoked=False,
                               reconcile_sid=False, cancel_uncertain=False, next_attempt_at=False,
@@ -335,7 +336,8 @@ class ScheduledCall(models.Model):
             profile = self.env['connect.telnyx.sms.consent']._check_send(self.to_number, self.caller_id.number)
             if not profile:
                 raise ValidationError('Confirm the sender’s messaging profile before scheduling an SMS.')
-        return {'assistant_sid': _identifier(self.assistant_id.sid), 'sms_profile_sid': profile,
+        return {**self._budget_reservation(),
+                'assistant_sid': _identifier(self.assistant_id.sid), 'sms_profile_sid': profile,
                 'sender': self.caller_id.number, 'recording_policy': self.assistant_id._redaction()}
 
     def action_submit(self):
@@ -370,6 +372,7 @@ class ScheduledCall(models.Model):
             # Nothing has been sent. Force a fresh permission check before another submission.
             super(ScheduledCall, row).write({
                 'state': 'draft', 'permission_confirmed': False, 'sms_revoked': False,
+                'budget_amount': 0.0, 'budget_month': False,
                 'request_key': uuid.uuid4().hex, 'sender': False, 'assistant_sid': False,
                 'sms_profile_sid': False, 'recording_policy': False,
             })
@@ -448,7 +451,12 @@ class ScheduledCall(models.Model):
         except UserError:
             return row._review(cancel=True)
         vals = {'state': 'canceled', 'next_attempt_at': False}
-        if move:
+        unattempted = (not row.attempt_count and not current.get('call_attempts') and not current.get('retry_count')
+                       and row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
+                       and row.scheduled_at > fields.Datetime.now())
+        if unattempted:
+            vals.update(budget_month=False, budget_amount=0.0)
+        if move and unattempted:
             vals.update(state='draft', prior_sid=row.event_sid, event_sid=False,
                         request_key=uuid.uuid4().hex, assistant_sid=False, sender=False,
                         sms_profile_sid=False, recording_policy=False, conversation_sid=False,

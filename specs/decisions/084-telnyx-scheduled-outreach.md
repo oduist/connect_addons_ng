@@ -47,3 +47,28 @@ replace a terminal attempt or attach an existing call to two schedules.
 Keep the original schedule separate from the next retry date because
 Telnyx advances that date after each unsuccessful attempt. Allow explicit
 refresh after completion to reconcile late data without polling indefinitely.
+
+## Plan the exposure before handing work to Telnyx
+
+[Create a scheduled event](https://developers.telnyx.com/api-reference/assistants/create-a-scheduled-event)
+accepts a retry count and interval. The event has no charge ceiling.
+Once the event runs remotely Odoo cannot guarantee its price or stop a
+retry by reducing a local balance. Offer an optional admission limit on
+new submissions in each company. The administrator chooses a monthly USD
+planning amount and allowances for a complete SMS or one voice attempt.
+Allow zero to pause the whole service or a channel. Keep the existing
+behavior until an administrator enables the limit.
+
+Count the whole planned exposure in the first scheduled UTC month,
+including every allowed retry even across a month boundary. Keep the
+amount and month on the protected event. Count them during review, after
+terminal outcomes and after an ambiguous cancellation. Release only if
+the operation never went out or if a confirmed cancellation preceded any
+attempt. A move requires fresh admission. Do not silently reprice older
+reservations or include unpriced events from before activation.
+
+Serialize admission on the settings row with a real SQL update. Two
+different event locks do not protect the monthly sum on repeatable-read
+snapshots. Recheck the policy before the post-commit request. Do not send
+planning figures to Telnyx, expose company totals to employees, merge
+these estimates into actual call charges or authorize any new spending.

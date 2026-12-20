@@ -13,6 +13,7 @@
                 <field name="next_attempt_at"/>
                 <field name="sms_revoked" optional="hide"/>
                 <field name="attempt_count" optional="show"/>
+                <field name="budget_amount" optional="hide" groups="connect.group_admin"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'completed'"
                        decoration-warning="state == 'review'" decoration-danger="state == 'failed'"/>
@@ -78,6 +79,15 @@
                         <field name="text" invisible="channel != 'sms_chat'" required="channel == 'sms_chat'"
                                readonly="not can_configure or state != 'draft'"/>
                         <field name="note"/>
+                    </group>
+                    <group string="Outreach budget" groups="connect.group_admin"
+                           invisible="not budget_month and not budget_preview">
+                        <field name="budget_preview" invisible="not budget_preview" colspan="2"/>
+                        <field name="budget_month" invisible="not budget_month"/>
+                        <field name="budget_amount" invisible="not budget_month"/>
+                        <div class="text-muted" colspan="2">
+                            This estimate includes all allowed attempts. Actual Telnyx charges may differ.
+                        </div>
                     </group>
                     <group string="Dispatch history" invisible="state == 'draft'">
                         <field name="checked_at"/>

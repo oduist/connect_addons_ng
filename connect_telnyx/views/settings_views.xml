@@ -108,6 +108,18 @@
                                     <field name="telnyx_meta_version" groups="base.group_system"
                                            invisible="not display_telnyx_meta_access_token"/>
                                 </group>
+                                <group string="Scheduled calls and SMS" colspan="2" groups="connect.group_admin">
+                                    <field name="telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_limit" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_voice" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_sms" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_reserved" invisible="not telnyx_outreach_budget"/>
+                                    <div class="text-muted" colspan="2">
+                                        Plan new assistant events for this company. Count every allowed voice attempt
+                                        in the first scheduled UTC month. Set a channel to zero to pause it.
+                                        Telnyx bills actual usage separately. Existing schedules keep running.
+                                    </div>
+                                </group>
                                 <group string="Number lookup" colspan="2">
                                     <field name="telnyx_lookup_access"
                                            readonly="telnyx_installation_state != 'ready'"/>

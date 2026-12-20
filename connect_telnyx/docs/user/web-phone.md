@@ -547,6 +547,9 @@ that a colleague has promised to make, use **Callback Requests**.
 - In a draft, check the destination, channel and time in your Odoo time
   zone. **Schedule with Telnyx** authorizes a real call or message. Check
   the retry count before confirming.
+- If scheduled outreach is paused or the company budget cannot cover the
+  event, the draft stays in Odoo. Contact an administrator. A new time
+  also requires a fresh budget check.
 - **Refresh Status** shows the next attempt and the history in UTC.
   You can refresh a completed or failed event if an attempt or its
   duration is missing. Refresh never calls or texts the recipient.
