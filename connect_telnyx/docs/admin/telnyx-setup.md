@@ -2006,3 +2006,19 @@ response leaves the record unconfirmed. Verify the message log before
 trying again. [Telnyx MMS limits](https://developers.telnyx.com/docs/messaging/messages/mms-transcoding)
 and carrier-specific size and media restrictions apply. Verify delivery
 with a suitable test number before offering this channel.
+
+## US business texting with 10DLC
+
+Open **SMS Profile → Check US 10DLC**. The report reads the account's
+[brands](https://developers.telnyx.com/api-reference/brands/list-brands),
+[campaigns](https://developers.telnyx.com/api-reference/campaign/list-campaigns)
+and [number assignments](https://developers.telnyx.com/api-reference/phone-number-campaigns/list-phone-number-campaigns).
+It makes no registration, number or billing changes.
+
+Check brand identity, campaign lifecycle and carrier provisioning separately.
+An active campaign may still be awaiting provisioning. For US local senders
+also check the assigned campaign, messaging profile and carrier mappings.
+Resolve a suspension, rejected submission or shared campaign with its owner
+in Telnyx. Re-run the check after changes. A failed refresh retains the last
+complete report and timestamp. Delivery still depends on the destination
+and carrier.

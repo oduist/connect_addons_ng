@@ -10,6 +10,7 @@ if release.version_info[0] >= 19:
 from .ai_messaging import identifier, resource
 from .flow_graph import E164
 from .inventory import _messaging_capability
+from . import ten_dlc
 
 
 PROFILE = 'connect.telnyx.sms.profile'
@@ -61,6 +62,9 @@ class SmsProfile(models.Model):
     offer_pool = fields.Boolean('Offer sticky sender in the composer')
     mask_local = fields.Boolean('Mask new messages in Odoo')
     pending = fields.Boolean(compute='_compute_pending')
+    ten_dlc_checked_at = fields.Datetime('10DLC checked', readonly=True)
+    ten_dlc_data = fields.Json(readonly=True, copy=False)
+    ten_dlc_report = fields.Html(compute='_compute_ten_dlc')
 
     if release.version_info[0] >= 19:
         _one_profile = Constraint('UNIQUE(profile_sid)', PROFILE_UNIQUE)
@@ -191,6 +195,17 @@ class SmsProfile(models.Model):
     def action_refresh(self):
         settings = self._lock_profile()
         self._save_readback(self._read_profile(settings, self.profile_sid))
+        return True
+
+    @api.depends('ten_dlc_data')
+    def _compute_ten_dlc(self):
+        for row in self:
+            row.ten_dlc_report = ten_dlc.render(row.ten_dlc_data) if row.ten_dlc_data else False
+
+    def action_check_ten_dlc(self):
+        settings = self._lock_profile()
+        data = ten_dlc.get_report(settings, self.profile_sid)
+        super().write({'ten_dlc_data': data, 'ten_dlc_checked_at': fields.Datetime.now()})
         return True
 
     def _check_strict(self):

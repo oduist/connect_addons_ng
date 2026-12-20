@@ -72,6 +72,19 @@
                         Masking inbound webhooks disables local opt-out matching, customer routing and scheduled SMS.
                         Telnyx still enforces carrier blocks.
                     </div>
+                    <separator string="US business texting · 10DLC"/>
+                    <div class="d-flex align-items-center gap-3 mb-2">
+                        <button name="action_check_ten_dlc" string="Check US 10DLC" type="object"
+                                class="btn-secondary" icon="fa-refresh"/>
+                        <span class="text-muted" invisible="not ten_dlc_checked_at">
+                            Last checked <field name="ten_dlc_checked_at" class="oe_inline"/>
+                        </span>
+                    </div>
+                    <p class="text-muted" invisible="ten_dlc_checked_at">
+                        Check this account's brands, campaigns and US local numbers. This only reads Telnyx records.
+                    </p>
+                    <field name="ten_dlc_report" widget="html" readonly="1" nolabel="1"
+                           invisible="not ten_dlc_checked_at"/>
                     <group groups="base.group_no_one"><field name="profile_sid"/></group>
                 </sheet>
             </form>

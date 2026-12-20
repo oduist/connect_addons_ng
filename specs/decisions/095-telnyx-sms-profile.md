@@ -30,3 +30,14 @@ and [message redaction](https://developers.telnyx.com/docs/messaging/messages/me
 For masked outbound MMS, the carrier still needs a short-lived source for
 the selected media (ADR-096). Close employee access immediately and remove
 the temporary files after the transfer window.
+
+## US 10DLC diagnostics
+
+Keep a separate, time-stamped, read-only account review on the ordinary
+profile. Read brands, their campaigns and number assignments with the 10DLC
+pagination contract. Keep only the identifiers, status codes and derived
+recommendations. Do not retain registration forms, contact details, samples
+or unstructured failure text. Distinguish the campaign lifecycle from carrier
+provisioning. Do not infer success from ACTIVE alone. A stale snapshot never
+authorizes or blocks a send. No brand submission, assignment or fee is part
+of this check.

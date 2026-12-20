@@ -178,3 +178,74 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.webhook._telnyx_receive({'data': {'event_type': 'message.received', 'payload': self.inbox}})
             lookup.assert_not_called()
         self.assertTrue(self.Messages.search([('message_sid', '=', self.inbox['id'])]).telnyx_masked)
+
+    def _us_report(self, row, stage='MNO_PROVISIONED', assignment='ASSIGNED', mapping='ADDED', identity='VERIFIED',
+                   mismatch=False):
+        brand = {'brandId': 'brand-1', 'identityStatus': identity, 'status': 'OK',
+                 'email': 'hidden@example.test', 'companyName': 'Company', 'tcrBrandId': 'B123456'}
+        campaign = {'brandId': 'brand-1', 'campaignId': 'campaign-1', 'tcrCampaignId': 'C123456',
+                    'status': 'ACTIVE', 'campaignStatus': stage, 'sample1': 'Private example'}
+        phone = {'phoneNumber': self.number.phone_number, 'campaignId': 'campaign-1',
+                 'brandId': 'brand-1', 'assignmentStatus': assignment,
+                 'attNumberMappingStatus': 'ADDED', 'tmobileNumberMappingStatus': mapping,
+                 'nonTmobileNumberMappingStatus': 'ADDED', 'failureReasons': 'Private submission notes'}
+        self.line.update(type='longcode', country_code='US')
+
+        def api(method, path, **kwargs):
+            self.assertEqual(method, 'GET')
+            params = kwargs['params']
+            if path == '10dlc/brand':
+                page = params['page']
+                items = [brand] if page == 1 else [dict(brand, brandId='brand-2', tcrBrandId='B234567')]
+                return {'records': items, 'page': page, 'totalRecords': 2 if not mismatch else 3}
+            if path == '10dlc/campaign':
+                items = [campaign] if params['brandId'] == 'brand-1' else []
+            elif path == '10dlc/phone_number_campaigns':
+                items = [phone]
+            else:
+                return self.provider(method, path, **kwargs)
+            return {'records': items, 'page': 1, 'totalRecords': len(items)}
+
+        with patch.object(Settings, '_telnyx_api_request', side_effect=api):
+            row.action_check_ten_dlc()
+        return row.ten_dlc_data['lines'][0]
+
+    def test_ten_dlc_separates_lifecycle_and_carrier_mapping(self):
+        row = self.open()
+        line = self._us_report(row)
+        self.assertFalse(line['advice'])
+        self.assertEqual(line['campaign'], 'C123456')
+        self.assertEqual(len(row.ten_dlc_data['brands']), 2)
+        self.assertIn('Checks passed', row.ten_dlc_report)
+        self.assertNotIn('Private', str(row.ten_dlc_data))
+        self.assertNotIn('hidden@example.test', str(row.ten_dlc_data))
+        self.assertIn('identity', self._us_report(row, identity='UNVERIFIED')['advice'])
+        self.assertIn('provisioning', self._us_report(row, stage='MNO_PENDING')['advice'])
+        self.assertIn('suspension', self._us_report(row, stage='TCR_SUSPENDED')['advice'])
+        self.assertIn('rejection', self._us_report(row, stage='MNO_REJECTED')['advice'])
+        self.assertIn('failed', self._us_report(row, assignment='FAILED_ASSIGNMENT')['advice'])
+        self.assertIn('mapping failed', self._us_report(row, mapping='FAILED')['advice'])
+        self.assertIn('pending', self._us_report(row, mapping='PENDING')['advice'])
+        self.assertFalse(self.writes)
+
+    def test_ten_dlc_preserves_previous_report_if_partial_or_unauthorized(self):
+        row = self.open()
+        self._us_report(row)
+        saved = deepcopy(row.ten_dlc_data)
+        with self.assertRaises(UserError):
+            self._us_report(row, mismatch=True)
+        self.assertEqual(row.ten_dlc_data, saved)
+        with self.assertRaises(AccessError):
+            row.with_user(self.user).action_check_ten_dlc()
+        with self.assertRaises(AccessError):
+            row.write({'ten_dlc_data': {}})
+
+    def test_sms_receipt_reports_10dlc_rejection_without_raw_carrier_detail(self):
+        row = self.Messages.sudo().create({'message_sid': '10dlc-fail', 'message_type': 'sms',
+                                          'from_number': self.number.phone_number, 'to_number': '+12025550137'})
+        self.webhook._telnyx_receive({'data': {'event_type': 'message.finalized', 'payload': {
+            'id': row.message_sid, 'to': [{'status': 'delivery_failed'}],
+            'errors': [{'code': '40010', 'title': 'Private carrier detail'}]}}})
+        self.assertEqual(row.status, 'failed')
+        self.assertIn('10DLC', row.error_message)
+        self.assertNotIn('Private', row.error_message)

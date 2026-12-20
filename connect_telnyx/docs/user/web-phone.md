@@ -550,3 +550,8 @@ masking is enabled, message history does not offer a file download.
 Attaching a file switches the composer from SMS segments to a single MMS.
 Use **From** to select the sender. A warning replaces the send action if
 the selected number or pool cannot deliver the files.
+
+If a message fails with a registration or 10DLC warning, give the sender
+number and error code to your administrator. They can check the brand,
+campaign and number assignment. Repeated sends cannot resolve a registration
+problem.

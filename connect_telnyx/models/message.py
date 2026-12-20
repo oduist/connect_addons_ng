@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import ast
 import logging
+import re
 from types import SimpleNamespace
 
 from markupsafe import Markup
@@ -12,6 +13,7 @@ from .ai_results import IDENTIFIER
 from .flow_graph import E164
 from .settings import format_connect_response
 from .sms_consent import BLOCKED
+from .ten_dlc import REASONS, delivery_reason
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +21,13 @@ FAILED_STATUSES = ['sending_failed', 'delivery_failed']
 
 
 PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid'}
+
+
+def carrier_hint(error):
+    match = re.search(r"""['"]?code['"]?\s*:\s*['"]?(\d{5})\b""", str(error))
+    if match:
+        return BLOCKED if match[1] == '40300' else REASONS.get(match[1])
+    return False
 
 
 def masked(number):
@@ -77,8 +86,9 @@ class ConnectMessage(models.Model):
                 'POST', 'messages/number_pool', payload={'messaging_profile_id': profile.profile_sid,
                                                          'to': recipient, 'text': body, 'type': 'SMS'})
         except UserError as exc:
-            if '40300' in str(exc):
-                raise ValidationError(BLOCKED) from None
+            hint = carrier_hint(exc)
+            if hint:
+                raise ValidationError(hint) from None
             raise ValidationError('Check the Telnyx message log before trying this pool message again.') from None
         item = response.get('data') if isinstance(response, dict) else None
         if (not isinstance(item, dict) or not isinstance(item.get('id'), str)
@@ -358,7 +368,8 @@ class ConnectMessage(models.Model):
                     message.update(
                         {
                             'error_code': error.get('code'),
-                            'error_message': False if message.telnyx_masked else error.get('title'),
+                            'error_message': delivery_reason(error.get('code')) or (
+                                False if message.telnyx_masked else error.get('title')),
                             'has_error': True,
                         }
                     )
@@ -515,8 +526,9 @@ class ConnectMessage(models.Model):
             # Surface the provider error: "invalid from address",
             # "number not in the messaging profile" and friends are
             # actionable, "unexpected error" is not.
-            if '40300' in str(e):
-                raise ValidationError(BLOCKED) from None
+            hint = carrier_hint(e)
+            if hint:
+                raise ValidationError(hint) from None
             if private:
                 raise ValidationError('Check delivery in Telnyx before trying again.') from None
             logger.warning('Cannot send a Telnyx message.')

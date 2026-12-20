@@ -1880,3 +1880,13 @@ It exposes no partial collection. Assistant photo routing retains priority.
 Ordinary MMS receipts use `message_type=mms` and share SMS reply threading.
 Use Odoo's SMS notification type in chatter. The single-recipient composer
 replaces SMS segment estimates with MMS limits and a sender preflight.
+
+### US messaging registration diagnostics (ADR-095)
+
+The admin-only SMS profile action `action_check_ten_dlc` reads paginated
+brand, campaign and phone number assignment records. Join only matching
+identifiers. Keep the last complete report, derived reasons and check time.
+Process up to 25 brands and 20 pages per collection per interactive request.
+Treat ambiguous provisioning and shared campaigns as needing verification.
+A carrier delivery failure with code 40010, 40019 or 40301 shows an actionable
+message instead of a raw carrier rejection. No registry mutations are issued.
