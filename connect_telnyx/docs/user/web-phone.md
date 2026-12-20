@@ -353,7 +353,9 @@ employee can select **Captions** to read the latest 12 phrases. The newest
 phrase appears first. Select **Back to caller** to hide the text. Placing the
 line on hold, switching lines or hiding the phone closes this panel.
 Closing the panel stops reading updates on your device. Both sides of the
-conversation appear without speaker labels. Final phrases can arrive late.
+conversation appear without speaker labels. Wait for a pause in speech.
+Only finished phrases appear. Repeated words from the same person within
+one second may appear once.
 Confirm names and numbers with the caller. Captions are temporary and do
 not create a transcript in the contact history.
 

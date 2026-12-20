@@ -1429,8 +1429,12 @@ browser Dial in a one-digit Gather. Verified POSTs to
 `/telnyx/webhook/captions/text/<reference>` use signed form fields only.
 The parent lock serializes the decision and deduplication. Only digit 1
 starts TeXML transcription. Keep at most 12 completed fragments of up to
-480 characters each in private channel JSON, deduplicated by transcription
-ID and text. No raw event is posted to chatter or the bus.
+480 characters each in private channel JSON. Live TeXML forms require
+`IsFinal=true`, `Transcript`, `CallStatus=in-progress` and the inbound or
+outbound `TranscriptionTrack`. Deduplicate by signed timestamp, track and
+normalized text. Completed forms with `TranscriptionSid` and
+`TranscriptionText` use the ID and text instead. Reject ambiguous forms.
+No raw event is posted to chatter or the bus.
 
 `connect.channel.telnyx_live_captions(channel_sid)` rechecks the answering
 browser leg, company, parent, route and capture policy on every read.

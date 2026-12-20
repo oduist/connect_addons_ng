@@ -634,9 +634,11 @@ policy of **Off** skip the prompt. Caption consent is separate from permission
 to record the call. Review both policies before enabling it.
 
 Transcription can incur Telnyx charges. Test that the route forwards the
-`X-Connect-Captions` SIP header and delivers signed
-[final text callbacks](https://developers.telnyx.com/api-reference/callbacks/texml-transcription)
-for [real-time transcription](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/transcription).
+`X-Connect-Captions` SIP header and delivers signed updates for
+[real-time transcription](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/transcription).
+Check for `IsFinal=true`, `Transcript` and an inbound or outbound
+`TranscriptionTrack` while the call is in progress. Do not copy speech,
+the callback URL or the signed request into support logs.
 A route that only delivers a transcript after hangup cannot show live text.
 The phone only reads the last 12 final fragments. Odoo clears this buffer
 when the employee disconnects and sweeps abandoned buffers after an hour.

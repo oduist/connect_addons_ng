@@ -32,3 +32,16 @@ failed access check hides it. Stop before a fallback or transfer and
 clear on hangup. Expire abandoned buffers even if events never arrive.
 Leave the setting off by default. A provider with a different callback
 schema must be verified before enabling a route.
+
+## Live callbacks without a transcription ID
+
+A direct two-track pilot delivered signed TeXML forms with `Transcript`,
+`IsFinal` and `TranscriptionTrack`. These differ from the recording result
+linked from the verb reference. Require an explicit final result on a known
+track of an active call. Keep support for the completed, ID-bearing form
+but reject mixtures of the two contracts. The live form has no fragment
+ID. Use the signed timestamp, track and normalized phrase for replay
+detection within the private buffer. Identical words on opposite tracks
+or at different seconds can be distinct utterances. Two identical phrases
+on the same track within one second collapse into one. Unsigned delivery
+headers cannot establish identity.

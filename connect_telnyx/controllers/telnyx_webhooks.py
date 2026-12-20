@@ -236,7 +236,7 @@ class ConnectTelnyxController(Controller):
             return request.make_response('', status=400)
         if kind == 'choice':
             return self._texml_response(channels._caption_choice(reference, form.to_dict()))
-        channels._caption_fragment(reference, form.to_dict())
+        channels._caption_fragment(reference, form.to_dict(), request.httprequest.headers.get('telnyx-timestamp'))
         return ''
 
     @route('/telnyx/webhook/recordingstatus', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)

@@ -50,9 +50,10 @@ class TestTelnyxWebhookSignature(HttpCase):
             'route_to_salesperson': True,
         })
 
-    def _post_body(self, path, body, sign=True, content_type='application/x-www-form-urlencoded', extra=None):
+    def _post_body(self, path, body, sign=True, content_type='application/x-www-form-urlencoded',
+                   extra=None, timestamp=None):
         body = body.encode() if isinstance(body, str) else body
-        timestamp = str(int(time.time()))
+        timestamp = timestamp or str(int(time.time()))
         headers = {'Content-Type': content_type, **(extra or {})}
         if sign:
             signature = self.signing_key.sign(
@@ -806,6 +807,36 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIsNone(self._browser_inbound('caption-off').find('Gather'))
         self.number.write({'destination': 'callflow', 'callflow': self.callflow.id})
         self.assertFalse(self.number.live_captions)
+
+    def test_caption_live_tracks_without_recording_or_transcription_sid(self):
+        self._direct_number_setup()
+        parent, leg, path, _ = self._caption_connected('live-tracks')
+        body = {'CallSid': parent.sid, 'CallStatus': 'in-progress', 'IsFinal': 'true',
+                'TranscriptionTrack': 'inbound', 'Confidence': '0.97', 'Transcript': ' Monday. '}
+        previous = str(int(time.time()) - 2)
+
+        def send(stamp=previous, **changes):
+            response = self._post_body(path, urlencode(dict(body, **changes)), timestamp=stamp)
+            self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(self._post_body(path, urlencode(body), sign=False).status_code, 403)
+        self.assertEqual(self._post_body(path, urlencode(body) + '&IsFinal=false').status_code, 400)
+        for changes in [{'CallSid': leg.sid}, {'CallStatus': 'completed'}, {'IsFinal': 'false'},
+                        {'TranscriptionTrack': 'both'}, {'TranscriptionTrack': ''}, {'Transcript': '  '},
+                        {'Transcript': 'x' * 4097}, {'TranscriptionSid': 'mixed'},
+                        {'IsFinal': 'false', 'TranscriptionStatus': 'completed', 'TranscriptionSid': 'sid',
+                         'TranscriptionText': 'Do not show this.'}]:
+            send(**changes)
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), [])
+        send()
+        send()
+        send(TranscriptionTrack='outbound')
+        send(stamp=str(int(previous) + 1))
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), ['Monday.'] * 3)
+        leg.status = 'completed'
+        send(Transcript='Already disconnected.')
+        self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
+        self.assertNotIn('lines', parent.telnyx_caption_data or {})
 
     def test_caption_signed_fragments_are_transient_and_visible_only_on_answered_leg(self):
         settings = self._direct_number_setup()

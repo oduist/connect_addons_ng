@@ -219,13 +219,26 @@ class CaptionChannel(models.Model):
         return candidates if len(candidates) == 1 else self.browse()
 
     @api.model
-    def _caption_fragment(self, reference, params):
-        sid = params.get('TranscriptionSid')
-        text = params.get('TranscriptionText')
-        if (params.get('TranscriptionStatus') != 'completed'
-                or params.get('CallStatus') not in (None, '', 'in-progress')
-                or not isinstance(sid, str) or not SID.fullmatch(sid)
-                or not isinstance(text, str) or not 0 < len(text) <= 4096):
+    def _caption_fragment(self, reference, params, timestamp):
+        if {'Transcript', 'IsFinal', 'TranscriptionTrack'}.intersection(params):
+            # Start/Transcription has no fragment SID. The timestamp is
+            # covered by the same signature as the form, unlike request IDs.
+            track = params.get('TranscriptionTrack')
+            if (params.get('IsFinal') != 'true' or params.get('CallStatus') != 'in-progress'
+                    or track not in ('inbound', 'outbound') or not timestamp
+                    or {'TranscriptionSid', 'TranscriptionStatus', 'TranscriptionText'}.intersection(params)):
+                return False
+            identity = ('live', timestamp, track)
+            text = params.get('Transcript')
+        else:
+            sid = params.get('TranscriptionSid')
+            if (params.get('TranscriptionStatus') != 'completed'
+                    or params.get('CallStatus') not in (None, '', 'in-progress')
+                    or not isinstance(sid, str) or not SID.fullmatch(sid)):
+                return False
+            identity = (sid,)
+            text = params.get('TranscriptionText')
+        if not isinstance(text, str) or not 0 < len(text) <= 4096:
             return False
         text = ' '.join(text.replace('\x00', '').split())[:480]
         parent = self._caption_parent(params)
@@ -236,7 +249,7 @@ class CaptionChannel(models.Model):
         if not number or parent.status != 'in-progress' or not parent._caption_recipient(number):
             return False
         data = parent.telnyx_caption_data
-        key = tools.hmac(parent.env, 'connect.telnyx.caption.fragment', (sid, text))
+        key = tools.hmac(parent.env, 'connect.telnyx.caption.fragment', (*identity, text))
         if any(line['key'] == key for line in data['lines']):
             return False
         lines = (data['lines'] + [{'key': key, 'text': text}])[-12:]
