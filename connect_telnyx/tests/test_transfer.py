@@ -239,7 +239,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
     def test_control_access_and_conference_roster_do_not_expose_provider_keys(self):
         service, payload = self._host_controls()
         for change in ({'channel_sid': self.parent.sid}, {'code': 'wrong'}, {'extra': 1}):
-            with self.assertRaises((AccessError, UserError)):
+            with self.assertRaises(AccessError):
                 service.telnyx_conference_participants(dict(payload, **change))
         for user in [self.target.user, self.env.ref('base.user_admin')]:
             with self.assertRaises(AccessError):
