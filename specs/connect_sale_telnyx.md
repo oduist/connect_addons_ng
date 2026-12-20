@@ -64,8 +64,9 @@ No additional model or API route is needed. Connect administrators can
 choose an active company warehouse (`sales_warehouse_id`) and independently
 enable `share_delivery_status`. Both default to empty or disabled.
 
-For approved tracked variants `_catalog_stock` checks Odoo's warehouse-scoped
-`free_qty` for one complete sales unit. Return only `availability` as
+For approved tracked variants `_catalog_stock` refreshes Odoo's warehouse-scoped
+`free_qty` even after direct quant adjustments in the same transaction.
+Check for one complete sales unit. Return only `availability` as
 `available` or `unavailable`. Omit unknown availability. A customer
 cannot override the location, owner, lot, date or warehouse.
 
