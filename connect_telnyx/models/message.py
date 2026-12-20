@@ -23,6 +23,26 @@ FAILED_STATUSES = ['sending_failed', 'delivery_failed']
 PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid'}
 
 
+def check_message_destination(data, channel, sender, customer, *, delivery=False):
+    """Some accounts omit addressing fields. Reject an explicit mismatch or failed submission."""
+    if (data.get('direction', 'outbound') != 'outbound' or data.get('record_type', 'message') != 'message'
+            or data.get('type', channel) != channel):
+        raise ValidationError('Unexpected message type or direction.')
+    if 'from' in data:
+        origin = data['from']
+        field = 'agent_id' if channel == 'RCS' else 'phone_number'
+        if not isinstance(origin, dict) or origin.get(field) != sender:
+            raise ValidationError('Unexpected sender in the message receipt.')
+    if 'to' in data:
+        targets = data['to']
+        if (not isinstance(targets, list) or len(targets) != 1 or not isinstance(targets[0], dict)
+                or targets[0].get('phone_number') != customer):
+            raise ValidationError('Unexpected recipient in the message receipt.')
+        if not delivery and (targets[0].get('errors') or targets[0].get(
+                'status', 'queued') not in ('queued', 'sending', 'sent', 'delivered', 'read')):
+            raise ValidationError('Unconfirmed recipient in the message receipt.')
+
+
 def carrier_hint(error):
     match = re.search(r"""['"]?code['"]?\s*:\s*['"]?(\d{5})\b""", str(error))
     if match:

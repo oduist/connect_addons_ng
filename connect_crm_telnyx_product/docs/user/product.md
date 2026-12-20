@@ -20,7 +20,8 @@ every photo, label and price. Your note applies to the whole selection.
   Carrier charges may apply, especially for multi-part SMS.
 
 Refresh **Product offers** to see the receipt and the first button reply
-beside each product. A customer can ask for details of one item and show
+beside each product. On a phone, each offer has a card with the channel,
+delivery status, prices and replies. A customer can ask for details of one item and show
 interest in another. **Interested**, **Need details**
 and **Not now** are customer preferences. No order or stage change follows. A typed answer arrives as
 an ordinary message. For an **unconfirmed** receipt, check delivery in Telnyx before sending again.

@@ -11,6 +11,9 @@ review again. Explicit channel permission and a locked, single-use wizard preced
 The post-commit callback checks permissions, dispatch conditions and current catalog values again.
 It sends one [RCS message](https://developers.telnyx.com/api-reference/rcs/send-an-rcs-message)
 or the explicitly chosen SMS. No cross-channel retry. An uncertain receipt needs manual reconciliation.
+Reject explicit addressing conflicts on submission and signed delivery updates.
+Do not bind a reused provider ID or a failed submission. On small screens the
+same access-filtered receipts appear as cards in the lead's embedded kanban.
 
 On signed message.received the bridge accepts a bounded base64-encoded or decoded suggestion containing
 a server-generated choice signature. Only the first matching answer from the same subscriber and

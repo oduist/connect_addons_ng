@@ -15,4 +15,6 @@ SMS also requires a reviewed unmasked profile and a matching company sender with
 
 Pilot with an opted-in recipient. Confirm delivery, rendering, button responses, SMS permissions and
 charges before wider use. A carrier fallback can differ from the submitted channel. View actual delivery
-in Telnyx. If a submission loses its acknowledgement, no automatic second submission is attempted.
+in Telnyx. Missing acknowledgements, reused message IDs and conflicting sender, channel, profile or
+recipient details leave an offer **unconfirmed**. Check the carrier record before deciding whether
+to send again. Odoo does not automatically retry the submission.

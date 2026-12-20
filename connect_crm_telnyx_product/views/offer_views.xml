@@ -10,7 +10,7 @@
                             class="btn-primary mb-2" icon="fa-paper-plane-o"/>
                     <p class="text-muted">See the first button reply to each card here. Check unconfirmed submissions
                         in Telnyx before preparing another message.</p>
-                    <field name="telnyx_offers" readonly="1" nolabel="1">
+                    <field name="telnyx_offers" readonly="1" nolabel="1" mode="list,kanban">
                         <list create="0" delete="0" edit="0">
                             <field name="create_date" string="Submitted"/>
                             <field name="telnyx_offer_breakdown" widget="html" width="370px"/>
@@ -22,6 +22,22 @@
                                    decoration-info="telnyx_offer_reply == 'details'"/>
                             <field name="telnyx_offer_at" string="First reply at" optional="show"/>
                         </list>
+                        <kanban create="0" delete="0" edit="0" class="o_kanban_mobile">
+                            <templates>
+                                <t t-name="card">
+                                    <div class="d-flex flex-wrap gap-2 align-items-center mb-1">
+                                        <field name="telnyx_offer_mode" class="fw-bold"/>
+                                        <field name="status" widget="badge" decoration-warning="status == 'unconfirmed'"
+                                               decoration-success="status == 'delivered'" decoration-danger="status == 'failed'"/>
+                                    </div>
+                                    <div class="text-muted small mb-2">Sent for processing <field name="create_date"/></div>
+                                    <field name="telnyx_offer_breakdown" widget="html" class="text-break"/>
+                                    <div class="text-muted small mt-1" t-if="record.telnyx_offer_at.raw_value">
+                                        First reply <field name="telnyx_offer_at"/>
+                                    </div>
+                                </t>
+                            </templates>
+                        </kanban>
                     </field>
                 </page>
             </xpath>

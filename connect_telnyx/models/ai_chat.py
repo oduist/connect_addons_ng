@@ -8,6 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_messaging import ADMIN, PROFILE, identifier, resource
 from .ai_results import IDENTIFIER
+from .message import check_message_destination
 
 
 CHANNELS = {'whatsapp': 'WhatsApp', 'whatsapp_chat': 'WhatsApp', 'rcs': 'RCS', 'rcs_chat': 'RCS'}
@@ -31,24 +32,6 @@ def rows(response):
     if not isinstance(response, dict) or not isinstance(response.get('data'), list):
         raise UserError('Telnyx did not return a list of conversations or messages.')
     return response['data']
-
-
-def _check_destination(data, chat):
-    """Some accounts omit addressing fields. Reject an explicit mismatch or failure."""
-    if data.get('direction', 'outbound') != 'outbound' or data.get('record_type', 'message') != 'message':
-        raise UserError('Unexpected message direction.')
-    if 'from' in data:
-        sender = data['from']
-        field = 'phone_number' if chat['channel'] == 'WhatsApp' else 'agent_id'
-        if not isinstance(sender, dict) or sender.get(field) != chat['sender']:
-            raise UserError('Unexpected sender in the message receipt.')
-    if 'to' in data:
-        targets = data['to']
-        if (not isinstance(targets, list) or len(targets) != 1 or not isinstance(targets[0], dict)
-                or targets[0].get('phone_number') != chat['customer']
-                or targets[0].get('status', 'queued') not in ('queued', 'sending', 'sent', 'delivered', 'read')
-                or targets[0].get('errors')):
-            raise UserError('Unconfirmed recipient in the message receipt.')
 
 
 class Chat(models.Model):
@@ -278,7 +261,7 @@ class Chat(models.Model):
             if (result.get('errors') or data.get('errors') or data.get('type', payload['type']) != payload['type']
                     or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid):
                 raise UserError('Unexpected message receipt.')
-            _check_destination(data, chat)
+            check_message_destination(data, payload['type'], chat['sender'], chat['customer'])
             messages._confirm_chat_receipt(self.company_id.id, receipt_id, key, sid)
         except UserError:
             return {'status': 'unconfirmed'}

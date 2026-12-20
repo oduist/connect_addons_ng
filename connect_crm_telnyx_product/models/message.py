@@ -8,6 +8,7 @@ from markupsafe import Markup
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
+from odoo.addons.connect_telnyx.models.message import check_message_destination
 from odoo.addons.connect_telnyx.models.mms import media_base
 
 
@@ -51,7 +52,7 @@ class Message(models.Model):
                          if reply in labels else '')
                 lines.append(Markup(
                     '<div class="d-flex flex-wrap gap-1 align-items-center mb-1">'
-                    '<strong>{}</strong> <span class="text-muted">{}</span> {}</div>'
+                    '<strong class="text-break">{}</strong> <span class="text-muted">{}</span> {}</div>'
                 ).format(item['title'], item['price'], label))
             row.telnyx_offer_breakdown = Markup('').join(lines)
 
@@ -125,10 +126,13 @@ class Message(models.Model):
         result = self.env['connect.settings']._telnyx_api_request(
             'POST', path, payload=payload, idempotency_key=self.telnyx_offer_key)
         data = result.get('data') if isinstance(result, dict) else None
-        if (not isinstance(data, dict) or data.get('errors') or not isinstance(data.get('id'), str)
+        if (not isinstance(data, dict) or result.get('errors') or data.get('errors')
+                or not isinstance(data.get('id'), str)
                 or not IDENTIFIER.fullmatch(data['id'])
-                or data.get('messaging_profile_id', self.telnyx_sms_profile_sid) != self.telnyx_sms_profile_sid):
+                or data.get('messaging_profile_id', self.telnyx_sms_profile_sid) != self.telnyx_sms_profile_sid
+                or self.search_count([('message_sid', '=', data['id'])], limit=1)):
             raise ValidationError('Review the unconfirmed offer in Telnyx.')
+        check_message_destination(data, payload['type'], self.from_number, self.to_number)
         self.write({'message_sid': data['id'], 'status': 'queued'})
 
     def _receive_offer_reply(self, payload, matched):
@@ -192,7 +196,13 @@ class Message(models.Model):
                 and isinstance(payload.get('id'), str) and payload['id']):
             offer = self.sudo().search([
                 ('message_sid', '=', payload['id']), ('telnyx_offer_mode', '!=', False)], limit=1)
-            if offer and (not self.env['connect.call']._telnyx_signed_event()
-                          or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
-                return ''
+            if offer:
+                if (not self.env['connect.call']._telnyx_signed_event()
+                        or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
+                    return ''
+                try:
+                    check_message_destination(payload, offer.message_type.upper(), offer.from_number,
+                                              offer.to_number, delivery=True)
+                except ValidationError:
+                    return ''
         return super()._telnyx_receive(event)

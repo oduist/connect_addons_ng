@@ -262,6 +262,55 @@ class TestTelnyxOffers(TransactionCase):
             wizard._submit_offer(receipt.id)
         self.assertFalse(self.requests)
 
+    def test_receipt_rejects_mismatched_address_status_and_reused_id(self):
+        _, first = self.send()
+        wizard = self.composer()
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        receipt = wizard._queue_offer()
+        target = {'phone_number': self.phone, 'status': 'queued'}
+        good = {'id': 'new-offer', 'from': {'agent_id': self.agent.agent_id}, 'to': [target],
+                'messaging_profile_id': self.agent.profile_id, 'type': 'RCS', 'direction': 'outbound'}
+        conflicts = [
+            {'type': 'SMS'}, {'direction': 'inbound'}, {'record_type': 'other'},
+            {'id': first.message_sid}, {'messaging_profile_id': 'unrelated'},
+            {'from': {'agent_id': 'other'}}, {'to': [dict(target, phone_number='+12025550049')]},
+            {'to': [target, target]}, {'to': [dict(target, status='sending_failed')]},
+            {'to': [dict(target, errors=[{'code': '40300'}])]}, {'errors': [{'code': '40300'}]},
+        ]
+        results = [{'data': dict(good, **item)} for item in conflicts]
+        results.append({'data': good, 'errors': [{'code': '40300'}]})
+        with patch.object(type(self.settings), '_telnyx_api_request') as carrier:
+            for result in results:
+                carrier.return_value = result
+                with self.assertRaises(ValidationError):
+                    wizard._submit_offer(receipt.id)
+                self.assertEqual(receipt.status, 'unconfirmed')
+                self.assertFalse(receipt.message_sid)
+            carrier.return_value = {'data': good}
+            wizard._submit_offer(receipt.id)
+        self.assertEqual(receipt.message_sid, 'new-offer')
+        self.assertEqual(receipt.status, 'queued')
+
+    def test_delivery_matches_the_checked_recipient(self):
+        _, receipt = self.send()
+        payload = {'from': {'agent_id': self.agent.agent_id}, 'type': 'RCS',
+                   'messaging_profile_id': self.agent.profile_id, 'id': receipt.message_sid,
+                   'to': [{'phone_number': self.phone, 'status': 'delivered'}]}
+
+        def finish(messages, **changes):
+            messages._telnyx_receive({'data': {'event_type': 'message.finalized',
+                                               'payload': dict(payload, **changes)}})
+
+        finish(self.messages)
+        finish(self.signed, to=[{'phone_number': '+12025550049', 'status': 'delivered'}])
+        finish(self.signed, **{'from': {'agent_id': 'another'}})
+        finish(self.signed, messaging_profile_id='other')
+        finish(self.signed, type='SMS')
+        self.assertEqual(receipt.status, 'queued')
+        finish(self.signed)
+        self.assertEqual(receipt.status, 'delivered')
+
     def test_text_or_unavailable(self):
         self.features = {'features': ['SUGGESTED_ACTION_DIAL']}
         wizard, receipt = self.send()

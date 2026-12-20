@@ -54,12 +54,15 @@ E.164 caller-ID constraint are deliberate copies of the
 Twilio/FreeSWITCH counterparts — **no shared mixin**; fixes must be
 applied to all three modules (ADR-031/ADR-032).
 
-### v1 scope exclusions (ADR-032, amended by ADR-033)
+### Provider scope (ADR-032, amended by ADR-033)
 
-Attended transfer (`connect.call.transfer()`), Twilio-style caller-ID
-validation, regions/edges and RCS carousels. Standalone product cards
-are in the optional CRM product bridge (ADR-097). Call cost fetching is best-effort via detail records.
-WhatsApp and RCS **messaging** are integrated (ADR-033).
+Private consultation on incoming calls uses Telnyx-specific actions.
+The generic `connect.call.transfer()` entry point, Twilio-style caller-ID
+validation and regions/edges remain outside this adapter. Detail record
+availability limits call cost reporting. WhatsApp supports messaging and a
+voice pilot. The RCS composer sends text. The optional CRM product bridge
+adds single product cards and carousels (ADR-097). Operator replies and
+product offers use `check_message_destination` to validate returned addresses.
 
 ---
 

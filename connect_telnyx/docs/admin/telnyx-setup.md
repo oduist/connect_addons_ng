@@ -786,8 +786,10 @@ configurable sender number. Incoming RCS messages arrive as
 
 ## Scope and requirements
 
-- WhatsApp voice calling is not integrated (messaging only); rich RCS
-  cards/carousels are not composed from Odoo (text + SMS fallback only).
+- [WhatsApp voice](#whatsapp-voice-pilot) needs a pilot sender and separate calling permissions.
+- With the CRM product bridge, sellers can send a single RCS product card
+  or a carousel of up to ten variants. [Check device support](#rcs-device-support)
+  before sending. The standard RCS composer sends text.
 - For an incoming web phone call, an operator can speak privately to a
   colleague before completing the transfer. See [Consultation and external
   transfer](#consultation-and-external-transfer) for SIP setup, permissions
