@@ -969,6 +969,21 @@ on the same Telnyx client. Both calls use the configured SIP domain.
 The second line requires simultaneous calls on the connection and consumes
 a separate call leg. Normal outbound routing rules and charges apply.
 
+## Hosted conferences
+
+On the employee's **Telnyx Phone**, enable **Host conferences** for an
+operator who should remain in the conversation. Refresh the web phone.
+The application requires a verified incoming web phone call, an explicit
+company, a configured TeXML account, a bound database and signed callbacks.
+Additional Telnyx charges may apply. The conference inherits the recording
+policy. Review notices and the recording settings before enabling it.
+
+The host first opens a second browser line. Odoo waits for Telnyx to
+confirm that the host joined a fresh private room before moving the caller.
+The conference supports six people, including both original participants.
+Each entry or exit is audible. When the host or original caller leaves,
+the room ends. Their conversation counts as an answered employee call.
+
 ## Consultation and external transfer
 
 Use a verified SIP domain with access restricted to your Telnyx connections.

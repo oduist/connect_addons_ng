@@ -982,6 +982,18 @@ lookups and duplicate destroy events affect only their originating line.
 A rejected waiting call leaves the current speaker connected. A third
 offer is declined. Removing an active line resumes the survivor.
 
+### Moderated web phone conferences (ADR-070)
+
+`telnyx_host_conference` is an admin-only employee switch.
+`connect.channel.telnyx_prepare_conference` validates the answered browser,
+the explicit routing company and the installation before reserving a
+one-time consultation code. The channel's `telnyx_hosted` flag selects a
+six-seat conference. The second browser leg is the host. A signed
+participant join on the expected room and leg binds the conference SID.
+Only then can Odoo replace the caller's TeXML. The normal two-party
+consultation remains separate. Ignore guest exits for room lifetime and
+exclude hosted calls from transfer outcomes.
+
 ### Consultation and external transfer (ADR-070)
 
 An active, owned incoming WebRTC channel reserves a single-use dial code

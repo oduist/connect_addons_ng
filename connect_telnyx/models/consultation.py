@@ -9,6 +9,7 @@ from uuid import uuid4
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError
 
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 from .queue_agent import SIGNED_DOMAIN
 from .texml_response import Dial, VoiceResponse
 
@@ -38,6 +39,10 @@ class ConsultUser(models.Model):
     telnyx_external_transfer = fields.Boolean(
         string='Allow external transfers', groups=ADMIN,
         help='Allow blind and attended transfers to international numbers. Carrier charges apply.')
+    telnyx_host_conference = fields.Boolean(
+        'Host conferences', groups=ADMIN, copy=False,
+        help='Let this employee move their own incoming call to a moderated conference. '
+             'External invitations also require external transfer permission. Telnyx charges may apply.')
 
 
 class ConsultCall(models.Model):
@@ -63,6 +68,8 @@ class ConsultChannel(models.Model):
     telnyx_consult_peer = fields.Many2one('connect.channel', groups=ADMIN, readonly=True, copy=False)
     telnyx_consult_room = fields.Char(groups=ADMIN, readonly=True, copy=False)
     telnyx_conference_sid = fields.Char(groups=ADMIN, readonly=True, copy=False)
+    telnyx_hosted = fields.Boolean(groups=ADMIN, readonly=True, copy=False)
+    telnyx_guests = fields.Json(groups='base.group_no_one', readonly=True, copy=False)
     telnyx_consult_checks = fields.Integer(groups=ADMIN, readonly=True, copy=False)
     telnyx_consult_stage = fields.Selection([
         ('dialing', 'Dialing'), ('waiting', 'Waiting for recipient'),
@@ -151,6 +158,32 @@ class ConsultChannel(models.Model):
                 raise AccessError('Select an employee in an active company.')
         elif not source._external_transfer_cid(number):
             return False
+        return source._reserve_consultation(number)
+
+    def _may_host(self):
+        actor = self.called_pbx_user
+        settings = self.env['connect.settings'].sudo()
+        return bool(actor and actor.active and actor.telnyx_host_conference and actor.user.active
+                    and not actor.telnyx_practice and actor.telnyx_client_enabled
+                    and actor.user == self.called_user and actor.telnyx_client_username
+                    and self.telnyx_capture_verified and self.call.telnyx_logged
+                    and self.call._telnyx_route_company() in actor.user.company_ids
+                    and settings.get_param('telnyx_verify_requests')
+                    and settings.get_param('telnyx_account_sid')
+                    and settings._telnyx_binding_state() == 'ready')
+
+    @api.model
+    def telnyx_prepare_conference(self, channel_sid):
+        if not isinstance(channel_sid, str) or not 1 <= len(channel_sid) <= 512:
+            raise AccessError('Select your current browser call.')
+        source = self._telnyx_browser_leg({'channel_sid': channel_sid})
+        if (not source or not source._active_operator() or not source._may_host()
+                or source.call._telnyx_route_company() not in self.env.companies):
+            raise AccessError('Hosting requires an authorized incoming line in an active company.')
+        return source._reserve_consultation(False, hosted=True)
+
+    def _reserve_consultation(self, number, hosted=False):
+        source = self
         source._consult_lock()
         if not source._active_operator() or source.telnyx_forward_status:
             return False
@@ -167,7 +200,8 @@ class ConsultChannel(models.Model):
                       'telnyx_consult_deadline': fields.Datetime.now() + timedelta(seconds=45),
                       'telnyx_consult_stage': 'dialing', 'telnyx_consult_parent': False,
                       'telnyx_consult_peer': False, 'telnyx_consult_room': False,
-                      'telnyx_conference_sid': False, 'telnyx_consult_checks': 0})
+                      'telnyx_conference_sid': False, 'telnyx_consult_checks': 0,
+                      'telnyx_hosted': hosted, 'telnyx_guests': False})
         return code
 
     @api.model
@@ -193,7 +227,11 @@ class ConsultChannel(models.Model):
             return hangup.to_xml()
         number = source.telnyx_consult_number
         target = source._transfer_employee(number)
-        if target and target.user.company_id in actor.user.company_ids:
+        if source.telnyx_hosted:
+            if not source._may_host() or request.get('CallStatus') in CALL_END_STATUSES:
+                return hangup.to_xml()
+            number = 'Conference'
+        elif target and target.user.company_id in actor.user.company_ids:
             response = source._telnyx_transfer_dial(target, consulting=True)
         elif source._external_transfer_cid(number):
             response = source._external_transfer_dial(number, consulting=True)
@@ -203,12 +241,19 @@ class ConsultChannel(models.Model):
         self.env['connect.call']._on_telnyx_call_status(dict(request, Called=number, To=number))
         parent = self.sudo().search([('sid', '=', request['CallSid'])], limit=1)
         if (not parent or not parent.call or parent.caller_pbx_user != actor
+                or parent.status in CALL_END_STATUSES or parent.parent_channel
                 or parent.call == source.call or parent.call.telnyx_consult_source):
             return hangup.to_xml()
         source.telnyx_consult_parent = parent
         source.call.telnyx_consultation_id = parent.call
         parent.call.write({'telnyx_consult_source': source.call.id,
                            'routing_company_id': source.call.company_id.id})
+        if source.telnyx_hosted:
+            source.write({'telnyx_consult_room': 'connect-' + uuid4().hex,
+                          'telnyx_consult_stage': 'waiting', 'telnyx_consult_peer': parent.id,
+                          'telnyx_consult_deadline': fields.Datetime.now() + timedelta(seconds=25),
+                          'telnyx_forward_status': 'requested'})
+            return source._conference_texml(recipient=True).to_xml()
         if not response:
             parent.call.telnyx_route_reason = 'busy' if target._telnyx_dnd_active() else 'unreachable'
             source.telnyx_consult_stage = 'failed'
@@ -280,8 +325,10 @@ class ConsultChannel(models.Model):
         attrs = settings._telnyx_dial_recording(
             self.called_pbx_user.record_calls or self.telnyx_consult_peer.called_pbx_user.record_calls,
             'record-from-start')
-        dial.conference(self.telnyx_consult_room, startConferenceOnEnter=not recipient,
-                        endConferenceOnExit=True, beep=False, maxParticipants=2,
+        if self.telnyx_hosted:
+            attrs['participantLabel'] = 'host' if recipient else 'caller'
+        dial.conference(self.telnyx_consult_room, startConferenceOnEnter=self.telnyx_hosted or not recipient,
+                        endConferenceOnExit=True, beep=self.telnyx_hosted, maxParticipants=6 if self.telnyx_hosted else 2,
                         statusCallback=urljoin(base, f'telnyx/webhook/consultation/{self.id}'),
                         statusCallbackMethod='POST', statusCallbackEvent='start end join leave', **attrs)
         response.append(dial)
@@ -292,6 +339,8 @@ class ConsultChannel(models.Model):
     def telnyx_complete_consultation(self, payload):
         source = self._owned_consultation(payload, active=True)
         source._consult_lock()
+        if source.telnyx_hosted:
+            raise UserError('A hosted conference cannot be transferred.')
         peer = source._live_consult_peer()
         if (not peer or source.telnyx_consult_stage != 'dialing' or source.telnyx_forward_status
                 or not source._active_operator()
@@ -384,8 +433,14 @@ class ConsultChannel(models.Model):
         if (not parent or not peer or stage in IDLE
                 or (source.telnyx_conference_sid and conference and conference != source.telnyx_conference_sid)):
             return
+        if source.telnyx_hosted and (
+                not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', conference or '')
+                or params.get('AccountSid') not in (
+                    None, source.env['connect.settings'].get_param('telnyx_account_sid'))):
+            return
         if event == 'participant-join' and stage == 'waiting' and sid == peer.sid:
             if (source.telnyx_consult_deadline < fields.Datetime.now()
+                    or (source.telnyx_hosted and (not source._may_host() or peer.status in CALL_END_STATUSES))
                     or parent.status != 'in-progress' or source.status != 'in-progress'):
                 source._cancel_conference()
                 return

@@ -755,6 +755,8 @@ class User(models.Model):
             return {}
         return {
             'practice': employee.telnyx_practice,
+            **({'hostConference': True} if not employee.telnyx_practice
+               and employee.sudo().telnyx_host_conference else {}),
             **({'micFilter': employee.sudo().telnyx_mic_filter} if not employee.telnyx_practice
                and employee.sudo().telnyx_mic_filter in ('on', 'off') else {}),
             **({'saveQuality': True} if not employee.telnyx_practice

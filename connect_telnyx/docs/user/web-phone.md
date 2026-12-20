@@ -78,6 +78,16 @@ the call is still connected before retrying. For external transfers, your admini
 You can then search accessible contacts with an international phone number
 or enter a full number starting with +. External calls can incur charges.
 
+### Stay on a conference
+
+With hosting enabled, open **Second call** on an answered incoming line
+and choose **Start conference**. Let the caller know before moving them
+and explain whether the conference will be recorded. Wait for the caller
+and your own line to appear. If the second line fails before the move,
+resume the original line. Hanging up as the host ends the conference for
+everyone. Use **Complete transfer** only when you intend to leave a normal
+consultation.
+
 ### Consult before transferring
 
 On an incoming customer call, use **Second call** and dial the colleague.
