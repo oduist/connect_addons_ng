@@ -8,6 +8,7 @@
                 <field name="assistant_id"/>
                 <field name="name"/>
                 <field name="sid"/>
+                <field name="is_main"/>
                 <field name="model_name"/>
                 <field name="voice"/>
                 <button name="action_new_test" type="object" string="New Test" class="btn-primary" invisible="not active"/>
@@ -28,7 +29,7 @@
                     <field name="active" invisible="1"/>
                     <h1><field name="name"/></h1>
                     <group>
-                        <group><field name="assistant_id"/><field name="sid"/></group>
+                        <group><field name="assistant_id"/><field name="sid"/><field name="is_main"/></group>
                         <group><field name="model_name"/><field name="voice"/></group>
                     </group>
                     <separator string="Tests"/>
@@ -46,7 +47,9 @@
                 <field name="version_id"/>
                 <field name="duration_limit"/>
                 <field name="state" widget="badge" decoration-success="state == 'passed'"
+                       decoration-warning="state in ['review', 'unverified']"
                        decoration-danger="state in ['failed', 'error']"/>
+                <field name="history_only" optional="hide"/>
                 <field name="write_date"/>
             </list>
         </field>
@@ -62,10 +65,31 @@
                             confirm="Telnyx may charge for this chat. The assistant can invoke its real tools. Run this fictional scenario?"/>
                     <button name="action_refresh_run" type="object" string="Refresh Result" class="btn-primary"
                             invisible="state not in ['pending','starting','running']"/>
+                    <button name="action_check_run_history" type="object" string="Check Run History" class="btn-primary"
+                            invisible="state != 'review' or not test_sid"/>
+                    <button name="action_close_review" type="object" string="Close Review"
+                            invisible="state != 'review'"
+                            confirm="Have you checked the test in Telnyx? This closes the local review without canceling any remote test."/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,running,passed"/>
                 </header>
                 <sheet>
                     <field name="deployment" invisible="1"/>
+                    <field name="history_only" invisible="1"/>
+                    <field name="rollout_eligible" invisible="1"/>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'review'">
+                        <strong class="d-block">Check the test in Telnyx before starting another run.</strong>
+                        <span invisible="not test_sid">Check Run History only reads results. It cannot start a second run.</span>
+                        <span invisible="test_sid">No test ID was confirmed. Look for this reference in the test description.</span>
+                        <field name="request_key" invisible="test_sid" class="d-block mb-0"/>
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="not history_only">
+                        Recovered from Telnyx history. The run does not confirm the exact version.
+                        A new, directly confirmed test is required before changing traffic.
+                    </div>
+                    <div class="alert alert-info" role="status"
+                         invisible="state != 'passed' or history_only or deployment or rollout_eligible">
+                        This earlier result has no configuration snapshot. Run a new test before changing traffic.
+                    </div>
                     <widget name="web_ribbon" title="Rollout active" invisible="not deployment"/>
                     <div class="oe_title">
                         <h1><field name="name" readonly="state != 'draft'" placeholder="Confirm a callback request"/></h1>
@@ -85,8 +109,8 @@
                         <field name="criterion" readonly="state != 'draft'" placeholder="What should count as success?"/>
                         <field name="evaluation" invisible="not evaluation"/>
                     </group>
-                    <separator string="Live traffic" invisible="state != 'passed' and not deployment"/>
-                    <div invisible="state != 'passed' and not deployment">
+                    <separator string="Live traffic" invisible="not rollout_eligible and not deployment"/>
+                    <div invisible="not rollout_eligible and not deployment">
                         <p>The candidate receives the selected share of live traffic. The main version receives the rest.</p>
                         <group>
                             <field name="traffic" readonly="deployment != False"/>

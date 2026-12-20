@@ -1902,8 +1902,9 @@ visit does not change the provider's assessment.
 ## Test a specific assistant version
 
 1. Open **Telnyx → AI Assistants** and click **Versions** on a synced assistant.
-   This refreshes the provider catalog. Unavailable versions disappear from
-   active choices and stay linked to historical tests.
+   The catalog keeps Telnyx's newest-first order. Check **Main version**
+   to see which version currently receives ordinary traffic. Unavailable
+   versions disappear from active choices and stay linked to historical tests.
 2. Select **New Test** on a version. Give the simulated customer a fictional
    request, state what counts as success and set a limit of 1–600 seconds.
 3. **Run Web Chat Test** creates a Telnyx test and runs it against that exact
@@ -1913,9 +1914,28 @@ visit does not change the provider's assessment.
    Odoo keeps the verdict and rubric statuses. Review the conversation in
    Telnyx. Duplicate the test for another attempt or a different target.
 
+### Recover an interrupted test
+
+Odoo saves the request before contacting Telnyx and confirms the test ID
+before starting a paid chat. If **Check in Telnyx** remains after a refresh,
+avoid duplicating the test. If the ID is missing, look for the displayed
+reference in the test description in Telnyx. Odoo cannot start a chat
+without first saving the test ID.
+
+With a confirmed ID use **Check Run History**. It only reads data and
+requires the original test settings and one matching run. If the history
+is missing or ambiguous, verify the outcome in Telnyx. **Close Review**
+closes the local check without canceling a remote test or recording a pass.
+History can restore a verdict. It cannot prove which version was used.
+The history warning remains visible even if the run later passes.
+
 ### Try a candidate on a share of live traffic
 
-A passed test unlocks **Start Limited Rollout**. Review the percentage
+A passed test with a direct execution receipt and an unchanged version
+can unlock **Start Limited Rollout**. Results recovered from history and
+older results without a version check require a new test. Odoo rechecks
+the current main version and the candidate's configuration before
+changing traffic. Review the percentage
 (1–99%, default 5%) before confirming. This affects real traffic. The main
 version receives the rest. Odoo refuses to replace existing rules. **End
 Rollout** checks that the rule and provider revision still match before

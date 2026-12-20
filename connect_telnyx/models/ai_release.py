@@ -1,7 +1,9 @@
 """Administrator-driven version selection, web-chat tests and traffic changes."""
+import json
+import logging
 import uuid
 
-from odoo import api, fields, models, release
+from odoo import api, fields, models, release, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
@@ -9,6 +11,7 @@ if release.version_info[0] >= 19:
 from .ai_results import IDENTIFIER
 
 
+_logger = logging.getLogger(__name__)
 ADMIN = 'connect.group_admin'
 VERSION = 'connect.telnyx.ai.version'
 TEST = 'connect.telnyx.ai.test'
@@ -16,7 +19,8 @@ INTERNAL = object()
 PENDING = ('pending', 'starting', 'running')
 TERMINAL = ('passed', 'failed', 'error')
 RUN_STATES = PENDING + TERMINAL
-PROTECTED = {'test_sid', 'run_sid', 'state', 'evaluation', 'deployment', 'request_key'}
+PROTECTED = {'test_sid', 'run_sid', 'state', 'evaluation', 'deployment', 'request_key',
+             'version_stamp', 'history_only'}
 SCENARIO = {'name', 'version_id', 'scenario', 'criterion', 'duration_limit'}
 
 
@@ -45,7 +49,7 @@ class Assistant(models.Model):
             raise UserError('Remove the associated version tests before deleting this assistant.')
         return super().unlink()
 
-    def _version_catalog(self):
+    def _version_catalog(self, fingerprint=None):
         settings = admin(self)
         sid = identifier(self.sid)
         response = settings._telnyx_api_request('GET', 'ai/assistants/%s/versions' % sid)
@@ -53,7 +57,7 @@ class Assistant(models.Model):
         if not isinstance(versions, list):
             raise ValidationError('Unexpected Telnyx version catalog.')
         catalog = {}
-        for v in versions:
+        for position, v in enumerate(versions, 1):
             if not isinstance(v, dict) or v.get('id') != sid:
                 raise ValidationError('Unexpected assistant in the version catalog.')
             key = identifier(v.get('version_id'))
@@ -67,19 +71,39 @@ class Assistant(models.Model):
                 'name': (v.get('version_name') or key)[:150],
                 'model_name': (v.get('model') or '')[:150],
                 'voice': (voice.get('voice') or '')[:150],
+                'catalog_position': position,
             }
+            if key == fingerprint:
+                # The provider can edit an existing version. Never persist its raw tools.
+                catalog[key]['stamp'] = tools.hmac(self.sudo().env, 'connect.telnyx.test.version', (
+                    settings._telnyx_installation_key(),
+                    json.dumps(v, sort_keys=True, separators=(',', ':'), allow_nan=False)))
         return catalog
+
+    def _release_main(self, catalog):
+        settings = admin(self)
+        sid = identifier(self.sid)
+        main = self._unwrap(settings._telnyx_api_request(
+            'GET', 'ai/assistants/%s' % sid, params={'fetch_dynamic_variables_from_webhook': 'false'}))
+        if (not isinstance(main, dict) or main.get('id') != sid
+                or identifier(main.get('version_id')) not in catalog):
+            raise ValidationError('The main version does not match the catalog. Refresh versions.')
+        return main['version_id']
 
     def action_refresh_versions(self):
         catalog = self._version_catalog()
+        if catalog:
+            main = self._release_main(catalog)
+            for key, data in catalog.items():
+                data['is_main'] = key == main
         versions = self.env[VERSION].with_context(active_test=False, telnyx_release=INTERNAL)
         current = versions.search([('assistant_id', '=', self.id)])
         for row in current:
             data = catalog.pop(row.sid, None) if row.assistant_sid == self.sid else None
             if data:
                 row.write(dict(data, active=True))
-            elif row.active:
-                row.active = False
+            elif row.active or row.is_main:
+                row.write({'active': False, 'is_main': False})
         for key, values in catalog.items():
             versions.create(dict(values, assistant_id=self.id, assistant_sid=self.sid, sid=key))
         return {
@@ -92,7 +116,7 @@ class Assistant(models.Model):
 class AIVersion(models.Model):
     _name = VERSION
     _description = 'Telnyx assistant version'
-    _order = 'sid desc'
+    _order = 'assistant_id, catalog_position, id desc'
 
     assistant_id = fields.Many2one('connect.telnyx.ai_assistant', required=True, index=True, ondelete='cascade')
     assistant_sid = fields.Char(required=True, readonly=True)
@@ -100,6 +124,8 @@ class AIVersion(models.Model):
     name = fields.Char(required=True, readonly=True)
     model_name = fields.Char('Model', readonly=True)
     voice = fields.Char(readonly=True)
+    catalog_position = fields.Integer(readonly=True)
+    is_main = fields.Boolean('Main version', readonly=True)
     active = fields.Boolean(default=True)
     test_ids = fields.One2many(TEST, 'version_id', readonly=True)
 
@@ -144,11 +170,21 @@ class AITest(models.Model):
     request_key = fields.Char(default=lambda self: uuid.uuid4().hex, readonly=True, copy=False)
     test_sid = fields.Char('Telnyx test ID', readonly=True, copy=False)
     run_sid = fields.Char('Telnyx run ID', readonly=True, copy=False)
-    state = fields.Selection([('draft', 'Draft')] + [(s, s.capitalize()) for s in RUN_STATES],
+    state = fields.Selection([('draft', 'Draft'), ('review', 'Check in Telnyx'),
+                              ('unverified', 'Closed without a result')] + [(s, s.capitalize()) for s in RUN_STATES],
                              default='draft', required=True, readonly=True, copy=False)
+    version_stamp = fields.Char(readonly=True, copy=False)
+    history_only = fields.Boolean('Recovered from history', readonly=True, copy=False)
+    rollout_eligible = fields.Boolean(compute='_compute_rollout_eligible')
     evaluation = fields.Text(readonly=True, copy=False)
     traffic = fields.Integer('Candidate traffic (%)', default=5)
     deployment = fields.Json(readonly=True, copy=False)
+
+    @api.depends('state', 'run_sid', 'version_stamp', 'history_only', 'deployment')
+    def _compute_rollout_eligible(self):
+        for row in self:
+            row.rollout_eligible = bool(row.state == 'passed' and row.run_sid and row.version_stamp
+                                        and not row.history_only and not row.deployment)
 
     @api.constrains('name', 'scenario', 'criterion', 'duration_limit', 'traffic')
     def _check_scenario(self):
@@ -162,21 +198,22 @@ class AITest(models.Model):
     def create(self, vals_list):
         rows = super().create(vals_list)
         for row in rows:
-            if row.state != 'draft' or row.test_sid or row.run_sid or row.evaluation or row.deployment:
+            if (row.state != 'draft' or row.test_sid or row.run_sid or row.evaluation
+                    or row.deployment or row.history_only or row.version_stamp):
                 raise AccessError('Test results come from Telnyx.')
             row.with_context(telnyx_release=INTERNAL).request_key = uuid.uuid4().hex
         return rows
 
     def write(self, vals):
         if self.env.context.get('telnyx_release') is not INTERNAL:
-            if (PROTECTED.intersection(vals) or (SCENARIO.intersection(vals) and any(self.mapped('test_sid')))
+            if (PROTECTED.intersection(vals) or (SCENARIO.intersection(vals) and any(r.state != 'draft' for r in self))
                     or ('traffic' in vals and any(self.mapped('deployment')))):
                 raise AccessError('Duplicate the test to change a published scenario or its target.')
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
     def _check_in_use(self):
-        if any(row.deployment or row.state in PENDING for row in self):
+        if any(row.deployment or row.state == 'review' or row.state in PENDING for row in self):
             raise UserError('Keep this test while its run or rollout is active.')
 
     def _lock(self):
@@ -193,36 +230,128 @@ class AITest(models.Model):
     def _record_run(self, data):
         if (not isinstance(data, dict) or data.get('test_id') != self.test_sid
                 or data.get('status') not in RUN_STATES
+                or data.get('destination_version_id', self.version_id.sid) != self.version_id.sid
                 or (self.run_sid and self.run_sid != data.get('run_id'))):
             raise ValidationError('Unexpected Telnyx test result.')
         details = data.get('detail_status') or []
-        lines = ['%s — %s' % (d.get('name', ''), d['status']) for d in details
-                 if isinstance(d, dict) and d.get('status') in RUN_STATES]
+        if (not isinstance(details, list) or len(details) > 1
+                or any(not isinstance(d, dict) or d.get('name') != 'Expected outcome'
+                       or d.get('status') not in RUN_STATES
+                       or (data['status'] == 'passed' and d['status'] != 'passed') for d in details)):
+            raise ValidationError('The provider returned an unexpected or conflicting test criterion.')
+        lines = ['Expected outcome — %s' % d['status'] for d in details]
         self.with_context(telnyx_release=INTERNAL).write({
             'run_sid': identifier(data.get('run_id')), 'state': data['status'],
             'evaluation': '\n'.join(lines)[:2000],
         })
 
+    def _checked_version(self):
+        version = self.version_id
+        if not version.active:
+            raise UserError('This version is no longer available. Refresh the assistant versions.')
+        catalog = self.assistant_id._version_catalog(fingerprint=version.sid)
+        stamp = catalog.get(version.sid, {}).get('stamp')
+        if not stamp or self.version_stamp and stamp != self.version_stamp:
+            raise UserError('The selected version is missing or changed. Refresh versions and run a new test.')
+        return catalog, stamp
+
+    def _template_payload(self):
+        return {
+            'name': self.name, 'instructions': self.scenario, 'telnyx_conversation_channel': 'web_chat',
+            'destination': self.version_id.assistant_sid, 'max_duration_seconds': self.duration_limit,
+            'description': 'Odoo test ' + self.request_key,
+            'rubric': [{'name': 'Expected outcome', 'criteria': self.criterion}],
+        }
+
+    def _check_template(self, response):
+        template = self.assistant_id._unwrap(response)
+        if (not isinstance(template, dict)
+                or (self.test_sid and template.get('test_id') != self.test_sid)
+                or any(template.get(k) != v for k, v in self._template_payload().items())):
+            raise ValidationError('The remote test does not match the approved web chat scenario.')
+        return identifier(template.get('test_id'))
+
     def action_run(self):
         settings = self._lock()
-        version = self.version_id
         if self.run_sid or self.state != 'draft':
             raise UserError('This test was already started. Duplicate it to run it again.')
-        if not version.active or version.sid not in self.assistant_id._version_catalog():
-            raise UserError('This version is no longer available. Refresh the assistant versions.')
-        template = settings._telnyx_api_request('POST', 'ai/assistants/tests', payload={
-            'name': self.name, 'instructions': self.scenario, 'telnyx_conversation_channel': 'web_chat',
-            'destination': version.assistant_sid, 'max_duration_seconds': self.duration_limit,
-            'rubric': [{'name': 'Expected outcome', 'criteria': self.criterion}],
-        }, idempotency_key='test-' + self.request_key)
-        template = self.assistant_id._unwrap(template)
-        if (not isinstance(template, dict) or template.get('destination') != version.assistant_sid
-                or template.get('telnyx_conversation_channel') != 'web_chat'):
-            raise ValidationError('Unexpected target for the Telnyx test.')
-        self.with_context(telnyx_release=INTERNAL).test_sid = identifier(template.get('test_id'))
-        run = settings._telnyx_api_request('POST', 'ai/assistants/tests/%s/runs' % self.test_sid,
-            payload={'destination_version_id': version.sid}, idempotency_key='run-' + self.request_key)
-        self._record_run(self.assistant_id._unwrap(run))
+        _, stamp = self._checked_version()
+        self.with_context(telnyx_release=INTERNAL).write({'version_stamp': stamp, 'state': 'review'})
+        registry, uid, company = self.env.registry, self.env.uid, self.env.company.id
+        local_id, key = self.id, self.request_key
+        installation = settings._telnyx_installation_key()
+
+        @self.env.cr.postcommit.add
+        def start():
+            # Separate commits keep the test ID available after an uncertain run.
+            context = {'allowed_company_ids': [company]}
+            try:
+                with registry.cursor() as cr:
+                    row = api.Environment(cr, uid, context)[TEST].browse(local_id)
+                    sid = row._create_committed_template(key, installation)
+                if sid:
+                    with registry.cursor() as cr:
+                        row = api.Environment(cr, uid, context)[TEST].browse(local_id)
+                        row._run_committed_template(key, installation, sid)
+            except Exception:
+                # A provider exception may contain a scenario or conversation.
+                _logger.warning('Review Telnyx assistant test %d before any further action', local_id)
+
+        return True
+
+    def _dispatch_settings(self, key, installation, sid=False):
+        settings = self._lock()
+        if (self.state != 'review' or not self.version_stamp or self.run_sid
+                or self.request_key != key or self.test_sid != sid
+                or settings._telnyx_installation_key() != installation):
+            return False
+        return settings
+
+    def _create_committed_template(self, key, installation):
+        settings = self._dispatch_settings(key, installation)
+        if settings is False:
+            return False
+        template = settings._telnyx_api_request(
+            'POST', 'ai/assistants/tests', payload=self._template_payload(), idempotency_key='test-' + key)
+        sid = self._check_template(template)
+        self.with_context(telnyx_release=INTERNAL).test_sid = sid
+        return sid
+
+    def _run_committed_template(self, key, installation, sid):
+        settings = self._dispatch_settings(key, installation, identifier(sid))
+        if settings is False:
+            return
+        path = 'ai/assistants/tests/%s' % sid
+        self._check_template(settings._telnyx_api_request('GET', path))
+        self._checked_version()
+        result = settings._telnyx_api_request(
+            'POST', path + '/runs', payload={'destination_version_id': self.version_id.sid},
+            idempotency_key='run-' + key)
+        self._record_run(self.assistant_id._unwrap(result))
+
+    def action_check_run_history(self):
+        settings = self._lock()
+        if self.state != 'review' or not self.test_sid or self.run_sid:
+            raise UserError('Select an unconfirmed run with a verified test ID.')
+        path = 'ai/assistants/tests/%s' % identifier(self.test_sid)
+        self._check_template(settings._telnyx_api_request('GET', path))
+        response = settings._telnyx_api_request('GET', path + '/runs')
+        meta = response.get('meta') if isinstance(response, dict) else None
+        rows = response.get('data') if isinstance(response, dict) else None
+        if (not isinstance(meta, dict) or any(type(meta.get(name)) is not int or meta[name] != 1
+                for name in ('page_number', 'total_pages', 'total_results'))
+                or not isinstance(rows, list) or len(rows) != 1):
+            raise UserError('No unique run was found. Review the test in Telnyx before closing this check.')
+        # History cannot prove which version was supplied with the lost POST.
+        self._record_run(rows[0])
+        self.with_context(telnyx_release=INTERNAL).history_only = True
+        return True
+
+    def action_close_review(self):
+        self._lock()
+        if self.state != 'review' or self.run_sid:
+            raise UserError('Only unconfirmed runs can be closed without a result.')
+        self.with_context(telnyx_release=INTERNAL).state = 'unverified'
         return True
 
     def action_refresh_run(self):
@@ -252,12 +381,14 @@ class AITest(models.Model):
 
     def action_start_rollout(self):
         settings = self._lock()
-        if self.deployment or self.state != 'passed' or not self.run_sid:
-            raise UserError('A passed test and no active rollout are required.')
-        if self.version_id.sid == self.assistant_id.version_id:
+        if not self.rollout_eligible:
+            raise UserError('A passed, directly confirmed version test and no active rollout are required.')
+        catalog, _stamp = self._checked_version()
+        main = self.assistant_id._release_main(catalog)
+        if self.version_id.sid == main:
             raise UserError('Select a candidate version different from the current main version.')
-        if not self.version_id.active or self.version_id.sid not in self.assistant_id._version_catalog():
-            raise UserError('Refresh available versions before routing calls.')
+        if self.assistant_id.version_id and main != self.assistant_id.version_id:
+            raise UserError('The main version has changed. Check and sync the assistant first.')
         path = self._traffic_path()
         if settings._telnyx_api_request('GET', path, allow_missing=True) is not None:
             raise UserError('This assistant already has traffic rules. Manage them in the Telnyx portal.')

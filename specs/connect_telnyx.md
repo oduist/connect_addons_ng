@@ -1757,16 +1757,27 @@ intake details directly on the matching lead (ADR-082).
 
 The administrator-only models `connect.telnyx.ai.version` and
 `connect.telnyx.ai.test` track a minimal provider catalog and one web-chat
-run per scenario. The Versions action reads the assistant's `versions`
-endpoint, archives missing rows and retains historical foreign keys. A
-test locks its row, rechecks the target and submits a rubric to
+run per scenario. The Versions action preserves the provider order via
+`catalog_position` and marks `is_main` from the assistant fetched with
+dynamic callbacks disabled. Archive missing rows and keep historical
+foreign keys. A test locks its row, binds an installation-specific keyed
+`version_stamp` to the canonical candidate settings and commits `review`
+before submitting a rubric to
 `ai/assistants/tests` and a pinned `destination_version_id` to its `runs`
-endpoint. The client sends per-operation idempotency keys. Reconcile
-ambiguous provider results before retrying. Run updates must match both
-IDs. The verdict and bounded criterion statuses are retained. The API
-does not ingest test transcripts or assistant tool payloads.
+endpoint. Commit the verified template ID before the second POST.
+Read back the exact web chat, destination, duration, description marker,
+scenario and rubric and recheck the version before executing. Each POST
+has its own idempotency key. A refresh never repeats a POST. Verify both
+IDs before updating an existing run. Persist verdicts and fixed criterion
+statuses, never transcripts, logs or raw tool settings.
 
-Only a passed run can explicitly create a limited `canary-deploys` rule.
+For lost execution receipts `action_check_run_history` requires the exact
+template and one unambiguous provider run. Retain `history_only` on all
+later reads. `action_close_review` ends local review as `unverified`.
+
+Only a direct pass with unchanged configuration can explicitly create a
+limited `canary-deploys` rule. Recheck the live main version first.
+Recovered runs and legacy tests without a stamp cannot start a rollout.
 Only a GET 404 indicates no rule. Check the entire rule and provider
 revision before DELETE. The provider has no atomic compare-and-delete
 here. General assistant synchronization never starts tests or rollouts.

@@ -17,3 +17,29 @@ Before ending a rollout compare the remote assistant, entire rules and
 revision with the verified response recorded here. Leave ambiguous states
 for an administrator to reconcile. The remaining percentage stays on the
 main version. Never promote a version or change traffic on general Sync.
+
+## Commit separate receipts for creation and execution
+
+Creating a test and starting a potentially billable run are two different
+requests. The provider's idempotency window is finite. Persist a local
+review state before either request and the verified test ID before the
+run. Never send either request again on refresh. Close an unresolved review
+explicitly after checking the portal. A missing template receipt cannot
+trigger the run.
+
+[Run history](https://developers.telnyx.com/api-reference/assistants/get-test-run-history-for-a-specific-test)
+identifies a test and execution, but does not attest to the
+[destination version sent at execution](https://developers.telnyx.com/api-reference/assistants/trigger-a-manual-test-run).
+An exact single match can restore its verdict for administrative review.
+It cannot authorize a rollout. Require a direct receipt and unchanged
+configuration for traffic changes. Bind the approved remote version to
+the installation with a keyed digest of the complete, canonical catalog
+entry. Persist neither prompts nor remote tool settings in the catalog.
+Older runs without this evidence remain readable. Preserve the ability to
+end a previously verified deployment.
+
+Keep the provider's [newest-first order](https://developers.telnyx.com/api-reference/assistants/get-all-versions-of-an-assistant).
+The observed creation timestamp was shared by all versions of an assistant.
+Neither that timestamp nor lexical ID order identifies its main version.
+Verify the current main version separately before a traffic change, with
+dynamic variable callbacks disabled.
