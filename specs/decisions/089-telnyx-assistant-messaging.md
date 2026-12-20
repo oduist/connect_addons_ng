@@ -121,3 +121,10 @@ conversation is paused, then explicitly return it to AI. A separate action
 prevents an access revocation from unexpectedly starting automated replies.
 Never take control of a pause placed by an unrelated operator. Discard local
 assignments on disconnect. Revoking access never deletes provider history.
+
+During a partial registry rebuild, stored access rules can precede their
+Telnyx fields. While the provider fields are missing, restrict the ledger
+to untyped messages without a provider ID. All private media, WhatsApp
+and operator receipts are typed at creation. Never return an unrestricted
+domain because a provider field is not loaded. The full registry retains
+the normal company and call-participant checks.

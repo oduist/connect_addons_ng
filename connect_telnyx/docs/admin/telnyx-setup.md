@@ -4,6 +4,8 @@ When updating an existing database, upgrade `connect_telnyx` before running
 core-only tests or a separate Connect upgrade. This installs the default
 values for new employees and settings even while Odoo is loading the core
 module. Existing phone settings and routing choices are preserved.
+Private message receipts stay hidden during a core-only registry rebuild.
+Once the full application loads, the usual company and call permissions apply.
 
 ## Prerequisites
 

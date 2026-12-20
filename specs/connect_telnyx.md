@@ -44,6 +44,11 @@ partial registry loading. The helper does not update existing rows or set
 credentials. Keep any future required columns covered by the shared defaults
 test (ADR-032).
 
+If installed message rules load before their Telnyx fields, each permits
+only untyped records without a provider ID. A pending typed receipt remains
+private even without a delivery identifier. Once the registry includes
+Telnyx, normal company and call-participant rules apply (ADR-089).
+
 The exten dst-Reference mechanics, the callflow language list and the
 E.164 caller-ID constraint are deliberate copies of the
 Twilio/FreeSWITCH counterparts — **no shared mixin**; fixes must be

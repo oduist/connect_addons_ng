@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <!-- A core-only registry can still see installed provider rules. Private
+         receipts always have a type, including those awaiting a provider ID. -->
     <record id="rule_telnyx_service_messages" model="ir.rule">
         <field name="name">Service media receipts follow the original call</field>
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="domain_force">(
+            [('message_type', '=', False), ('message_sid', '=', False)]
+            if 'telnyx_service_call_id' not in user.env['connect.message'] else
             ['|', ('telnyx_service_call_id', '=', False),
              ('telnyx_service_call_id.company_id', 'in', company_ids)]
             if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else
@@ -18,6 +22,8 @@
         <field name="name">AI initiation receipts in selected companies</field>
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="domain_force">(
+            [('message_type', '=', False), ('message_sid', '=', False)]
+            if 'telnyx_whatsapp_company' not in user.env['connect.message'] else
             ['|', ('telnyx_whatsapp_company', '=', False), ('telnyx_whatsapp_company', 'in', company_ids)]
             if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
             else [('telnyx_whatsapp_company', '=', False)]
@@ -27,6 +33,8 @@
         <field name="name">Private operator receipts in selected companies</field>
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="domain_force">(
+            [('message_type', '=', False), ('message_sid', '=', False)]
+            if 'telnyx_operator_company' not in user.env['connect.message'] else
             ['|', ('telnyx_operator_company', '=', False), ('telnyx_operator_company', 'in', company_ids)]
             if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
             else [('telnyx_operator_company', '=', False)]
