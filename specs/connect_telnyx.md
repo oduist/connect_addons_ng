@@ -2135,7 +2135,9 @@ route reads or sends a document. `telnyx_open_verified` revalidates the
 employee, active leg, company, phone, bridge, record identity and record rules
 before consuming a one-use grant. Expire after three rejected attempts,
 five minutes total or 60 seconds after acceptance, whichever comes first.
-Cancellation and hangup erase pending data. The five-minute cleanup removes
+Cancellation and hangup erase pending data. If a number card closes during
+submission, the still-resolving ORM request uses its late reference to
+cancel the check. The five-minute cleanup removes
 stale requests and hour-old rate counters. Neutralization erases any challenges.
 
 ### Contact line checks (ADR-098)

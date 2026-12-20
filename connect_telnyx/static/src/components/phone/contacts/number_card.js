@@ -8,6 +8,7 @@ import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog
 import { useService } from "@web/core/utils/hooks"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { _t } from "@web/core/l10n/translation"
+import { beginCheck } from "./verification"
 
 export class NumberCard extends Component {
     static template = "connect_telnyx.NumberCard"
@@ -21,11 +22,11 @@ export class NumberCard extends Component {
         this.state = useState({card: this.props.card, check: null, working: false, notice: "",
             channel: this.props.card.verifyChannels?.[0] || "sms"})
         this.channelNames = {sms: _t("SMS"), whatsapp: _t("WhatsApp"), call: _t("Voice call")}
-        const orm = this.env.services.orm
+        this.verificationOrm = this.env.services.orm
         onWillDestroy(() => {
             this.closed = true
             const ref = this.state.check?.reference
-            if (ref) orm.call("connect.user", "telnyx_cancel_verification", [ref]).catch(() => {})
+            if (ref) this.verificationOrm.call("connect.user", "telnyx_cancel_verification", [ref]).catch(() => {})
         })
         this.title = _t("Number details")
     }
@@ -99,22 +100,8 @@ export class NumberCard extends Component {
             title: _t("Confirm access to the caller's phone"),
             body: consent[channel] + " " + _t("Telnyx may charge for delivery. Never ask for the code."),
             confirmLabel: confirmLabel[channel],
-            confirm: async () => {
-                if (this.closed || this.state.working || this.state.check) return
-                this.state.working = true
-                try {
-                    const check = await this.orm.call("connect.user", "telnyx_begin_verification",
-                        [partner, doc.key, target, true, channel])
-                    if (this.closed) {
-                        await this.orm.call("connect.user", "telnyx_cancel_verification", [check.reference])
-                        return
-                    }
-                    this.state.check = {...check, label: doc.label, method: this.channelNames[channel]}
-                    this.state.notice = ""
-                } finally {
-                    this.state.working = false
-                }
-            },
+            confirm: () => beginCheck(this, partner, doc, target, channel),
+            cancel: () => {},
         })
     }
 

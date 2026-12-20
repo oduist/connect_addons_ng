@@ -303,7 +303,8 @@ class VerificationLeg(models.Model):
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         settings.flush_recordset(['write_date'])
         self.env.cr.execute(
-            'UPDATE connect_settings SET write_date = write_date WHERE id = %s', [settings.id])
+            'UPDATE connect_settings SET write_date = write_date WHERE id = %s', [settings.id],
+            log_exceptions=False)
         if self.env.cr.rowcount != 1:
             raise UserError(SETUP)
         self._verification_limits(phone)

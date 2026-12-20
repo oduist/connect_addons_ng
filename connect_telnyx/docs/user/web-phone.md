@@ -309,7 +309,9 @@ through HR. The counters refresh after you close a form.
    Your usual document permissions still apply. The customer does not
    receive a file or a link to the record.
 
-Use **Cancel check** if the caller changes their mind. The code expires
+Choose **Cancel** to decline delivery. After requesting the code, use
+**Cancel check** or close **Number details** to withdraw the request.
+Cancellation cannot recall a message or call already sent. The code expires
 within five minutes. After three incorrect attempts, a transfer or the
 end of the call, the old check cannot open the record. If the number is
 shared, the person cannot receive a private code or the check fails, use your
