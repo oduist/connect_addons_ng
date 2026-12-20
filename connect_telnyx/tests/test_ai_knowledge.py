@@ -34,6 +34,20 @@ class TestTelnyxKnowledge(TelnyxAssistantCommon):
     def _find(self, query='brake inspection'):
         return self.assistant._execute_tool('search_approved_answers', {'query': query}, self.sid)
 
+    def test_phone_match_reflects_pending_contact_changes(self):
+        country = self.env.ref('base.uk')
+        number = '+447700900936'
+        first, second = self.env['res.partner'].create([
+            {'name': 'First buyer', 'phone': number, 'country_id': country.id},
+            {'name': 'Second buyer', 'country_id': country.id},
+        ])
+        match = self.assistant._strict_partner_match
+        self.assertEqual(match(number, self.env.company), (first, 1))
+        second.phone = number
+        self.assertEqual(match(number, self.env.company)[1], 2)
+        first.phone = False
+        self.assertEqual(match(number, self.env.company), (second, 1))
+
     def test_only_published_answers_are_available_and_edits_require_approval(self):
         self.assertEqual(self._find()['answers'], [])
         self.article.action_publish()

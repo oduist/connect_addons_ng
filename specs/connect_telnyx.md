@@ -1859,6 +1859,9 @@ approval. A partial PostgreSQL GIN index on published text supports a
 bounded, parameterized search. The existing authenticated
 `search_approved_answers` tool uses the matched call, routed company and
 initial language. No caller-supplied identity or language is accepted.
+Shared partner matching flushes pending phone edits before Odoo evaluates
+the SQL-backed phone search. Adding or removing a duplicate takes effect
+within the transaction, including during a sales status check.
 Only titles and answers of up to five eligible articles enter the result.
 
 Public documents are a separate assistant-wide option. Validate selected
