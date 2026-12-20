@@ -9,7 +9,7 @@ import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
 import {Participants} from "./participants"
 import {forgetRoom, runRoomCommand, watchRoom} from "./hosted"
-import {checkSupervision, coachReference, forgetSupervision, respondToSupervision} from "./supervision"
+import {answerWithApproval, checkSupervision, isCoachInvite, forgetSupervision, respondToSupervision} from "./supervision"
 import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
 import {MiniPhone} from "./mini"
 import {startPhoneTabs} from "./tab_controls"
@@ -713,7 +713,7 @@ export class Phone extends Component {
                     line.accepted = true
                     line.started = Date.now()
                     startQuality(this, line)
-                    if (!coachReference(line)) watchRecording(this, line)
+                    if (!isCoachInvite(line)) watchRecording(this, line)
                     checkSupervision(this, line)
                     if (line === this.session) {
                         this.state.inIncoming = false
@@ -741,6 +741,10 @@ export class Phone extends Component {
         this.notification.add(_t("Could not confirm the change. Check the supervision notice."), {type: "warning"})
     }
 
+    supervisorAnswerUnavailable() {
+        this.notification.add(_t("Could not confirm employee approval. The call was not answered."), {type: "warning"})
+    }
+
     _showLines() {
         const second = this.lines.other
         this.state.roomStage = this.session?.room?.stage || null
@@ -751,7 +755,7 @@ export class Phone extends Component {
         } : null
         this.state.hasConsultation = Boolean(second && this.consultation)
         this.state.canForward = Boolean(this.session?.accepted && this.session.incoming &&
-                                        this.session.sid && !coachReference(this.session) && !second)
+                                        this.session.sid && !isCoachInvite(this.session) && !second)
     }
 
     _activate(line) {
@@ -806,13 +810,15 @@ export class Phone extends Component {
         const next = this.lines.other
         if (!next || this.state.handoff) return
         return withHeldLine(this, async () => {
-            if (next !== this.lines.other || !this._activate(next)) return
-            if (next.accepted) {
-                if (next.held) await toggleHold(this)
-                else syncHold(this, next, false)
-            } else {
-                this._onClickAcceptIncoming()
+            if (next !== this.lines.other) return
+            if (!next.accepted) {
+                return answerWithApproval(this, next, () => {
+                    if (next === this.lines.other && this._activate(next)) this._answerLine(next)
+                })
             }
+            if (!this._activate(next)) return
+            if (next.held) await toggleHold(this)
+            else syncHold(this, next, false)
         })
     }
 
@@ -1015,9 +1021,9 @@ export class Phone extends Component {
         } else {
             this.state.isDisplayLastState = this.state.isDisplay
             this._activate(line)
-            if (!coachReference(line) && line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
+            if (!isCoachInvite(line) && line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
         }
-        if (coachReference(line)) checkSupervision(this, line)
+        if (isCoachInvite(line)) checkSupervision(this, line)
         // A webhook may see contacts hidden from this employee.
         if (!this.practice) this._resolveCaller(line)
     }
@@ -1497,6 +1503,11 @@ export class Phone extends Component {
     _onClickAcceptIncoming() {
         if (!this.session || !this.state.inIncoming) return
         const line = this.session
+        return answerWithApproval(this, line, () => this._answerLine(line))
+    }
+
+    _answerLine(line) {
+        if (this.session !== line || !this.state.inIncoming || line.ended || line.accepted) return
         this.state.inIncoming = false
         this.state.phone_status = this.status.connecting
         const failed = () => {

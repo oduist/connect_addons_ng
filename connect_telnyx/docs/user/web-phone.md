@@ -95,7 +95,10 @@ two people. End supervision before transferring or starting a conference.
 
 Supervisors use **Telnyx → Live supervision** to select an eligible
 employee and a mode. After approval, answer the separate incoming call on
-your own web phone. Hang up that line to leave. If a stop is unconfirmed,
+your own web phone. Connect checks the employee's approval again when you
+press **Answer** or **Hold and answer**. If the check fails, the phone
+leaves the conversation private. Decline any remaining invitation and
+check the supervision board. Hang up that line to leave. If a stop is unconfirmed,
 hang up on the supervisor phone and check the connection status.
 
 ### Stay on a conference

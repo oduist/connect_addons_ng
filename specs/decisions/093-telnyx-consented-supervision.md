@@ -43,3 +43,13 @@ when available and [end only the supervisor leg](https://developers.telnyx.com/a
 Use an independent carrier time limit. Do not report a successful hangup
 without confirmation. Do not rely on the microphone controls for routing
 a whisper. Verify audibility with three consenting people before rollout.
+
+## Delayed supervisor invitations
+
+The employee can withdraw approval between ringing and pickup. A displayed
+notice can already be stale, particularly when the provider did not return
+a separate call ID. Require a fresh check of the supervisor's reference
+at manual pickup, including a waiting second line. Decline to open media
+on a missing approval, an ambiguous header or an inconclusive check.
+An unverified header by itself must never hang up a call. Keep ordinary
+incoming calls independent of the supervision service.

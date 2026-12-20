@@ -17,8 +17,11 @@ export class TelnyxLine {
         this.held = false
         this.micMuted = false
         this.started = null
-        this.headers = new Map((call.options.customHeaders || []).map(header =>
-            [(header.name || '').replace(/^[xX]-/, ''), header.value]))
+        const headers = (call.options.customHeaders || []).map(header =>
+            [(header.name || '').replace(/^[xX]-/, ''), header.value])
+        this.headers = new Map(headers)
+        // A Map would silently keep the last of two identical SIP headers.
+        this.coachHeaders = headers.filter(([name]) => name.toLowerCase() === 'connect-coach')
         this.number = number || this.headers.get('From') || call.options.remoteCallerNumber || ''
         this.callerId = {phoneNumber: this.number}
         this.isPartner = false

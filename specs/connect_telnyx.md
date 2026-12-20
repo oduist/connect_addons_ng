@@ -1071,6 +1071,13 @@ identifiers must neither trigger another dial nor end a principal leg.
 Open sessions block transfers. The SIP reference selects the supervisor
 phone notice. Only a previously verified supervisor line can automatically
 disconnect when its session stops. The phone never auto-answers this leg.
+Keep duplicate SIP hints visible to the validator. At manual pickup,
+`answerWithApproval` requires one well-formed reference, a fresh
+`supervisor_line` result for that request and mode, and a still-ringing
+line. A stale board, a changed request or an inconclusive check within
+five seconds cannot start audio. Verify waiting calls before selecting
+the second line so that a failed check can restore the original caller.
+Ordinary calls retain synchronous pickup without this RPC.
 
 ### Moderated web phone conferences (ADR-070)
 

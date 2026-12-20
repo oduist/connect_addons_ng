@@ -2,9 +2,18 @@
 
 const MODEL = "connect.telnyx.supervision"
 
+function coachHeaders(line) {
+    return line.coachHeaders || [...line.headers].filter(([name]) => name.toLowerCase() === "connect-coach")
+}
+
+export function isCoachInvite(line) {
+    return coachHeaders(line).length > 0
+}
+
 export function coachReference(line) {
-    const value = [...line.headers].find(([name]) => name.toLowerCase() === "connect-coach")?.[1]
-    return /^[a-zA-Z0-9_-]{32}$/.test(value || "") ? value : null
+    const hints = coachHeaders(line)
+    const value = hints.length === 1 && hints[0][1]
+    return typeof value === "string" && /^[a-zA-Z0-9_-]{32}$/.test(value) ? value : null
 }
 
 function present(phone, line, notice) {
@@ -20,7 +29,7 @@ function schedule(phone, line) {
 export async function checkSupervision(phone, line) {
     if (phone.practice || !line?.incoming || line.ended || line.answeringRequest) return
     const reference = coachReference(line)
-    if (!reference && (!line.accepted || !line.sid)) return
+    if (!reference && (isCoachInvite(line) || !line.accepted || !line.sid)) return
     const key = reference || line.sid
     const method = reference ? "supervisor_line" : "supervision_notice"
     const token = line.noticeRequest = {}
@@ -40,6 +49,35 @@ export async function checkSupervision(phone, line) {
         if (line.assistance) present(phone, line, {...line.assistance, stale: true})
     }
     schedule(phone, line)
+    return line.assistance
+}
+
+// Check again at pickup. The employee may have stopped supervision after
+// the phone started ringing, even if the invitation is still on screen.
+export async function answerWithApproval(phone, line, answer) {
+    if (line.ended || line.accepted || line.checkingInvite || line.answeringRequest) return
+    if (!isCoachInvite(line)) return answer()
+    line.checkingInvite = true
+    const previous = line.assistance
+    let timer
+    try {
+        const notice = coachReference(line) && await Promise.race([
+            checkSupervision(phone, line),
+            new Promise(resolve => { timer = setTimeout(() => resolve(null), 5000) }),
+        ])
+        if (line.ended || line.accepted || line.answeringRequest) return
+        if (notice?.host && notice === line.assistance && !notice.stale &&
+            Number.isInteger(notice.id) && notice.id > 0 &&
+            ["joining", "active", "unknown"].includes(notice.state) &&
+            ["monitor", "whisper", "barge"].includes(notice.mode) &&
+            (!previous || (notice.id === previous.id && notice.mode === previous.mode))) {
+            return answer()
+        }
+        phone.supervisorAnswerUnavailable()
+    } finally {
+        clearTimeout(timer)
+        line.checkingInvite = false
+    }
 }
 
 export async function respondToSupervision(phone, action) {

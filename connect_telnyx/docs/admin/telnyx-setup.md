@@ -1053,6 +1053,14 @@ request or active connection blocks transfers until supervision ends.
 Supervisors see their own requests and administrators see their active
 companies. The journal cannot be edited from the UI.
 
+The supervisor phone checks approval again at pickup, including a waiting
+second call. Preserve the single `X-Connect-Coach` SIP header on that leg.
+Test revocation while it rings. The phone must withhold audio if approval
+has ended, the reference is malformed or the server cannot confirm access.
+Pilot with a direct browser credential and verify the header reaches the
+browser. A stripped header makes the invitation indistinguishable from an
+ordinary incoming call.
+
 Telnyx omits normal progress callbacks on a
 [supervised call](https://developers.telnyx.com/api-reference/texml-rest-commands/initiate-an-outbound-call).
 Odoo checks its separate call ID when available. A missing ID or an

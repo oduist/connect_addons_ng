@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {checkSupervision, coachReference, forgetSupervision, respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
+import {answerWithApproval, checkSupervision, coachReference, forgetSupervision, isCoachInvite, respondToSupervision} from '../static/src/components/phone/phone/supervision.js'
+import {TelnyxLine} from '../static/src/components/phone/phone/lines.js'
 
 function setup() {
     const calls = []
@@ -15,6 +16,83 @@ function setup() {
     }
     return {calls, phone, notice, line}
 }
+
+function ringing(...references) {
+    const {phone} = setup()
+    const counts = {answers: 0, checks: 0, warnings: 0}
+    const customHeaders = references.map(value => ({name: 'X-Connect-Coach', value}))
+    const line = new TelnyxLine({direction: 'inbound', options: {customHeaders}}, {})
+    phone.session = line
+    phone.supervisorAnswerUnavailable = () => ++counts.warnings
+    phone.notice = {id: 42, mode: 'whisper', state: 'joining'}
+    phone.orm.call = async (_, method) => {
+        assert.equal(method, 'supervisor_line')
+        counts.checks++
+        return phone.notice
+    }
+    const take = () => answerWithApproval(phone, line, () => ++counts.answers)
+    return {phone, line, take, counts}
+}
+
+test('revocation after ringing is checked before a supervisor can answer', async () => {
+    const {phone, line, take, counts} = ringing('a'.repeat(32))
+    await checkSupervision(phone, line)
+    assert.equal(line.assistance.host, true)
+    phone.notice = false
+    await take()
+    assert.equal(line.ended, true)
+    assert.deepEqual(counts, {checks: 2, answers: 0, warnings: 0})
+})
+
+test('a late approval, connection error or lost request cannot open audio', async () => {
+    for (const outcome of ['ended', 'missing', 'offline', 'changed', 'stop', 'pending']) {
+        const {phone, line, take, counts} = ringing('b'.repeat(32))
+        if (outcome !== 'missing') await checkSupervision(phone, line)
+        let settle
+        phone.notice = new Promise((resolve, reject) => {
+            settle = () => {
+                if (outcome === 'ended') line.ended = true
+                if (outcome === 'offline') return reject(Error('no connection'))
+                if (outcome === 'missing') return resolve(false)
+                resolve({id: 42, mode: outcome === 'changed' ? 'barge' : 'whisper',
+                    state: outcome === 'stop' ? 'ending' : outcome === 'pending' ? 'asking' : 'joining'})
+            }
+        })
+        const pending = take()
+        settle()
+        await pending
+        assert.equal(counts.answers, 0, outcome)
+        assert.equal(Boolean(line.ended), outcome === 'ended', outcome)
+        if (outcome !== 'ended') assert.equal(counts.warnings, 1, outcome)
+        clearTimeout(line.noticeTimer)
+    }
+})
+
+test('one current approval can answer a waiting line once even on double click', async () => {
+    const {phone, line, take, counts} = ringing('C'.repeat(32))
+    phone.session = {accepted: true, held: true}
+    await Promise.all([take(), take()])
+    assert.deepEqual(counts, {answers: 1, checks: 1, warnings: 0})
+    assert.equal(phone.session.held, true)
+    assert.equal(phone.state.assistance, undefined)
+    clearTimeout(line.noticeTimer)
+})
+
+test('ambiguous and malformed supervision headers never fall back to ordinary pickup', async () => {
+    const ref = 'd'.repeat(32)
+    for (const hints of [[ref, ref], ['short'], [null], ['']]) {
+        const {line, take, counts} = ringing(...hints)
+        assert.equal(isCoachInvite(line), true)
+        assert.equal(coachReference(line), null)
+        await take()
+        assert.deepEqual(counts, {answers: 0, checks: 0, warnings: 1})
+        assert.equal(line.ended, false)
+    }
+    const {take, counts} = ringing()
+    const ordinary = take()
+    assert.deepEqual(counts, {answers: 1, checks: 0, warnings: 0})
+    await ordinary
+})
 
 test('only an explicit decision on the active phone can accept the named mode', async () => {
     const {calls, phone, notice, line} = setup()
