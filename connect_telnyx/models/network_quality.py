@@ -80,7 +80,7 @@ class NetworkCall(models.Model):
                                          groups='connect.group_user,connect.group_admin', compute_sudo=False)
 
     @api.depends('channels.telnyx_network_data')
-    @api.depends_context('uid', 'company')
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
     def _compute_telnyx_network_summary(self):
         admin = self.env.user.has_group(ADMIN)
         companies = self.env.companies.ids

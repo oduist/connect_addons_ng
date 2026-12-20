@@ -366,6 +366,8 @@ Held calls retain their last sample. Practice calls have no network data.
 If your administrator enabled quality history, open the call's **Telnyx**
 tab after hanging up. **Web phone quality** shows your line's estimated
 speech score (MOS), incoming packet loss, jitter and round-trip delay.
+Select the line's company to see the figures, even if the call itself
+is visible in more than one company.
 Higher scores and lower loss usually mean clearer speech. A dash means
 the browser could not measure that value. These figures describe the audio
 connection, independently of any AI conversation assessment.

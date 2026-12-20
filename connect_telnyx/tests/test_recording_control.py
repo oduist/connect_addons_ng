@@ -77,6 +77,24 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         self.assertFalse(self.call.with_user(self.other.user).telnyx_network_summary)
         self.send.assert_not_called()
 
+    def test_network_report_follows_selected_companies_with_same_main_company(self):
+        office = self.env['res.company'].create({'name': 'Second network office'})
+        self.actor.user.write({'company_ids': [(4, office.id)]})
+        self.actor.telnyx_save_network_quality = True
+        data = {'samples': 10, 'received': 980, 'lost': 20, 'rtt': 54, 'jitter': 5}
+        self.assertTrue(self.rpc.telnyx_save_quality({'channel_sid': self.leg.sid}, data))
+        report_company = self.leg.telnyx_network_data['company']
+        self.assertNotEqual(report_company, office.id)
+        reader = self.call.with_user(self.actor.user)
+        both = reader.with_context(allowed_company_ids=[office.id, report_company])
+        selected = reader.with_context(allowed_company_ids=[office.id])
+        self.assertEqual(both.env.company, selected.env.company)
+        self.assertTrue(selected.has_access('read'))
+        self.assertIn('54 ms', both.telnyx_network_summary)
+        self.assertFalse(selected.telnyx_network_summary)
+        self.assertIn('54 ms', both.telnyx_network_summary)
+        self.send.assert_not_called()
+
     def test_network_report_requires_verified_leg_and_sanitized_rtp_counters(self):
         key = {'channel_sid': self.leg.sid}
         self.actor.telnyx_save_network_quality = True

@@ -1400,7 +1400,9 @@ summary. A signed completion opens a two-minute submission window for
 that leg only. Recording control always requires a live connection.
 Derive loss and estimated MOS from the counters. The non-stored
 `connect.call.telnyx_network_summary` is scoped to the current user,
-selected companies and visible legs. Raw data is restricted to administrators.
+selected companies and visible legs. Cache per user and full
+`allowed_company_ids` selection, including changes to secondary companies.
+Raw data is restricted to administrators.
 
 The browser reads peer statistics after one second and then every five
 seconds. It skips held lines, ignores late results, handles counter resets

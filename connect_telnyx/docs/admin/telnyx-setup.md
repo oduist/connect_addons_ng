@@ -541,7 +541,10 @@ leg. This option starts off. It requires signed webhooks and a matching
 WebRTC identity in the employee's current company. A report may be absent
 for a short call, an unverified leg, or a tab closed during hangup.
 No microphone audio, addresses, device identifiers or SDK logs are saved
-by this feature. Reports follow the lifetime of the channel. The provider's
+by this feature. Reports follow the lifetime of the channel. The call
+summary only includes lines in the selected companies. A supervisor sees
+their own measurements. Administrators can see all accessible lines.
+The provider's
 own [SDK reports](https://developers.telnyx.com/docs/voice/webrtc/guides/call-quality)
 are managed separately.
 
