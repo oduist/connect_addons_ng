@@ -65,6 +65,13 @@
                 </t>
                 <h5>Audio</h5>
                 <p>The check measures input locally. No audio is stored or sent.</p>
+                <p class="mb-2">
+                    Microphone noise suppression ·
+                    <t t-if="props.micFilter === 'on'">Prefer on</t>
+                    <t t-elif="props.micFilter === 'off'">Prefer off</t>
+                    <t t-else="">Browser default</t>
+                    <small t-if="state.noise" class="d-block text-muted">Measured setting · <t t-esc="state.noise"/></small>
+                </p>
                 <div class="d-flex flex-wrap gap-2">
                     <button class="btn btn-primary" t-att-disabled="state.checking or health.busy"
                             t-on-click="testMicrophone">Test microphone</button>

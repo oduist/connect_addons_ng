@@ -71,6 +71,11 @@ class User(models.Model):
         default=lambda self: self._default_telnyx_domain(),
     )
     telnyx_sip_enabled = fields.Boolean('Telnyx SIP Phone Enabled')
+    telnyx_mic_filter = fields.Selection([
+        ('default', 'Browser default'), ('on', 'Prefer on'), ('off', 'Prefer off'),
+    ], string='Microphone noise suppression', groups='connect.group_admin', required=True,
+        default='default', copy=False, help='Refresh the web phone to apply the microphone preference. '
+        'The browser can override it. This setting does not affect the caller’s microphone.')
     telnyx_save_network_quality = fields.Boolean(
         'Save web phone quality', groups='connect.group_admin', copy=False,
         help='Keep numeric audio statistics on this user’s verified WebRTC channels. '
@@ -750,6 +755,8 @@ class User(models.Model):
             return {}
         return {
             'practice': employee.telnyx_practice,
+            **({'micFilter': employee.sudo().telnyx_mic_filter} if not employee.telnyx_practice
+               and employee.sudo().telnyx_mic_filter in ('on', 'off') else {}),
             **({'saveQuality': True} if not employee.telnyx_practice
                and employee.sudo().telnyx_save_network_quality else {}),
             'scope': tools.hmac(self.sudo().env, 'connect.telnyx.browser', (

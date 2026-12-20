@@ -264,6 +264,12 @@ not create a transcript in the contact history.
 
 Select the connection label in the phone header to open **Phone checks**.
 
+Select **Test microphone** to check the microphone level and the browser's
+noise suppression setting. A preference is a request. The measured setting
+comes from the audio track, and some browsers do not report it. The check
+uses sound locally and stops when a call starts. This test cannot measure
+the filter applied by the carrier.
+
 On the registered phone, select **Test network** before placing a call.
 The upload and download rates measure the connection to Telnyx without using
 the microphone or dialing anyone. Audio can travel over another route.

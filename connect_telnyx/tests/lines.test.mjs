@@ -1,7 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {PhoneLines} from '../static/src/components/phone/phone/lines.js'
+import {microphoneConstraints, PhoneLines} from '../static/src/components/phone/phone/lines.js'
 import {syncHold, toggleHold, withHeldLine} from '../static/src/components/phone/phone/hold.js'
+
+test('microphone filter is a preference on both call directions and preserves the selected device', async () => {
+    const audio = {deviceId: {exact: 'desk'}, echoCancellation: true}
+    assert.equal(microphoneConstraints(), true)
+    assert.equal(microphoneConstraints('unknown', audio), audio)
+    assert.equal(microphoneConstraints('on', false), false)
+    assert.deepEqual(microphoneConstraints('off'), {noiseSuppression: {ideal: false}})
+    const phone = setup()
+    const line = phone.session
+    line.call.options.audio = audio
+    line.call.answer = () => line.call.options.audio
+    assert.equal(await line.accept(null), audio)
+    assert.deepEqual(await line.accept(null, 'on'), {...audio, noiseSuppression: {ideal: true}})
+    assert.equal(audio.noiseSuppression, undefined)
+})
 
 function setup() {
     const audio = new Map()

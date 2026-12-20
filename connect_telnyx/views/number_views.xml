@@ -82,6 +82,19 @@
                             </div>
                         </group>
                     </group>
+                    <group string="Call audio" groups="connect.group_admin"
+                           invisible="destination not in ['user', 'queue', 'ring_group', 'callflow']">
+                        <group>
+                            <field name="noise_filter"/>
+                            <field name="noise_engine" invisible="noise_filter == 'off'"/>
+                        </group>
+                        <group invisible="noise_filter == 'off'">
+                            <div colspan="2" class="text-muted">
+                                Applies to this incoming line until hangup. Select the inbound company.
+                                Telnyx charges may apply.
+                            </div>
+                        </group>
+                    </group>
                     <group string="Working Hours">
                         <group>
                             <field name="schedule_id" placeholder="Always open"/>

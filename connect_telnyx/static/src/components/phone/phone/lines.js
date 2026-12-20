@@ -1,5 +1,11 @@
 /** @odoo-module **/
 
+export function microphoneConstraints(mode, audio = true) {
+    if (audio === false || !["on", "off"].includes(mode)) return audio
+    // Keep an explicit device selection. A preference must never block audio.
+    return {...(typeof audio === "object" ? audio : {}), noiseSuppression: {ideal: mode === "on"}}
+}
+
 // Mutable RTC objects never enter Owl state. Each call keeps its own audio
 // element for its entire life, including a switch back from a consultation.
 export class TelnyxLine {
@@ -45,8 +51,11 @@ export class TelnyxLine {
         }
     }
 
-    async accept(other) {
+    async accept(other, micFilter) {
         const call = this.call
+        // The bundled SDK takes inbound media constraints from the call
+        // options. Its answer() argument only applies custom headers.
+        if (micFilter) call.options.audio = microphoneConstraints(micFilter, call.options.audio)
         if (!other?.incoming || other.ended) return call.answer()
         const previous = other.call
         const remote = call.telnyxIDs?.telnyxSessionId

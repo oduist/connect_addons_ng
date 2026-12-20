@@ -3,6 +3,7 @@
 import { Component, onWillUnmount, useState } from "@odoo/owl"
 import { Dialog } from "@web/core/dialog/dialog"
 import { _t } from "@web/core/l10n/translation"
+import { microphoneConstraints } from "./lines"
 
 export class PhoneChecks extends Component {
     static template = "connect_telnyx.PhoneChecks"
@@ -10,6 +11,7 @@ export class PhoneChecks extends Component {
     static props = {
         close: Function, health: Object, retry: Function,
         network: Function, saveQuality: Boolean,
+        micFilter: {type: String, optional: true},
         incoming: Function, desktop: Function, practice: Boolean, separate: Function,
     }
 
@@ -17,7 +19,7 @@ export class PhoneChecks extends Component {
         this.title = _t("Phone checks")
         this.health = useState(this.props.health)
         this.state = useState({checking: false, level: 0, message: "", outputError: false,
-            testing: false, speed: null, testFailed: false})
+            testing: false, speed: null, testFailed: false, noise: null})
         this.secure = window.isSecureContext
         this.supported = Boolean(window.RTCPeerConnection)
         this.notify = this.secure && "Notification" in window
@@ -47,7 +49,8 @@ export class PhoneChecks extends Component {
     }
 
     async testMicrophone() {
-        if (this.state.checking) return
+        if (this.state.checking || this.health.busy) return
+        this.state.noise = null
         this.state.checking = true
         this.state.level = 0
         this.state.message = _t("Allow microphone access and speak for three seconds.")
@@ -59,8 +62,12 @@ export class PhoneChecks extends Component {
             this.context = new AudioContext()
             await this.context.resume()
             if (this.closed) return
-            this.stream = await navigator.mediaDevices.getUserMedia({audio: true, video: false})
-            if (this.closed) return this.stop()
+            this.stream = await navigator.mediaDevices.getUserMedia({
+                audio: microphoneConstraints(this.props.micFilter), video: false,
+            })
+            if (this.closed || this.health.busy) return this.stop()
+            const filter = this.stream.getAudioTracks()[0]?.getSettings?.().noiseSuppression
+            this.state.noise = typeof filter === "boolean" ? (filter ? _t("On") : _t("Off")) : _t("Not reported")
             const analyser = this.context.createAnalyser()
             analyser.fftSize = 1024
             this.context.createMediaStreamSource(this.stream).connect(analyser)
@@ -68,6 +75,10 @@ export class PhoneChecks extends Component {
             let peak = 0
             const deadline = Date.now() + 3000
             this.interval = setInterval(() => {
+                if (this.health.busy) {
+                    this.state.message = _t("Microphone check stopped for a call.")
+                    return this.stop()
+                }
                 analyser.getByteTimeDomainData(samples)
                 let input = 0
                 for (const v of samples) input = Math.max(input, Math.abs(v - 128))

@@ -1254,6 +1254,20 @@ uses a null initial value until the first search returns.
 
 ## Practice and web phone readiness (ADR-075)
 
+### Noise suppression (ADR-092)
+
+An administrator can set `telnyx_mic_filter` on a Connect user. Only a
+non-default preference on the employee's own live phone adds `micFilter`
+to `telnyx_phone_context`. Use the same optional audio constraint on calls
+and microphone checks. Read the actual setting from the test track.
+
+Independently, the admin-only number fields `noise_filter` and
+`noise_engine` control one TeXML Start/Suppression on the signed inbound
+parent. Check the explicit company, installation binding, parent SID,
+number and route. Leave closed schedules, rejected attempts, noninteractive
+responses, a preexisting filter and custom programs untouched. Caption
+consent and dial callbacks never start the filter again.
+
 ### Direct browser captions (ADR-091)
 
 The admin flag `connect.telnyx.number.live_captions` wraps a single direct

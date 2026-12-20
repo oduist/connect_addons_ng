@@ -1,7 +1,7 @@
 /** @odoo-module **/
 "use strict"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
-import {PhoneLines} from "./lines"
+import {microphoneConstraints, PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
 import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
 import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
@@ -449,6 +449,7 @@ export class Phone extends Component {
             health: this.state.health, practice: this.practice,
             network: () => networkCheck(this),
             saveQuality: Boolean(this.props.token_data.saveQuality),
+            micFilter: this.props.token_data.micFilter,
             incoming: () => {
                 if (!this.practice || this.session) return
                 if (this.peers.owner) this.userAgent.incoming()
@@ -997,7 +998,7 @@ export class Phone extends Component {
             ? 'sip:' + route + '@' + this.sipDomain : route
         try {
             const call = this.userAgent.newCall({
-                destinationNumber: destination, audio: true, video: false,
+                destinationNumber: destination, audio: microphoneConstraints(this.props.token_data.micFilter), video: false,
                 remoteElement: this.lines.nextAudioId(),
             })
             const line = this.lines.attach(call, phone)
@@ -1380,7 +1381,7 @@ export class Phone extends Component {
             this._disconnect(line)
         }
         line.answerTimeout = setTimeout(failed, 10000)
-        line.accept(this.lines.other).catch(failed)
+        line.accept(this.lines.other, this.props.token_data.micFilter).catch(failed)
     }
 
     _onClickRejectIncoming() {

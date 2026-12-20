@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+from xml.etree import ElementTree as ET
 
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
@@ -10,6 +11,7 @@ from .settings import format_connect_response
 from .utils import format_telnyx_debug_payload
 
 logger = logging.getLogger(__name__)
+SUPPRESSION_ROUTES = ('user', 'queue', 'ring_group', 'callflow')
 
 
 class Number(models.Model):
@@ -21,6 +23,14 @@ class Number(models.Model):
     phone_number = fields.Char(required=True)
     active = fields.Boolean(default=True)
     friendly_name = fields.Char()
+    noise_filter = fields.Selection([
+        ('off', 'Off'), ('inbound', 'From the caller'), ('outbound', 'To the caller'),
+        ('both', 'Both directions'),
+    ], string='Telnyx noise suppression', default='off', required=True, copy=False,
+        groups='connect.group_admin')
+    noise_engine = fields.Selection([(name, name) for name in (
+        'Denoiser', 'DeepFilterNet', 'Krisp', 'AiCoustics')],
+        string='Noise filter', default='Denoiser', required=True, groups='connect.group_admin')
     routing_company_id = fields.Many2one(
         'res.company', string='Inbound company', ondelete='restrict', index=True,
         groups='connect.group_admin',
@@ -175,11 +185,22 @@ class Number(models.Model):
                 level='warning',
             )
 
+    @api.constrains('noise_filter', 'routing_company_id', 'destination')
+    def _check_noise_filter(self):
+        for number in self.sudo():
+            if number.noise_filter != 'off' and (
+                    not number.routing_company_id or number.destination not in SUPPRESSION_ROUTES):
+                raise ValidationError('Select an inbound company and a user, queue, group or call flow '
+                                      'before enabling noise suppression.')
+
     def write(self, vals):
         if ('routing_company_id' in vals and not self.env.su
                 and self.sudo().routing_company_id - self.env.companies):
             raise AccessError('Activate the current inbound company before changing its assignment.')
         if 'destination' in vals:
+            if vals['destination'] not in SUPPRESSION_ROUTES and any(
+                    mode != 'off' for mode in self.sudo().mapped('noise_filter')):
+                vals = dict(vals, noise_filter='off')
             if vals['destination'] != 'user' and self.sudo().filtered('live_captions'):
                 vals = dict(vals, live_captions=False)
             for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group', 'queue', 'mailbox']:
@@ -270,6 +291,37 @@ class Number(models.Model):
         closed = render_closed(self, request, params)
         if closed is not None:
             return closed
+        response = self._render_open(request, params)
+        if self.sudo().noise_filter != 'off':
+            return self.sudo()._filter_inbound_audio(request, response)
+        return response
+
+    def _filter_inbound_audio(self, request, response):
+        """Only the signed application response starts the parent filter (ADR-092)."""
+        calls = self.env['connect.call']
+        if (self.destination not in SUPPRESSION_ROUTES or not self.routing_company_id
+                or not calls._telnyx_signed_event() or request.get('ParentCallSid')
+                or request.get('Direction') != 'inbound' or not request.get('CallSid')):
+            return response
+        call = calls._telnyx_call_for_sid(request['CallSid'])
+        if (not call or not call.telnyx_logged or call.direction != 'incoming'
+                or call.telnyx_call_sid != request['CallSid'] or call.called != self.phone_number
+                or call._telnyx_route_company() != self.routing_company_id
+                or self.env['connect.settings']._telnyx_binding_state() != 'ready'):
+            return response
+        try:
+            root = ET.fromstring(str(response))
+        except ET.ParseError:
+            return response
+        if (root.tag != 'Response' or root.find('.//Suppression') is not None
+                or not any(verb.tag in ('Dial', 'Gather', 'Redirect', 'Enqueue') for verb in root)):
+            return response
+        start = ET.Element('Start')
+        ET.SubElement(start, 'Suppression', direction=self.noise_filter, noiseSuppressionEngine=self.noise_engine)
+        root.insert(0, start)
+        return ET.tostring(root, encoding='unicode')
+
+    def _render_open(self, request, params):
         if not self.destination:
             return self._render_matching_extension(self.phone_number, request, params)
         if self.destination == 'texml' and self.texml:

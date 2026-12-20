@@ -537,6 +537,29 @@ including when you enter several digits quickly to navigate a phone menu.
 Hold and resume use the existing browser session. They need no conference
 or additional phone number. See the [web phone guide](../user/web-phone.md).
 
+### Reduce background noise
+
+For an employee in a noisy room, set **Microphone noise suppression** on
+the Connect user's **Web Phone** and reload Odoo. **Browser default**
+keeps device settings unchanged. **Prefer on** and **Prefer off** request
+a setting on incoming and outgoing web calls. Check the actual setting in
+**Phone checks**. Some browsers or headsets apply their own processing.
+
+For noise coming from the caller, open the number, set **Inbound company**
+and choose **From the caller** under **Call audio**. **To the caller**
+filters the return audio. **Both directions** processes both. Start with
+one side to avoid filtering the same speech twice. Telnyx applies the
+[selected engine](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/suppression)
+with its default options and may charge for processing. The filter starts
+for new calls on a signed, bound installation. It follows the incoming line
+through the queue and transfers until hangup. **Off** is the default.
+
+Use a direct employee, group, queue or call flow on an open line.
+Switching to a mailbox, custom TeXML, assistant or implicit extension
+resets the line filter. To evaluate speech, compare the same short phrase
+and background sound with each filter separately. Listen for clipped
+syllables, especially at the beginning of a sentence.
+
 ### Offer live captions on an incoming number
 
 Choose an inbound company and a direct employee with a web phone on the

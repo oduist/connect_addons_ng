@@ -508,7 +508,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(reply.status_code, 403)
         self.assertNotIn(partner.name, reply.text)
 
-    def _caption_setup(self):
+    def _direct_number_setup(self):
         settings = self.env['connect.settings'].sudo()
         self.env['ir.config_parameter'].sudo().set_param(
             'connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
@@ -532,7 +532,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.startPatcher(patch.object(type(self.connect_user), '_telnyx_device_offline', return_value=False))
         return settings
 
-    def _caption_inbound(self, sid):
+    def _browser_inbound(self, sid):
         r = self._post_body('/telnyx/webhook/number', urlencode({
             'To': self.number.phone_number, 'From': '+12025550072', 'Direction': 'inbound',
             'CallSid': sid, 'CallStatus': 'initiated'}))
@@ -540,7 +540,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         return ElementTree.fromstring(r.content)
 
     def _caption_decide(self, sid, digit):
-        prompt = self._caption_inbound(sid)
+        prompt = self._browser_inbound(sid)
         gather = prompt.find('Gather')
         self.assertIsNotNone(gather, ElementTree.tostring(prompt))
         self.assertEqual(gather.get('action'), prompt.findtext('Redirect'))
@@ -574,8 +574,48 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(parent._caption_recipient(self.number), leg)
         return parent, leg, urlsplit(transcribe.get('transcriptionCallback')).path, xml.find('Dial').get('action')
 
+    def test_line_noise_filter_is_bound_to_the_number_and_does_not_replace_consent(self):
+        settings = self._direct_number_setup()
+        self.assertIsNone(self._browser_inbound('noise-default').find('Start'))
+        self.number.write({'noise_filter': 'inbound', 'noise_engine': 'Krisp'})
+        prompt = self._browser_inbound('noise-yes')
+        self.assertEqual([verb.tag for verb in prompt], ['Start', 'Gather', 'Redirect'])
+        self.assertEqual(prompt.find('Start/Suppression').attrib,
+                         {'direction': 'inbound', 'noiseSuppressionEngine': 'Krisp'})
+        choice = urlsplit(prompt.find('Gather').get('action')).path
+        response = self._post_body(choice, urlencode({'CallSid': 'noise-yes', 'Digits': '1'}))
+        dial = ElementTree.fromstring(response.content)
+        self.assertIsNotNone(dial.find('Start/Transcription'))
+        self.assertIsNone(dial.find('.//Suppression'))
+        self.number.write({'live_captions': False, 'noise_filter': 'both', 'noise_engine': 'DeepFilterNet'})
+        plain = self._browser_inbound('noise-direct')
+        self.assertEqual([verb.tag for verb in plain], ['Start', 'Dial'])
+        self.assertEqual(plain.find('Start/Suppression').get('direction'), 'both')
+        self.number.inbound_paused = True
+        self.assertIsNone(self._browser_inbound('noise-paused').find('Start'))
+        self.number.inbound_paused = False
+        settings.set_param('telnyx_verify_requests', False)
+        self.assertIsNone(self._browser_inbound('noise-no-signatures').find('Start'))
+        self.number.write({'destination': 'texml', 'texml': self.texml.id})
+        self.assertEqual(self.number.noise_filter, 'off')
+        with self.assertRaises(ValidationError):
+            self.number.noise_filter = 'both'
+
+    def test_microphone_noise_preference_is_independent_and_limited_to_own_phone(self):
+        self._direct_number_setup()
+        phone = self.connect_user.with_user(self.connect_user.user)
+        self.assertNotIn('micFilter', phone.telnyx_phone_context())
+        for preference in ('on', 'off'):
+            self.connect_user.telnyx_mic_filter = preference
+            self.assertEqual(phone.telnyx_phone_context()['micFilter'], preference)
+            self.assertEqual(self.number.noise_filter, 'off')
+        with self.assertRaises(AccessError):
+            phone.write({'telnyx_mic_filter': 'default'})
+        with self.assertRaises(AccessError):
+            self.number.with_user(self.connect_user.user).read(['noise_engine'])
+
     def test_captions_silence_refusal_private_policy_and_ended_parent(self):
-        settings = self._caption_setup()
+        settings = self._direct_number_setup()
         for i, digit in enumerate(['', '2', '11']):
             xml = self._caption_decide('caption-no-%s' % i, digit)
             self.assertIsNone(xml.find('Start'))
@@ -584,15 +624,15 @@ class TestTelnyxWebhookSignature(HttpCase):
             with self.assertRaises(ValidationError):
                 self.number.caption_prompt = value
         settings.set_param('telnyx_private_analysis', True)
-        self.assertIsNone(self._caption_inbound('caption-private').find('Gather'))
+        self.assertIsNone(self._browser_inbound('caption-private').find('Gather'))
         settings.set_param('telnyx_private_analysis', False)
         settings.set_param('telnyx_recording_policy', 'off')
-        self.assertIsNone(self._caption_inbound('caption-off').find('Gather'))
+        self.assertIsNone(self._browser_inbound('caption-off').find('Gather'))
         self.number.write({'destination': 'callflow', 'callflow': self.callflow.id})
         self.assertFalse(self.number.live_captions)
 
     def test_caption_signed_fragments_are_transient_and_visible_only_on_answered_leg(self):
-        settings = self._caption_setup()
+        settings = self._direct_number_setup()
         parent, leg, path, dial = self._caption_connected('caption-yes')
         body = {'CallSid': parent.sid, 'CallStatus': 'in-progress', 'TranscriptionSid': 'caption1',
                 'TranscriptionStatus': 'completed', 'TranscriptionText': 'Call me tomorrow.'}
@@ -627,7 +667,7 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
 
     def test_live_captions_disappear_on_hangup_or_missing_event(self):
-        self._caption_setup()
+        self._direct_number_setup()
         parent, leg, path, _ = self._caption_connected('caption-bounded')
         for i in range(14):
             self._post_body(path, urlencode({'CallSid': parent.sid, 'TranscriptionStatus': 'completed',
@@ -645,8 +685,8 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertFalse(another.telnyx_caption_data)
 
     def test_caption_policy_change_keeps_dial_and_early_leg_end_discards_speech(self):
-        settings = self._caption_setup()
-        prompt = self._caption_inbound('caption-changed')
+        settings = self._direct_number_setup()
+        prompt = self._browser_inbound('caption-changed')
         url = urlsplit(prompt.find('Gather').get('action'))
         settings.set_param('telnyx_private_analysis', True)
         response = self._post_body(url.path, urlencode({'CallSid': 'caption-changed', 'Digits': '1'}))
