@@ -524,6 +524,11 @@ reveal a slow reply even when most replies were fast. Open the call for
 additional timing, turn counts and provider failures. **Unknown** means
 Telnyx could not assess the task. This assessment does not close Odoo tasks.
 
+When you group the list, each timing column shows the arithmetic mean
+of the measurements for individual calls. A zero counts. Missing values
+are skipped. For example, the **P95** group value averages each call's
+P95. Use the individual call to investigate its slowest replies.
+
 Compare **Telnyx** with the **Callback** column. A **Succeeded** call can
 still have an **Open** callback if the assistant registered the request
 and a person still needs to call. Open the call and choose **View callback**
