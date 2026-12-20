@@ -89,6 +89,11 @@
                                 </group>
                                 <group string="Messaging" colspan="2">
                                     <field name="telnyx_messaging_profile_id" readonly="1"/>
+                                    <field name="display_telnyx_meta_access_token" password="1"
+                                           groups="base.group_system"
+                                           help="Optional Meta Graph token used only to verify the WhatsApp business number and permission to call. Never enter the Telnyx API key here."/>
+                                    <field name="telnyx_meta_version" groups="base.group_system"
+                                           invisible="not display_telnyx_meta_access_token"/>
                                 </group>
                                 <group string="AI Assistants" colspan="2">
                                     <label for="telnyx_ai_summary_instructions"/>

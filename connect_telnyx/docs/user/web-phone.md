@@ -563,3 +563,17 @@ distinguishes rich cards, text-only RCS, unavailable RCS and a check that
 could not be completed. Changing the agent or number clears the result.
 Enable SMS fallback only with the customer's permission and a verified SMS
 number on the same messaging profile. A STOP also applies to the fallback.
+
+## Call a contact through WhatsApp
+
+When your administrator assigns a WhatsApp voice line, open a contact and click **WhatsApp Call**.
+Review the business number and the customer number. Select **Check permission** to check with Meta.
+A conversation or an earlier phone call alone does not authorize an outbound WhatsApp call.
+
+Only **Permitted now** enables **Call via WhatsApp**. Confirm within two minutes. Your web phone
+rings first. If permission has changed the call is blocked. There is no automatic telephone fallback.
+If the result is uncertain, ask an administrator to check Telnyx before making another attempt.
+
+The Telnyx page on the call shows **WhatsApp voice** for outgoing WhatsApp calls. **Shared phone and
+WhatsApp line** identifies an incoming route that accepts both. It does not identify which app the
+caller used. Normal redial and phone buttons use your usual telephone route.

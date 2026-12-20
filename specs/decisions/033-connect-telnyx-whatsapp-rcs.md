@@ -100,3 +100,28 @@ text-only RCS, explicit unavailability and an unknown response. An error
 cannot authorize a second channel. SMS fallback requires an eligible sender
 on the same ordinary profile and no STOP. Keep dedicated assistants separate.
 The optional product bridge is described in ADR-097.
+
+## Amendment — explicit WhatsApp Business Calling pilot
+
+This supersedes point 3 for opted-in Telnyx-owned numbers. Inbound WhatsApp
+and telephone calls share the TeXML number application, company, schedule and
+destination. No distinct source marker is documented for this shared ingress.
+Label it as a dual-purpose line only. Never infer consent from an incoming
+call or a message window. BYON remains outside this TeXML pilot.
+
+Use the existing WhatsApp composer in a dedicated view from a readable
+partner. The employee must have a web phone and an explicitly assigned
+sender and matching caller ID. The administrator reviews and enables the
+line locally. The sender-level Telnyx calling flag proves no permission
+for any subscriber. Require a separate protected Meta Graph token and a
+live check of the business phone identity and the customer's call permission
+including start_call eligibility. Inconclusive or expired replies block.
+Recheck on confirmation. Generate a SIP destination only in the private
+originate path. Neither an arbitrary SIP URI nor a client-supplied flag
+selects this transport. Do not retry an uncertain attempt or fall back
+to PSTN. Only a verified server-originated parent identifies an outgoing
+WhatsApp call. Reuse existing call record rules, capture policy and callback
+validation. No permission request messages are sent.
+
+See [Telnyx WhatsApp Business Calling](https://developers.telnyx.com/docs/messaging/whatsapp/business-calling)
+and [Meta call permission schema](https://skmtc.dev/meta/apis/whatsapp-business-messaging/docs/:Version/:Phone-Number-ID/call_permissions/get).

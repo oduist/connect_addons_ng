@@ -47,7 +47,7 @@ class TelnyxWhatsappSender(models.Model):
     # Properties
     quality_rating = fields.Char(string='Quality Rating', readonly=True)
     calling_enabled = fields.Boolean(string='WhatsApp Calling Enabled', readonly=True,
-        help='Informational only — WhatsApp voice is not integrated (ADR-033).')
+        help='Provider status. Review the line and enable the local pilot separately.')
 
     # Local controls
     no_sync = fields.Boolean(string='Do not sync', default=False)
@@ -76,7 +76,7 @@ class TelnyxWhatsappSender(models.Model):
             'status': item.get('status'),
             'display_name': item.get('display_name'),
             'quality_rating': item.get('quality_rating'),
-            'calling_enabled': bool(item.get('calling_enabled')),
+            'calling_enabled': item.get('calling_enabled') is True,
         }
         if vals.get('number'):
             linked = self.env['connect.telnyx.number'].search(

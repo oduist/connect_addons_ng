@@ -9,6 +9,7 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
+                        <field name="telnyx_wa_kind" invisible="not telnyx_wa_kind"/>
                         <field name="telnyx_hours_state" invisible="not telnyx_hours_state"/>
                         <field name="telnyx_hours_point" invisible="not telnyx_hours_state"/>
                         <field name="telnyx_hours_at" invisible="not telnyx_hours_state"/>
@@ -113,6 +114,8 @@
             <filter name="recorded" position="after">
                 <separator/>
                 <filter name="telnyx" string="Telnyx" domain="[('telnyx_result','!=',False)]"/>
+                <filter name="telnyx_whatsapp" string="WhatsApp outbound" domain="[('telnyx_wa_kind','=','outbound')]"/>
+                <filter name="telnyx_wa_shared" string="Shared WhatsApp line" domain="[('telnyx_wa_kind','=','shared')]"/>
                 <separator/>
                 <filter name="telnyx_closed" string="Closed by schedule"
                         domain="[('telnyx_hours_state','in',['closed','holiday','special_closed','range'])]"/>

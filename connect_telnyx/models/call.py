@@ -316,6 +316,8 @@ class Call(models.Model):
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True
         if channel.call and not channel.parent_channel:
+            if not channel.parent_sid:
+                channel._wa_mark_inbound_line()
             if channel.call.telnyx_call_sid != channel.sid:
                 channel.call.telnyx_call_sid = channel.sid
             waiting = self.env['connect.channel'].search([

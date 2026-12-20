@@ -2033,3 +2033,27 @@ SMS permission. To offer SMS fallback, review the ordinary SMS profile,
 use a sender belonging to the current company and keep the messaging profile
 aligned with the agent. Masked profiles cannot attach a fallback to an RCS
 conversation. Existing subscription blocks apply.
+
+## WhatsApp voice pilot
+
+This optional pilot uses a Telnyx-owned WhatsApp number on the existing TeXML number application.
+Review [Telnyx calling prerequisites, markets and permissions](https://developers.telnyx.com/docs/messaging/whatsapp/business-calling).
+Enable calling on the business account in Telnyx. Do not use this workflow for a BYON SIP connection.
+
+1. Authorize the database, enable signed callbacks and assign the active number to its inbound company
+   and destination. Test its opening hours, after-hours route and recording policy.
+2. Sync **WhatsApp Senders**. Verify the linked number and numeric Meta phone ID. **Check calling**
+   reads the live Telnyx setting. Enable **WhatsApp voice pilot** locally for a reviewed sender.
+3. An Odoo system administrator with Connect administration rights can supply the separate Meta Graph
+   token and API version under **Telnyx settings → Messaging**. Grant only the rights required for the
+   business phone identity and call permission checks. If your provider manages these permissions
+   exclusively or the ID cannot be verified, keep outgoing WhatsApp calling disabled.
+4. Assign this exact sender and outgoing caller ID on the employee's Connect user. Configure the
+   Telnyx web phone and click-to-call provider. Use a manual sender, separate from an AI conversation
+   profile. Confirm the destination country is permitted.
+5. Pilot with a consenting customer and verify both directions, costs, recordings, SIP routing, decline
+   and revocation. Check actual app delivery. The incoming TeXML route can also carry telephone calls.
+
+The token is hidden from Connect users. A separate Meta call permission check includes the contact
+number. The application never sends an invitation on its own. An ambiguous originate result needs
+manual reconciliation in Telnyx. The ordinary phone button still places a telephone call.

@@ -45,8 +45,8 @@ applied to all three modules (ADR-031/ADR-032).
 ### v1 scope exclusions (ADR-032, amended by ADR-033)
 
 Attended transfer (`connect.call.transfer()`), Twilio-style caller-ID
-validation, regions/edges, WhatsApp voice calling, rich RCS
-cards/carousels. Call cost fetching is best-effort via detail records.
+validation, regions/edges and RCS carousels. Standalone product cards
+are in the optional CRM product bridge (ADR-097). Call cost fetching is best-effort via detail records.
 WhatsApp and RCS **messaging** are integrated (ADR-033).
 
 ---
@@ -1900,3 +1900,21 @@ unknown results distinct from explicit lack of RCS. Enforce manual sender
 and write access to the target, verified company and profile membership,
 local privacy mode and SMS opt-outs before offering a fallback. Store the
 agent ID for RCS threading rather than a potential fallback number.
+
+### WhatsApp Business Calling (amended ADR-033)
+
+The WhatsApp sender stores the local voice pilot flag, calling status and check time. Refresh reads
+GET /whatsapp/phone_numbers/{phone}/calling_settings. The opt-in contact button uses a separate
+view on the existing WhatsApp composer. It checks user, web phone, sender, company, approved caller ID,
+country and private contacts before any subscriber lookup. Only system administrators configure the
+masked Meta access token and version in Connect settings. There is no sharing of Telnyx credentials
+with Meta. A fixed Graph host, bearer header, no redirects and matching numeric business phone ID and
+number precede GET /{phone-id}/call_permissions with user_wa_id. Require granted, sufficient remaining
+time where provided and exactly one allowed start_call. No cache across contacts. Recheck at confirmation
+within 120 seconds and sign the reviewed identities. Consume the wizard once, including uncertain results.
+
+The private _originate_telnyx path uses a server-generated Sip noun, retains browser and recording
+semantics and keys a single submission to the reviewed wizard. Public originate_call kwargs cannot
+select WhatsApp. Mark the root channel with telnyx_wa_kind and derive the searchable call field from it.
+The existing signed inbound number route marks eligible shared lines without inferring the caller's app.
+No change to the underlying call record rules. This integration needs provider pilot validation.

@@ -26,6 +26,7 @@ MAX_EXTEN_LEN = 4
 
 TELNYX_PROTECTED_FIELDS = [
     "display_telnyx_api_key",
+    "display_telnyx_meta_access_token",
 ]
 
 TELNYX_API_BASE = "https://api.telnyx.com/v2/"
@@ -109,6 +110,11 @@ class Settings(models.Model):
     # identity of all public webhook controllers, and get_param() returns
     # groups-restricted fields to group members (ADR-025).
     telnyx_api_key = fields.Char(groups="base.group_erp_manager")
+    telnyx_meta_access_token = fields.Char(groups="base.group_system", copy=False)
+    display_telnyx_meta_access_token = fields.Char(
+        string="Meta call permission token", groups="base.group_system", copy=False)
+    telnyx_meta_version = fields.Char(
+        string="Meta Graph API version", default="v23.0", groups="base.group_system")
     display_telnyx_api_key = fields.Char(string="Telnyx API Key")
     # The Ed25519 public key from Mission Control used to verify webhook
     # signatures. Not a secret.
@@ -847,7 +853,10 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'telnyx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        user = user or self.env.user
+        return self._originate_telnyx(number, res_model, res_id, user or self.env.user, kwargs)
+
+    def _originate_telnyx(self, number, res_model, res_id, user, kwargs, voice=None):
+        # The private wizard supplies the transport. Never accept it from RPC kwargs.
         if not (self.env.su or self.env.user.has_group('connect.group_admin')
                 or (user == self.env.user and self.env.user.has_group('connect.group_user'))):
             raise AccessError('You can only call from your own Connect phone.')
@@ -862,6 +871,8 @@ class Settings(models.Model):
             raise ValidationError('Enter an extension or a phone number.')
         digits = re.sub(r'[(). -]', '', number)
         exten = self.env['connect.telnyx.exten'].search([('number', '=', digits)], limit=1)
+        if voice and (exten or method != 'client' or user != self.env.user or voice.phone != number):
+            raise ValidationError('Use the confirmed WhatsApp contact and web phone.')
         if exten:
             number = exten.number
         else:
@@ -882,6 +893,8 @@ class Settings(models.Model):
                 if company and company != obj.company_id:
                     raise ValidationError('Choose a phone that belongs to the company of this document.')
                 company = obj.company_id
+        if voice:
+            company = self.env.company
         if company and (company not in self.env.companies or company not in user.sudo().company_ids):
             raise AccessError('Select a phone and document in an active company of the employee.')
         self.env["oduist.license"].check_license("connect", silent=False)
@@ -925,7 +938,10 @@ class Settings(models.Model):
                 ])
         api_url = self.sudo().get_param("api_url")
         status_url = urljoin(api_url, "telnyx/webhook/callstatus")
-        if exten:
+        if voice:
+            callerId = voice.whatsapp_sender_id.number
+            texml = voice._voice_xml(status_url, int(self.sudo().get_param('call_duration_limit')))
+        elif exten:
             callerId = connect_user.telnyx_exten.number
             texml = self.env['connect.call']._telnyx_inline_route(exten, company, callerId)
         else:
@@ -952,6 +968,8 @@ class Settings(models.Model):
         # when the dialplan is supplied inline.
         application = self.env['connect.telnyx.number'].get_number_app()
         if not application.sid:
+            if voice:
+                raise ValidationError('Set up the Telnyx number application before placing WhatsApp calls.')
             application.update_telnyx_app(client)
         # Posted directly rather than via client.texml.accounts.calls.calls():
         # that SDK method has changed shape across telnyx releases (flat
@@ -974,11 +992,19 @@ class Settings(models.Model):
                 'RecordingStatusCallback': record_status_url,
                 'RecordingStatusCallbackEvent': 'in-progress completed absent',
             })
-        response = self._telnyx_api_request(
-            'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
-            payload=payload) or {}
-        channel_sid = (response.get('sid')
-                       or (response.get('data') or {}).get('sid'))
+        request_options = {'idempotency_key': voice.sudo().voice_review} if voice else {}
+        try:
+            response = self._telnyx_api_request(
+                'POST', 'texml/Accounts/{}/Calls'.format(account_sid),
+                payload=payload, **request_options) or {}
+            channel_sid = (response.get('sid')
+                           or (response.get('data') or {}).get('sid'))
+        except (UserError, requests.RequestException, AttributeError, ValueError):
+            if voice:
+                return False
+            raise
+        if voice and (not isinstance(channel_sid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', channel_sid)):
+            return False
         if channel_sid:
             activity = kwargs.get('telnyx_activity')
             agenda = False
@@ -990,6 +1016,7 @@ class Settings(models.Model):
                     "sid": channel_sid,
                     "technical_direction": "outbound-api",
                     "telnyx_origin_company_id": company.id,
+                    "telnyx_wa_kind": 'outbound' if voice else False,
                     "telnyx_agenda_source": agenda,
                     "telnyx_capture_policy": policy,
                     "telnyx_browser_callback": method == 'client',
@@ -1000,6 +1027,8 @@ class Settings(models.Model):
                     "caller": callerId,
                 }
             )
+            if voice:
+                return True
         else:
             debug(
                 self,
