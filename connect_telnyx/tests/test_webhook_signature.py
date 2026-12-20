@@ -520,8 +520,8 @@ class TestTelnyxWebhookSignature(HttpCase):
         domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
             'friendly_name': 'Caption desk', 'subdomain': 'caption-signature',
             'sid': 'connection-caption', 'application': app.id})
-        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True,
-                                 'telnyx_client_username': 'caption-reception'})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True})
+        self.connect_user.telnyx_client_username = 'caption-reception'
         self.number = self.env['connect.telnyx.number'].create({
             'phone_number': '+12025550073', 'destination': 'user', 'user': self.connect_user.id,
             'live_captions': True, 'routing_company_id': self.env.company.id})
