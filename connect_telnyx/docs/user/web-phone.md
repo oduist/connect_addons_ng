@@ -159,6 +159,10 @@ Do Not Disturb uses Busy. A later answer can change the outcome while the
 original reason remains in the call form. Older calls may have no stored
 reason. The history's original call status stays visible.
 
+When an assistant hands a caller to an employee, the call can continue
+after the AI conversation ends. The call status and duration follow the
+phone line. A failure during the AI conversation appears in the call details.
+
 ## My queues
 
 Open **Telnyx → Queues** to see queues that use your ring groups.

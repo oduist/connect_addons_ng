@@ -58,6 +58,11 @@ Odoo looks up the customer being called. CRM tools require **Connect CRM**,
 and ticket tools require **Connect Helpdesk**. Enable the corresponding
 option on the assistant and push it again after installing the bridge.
 
+Keep the TeXML application status callback enabled. Odoo links the assistant
+conversation to the original call and keeps tools available on the live line.
+Ending the conversation closes tool access even if the caller continues with
+an employee. Check the call's error details if an assistant stopped early.
+
 ### Receptionist routing
 
 Choose one receptionist mode on the assistant:

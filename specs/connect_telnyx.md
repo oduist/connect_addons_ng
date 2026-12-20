@@ -246,6 +246,15 @@ eligible transcript and no Telnyx Insight summary queues summary-only work
 through the core recording cron. A Telnyx Insight takes precedence if it
 arrives later.
 
+The TeXML callbacks `conversation_created` and `conversation_ended` belong to
+the assistant on an existing root leg. They bypass channel and ledger progress,
+preserving telephone status, parties, duration and registration. The adapter
+links a consistent conversation ID and sets the protected receipt time
+`connect.call.telnyx_ai_ended_at` on first end. It independently closes tool
+access and permits summary processing. Delayed creation can fill a missing
+ID but cannot reopen a conversation. A child, unknown leg or conflicting
+conversation cannot close the assistant on another line.
+
 A conversation that failed is reported as `CallStatus=conversation_ended` with
 a `Reason`, while the call leg itself still ends as `completed`.
 `_telnyx_ai_conversation_error` turns a failure reason into

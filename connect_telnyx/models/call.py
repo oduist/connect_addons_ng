@@ -302,6 +302,16 @@ class Call(models.Model):
     def _on_telnyx_call_status(self, params, *, byon_company=None):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
+        error_data = None
+        if params.get('ErrorCode'):
+            error_data = {
+                'error_code': params.get('ErrorCode'),
+                'error_message': params.get('ErrorMessage'),
+            }
+        if params.get('CallStatus') in ('conversation_created', 'conversation_ended'):
+            return self._on_telnyx_ai_lifecycle(
+                params, error_data or self._telnyx_ai_conversation_error(params))
+
         # Channel processing via Telnyx adapter → core
         channel = self.env['connect.channel']._on_telnyx_call_status(params, byon=bool(byon_company))
         if not channel:
@@ -313,16 +323,6 @@ class Call(models.Model):
             # A Dial callback can arrive before the application's own event.
             # Attach the child once the parent appears. Do not invent a second call.
             return False
-
-        # Extract Telnyx-specific error data
-        error_data = None
-        if params.get('ErrorCode'):
-            error_data = {
-                'error_code': params.get('ErrorCode'),
-                'error_message': params.get('ErrorMessage'),
-            }
-        else:
-            error_data = self._telnyx_ai_conversation_error(params)
 
         # Core call processing
         self, channel = self._telnyx_company_event(channel, byon_company=byon_company)
@@ -384,16 +384,20 @@ class Call(models.Model):
 
         # Error notification to caller
         if error_data and channel.call:
-            user = channel.caller_user or channel.call.caller_user
-            if channel.call.direction == 'outgoing' and user:
-                self.env['connect.settings'].connect_notify(
-                    notify_uid=user.id,
-                    title="Call Error",
-                    message=error_data.get('error_message') or '',
-                    warning=True,
-                )
+            self._notify_telnyx_error(channel, error_data)
 
         return call_id
+
+    @api.model
+    def _notify_telnyx_error(self, channel, error_data):
+        user = channel.caller_user or channel.call.caller_user
+        if channel.call.direction == 'outgoing' and user:
+            self.env['connect.settings'].connect_notify(
+                notify_uid=user.id,
+                title="Call Error",
+                message=error_data.get('error_message') or '',
+                warning=True,
+            )
 
     @api.model
     def _telnyx_ai_conversation_error(self, params):
@@ -646,7 +650,7 @@ class Call(models.Model):
                 skip_transcription=True
             ).create(vals)
         if (
-            call.status in (*CALL_END_STATUSES, 'conversation_ended')
+            (call.telnyx_ai_ended_at or call.status in (*CALL_END_STATUSES, 'conversation_ended'))
             and not recording.summary
             and not recording.transcription_pending
             and not recording.transcription_error

@@ -574,6 +574,41 @@ class TestTelnyxWebhookSignature(HttpCase):
             'call': call.id, 'sid': 'voice-tools-qa', 'caller': call.caller, 'status': 'in-progress'})
         return agent, leg
 
+    def test_conversation_events_do_not_replace_the_phone_leg(self):
+        agent, leg = self._live_tool()
+        call = leg.call
+        leg.duration = 17
+        call.telnyx_call_sid = leg.sid
+        path = f'/telnyx/webhook/assistant/{agent.id}/tool/lookup_contact'
+        headers = {'x-telnyx-call-control-id': leg.sid, 'X-Odoo-Telnyx-Token': agent.tool_token}
+
+        def event(name, **changes):
+            params = dict(CallSid=leg.sid, CallStatus=name, ConversationId='voice-qa', DurationSec='1')
+            response = self._post_body('/telnyx/webhook/callstatus', urlencode(dict(params, **changes)))
+            self.assertEqual(response.status_code, 200)
+            self.env.invalidate_all()
+            self.assertEqual(leg.status, 'in-progress')
+            self.assertEqual(call.status, 'in-progress')
+            self.assertEqual(leg.duration, 17)
+
+        def lookup():
+            return self._post_body(path, '{}', content_type='application/json', extra=headers)
+
+        event('conversation_created')
+        self.assertEqual(call.telnyx_ai_conversation_id, 'voice-qa')
+        event('conversation_ended', ConversationId='other', Reason='greeting_error')
+        self.assertFalse(call.has_error)
+        self.assertFalse(call.sudo().telnyx_ai_ended_at)
+        self.assertEqual(lookup().status_code, 200)
+        event('conversation_ended', Reason='user_hangup')
+        closed = call.sudo().telnyx_ai_ended_at
+        self.assertTrue(closed)
+        event('conversation_ended', Reason='greeting_error')
+        event('conversation_created')
+        self.assertFalse(call.has_error)
+        self.assertEqual(call.sudo().telnyx_ai_ended_at, closed)
+        self.assertEqual(lookup().json()['error'], 'voice_call_required')
+
     def test_tool_needs_signature_token_live_leg_and_same_party(self):
         agent, leg = self._live_tool()
         party, other = self.env['res.partner'].create([

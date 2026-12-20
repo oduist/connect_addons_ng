@@ -7,6 +7,7 @@ from .flow_graph import E164
 
 _INTERNAL = object()
 _NOTES = 'telnyx_ai_note_keys'
+_PROTECTED = {_NOTES, 'telnyx_ai_ended_at'}
 _CUSTOMER = {'lookup_contact', 'add_contact_note', 'upsert_crm_lead', 'upsert_helpdesk_ticket'}
 _MUTATIONS = (_CUSTOMER - {'lookup_contact'}) | {'register_call_request'}
 
@@ -22,6 +23,7 @@ class Assistant(models.Model):
         leg = self.env['connect.channel'].sudo().search([('sid', '=', sid)], limit=2)
         if (len(leg) != 1 or leg.status not in ('initiated', 'ringing', 'in-progress')
                 or not leg.call or leg.call.telnyx_ai_assistant != self
+                or leg.call.telnyx_ai_ended_at
                 or not self._messaging_call_allowed(leg.call)):
             return calls
         return leg.call
@@ -54,17 +56,54 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     telnyx_ai_note_keys = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
+    telnyx_ai_ended_at = fields.Datetime(copy=False, readonly=True, groups='base.group_no_one')
 
     @api.model_create_multi
     def create(self, vals_list):
-        if 'default_' + _NOTES in self.env.context or any(_NOTES in vals for vals in vals_list):
+        if (any('default_' + key in self.env.context for key in _PROTECTED)
+                or any(_PROTECTED.intersection(vals) for vals in vals_list)):
             raise AccessError('Voice tool history is managed by Connect.')
         return super().create(vals_list)
 
     def write(self, vals):
-        if _NOTES in vals and self.env.context.get('telnyx_tool_internal') is not _INTERNAL:
+        if _PROTECTED.intersection(vals) and self.env.context.get('telnyx_tool_internal') is not _INTERNAL:
             raise AccessError('Voice tool history is managed by Connect.')
         return super().write(vals)
+
+    @api.model
+    def _on_telnyx_ai_lifecycle(self, params, error_data):
+        """TeXML assistant callbacks describe a conversation on an existing leg."""
+        sid = params.get('CallSid')
+        conversation = params.get('ConversationId')
+        ending = params['CallStatus'] == 'conversation_ended'
+        if (not isinstance(sid, str) or not 0 < len(sid) <= 256
+                or (not conversation and not ending)
+                or (conversation and (not isinstance(conversation, str) or len(conversation) > 256))):
+            return False
+        leg = self.env['connect.channel'].sudo().search([('sid', '=', sid)], limit=2)
+        if len(leg) != 1 or not leg.call or leg.parent_sid or leg.parent_channel:
+            return False
+        call = leg.call
+        if ((call.telnyx_call_sid and call.telnyx_call_sid != sid)
+                or (conversation and not call._telnyx_accepts_conversation(conversation))):
+            return False
+        # A late creation event may supply a missing ID, but must never
+        # reopen the assistant or reset the telephone line's duration.
+        vals = {}
+        if conversation and not call.telnyx_ai_conversation_id:
+            vals['telnyx_ai_conversation_id'] = conversation
+        closed = ending and not call.telnyx_ai_ended_at
+        if closed:
+            vals['telnyx_ai_ended_at'] = fields.Datetime.now()
+            if error_data:
+                vals.update(has_error=True, **error_data)
+        if vals:
+            vals['telnyx_ai_last_sync_at'] = fields.Datetime.now()
+            call.with_context(telnyx_tool_internal=_INTERNAL).write(vals)
+            self.env['connect.settings'].connect_reload_view('connect.call')
+            if closed and error_data:
+                self._notify_telnyx_error(leg, error_data)
+        return call.id
 
     def _post_voice_note(self, tool, target, body):
         """The target and its permissions have already been resolved on this request."""

@@ -331,6 +331,34 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
             'TtsVoiceId': 'voice-test',
         }
 
+    def test_late_ai_failure_preserves_completed_ledger_and_closes_tools(self):
+        calls = self.env['connect.call']
+        params = self._conversation_ended_params('greeting_error')
+        self.assertFalse(calls._on_telnyx_call_status(params))
+        channels = self.env['connect.channel']
+        self.assertFalse(channels.search([('sid', '=', params['CallSid'])]))
+        call = calls.create({
+            'caller': params['From'], 'called': params['To'], 'direction': 'incoming',
+            'status': 'completed', 'duration': 29, 'telnyx_call_sid': params['CallSid'],
+            'telnyx_ai_assistant': self.assistant.id,
+        })
+        leg = channels.create({'call': call.id, 'sid': params['CallSid'],
+                               'status': 'completed', 'duration': 29})
+        child = channels.create({'call': call.id, 'sid': 'child-voice', 'parent_channel': leg.id})
+        self.assertFalse(calls._on_telnyx_call_status(dict(params, CallSid=child.sid)))
+        self.assertFalse(call.has_error)
+        self.assertEqual(calls._on_telnyx_call_status(dict(params, ConversationId='')), call.id)
+        self.assertEqual(calls._on_telnyx_call_status(dict(params, CallStatus='conversation_created')), call.id)
+        self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-test')
+        self.assertTrue(call.sudo().telnyx_ai_ended_at)
+        self.assertEqual(call.error_code, 'greeting_error')
+        self.assertEqual((call.status, call.duration), ('completed', 29))
+        self.assertEqual((leg.status, leg.duration), ('completed', 29))
+        with self.assertRaises(AccessError):
+            call.sudo().write({'telnyx_ai_ended_at': False})
+        with self.assertRaises(AccessError):
+            calls.with_context(default_telnyx_ai_ended_at=False).create({})
+
     def test_failed_ai_conversation_marks_the_call_with_an_error(self):
         call = self.env['connect.call'].create({
             'caller': '+15550008888',
