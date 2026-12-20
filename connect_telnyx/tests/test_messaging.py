@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import new_test_user
 
@@ -117,6 +117,49 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved.res_model, 'res.partner')
         self.assertTrue(saved.res_id)
+        self.assertEqual(saved.telnyx_received_id, 'telnyx-retry-message')
+
+    def test_receipt_key_survives_two_workers_that_both_miss_the_initial_search(self):
+        messages = self.env['connect.message'].sudo()
+        values = {'message_sid': 'simultaneous-text', 'message_type': 'sms', 'status': 'received',
+                  'from_number': '+12025550129', 'to_number': self.callerid.number, 'body': 'First message'}
+        first = messages._create_telnyx_inbound(values)
+        self.assertTrue(first)
+        second = messages._create_telnyx_inbound(dict(values, body='Replayed message'))
+        self.assertFalse(second)
+        self.assertEqual(messages.search([('message_sid', '=', values['message_sid'])]), first)
+        self.assertEqual(first.body, 'First message')
+        self.assertEqual(first.telnyx_received_id, values['message_sid'])
+        with self.assertRaises(AccessError):
+            first.with_user(self.sender.user).write({'telnyx_received_id': False})
+        with self.assertRaises(AccessError):
+            messages.with_user(self.sender.user).with_context(
+                default_telnyx_received_id='spoofed').create(dict(values, message_sid='fake'))
+
+    def test_unrelated_records_remain_unconstrained_and_rollback_releases_the_key(self):
+        messages = self.env['connect.message'].sudo()
+        values = {'message_sid': 'unrelated', 'status': 'received', 'message_type': 'sms',
+                  'from_number': '+12025550129', 'to_number': self.callerid.number}
+        existing = messages.create([values.copy(), values.copy()])
+        self.assertEqual(len(existing), 2)
+        self.assertFalse(any(existing.mapped('telnyx_received_id')))
+        values['message_sid'] = 'retry-after-error'
+        with self.assertRaisesRegex(ValueError, 'later step'), self.env.cr.savepoint():
+            self.assertTrue(messages._create_telnyx_inbound(values))
+            raise ValueError('later step')
+        saved = messages._create_telnyx_inbound(values)
+        self.assertEqual(saved.telnyx_received_id, 'retry-after-error')
+
+    def test_incomplete_inbound_envelopes_never_route_a_customer_record(self):
+        messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+        base = {'id': 'wrong-direction', 'from': {'phone_number': '+12025550129'},
+                'to': [{'phone_number': self.callerid.number}], 'type': 'SMS'}
+        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), patch.object(
+                type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            for change in ({'id': False}, {'id': ' '}, {'id': 'x' * 256}, {'id': 'bad\x00id'},
+                           {'direction': 'outbound'}, {'from': {}}, {'to': []}):
+                messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': dict(base, **change)}})
+            lookup.assert_not_called()
 
     def test_delivery_failure_exposes_sms_retry(self):
         message = self.env['connect.message'].sudo().create({
@@ -213,7 +256,6 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertTrue(consent._check_send('+12025550138', self.callerid.number))
 
     def test_subscription_history_is_private_and_cannot_be_forged(self):
-        from odoo.exceptions import AccessError
         from .common import receive_subscription, subscription
 
         self.settings.set_param('telnyx_messaging_profile_id', 'sms-default')

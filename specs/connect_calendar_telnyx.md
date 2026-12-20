@@ -79,6 +79,7 @@ A contradictory submission stays in review without a provider ID. A
 matching delivery report of `delivery_unconfirmed` sets `sms_state` to
 `unconfirmed`, visible under Check SMS. Only another matching signed
 final event can resolve it. A delivered or failed result cannot regress.
+The Check SMS filter intersects the selected appointment state filters.
 
 The calendar bridge extends the ordinary SMS profile's strict redaction
 preflight. Block the switch for scheduled or uncertain reminders on that

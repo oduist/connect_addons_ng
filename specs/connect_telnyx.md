@@ -395,6 +395,15 @@ message IDs and matches reply threads by channel and number pair. Both
 Telnyx failure states map to `failed`. Retry uses the selected provider and
 only resends plain SMS through Telnyx.
 
+Ordinary inbound SMS, MMS, WhatsApp and RCS require a nonempty printable
+message ID of at most 255 characters. The private nullable field
+`telnyx_received_id` is unique for newly received messages. It is filled
+by `_create_telnyx_inbound()` in the same savepoint as the ORM create.
+Only the winner can create or post to a contact or CRM record. A masked
+copy uses the same claim without retaining the text. A failure rolling
+back the request releases the key. Neither a data rewrite nor a global
+unique constraint on `message_sid` is required (ADR-032).
+
 `matches_text_receipt()` checks the reported direction, channel, profile
 and parties on SMS/MMS delivery events, pool and MMS submission receipts,
 service image submissions and appointment reminders. It supports a single

@@ -689,10 +689,11 @@ recipient. Check **From** in message history for the number actually used.
 **Awaiting Telnyx sender** means the carrier has not reported it yet.
 A customer can still opt out across the entire pool.
 
+Copies of the same inbound message appear once in the conversation.
 Odoo keeps the confirmed sender when older delivery updates arrive.
-If the form says **Delivery unconfirmed**, the recipient may already have
-the SMS or MMS. Ask an administrator to check the original message before
-sending another one.
+A yellow question mark in the list means **Delivery unconfirmed**.
+The recipient may already have the SMS or MMS. Ask an administrator to
+check the original message before sending another one.
 
 With message masking enabled, only a partial customer number and delivery
 details appear. The message is absent from contact chatter. Use a new

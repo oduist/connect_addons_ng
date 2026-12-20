@@ -173,9 +173,10 @@
                 <field name="phone"/>
                 <field name="user_id"/>
                 <filter name="confirmed" string="Confirmed" domain="[('state','=','booked')]"/>
-                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','unconfirmed','failed','blocked'])]"/>
                 <filter name="done" string="Completed" domain="[('state','=','done')]"/>
                 <filter name="canceled" string="Canceled" domain="[('state','=','canceled')]"/>
+                <separator/>
+                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','unconfirmed','failed','blocked'])]"/>
             </search>
         </field>
     </record>

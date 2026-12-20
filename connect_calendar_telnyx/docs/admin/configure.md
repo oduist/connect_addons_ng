@@ -77,7 +77,9 @@ A one-minute job checks the calendar event, sender, company, profile,
 permission and current number status again before sending. A changed
 configuration, a STOP, a late job (over ten minutes) or a past appointment
 prevents dispatch. If the result is uncertain, filter **Appointments** by
-**Check SMS**. Verify the provider log before following up. No automatic
+**Check SMS**. This filter narrows the selected appointment states.
+Clear the default **Confirmed** filter to include completed or canceled
+appointments. Verify the provider log before following up. No automatic
 retry is attempted. Delivery confirmation requires a signed message webhook.
 The message ID and any reported addresses, profile and channel must agree
 with the booking. **Delivery unconfirmed** appears under **Check SMS** until

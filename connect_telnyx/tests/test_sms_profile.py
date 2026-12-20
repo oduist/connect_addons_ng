@@ -269,6 +269,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.assertEqual(row.from_number, 'Awaiting Telnyx sender')
         notify('delivery_unconfirmed')
         self.assertEqual(row.from_number, self.number.phone_number)
+        self.assertIn('Delivery unconfirmed', row.status_display)
         notify('sent')
         notify('delivered', **foreign)
         self.assertEqual(row.status, 'delivery_unconfirmed')
@@ -276,6 +277,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         notify('sent', **foreign)
         notify('delivery_failed')
         self.assertEqual((row.status, row.from_number, row.has_error), ('delivered', self.number.phone_number, False))
+        self.assertNotIn('Delivery unconfirmed', row.status_display)
 
     def test_unrelated_pool_response_cannot_confirm_dispatch(self):
         self.ready()
@@ -328,6 +330,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             lookup.assert_not_called()
         rows = self.Messages.search([('message_sid', 'in', ['inbound-profile', 'outbound-private'])])
         self.assertEqual(len(rows), 2)
+        self.assertEqual(rows.sudo().filtered('telnyx_received_id').mapped('telnyx_received_id'), ['inbound-profile'])
         for receipt in rows:
             self.assertTrue(receipt.telnyx_masked)
             self.assertIn('+1202555****', (receipt.from_number, receipt.to_number))

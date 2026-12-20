@@ -114,6 +114,18 @@ decided up front:
    or pool draft, and prohibit plain retries of masked or media receipts.
    Both adapters contribute owned addresses to the direction fallback.
 
+   **Concurrent inbound retries.** Keep a unique, nullable Telnyx receipt
+   key on the existing ledger row. A search alone is insufficient when
+   multiple HTTP transactions receive the same provider message before
+   the first commit. Claim the key inside the same savepoint as ORM
+   creation, ahead of any contact, CRM or chatter changes. Contend on
+   a narrow key-only update so a duplicate cannot put the message body,
+   phone numbers or media URLs in a failed SQL statement. The loser
+   rolls back its copy. A rollback of the first request frees the key.
+   Leave historical and other providers' rows alone. Their existing
+   message IDs still participate in the lookup before creation. Do not
+   impose global uniqueness on their shared column.
+
 10. **v1 scope exclusions** (deliberate, to keep the port reviewable):
     WhatsApp (senders/templates/composer — Telnyx WhatsApp is a separate
     surface), RCS, attended transfer via conference

@@ -2408,6 +2408,11 @@ are eligible, review the product offered for each number before using Sync.
    can change after eight days of inactivity, a sender change or a health
    check. Disabling it clears existing mappings.
 
+Incoming message retries use the original Telnyx message ID. Concurrent
+copies create one history entry and at most one chatter post, even when
+the delivery event IDs differ. An event without a usable message ID is
+ignored. Existing history is preserved on upgrade.
+
 For both SMS and MMS, an accepted message can initially have an unknown
 sender. A signed [delivery event](https://developers.telnyx.com/docs/messaging/messages/receiving-webhooks)
 can supply a sender on the reviewed profile. Refresh the profile before

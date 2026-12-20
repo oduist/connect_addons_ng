@@ -5,10 +5,13 @@ import re
 from types import SimpleNamespace
 
 from markupsafe import Markup
+from psycopg2.errors import UniqueViolation
 from psycopg2.extensions import TransactionRollbackError
 
-from odoo import models, api, fields, SUPERUSER_ID
+from odoo import models, api, fields, release, SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
+if release.version_info[0] >= 19:
+    from odoo.models import Constraint
 
 from .ai_results import IDENTIFIER
 from .flow_graph import E164
@@ -22,7 +25,8 @@ FAILED_STATUSES = ['sending_failed', 'delivery_failed']
 POOL_PENDING = 'Awaiting Telnyx sender'
 
 
-PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid'}
+PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id'}
+REPEAT = 'This inbound Telnyx message is already in the ledger.'
 
 
 def check_message_destination(data, channel, sender, customer, *, delivery=False):
@@ -98,6 +102,12 @@ class ConnectMessage(models.Model):
     telnyx_pooled = fields.Boolean('Sender pool', readonly=True, copy=False)
     telnyx_masked = fields.Boolean('Content hidden', readonly=True, copy=False)
     telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
+    telnyx_received_id = fields.Char('Inbound Telnyx ID', readonly=True, copy=False, groups='base.group_no_one')
+
+    if release.version_info[0] >= 19:
+        _telnyx_inbound_unique = Constraint('UNIQUE(telnyx_received_id)', REPEAT)
+    else:
+        _sql_constraints = [('telnyx_inbound_unique', 'UNIQUE(telnyx_received_id)', REPEAT)]
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -113,6 +123,35 @@ class ConnectMessage(models.Model):
             raise AccessError('Telnyx profile receipts are read-only.')
         return super().write(vals)
 
+    @api.depends('status', 'message_type')
+    def _compute_status_display(self):
+        super()._compute_status_display()
+        for row in self:
+            if row.status == 'delivery_unconfirmed' and row.message_type in ('sms', 'mms'):
+                row.status_display = (
+                    '<span class="fa fa-question-circle text-warning" role="img" '
+                    'aria-label="Delivery unconfirmed" title="Delivery unconfirmed"></span>')
+
+    @api.model
+    def _create_telnyx_inbound(self, values):
+        """Claim this message before creating a contact or posting in chatter (ADR-032)."""
+        ledger = self.with_context({}).sudo()
+        try:
+            with self.env.cr.savepoint():
+                row = ledger.create(values)
+                # Only this key can collide. Keep private content out of the
+                # conflicting statement and the PostgreSQL error log.
+                row.flush_recordset(['telnyx_received_id'])
+                self.env.cr.execute(
+                    'UPDATE connect_message SET telnyx_received_id = %s WHERE id = %s',
+                    [values['message_sid'], row.id], log_exceptions=False)
+                row.invalidate_recordset(['telnyx_received_id'])
+                return row
+        except UniqueViolation as exc:
+            if not (exc.diag.constraint_name or '').endswith('telnyx_inbound_unique'):
+                raise
+            return ledger.browse()
+
     @api.model
     def _masked_receipt(self, values, payload):
         if values.get('message_type') not in ('sms', 'mms'):
@@ -122,7 +161,7 @@ class ConnectMessage(models.Model):
         if not profile._private() and not (isinstance(phone, str) and '*' in phone):
             return False
         if values.get('message_sid') and values.get('to_number'):
-            self.with_context({}).sudo().create({
+            self._create_telnyx_inbound({
                 'from_number': masked(phone), 'to_number': values['to_number'],
                 'message_sid': values['message_sid'], 'message_type': values['message_type'], 'status': 'received',
                 'telnyx_masked': True, 'telnyx_sms_profile_sid': payload.get('messaging_profile_id'),
@@ -247,11 +286,15 @@ class ConnectMessage(models.Model):
             if event_type == 'message.received':
                 if self.env['connect.telnyx.ai.messaging']._owns_inbound_chat(payload):
                     return ''
+                sid = payload.get('id')
+                if (not isinstance(sid, str) or not 1 <= len(sid) <= 255 or not sid.isprintable()
+                        or sid.strip() != sid or payload.get('direction', 'inbound') != 'inbound'
+                        or self.sudo().search_count([('message_sid', '=', sid)], limit=1)):
+                    return ''
                 logger.info("Received Telnyx inbound message")
                 values = self._telnyx_message_values(payload)
                 values['message_type'] = self._telnyx_message_type(payload)
-                if values['message_sid'] and self.sudo().search_count([
-                        ('message_sid', '=', values['message_sid'])]):
+                if not all(isinstance(values[k], str) and values[k] for k in ('from_number', 'to_number')):
                     return ''
                 if self._masked_receipt(values, payload):
                     return ''
@@ -301,7 +344,9 @@ class ConnectMessage(models.Model):
                             target_msg.res_id,
                         )
                         target_msg = False
-                message = self.env['connect.message'].sudo().create(values)
+                message = self._create_telnyx_inbound(values)
+                if not message:
+                    return ''
                 # Message destination handling
                 if not target_msg:
                     target_msg = message
