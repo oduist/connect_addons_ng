@@ -66,7 +66,7 @@ class Call(models.Model):
     @api.depends('status', 'answered_user', 'telnyx_logged', 'telnyx_call_sid',
                  'telnyx_ai_conversation_id', 'telnyx_voicemail_recording_id', 'telnyx_mailbox_received',
                  'channels.sid', 'channels.telnyx_forward_status', 'channels.telnyx_hosted', 'telnyx_route_reason',
-                 'telnyx_attempt_ids.outcome', 'telnyx_delivery_state')
+                 'telnyx_attempt_ids.outcome', 'telnyx_delivery_state', 'telnyx_keypad_state')
     def _compute_telnyx_result(self):
         for call in self:
             # Older TeXML calls can predate the adapter flag and price collection.
@@ -78,6 +78,8 @@ class Call(models.Model):
                 result = False
             elif call.status not in CALL_END_STATUSES:
                 result = 'active'
+            elif call.telnyx_keypad_state in ('connected', 'ended'):
+                result = 'transferred'
             elif transfers and transfers[-1].telnyx_forward_status in ('answered', 'returned'):
                 result = ('transferred' if transfers[-1].telnyx_forward_status == 'answered'
                           else 'returned')

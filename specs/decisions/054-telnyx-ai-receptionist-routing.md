@@ -176,3 +176,40 @@ recoverable Telnyx deletion. Leave its tools intact for restoration and
 other references. Do not force a permanent delete or make restoring a
 deleted assistant part of normal synchronization. An administrator may
 remove an unused tool separately after checking its references.
+
+## Optional keypad acceptance on managed inbound calls
+
+On the Odoo 19 pilot, a private native consult could succeed and bridge
+both directions. After a refusal or a timeout, the assistant heard the
+caller and generated replies in the transcript, but the caller received
+no audio. The problem also occurred on a direct TeXML call with an inline
+Transfer tool. Changing the codec, voice, playback delay, voicemail detection
+or background sound did not restore speech. A live single-party assistant
+did deliver a system update with `trigger_response` and an in-call TeXML
+replacement. Keep the two transfer strategies separate.
+
+Offer keypad acceptance by explicit administrator choice. Keep the customer
+with the current assistant until acceptance. Publish a constrained Odoo
+webhook tool in place of the shared native Transfer tool. Only a signed
+inbound call on a company-owned number may offer an employee. The model
+selects from the actual call's choices and cannot supply a dial string,
+caller ID, conference name, announcement or callback URL. Recheck access,
+the company, the published assistant and live browser registration. Exclude
+outbound, missed-call, protected and messaging sessions. Allow one invitation
+per caller leg. A second attempt needs a new call.
+
+Use the existing call for private state and a dedicated signed TeXML
+callback for the invitation. A separate, unrecorded browser call asks
+for a single digit without disclosing any caller details. Only 1 on that
+leg within its deadline permits a handoff. A rejection, silence or failure
+leaves the conversation in place. Inject a fixed system update into that
+same live assistant, never employee speech or a fabricated customer turn.
+See [Add Messages](https://developers.telnyx.com/docs/inference/ai-assistants/async-tools).
+
+Follow ADR-070's two-person conference sequence. Wait for the accepted
+employee's signed join before replacing the customer leg, and for the
+customer's join before reporting success. Bind callbacks to this installation,
+call, room and participant. Use idempotent commands and bounded cleanup.
+An uncertain redirect must not start a second call or terminate a potentially
+connected pair. No recording or live assistant briefing on the private leg.
+The invitation and conference can incur additional carrier charges.

@@ -182,6 +182,26 @@ history can contain replies that never reach the caller. There is no
 automatic retry or downgrade to a transfer without consent.
 Turning the option off sends explicit false flags (ADR-054).
 
+With `keypad_acceptance`, publish the Odoo `request_employee` webhook
+and detach native Transfer. Supply numbered `odoo_keypad_choices` and
+empty native targets on verified incoming calls. The tool accepts only a
+choice from that call. Check the original caller leg, installation,
+company, assistant, employee credential, availability and registration.
+Use the receiving number as caller ID. The private invitation uses a
+15-second ring timeout, a one-digit TeXML Gather and a silent fallback
+Redirect. Reject unsolicited choices or a second invitation.
+
+The signed POST endpoint `/telnyx/webhook/keypad/<call_id>/<stage>`
+handles `decision`, `status` and `conference`. Only 1 on the bound employee
+leg permits joining a unique two-person conference. The employee join
+authorizes one TeXML replacement, the customer's join confirms transfer.
+Refusal or silence invokes `ai_assistant_add_messages` with a fixed system
+message and `trigger_response` on the live customer leg. Keep the final
+`telnyx_keypad_state` and `telnyx_keypad_employee_id` on the call for
+administrators. The protected `telnyx_keypad_data` and
+`telnyx_keypad_deadline` expire with the transfer. The consultation
+expiry job checks uncertain joins against conference participants.
+
 Disabling transfers or removing the last destination excludes the shared
 Transfer ID from `tool_ids`. Send an explicit list, retaining contributions
 from messaging, and skip changes to the library entry. Keep the local ID

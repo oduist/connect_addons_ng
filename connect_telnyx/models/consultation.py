@@ -467,3 +467,4 @@ class ConsultChannel(models.Model):
             ('telnyx_consult_deadline', '<', fields.Datetime.now())], limit=20)
         for channel in stale:
             channel._expire_transfer()
+        self.env['connect.call']._expire_telnyx_keypad()

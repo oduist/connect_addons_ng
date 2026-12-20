@@ -62,6 +62,7 @@ from . import ai_chat
 from . import ai_chat_assignment
 from . import ai_service_photos
 from . import ai_tool_delivery
+from . import ai_keypad
 from . import sms_consent
 from . import sms_profile
 from . import mms

@@ -96,22 +96,31 @@
                                            invisible="receptionist_mode != 'company'"
                                            required="transfer_enabled and receptionist_mode == 'company'"/>
                                     <field name="check_registration_before_transfer"
-                                           invisible="not transfer_enabled"/>
+                                           invisible="not transfer_enabled or keypad_acceptance"/>
                                     <field name="warm_transfer_instructions"
-                                           invisible="not transfer_enabled"/>
+                                           invisible="not transfer_enabled or keypad_acceptance"/>
                                     <field name="warm_transfer_message_delay_ms"
-                                           invisible="not transfer_enabled"/>
+                                           invisible="not transfer_enabled or keypad_acceptance"/>
                                     <field name="require_transfer_acceptance"
                                            invisible="not transfer_enabled"/>
-                                    <field name="transfer_acceptance_timeout"
+                                    <field name="keypad_acceptance"
                                            invisible="not transfer_enabled or not require_transfer_acceptance"/>
+                                    <div class="text-muted" colspan="2"
+                                         invisible="not transfer_enabled or not keypad_acceptance">
+                                        On incoming calls, the assistant stays with the caller.
+                                        A registered web phone rings for up to 15 seconds.
+                                        Press 1 to accept or 2 to decline. The invitation and
+                                        two-person conference may incur extra charges.
+                                    </div>
+                                    <field name="transfer_acceptance_timeout"
+                                           invisible="not transfer_enabled or not require_transfer_acceptance or keypad_acceptance"/>
                                     <button name="action_check_transfer_acceptance" type="object"
                                             string="Check deployed acceptance" class="btn-secondary" colspan="2"
                                             groups="connect.group_admin"
                                             invisible="not transfer_enabled or not require_transfer_acceptance"/>
                                     <div class="alert alert-warning mb-0" role="alert" colspan="2"
                                          groups="connect.group_admin"
-                                         invisible="not transfer_enabled or not require_transfer_acceptance">
+                                         invisible="not transfer_enabled or not require_transfer_acceptance or keypad_acceptance">
                                         <strong>Test caller audio before going live.</strong>
                                         A transcript can show an AI reply while the caller hears silence.
                                         Check both directions after acceptance. After refusal or timeout,

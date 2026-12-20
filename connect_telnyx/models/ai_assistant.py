@@ -147,7 +147,7 @@ REMOTE_FIELDS = {
     "transfer_enabled", "manager", "transfer_callflows",
     "check_registration_before_transfer", "warm_transfer_instructions",
     "warm_transfer_message_delay_ms", "require_transfer_acceptance",
-    "transfer_acceptance_timeout",
+    "transfer_acceptance_timeout", "keypad_acceptance",
 }
 
 
@@ -798,12 +798,9 @@ class TelnyxAIAssistant(models.Model):
             "follow-up questions to clarify the request, urgency when relevant, "
             "and the requested next step for the person you represent. "
             "Take a message without trying to transfer the call.\n"
-            "- Use the Transfer tool only for a target it currently offers. "
-            "If no target is available, offer to register the request instead.\n"
+            "{}"
             "- Use register_call_request after the caller agrees that the "
             "qualified request should be saved.\n"
-            "- During a warm transfer, brief the recipient before bridging the "
-            "caller.\n"
             "- If a transfer does not connect, for any reason, say so to the "
             "caller, never wait in silence, and continue the conversation by "
             "offering to register the request instead. Retry a transfer only "
@@ -825,7 +822,7 @@ class TelnyxAIAssistant(models.Model):
             "- If the caller does not answer after two attempts, say goodbye "
             "once and end the call with the hangup tool instead of waiting or "
             "repeating yourself."
-        ).format(mode_text)
+        ).format(mode_text, self._transfer_instructions())
         if self.transfer_enabled and self.require_transfer_acceptance:
             policy += (
                 "\n- Never bridge before the recipient explicitly accepts. "
@@ -843,6 +840,15 @@ class TelnyxAIAssistant(models.Model):
                 "Do not guarantee a specific response time."
             )
         return "{}\n\n{}".format((self.instructions or "").strip(), policy)
+
+    def _transfer_instructions(self):
+        if self.keypad_acceptance and self.transfer_enabled:
+            return self._keypad_instructions()
+        return (
+            "- Use the Transfer tool only for a target it currently offers. "
+            "If no target is available, offer to register the request instead.\n"
+            "- During a warm transfer, brief the recipient before bridging the caller.\n"
+        )
 
     def _has_transfer_configuration(self):
         self.ensure_one()
@@ -882,8 +888,9 @@ class TelnyxAIAssistant(models.Model):
         self.ensure_one()
         if not self.require_transfer_acceptance or not self._has_transfer_configuration():
             return "Enable recipient acceptance and choose a manager or department first."
-        if not (IDENTIFIER.fullmatch(self.sid or "") and self.version_id and self.transfer_tool_sid):
-            return "Publish this assistant and its Transfer tool before checking the deployed version."
+        if not (IDENTIFIER.fullmatch(self.sid or "") and self.version_id
+                and (self.keypad_acceptance or self.transfer_tool_sid)):
+            return "Publish this assistant and its transfer settings before checking the deployed version."
         path = "ai/assistants/{}".format(self.sid)
         api_request = self.env["connect.settings"]._telnyx_api_request
         try:
@@ -893,6 +900,13 @@ class TelnyxAIAssistant(models.Model):
                     or remote.get("version_id") != self.version_id
                     or not isinstance(remote.get("tools"), list)):
                 return "Check the live assistant version and publish the reviewed configuration again."
+            if self.keypad_acceptance:
+                problem = self._keypad_configuration_problem(remote)
+                if problem:
+                    return problem
+                if api_request("GET", path + "/canary-deploys", timeout=1, allow_missing=True) is not None:
+                    return "Finish the traffic split before enabling strict transfers."
+                return False
             if any(self._acceptance_collision(tool) for tool in remote["tools"]):
                 return "Review the tool list. Telnyx reserves complete_transfer for recipient acceptance."
             transfers = [t for t in remote["tools"]
@@ -971,7 +985,7 @@ class TelnyxAIAssistant(models.Model):
 
     def _sync_transfer_tool(self):
         self.ensure_one()
-        if not self._has_transfer_configuration():
+        if self.keypad_acceptance or not self._has_transfer_configuration():
             # The assistant update detaches the tool. A shared library entry
             # can still be referenced by a different or restorable assistant.
             return False
@@ -1013,7 +1027,7 @@ class TelnyxAIAssistant(models.Model):
             "dynamic_variables_webhook_timeout_ms": 5000,
             "tools": self._tool_payload(),
             "tool_ids": [self.transfer_tool_sid] if (
-                self.transfer_tool_sid and self._has_transfer_configuration()) else [],
+                not self.keypad_acceptance and self.transfer_tool_sid and self._has_transfer_configuration()) else [],
             "telephony_settings": {
                 "time_limit_secs": self.time_limit_secs,
                 # Telnyx treats null as "never stop", which is what let an
@@ -1408,7 +1422,7 @@ class TelnyxAIAssistant(models.Model):
 
     def _transfer_targets(self, call=None):
         self.ensure_one()
-        if not self._has_transfer_configuration():
+        if self.keypad_acceptance or not self._has_transfer_configuration():
             return [], []
         targets = []
         unavailable = []
@@ -1513,6 +1527,8 @@ class TelnyxAIAssistant(models.Model):
     def _partner_values(self, partner, match_count=None, fallback_user=None):
         self.ensure_one()
         language_values = self._language_values(partner)
+        if self.keypad_acceptance:
+            language_values["odoo_keypad_choices"] = "none"
         if self.sudo().callback_employee:
             language_values["odoo_now_utc"] = fields.Datetime.now().isoformat() + "Z"
         language_code = language_values["conversation_language"].replace(

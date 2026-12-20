@@ -147,6 +147,22 @@ class ConnectTelnyxController(Controller):
                 channel_id, request.httprequest.form)
         return ''
 
+    @route('/telnyx/webhook/keypad/<int:call_id>/<string:stage>', methods=['POST'],
+           type='http', auth='public', csrf=False, readonly=False, save_session=False)
+    def keypad_transfer_event(self, call_id, stage, **kw):
+        req = request.httprequest
+        result = False
+        if (stage in ('decision', 'status', 'conference') and 0 < call_id < 2 ** 31
+                and req.mimetype == 'application/x-www-form-urlencoded' and not req.args
+                and len(req.form) <= 96 and all(len(req.form.getlist(k)) == 1 for k in req.form)
+                and self.check_signature()
+                and request.env['connect.settings'].sudo().get_param('telnyx_verify_requests')):
+            call = self._domain_model('connect.call').sudo().browse(call_id).exists()
+            result = call._on_keypad_event(stage, req.form)
+        if stage == 'decision':
+            return self._texml_response(result or '<Response><Hangup/></Response>')
+        return ''
+
     @route('/telnyx/webhook/transfer/<int:channel_id>', methods=['POST'],
            type='http', auth='public', csrf=False, readonly=False)
     def transfer_result(self, channel_id, **kw):
@@ -384,6 +400,10 @@ class ConnectTelnyxController(Controller):
             'transfer_available': bool(transfer_targets),
             'unavailable_transfer_targets': unavailable_targets,
         })
+        if call and assistant.keypad_acceptance and not fallback_user:
+            choices = call.sudo()._offer_telnyx_keypad(payload.get('call_control_id'))
+            if choices:
+                variables.update(odoo_keypad_choices=choices, transfer_available=True)
         result = {
             'dynamic_variables': variables,
             'conversation': {

@@ -113,7 +113,38 @@ while it cannot confirm the strict tool and active version, including during
 a traffic split. If transfers stop, finish any rollout and check the deployed
 assistant version and tool.
 
-**Test the audio on your TeXML route before using it with customers.**
+#### Keypad confirmation for incoming calls
+
+For a managed incoming number you can keep the caller with the assistant
+while an employee decides. Under **Calling** enable **Require the recipient
+to accept**, then **Confirm on the web phone keypad**. Turn off **Live
+briefing** first. Save, **Push to Telnyx** and **Check deployed acceptance**.
+The new tool replaces the native Transfer tool on this assistant. Clearing
+keypad confirmation and pushing again returns to spoken acceptance.
+
+Use an Odoo-managed assistant, signed callbacks, the verified account,
+a public HTTPS URL and a number assigned to the routing company. Employees
+must have an active Connect account in that company and a registered web
+phone. Do Not Disturb, an unconfirmed registration or a changed assignment
+prevents the invitation. Outbound calls, shared missed-call reception,
+protected conversations and messaging cannot use this route.
+
+The employee sees the business number. The separate invitation rings for
+up to 15 seconds. After the private English prompt the employee has 10
+seconds to press **1** to accept or **2** to decline. One invitation is
+allowed per call. Odoo starts a private two-person conference only after
+acceptance. The invitation and conference can add Telnyx charges. Odoo
+requests no recording of either. Review the assistant's own recording
+policy separately.
+
+On refusal, no answer or silence, the caller stays on the original AI line.
+Odoo sends a fixed instruction to offer a message without disclosing the
+employee's decision. For diagnostics, open the call's **Telnyx** tab and
+check **Keypad confirmation** and **Invited employee**. If the connection
+is unconfirmed, check participant activity in Telnyx before taking action.
+
+#### Test the audio on your TeXML route before using it with customers
+
 The deployment check reads settings only. In the [Odoo 19 pilot](voice-acceptance.md),
 conversation history showed replies after refusal and timeout while the
 caller heard silence. Use two test phones and make three separate calls.

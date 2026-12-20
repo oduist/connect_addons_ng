@@ -1,0 +1,270 @@
+from datetime import timedelta
+from unittest.mock import patch
+from xml.etree import ElementTree
+
+from odoo import fields
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import tagged
+
+from ..models.ai_keypad import TOOL
+from ..models.queue_agent import SIGNED_DOMAIN
+from .test_ai_assistant import TelnyxAssistantCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxKeypad(TelnyxAssistantCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.settings.set_param('telnyx_verify_requests', True)
+        cls.settings.set_param('telnyx_account_sid', 'account')
+        cls.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Keypad invitation', 'model': 'connect.telnyx.number', 'method': 'route_call',
+            'code_type': 'model_method', 'sid': 'keypad-app'})
+        cls.employee = cls._create_web_phone_user('keypad-agent')
+        cls._grant_group(cls.employee.user, 'connect.group_user')
+        cls.assistant.write({
+            'manager': cls.employee.id, 'transfer_enabled': True, 'version_id': 'keypad-version',
+            'transfer_tool_sid': 'detached-native', 'require_transfer_acceptance': True,
+            'keypad_acceptance': True,
+        })
+        cls.number = cls.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': '+12025550180', 'destination': 'ai_assistant',
+            'routing_company_id': cls.env.company.id, 'ai_assistant': cls.assistant.id})
+        cls.call = cls.env['connect.call'].create({
+            'caller': '+12025550185', 'called': cls.number.phone_number, 'status': 'in-progress',
+            'direction': 'incoming', 'telnyx_ai_assistant': cls.assistant.id,
+            'routing_company_id': cls.env.company.id, 'telnyx_ai_conversation_id': 'keypad-conversation',
+            'telnyx_call_sid': 'v3:caller', 'telnyx_logged': True,
+        })
+        cls.leg = cls.env['connect.channel'].create({
+            'sid': 'v3:caller', 'call': cls.call.id, 'technical_direction': 'inbound',
+            'status': 'in-progress', 'telnyx_capture_verified': True})
+        cls.signed = cls.call.with_user(cls.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN).sudo()
+        cls.agent = cls.assistant.with_env(cls.signed.env)
+
+    def setUp(self):
+        super().setUp()
+        self.remote = dict(self.assistant._remote_payload(), id=self.assistant.sid,
+                           version_id=self.assistant.version_id)
+        self.registered = True
+        self.commands = []
+        self.parties = []
+        self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request',
+                                                  side_effect=self._request))
+
+    def _request(self, method, path, **kw):
+        if method == 'GET':
+            if path == 'sip_registration_status':
+                return {'registered': self.registered}
+            if path.endswith('/canary-deploys'):
+                return None
+            if path.endswith('/Participants'):
+                return {'participants': self.parties}
+            self.assertEqual(path, 'ai/assistants/' + self.assistant.sid)
+            return self.remote
+        self.assertEqual(method, 'POST')
+        self.commands.append((path, kw['payload']))
+        if path == 'texml/Accounts/account/Calls':
+            return {'sid': 'v3:employee', 'account_sid': 'account', 'to': kw['payload']['To']}
+        return {'data': {'result': 'ok'}}
+
+    def offer(self):
+        return self.signed._offer_telnyx_keypad(self.leg.sid)
+
+    def invite(self, **args):
+        return self.agent._execute_tool(TOOL, dict({'choice': '1'}, **args), self.leg.sid)
+
+    def callback(self, stage, **kw):
+        params = dict({'AccountSid': 'account', 'CallSid': 'v3:employee'}, **kw)
+        return self.signed._on_keypad_event(stage, params)
+
+    def conference(self, **kw):
+        return self.callback('conference', **dict({
+            'FriendlyName': self.call._keypad_room(), 'ConferenceSid': 'room-1',
+            'StatusCallbackEvent': 'participant-join',
+        }, **kw))
+
+    def accepted(self):
+        self.assertTrue(self.offer())
+        self.assertEqual(self.invite()['status'], 'asking')
+        answer = self.callback('decision', Digits='1')
+        self.assertEqual(self.call.telnyx_keypad_state, 'waiting')
+        return ElementTree.fromstring(answer).find('Dial/Conference')
+
+    def test_published_keypad_strategy_never_attaches_native_transfer(self):
+        self.assertFalse(self.assistant._sync_transfer_tool())
+        self.assertEqual(self.remote['tool_ids'], [])
+        self.assertEqual(self.assistant._transfer_targets(self.call), ([], []))
+        self.assertNotIn('Use the Transfer tool', self.remote['instructions'])
+        self.assertIn(TOOL, self.remote['instructions'])
+        self.assertIn('{{odoo_keypad_choices}}', self.remote['instructions'])
+        self.assertEqual(self.remote['dynamic_variables']['odoo_keypad_choices'], 'none')
+        self.assertFalse(self.assistant._transfer_check_problem())
+        self.remote['tools'].append({'type': 'transfer'})
+        self.assertFalse(self.offer())
+        self.remote['tools'].pop()
+        self.remote['version_id'] = 'another'
+        self.assertFalse(self.offer())
+        self.assertFalse(self.call.telnyx_keypad_data)
+        with self.assertRaises(ValidationError):
+            self.assistant.require_transfer_acceptance = False
+
+    def test_offer_is_private_and_bound_to_signed_company_call(self):
+        self.assertFalse(self.call._offer_telnyx_keypad(self.leg.sid))
+        self.assertFalse(self.signed._offer_telnyx_keypad('unknown'))
+        self.call.direction = 'outgoing'
+        self.assertFalse(self.offer())
+        self.call.direction = 'incoming'
+        self.call.telnyx_ai_fallback_user = self.employee
+        self.assertFalse(self.offer())
+        self.call.telnyx_ai_fallback_user = False
+        self.call.routing_company_id = self.env['res.company'].create({'name': 'Other'})
+        self.assertFalse(self.offer())
+        self.call.routing_company_id = self.env.company
+        labels = self.offer()
+        self.assertIn(self.employee.name, labels)
+        self.assertNotIn(self.employee.telnyx_client_username, labels)
+        self.assertNotIn(self.number.phone_number, labels)
+        self.assertFalse(self.invite(choice='sip:someone@example.org')['ok'])
+        self.assertFalse(self.invite(to=self.call.caller)['ok'])
+        self.assertFalse(self.assistant._execute_tool(TOOL, {'choice': '1'}, self.leg.sid)['ok'])
+        self.leg.telnyx_capture_verified = False
+        self.assertFalse(self.invite()['ok'])
+        self.leg.telnyx_capture_verified = True
+        self.employee.telnyx_client_username = 'reassigned'
+        self.assertFalse(self.invite()['ok'])
+        self.assertFalse(self.commands)
+
+    def test_only_one_private_unrecorded_invitation_and_no_forged_decision(self):
+        self.assertTrue(self.offer())
+        self.assertTrue(self.invite()['ok'])
+        self.assertTrue(self.invite()['ok'])
+        self.assertEqual(len(self.commands), 1)
+        path, payload = self.commands[0]
+        self.assertEqual(path, 'texml/Accounts/account/Calls')
+        self.assertEqual(payload['From'], self.call.called)
+        self.assertEqual(payload['To'], 'sip:client-keypad-agent@sip.telnyx.com')
+        self.assertNotIn(self.call.caller, str(payload))
+        self.assertNotIn('Record', str(payload))
+        tree = ElementTree.fromstring(payload['Texml'])
+        self.assertEqual(tree.find('Gather').get('numDigits'), '1')
+        self.assertEqual(tree.findtext('Redirect'), tree.find('Gather').get('action'))
+        self.assertEqual(tree.findtext('Redirect'), self.call._keypad_url('decision'))
+        self.assertFalse(self.callback('decision', Digits='1', CallSid='v3:caller'))
+        self.assertFalse(self.callback('decision', Digits='1', AccountSid='wrong'))
+        self.assertFalse(self.callback('decision', Digits='1', CallStatus='completed'))
+        self.conference()
+        self.assertEqual(self.call.telnyx_keypad_state, 'inviting')
+        self.assertEqual(len(self.commands), 1)
+        with self.assertRaises(AccessError):
+            self.call.write({'telnyx_keypad_state': 'connected'})
+        with self.assertRaises(AccessError):
+            self.call.with_context(default_telnyx_keypad_data={}).create({})
+
+    def test_no_registration_means_no_call_or_dial_fallback(self):
+        self.assertTrue(self.offer())
+        self.registered = False
+        self.assertFalse(self.invite()['ok'])
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertFalse(self.call.telnyx_keypad_data)
+        self.assertFalse(self.commands)
+
+    def test_decline_injects_one_safe_message_without_bridging(self):
+        self.assertTrue(self.offer())
+        self.assertTrue(self.invite()['ok'])
+        self.assertFalse(self.callback('decision', Digits='2'))
+        self.assertFalse(self.callback('decision', Digits='1'))
+        self.callback('status', CallStatus='completed')
+        self.conference()
+        self.assertFalse(self.invite()['ok'])
+        self.assertEqual(self.call.telnyx_keypad_state, 'declined')
+        self.assertFalse(self.call.telnyx_keypad_data)
+        self.assertFalse(self.call.telnyx_keypad_deadline)
+        self.assertEqual(len(self.commands), 2)
+        path, payload = self.commands[-1]
+        self.assertEqual(path, 'calls/v3%3Acaller/actions/ai_assistant_add_messages')
+        self.assertIs(payload['trigger_response'], True)
+        self.assertEqual(payload['messages'][0]['role'], 'system')
+        self.assertNotIn(self.employee.name, str(payload))
+        self.assertNotIn(self.employee.telnyx_client_username, str(payload))
+
+    def test_no_digit_or_timeout_is_not_consent(self):
+        self.assertTrue(self.offer())
+        self.invite()
+        self.assertFalse(self.callback('decision'))
+        self.assertEqual(self.call.telnyx_keypad_state, 'unanswered')
+        self.assertTrue(self.commands[-1][0].endswith('/ai_assistant_add_messages'))
+
+    def test_expired_consent_and_revoked_configuration_cannot_redirect(self):
+        self.assertTrue(self.offer())
+        self.invite()
+        self.call._store_voice_state(telnyx_keypad_deadline=fields.Datetime.now() - timedelta(seconds=1))
+        self.assertFalse(self.callback('decision', Digits='1'))
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertNotIn('Texml', self.commands[-1][1])
+
+    def test_customer_is_redirected_once_after_exact_employee_join(self):
+        conf = self.accepted()
+        self.assertEqual(conf.get('startConferenceOnEnter'), 'false')
+        self.assertEqual(conf.get('maxParticipants'), '2')
+        self.conference(FriendlyName='other')
+        self.conference(CallSid='v3:caller')
+        self.assertEqual(len(self.commands), 1)
+        self.conference()
+        self.conference()
+        self.assertEqual(self.call.telnyx_keypad_state, 'joining')
+        self.assertEqual(len(self.commands), 2)
+        path, payload = self.commands[-1]
+        self.assertEqual(path, 'texml/Accounts/account/Calls/v3%3Acaller')
+        customer = ElementTree.fromstring(payload['Texml']).find('Dial/Conference')
+        self.assertEqual(customer.get('startConferenceOnEnter'), 'true')
+        self.assertEqual(customer.text, conf.text)
+        self.assertEqual(customer.get('endConferenceOnExit'), 'true')
+        self.conference(CallSid='v3:caller', ConferenceSid='other')
+        self.assertEqual(self.call.telnyx_keypad_state, 'joining')
+        self.conference(CallSid='v3:caller')
+        self.assertEqual(self.call.telnyx_keypad_state, 'connected')
+        self.conference(StatusCallbackEvent='participant-leave')
+        self.call.status = 'completed'
+        self.assertEqual(self.call.telnyx_keypad_state, 'ended')
+        self.assertEqual(self.call.telnyx_result, 'transferred')
+        self.assertFalse(self.call.telnyx_keypad_data)
+
+    def test_do_not_disturb_between_consent_and_join_releases_only_invitee(self):
+        self.accepted()
+        self.employee.telnyx_dnd_until = fields.Datetime.now() + timedelta(minutes=5)
+        self.conference()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unavailable')
+        self.assertEqual(self.commands[1], ('texml/Accounts/account/Calls/v3%3Aemployee',
+                                            {'Status': 'completed'}))
+        self.assertTrue(self.commands[-1][0].endswith('/ai_assistant_add_messages'))
+
+    def test_closed_conversation_cancels_the_invitation_without_ai_turn(self):
+        self.assertTrue(self.offer())
+        self.invite()
+        self.signed._on_telnyx_call_status({
+            'CallSid': self.leg.sid, 'CallStatus': 'conversation_ended',
+            'ConversationId': self.call.telnyx_ai_conversation_id, 'Reason': 'user_hangup'})
+        self.assertEqual(self.call.telnyx_keypad_state, 'canceled')
+        self.assertEqual(len(self.commands), 2)
+        self.assertEqual(self.commands[1][1], {'Status': 'completed'})
+        self.assertFalse(self.callback('decision', Digits='1'))
+
+    def test_lost_join_never_ends_an_ambiguous_pair(self):
+        self.accepted()
+        self.conference()
+        expired = fields.Datetime.now() - timedelta(seconds=3)
+        self.call._store_voice_state(telnyx_keypad_deadline=expired)
+        self.call._expire_telnyx_keypad()
+        self.assertEqual(self.call.telnyx_keypad_state, 'unknown')
+        self.assertEqual(len(self.commands), 2)
+        self.parties = [{'call_sid': sid, 'status': 'connected', 'conference_sid': 'room-1'}
+                        for sid in ('v3:caller', 'v3:employee')]
+        self.call._store_voice_state(telnyx_keypad_deadline=expired)
+        self.call._expire_telnyx_keypad()
+        self.assertEqual(self.call.telnyx_keypad_state, 'connected')
+        self.assertEqual(len(self.commands), 2)

@@ -7,7 +7,8 @@ from .flow_graph import E164
 
 _INTERNAL = object()
 _NOTES = 'telnyx_ai_note_keys'
-_PROTECTED = {_NOTES, 'telnyx_ai_ended_at'}
+_PROTECTED = {_NOTES, 'telnyx_ai_ended_at', 'telnyx_keypad_data', 'telnyx_keypad_state',
+              'telnyx_keypad_employee_id', 'telnyx_keypad_deadline'}
 _CUSTOMER = {'lookup_contact', 'add_contact_note', 'upsert_crm_lead', 'upsert_helpdesk_ticket'}
 _MUTATIONS = (_CUSTOMER - {'lookup_contact'}) | {'register_call_request'}
 
@@ -69,6 +70,11 @@ class Call(models.Model):
         if _PROTECTED.intersection(vals) and self.env.context.get('telnyx_tool_internal') is not _INTERNAL:
             raise AccessError('Voice tool history is managed by Connect.')
         return super().write(vals)
+
+    def _store_voice_state(self, **vals):
+        if not vals.keys() <= _PROTECTED:
+            raise ValueError('Unexpected voice tool field.')
+        self.with_context(telnyx_tool_internal=_INTERNAL).write(vals)
 
     @api.model
     def _on_telnyx_ai_lifecycle(self, params, error_data):

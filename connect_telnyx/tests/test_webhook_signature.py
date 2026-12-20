@@ -609,6 +609,28 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(call.sudo().telnyx_ai_ended_at, closed)
         self.assertEqual(lookup().json()['error'], 'voice_call_required')
 
+    def test_keypad_decision_requires_signed_form_and_unique_digit(self):
+        _agent, leg = self._live_tool()
+        call = leg.call
+        url = f'/telnyx/webhook/keypad/{call.id}/decision'
+        body = urlencode({'CallSid': 'v3:private', 'AccountSid': 'lab', 'Digits': '1'})
+        with patch.object(type(call), '_on_keypad_event', autospec=True,
+                          return_value='<Response><Pause/></Response>') as received:
+            self.assertIn('Hangup', self._post_body(url, body, sign=False).text)
+            self.assertIn('Hangup', self._post_body(url + '?Digits=1', body).text)
+            self.assertIn('Hangup', self._post_body(url, body + '&Digits=2').text)
+            self.assertIn('Hangup', self._post_body(url, '{}', content_type='application/json').text)
+            received.assert_not_called()
+            self.assertIn('Pause', self._post_body(url, body).text)
+            received.assert_called_once()
+            row, stage, form = received.call_args.args
+            self.assertEqual(row.id, call.id)
+            self.assertEqual(row.env.uid, self.env.ref('connect.user_connect_webhook').id)
+            self.assertEqual((stage, form.get('Digits')), ('decision', '1'))
+            self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', False)
+            self.assertIn('Hangup', self._post_body(url, body).text)
+            received.assert_called_once()
+
     def test_tool_needs_signature_token_live_leg_and_same_party(self):
         agent, leg = self._live_tool()
         party, other = self.env['res.partner'].create([
