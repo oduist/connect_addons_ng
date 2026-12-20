@@ -69,6 +69,9 @@ class MessagingCase(TelnyxAssistantCommon):
         row = self.provider[path]
         if method != 'GET':
             self.writes.append((method, path, kwargs['payload']))
+            if path == 'messages':
+                # The POST uses number strings. The receipt contains address objects.
+                return {'data': deepcopy(row)}
             row.update(kwargs['payload'])
             if path.startswith('ai/assistants/'):
                 row['version_id'] = 'v2'

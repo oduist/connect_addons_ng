@@ -157,7 +157,11 @@ class TestTelnyxServicePhotos(MessagingCase):
         self.assertFalse(self.invoke('send_service_images', confirmed=False)['ok'])
         with self.assertRaises(ValidationError):
             self.profile.write({'service_image_urls': 'https://manuals.example.com/a.jpg?token=private'})
-        self.provider['messages'] = {'id': 'sent-images'}
+        self.provider['messages'] = {
+            'id': 'sent-images', 'type': 'MMS', 'messaging_profile_id': self.profile.profile_sid,
+            'from': {'phone_number': self.call.called},
+            'to': [{'phone_number': self.call.caller, 'status': 'queued'}],
+        }
         result = self.invoke('send_service_images', confirmed=True)
         self.assertEqual(result['count'], 2)
         self.assertEqual(self.invoke('send_service_images', confirmed=True)['status'], 'already_sent')
