@@ -61,12 +61,15 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         settings = self._budget()
         owned = self.event.with_user(self.employee)
         self.assertIn('0.3000 USD planned', self.event.budget_preview)
-        self.assertFalse({'budget_amount', 'budget_month', 'budget_preview'}.intersection(owned.fields_get()))
+        self.assertFalse(self.event.budget_blocked)
+        self.assertFalse({'budget_amount', 'budget_month', 'budget_preview',
+                          'budget_blocked'}.intersection(owned.fields_get()))
         self.assertFalse(settings.with_user(self.employee).get_param('telnyx_outreach_limit'))
         owned.action_submit()
         self.assertEqual(self.event.budget_amount, 0.3)
         self.assertEqual(self.event.budget_month, self.when.date().replace(day=1))
         other = self.Events.create(dict(self.values, retries=0))
+        self.assertTrue(other.budget_blocked)
         with self.assertRaisesRegex(UserError, 'company budget') as error:
             other.with_user(self.employee).action_submit()
         self.assertNotIn('0.3', str(error.exception))
@@ -126,6 +129,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         settings.write({'telnyx_outreach_limit': 100, 'telnyx_outreach_sms': 0})
         paused = self.Events.create(values)
         self.assertIn('paused', paused.budget_preview)
+        self.assertTrue(paused.budget_blocked)
         with self.assertRaises(UserError):
             paused.action_submit()
         settings.telnyx_outreach_limit = 0
@@ -165,6 +169,61 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertEqual(self.event.budget_amount, 0.3)
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self._budget(voice=-1)
+
+    def test_different_retry_policy_preserves_cancellation_without_repricing(self):
+        self._budget()
+        self.provider.return_value = dict(self.pending, max_retries_client_errors=5, retry_interval_secs=600)
+        self.submit(self.event)
+        owned = self.event.with_user(self.employee)
+        self.assertTrue(owned.retry_conflict)
+        self.assertEqual(owned.retries, 2)
+        self.assertEqual(self.event.event_sid, 'example-event')
+        with self.assertRaises(AccessError):
+            self.event.write({'retry_conflict': False})
+        self.provider.return_value = self.pending
+        owned.action_refresh()
+        self.assertTrue(owned.retry_conflict)
+        with self.assertRaisesRegex(UserError, 'different retry policy'):
+            owned.action_prepare_move()
+        owned.action_cancel()
+        self.assertEqual(self.event.state, 'canceled')
+        self.assertEqual(self.event.budget_amount, 0.3)
+        self.assertEqual([r.args[0] for r in self.provider.call_args_list],
+                         ['POST', 'GET', 'GET', 'GET', 'DELETE'])
+
+    def test_retry_interval_checked_only_for_enabled_retries(self):
+        self.provider.return_value = dict(self.pending, max_retries_client_errors=2, retry_interval_secs=600)
+        self.submit(self.event)
+        self.assertFalse(self.event.retry_conflict)
+        self.provider.return_value = dict(self.pending, retry_interval_secs=60)
+        self.event.action_refresh()
+        self.assertTrue(self.event.retry_conflict)
+        once = self.Events.with_context(default_retry_conflict=True).create(dict(self.values, retries=0))
+        self.assertFalse(once.retry_conflict)
+        self.assertFalse(once._retry_conflict({'retry_interval_secs': 0, 'max_retries_client_errors': 0}))
+        self.assertTrue(once._retry_conflict({'max_retries_client_errors': False}))
+
+    def test_excess_attempts_cannot_import_calls_or_redirect_cancellation(self):
+        self._budget()
+        self.submit(self.event)
+        excess = dict(self.pending, max_retries_client_errors=8, call_attempts=[
+            dict(attempt_number=n, attempted_at=self.when.isoformat() + 'Z', call_status='busy',
+                 telnyx_call_control_id='v3:extra-%d' % n) for n in range(1, 5)])
+        self.provider.return_value = excess
+        self.event.action_refresh()
+        self.assertTrue(self.event.retry_conflict)
+        self.assertFalse(self.event.call_ids)
+        self.assertFalse(self.event.attempt_receipts)
+        self.provider.return_value = dict(excess, scheduled_event_id='another-event')
+        with self.assertRaises(ValidationError):
+            self.event.action_cancel()
+        self.assertNotIn('DELETE', [r.args[0] for r in self.provider.call_args_list])
+        self.provider.return_value = excess
+        self.event.action_cancel()
+        self.assertEqual(self.provider.call_args.args[0], 'DELETE')
+        self.assertEqual(self.event.state, 'canceled')
+        self.assertEqual(self.event.budget_amount, 0.3)
+        self.assertFalse(self.event.call_ids)
 
     def test_submit_once_retry_ledger_and_conversation_match(self):
         self.submit(self.event.with_user(self.employee))

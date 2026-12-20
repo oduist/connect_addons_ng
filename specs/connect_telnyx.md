@@ -1816,6 +1816,14 @@ pre-attempt cancellations. Keep ambiguous and terminal reservations and
 block deletion through their budget month. No planning amount enters the
 provider payload, historical charges or main call price. See ADR-084.
 
+`budget_blocked` displays the server's admission estimate to administrators.
+For voice, compare optional `max_retries_client_errors` and the interval
+for enabled retries with approved values on each verified receipt.
+Latch `retry_conflict` on a discrepancy. Keep the event ID, original
+estimate and warning across later partial reads. A conflict excludes
+release or move. Cancellation still requires a matching identity and
+future pending event. A history longer than approved cannot add calls.
+
 Assistant extensions can add synchronization triggers through
 `_telnyx_remote_fields()`. The optional [Calendar bridge](connect_calendar_telnyx.md)
 uses this hook for opt-in booking tools. The provider has no Calendar dependency.

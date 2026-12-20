@@ -13,6 +13,7 @@
                 <field name="next_attempt_at"/>
                 <field name="sms_revoked" optional="hide"/>
                 <field name="attempt_count" optional="show"/>
+                <field name="retry_conflict" optional="hide"/>
                 <field name="budget_amount" optional="hide" groups="connect.group_admin"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'completed'"
@@ -32,7 +33,7 @@
                     <button name="action_refresh" type="object" string="Refresh Status"
                             invisible="state not in ['pending','in_progress','completed','failed']"/>
                     <button name="action_prepare_move" type="object" string="Reschedule"
-                            invisible="state != 'pending' or attempt_count &gt; 0 or sms_revoked"
+                            invisible="state != 'pending' or attempt_count &gt; 0 or sms_revoked or retry_conflict"
                             confirm="Cancel the current Telnyx event and return it to draft? You must submit the new time separately."/>
                     <button name="action_cancel" type="object" string="Cancel Event" invisible="state != 'pending'"
                             confirm="Cancel the pending Telnyx event and stop any remaining retries?"/>
@@ -45,6 +46,17 @@
                     Do not submit a second request.
                 </div>
                 <sheet>
+                    <field name="retry_conflict" invisible="1"/>
+                    <field name="budget_blocked" invisible="1" groups="connect.group_admin"/>
+                    <div class="alert alert-warning" role="alert" invisible="not retry_conflict">
+                        Telnyx reported a different retry policy or extra attempts. Check the event with an
+                        administrator. If it is pending, use Cancel Event to stop future attempts.
+                    </div>
+                    <div class="alert alert-warning" role="alert" groups="connect.group_admin"
+                         invisible="not budget_blocked">
+                        <strong>This draft cannot be scheduled.</strong>
+                        <field name="budget_preview" nolabel="1" class="mb-0"/>
+                    </div>
                     <div class="alert alert-warning" role="alert" invisible="not sms_revoked">
                         The recipient opted out. Check the cancellation status before taking any action.
                     </div>
@@ -81,7 +93,7 @@
                         <field name="note"/>
                     </group>
                     <group string="Outreach budget" groups="connect.group_admin"
-                           invisible="not budget_month and not budget_preview">
+                           invisible="budget_blocked or (not budget_month and not budget_preview)">
                         <field name="budget_preview" invisible="not budget_preview" colspan="2"/>
                         <field name="budget_month" invisible="not budget_month"/>
                         <field name="budget_amount" invisible="not budget_month"/>

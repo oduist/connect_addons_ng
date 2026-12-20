@@ -78,6 +78,7 @@ class ScheduledCall(models.Model):
     checked_at = fields.Datetime('Last checked', readonly=True, copy=False)
     history = fields.Text('Provider attempts (UTC)', readonly=True, copy=False)
     attempt_count = fields.Integer(readonly=True, copy=False)
+    retry_conflict = fields.Boolean('Check retry policy', readonly=True, copy=False)
     attempt_receipts = fields.Json(readonly=True, copy=False, groups=ADMIN)
     recording_policy = fields.Char(readonly=True, copy=False, groups=ADMIN)
     call_ids = fields.Many2many('connect.call', string='Call history', readonly=True, copy=False, groups=ADMIN)
@@ -129,7 +130,7 @@ class ScheduledCall(models.Model):
                               event_sid=False, assistant_sid=False, sender=False, prior_sid=False,
                               sms_profile_sid=False, sms_revoked=False,
                               reconcile_sid=False, cancel_uncertain=False, next_attempt_at=False,
-                              checked_at=False, history=False, attempt_count=0, call_ids=False,
+                              checked_at=False, history=False, attempt_count=0, retry_conflict=False, call_ids=False,
                               conversation_sid=False, attempt_receipts=False, recording_policy=False))
         return super().create(clean)
 
@@ -280,13 +281,36 @@ class ScheduledCall(models.Model):
             receipts[str(count)] = dict(sid=sid, at=at, status=status, duration=duration or 0)
         return receipts
 
-    def _store_remote(self, data):
+    def _retry_conflict(self, data):
+        # Optional response fields may be absent on a later or partial read.
+        if self.channel != 'phone_call':
+            return False
+        expected = {'max_retries_client_errors': self.retries}
+        if self.retries:
+            expected['retry_interval_secs'] = self.retry_seconds
+        return self.retry_conflict or any(
+            name in data and (type(data[name]) is not int or data[name] != value)
+            for name, value in expected.items())
+
+    def _store_remote(self, data, cancel=False):
         if self.state in ('completed', 'failed') and data['status'] != self.state:
             raise ValidationError('A terminal event cannot be reopened.')
         if self.assistant_sid != self.assistant_id.sid:
             raise ValidationError('The linked assistant has changed. Check this event in Telnyx.')
         next_at = _utc(data.get('scheduled_at_fixed_datetime'))
-        receipts = self._attempts(data.get('call_attempts'))
+        conflict = self._retry_conflict(data)
+        attempts = data.get('call_attempts')
+        if (self.channel == 'phone_call' and isinstance(attempts, list)
+                and len(attempts) > self.retries + 1 and (conflict or cancel)):
+            # Retain the verified ID for cancellation, never import excess attempts.
+            super().write({
+                'event_sid': data['scheduled_event_id'], 'state': data['status'],
+                'next_attempt_at': next_at if data['status'] == 'pending' else False,
+                'retry_conflict': True, 'checked_at': fields.Datetime.now(),
+                'cancel_uncertain': False, 'reconcile_sid': False,
+            })
+            return
+        receipts = self._attempts(attempts)
         conversation = _identifier(data['conversation_id']) if data.get('conversation_id') else False
         if self.state == 'completed' and self.conversation_sid:
             if conversation and conversation != self.conversation_sid:
@@ -305,6 +329,7 @@ class ScheduledCall(models.Model):
             'event_sid': data['scheduled_event_id'], 'state': data['status'],
             'next_attempt_at': next_at if data['status'] == 'pending' else False,
             'history': '\n'.join(lines), 'attempt_count': len(lines), 'attempt_receipts': receipts,
+            'retry_conflict': conflict,
             'call_ids': links,
             'checked_at': fields.Datetime.now(), 'conversation_sid': conversation,
             'cancel_uncertain': False, 'reconcile_sid': False,
@@ -443,15 +468,18 @@ class ScheduledCall(models.Model):
         current = row._read_event(row.event_sid)
         if current['status'] != 'pending' or _utc(current.get('scheduled_at_fixed_datetime')) <= fields.Datetime.now():
             raise UserError('Dispatch may have started. Refresh this event before proceeding.')
+        if move and row._retry_conflict(current):
+            raise UserError('Telnyx reported a different retry policy. Cancel this event instead of moving it.')
         if move and (row.attempt_count or current.get('call_attempts') or current.get('retry_count')):
             raise UserError('A retry cannot be moved to a new event. Cancel remaining attempts instead.')
-        row._store_remote(current)
+        row._store_remote(current, cancel=not move)
         try:
             row.env['connect.settings']._telnyx_api_request('DELETE', row._path(row.event_sid))
         except UserError:
             return row._review(cancel=True)
         vals = {'state': 'canceled', 'next_attempt_at': False}
-        unattempted = (not row.attempt_count and not current.get('call_attempts') and not current.get('retry_count')
+        unattempted = (not row.retry_conflict and not row.attempt_count
+                       and not current.get('call_attempts') and not current.get('retry_count')
                        and row.scheduled_at == _utc(current.get('scheduled_at_fixed_datetime'))
                        and row.scheduled_at > fields.Datetime.now())
         if unattempted:

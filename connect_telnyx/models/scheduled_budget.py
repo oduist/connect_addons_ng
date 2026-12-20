@@ -56,6 +56,7 @@ class ScheduledBudget(models.Model):
                                groups=ADMIN, copy=False)
     budget_amount = fields.Float('Reserved (USD)', digits=PRECISION, readonly=True, groups=ADMIN, copy=False)
     budget_preview = fields.Char('Planning budget', compute='_budget_preview', compute_sudo=False, groups=ADMIN)
+    budget_blocked = fields.Boolean(compute='_budget_preview', compute_sudo=False, groups=ADMIN)
 
     @api.model
     def _reserved_usd(self, company, month, exclude=0):
@@ -92,12 +93,14 @@ class ScheduledBudget(models.Model):
     def _budget_preview(self):
         for row in self:
             row.budget_preview = False
+            row.budget_blocked = False
             if (row.state != 'draft' or row.company_id not in row.env.companies
                     or not row.scheduled_at or not row.channel):
                 continue
             plan = row._budget_plan()
             if plan:
                 month, amount, left = plan
+                row.budget_blocked = amount <= 0 or amount > left
                 if amount <= 0:
                     row.budget_preview = self.env._('This channel is paused.')
                 else:

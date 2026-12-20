@@ -559,6 +559,9 @@ that a colleague has promised to make, use **Callback Requests**.
 - **Reschedule** cancels an unattempted event and reopens its draft.
   Choose the new time, save and schedule again. **Cancel Event** stops a
   pending event or remaining retries.
+- A retry warning means Telnyx reported a different calling plan or
+  additional attempts. Contact an administrator. You can still cancel a
+  pending event. You cannot reschedule a disputed event.
 - If a draft needs new permission or the result is uncertain, contact
   an administrator. A second event
   could reach the same person twice.

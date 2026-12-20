@@ -1952,12 +1952,14 @@ For example, with a 10 USD budget and 0.40 USD per call attempt, a call
 with two retries reserves 1.20 USD. A second such call needs at least
 1.20 USD remaining. Odoo counts the full amount in the first scheduled
 UTC month even if a retry crosses into another month. Check **Outreach
-budget** on the draft for that month. **Reserved this UTC month** in
+budget** on the draft for that month. A blocked draft shows the reason
+above the title. **Reserved this UTC month** in
 settings always shows the current month.
 
 Odoo reserves before submission. A confirmed cancellation before the
 first attempt releases the amount. Rescheduling applies a fresh check.
-Failed or completed events and uncertain outcomes keep the reservation.
+Failed or completed events, retry conflicts and uncertain outcomes keep
+the reservation, even after a later cancellation of a disputed event.
 Existing reservations retain their original amounts when rates change.
 Keep those rows until the budget month has passed.
 
@@ -1981,6 +1983,14 @@ late conversation ID. A conflicting identity stops the import. The call
 keeps any recording restrictions that applied at submission. **Linked calls**
 lists each identified attempt in your Odoo time zone. Open a row for its
 call record. The attempt time comes from Telnyx and can precede import.
+
+Enable the optional **Check retry policy** column to find calls where
+Telnyx reported a different retry count or interval. The event also
+shows a warning. A reported difference can change costs or the time of
+contact. Check the event in Telnyx and use **Cancel Event** to stop
+pending attempts. Odoo blocks moving a disputed event. It preserves
+the original allowance and withholds an excessive attempt list from the
+call history. A later partial response does not clear the warning.
 
 If the status is **Check in Telnyx**, leave **Event ID to check** blank
 and click **Check Provider Event**. Odoo searches up to five pages by the

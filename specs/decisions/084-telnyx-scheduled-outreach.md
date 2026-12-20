@@ -72,3 +72,16 @@ different event locks do not protect the monthly sum on repeatable-read
 snapshots. Recheck the policy before the post-commit request. Do not send
 planning figures to Telnyx, expose company totals to employees, merge
 these estimates into actual call charges or authorize any new spending.
+
+## Keep cancellation available when the reported retry policy differs
+
+A pending event may already be live even if Telnyx echoes a retry limit
+or interval different from the one approved in Odoo. Rejecting that
+receipt outright could lose the exact event ID and prevent cancellation.
+After the identity checks, keep the ID, flag the discrepancy for the
+assignee and administrator, and disallow moves. Preserve the warning
+across partial reads. Keep the approved estimate and retry count frozen.
+An explicit cancellation of the verified pending event remains available
+even if the reported history exceeds the approved number of attempts.
+Never import excess history. Keep any disputed reservation even after
+cancellation because later responses may omit previous attempts.
