@@ -12,6 +12,7 @@ from telnyx.lib.webhook_verification import (
 
 from ..models.ai_briefing import MESSAGE_EVENTS
 from ..models.queue_agent import SIGNED_DOMAIN
+from ..models.utils import payment_form
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,10 @@ class ConnectTelnyxController(Controller):
     def check_signature(cls):
         """Validate the Ed25519 signature over the raw request body
         (telnyx-signature-ed25519 / telnyx-timestamp headers)."""
+        # A valid signature does not make a payment form a call event.
+        req = request.httprequest
+        if payment_form(req.args) or payment_form(req.form):
+            return False
         settings = request.env['connect.settings'].sudo()
         if not settings.get_param('telnyx_verify_requests'):
             return True

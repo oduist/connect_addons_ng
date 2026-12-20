@@ -302,6 +302,14 @@ end of the call, the old check cannot open the record. If the number is
 shared, the person cannot receive a text or the check fails, use your
 company's approved identity procedure.
 
+## Handle a payment request
+
+The Connect phone does not collect card or bank details. Follow your
+organization's approved payment procedure. Ask callers to avoid reading
+account numbers or security codes aloud. Do not enter them in the keypad,
+chat, call notes or an AI conversation. A voice check or an SMS confirmation
+cannot approve a payment.
+
 ## Request a voice check
 
 When an administrator authorizes this feature, the keypad on the registered

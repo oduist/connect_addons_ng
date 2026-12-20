@@ -1687,6 +1687,29 @@ can remove the Odoo audio and preserve private text on the recording.
 An archived copy requires the additional archive cleanup setting. Keep
 the retention policy for the original at Telnyx configured separately.
 
+## Check payment connector availability
+
+In **Telnyx → Settings → Telnyx API**, select **Check Pay connectors**.
+The check is available to Connect administrators on an authorized installation.
+It reads [Telnyx Pay connector inventory](https://developers.telnyx.com/api-reference/pay-connectors/list-pay-connectors)
+and reports whether a test connector or a live connector exists. It does
+not save names, settings, credentials or payment identifiers. An incomplete
+response means the check is inconclusive. An entry in the list does not
+demonstrate that the processor works.
+
+Connect does not initiate phone payments. Do not collect card data in
+ordinary IVR prompts, conversations, AI instructions, messages or notes.
+Do not point a custom [Pay](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/pay)
+action or status callback at Connect's call webhooks. Those endpoints
+discard recognized payment forms, including signed ones. Keep request
+bodies and sensitive query parameters out of reverse proxy logs.
+
+An actual payment flow needs its own approved design and test processor.
+Before any pilot, isolate it from employee audio, recording, transcription,
+supervision, AI and media exports. Confirm with synthetic test fixtures
+that neither audio nor payment metadata appears in logs, backups or call
+history. Do not use a successful inventory lookup as authorization to bill.
+
 ## Account checks and recovery
 
 Open **Telnyx → Settings → Telnyx API**. **Check balance and routes**

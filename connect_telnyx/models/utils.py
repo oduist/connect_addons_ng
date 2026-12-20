@@ -4,6 +4,13 @@ from odoo.addons.connect.models.res_partner import format_number
 
 
 REDACTED = '[redacted]'
+PAY_FIELDS = frozenset({
+    'payresult', 'payerrorcode', 'paymentmethod', 'paymentconnector', 'paymentstep',
+    'paymentcardnumber', 'paymentcardtype', 'expirationdate', 'securitycode',
+    'paymentcardpostalcode', 'bankaccountnumber', 'bankroutingnumber', 'bankaccounttype',
+    'paymenterror', 'paymentconfirmationcode', 'paymenttoken', 'tokenid', 'chargeid',
+    'cardnumber', 'creditcardnumber', 'cvv', 'cvc',
+})
 REGISTRATION_BUDGET = 0.8
 # Highest priority first when multiple devices report different outcomes.
 DIAL_OUTCOMES = [('no_answer', 'No answer'), ('busy', 'Busy'), ('unreachable', 'Unreachable')]
@@ -22,9 +29,16 @@ def dial_outcome(request):
     }.get(request.get('DialCallStatus') or parent)
 
 
+def payment_form(payload):
+    """Do not route a Pay callback to an ordinary TeXML endpoint."""
+    return any(''.join(c for c in str(key).lower() if c.isalnum()) in PAY_FIELDS for key in payload)
+
+
 def redact_telnyx_debug_payload(payload):
-    """Return a debug-safe copy without signed recording URLs."""
+    """Omit entire payment events, including arbitrary processor messages."""
     if isinstance(payload, dict):
+        if payment_form(payload):
+            return REDACTED
         redacted = {}
         for key, value in payload.items():
             normalized_key = ''.join(

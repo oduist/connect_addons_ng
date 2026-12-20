@@ -7,6 +7,7 @@ from odoo import api, fields, models, release
 from odoo.exceptions import UserError, ValidationError
 
 from .number_catalog import CURRENCY
+from .recording_control import UUID
 
 ADMIN = 'connect.group_admin'
 ORDER_CONDITIONS = {
@@ -177,6 +178,40 @@ class AccountMonitor(models.Model):
         self.check_access('write')
         self._check_telnyx_account()
         return {'type': 'ir.actions.client', 'tag': 'reload'}
+
+    def action_telnyx_check_pay_connectors(self):
+        """Check existence only. Connector settings never enter fields or notifications."""
+        self.ensure_one()
+        self._telnyx_require_admin()
+        self.check_access('read')
+        self._telnyx_check_binding()
+        found = {}
+        for mode in ('test', 'live'):
+            try:
+                body = self.sudo()._telnyx_api_request(
+                    'GET', 'pay_connectors', params={'filter[mode]': mode, 'page[size]': 1}, timeout=7)
+                rows = body.get('data') if isinstance(body, dict) else None
+                meta = body.get('meta') if isinstance(body, dict) else None
+                if (not isinstance(rows, list) or not isinstance(meta, dict) or len(rows) > 1
+                        or not rows and ('end_cursor' not in meta or meta['end_cursor'])):
+                    raise ValueError()
+                if rows:
+                    row = rows[0]
+                    if (not isinstance(row, dict) or row.get('mode') != mode
+                            or row.get('record_type') != 'pay_connector'
+                            or not isinstance(row.get('id'), str) or not UUID.fullmatch(row['id'])):
+                        raise ValueError()
+                found[mode] = bool(rows)
+            except (UserError, ValueError, TypeError):
+                raise UserError('Could not confirm payment connector availability. '
+                                'Check the account and API permissions in Telnyx.') from None
+        test = self.env._('Test connector found.') if found['test'] else self.env._('No test connector found.')
+        live = self.env._('A live connector exists.') if found['live'] else self.env._('No live connector found.')
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'title': self.env._('Telnyx Pay connectors'),
+            'message': ' '.join((test, live, self.env._('Inventory only. Connect does not collect payments.'))),
+            'sticky': True, 'type': 'warning' if found['live'] or not found['test'] else 'info',
+        }}
 
     @api.model
     def _cron_telnyx_monitor(self):

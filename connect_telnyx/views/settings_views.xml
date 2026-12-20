@@ -64,6 +64,10 @@
                                     <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_account"
                                             type="object" string="Check balance and routes"
                                             invisible="telnyx_installation_state != 'ready'"/>
+                                    <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_pay_connectors"
+                                            type="object" string="Check Pay connectors" groups="connect.group_admin"
+                                            invisible="telnyx_installation_state != 'ready'"
+                                            help="Check for test and live connectors. No payment or processor test is started."/>
                                     <small class="text-muted" colspan="2">
                                         Checks are read-only. Alerts appear in Odoo for Connect administrators.
                                         The threshold uses the account currency.

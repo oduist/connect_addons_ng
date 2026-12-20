@@ -1524,6 +1524,18 @@ is on, the half-hour check sends a generic Odoo partner bus notification
 to active Connect administrators on transitions. A manual check does not
 broadcast. No messages, documents or credentials appear in alerts.
 
+**Payment boundary (ADR-101).** On an authorized installation,
+`action_telnyx_check_pay_connectors` permits only an administrator to
+query [GET /pay_connectors](https://developers.telnyx.com/api-reference/pay-connectors/list-pay-connectors).
+Filter each mode separately with page size one. Validate the resource,
+mode and identifier and reject unconfirmed empty responses. Return only
+presence in a transient notification. No configuration is stored, no
+payment verb is generated and no processor request is made. Ordinary
+TeXML endpoints reject recognized Pay forms at the shared signature gate,
+including in unsigned compatibility mode. Drop whole payment objects and
+Pay XML from debug formatting to avoid echoing custom parameters and
+unstructured processor messages.
+
 The signed sync snapshot joins `phone_numbers/messaging` by carrier ID and
 phone number. An affirmative SMS or MMS feature or an eligible product
 is required for a proposed profile change. Missing capabilities, missing

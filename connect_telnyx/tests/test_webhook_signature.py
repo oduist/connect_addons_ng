@@ -106,6 +106,22 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('<Reject', response.text)
 
+    def test_pay_forms_do_not_reach_call_or_media_handlers(self):
+        form = {'CallSid': 'v3:not-a-call-event', 'CallStatus': 'in-progress',
+                'From': '+12025550183', 'To': '+12025550184', 'PaymentConnector': 'test-only',
+                'PayResult': 'failed', 'PaymentError': 'private payment error'}
+        with patch.object(type(self.env['connect.call']), '_on_telnyx_call_status') as call, \
+                patch.object(type(self.texml), 'render') as render:
+            for verify in (True, False):
+                self.env['connect.settings'].sudo().set_param('telnyx_verify_requests', verify)
+                for path in ('callstatus', 'domain', 'recordingstatus', 'texml/%s' % self.texml.id):
+                    res = self._post_body('/telnyx/webhook/' + path, urlencode(form), sign=verify)
+                    self.assertEqual(res.status_code, 200)
+                    self.assertNotIn('private', res.text)
+            call.assert_not_called()
+            render.assert_not_called()
+        self.assertFalse(self.env['connect.channel'].search([('sid', '=', form['CallSid'])]))
+
     def test_unsigned_form_webhook_is_rejected(self):
         response = self._post([('To', '+15550001111')], sign=False)
         self.assertEqual(response.status_code, 200)
