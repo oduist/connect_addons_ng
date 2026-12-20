@@ -12,6 +12,7 @@ from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
+from .shared_defaults import install_column_defaults
 from .texml_response import Dial, VoiceResponse, pretty_xml
 from .utils import DIAL_OUTCOMES, dial_outcome
 
@@ -41,6 +42,15 @@ class User(models.Model):
     and are readonly here. Additional phones use connect.telnyx.device.
     """
     _inherit = 'connect.user'
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, (
+            'telnyx_sip_ring_timeout', 'telnyx_client_ring_timeout', 'telnyx_parallel_timeout',
+            'telnyx_backup_timeout', 'telnyx_sip_priority', 'telnyx_client_priority',
+            'telnyx_ring_strategy', 'telnyx_busy_action', 'telnyx_no_answer_action',
+            'telnyx_unreachable_action', 'telnyx_mic_filter', 'telnyx_voice_mode',
+        ))
 
     originate_provider = fields.Selection(
         selection_add=[('telnyx', 'Telnyx')],

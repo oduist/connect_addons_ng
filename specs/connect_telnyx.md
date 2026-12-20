@@ -37,6 +37,13 @@ carries a `telnyx_` prefix (fields *and* methods:
 `_on_telnyx_call_status`, `telnyx_render`, `get_telnyx_client_token`, …)
 so it co-installs with connect_twilio, which owns the unprefixed names.
 
+On installation and upgrade, the `connect.user` and `connect.settings`
+extensions set PostgreSQL defaults for their required static Telnyx fields
+from the corresponding ORM defaults. This supports core inserts during
+partial registry loading. The helper does not update existing rows or set
+credentials. Keep any future required columns covered by the shared defaults
+test (ADR-032).
+
 The exten dst-Reference mechanics, the callflow language list and the
 E.164 caller-ID constraint are deliberate copies of the
 Twilio/FreeSWITCH counterparts — **no shared mixin**; fixes must be

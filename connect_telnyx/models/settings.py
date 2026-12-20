@@ -15,6 +15,7 @@ from telnyx import Telnyx
 from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
+from .shared_defaults import install_column_defaults
 from .texml_response import pretty_xml
 
 ODUIST_MODULES.append('connect_telnyx')
@@ -105,6 +106,13 @@ def strip_number(number):
 
 class Settings(models.Model):
     _inherit = "connect.settings"
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, (
+            'telnyx_recording_policy', 'telnyx_system_voice_language', 'telnyx_system_voice_provider',
+            'telnyx_system_voice', 'telnyx_ai_summary_instructions',
+        ))
 
     # Never grant this to connect.group_webhook: the webhook user is the
     # identity of all public webhook controllers, and get_param() returns

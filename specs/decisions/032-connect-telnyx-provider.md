@@ -69,6 +69,13 @@ decided up front:
    co-installation with connect_twilio (which owns the unprefixed names)
    keeps working.
 
+   During a registry rebuild, core can create users or settings while the
+   database already has the provider's required columns. Telnyx mirrors
+   the static ORM defaults of those columns in PostgreSQL at install and
+   upgrade. This preserves the constraints and lets core load on its own.
+   The list excludes credentials, dynamic choices and company overrides.
+   Existing rows keep their values.
+
 5. **Webhook authentication: Ed25519.** All `/telnyx/webhook/*` routes
    (`readonly=False` — they write call history) validate
    `telnyx-signature-ed25519`/`telnyx-timestamp` over the raw request
