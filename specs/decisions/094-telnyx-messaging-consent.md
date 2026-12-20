@@ -23,6 +23,13 @@ Appointment reminders reuse this decision and the booking record (ADR-085).
 The authenticated message handler passes trusted event context to installed
 bridges so delivery state can be updated by exact provider message ID.
 
+On concurrent retries, a unique violation on an ordinary ORM insert can
+log both phone numbers. Follow ADR-032 and let only the provider ID update
+contend. The required ID has an internal, collision-resistant placeholder
+until that update, inside one savepoint. Its prefix cannot be a Telnyx ID
+or an imported opt-out key. A failed claim rolls back the insert and has
+no effect on reminders or scheduled messages.
+
 ## Recover missed blocks
 
 An administrator may explicitly reconcile the configured ordinary profile

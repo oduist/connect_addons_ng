@@ -2413,6 +2413,11 @@ copies create one history entry and at most one chatter post, even when
 the delivery event IDs differ. An event without a usable message ID is
 ignored. Existing history is preserved on upgrade.
 
+Simultaneous retries of a signed STOP or START also leave just one
+subscription event. The duplicate check keeps both phone numbers out
+of a conflicting database statement. A control word in an outbound
+message cannot change the customer's subscription.
+
 For both SMS and MMS, an accepted message can initially have an unknown
 sender. A signed [delivery event](https://developers.telnyx.com/docs/messaging/messages/receiving-webhooks)
 can supply a sender on the reviewed profile. Refresh the profile before

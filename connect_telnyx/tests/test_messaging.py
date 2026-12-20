@@ -255,6 +255,37 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertTrue(consent._check_send('+12025550137', self.callerid.number, 'different-profile'))
         self.assertTrue(consent._check_send('+12025550138', self.callerid.number))
 
+    def test_racing_subscription_retries_have_one_effect_and_no_failed_insert_log(self):
+        from .common import receive_subscription
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        log = self.env['connect.telnyx.sms.consent'].sudo()
+        with patch.object(type(log), '_stop_sending') as withdraw, patch.object(
+                type(log), 'search_count', return_value=0), self.assertNoLogs('odoo.sql_db', level='ERROR'):
+            for _i in range(2):
+                self.assertTrue(receive_subscription(self.env, sid='concurrent-stop'))
+            withdraw.assert_called_once()
+        rows = log.search([('message_sid', '=', 'concurrent-stop')])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows.source, 'message')
+        self.assertTrue(rows.blocked)
+        self.assertFalse(log.search_count([('message_sid', '=like', 'pending:%')]))
+
+    def test_outbound_or_non_message_envelopes_cannot_resubscribe_a_customer(self):
+        from .common import receive_subscription, subscription
+        from ..models.queue_agent import SIGNED_DOMAIN
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        receive_subscription(self.env)
+        webhook = self.env['connect.telnyx.sms.consent'].with_user(
+            self.env.ref('connect.user_connect_webhook')).with_context(telnyx_signed_domain=SIGNED_DOMAIN)
+        for change in ({'direction': 'outbound'}, {'record_type': 'event'}):
+            event = subscription('START', sid='not-an-opt-in', time='2026-03-04T10:02:02Z')
+            event['payload'].update(change)
+            self.assertTrue(webhook._receive(event))
+        self.assertFalse(webhook.sudo().search_count([('message_sid', '=', 'not-an-opt-in')]))
+        self.assertTrue(webhook._latest('+12025550137', 'sms-default').blocked)
+
     def test_subscription_history_is_private_and_cannot_be_forged(self):
         from .common import receive_subscription, subscription
 

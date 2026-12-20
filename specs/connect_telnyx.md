@@ -2228,6 +2228,9 @@ The signed message webhook consumes SMS/MMS subscription changes ahead of
 photo, assistant, contact and chatter handling. The latest provider timestamp
 per E.164 recipient and profile wins, including fractional seconds with STOP
 winning ties. Deduplicate by message ID. Ignore untrusted mutations.
+Reject explicit non-message or outbound metadata. Reserve the signed
+ID in a key-only update inside the insertion savepoint so a simultaneous
+retry cannot log a conflicting statement containing customer numbers.
 SMS send/retry, assistant image sends and scheduled SMS use the same scope.
 Scheduled events snapshot `sms_profile_sid`. STOP clears draft permission
 and sets `sms_revoked` on pending and uncertain events. Reuse verified

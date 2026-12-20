@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import hashlib
 import re
+import uuid
 
 from psycopg2.errors import UniqueViolation
 
@@ -162,7 +163,9 @@ class SmsConsent(models.Model):
             blocked = False
         else:
             return operation == 'HELP' or keyword == 'HELP'
-        if not self.env['connect.call']._telnyx_signed_event():
+        if (not self.env['connect.call']._telnyx_signed_event()
+                or payload.get('direction', 'inbound') != 'inbound'
+                or payload.get('record_type', 'message') != 'message'):
             return True
         source, target = payload.get('from'), payload.get('to')
         if isinstance(target, list) and len(target) == 1:
@@ -185,9 +188,18 @@ class SmsConsent(models.Model):
                     'sender': sender, 'recipient': recipient, 'profile_sid': profile,
                     'occurred_at': at.replace(microsecond=0), 'microsecond': at.microsecond,
                     'blocked': blocked, 'operation': 'stop' if blocked else 'start',
-                    'message_sid': sid,
+                    # The ORM insert includes both numbers. Keep duplicate
+                    # contention on a key-only statement instead (ADR-094).
+                    'message_sid': 'pending:' + uuid.uuid4().hex,
                 }])
-        except UniqueViolation:
+                event.flush_recordset(['message_sid'])
+                self.env.cr.execute(
+                    'UPDATE connect_telnyx_sms_consent SET message_sid=%s WHERE id=%s',
+                    [sid, event.id], log_exceptions=False)
+                event.invalidate_recordset(['message_sid'])
+        except UniqueViolation as exc:
+            if not (exc.diag.constraint_name or '').endswith('message_unique'):
+                raise
             return True
         if blocked and log._latest(recipient, profile) == event:
             event._stop_sending()
