@@ -294,6 +294,8 @@ dependencies. [CRM intake](connect_crm_telnyx.md) extends the lead with
 accessible structured results. [Calendar](connect_calendar_telnyx.md)
 owns `connect.telnyx.booking` and extends the assistant with calendar tools.
 [Sales](connect_sale_telnyx.md) adds live prices and portal-approved order status on signed voice calls.
+[Sales Inventory](connect_sale_telnyx.md#inventory-extension) adds warehouse
+availability and delivery progress without adding a stock dependency to Sales.
 
 ### Bird models (`connect_bird`, ADR-038)
 

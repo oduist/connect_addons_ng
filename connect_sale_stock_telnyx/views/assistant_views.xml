@@ -1,0 +1,16 @@
+<odoo>
+    <record id="view_telnyx_inventory_assistant_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai_assistant.form.inventory</field>
+        <field name="model">connect.telnyx.ai_assistant</field>
+        <field name="inherit_id" ref="connect_sale_telnyx.view_telnyx_sales_assistant_form"/>
+        <field name="arch" type="xml">
+            <field name="catalog_product_ids" position="after">
+                <field name="sales_warehouse_id" invisible="not catalog_enabled"
+                       domain="[('company_id', '=', sales_company_id)]" options="{'no_create': True}"/>
+            </field>
+            <field name="order_status_enabled" position="after">
+                <field name="share_delivery_status" invisible="not order_status_enabled"/>
+            </field>
+        </field>
+    </record>
+</odoo>

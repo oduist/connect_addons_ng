@@ -61,6 +61,7 @@ nav:
   - Telnyx: '!include ./connect_telnyx/mkdocs.yml'
   - Telnyx Calendar: '!include ./connect_calendar_telnyx/mkdocs.yml'
   - Telnyx Sales: '!include ./connect_sale_telnyx/mkdocs.yml'
+  - Telnyx Inventory: '!include ./connect_sale_stock_telnyx/mkdocs.yml'
   - 3CX: '!include ./connect_3cx/mkdocs.yml'
   - LiveKit: '!include ./connect_livekit/mkdocs.yml'
   - Infobip: '!include ./connect_infobip/mkdocs.yml'

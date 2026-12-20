@@ -56,3 +56,21 @@ Completing either the channel or call clears the fields. No order mutation,
 outbound messaging or new customer record is involved.
 Competing reads that lose a PostgreSQL channel lock roll back their
 savepoint and return the same `order_unavailable` response as a used grant.
+
+## Inventory extension
+
+`connect_sale_stock_telnyx` auto-installs with this bridge and `sale_stock`.
+No additional model or API route is needed. Connect administrators can
+choose an active company warehouse (`sales_warehouse_id`) and independently
+enable `share_delivery_status`. Both default to empty or disabled.
+
+For approved tracked variants `_catalog_stock` checks Odoo's warehouse-scoped
+`free_qty` for one complete sales unit. Return only `availability` as
+`available` or `unavailable`. Omit unknown availability. A customer
+cannot override the location, owner, lot, date or warehouse.
+
+Include the delivery disclosure in the portal consent and binding. On an
+authorized read, map Sales Inventory's `delivery_status` values
+`pending`, `started`, `partial`, `full` and `cancel` to `not_delivered`,
+`in_progress`, `partially_delivered`, `delivered` and `cancelled`. Omit an
+unknown state. No transfer or delivery address is exposed.

@@ -1877,6 +1877,8 @@ Separate the public sources from live sales facts. The optional
 [Sales bridge](connect_sale_telnyx.md) checks current prices for
 approved variants in the routed company on a verified voice call.
 The buyer can authorize one spoken order status in the sale portal.
+With Sales Inventory the administrator may select one stock source and
+offer delivery progress as part of the buyer's explicit consent.
 
 ### Specialist handoffs, workflows and delegation (ADR-087)
 
