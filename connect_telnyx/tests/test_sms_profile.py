@@ -249,3 +249,45 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         self.assertEqual(row.status, 'failed')
         self.assertIn('10DLC', row.error_message)
         self.assertNotIn('Private', row.error_message)
+
+    def test_device_check_binds_agent_and_recipient_and_clears_on_edit(self):
+        agent = self.env['connect.telnyx.rcs_agent'].create({
+            'agent_id': 'example@rbm.goog', 'agent_name': 'Workshop', 'enabled': True, 'profile_id': 'ordinary-check'})
+        wizard = self.env['connect.telnyx.rcs_composer'].with_user(self.user).create({
+            'rcs_agent_id': agent.id, 'phone': '+12025550137', 'body': 'Hello', 'capability': 'card'})
+        self.assertFalse(wizard.capability)
+        data = {'features': ['RICHCARD_STANDALONE'], 'phone_number': wizard.phone,
+                'agent_id': agent.agent_id, 'status': 'Success'}
+        with patch.object(Settings, '_telnyx_api_request', return_value={'data': data}) as check:
+            wizard.action_check_device()
+            self.assertEqual(wizard.capability, 'card')
+            self.assertEqual(check.call_args.args, (
+                'GET', 'messaging/rcs/capabilities/example%40rbm.goog/%2B12025550137'))
+            wizard.phone = '+12025550138'
+            self.assertFalse(wizard.capability)
+            wizard.action_check_device()
+            self.assertEqual(wizard.capability, 'unknown')
+            data.update(phone_number=wizard.phone, features=['GENERIC_RCS_FEATURE'])
+            self.assertEqual(agent._device_mode(wizard.phone), 'text')
+            data.update(features=None, status='RCS is disabled or agent is not provisioned for the carrier')
+            self.assertEqual(agent._device_mode(wizard.phone), 'sms')
+            check.side_effect = ValidationError('Temporary failure')
+            self.assertEqual(agent._device_mode(wizard.phone), 'unknown')
+        with self.assertRaises(ValidationError):
+            wizard.write({'capability': 'sms'})
+
+    def test_rcs_sms_fallback_checks_optout_and_masking(self):
+        profile = self.open()
+        agent = self.env['connect.telnyx.rcs_agent'].create({
+            'agent_id': 'rbm-test', 'agent_name': 'Workshop', 'enabled': True, 'profile_id': 'ordinary-check'})
+        phone, sender = '+12025550137', self.number.phone_number
+        self.assertEqual(agent._check_fallback(phone, sender), profile.profile_sid)
+        profile.mask_local = True
+        with self.assertRaises(ValidationError):
+            agent._check_fallback(phone, sender)
+        profile.mask_local = False
+        receive_subscription(self.env, profile=profile.profile_sid, sender=sender)
+        with patch.object(Settings, 'get_telnyx_client') as api:
+            with self.assertRaisesRegex(ValidationError, 'opted out'):
+                agent.with_user(self.user).send_rcs(phone, 'Test', sms_fallback_from=sender)
+            api.assert_not_called()

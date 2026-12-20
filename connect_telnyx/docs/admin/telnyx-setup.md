@@ -2022,3 +2022,13 @@ Resolve a suspension, rejected submission or shared campaign with its owner
 in Telnyx. Re-run the check after changes. A failed refresh retains the last
 complete report and timestamp. Delivery still depends on the destination
 and carrier.
+
+## RCS device support
+
+Use **Check Device** in the RCS composer with an enabled, manually operated
+RCS agent. A capability check sends the destination to Telnyx. The result
+applies to that agent and recipient. An indeterminate response does not imply
+SMS permission. To offer SMS fallback, review the ordinary SMS profile,
+use a sender belonging to the current company and keep the messaging profile
+aligned with the agent. Masked profiles cannot attach a fallback to an RCS
+conversation. Existing subscription blocks apply.

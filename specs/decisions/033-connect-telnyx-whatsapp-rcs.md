@@ -91,3 +91,12 @@ Telnyx surfaces:
   format, fallback billing) — same caveat class as ADR-032 §5/§6.
 - Module version stays 19.0.1.0.0 — the module has not shipped yet;
   this lands in the same release unit as ADR-032.
+
+## Device capability review and fallback
+
+Review capabilities on the existing RCS agent and single-recipient composer.
+Bind the check to both identifiers and distinguish a standalone card from
+text-only RCS, explicit unavailability and an unknown response. An error
+cannot authorize a second channel. SMS fallback requires an eligible sender
+on the same ordinary profile and no STOP. Keep dedicated assistants separate.
+The optional product bridge is described in ADR-097.

@@ -1890,3 +1890,12 @@ Process up to 25 brands and 20 pages per collection per interactive request.
 Treat ambiguous provisioning and shared campaigns as needing verification.
 A carrier delivery failure with code 40010, 40019 or 40301 shows an actionable
 message instead of a raw carrier rejection. No registry mutations are issued.
+
+### RCS device check and SMS fallback (ADR-033)
+
+The existing RCS composer reads the agent-specific capability endpoint
+and clears its read-only result on recipient or agent changes. Keep
+unknown results distinct from explicit lack of RCS. Enforce manual sender
+and write access to the target, verified company and profile membership,
+local privacy mode and SMS opt-outs before offering a fallback. Store the
+agent ID for RCS threading rather than a potential fallback number.

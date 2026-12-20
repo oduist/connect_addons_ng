@@ -555,3 +555,11 @@ If a message fails with a registration or 10DLC warning, give the sender
 number and error code to your administrator. They can check the brand,
 campaign and number assignment. Repeated sends cannot resolve a registration
 problem.
+
+## Check RCS delivery
+
+Choose the agent and destination and use **Check Device**. The result
+distinguishes rich cards, text-only RCS, unavailable RCS and a check that
+could not be completed. Changing the agent or number clears the result.
+Enable SMS fallback only with the customer's permission and a verified SMS
+number on the same messaging profile. A STOP also applies to the fallback.
