@@ -18,3 +18,7 @@ cancel pending remote events outside the webhook. A START never replays
 revoked work. The original outreach permission check is independent.
 
 Reference [Telnyx opt-in and opt-out events](https://developers.telnyx.com/docs/messaging/messages/advanced-opt-in-out).
+
+Appointment reminders reuse this decision and the booking record (ADR-085).
+The authenticated message handler passes trusted event context to installed
+bridges so delivery state can be updated by exact provider message ID.

@@ -16,3 +16,16 @@ the time in the service schedule's time zone.
 
 Use the appointment form for these actions. Changes do not send invitations
 or customer notifications. Confirm the outcome with the customer yourself.
+
+## Check an SMS reminder
+
+The SMS badge shows whether a customer requested a reminder and whether
+it was sent. **Submitted** means Telnyx accepted the message. **Delivered**
+requires a delivery report. The times on the form use your Odoo time zone.
+The text uses the service's time zone.
+
+Move the appointment to update a pending reminder. Cancel the appointment
+to cancel that reminder as well. Choose **Stop SMS Reminder** to keep the
+appointment and cancel only the text. A text already sent cannot be recalled.
+Moving a visit after a text has been sent does not send another one. If
+you see **Check in Telnyx**, ask an administrator to confirm delivery.

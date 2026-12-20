@@ -24,3 +24,23 @@ cancellation. Staff process and move their own bookings only, with no
 delete access. Create a private busy meeting for the organizer alone,
 with no customer invitation or customer details. Time, attendees and
 cancellation are managed from the booking.
+
+## One SMS reminder on the reservation
+
+Keep the reminder on the same row as the appointment. Existing ownership
+and calendar locks then govern a move or cancellation in one transaction.
+Do not place a second scheduled event with the provider. A move changes the
+due time of an unsent reminder. A cancellation or a verified opt-out stops
+it. A delivered, submitted, missed or ambiguous reminder never re-arms.
+
+The caller must separately agree to one SMS. A tool call cannot override
+the recipient, sender, company or text. An administrator can record explicit
+permission on a manual booking. The assignee can stop the reminder. Keep the
+public text limited to the organization and local appointment time. Do not
+copy private bookings to the shared message ledger or invite customers.
+
+The cron commits a claim before dispatch. It rechecks the reservation under
+lock, the original configuration, active deployment and ADR-094 subscription
+in a fresh transaction. Prefer manual review over replay after a crash. A
+signed delivery report can update only the submitted message with its exact
+provider ID. An incoming reply still follows normal SMS routing.

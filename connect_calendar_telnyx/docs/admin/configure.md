@@ -30,3 +30,25 @@ assistant configuration changes, use the appointment form to move old
 bookings. A private meeting reserves staff time. No customer is invited
 or automatically notified. Review independent calendar changes that
 could conflict with an appointment.
+
+## Offer a single SMS reminder
+
+In the assistant's **Appointments** tab choose **Send reminder from**.
+Use an active, unambiguous SMS number assigned to the appointment company
+and your ordinary messaging profile. Enable signed webhooks and authorize
+this installation. Leave the field empty to disable reminders. Set a lead
+time between 15 minutes and seven days. Synchronize the assistant tools.
+The caller can book without agreeing to a text.
+
+The assistant must ask separately for one text at the calling number. For
+a manually recorded booking, **Schedule SMS Reminder** records your
+confirmation of the customer's explicit permission. Telnyx charges may
+apply. The text contains the company and local time with its time zone.
+It omits the service, booking code, employee and notes.
+
+A one-minute job checks the calendar event, sender, company, profile,
+permission and current number status again before sending. A changed
+configuration, a STOP, a late job (over ten minutes) or a past appointment
+prevents dispatch. If the result is uncertain, filter **Appointments** by
+**Check SMS**. Verify the provider log before following up. No automatic
+retry is attempted. Delivery confirmation requires a signed message webhook.

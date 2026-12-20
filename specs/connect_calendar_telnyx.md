@@ -21,3 +21,21 @@ is no additional public route.
   created atomically, guarded against direct schedule edits and archived
   on cancellation. Independent meetings added after confirmation are not
   covered by the exclusion constraint.
+
+### SMS reminders (ADRs 085 and 094)
+
+The assistant's optional company number and lead time enable an optional
+boolean `sms_confirmed` only on `book_appointment`. Only a new booking may
+use a literal true. The recipient comes from the call. Administrators may
+record permission once using `action_plan_sms`. Assigned users can stop
+a pending text. The booking stores permission source, sender, profile,
+lead time, due date, original appointment time, state and provider ID.
+These fields are protected against writes and RPC context defaults.
+
+A pending reminder moves or cancels in the booking transaction.
+A signed STOP withdraws it even between claim and dispatch. A one-minute
+job claims due rows using SKIP LOCKED, commits a review state and checks
+the claim under lock in a new transaction. A ten-minute grace period and
+configuration checks bound dispatch. An ambiguous send stays in review.
+Only a signed message.finalized for the matching ID updates a submitted
+reminder. No shared message or calendar invite is generated for the SMS.

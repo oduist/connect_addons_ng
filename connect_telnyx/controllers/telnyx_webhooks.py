@@ -242,7 +242,7 @@ class ConnectTelnyxController(Controller):
         if data.get('event_type') == 'message.received' and self._domain_model(
                 'connect.call')._receive_telnyx_photos(data.get('payload')):
             return ''
-        message = request.env['connect.message'].with_user(request.env.ref("connect.user_connect_webhook"))
+        message = self._domain_model('connect.message')
         res = message._telnyx_receive(event)
         return f'{res}'
 

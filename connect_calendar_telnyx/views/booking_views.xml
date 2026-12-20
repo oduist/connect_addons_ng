@@ -13,6 +13,13 @@
                         <field name="booking_schedule" invisible="not booking_enabled" required="booking_enabled"/>
                         <field name="booking_minutes" invisible="not booking_enabled"/>
                     </group>
+                    <group string="One SMS reminder" invisible="not booking_enabled">
+                        <field name="booking_sms_sender" domain="[('routing_company_id','=',booking_company),('is_ignored','=',False)]"
+                               options="{'no_create':True}" placeholder="Off"/>
+                        <field name="booking_sms_minutes" invisible="not booking_sms_sender"/>
+                        <p colspan="2" class="text-muted">Use a number on your ordinary messaging profile.
+                            Ask separately for permission to send a text. Telnyx messaging charges apply.</p>
+                    </group>
                     <p class="text-muted">
                         The assistant can offer open times over the next 60 days for incoming calls routed to this company.
                         A confirmed appointment reserves private time on the selected employee's calendar.
@@ -32,6 +39,9 @@
                 <field name="phone" widget="phone"/>
                 <field name="minutes"/>
                 <field name="reference"/>
+                <field name="sms_state" widget="badge" decoration-success="sms_state == 'delivered'"
+                       decoration-warning="sms_state in ['blocked','missed','review']"
+                       decoration-danger="sms_state == 'failed'"/>
                 <field name="state" widget="badge" decoration-success="state == 'booked'"/>
                 <field name="company_id" groups="base.group_multi_company"/>
             </list>
@@ -74,6 +84,30 @@
                             <field name="proposed_at" invisible="not id or state != 'booked' or start_at &lt;= now"/>
                         </group>
                     </group>
+                    <group string="Appointment reminder" invisible="not id">
+                        <group>
+                            <field name="sms_state" widget="badge" decoration-success="sms_state == 'delivered'"
+                                   decoration-warning="sms_state in ['blocked', 'missed', 'review']"
+                                   decoration-danger="sms_state == 'failed'"/>
+                            <field name="sms_source" invisible="not sms_source"/>
+                            <field name="sms_due" invisible="not sms_due"/>
+                            <field name="sms_for_start" invisible="not sms_for_start"/>
+                        </group>
+                        <group>
+                            <field name="sms_sender" groups="connect.group_admin" invisible="not sms_sender"/>
+                            <field name="sms_sid" groups="connect.group_admin" invisible="not sms_sid"/>
+                            <button name="action_plan_sms" type="object" string="Schedule SMS Reminder"
+                                    groups="connect.group_admin"
+                                    invisible="sms_state != 'off' or state != 'booked' or start_at &lt;= now"
+                                    confirm="Has this customer explicitly agreed to one SMS reminder? Telnyx charges may apply."/>
+                            <button name="action_stop_sms" type="object" string="Stop SMS Reminder"
+                                    invisible="sms_state != 'scheduled'"
+                                    confirm="Cancel just the SMS reminder and keep the appointment?"/>
+                        </group>
+                        <div class="alert alert-warning" role="alert" colspan="2" invisible="sms_state != 'review'">
+                            Delivery is unconfirmed. Check the Telnyx message log before contacting the customer.
+                        </div>
+                    </group>
                     <group><field name="note"/></group>
                 </sheet>
             </form>
@@ -101,6 +135,7 @@
                 <field name="phone"/>
                 <field name="user_id"/>
                 <filter name="confirmed" string="Confirmed" domain="[('state','=','booked')]"/>
+                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','failed','blocked'])]"/>
                 <filter name="done" string="Completed" domain="[('state','=','done')]"/>
                 <filter name="canceled" string="Canceled" domain="[('state','=','canceled')]"/>
             </search>

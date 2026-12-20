@@ -10,6 +10,7 @@
         'security/ir.model.access.csv',
         'security/booking_rules.xml',
         'views/booking_views.xml',
+        'data/ir_cron.xml',
     ],
     'images': ['static/description/icon.png'],
     'installable': True,

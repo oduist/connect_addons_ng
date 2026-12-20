@@ -1843,3 +1843,7 @@ SMS send/retry, assistant image sends and scheduled SMS use the same scope.
 Scheduled events snapshot `sms_profile_sid`. STOP clears draft permission
 and sets `sms_revoked` on pending and uncertain events. Reuse verified
 cancellation during sync. Unconfirmed outcomes go to review.
+
+The message controller propagates verified webhook provenance to
+`connect.message._telnyx_receive`. The optional Calendar bridge consumes
+exact-ID appointment delivery notifications before shared ledger routing.

@@ -10,7 +10,8 @@ from .booking import ADMIN, BOOKING, free_times, local, utc
 
 
 TOOLS = {'find_booking_slots', 'book_appointment', 'move_appointment', 'cancel_appointment'}
-OPTIONS = {'booking_enabled', 'booking_employee', 'booking_company', 'booking_schedule', 'booking_minutes'}
+OPTIONS = {'booking_enabled', 'booking_employee', 'booking_company', 'booking_schedule', 'booking_minutes',
+           'booking_sms_sender', 'booking_sms_minutes'}
 STAMP = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:\d\d)')
 
 
@@ -22,6 +23,26 @@ class Assistant(models.Model):
     booking_company = fields.Many2one('res.company', 'Company', groups=ADMIN, ondelete='restrict')
     booking_schedule = fields.Many2one('connect.schedule', 'Availability', groups=ADMIN, ondelete='restrict')
     booking_minutes = fields.Integer('Appointment length (minutes)', default=30, groups=ADMIN)
+
+    booking_sms_sender = fields.Many2one('connect.telnyx.number', 'Send reminder from', groups=ADMIN,
+                                          ondelete='restrict', copy=False)
+    booking_sms_minutes = fields.Integer('Minutes before appointment', default=1440, groups=ADMIN)
+
+    def _sms_profile(self):
+        self.ensure_one()
+        number = self.booking_sms_sender
+        settings = self.env['connect.settings'].sudo()
+        profile = settings.get_param('telnyx_messaging_profile_id')
+        if (not self.active or not self.booking_enabled or not number or not number.active
+                or number.is_ignored or number.released_at or number._release_pending()
+                or number.routing_company_id != self.booking_company
+                or not E164.fullmatch(number.phone_number or '') or not profile
+                or not settings.get_param('telnyx_verify_requests')
+                or number.phone_number in self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
+                or self.env['connect.telnyx.number'].sudo().search_count([
+                    ('phone_number', '=', number.phone_number)], limit=2) != 1):
+            return False
+        return profile
 
     @api.model
     def _telnyx_remote_fields(self):
@@ -44,6 +65,9 @@ class Assistant(models.Model):
     def _check_booking_config(self):
         for rec in self.sudo().filtered('booking_enabled'):
             rec._booking_config()
+            if rec.booking_sms_sender and (not rec._sms_profile() or not 15 <= rec.booking_sms_minutes <= 10080):
+                raise ValidationError('Use one active company SMS number on the ordinary messaging profile, '
+                                      'enable signed requests and choose 15 minutes to 7 days.')
 
     def unlink(self):
         if self.env[BOOKING].sudo().search_count([('assistant_id', 'in', self.ids)], limit=1):
@@ -70,6 +94,12 @@ class Assistant(models.Model):
                 'Read the reference digit by digit, including leading zeroes. For a move or cancellation '
                 'ask for the eight-digit reference. If a slot is taken, offer a new search. '
                 'If identity cannot be verified offer a human callback.' % tz)
+            if self.sudo().booking_sms_sender:
+                instructions += (
+                    '\nAsk separately whether the caller wants one appointment reminder by text '
+                    'at this calling number. Only set sms_confirmed after an explicit yes. '
+                    'Never require a text reminder to reserve a time. Only confirm a reminder '
+                    'when the booking result says sms_reminder is scheduled.')
         return instructions
 
     def _tool_payload(self):
@@ -79,13 +109,17 @@ class Assistant(models.Model):
         start = {'type': 'string', 'description': 'Exact ISO start with UTC offset returned by find_booking_slots.'}
         confirmation = {'type': 'boolean', 'description': 'True only after an explicit yes to this exact change.'}
         reference = {'type': 'string', 'description': 'Eight digits from the caller including leading zeroes.'}
+        extra = {}
+        if self.sudo().booking_sms_sender:
+            extra['sms_confirmed'] = {'type': 'boolean', 'description':
+                'True only after separate permission for one SMS reminder at the calling number.'}
         tools.extend([
             self._webhook_tool('find_booking_slots', 'Find available appointment times on one local date.', {
                 'date': {'type': 'string', 'description': 'Local date YYYY-MM-DD.'},
                 'after': {'type': 'string', 'description': 'Optional local earliest time HH:MM.'}}, ['date']),
             self._webhook_tool('book_appointment', 'Book an explicitly confirmed service and time.', {
                 'service': {'type': 'string', 'description': 'Short service name without contact details.'},
-                'start': start, 'confirmed': confirmation}, ['start', 'service', 'confirmed']),
+                'start': start, 'confirmed': confirmation, **extra}, ['start', 'service', 'confirmed']),
             self._webhook_tool('move_appointment', 'Move a confirmed booking from the same caller.', {
                 'reference': reference, 'start': start, 'confirmed': confirmation},
                 ['reference', 'start', 'confirmed']),
@@ -149,6 +183,8 @@ class Assistant(models.Model):
                     'name': service.strip(), 'phone': call.caller, 'source_call_id': call.id,
                     'start_at': start, 'assistant_id': self.id,
                 })
+                if data.get('sms_confirmed') is True and self.booking_sms_sender:
+                    row._plan_sms('caller')
         else:
             ref = data.get('reference')
             if not isinstance(ref, str) or not re.fullmatch('[0-9]{8}', ref):
@@ -166,4 +202,5 @@ class Assistant(models.Model):
                     return {'ok': False, 'error': 'booking_unavailable'}
                 row._change_time(start)
         return {'ok': True, 'reference': row.reference, 'state': row.state,
+                'sms_reminder': row.sms_state,
                 'start': local(row.start_at, row.schedule_id._get_tz()).isoformat()}
