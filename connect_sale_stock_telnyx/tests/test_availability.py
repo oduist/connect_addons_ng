@@ -11,6 +11,11 @@ class TestTelnyxStock(OrderCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # Exercise real inventory moves without calling the host application's
+        # delivery notification services, including when run from a QA shell.
+        company = cls.env.company
+        company.write({name: False for name in ('stock_move_email_validation', 'stock_text_confirmation',
+                                                'stock_move_sms_validation') if name in company._fields})
         cls.warehouse = cls.env['stock.warehouse'].search([('company_id', '=', cls.env.company.id)], limit=1)
         cls.assistant.sales_warehouse_id = cls.warehouse
         cls.product.is_storable = True
@@ -106,14 +111,14 @@ class TestTelnyxStock(OrderCase):
         picking.action_assign()
         picking.move_ids.quantity = 1
         picking.move_ids.picked = True
-        picking._action_done()
+        picking.with_context(skip_sms=True)._action_done()
         self.assertEqual(order.delivery_status, 'partial')
         self.assertEqual(self.assistant._order_status(order.with_user(self.portal))['delivery_status'],
                          'partially_delivered')
         remaining = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')).ensure_one()
         remaining.action_assign()
         remaining.move_ids.picked = True
-        remaining._action_done()
+        remaining.with_context(skip_sms=True)._action_done()
         self.assertEqual(order.delivery_status, 'full')
         self.assertEqual(self.check(), {'ok': True, 'order_status': 'confirmed', 'delivery_status': 'delivered'})
         self.assertFalse(self.check()['ok'])

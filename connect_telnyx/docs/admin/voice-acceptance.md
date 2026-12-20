@@ -50,6 +50,8 @@ measurements and simulations on the Odoo 19 test environment.
 | Outreach budget | Two concurrent submissions competed for USD 1.20 of estimated capacity. One reserved three attempts at USD 0.40 and made one simulated request. The other stayed in draft. | Compare the local estimate with actual duration, retries and rates. |
 | Release checks | Read-only checks matched the main version for four assistants across 32 versions. Two concurrent simulated rollouts sent one request. Recovered test history could not unlock rollout. Comparing two versions included four of seven synthetic calls. | Run a paid candidate test before sending traffic to a new version. |
 | Web phone connection | An isolated browser loopback received 304 packets with zero loss and 2 ms jitter. The local estimate was MOS 4.41. | Repeat across a real network and compare with remote call statistics. |
+| Live prices and order status | A simulated assistant got USD 88.75 and then 94.53 after one price change in Odoo. A logged-in buyer approved the order from a 390 px portal page. Two concurrent requests returned one status and one refusal. A public share link could not approve the request. | Confirm the caller understands the pairing digits and wording. |
+| Inventory | In a disposable company, reserving three units changed the answer to unavailable. A portal-approved read returned partial delivery and a new approved call returned complete after the second transfer. Standard Odoo delivery SMS attempted two requests for the fictitious number. Odoo IAP rejected both with zero credits used. | Disable test company delivery notifications before creating transfers. Check spoken descriptions on a consenting test call. |
 
 ### Browser noise suppression
 

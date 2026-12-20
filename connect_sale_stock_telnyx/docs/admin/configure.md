@@ -15,6 +15,9 @@ integration. It adds two independent options to the assistant's
   the assistant reading the previous approval. Start a new call to retry.
 
 Save and push the assistant if automatic synchronization is disabled.
+Before creating test shipments, turn off delivery SMS and email in
+Inventory in the test company. Completing a transfer can trigger those
+standard Odoo notifications independently of Telnyx.
 Verify a pending, partially shipped and fully shipped order in a test
 company. A missing delivery status is left out. Odoo sends no warehouse
 name, location, stock count, tracking reference, package detail or
