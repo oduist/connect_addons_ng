@@ -591,15 +591,30 @@ class TestTelnyxWebhookSignature(HttpCase):
         plain = self._browser_inbound('noise-direct')
         self.assertEqual([verb.tag for verb in plain], ['Start', 'Dial'])
         self.assertEqual(plain.find('Start/Suppression').get('direction'), 'both')
-        self.number.inbound_paused = True
+        self.number.action_pause_inbound()
         self.assertIsNone(self._browser_inbound('noise-paused').find('Start'))
-        self.number.inbound_paused = False
+        self.number.action_resume_inbound()
         settings.set_param('telnyx_verify_requests', False)
         self.assertIsNone(self._browser_inbound('noise-no-signatures').find('Start'))
         self.number.write({'destination': 'texml', 'texml': self.texml.id})
         self.assertEqual(self.number.noise_filter, 'off')
         with self.assertRaises(ValidationError):
             self.number.noise_filter = 'both'
+
+    def test_conflicting_active_dids_cannot_route_or_start_captions(self):
+        self._direct_number_setup()
+        prompt = self._browser_inbound('did-once')
+        url = urlsplit(prompt.find('Gather').get('action')).path
+        second = self.env['connect.telnyx.number'].create({
+            'phone_number': self.number.phone_number, 'destination': 'callflow',
+            'routing_company_id': self.env.company.id, 'callflow': self.callflow.id})
+        result = self._post_body(url, urlencode({'CallSid': 'did-once', 'Digits': '1'}))
+        self.assertIsNotNone(ElementTree.fromstring(result.content).find('Hangup'))
+        self.assertIsNotNone(self._browser_inbound('did-twice').find('Reject'))
+        leg = self.caption_channels.search([('sid', '=', 'did-twice')])
+        self.assertFalse(leg.call.routing_company_id)
+        second.active = False
+        self.assertIsNotNone(self._browser_inbound('did-resolved').find('Gather'))
 
     def test_microphone_noise_preference_is_independent_and_limited_to_own_phone(self):
         self._direct_number_setup()

@@ -72,7 +72,8 @@ class CaptionNumber(models.Model):
                 or parent.call.direction != 'incoming' or parent.call.status in CALL_END_STATUSES
                 or parent.call._telnyx_route_company() != company or parent.call.telnyx_ai_conversation_id
                 or not employee.telnyx_client_enabled or employee.telnyx_practice
-                or not employee._telnyx_eligible_for_call(parent.call)):
+                or not employee._telnyx_eligible_for_call(parent.call)
+                or self._caption_conflict()):
             return False
         settings = self.env['connect.settings'].sudo().with_company(company)
         if (not settings.get_param('telnyx_verify_requests') or settings.get_param('telnyx_private_analysis')
@@ -82,6 +83,10 @@ class CaptionNumber(models.Model):
         return tools.hmac(self.sudo().env, 'connect.telnyx.live.captions', (
             parent.id, parent.sid, self.id, employee.id, employee.user.id, company.id,
             employee.telnyx_client_username, self.caption_prompt, self.caption_language))
+
+    def _caption_conflict(self):
+        return self.sudo().with_context(active_test=True).search_count([
+            ('phone_number', '=', self.phone_number), ('id', '!=', self.id)], limit=1)
 
     def _offer_captions(self, request, original):
         if not self.live_captions or not self.env['connect.call']._telnyx_signed_event():
@@ -179,7 +184,7 @@ class CaptionChannel(models.Model):
         if (not number or not number.active or number.inbound_paused or number.released_at
                 or number.phone_number != parent.called or number.destination != 'user'
                 or number.user.id != data['operator'] or not number.routing_company_id
-                or number.routing_company_id != parent.call._telnyx_route_company()):
+                or number.routing_company_id != parent.call._telnyx_route_company() or number._caption_conflict()):
             return _hangup()
         # Construct the request exclusively from the bound parent. A Gather
         # can neither select a user nor submit a Dial result.

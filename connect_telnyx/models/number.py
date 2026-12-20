@@ -362,7 +362,10 @@ class Number(models.Model):
         domain application. The call ledger is updated by the caller.
         """
         dialed = request.get('Called') or request.get('To') or ''
-        number = self.sudo().search([('phone_number', '=', dialed)], limit=1)
+        number = self.sudo().with_context(active_test=True).search([('phone_number', '=', dialed)], limit=2)
+        if len(number) > 1:
+            logger.warning('Ambiguous Telnyx route. Review active number records %s.', number.ids)
+            return '<Response><Reject reason="rejected"/></Response>'
         if number:
             if number.routing_company_id:
                 number = number.with_context(allowed_company_ids=[number.routing_company_id.id])

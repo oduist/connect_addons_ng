@@ -248,8 +248,10 @@ class Call(models.Model):
             elif channel.called and (channel.technical_direction == 'inbound' or (
                     not channel.technical_direction and channel.status in CALL_END_STATUSES
                     and not channel.called_pbx_user and self._telnyx_signed_event())):
-                number = self.env['connect.telnyx.number'].sudo().search([
-                    ('phone_number', '=', channel.called)], limit=1)
+                number = self.env['connect.telnyx.number'].sudo().with_context(active_test=True).search([
+                    ('phone_number', '=', channel.called)], limit=2)
+                if len(number) > 1:
+                    return self, channel
                 if channel.technical_direction == 'inbound':
                     company = number.routing_company_id
                 elif number.routing_company_id:

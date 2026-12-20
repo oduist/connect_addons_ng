@@ -539,6 +539,10 @@ or additional phone number. See the [web phone guide](../user/web-phone.md).
 
 ### Reduce background noise
 
+Keep one active record per incoming number. If two rows share a number,
+Odoo rejects incoming calls to avoid sending speech to the wrong employee.
+Check the company and routing settings, then archive the extra row.
+
 For an employee in a noisy room, set **Microphone noise suppression** on
 the Connect user's **Web Phone** and reload Odoo. **Browser default**
 keeps device settings unchanged. **Prefer on** and **Prefer off** request

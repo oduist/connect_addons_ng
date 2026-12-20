@@ -131,3 +131,14 @@ order switch. Commit a claim before one send attempt. On ambiguous
 delivery require a manual check and acknowledgment before another send.
 Keep message bodies, author addresses and drafts out of the local
 journal and chatter. No background job sends messages.
+
+## Ambiguous incoming numbers
+
+A manually created row and a synchronized row can name the same DID.
+Choosing the oldest row can apply another company's consent, speech
+filter and destination. Treat two active rows as an unresolved assignment.
+Never infer the owning company from one of them or dial the first match.
+Reject the call until the administrator archives the duplicate. Leave
+archived inventory and release history intact. Recheck uniqueness before
+starting transcription or returning a fragment if a duplicate appears
+after the prompt.

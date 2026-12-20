@@ -1256,6 +1256,10 @@ uses a null initial value until the first search returns.
 
 ### Noise suppression (ADR-092)
 
+When two active number rows match an inbound DID, skip company attribution
+from the number, reject the incoming route and block pending and active
+caption reads. Archived rows are ignored (ADR-072).
+
 An administrator can set `telnyx_mic_filter` on a Connect user. Only a
 non-default preference on the employee's own live phone adds `micFilter`
 to `telnyx_phone_context`. Use the same optional audio constraint on calls
