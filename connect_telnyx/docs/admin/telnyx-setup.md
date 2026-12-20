@@ -1952,8 +1952,10 @@ For example, with a 10 USD budget and 0.40 USD per call attempt, a call
 with two retries reserves 1.20 USD. A second such call needs at least
 1.20 USD remaining. Odoo counts the full amount in the first scheduled
 UTC month even if a retry crosses into another month. Check **Outreach
-budget** on the draft for that month. A blocked draft shows the reason
-above the title. **Reserved this UTC month** in
+budget** on the draft for that month. When a draft exceeds the allowance,
+the administrator sees a warning above the title and no submit button.
+Refresh the draft after changing the budget. The server checks every
+submission, including those by assigned staff. **Reserved this UTC month** in
 settings always shows the current month.
 
 Odoo reserves before submission. A confirmed cancellation before the

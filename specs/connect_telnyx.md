@@ -1816,7 +1816,9 @@ pre-attempt cancellations. Keep ambiguous and terminal reservations and
 block deletion through their budget month. No planning amount enters the
 provider payload, historical charges or main call price. See ADR-084.
 
-`budget_blocked` displays the server's admission estimate to administrators.
+`budget_blocked` controls the administrator's warning and submit button.
+The assignee's button cannot depend on the restricted estimate. Enforce
+admission on the server for both roles.
 For voice, compare optional `max_retries_client_errors` and the interval
 for enabled retries with approved values on each verified receipt.
 Latch `retry_conflict` on a discrepancy. Keep the event ID, original

@@ -28,7 +28,12 @@
             <form>
                 <header>
                     <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary"
+                            groups="!connect.group_admin"
                             invisible="state != 'draft' or not permission_confirmed"
+                            confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?"/>
+                    <button name="action_submit" type="object" string="Schedule with Telnyx" class="btn-primary"
+                            groups="connect.group_admin"
+                            invisible="state != 'draft' or not permission_confirmed or budget_blocked"
                             confirm="Telnyx will contact the recipient at the chosen time and may charge for each attempt. Proceed?"/>
                     <button name="action_refresh" type="object" string="Refresh Status"
                             invisible="state not in ['pending','in_progress','completed','failed']"/>
@@ -54,7 +59,7 @@
                     </div>
                     <div class="alert alert-warning" role="alert" groups="connect.group_admin"
                          invisible="not budget_blocked">
-                        <strong>This draft cannot be scheduled.</strong>
+                        <strong class="d-block">This draft cannot be scheduled.</strong>
                         <field name="budget_preview" nolabel="1" class="mb-0"/>
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="not sms_revoked">
