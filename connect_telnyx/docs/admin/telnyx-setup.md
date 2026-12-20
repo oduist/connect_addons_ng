@@ -2133,6 +2133,12 @@ the ticket returned by Odoo for this caller can receive the copies.
 A receipt for the current turn replaces the reply box, including when you
 return from another tab. Refresh after the next message arrives. If Telnyx
 reports an error alongside WhatsApp template IDs, the receipt stays unconfirmed.
+Odoo saves the receipt before submitting a template or operator reply. A
+lost browser connection can leave it unconfirmed even if Telnyx accepted
+the message. Verify the provider log first. A conflicting sender, recipient
+or delivery status also leaves it unconfirmed. When the receipt has a
+provider ID but **Added to assistant history** is off, check the conversation
+in Telnyx before resuming AI. Do not send the text again to repair history.
 
 ## Check a contact's carrier
 

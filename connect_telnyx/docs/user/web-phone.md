@@ -569,6 +569,8 @@ The assistant continues answering until you take over.
 3. Enter a reply and select **Send reply**. WhatsApp requires an open service
    window. When a receipt replaces the reply box, wait for the next message.
    Ask an administrator to check uncertain delivery before resending.
+   If your session disconnects while sending, reopen **My Chats** and
+   refresh. An unconfirmed reply may already have reached the customer.
 4. Clear any unsent draft and select **Return to AI** when finished.
    Closing your browser leaves the assistant paused.
 

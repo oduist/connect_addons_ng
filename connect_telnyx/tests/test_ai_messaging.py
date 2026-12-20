@@ -10,6 +10,14 @@ from .test_ai_assistant import TelnyxAssistantCommon
 
 class MessagingCase(TelnyxAssistantCommon):
 
+    def enable_receipt_transactions(self):
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
+
     def setUp(self):
         super().setUp()
         self.settings = self.env['connect.settings'].sudo()
@@ -203,6 +211,7 @@ class TestTelnyxWhatsAppStart(MessagingCase):
             'waba_id': self.wa.waba_id, 'telnyx_id': 'template-whatsapp',
         })
         self.path = 'ai/assistants/assistant-test/chat/whatsapp'
+        self.enable_receipt_transactions()
         self.provider[self.path] = {'message_id': 'start-id', 'conversation_id': 'native-chat-id'}
         self.writes.clear()
         license_check = patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)
@@ -264,6 +273,16 @@ class TestTelnyxWhatsAppStart(MessagingCase):
         with self.assertRaises(UserError):
             self.wizard.action_start_assistant()
         self.assertFalse(self.writes)
+
+    def test_existing_template_receipt_is_not_claimed_for_another_request(self):
+        self.wizard.action_start_assistant()
+        message = self.env['connect.message'].sudo().search([('message_sid', '=', 'start-id')])
+        self.assertTrue(message)
+        with self.assertRaises(UserError):
+            message._confirm_chat_receipt(self.env.company.id, message.id, 'other', 'new-id', conversation='other')
+        self.assertEqual(message.message_sid, 'start-id')
+        self.assertEqual(message.telnyx_whatsapp_conversation, 'native-chat-id')
+        self.assertEqual(len(self.writes), 1)
 
 
 @tagged('post_install', '-at_install')

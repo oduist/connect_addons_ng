@@ -37,6 +37,8 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.provider['messages/rcs'] = {'id': 'rcs-receipt'}
         self.noop = False
         self.fail_history = False
+        self.history_result = {}
+        self.enable_receipt_transactions()
         check = patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)
         check.start()
         self.addCleanup(check.stop)
@@ -60,7 +62,7 @@ class TestTelnyxOperatorChat(MessagingCase):
             if path.endswith('/message'):
                 if self.fail_history:
                     raise UserError('Delayed response')
-                return {}
+                return self.history_result
             return {'data': deepcopy(self.provider[path])}
         return super().carrier(method, path, **kwargs)
 
@@ -171,6 +173,10 @@ class TestTelnyxOperatorChat(MessagingCase):
 
     def test_rcs_same_agent_no_fallback(self):
         chat = self.take(self.rcs_chat)
+        self.provider['messages/rcs'].update({
+            'record_type': 'message', 'direction': 'outbound', 'from': {'agent_id': self.rcs.agent_id},
+            'to': [{'phone_number': self.customer, 'status': 'queued'}],
+        })
         self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'RCS only')
         self.assertEqual(self.writes[1][1], 'messages/rcs')
         self.assertEqual(self.writes[1][2], {
@@ -178,6 +184,45 @@ class TestTelnyxOperatorChat(MessagingCase):
             'to': self.customer, 'agent_message': {'content_message': {'text': 'RCS only'}},
         })
         self.assertFalse(any(args.args[1] == self.window for args in self.request.call_args_list))
+
+    def test_wrong_recipient_and_failed_status_never_append_to_history(self):
+        for remote, event, channel in [
+                ({'to': [{'phone_number': '+12025550099'}]}, self.wa_chat, 'whatsapp'),
+                ({'to': [{'phone_number': self.customer, 'status': 'failed'}]}, self.rcs_chat, 'rcs')]:
+            chat = self.take(event)
+            self.provider['messages/' + channel].update(remote)
+            result = self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Private operator text')
+            self.assertEqual(result, {'status': 'unconfirmed'})
+            self.assertEqual(self.profile.read_assistant_chat(chat['id'])['receipt'], 'check')
+            with self.assertRaises(UserError):
+                self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Second operator text')
+        self.assertEqual([path for method, path, body in self.writes if method == 'POST'],
+                         ['messages/whatsapp', 'messages/rcs'])
+
+    def test_mismatched_sender_and_multi_recipient_are_not_acknowledged(self):
+        chat = self.take()
+        self.provider['messages/whatsapp'].update({'from': {'phone_number': '+12025550099'}})
+        result = self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Private reply')
+        self.assertEqual(result, {'status': 'unconfirmed'})
+        chat = self.take(self.rcs_chat)
+        self.provider['messages/rcs'].update({'to': [{'phone_number': self.customer}] * 2})
+        result = self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Private reply')
+        self.assertEqual(result, {'status': 'unconfirmed'})
+        self.assertFalse(any(path.endswith('/message') for _, path, _ in self.writes))
+
+    def test_successful_delivery_survives_history_error_envelope(self):
+        chat = self.take()
+        self.provider['messages/whatsapp'].update({
+            'from': {'phone_number': self.wa.number}, 'to': [{'phone_number': self.customer, 'status': 'sent'}]})
+        self.history_result = {'data': {'errors': [{'code': 'history-not-appended'}]}}
+        result = self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Private reply')
+        self.assertEqual(result, {'status': 'history_unconfirmed'})
+        receipt = self.env['connect.message'].sudo().search([('message_sid', '=', 'whatsapp-receipt')])
+        self.assertEqual(receipt.status, 'sent')
+        self.assertFalse(receipt.telnyx_operator_history)
+        self.assertNotIn('Private reply', receipt.body)
+        with self.assertRaises(UserError):
+            self.profile.reply_assistant_chat(chat['id'], chat['revision'], 'Another reply')
 
     def test_lost_receipt_or_history_never_resends(self):
         chat = self.take()

@@ -160,7 +160,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 ('telnyx_id', '!=', False)], limit=1):
             raise UserError('Attach the WhatsApp template tool and sync an approved template for this account.')
         self.env['oduist.license'].check_license('connect', silent=False)
-        receipt = messages.create({
+        receipt_id = messages._reserve_chat_receipt(profile.company_id.id, {
             'message_type': 'WhatsApp', 'from_number': sender.number, 'to_number': customer,
             'sender_user': self.env.uid, 'status': 'unconfirmed', 'body': 'AI-selected WhatsApp template',
             'telnyx_whatsapp_company': profile.company_id.id,
@@ -177,14 +177,12 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 raise UserError('Unconfirmed WhatsApp receipt.')
             message_sid = identifier(item.get('message_id'))
             conversation = identifier(item.get('conversation_id'))
-            if messages.search_count([('message_sid', '=', message_sid)], limit=1):
-                raise UserError('Conflicting WhatsApp receipt.')
+            messages._confirm_chat_receipt(
+                profile.company_id.id, receipt_id, key, message_sid, conversation=conversation)
         except UserError:
             return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
                 'title': 'WhatsApp delivery unconfirmed', 'type': 'warning', 'sticky': True,
                 'message': 'Check Telnyx and the receipt in Messages before contacting this customer again.',
                 'next': {'type': 'ir.actions.act_window_close'},
             }}
-        receipt.write({'status': 'sent', 'message_sid': message_sid,
-                       'telnyx_whatsapp_conversation': conversation})
         return {'type': 'ir.actions.act_window_close'}

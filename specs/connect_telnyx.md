@@ -1880,6 +1880,17 @@ dispatch. Use native WhatsApp or RCS, then append one manual history turn.
 No SMS fallback. Protect the content-free `connect.message` delivery receipt
 with company and admin rules. Reusing the same turn cannot resubmit a reply.
 
+Under the existing operator profile or template wizard lock,
+`_reserve_chat_receipt` checks the key in a fresh transaction and commits an
+unconfirmed receipt before POST. `_confirm_chat_receipt` checks the receipt,
+company, actor and key before storing a provider ID. Reconcile history
+separately. Reject conflicting direction, channel, sender, recipient or
+failed recipient status in [WhatsApp](https://developers.telnyx.com/api-reference/whatsapp-messaging/send-a-whatsapp-message)
+and [RCS](https://developers.telnyx.com/api-reference/rcs/send-an-rcs-message)
+responses. A [manual history](https://developers.telnyx.com/api-reference/conversations/create-message)
+error leaves delivery intact and history unconfirmed. No retry worker stores
+or resends template instructions or chat text.
+
 A new deployed version invalidates the operator view and WhatsApp initiation
 until another review. Any provider errors override the presence of a delivery
 ID. Helpdesk copies require explicit Boolean consent on the original call leg,

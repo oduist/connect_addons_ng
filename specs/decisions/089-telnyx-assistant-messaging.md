@@ -86,6 +86,15 @@ without invoking another inference. Keep only a restricted delivery receipt
 in Odoo. A missing delivery confirmation must never trigger a second send.
 Switching a single chat must not change the routing of the whole profile.
 
+The template wizard lock and operator profile lock serialize callers, but
+the RPC transaction can still roll back after a carrier accepts delivery.
+Use a separate short transaction for the content-free receipt immediately
+before POST. Recheck the request key in this fresh snapshot. Persist the
+confirmed provider ID separately before appending conversation history.
+Any interruption leaves a receipt for review. Avoid a queued replay because
+the employee, consent, AI pause or WhatsApp window might have changed by
+the time a worker could run. Never retain the reply text to support retries.
+
 [Update conversation metadata](https://developers.telnyx.com/api-reference/conversations/update-conversation-metadata),
 [add a manual message](https://developers.telnyx.com/api-reference/conversations/create-message)
 and [check a WhatsApp window](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-conversation-window-status-for-a-phone-number).

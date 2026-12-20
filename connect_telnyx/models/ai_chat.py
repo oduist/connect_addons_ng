@@ -1,4 +1,5 @@
 """Read and hand over one Telnyx conversation without copying its history."""
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import re
 
@@ -30,6 +31,24 @@ def rows(response):
     if not isinstance(response, dict) or not isinstance(response.get('data'), list):
         raise UserError('Telnyx did not return a list of conversations or messages.')
     return response['data']
+
+
+def _check_destination(data, chat):
+    """Some accounts omit addressing fields. Reject an explicit mismatch or failure."""
+    if data.get('direction', 'outbound') != 'outbound' or data.get('record_type', 'message') != 'message':
+        raise UserError('Unexpected message direction.')
+    if 'from' in data:
+        sender = data['from']
+        field = 'phone_number' if chat['channel'] == 'WhatsApp' else 'agent_id'
+        if not isinstance(sender, dict) or sender.get(field) != chat['sender']:
+            raise UserError('Unexpected sender in the message receipt.')
+    if 'to' in data:
+        targets = data['to']
+        if (not isinstance(targets, list) or len(targets) != 1 or not isinstance(targets[0], dict)
+                or targets[0].get('phone_number') != chat['customer']
+                or targets[0].get('status', 'queued') not in ('queued', 'sending', 'sent', 'delivered', 'read')
+                or targets[0].get('errors')):
+            raise UserError('Unconfirmed recipient in the message receipt.')
 
 
 class Chat(models.Model):
@@ -246,7 +265,7 @@ class Chat(models.Model):
             raise UserError('A reply already has a receipt. Check Messages before sending another one.')
         path, payload = self._chat_payload(settings, chat, text.strip())
         self._current_chat(settings, plan, conversation, revision, assignment=assignment)
-        receipt = messages.create({
+        receipt_id = messages._reserve_chat_receipt(self.company_id.id, {
             'message_type': chat['channel'], 'from_number': chat['sender'], 'to_number': chat['customer'],
             'sender_user': self.env.uid, 'status': 'unconfirmed', 'body': 'Operator reply',
             'telnyx_operator_request': key, 'telnyx_operator_company': self.company_id.id,
@@ -257,23 +276,27 @@ class Chat(models.Model):
             data = result.get('data') if isinstance(result, dict) else None
             sid = identifier(data.get('id') if isinstance(data, dict) else None)
             if (result.get('errors') or data.get('errors') or data.get('type', payload['type']) != payload['type']
-                    or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid
-                    or messages.search_count([('message_sid', '=', sid)], limit=1)):
+                    or data.get('messaging_profile_id', self.profile_sid) != self.profile_sid):
                 raise UserError('Unexpected message receipt.')
+            _check_destination(data, chat)
+            messages._confirm_chat_receipt(self.company_id.id, receipt_id, key, sid)
         except UserError:
             return {'status': 'unconfirmed'}
-        receipt.write({'status': 'sent', 'message_sid': sid})
         try:
             # This endpoint adds history only. The chat endpoint would generate
             # an assistant response and potentially contact the customer twice.
-            settings._telnyx_api_request('POST', 'ai/conversations/%s/message' % conversation,
-                                         payload={'role': 'assistant', 'name': 'Operator', 'content': text.strip(),
-                                                  'sent_at': datetime.now(timezone.utc).isoformat(),
-                                                  'metadata': {'odoo_reply': 'true', 'message_id': sid}},
-                                         idempotency_key='history-' + key, timeout=8)
+            history = settings._telnyx_api_request(
+                'POST', 'ai/conversations/%s/message' % conversation,
+                payload={'role': 'assistant', 'name': 'Operator', 'content': text.strip(),
+                         'sent_at': datetime.now(timezone.utc).isoformat(),
+                         'metadata': {'odoo_reply': 'true', 'message_id': sid}},
+                idempotency_key='history-' + key, timeout=8)
+            if history and (not isinstance(history, dict) or history.get('errors')
+                            or isinstance(history.get('data'), dict) and history['data'].get('errors')):
+                raise UserError('Unconfirmed conversation history.')
+            messages._confirm_chat_receipt(self.company_id.id, receipt_id, key, sid, history=True)
         except UserError:
             return {'status': 'history_unconfirmed'}
-        receipt.telnyx_operator_history = True
         return {'status': 'sent'}
 
 
@@ -285,6 +308,45 @@ class OperatorReceipt(models.Model):
                                              ondelete='restrict')
     telnyx_operator_conversation = fields.Char('Operator conversation ID', groups=ADMIN, readonly=True, copy=False)
     telnyx_operator_history = fields.Boolean('Added to assistant history', groups=ADMIN, readonly=True, copy=False)
+
+    @contextmanager
+    def _chat_receipt_transaction(self, company):
+        # A reply cannot be rolled back at the carrier. Keep its receipt across RPC retries.
+        with self.env.registry.cursor() as cr:
+            clean = api.Environment(cr, self.env.uid, {'allowed_company_ids': [company]})
+            yield clean['connect.message'].sudo()
+
+    @api.model
+    def _reserve_chat_receipt(self, company, values):
+        """Caller holds the profile or template wizard lock until after dispatch."""
+        key_field = 'telnyx_operator_request' if 'telnyx_operator_request' in values else 'telnyx_whatsapp_request'
+        key = values[key_field]
+        with self._chat_receipt_transaction(company) as messages:
+            # The RPC may have acquired its repeatable-read snapshot before a previous commit.
+            if messages.search_count([(key_field, '=', key)], limit=1):
+                raise UserError('This request already has a receipt. Check Messages before trying again.')
+            return messages.create(values).id
+
+    @api.model
+    def _confirm_chat_receipt(self, company, receipt_id, key, sid, *, conversation=None, history=False):
+        with self._chat_receipt_transaction(company) as messages:
+            receipt = messages.browse(receipt_id).exists()
+            if (not receipt or receipt.sender_user.id != self.env.uid
+                    or (receipt.telnyx_operator_company or receipt.telnyx_whatsapp_company).id != company
+                    or (receipt.telnyx_whatsapp_request if conversation else receipt.telnyx_operator_request) != key):
+                raise UserError('This message receipt has changed. Check Messages.')
+            if history:
+                if receipt.message_sid != sid or not receipt.telnyx_operator_request:
+                    raise UserError('This conversation receipt has changed.')
+                receipt.telnyx_operator_history = True
+                return
+            if (receipt.message_sid or receipt.status != 'unconfirmed'
+                    or messages.search_count([('message_sid', '=', sid)], limit=1)):
+                raise UserError('The provider ID conflicts with an existing receipt.')
+            updates = {'status': 'sent', 'message_sid': sid}
+            if conversation:
+                updates['telnyx_whatsapp_conversation'] = conversation
+            receipt.write(updates)
 
     @api.model_create_multi
     def create(self, vals_list):
