@@ -561,14 +561,17 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(transcribe.get('transcriptionTracks'), 'both')
         self.assertEqual(transcribe.get('transcriptionCallbackMethod'), 'POST')
         self.assertIn('X-Connect-Captions=1', xml.findtext('Dial/Sip'))
+        base = {'From': '+12025550072', 'Direction': 'inbound', 'CallStatus': 'in-progress'}
+        for party in [dict(CallSid=sid, To=self.number.phone_number),
+                      dict(CallSid=sid + '-rtc', ParentCallSid=sid, To='sip:caption-reception@sip.telnyx.com')]:
+            r = self._post_body('/telnyx/webhook/callstatus', urlencode(dict(base, **party)))
+            self.assertEqual(r.status_code, 200)
         parent = self.caption_channels.search([('sid', '=', sid)])
-        parent.status = 'in-progress'
-        parent.call.status = 'in-progress'
-        leg = self.caption_channels.create({
-            'parent_channel': parent.id, 'sid': sid + '-rtc', 'call': parent.call.id,
-            'called_user': self.connect_user.user.id, 'called_pbx_user': self.connect_user.id,
-            'technical_direction': 'inbound', 'status': 'in-progress',
-            'telnyx_capture_verified': True, 'called': 'sip:caption-reception@sip.telnyx.com'})
+        leg = self.caption_channels.search([('sid', '=', sid + '-rtc')])
+        self.assertEqual(leg.parent_channel, parent)
+        self.assertEqual(leg.called_user, self.connect_user.user)
+        self.assertEqual(self.reader._telnyx_browser_leg({'channel_sid': leg.sid}), leg)
+        self.assertEqual(parent._caption_recipient(self.number), leg)
         return parent, leg, urlsplit(transcribe.get('transcriptionCallback')).path, xml.find('Dial').get('action')
 
     def test_captions_silence_refusal_private_policy_and_ended_parent(self):
