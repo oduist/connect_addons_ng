@@ -10,6 +10,11 @@ Odoo displays times in your profile time zone. The assistant quotes
 the time in the service schedule's time zone.
 If the assistant receives the same booking confirmation twice on one
 call, the appointment keeps its original reference.
+If two customers confirm the same time, only one gets the appointment.
+The other caller can choose a different time. Repeating the same move
+leaves any newer staff proposal intact. Repeating a cancellation during
+the same call confirms that the visit is already canceled.
+
 If you also work in CRM, **AI intake → View appointment** can open
 the visit created from that particular call.
 

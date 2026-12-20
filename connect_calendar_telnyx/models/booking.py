@@ -124,6 +124,8 @@ class Booking(models.Model):
     schedule_id = fields.Many2one('connect.schedule', required=True, ondelete='restrict', readonly=True,
                                   groups=ADMIN)
     source_call_id = fields.Many2one('connect.call', readonly=True, copy=False, groups=ADMIN, ondelete='set null')
+    cancel_call_id = fields.Many2one('connect.call', string='Cancellation call', readonly=True, copy=False,
+                                     groups=ADMIN, ondelete='set null')
     event_id = fields.Many2one('calendar.event', string='Calendar meeting', readonly=True,
                                copy=False, ondelete='restrict', index=True)
     start_at = fields.Datetime(required=True, index=True)
@@ -166,6 +168,12 @@ class Booking(models.Model):
             {}, telnyx_booking_sync=SYNC, dont_notify=True, skip_attendee_notification=True,
             mail_create_nosubscribe=True, tracking_disable=True, no_mail_to_attendees=True)
 
+    @api.model
+    def _lock_staff_time(self, user):
+        # Concurrent GiST inserts can both wait for the other transaction.
+        # The constraint still protects a waiter with a stale snapshot.
+        self.env.cr.execute('SELECT pg_advisory_xact_lock(hashtext(%s), %s)', [BOOKING, user.id])
+
     @api.model_create_multi
     def create(self, vals_list):
         self.check_access('create')
@@ -186,12 +194,13 @@ class Booking(models.Model):
             stop = start + timedelta(minutes=minutes)
             values = dict(vals, name=name, start_at=start, stop_at=stop, minutes=minutes,
                           user_id=user.id, company_id=company.id, schedule_id=schedule.id, state='booked',
-                          source_call_id=vals.get('source_call_id') or False, proposed_at=False,
+                          source_call_id=vals.get('source_call_id') or False, cancel_call_id=False, proposed_at=False,
                           sms_state='off', sms_due=False, sms_for_start=False, sms_source=False,
                           sms_sender=False, sms_profile=False, sms_minutes=0, sms_sid=False,
                           event_id=False, reference='%08d' % secrets.randbelow(100000000))
             try:
                 with self.env.cr.savepoint():
+                    self._lock_staff_time(user)
                     row = super().create([values])
                     meeting = self._calendar(user).create({
                         'name': 'Customer appointment', 'start': start, 'stop': stop,
@@ -235,6 +244,8 @@ class Booking(models.Model):
         start = at or row.proposed_at
         if not start or row.start_at <= fields.Datetime.now():
             raise ValidationError('Choose a new time before the appointment begins.')
+        if at and at == row.start_at:
+            return True
         day = local(start, row.schedule_id._get_tz()).date()
         if (not row.user_id.active or row.company_id not in row.user_id.company_ids or
                 start not in free_times(row.env, row.schedule_id, row.user_id, row.minutes, day, row.event_id)):
@@ -242,6 +253,7 @@ class Booking(models.Model):
         stop = start + timedelta(minutes=row.minutes)
         try:
             with self.env.cr.savepoint():
+                self._lock_staff_time(row.user_id)
                 super(Booking, row).write({'start_at': start, 'stop_at': stop, 'proposed_at': False})
                 row._calendar(row.user_id).browse(row.event_id.id).write({'start': start, 'stop': stop})
                 row._move_sms(start)
@@ -253,13 +265,17 @@ class Booking(models.Model):
         return self._change_time()
 
     def action_cancel(self):
+        return self._cancel_visit()
+
+    def _cancel_visit(self, call=None):
         row = self._lock_booking()
         if row.start_at <= fields.Datetime.now():
             raise UserError('This appointment has already started.')
         with self.env.cr.savepoint():
             row._calendar(row.user_id).browse(row.event_id.id).write({'active': False})
             row._withdraw_sms()
-            super(Booking, row).write({'state': 'canceled', 'proposed_at': False})
+            super(Booking, row).write({
+                'state': 'canceled', 'proposed_at': False, 'cancel_call_id': call.id if call else False})
         return True
 
     def action_finish(self):

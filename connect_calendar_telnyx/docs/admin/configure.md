@@ -25,6 +25,12 @@ holidays and special days come from Connect. Busy Odoo Calendar meetings
 of the organizer or attendee also block time. Calendar entries marked
 **Available** leave time open.
 
+Connect serializes confirmations and time changes for the same employee.
+If another caller takes a slot during the conversation, the tool returns
+`booking_unavailable`. Ask the assistant to search again before offering
+a different start. Only the call that canceled a visit can repeat that
+cancellation and receive the same result.
+
 Forward the original Telnyx signature, timestamp, call ID and assistant
 token through your proxy. Connect checks these before changing the calendar.
 The assistant requires a matched incoming call routed to the configured

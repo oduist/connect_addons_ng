@@ -1,6 +1,8 @@
 from datetime import datetime, time, timedelta
 from unittest.mock import patch
 
+from psycopg2.errors import DeadlockDetected, SerializationFailure
+
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
@@ -178,11 +180,52 @@ class TestTelnyxBooking(TransactionCase):
         self.assertFalse(self._act('cancel_appointment', reference=row.reference, confirmed=False)['ok'])
         self.assertTrue(self._act('move_appointment', start=later, **parameters)['ok'])
         self.assertEqual(row.event_id.start, self.start + timedelta(hours=2))
+        proposed = self.start + timedelta(minutes=45)
+        row.with_user(self.owner).proposed_at = proposed
+        self.assertTrue(self._act('move_appointment', start=later, **parameters)['ok'])
+        self.assertEqual(row.proposed_at, proposed)
         self.assertIn(self.stamp, self._slots())
-        self.assertTrue(self._act('cancel_appointment', **parameters)['ok'])
+        canceled = self._act('cancel_appointment', **parameters)
+        self.assertTrue(canceled['ok'])
+        self.assertEqual(row.cancel_call_id, self.call)
+        self.assertEqual(self._act('cancel_appointment', **parameters), canceled)
+        with self.assertRaises(AccessError):
+            row.with_user(self.owner).read(['cancel_call_id'])
+        self.assertFalse(self._act('move_appointment', start=later, **parameters)['ok'])
         self.assertFalse(row.event_id.active)
         self.assertEqual(row.state, 'canceled')
         self.assertIn(later, self._slots(after='11:00'))
+
+    def test_cancel_replay_is_limited_to_the_canceling_call(self):
+        row = self._book()
+        second = self.env['connect.call'].create({
+            'caller': self.call.caller, 'called': self.call.called,
+            'routing_company_id': self.env.company.id, 'telnyx_ai_assistant': self.assistant.id,
+            'direction': 'incoming', 'status': 'in-progress'})
+        sid = 'calendar-second-call'
+        self.env['connect.channel'].create({'sid': sid, 'call': second.id, 'status': 'in-progress'})
+        data = {'reference': row.reference, 'confirmed': True}
+        answer = self.assistant._execute_tool('cancel_appointment', data, sid)
+        self.assertTrue(answer['ok'])
+        self.assertEqual(row.cancel_call_id, second)
+        self.assertEqual(row.source_call_id, self.call)
+        self.assertEqual(self.assistant._execute_tool('cancel_appointment', data, sid), answer)
+        self.assertEqual(self._act('cancel_appointment', **data), {'ok': False, 'error': 'booking_not_found'})
+
+    def test_staff_cancel_does_not_authorize_later_disclosure(self):
+        row = self._book()
+        row.with_user(self.owner).action_cancel()
+        self.assertFalse(row.cancel_call_id)
+        result = self._act('cancel_appointment', reference=row.reference, confirmed=True)
+        self.assertEqual(result, {'ok': False, 'error': 'booking_not_found'})
+
+    def test_competing_confirmation_can_request_new_times(self):
+        for error in (DeadlockDetected, SerializationFailure):
+            with patch.object(type(self.Booking), '_lock_staff_time', side_effect=error('private detail')):
+                result = self._act('book_appointment', **self.data)
+            self.assertEqual(result, {'ok': False, 'error': 'booking_unavailable'})
+            self.assertFalse(self.Booking.search([('source_call_id', '=', self.call.id)]))
+        self.assertIn(self.stamp, self._slots())
 
     def test_employee_only_moves_own_booking_without_delete(self):
         row = self._book()

@@ -25,6 +25,22 @@ delete access. Create a private busy meeting for the organizer alone,
 with no customer invitation or customer details. Time, attendees and
 cancellation are managed from the booking.
 
+## Competing confirmations
+
+The call lock in ADR-035 handles a replay from a single conversation.
+Two distinct callers can still select the same person and time. Simultaneous
+GiST exclusion checks produced a database deadlock in that case. Serialize
+the conflicting insert or move per staff user with a transaction advisory
+lock. Keep the exclusion constraint for stale snapshots. A losing request
+can ask for slots again. A repeated move to the same start must leave the
+reminder and any subsequent employee proposal unchanged.
+
+On cancellation through the assistant, remember the requesting call
+separately from the original booking call. Allow that call to receive
+the same confirmation again after the normal party, company, assistant
+and reference checks. A later call and a staff cancellation cannot use
+this path to look up past appointments.
+
 ## One SMS reminder on the reservation
 
 Keep the reminder on the same row as the appointment. Existing ownership

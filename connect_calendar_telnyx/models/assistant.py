@@ -2,6 +2,8 @@
 from datetime import date, datetime
 import re
 
+from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFailure
+
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
@@ -151,7 +153,7 @@ class Assistant(models.Model):
                     tool_name, payload, call)
         except (ValueError, TypeError, OverflowError):
             return {'ok': False, 'error': 'invalid_date_or_time'}
-        except UserError:
+        except (UserError, DeadlockDetected, LockNotAvailable, SerializationFailure):
             return {'ok': False, 'error': 'booking_unavailable'}
 
     def _handle_booking(self, action, data, call):
@@ -193,14 +195,20 @@ class Assistant(models.Model):
             ref = data.get('reference')
             if not isinstance(ref, str) or not re.fullmatch('[0-9]{8}', ref):
                 return {'ok': False, 'error': 'booking_not_found'}
-            row = bookings.search([
+            domain = [
                 ('company_id', '=', company.id), ('assistant_id', '=', self.id), ('phone', '=', call.caller),
-                ('reference', '=', ref), ('state', '=', 'booked'),
-            ], limit=1)
+                ('reference', '=', ref)]
+            if action == 'cancel_appointment':
+                domain.extend(['|', ('state', '=', 'booked'), '&', ('state', '=', 'canceled'),
+                               ('cancel_call_id', '=', call.id)])
+            else:
+                domain.append(('state', '=', 'booked'))
+            row = bookings.search(domain, limit=1)
             if not row:
                 return {'ok': False, 'error': 'booking_not_found'}
             if action == 'cancel_appointment':
-                row.action_cancel()
+                if row.state == 'booked':
+                    row._cancel_visit(call)
             else:
                 if row.user_id != user or row.schedule_id != schedule or row.minutes != minutes:
                     return {'ok': False, 'error': 'booking_unavailable'}

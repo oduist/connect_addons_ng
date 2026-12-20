@@ -27,7 +27,14 @@ the visible intake call, independently of quality collection (ADR-082).
   The source call must be incoming and associated with this assistant and
   routed company. A repeated request for the same booking is idempotent.
 - `move_appointment` and `cancel_appointment` require explicit confirmation,
-  an eight-digit reference and matching call identity.
+  an eight-digit reference and matching call identity. An identical move
+  keeps the meeting, proposal and reminder intact. A canceled appointment
+  can be confirmed again only on its recorded `cancel_call_id`. Staff
+  cancellations leave this admin-only link empty.
+- `_lock_staff_time` takes a transaction advisory lock for one organizer
+  before a reservation insert or move. The GiST constraint remains the
+  final check for overlapping intervals. A competing transaction returns
+  `booking_unavailable` so the assistant can search again.
 - `connect.telnyx.booking` has company and assignment rules. Administrators
   create bookings and manage settings. Employees can update staff notes,
   propose a time and process only assigned records. Confirmed rows cannot
