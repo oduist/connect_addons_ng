@@ -87,6 +87,50 @@ class TestTelnyxTransfer(TelnyxTestCommon):
         self.assertNotIn('/transfer/', result)
         self.assertIn('<Hangup', str(self.channels._telnyx_transfer_result(self.child.id, data)))
 
+    def test_signed_answer_confirms_transfer_without_final_dial_action(self):
+        from ..models.queue_agent import SIGNED_DOMAIN
+        webhook = self.call.with_user(self.env.ref('connect.user_connect_webhook')).with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        (self.parent | self.child).write({'telnyx_capture_verified': True})
+        self.child.write({'telnyx_forward_status': 'requested', 'telnyx_forward_to': '8250',
+                          'status': 'completed'})
+        event = {'CallSid': 'v3:forwarded', 'ParentCallSid': self.parent.sid,
+                 'Direction': 'inbound', 'CallStatus': 'in-progress', 'From': self.call.caller,
+                 'To': self.target._telnyx_credential_uri(self.target.telnyx_client_username)}
+        webhook._on_telnyx_call_status(event)
+        self.assertEqual(self.child.telnyx_forward_status, 'answered')
+        webhook._on_telnyx_call_status(event)
+        late = self.channels._telnyx_transfer_result(self.child.id, {
+            'CallSid': self.parent.sid, 'CallStatus': 'in-progress', 'DialCallStatus': 'busy'})
+        self.assertNotIn('<Dial', str(late))
+        self.call.status = 'completed'
+        self.assertEqual(self.call.telnyx_result, 'transferred')
+
+    def test_transfer_requires_matching_verified_employee_on_same_call(self):
+        (self.parent | self.child).write({'telnyx_capture_verified': True})
+        self.child.write({'telnyx_forward_status': 'requested', 'telnyx_forward_to': '8250'})
+        leg = self.channels.create({
+            'sid': 'v3:transfer-destination', 'call': self.call.id,
+            'parent_channel': self.parent.id, 'parent_sid': self.parent.sid,
+            'status': 'in-progress', 'called_pbx_user': self.target.id,
+        })
+        leg._confirm_telnyx_employee_transfer()
+        self.assertEqual(self.child.telnyx_forward_status, 'requested')
+        leg.telnyx_capture_verified = True
+        for field, value in (('parent_sid', 'different'), ('status', 'busy'),
+                             ('called_pbx_user', self.operator.id)):
+            previous = leg[field]
+            leg[field] = value
+            leg._confirm_telnyx_employee_transfer()
+            self.assertEqual(self.child.telnyx_forward_status, 'requested')
+            leg[field] = previous
+        self.child.telnyx_consult_stage = 'joining'
+        leg._confirm_telnyx_employee_transfer()
+        self.assertEqual(self.child.telnyx_forward_status, 'requested')
+        self.child.telnyx_consult_stage = False
+        leg._confirm_telnyx_employee_transfer()
+        self.assertEqual(self.child.telnyx_forward_status, 'answered')
+
     def test_no_return_after_answer_or_parent_hangup(self):
         for parent, status in [('completed', 'no-answer'), ('in-progress', 'completed'),
                                ('in-progress', 'unknown')]:

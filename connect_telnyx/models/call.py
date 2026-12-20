@@ -349,6 +349,10 @@ class Call(models.Model):
         if channel.call and channel.call.telnyx_queue_id:
             channel.call._queue_channel_update(channel)
 
+        if (channel.parent_channel and params.get('CallStatus') in ('in-progress', 'completed')
+                and self._telnyx_signed_event()):
+            channel._confirm_telnyx_employee_transfer()
+
         if (params.get('CallStatus') == 'in-progress' and channel.parent_channel
                 and channel.parent_channel.telnyx_voice_session and self._telnyx_signed_event()):
             channel.parent_channel._consult_lock()

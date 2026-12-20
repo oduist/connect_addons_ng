@@ -148,6 +148,8 @@ to menus and service numbers have no transfer confirmation.
 
 Open **Telnyx → Call Analysis** for counts and durations by direction and
 Telnyx outcome. A transfer with an answer counts once under **Transferred**.
+For a direct transfer, a confirmed answer from the selected employee can
+establish that outcome even when the caller hangs up first.
 **Return attempted** means the operator was called back. It does not confirm
 that the operator answered. **Completed without employee attribution** can
 include a menu, announcement or an outgoing call.

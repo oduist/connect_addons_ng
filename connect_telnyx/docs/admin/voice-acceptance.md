@@ -43,7 +43,7 @@ measurements and simulations on the Odoo 19 test environment.
 | AI Call Quality | Two historical calls of 53 and 56 seconds took 285 and 434 ms to first speech. One ended by assistant hangup and one by timeout. The timeout filter returned only the latter. | More calls and languages are needed to characterize typical latency. |
 | Scheduled outreach | An isolated carrier returned a lost submission receipt. Odoo recovered it by request key using GET. No answer, busy and a 34-second conversation generated three distinct entries after one submission. Two more reads filled a late ID and duration without duplication. | The provider account had no scheduled events to inspect. Verify actual dispatch timing and retries on a consenting test line. |
 | Specialist and human handoff | Four existing assistants failed the read-only specialist check for recording, insights and a variables webhook. A temporary assistant passed the deployed acceptance check and handled all three decisions on live calls. | Resolve the missing return audio after refusal and timeout. Test an isolated specialist separately. |
-| Queue callback and captions | Signed fixtures covered opt-in and replay. A live direct call produced both caption tracks after consent. Refusal and silence connected without captions. | Verify a queue callback and stopping captions during a transfer. |
+| Queue callback and captions | Signed fixtures covered opt-in and replay. A live direct call produced both caption tracks after consent. Refusal and silence connected without captions. Transcription stopped on direct transfer. | Verify a queue callback and a consultation transfer. |
 | Supervision | An out-of-group supervisor saw no calls or audit entries. Concurrent approvals produced one simulated join. Three live calls confirmed the audio directions and stopping for each mode. | Repeat with other endpoints and queues. |
 | Hosted rooms | The browser showed six simulated seats and a charge breakdown totaling USD 0.032. A separate read of a historical two-person transfer matched four actual charge records, including two participant fees billed for 60 seconds each. | Reconcile a new hosted room after the provider posts its complete bill. |
 | Business outcomes | One synthetic call generated one callback and one appointment after duplicate tool requests. The assignee closed the callback and cancelled the appointment in Odoo. Another employee with access to the call could see neither document. | Check customer wording and the final follow-up outcome in a pilot. |
@@ -80,9 +80,11 @@ On a direct employee route, pressing **1** produced final phrases from
 both voices while the call was live. A second signed-in employee could
 not read them. Pressing **2** or waiting for the prompt to expire still
 connected the call without captions. After hangup the temporary text was
-gone. These results cover a direct browser line and a supervised ring
-group. Run a separate check for a queue, physical phones and each
-customer's audio environment.
+gone. A separate call with captions was forwarded to a second employee.
+The carrier's speech recognition record ended before the new phone
+answered. Neither employee could read the text after transfer. Two-way
+audio continued on the new connection. Repeat these checks on queues,
+physical phones and each customer's audio environment.
 
 #### Private transfer from an AI receptionist
 

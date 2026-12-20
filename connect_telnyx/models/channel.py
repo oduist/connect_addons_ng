@@ -108,6 +108,25 @@ class Channel(models.Model):
             'answered' if params.get('DialCallStatus') == 'completed' else 'ended')
         return response
 
+    def _confirm_telnyx_employee_transfer(self):
+        """A caller-first hangup can omit the final Dial action entirely."""
+        self.ensure_one()
+        parent = self.parent_channel
+        if (not parent or parent.parent_channel or self.parent_sid != parent.sid
+                or not self.call or self.call != parent.call or self.call.direction != 'incoming'
+                or self.status not in ('in-progress', 'completed') or not self.called_pbx_user
+                or not self.telnyx_capture_verified or not parent.telnyx_capture_verified):
+            return
+        pending = self.call.channels.filtered(lambda leg: (
+            leg.parent_channel == parent and leg.id < self.id and leg.telnyx_capture_verified
+            and leg.telnyx_forward_status == 'requested' and leg.telnyx_forward_to
+            and not leg.telnyx_hosted and leg.telnyx_consult_stage not in ('waiting', 'joining', 'uncertain')))
+        if len(pending) != 1 or pending._transfer_employee(pending.telnyx_forward_to) != self.called_pbx_user:
+            return
+        pending._consult_lock()
+        if pending.telnyx_forward_status == 'requested':
+            pending.telnyx_forward_status = 'answered'
+
     @api.model
     def _on_telnyx_call_status(self, params, *, byon=False):
         """Telnyx TeXML webhook adapter: map params and delegate to core."""

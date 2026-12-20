@@ -962,6 +962,12 @@ uses `connect.user.telnyx_transfer_directory` without exposing credentials.
 Store `telnyx_forward_to` and `telnyx_forward_status` on the source
 channel. Signed POST `/telnyx/webhook/transfer/<channel_id>` checks the
 parent SID and processes at most one return Dial after explicit failure.
+If the caller ends the call first, the Dial action may never arrive.
+A signed employee answer on a later child of the same inbound parent
+can confirm a single pending direct transfer to that employee. Require
+verified answer events for the parent, original phone and destination.
+Exclude hosted rooms, pending consultations and unrelated destinations.
+This only records the outcome. It sends no additional call command.
 
 ### Call Analysis
 
