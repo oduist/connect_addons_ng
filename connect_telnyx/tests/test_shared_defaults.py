@@ -32,13 +32,15 @@ class TestTelnyxSharedDefaults(TransactionCase):
             self.env.cr.execute(SQL('INSERT INTO %s DEFAULT VALUES RETURNING %s', table, selected))
             self.assertEqual(self.env.cr.fetchone(), tuple(model._fields[key].default(model) for key in columns))
 
-    def test_partial_registry_blocks_typed_and_identified_receipts(self):
+    def test_partial_registry_blocks_private_and_identified_receipts(self):
         messages = self.env['connect.message'].sudo().create([
             dict({'from_number': '+12025550173', 'to_number': '+12025550174'}, **vals)
             for vals in ({}, {'message_type': 'mms'}, {'message_type': 'WhatsApp'},
-                         {'message_type': 'RCS'}, {'message_sid': 'carrier-id'})
+                         {'message_type': 'RCS'}, {'message_sid': 'carrier-id'},
+                         {'message_type': 'sms', 'num_media': 1})
         ])
-        user = SimpleNamespace(env={'connect.message': {'message_type', 'message_sid'}})
+        self.assertEqual(messages[0].message_type, 'sms')
+        user = SimpleNamespace(env={'connect.message': {'message_type', 'message_sid', 'num_media'}})
         for suffix in ('service_messages', 'whatsapp_receipts', 'operator_receipts'):
             rule = self.env.ref('connect_telnyx.rule_telnyx_' + suffix)
             domain = safe_eval(rule.domain_force, {'user': user})

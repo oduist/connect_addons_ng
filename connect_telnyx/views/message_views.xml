@@ -6,7 +6,7 @@
         <field name="name">Service media receipts follow the original call</field>
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="domain_force">(
-            [('message_type', '=', False), ('message_sid', '=', False)]
+            [('message_type', 'in', [False, 'sms']), ('message_sid', '=', False), ('num_media', '=', 0)]
             if 'telnyx_service_call_id' not in user.env['connect.message'] else
             ['|', ('telnyx_service_call_id', '=', False),
              ('telnyx_service_call_id.company_id', 'in', company_ids)]
@@ -22,7 +22,7 @@
         <field name="name">AI initiation receipts in selected companies</field>
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="domain_force">(
-            [('message_type', '=', False), ('message_sid', '=', False)]
+            [('message_type', 'in', [False, 'sms']), ('message_sid', '=', False), ('num_media', '=', 0)]
             if 'telnyx_whatsapp_company' not in user.env['connect.message'] else
             ['|', ('telnyx_whatsapp_company', '=', False), ('telnyx_whatsapp_company', 'in', company_ids)]
             if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
@@ -33,7 +33,7 @@
         <field name="name">Private operator receipts in selected companies</field>
         <field name="model_id" ref="connect.model_connect_message"/>
         <field name="domain_force">(
-            [('message_type', '=', False), ('message_sid', '=', False)]
+            [('message_type', 'in', [False, 'sms']), ('message_sid', '=', False), ('num_media', '=', 0)]
             if 'telnyx_operator_company' not in user.env['connect.message'] else
             ['|', ('telnyx_operator_company', '=', False), ('telnyx_operator_company', 'in', company_ids)]
             if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')

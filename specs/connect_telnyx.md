@@ -45,7 +45,7 @@ credentials. Keep any future required columns covered by the shared defaults
 test (ADR-032).
 
 If installed message rules load before their Telnyx fields, each permits
-only untyped records without a provider ID. A pending typed receipt remains
+only plain text without media or a provider ID. A pending private receipt remains
 private even without a delivery identifier. Once the registry includes
 Telnyx, normal company and call-participant rules apply (ADR-089).
 

@@ -124,7 +124,8 @@ assignments on disconnect. Revoking access never deletes provider history.
 
 During a partial registry rebuild, stored access rules can precede their
 Telnyx fields. While the provider fields are missing, restrict the ledger
-to untyped messages without a provider ID. All private media, WhatsApp
+to plain text without media or a provider ID. Core assigns the type
+`sms` to a new untyped text message. All private media, WhatsApp
 and operator receipts are typed at creation. Never return an unrestricted
 domain because a provider field is not loaded. The full registry retains
 the normal company and call-participant checks.
