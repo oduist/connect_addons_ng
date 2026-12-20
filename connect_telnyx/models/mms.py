@@ -255,7 +255,7 @@ class Message(models.Model):
                     body=body, subtype_xmlid='mail.mt_note', message_type='sms')
         registry, uid, company, message_id = self.env.registry, self.env.uid, self.env.company.id, row.id
 
-        # Do not let Telnyx try to read uncommitted attachments. Never replay a payment on failure.
+        # Telnyx must be able to fetch the committed files before it accepts the MMS.
         @self.env.cr.postcommit.add
         def submit():
             try:
@@ -285,7 +285,7 @@ class Message(models.Model):
             data['from'] = row.from_number
         result = self.env['connect.settings'].sudo()._telnyx_api_request(
             'POST', 'messages/number_pool' if row.telnyx_pooled else 'messages', payload=data,
-            idempotency_key=tools.hmac(self.env, 'connect.telnyx.mms.submit', (row.id, row.telnyx_mms_until)))
+            idempotency_key=tools.hmac(row.env, 'connect.telnyx.mms.submit', (row.id, row.telnyx_mms_until)))
         item = result.get('data') if isinstance(result, dict) else None
         if (not isinstance(item, dict) or item.get('errors') or not isinstance(item.get('id'), str)
                 or not IDENTIFIER.fullmatch(item['id'])

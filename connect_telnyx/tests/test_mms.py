@@ -124,8 +124,9 @@ class TestTelnyxMms(TelnyxTestCommon):
 
     def test_no_import_of_other_records_or_reused_uploads(self):
         wizard = self.env['sms.composer'].with_user(self.user).create({'body': 'Files'})
+        other = self.env['sms.composer'].with_user(self.user).create({'body': 'Unrelated'})
         private = self.env['ir.attachment'].with_user(self.user).create({
-            'name': 'test.png', 'res_model': 'res.partner', 'res_id': self.user.partner_id.id, 'raw': picture()})
+            'name': 'test.png', 'res_model': other._name, 'res_id': other.id, 'raw': picture()})
         wizard.telnyx_uploads = [(6, 0, private.ids)]
         with self.assertRaises(UserError):
             wizard._send_telnyx_attachments('+12025550137')
