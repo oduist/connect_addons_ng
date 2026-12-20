@@ -7,6 +7,7 @@ import time
 from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
+from odoo.addons.connect_telnyx.models.mms import media_base
 
 
 CHOICES = [('yes', 'Interested'), ('details', 'Need details'), ('no', 'Not now')]
@@ -69,7 +70,7 @@ class Message(models.Model):
                     raise ValidationError('Prepare a new card with an available image.')
                 card = {
                     'title': self.telnyx_offer_title, 'description': self.telnyx_offer_price + '\n' + text,
-                    'media': {'height': 'MEDIUM', 'content_info': {'file_url': self._mms_urls(base)[0]}},
+                    'media': {'height': 'MEDIUM', 'content_info': {'file_url': self._mms_urls(media_base(base))[0]}},
                     'suggestions': [self._suggestion(*item) for item in CHOICES],
                 }
                 content = {'rich_card': {'standalone_card': {

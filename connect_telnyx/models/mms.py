@@ -27,6 +27,15 @@ LIMIT = 'Select 1–10 JPEG, PNG, WebP or PDF files up to 5 MiB combined.'
 CHECK = 'Check MMS delivery in Telnyx before trying again.'
 
 
+def media_base(base):
+    """Keep deployment prefixes when resolving relative media paths."""
+    url = urlsplit(base or '')
+    if (url.scheme != 'https' or not url.hostname or url.username is not None
+            or url.password is not None or '?' in base or '#' in base or '\\' in base):
+        raise UserError('Configure the public HTTPS Connect API URL before sharing media.')
+    return base.rstrip('/') + '/'
+
+
 def normalize(data, mime):
     if not data or len(data) > MAX_BYTES or mime not in TYPES:
         raise ValidationError(LIMIT)
@@ -221,12 +230,7 @@ class Message(models.Model):
                 raise UserError('Choose an active MMS sender for this company on the reviewed SMS profile.')
             if profile._read_profile(settings, profile.profile_sid) != profile.snapshot:
                 raise UserError('Refresh the SMS profile before sending MMS.')
-        base = settings.get_param('api_url') or ''
-        url = urlsplit(base)
-        if (url.scheme != 'https' or not url.hostname or url.username or url.password or url.query
-                or url.fragment or not base.endswith('/')):
-            raise UserError('Configure the public HTTPS Connect API URL before sending MMS.')
-        return profile, base
+        return profile, media_base(settings.get_param('api_url'))
 
     @api.model
     def _queue_mms(self, recipient, sender, pooled, text, files, model, record_id):

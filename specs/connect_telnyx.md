@@ -1872,6 +1872,7 @@ limits and normalize images before committing one `connect.message` receipt
 and a private binary bundle. A postcommit callback rechecks company, sender,
 profile and STOP, then submits once. An uncertain submission is not retried.
 A signed per-file GET under `/telnyx/media/mms/` expires in 900 seconds.
+`media_base` normalizes the trailing slash without dropping HTTPS deployment prefixes.
 An authenticated download under `/telnyx/mms/` enforces ledger access and
 masking. The one-minute job clears temporary data and fetches ordinary
 inbound MMS using bounded authenticated requests to the Telnyx media host.

@@ -1991,7 +1991,8 @@ temporarily enables local masking and pauses pool sending pending refresh.
 Review **SMS Profile**. The outgoing number must have both messaging and
 MMS support and belong to the current company. Every number in a sender
 pool must support MMS for a pooled send. Enable signed requests and keep
-the Connect HTTPS URL reachable from Telnyx. The carrier fetches individual
+the Connect HTTPS URL reachable from Telnyx. A final slash is optional.
+Omit credentials, query parameters and fragments. The carrier fetches individual
 files from temporary links valid for 15 minutes. Keep signed query strings
 out of proxy analytics and logs.
 

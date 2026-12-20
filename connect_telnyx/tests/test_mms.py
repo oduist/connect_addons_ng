@@ -8,7 +8,7 @@ from PIL import Image
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
-from ..models.mms import MAX_BYTES, fetch, incoming, normalize, pack
+from ..models.mms import MAX_BYTES, fetch, incoming, media_base, normalize, pack
 from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 
@@ -67,6 +67,15 @@ class TestTelnyxMms(TelnyxTestCommon):
             self.writes.append(kwargs['payload'])
             return {'data': {'id': 'test-mms-submitted'}}
         raise AssertionError((method, path))
+
+    def test_media_base_allows_https_root_and_keeps_path(self):
+        for root in ('https://odoo.example.test', 'https://odoo.example.test/prefix'):
+            self.assertEqual(media_base(root), root + '/')
+            self.assertEqual(media_base(root + '/'), root + '/')
+        for root in ('', 'http://example.test', 'https://user@example.test', 'https://example.test/#oops',
+                     'https://example.test/path?query'):
+            with self.assertRaises(UserError):
+                media_base(root)
 
     def test_batch_types_count_size_and_metadata(self):
         with self.assertRaises(ValidationError):

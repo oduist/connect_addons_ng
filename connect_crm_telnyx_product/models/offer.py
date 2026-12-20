@@ -5,13 +5,12 @@ import time
 import uuid
 from typing import NamedTuple
 from datetime import timedelta
-from urllib.parse import urlsplit
 
 from odoo import api, fields, models, tools
 from odoo.exceptions import ValidationError
 from odoo.tools.mimetypes import guess_mimetype
 from odoo.addons.connect_telnyx.models.flow_graph import E164
-from odoo.addons.connect_telnyx.models.mms import LIFETIME, pack
+from odoo.addons.connect_telnyx.models.mms import LIFETIME, media_base, pack
 
 
 _log = logging.getLogger(__name__)
@@ -150,6 +149,8 @@ class Offer(models.TransientModel):
         if not settings.get_param('telnyx_verify_requests'):
             raise ValidationError('Enable Telnyx webhook verification before sharing products.')
         base = settings.get_param('api_url') or ''
+        if self.capability == 'card':
+            media_base(base)
         raw = base64.b64decode(self.product_id.with_context(bin_size=False).image_1024 or b'')
         mime = guess_mimetype(raw) if raw else ''
         review = tools.hmac(self.sudo().env, 'connect.telnyx.review', (
@@ -194,10 +195,6 @@ class Offer(models.TransientModel):
             'from_number': details.sender if mode == 'sms' else self.rcs_agent_id.agent_id,
         }
         if mode == 'card':
-            url = urlsplit(details.base)
-            if (url.scheme != 'https' or not url.hostname or url.username or url.password or url.query
-                    or url.fragment or not details.base.endswith('/')):
-                raise ValidationError('Configure a public HTTPS Connect API URL ending with a slash.')
             if details.mime not in ('image/jpeg', 'image/png'):
                 raise ValidationError('Add a JPEG or PNG product image before sending a rich card.')
             vals.update(num_media=1, telnyx_mms_until=int(time.time()) + LIFETIME,

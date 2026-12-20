@@ -35,8 +35,10 @@
         <field name="inherit_id" ref="connect_telnyx.view_telnyx_rcs_composer_form"/>
         <field name="arch" type="xml">
             <field name="phone" position="attributes">
-                <attribute name="readonly">telnyx_offer</attribute>
-                <attribute name="force_save">1</attribute>
+                <attribute name="invisible">telnyx_offer</attribute>
+            </field>
+            <field name="phone" position="after">
+                <field name="phone" readonly="1" invisible="not telnyx_offer" force_save="1"/>
             </field>
             <field name="body" position="before">
                 <field name="telnyx_offer" invisible="1"/>
