@@ -1268,7 +1268,10 @@ ID and text. No raw event is posted to chatter or the bus.
 `connect.channel.telnyx_live_captions(channel_sid)` rechecks the answering
 browser leg, company, parent, route and capture policy on every read.
 A missing or invalid session returns false. An empty list means the line
-is authorized but no final phrase has arrived. The first Dial action or
+is authorized but no final phrase has arrived. The SIP header enables
+the button only. Poll at two-second intervals while the panel is visible,
+with one request in flight and an eight-second display timeout. Drop stale
+replies on close, tab hide, hold and line switch. The first Dial action or
 a managed transfer stops transcription. Terminal status clears the buffer
 and a cron purges expired prompts (90 seconds) and live sessions (1 hour).
 

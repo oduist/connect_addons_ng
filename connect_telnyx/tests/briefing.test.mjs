@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {briefingKey, showBriefing, closeBriefing} from '../static/src/components/phone/phone/briefing.js'
+import {briefingKey, showBriefing, closeBriefing, captionKey, showCaptions} from '../static/src/components/phone/phone/briefing.js'
 
 const reference = 'A'.repeat(32)
 const session = 'session-A1'
@@ -46,4 +46,59 @@ test('practice previews use only local sample dialogue', async () => {
     assert.deepEqual(phone.state.briefing.lines, turns)
     assert.equal(calls, 0)
     closeBriefing(phone)
+})
+
+function captionPhone() {
+    const phone = setup()
+    phone.session.sid = 'rtc:123'
+    phone.session.headers = new Map([['Connect-captions', '1']])
+    Object.assign(phone.state, {isDisplay: true, isDialingPanel: true})
+    return phone
+}
+
+test('caption hints require a live answered inbound web phone', async () => {
+    const phone = captionPhone()
+    for (const change of [{incoming: false}, {accepted: false}, {ended: true}, {held: true},
+                          {sid: false}, {headers: new Map([['Connect-Captions', '0']])}]) {
+        assert.equal(captionKey({...phone.session, ...change}), null)
+    }
+    assert.equal(captionKey(phone.session), 'rtc:123')
+    phone.practice = true
+    await showCaptions(phone)
+    assert.equal(phone.state.briefing, undefined)
+})
+
+test('only visible captions poll, clear on access loss and bound the display', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']})
+    const phone = captionPhone()
+    const requests = []
+    phone.orm.call = async (...args) => {
+        requests.push(args)
+        return requests.length === 1 ? Array.from({length: 14}, (_, i) => String(i)) : false
+    }
+    await showCaptions(phone)
+    assert.deepEqual(requests, [['connect.channel', 'telnyx_live_captions', ['rtc:123']]])
+    assert.equal(phone.state.briefing.lines.length, 12)
+    assert.equal(phone.state.briefing.lines[0], '13')
+    t.mock.timers.tick(2000)
+    await Promise.resolve()
+    assert.equal(phone.state.briefing.unavailable, true)
+    assert.deepEqual(phone.state.briefing.lines, [])
+    t.mock.timers.tick(4000)
+    assert.equal(phone.state.briefing, null)
+    assert.equal(requests.length, 2)
+})
+
+test('captions cannot return to a stale, hidden, held or timed out phone', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']})
+    for (const change of [p => { p.session.held = true }, p => { p.session = captionPhone().session },
+        p => { p.session.sid = 'changed' }, p => { p.state.isDisplay = false },
+        p => { p.state.isDialingPanel = false }, closeBriefing, () => t.mock.timers.tick(8000)]) {
+        const phone = captionPhone()
+        phone.orm.call = async () => ['private']
+        const pending = showCaptions(phone)
+        change(phone)
+        await pending
+        assert.equal(phone.state.briefing, null)
+    }
 })

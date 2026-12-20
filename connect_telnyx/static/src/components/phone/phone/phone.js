@@ -4,7 +4,7 @@ import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
 import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
-import {briefingKey, closeBriefing, showBriefing} from "./briefing"
+import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
 import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
 import {MiniPhone} from "./mini"
@@ -222,10 +222,16 @@ export class Phone extends Component {
 
         useExternalListener(window, "online", () => this._onBrowserOnline())
         useExternalListener(window, "offline", () => {
+            if (this.state.briefing?.live) closeBriefing(this)
             this.state.health.online = false
             if (!this.practice) this._health("offline")
         })
+        useExternalListener(document, "visibilitychange", () => {
+            if (document.hidden && this.state.briefing?.live) closeBriefing(this)
+        })
         onPatched(() => {
+            if (this.state.briefing?.live && (!this.canShowCaptions ||
+                    !this.state.isDisplay || !this.state.isDialingPanel)) closeBriefing(this)
             this.mini.sync()
             this.peers?.publish()
         })
@@ -312,6 +318,10 @@ export class Phone extends Component {
         })
     }
 
+    get canShowCaptions() {
+        return !this.practice && !this.state.isHeld && Boolean(captionKey(this.session))
+    }
+
     get canShowBriefing() {
         const line = this.session
         return this.practice ? line?.accepted && line.incoming && !line.ended : Boolean(briefingKey(line))
@@ -319,6 +329,7 @@ export class Phone extends Component {
 
     _toggleBriefing() {
         if (this.state.briefing) return closeBriefing(this)
+        if (this.canShowCaptions) return showCaptions(this)
         return showBriefing(this, [
             {role: "user", text: _t("I need a repair appointment for my bike.")},
             {role: "assistant", text: _t("What needs fixing?")},

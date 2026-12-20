@@ -252,7 +252,10 @@ through HR. The counters refresh after you close a form.
 ## Read captions during a call
 
 When a caller agrees to live transcription on a direct line, the answering
-employee can read the latest 12 phrases in **Captions**. Both sides of the
+employee can select **Captions** to read the latest 12 phrases. The newest
+phrase appears first. Select **Back to caller** to hide the text. Placing the
+line on hold, switching lines or hiding the phone closes this panel.
+Closing the panel stops reading updates on your device. Both sides of the
 conversation appear without speaker labels. Final phrases can arrive late.
 Confirm names and numbers with the caller. Captions are temporary and do
 not create a transcript in the contact history.

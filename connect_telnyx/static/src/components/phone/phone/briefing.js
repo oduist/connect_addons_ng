@@ -18,6 +18,54 @@ export function closeBriefing(phone) {
     phone.state.briefing = null
 }
 
+// A custom SIP header only enables the control. Odoo authorizes each read.
+export function captionKey(line) {
+    if (!line?.incoming || !line.accepted || line.ended || line.held ||
+        typeof line.sid !== "string" || !line.sid || line.sid.length > 512) return null
+    const hint = [...line.headers].find(([name]) => name.toLowerCase() === "connect-captions")
+    return hint?.[1] === "1" ? line.sid : null
+}
+
+export async function showCaptions(phone) {
+    const line = phone.session
+    const sid = captionKey(line)
+    if (!sid || phone.practice) return
+    closeBriefing(phone)
+    const token = {}
+    phone.pendingBriefing = token
+    phone.state.briefing = {live: true, loading: true, lines: []}
+    const active = () => phone.session === line && sid === captionKey(line) &&
+        phone.state.isDisplay && phone.state.isDialingPanel && !phone.state.isHeld
+    async function refresh() {
+        if (phone.pendingBriefing !== token) return
+        if (!active()) return closeBriefing(phone)
+        // Expire the display even if an interrupted RPC never returns.
+        phone.briefingTimer = setTimeout(() => closeBriefing(phone), 8000)
+        let lines
+        try {
+            lines = await phone.orm.call("connect.channel", "telnyx_live_captions", [sid])
+        } catch {
+            lines = false
+        }
+        if (phone.pendingBriefing !== token) return
+        clearTimeout(phone.briefingTimer)
+        if (!active()) return closeBriefing(phone)
+        if (!Array.isArray(lines) || !lines.every(text => typeof text === "string")) {
+            phone.state.briefing = {live: true, unavailable: true, lines: []}
+            phone.briefingTimer = setTimeout(() => closeBriefing(phone), 4000)
+            return
+        }
+        const latest = lines.slice(-12).reverse()
+        const current = phone.state.briefing
+        if (current.loading || current.lines.length !== latest.length ||
+                latest.some((text, i) => text !== current.lines[i])) {
+            phone.state.briefing = {live: true, lines: latest}
+        }
+        phone.briefingTimer = setTimeout(refresh, 2000)
+    }
+    await refresh()
+}
+
 export async function showBriefing(phone, sample) {
     const line = phone.session
     if (!line?.incoming || !line.accepted || line.ended) return

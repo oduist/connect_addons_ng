@@ -1,6 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
+    <t t-name="connect_telnyx.live_captions" owl="1">
+        <div class="o_tnx_briefing px-3">
+            <button type="button" class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
+                    t-att-aria-expanded="state.briefing ? 'true' : 'false'">
+                <i class="fa fa-cc me-1" aria-hidden="true"/>
+                <t t-if="state.briefing">Back to caller</t>
+                <t t-else="">Captions</t>
+            </button>
+            <section t-if="state.briefing?.live" aria-label="Live captions" aria-live="polite">
+                <p t-if="state.briefing.unavailable">Captions are unavailable for this line.</p>
+                <p t-elif="!state.briefing.lines.length">Waiting for speech…</p>
+                <t t-else="">
+                    <small class="text-muted">Both sides · Newest first</small>
+                    <p t-foreach="state.briefing.lines" t-as="text" t-key="text_index"
+                       t-attf-class="mb-2 {{ text_first ? 'fw-bold' : '' }}" dir="auto" t-out="text"/>
+                </t>
+            </section>
+        </div>
+    </t>
+
     <t t-name="connect_telnyx.phone" owl="1">
         <!-- TelnyxRTC attaches the remote audio stream to this element. -->
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
@@ -223,7 +243,8 @@
             </div>
             <!--Dial panel-->
             <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone o_tnx_conversation">
-                <div t-if="canShowBriefing" class="o_tnx_briefing px-3">
+                <t t-if="canShowCaptions" t-call="connect_telnyx.live_captions"/>
+                <div t-elif="canShowBriefing" class="o_tnx_briefing px-3">
                     <button class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
                             t-att-aria-expanded="state.briefing ? 'true' : 'false'">
                         <i class="fa fa-comments-o me-1" aria-hidden="true"/>
