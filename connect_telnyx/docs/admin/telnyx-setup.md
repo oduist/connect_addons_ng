@@ -1114,6 +1114,27 @@ Use an international destination outside this account's DID list.
    change. Select a past version from the version list and choose
    **Restore version** to use it for new calls.
 
+## Read spam labels for US caller IDs
+
+Open **Telnyx → Outgoing Caller IDs**, select a saved US number and choose
+**Read reputation**. Connect administrators can see the risk level, category,
+available scores and when Telnyx collected them. **Checked in Odoo** is the
+time of your last read. A missing label or a pending first score is not
+proof that a number is safe. These labels never change how a call is routed.
+
+[Number Reputation](https://developers.telnyx.com/docs/number-reputation/overview)
+requires separate enrollment, approval and monitoring in Telnyx. It currently
+covers US numbers only, including the US restriction within the +1 numbering
+plan. The Odoo button reads the existing list. It does not enroll numbers,
+accept terms or trigger a [live query](https://developers.telnyx.com/docs/number-reputation/phone-numbers).
+
+To follow an existing [remediation request](https://developers.telnyx.com/docs/number-reputation/remediation),
+paste its ID into **Track an existing review** and choose **Read reputation**.
+The status and review dates refer to the whole request. The result appears
+only when Telnyx lists the exact phone number. A successful review cannot
+guarantee that every network will remove a spam label. Submit new requests
+in Mission Control after reviewing [provider charges](https://developers.telnyx.com/docs/number-reputation/pricing).
+
 ## Number catalog and purchases
 
 Only Connect administrators can open **Telnyx → Configuration → Number

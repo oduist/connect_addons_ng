@@ -203,3 +203,19 @@ purchase. Start a fresh quote if needed. Canceling a local request does
 not release an already accepted reservation or a telephone number.
 
 [Telnyx reservation lifecycle](https://developers.telnyx.com/docs/numbers/phone-numbers/number-reservations)
+
+## Outbound number reputation
+
+Use administrative, read-only access on the existing caller ID. The
+[monitoring list](https://developers.telnyx.com/api-reference/reputation/list-reputation-monitored-phone-numbers-across-all-enterprises)
+can return a stored risk snapshot. A single-number query can trigger a paid
+first refresh even when the caller asks for cached results. Avoid that path,
+terms acceptance, enrollment, ownership decisions and paid submissions.
+Bind the snapshot to the number, company and authorized installation.
+
+[Remediation](https://developers.telnyx.com/docs/number-reputation/remediation)
+is asynchronous. An enterprise's pending request does not enumerate its
+numbers. Allow the administrator to track a known request ID. Distinguish
+request-level progress from an exact number in a result bucket. Never retain
+contact details or other numbers from that response. Risk labels do not
+change routing, block a call or select a different caller ID.

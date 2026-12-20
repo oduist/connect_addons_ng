@@ -508,6 +508,17 @@ constraint — copy of Twilio/FS, fix all three), `friendly_name`,
 `is_default` (single default), `sid`, `sync()` from
 `phone_numbers.list()`.
 
+The admin-only `reputation.py` extension (ADR-072) reads
+`GET reputation/numbers` filtered by the exact US caller ID. It uses the
+monitored list because an individual GET can trigger a paid first refresh.
+Require a single verified match and the active routing company where assigned.
+Use separate states for unsupported, unmonitored, no data, ownership review
+and known risk. For a supplied request UUID, read the remediation result
+under the returned enterprise. Separate batch progress from an unambiguous
+number-level result. Keep a company-specific snapshot keyed to deployment
+and number. Exclude email, other phone numbers, request purpose and URLs.
+Never enable monitoring or submit a remediation from this view.
+
 ### callflow.py - `connect.telnyx.callflow` + `_choice`
 
 The TeXML builder renders Gather, Say, Dial, and Record. The optional `voice`

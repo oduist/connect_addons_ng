@@ -10,6 +10,8 @@ UPDATE connect_recording
    SET transcription_pending = false, telnyx_analysis_requested = false
  WHERE telnyx_recording_id IS NOT NULL OR source = 'telnyx-ai';
 DELETE FROM ir_config_parameter WHERE key = 'connect_telnyx.provisioning_binding';
+UPDATE connect_telnyx_outgoing_callerid
+   SET reputation_snapshot = NULL, reputation_request = NULL;
 -- Never retain temporary regulatory inputs in a neutralized test copy.
 UPDATE connect_telnyx_number_order_requirement
    SET answer = NULL, date_value = NULL, document = NULL, filename = NULL,
