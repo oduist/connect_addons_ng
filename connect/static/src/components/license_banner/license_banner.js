@@ -13,6 +13,7 @@ export class LicenseBanner extends Component {
             visible: false,
             status: null,
             message: "",
+            compact: "",
             type: "info", // info, warning, danger
         });
 
@@ -33,6 +34,7 @@ export class LicenseBanner extends Component {
                 this.state.visible = true;
                 this.state.status = result.status;
                 this.state.message = result.message;
+                this.state.compact = result.compact_message || result.message;
                 this.state.type = result.type;
             }
         } catch (error) {

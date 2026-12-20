@@ -663,7 +663,7 @@ validated RS256 against a public key stored in
 | `update_license_status(raise_exc=True)` | Call the license server `/license/v1/check`, store token/registration number and per-module prices/versions |
 | `action_update_license_status()` | Button wrapper reporting the outcome as a notification |
 | `buy_all_licenses()` / `buy_licenses(module_list)` | `/license/v1/buy` — returns an `act_url` to the payment link |
-| `get_oduist_license_banner()` | Banner payload for the frontend systray item (trial_expired > trial_active > demo) |
+| `get_oduist_license_banner()` | Banner payload for the frontend systray item (trial_expired > trial_active > demo). The compact label uses the same winning module, remaining days and severity as the full message. |
 
 ### 14. ir_module_module.py - inherits `ir.module.module`
 
@@ -873,7 +873,7 @@ Core owns the provider-agnostic phone-widget pieces that read the shared
 ledger, so they are defined once instead of being copy-pasted per provider
 (`web.assets_backend`):
 
-- `components/license_banner/` — license banner systray item.
+- `components/license_banner/` — keyboard-accessible license button. Uses `compact_message` below 992 px and the full `message` for the title and accessible name.
 - `components/calls/` — shared **Calls history tab** (`Calls` / `CallDetail`,
   templates `connect.calls` / `connect.call_detail`). Provider phone panels
   import it (`import {Calls} from "@connect/components/calls/calls"`) and mount
