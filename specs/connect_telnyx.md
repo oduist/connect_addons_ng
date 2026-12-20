@@ -2195,6 +2195,10 @@ unknown results distinct from explicit lack of RCS. Enforce manual sender
 and write access to the target, verified company and profile membership,
 local privacy mode and SMS opt-outs before offering a fallback. Store the
 agent ID for RCS threading rather than a potential fallback number.
+The composer delegates format checks through `_device_mode`. A request for
+a carousel checks `RICHCARD_CAROUSEL` independently of standalone support.
+The optional [CRM offers bridge](connect_crm_telnyx_product.md) selects the
+format after reviewing all variants.
 
 ### WhatsApp Business Calling (amended ADR-033)
 

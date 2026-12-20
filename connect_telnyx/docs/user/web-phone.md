@@ -679,6 +679,8 @@ problem.
 Choose the agent and destination and use **Check Device**. The result
 distinguishes rich cards, text-only RCS, unavailable RCS and a check that
 could not be completed. Changing the agent or number clears the result.
+For several CRM products, review the carousel or the single text version
+shown for that phone. Some devices support only one card at a time.
 Enable SMS fallback only with the customer's permission and a verified SMS
 number on the same messaging profile. A STOP also applies to the fallback.
 

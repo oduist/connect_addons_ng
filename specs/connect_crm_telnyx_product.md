@@ -16,3 +16,20 @@ On signed message.received the bridge accepts a bounded base64-encoded or decode
 a server-generated choice signature. Only the first matching answer from the same subscriber and
 profile to the same agent on an unchanged CRM contact is stored. The response label comes from the
 server. A button never posts a note, generates a sale, creates another lead or invokes the AI.
+
+## Multiple products
+
+The primary variant and `additional_product_ids` form an ordered selection
+of up to ten active sale variants. Drop caller-supplied product context.
+Bind all names, prices, currencies, image hashes and positions in the review.
+Show escaped previews and the complete numbered text. Recheck all items
+after commit. Send a single `carousel_card` only with explicit support.
+Use one medium-width carousel with an individually signed media link and
+three signed options per card. Unsupported carousels fall back to the
+reviewed text while unsupported RCS still requires separate SMS consent.
+
+Private `telnyx_offer_items` freezes the receipt. Each carousel token adds
+its one-based index and signs the corresponding item. Under the message
+row lock preserve the first reply overall and the first valid answer for
+each index in `telnyx_offer_answers`. The CRM list displays authorized
+rows via `telnyx_offer_breakdown`. Legacy single-card tokens stay valid.

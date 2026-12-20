@@ -2407,6 +2407,10 @@ use a sender belonging to the current company and keep the messaging profile
 aligned with the agent. Masked profiles cannot attach a fallback to an RCS
 conversation. Existing subscription blocks apply.
 
+When CRM product offers are installed, check the selected message format.
+A multi-product offer needs carousel support. A phone that only accepts
+individual cards receives the reviewed text selection in one message.
+
 ## WhatsApp voice pilot
 
 This optional pilot uses a Telnyx-owned WhatsApp number on the existing TeXML number application.

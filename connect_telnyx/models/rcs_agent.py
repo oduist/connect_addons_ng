@@ -126,7 +126,7 @@ class TelnyxRcsAgent(models.Model):
             raise ValidationError('Refresh the SMS profile and review the fallback sender.')
         return sid
 
-    def _device_mode(self, recipient):
+    def _device_mode(self, recipient, *, carousel=False):
         self._checked_route(recipient)
         settings = self.env['connect.settings'].sudo()
         settings._telnyx_check_binding()
@@ -145,6 +145,8 @@ class TelnyxRcsAgent(models.Model):
         if (status not in (None, 'Success') or not isinstance(flags, list)
                 or not flags or not all(isinstance(item, str) and item for item in flags)):
             return 'unknown'
+        if carousel:
+            return 'carousel' if 'RICHCARD_CAROUSEL' in flags else 'text'
         return 'card' if 'RICHCARD_STANDALONE' in flags else 'text'
 
     def send_rcs(self, recipient, body, res_model=None, res_id=None,

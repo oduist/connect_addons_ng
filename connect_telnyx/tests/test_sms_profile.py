@@ -368,6 +368,11 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.assertEqual(wizard.capability, 'card')
             self.assertEqual(check.call_args.args, (
                 'GET', 'messaging/rcs/capabilities/example%40rbm.goog/%2B12025550137'))
+            self.assertEqual(agent._device_mode(wizard.phone, carousel=True), 'text')
+            data['features'] = ['RICHCARD_CAROUSEL']
+            self.assertEqual(agent._device_mode(wizard.phone, carousel=True), 'carousel')
+            self.assertEqual(agent._device_mode(wizard.phone), 'text')
+            data['features'] = ['RICHCARD_STANDALONE']
             wizard.phone = '+12025550138'
             self.assertFalse(wizard.capability)
             wizard.action_check_device()

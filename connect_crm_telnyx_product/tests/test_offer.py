@@ -98,6 +98,128 @@ class TestTelnyxOffers(TransactionCase):
                 'from_number': 'fake', 'to_number': self.phone})
         self.assertEqual(len(self.requests), 1)
 
+    def _variant(self, name='Thermal cup', price=15.99):
+        return self.env['product.product'].create({
+            'name': name, 'default_code': 'PRIVATE-' + name, 'list_price': price,
+            'image_1920': self.product.image_1920,
+        })
+
+    def _reply(self, token, sid='response-a'):
+        self.signed._telnyx_receive({'data': {'event_type': 'message.received', 'payload': {
+            'direction': 'inbound', 'type': 'RCS', 'messaging_profile_id': self.agent.profile_id,
+            'id': sid, 'from': {'phone_number': self.phone}, 'to': [{'agent_id': self.agent.agent_id}],
+            'body': {'suggestion_response': {'postback_data': token, 'text': 'Untrusted text'}}}}})
+
+    def test_carousel_binds_independent_replies_and_ordered_photos(self):
+        self.features = {'features': ['RICHCARD_CAROUSEL', 'RICHCARD_STANDALONE']}
+        first, second = self._variant(), self._variant('Backpack', 44)
+        wizard, receipt = self.send(additional_product_ids=[(6, 0, [first.id, second.id])])
+        self.assertEqual(wizard.capability, 'carousel')
+        self.assertEqual(len(self.requests), 1)
+        self.assertEqual(receipt.num_media, 3)
+        self.assertNotIn('INTERNAL', receipt.body)
+        self.assertNotIn('PRIVATE', receipt.body)
+        self.assertNotIn('PRIVATE', wizard.preview_cards)
+        cards = self.requests[0][1]['agent_message']['content_message']['rich_card']['carousel_card']
+        self.assertEqual(cards['card_width'], 'MEDIUM')
+        lines = cards['card_contents']
+        self.assertEqual([x['title'] for x in lines], ['Travel lamp', 'Backpack', 'Thermal cup'])
+        self.assertIn('15.99', lines[2]['description'])
+        self.assertEqual(len(set(x['media']['content_info']['file_url'] for x in lines)), 3)
+        for i, card in enumerate(lines, 1):
+            self.assertIn('/%s?sig=' % i, card['media']['content_info']['file_url'])
+            self.assertEqual(len(card['suggestions']), 3)
+        tokens = [[option['reply']['postback_data'] for option in line['suggestions']] for line in lines]
+        forged = base64.b64decode(tokens[1][1]).decode()
+        for replacement in ('.1.', '.10.', '.'):
+            self._reply(forged.replace('.2.', replacement))
+        self.assertFalse(receipt.telnyx_offer_reply)
+        self._reply(tokens[1][1])
+        self._reply(tokens[1][2], 'another-response-b')
+        self._reply(tokens[2][0], 'another-response-c')
+        self.assertEqual(receipt.telnyx_offer_reply, 'details')
+        self.assertEqual({k: v['choice'] for k, v in receipt.sudo().telnyx_offer_answers.items()},
+                         {'2': 'details', '3': 'yes'})
+        self.assertIn('Need details', receipt.telnyx_offer_breakdown)
+        self.assertIn('Interested', receipt.telnyx_offer_breakdown)
+        self.assertNotIn('Not now', receipt.telnyx_offer_breakdown)
+        self.assertNotIn('Untrusted', receipt.telnyx_offer_breakdown)
+        with self.assertRaises(AccessError):
+            receipt.with_user(self.user).write({'telnyx_offer_answers': {}})
+        self.assertFalse(self.lead.with_user(self.peer).telnyx_offers)
+
+    def test_single_text_fallback_for_the_whole_selection(self):
+        extra = self._variant()
+        for mode, flags in [('text', {'features': ['RICHCARD_STANDALONE']}),
+                            ('sms', {'status': 'RCS is disabled or agent is not provisioned for the carrier'})]:
+            self.features = flags
+            with patch.object(type(self.agent), '_check_fallback', return_value=self.agent.profile_id):
+                wizard, row = self.send(additional_product_ids=[(6, 0, extra.ids)],
+                                        sms_fallback=mode == 'sms', sms_fallback_from='+12025550183')
+            self.assertEqual(wizard.capability, mode)
+            self.assertFalse(row.num_media)
+            self.assertIn('1. Travel lamp', row.body)
+            self.assertIn('2. Thermal cup', row.body)
+            self.assertEqual(row.body.count(wizard.body), 1)
+            payload = self.requests[-1][1]
+            text = payload['text'] if mode == 'sms' else payload['agent_message']['content_message']['text']
+            self.assertEqual(text, row.body)
+            self.assertNotIn('rich_card', str(payload))
+        self.assertEqual(len(self.requests), 2)
+
+    def test_carousel_rechecks_every_price_photo_and_sale_flag(self):
+        self.features = {'features': ['RICHCARD_CAROUSEL']}
+        extra = self._variant()
+        wizard = self.composer(additional_product_ids=[(6, 0, extra.ids)])
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        extra.list_price += 1
+        with self.assertRaises(ValidationError):
+            wizard._queue_offer()
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        extra.image_1920 = False
+        with self.assertRaises(ValidationError):
+            wizard._queue_offer()
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        with self.assertRaisesRegex(ValidationError, 'photo'):
+            wizard._queue_offer()
+        extra.image_1920 = self.product.image_1920
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        receipt = wizard._queue_offer()
+        extra.sale_ok = False
+        with self.assertRaises(ValidationError):
+            wizard._submit_offer(receipt.id)
+        self.assertFalse(self.requests)
+
+    def test_selection_bounds_and_review_are_enforced(self):
+        self.features = {'features': ['RICHCARD_CAROUSEL']}
+        extras = [self._variant('Item %s' % index).id for index in range(10)]
+        for invalid in [self.product.ids, extras]:
+            with self.assertRaises(ValidationError):
+                self.composer(additional_product_ids=[(6, 0, invalid)]).action_check_device()
+        wizard = self.composer(additional_product_ids=[(6, 0, extras[:9])])
+        wizard.action_check_device()
+        wizard.offer_consent = True
+        wizard.additional_product_ids = [(6, 0, extras[:3])]
+        self.assertFalse(wizard.offer_consent)
+        wizard.offer_consent = True
+        with self.assertRaises(ValidationError):
+            wizard._queue_offer()
+        _, receipt = self.send(additional_product_ids=[(6, 0, extras[:9])])
+        self.assertEqual(receipt.num_media, 10)
+        self.assertEqual(len(self.requests), 1)
+
+    def test_escaped_labels_do_not_become_preview_or_receipt_markup(self):
+        self.features = {'features': ['RICHCARD_CAROUSEL']}
+        extra = self._variant('<a href="bad">Lamp</a>')
+        wizard, receipt = self.send(additional_product_ids=[(6, 0, extra.ids)])
+        for markup in (wizard.preview_cards, receipt.telnyx_offer_breakdown):
+            self.assertNotIn('<a href="bad">', markup)
+            self.assertIn('Lamp', markup)
+
     def test_first_verified_reply_only(self):
         wizard, receipt = self.send()
         stage = self.lead.stage_id

@@ -24,3 +24,19 @@ outreach or change pipeline stages from a button press.
 See [RCS capabilities](https://developers.telnyx.com/docs/messaging/messages/rcs-capabilities),
 [rich cards](https://developers.telnyx.com/docs/messaging/messages/send-an-rcs-message)
 and [RCS responses](https://developers.telnyx.com/docs/messaging/messages/receiving-rcs-webhooks).
+
+## Send a selection as one message
+
+The Telnyx [message schema](https://developers.telnyx.com/api-reference/rcs/send-an-rcs-message)
+allows two to ten carousel cards. Keep the primary variant first and
+order the remaining variants by their public labels. Review all items,
+photos and the complete text fallback as one unit. A standalone-card
+capability cannot authorize a carousel. Use one reviewed text message
+when the agent and recipient cannot exchange carousels. Never split the
+selection into separately charged messages.
+
+Store immutable product facts and one verified answer per position on
+the original receipt. Bind each suggestion to its position and snapshot.
+Keep the first overall response for the existing CRM column and show
+the per-product choices beside it. Preserve existing single-card reply
+tokens and their one-answer behavior. No new ledger or user permissions.

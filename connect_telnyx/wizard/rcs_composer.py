@@ -25,7 +25,7 @@ class TelnyxRcsComposer(models.TransientModel):
         help='E.164 sender used for the SMS fallback.')
 
     capability = fields.Selection([
-        ('card', 'Standalone RCS cards'), ('text', 'RCS text only'),
+        ('card', 'Standalone RCS cards'), ('text', 'RCS text for this message'),
         ('sms', 'No RCS for this agent'), ('unknown', 'Could not verify'),
     ], string='Device support', readonly=True, copy=False)
     checked_at = fields.Datetime('Checked at', readonly=True, copy=False)
@@ -41,10 +41,13 @@ class TelnyxRcsComposer(models.TransientModel):
     def create(self, vals_list):
         return super().create([dict(vals, checked_at=False, capability=False) for vals in vals_list])
 
+    def _device_mode(self):
+        return self.rcs_agent_id._device_mode(self.phone)
+
     def action_check_device(self):
         self.ensure_one()
         self.check_access('write')
-        mode = self.rcs_agent_id._device_mode(self.phone)
+        mode = self._device_mode()
         super().write({'capability': mode, 'checked_at': fields.Datetime.now()})
         return {'type': 'ir.actions.act_window', 'name': 'Send RCS message',
                 'res_model': self._name, 'view_mode': 'form', 'target': 'new',
