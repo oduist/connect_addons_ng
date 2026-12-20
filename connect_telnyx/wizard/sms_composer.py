@@ -4,6 +4,7 @@ from odoo import api, models, fields, release
 from odoo.exceptions import UserError
 
 from ..models.mms import LIMIT, MAX_BYTES, MAX_FILES
+from ..models.contact_lookup import USER
 
 
 class SendSMS(models.TransientModel):
@@ -15,9 +16,59 @@ class SendSMS(models.TransientModel):
                                       'wizard_id', 'attachment_id', string='MMS files', copy=False)
     telnyx_submitted = fields.Boolean(readonly=True, copy=False)
     telnyx_mms_issue = fields.Char(compute='_compute_telnyx_issue')
+    telnyx_text_warning = fields.Char(compute='_compute_telnyx_text_warning')
+    telnyx_text_blocked = fields.Boolean(compute='_compute_telnyx_text_warning')
     telnyx_can_attach = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool_available = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool = fields.Boolean('Use sticky sender pool')
+
+    def _telnyx_recipient(self):
+        self.ensure_one()
+        # A correction in the single-recipient dialog takes precedence over
+        # the stored number. Clearing the editor must never restore the old one.
+        value = self.recipient_single_number_itf
+        if not self.comment_single_recipient:
+            value = value or self.recipient_single_number
+        if not value:
+            return False
+        if release.version_info[0] < 17:
+            return re.sub(r"[^\d+]+", "", value)
+        if self.comment_single_recipient:
+            record = self._get_records()
+            if record and len(record) == 1:
+                record.check_access('read')
+                return record._phone_format(number=value)
+        return self._phone_format(number=value)
+
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
+    @api.depends('telnyx_can_attach', 'comment_single_recipient', 'res_model', 'res_id',
+                 'recipient_single_number_itf', 'recipient_single_number')
+    def _compute_telnyx_text_warning(self):
+        for wizard in self:
+            wizard.telnyx_text_warning = False
+            wizard.telnyx_text_blocked = False
+            if (not wizard.telnyx_can_attach or not wizard.comment_single_recipient
+                    or wizard.res_model != 'res.partner' or not self.env.user.has_group(USER)):
+                continue
+            contact = self.env['res.partner'].browse(wizard.res_id).exists()
+            if (not contact or not contact.has_access('read') or not contact.active
+                    or contact.company_id and contact.company_id != self.env.company):
+                continue
+            recipient = wizard._telnyx_recipient()
+            if not recipient:
+                continue
+            for column in ('phone', 'mobile'):
+                if recipient == contact._lookup_number(column):
+                    # Ordinary SMS and MMS use the default profile. Dedicated
+                    # AI senders are rejected separately by the send path.
+                    stopped = contact['telnyx_%s_sms_blocked' % column]
+                    if stopped or contact['telnyx_%s_check' % column]:
+                        wizard.telnyx_text_blocked = stopped
+                        wizard.telnyx_text_warning = contact['telnyx_%s_advice' % column]
+                    break
+            else:
+                wizard.telnyx_text_warning = (
+                    'This number is not saved on the contact. Verify the destination before sending.')
 
     @api.depends_context('uid', 'company')
     def _compute_telnyx_pool(self):
@@ -88,11 +139,9 @@ class SendSMS(models.TransientModel):
             return super()._action_send_sms()
         if self.telnyx_submitted:
             raise UserError('Open a new message to send another MMS.')
-        number = self.recipient_single_number or self.recipient_single_number_itf
-        if release.version_info[0] < 17:
-            number = re.sub(r"[^\d+]+", "", number)
-        else:
-            number = self._phone_format(number=number)
+        number = self._telnyx_recipient()
+        if not number:
+            raise UserError('Enter a valid recipient number before sending.')
         if self.telnyx_uploads:
             return self._send_telnyx_attachments(number)
         self.env['connect.message'].send(

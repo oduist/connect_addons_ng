@@ -13,6 +13,8 @@
                     <field name="telnyx_can_check_mobile" invisible="1"/>
                     <field name="telnyx_can_name_phone" invisible="1"/>
                     <field name="telnyx_can_name_mobile" invisible="1"/>
+                    <field name="telnyx_phone_sms_blocked" invisible="1"/>
+                    <field name="telnyx_mobile_sms_blocked" invisible="1"/>
                     <group>
                         <group string="Phone" invisible="not phone">
                             <field name="phone" readonly="1" nolabel="1" colspan="2"/>
@@ -22,6 +24,7 @@
                             <field name="telnyx_phone_check" invisible="not telnyx_phone_check"
                                    nolabel="1" colspan="2" class="fw-semibold"/>
                             <field name="telnyx_phone_advice" invisible="not telnyx_phone_advice"
+                                   decoration-danger="telnyx_phone_sms_blocked"
                                    nolabel="1" colspan="2"/>
                             <button type="object" name="action_telnyx_phone_name" string="Check caller name"
                                     icon="fa-id-card-o" class="btn-secondary" invisible="not telnyx_can_name_phone"
@@ -37,6 +40,7 @@
                             <field name="telnyx_mobile_check" invisible="not telnyx_mobile_check"
                                    nolabel="1" colspan="2" class="fw-semibold"/>
                             <field name="telnyx_mobile_advice" invisible="not telnyx_mobile_advice"
+                                   decoration-danger="telnyx_mobile_sms_blocked"
                                    nolabel="1" colspan="2"/>
                             <button type="object" name="action_telnyx_mobile_name" string="Check caller name"
                                     icon="fa-id-card-o" class="btn-secondary" invisible="not telnyx_can_name_mobile"

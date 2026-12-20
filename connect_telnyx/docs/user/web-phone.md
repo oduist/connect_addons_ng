@@ -635,11 +635,22 @@ be retrieved again that UTC day, even from a second contact. It can be
 outdated or shared by several people. Never use it to identify a customer
 or authorize access to documents.
 
+When you compose an SMS or MMS from the saved contact, check **To**.
+The number you see is the one used for this message. Editing it leaves the
+contact unchanged. Clearing it stops sending. A number outside the saved
+phone and mobile fields gets a reminder to verify the destination.
+For a saved number the composer reuses available line guidance without a
+new paid request. An uncertain line type is a warning. A current opt-out
+blocks sending.
+
 ## When a customer opts out of text messages
 
 If a customer texts STOP, SMS and MMS from every number on that messaging
 profile are blocked. This includes retries and service images. Wait for
 the customer to opt back in. Changing the sender does not remove a block.
+You can see a default-profile block on **Phone checks** even if paid
+checks are disabled. The contact must be saved in the current company
+or shared across companies.
 An earlier opt-out can also be recovered by your administrator. The same
 restrictions apply even when there is no STOP in the conversation.
 Check the status of scheduled texts before following up. A withdrawn

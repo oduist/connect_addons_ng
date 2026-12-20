@@ -2301,6 +2301,12 @@ The daily log keeps the time and outcome without the label. Each number is
 eligible once per check type per UTC day. The carrier and caller name buttons
 work independently. Enhanced names and caller identity are never requested.
 
+On a bound database, the default profile's current opt-out remains visible
+to Connect staff with access to the saved number, even with paid checks off.
+Operators cannot browse the subscription log. The single-contact composer
+shows the same block for SMS and MMS. Carrier guidance is limited to the
+configured users. Opening the composer makes no lookup request.
+
 ## SMS opt-outs
 
 Keep request verification enabled and direct the messaging profile's inbound

@@ -81,7 +81,7 @@ def caller_name(response, number):
 
 def advice(entry, stopped):
     if stopped:
-        return 'SMS blocked on the default profile. The recipient opted out.'
+        return 'SMS and MMS blocked on the default profile. The recipient opted out.'
     if entry.get('state') == 'invalid':
         return 'Invalid number. Check it with the contact before sending.'
     if entry.get('state') != 'done':
@@ -171,6 +171,8 @@ class Partner(models.Model):
     telnyx_mobile_check = fields.Char(compute='_compute_contact_checks', groups=USER, string='Mobile check')
     telnyx_phone_advice = fields.Char(compute='_compute_contact_checks', groups=USER, string='Phone SMS guidance')
     telnyx_mobile_advice = fields.Char(compute='_compute_contact_checks', groups=USER, string='Mobile SMS guidance')
+    telnyx_phone_sms_blocked = fields.Boolean(compute='_compute_contact_checks', groups=USER)
+    telnyx_mobile_sms_blocked = fields.Boolean(compute='_compute_contact_checks', groups=USER)
     telnyx_can_check_phone = fields.Boolean(compute='_compute_contact_checks', groups=USER)
     telnyx_can_check_mobile = fields.Boolean(compute='_compute_contact_checks', groups=USER)
     telnyx_can_name_phone = fields.Boolean(compute='_compute_contact_checks', groups=USER)
@@ -191,40 +193,52 @@ class Partner(models.Model):
         # from a caller's context or a different company.
         return normalized(self[column], self.country_id.code) if column in ('phone', 'mobile') else False
 
-    @api.depends_context('uid', 'company')
+    @api.depends_context('uid', 'company', 'allowed_company_ids')
     @api.depends('phone', 'mobile', 'country_id', 'country_id.code', 'company_id', 'active')
     def _compute_contact_checks(self):
         settings = self.env['connect.settings'].sudo().search([], limit=1)
-        allowed = bool(settings and self._can_lookup(settings) and settings._telnyx_binding_state() == 'ready')
+        bound = bool(settings and self.env.user.active and not self.env.user.share
+                     and self.env.user.has_group(USER) and settings._telnyx_binding_state() == 'ready')
+        allowed = bound and self._can_lookup(settings)
         page = settings._lookup_page() if allowed else {}
-        profile = settings.telnyx_messaging_profile_id if allowed else False
+        profile = settings.telnyx_messaging_profile_id if bound else False
+        consent = self.env['connect.telnyx.sms.consent']
         for row in self:
-            show = allowed and row.active and (not row.company_id or row.company_id == self.env.company)
-            row.telnyx_lookup_visible = bool(show and (row.phone or row.mobile))
+            saved = row._origin
+            current = bool(bound and saved and saved.has_access('read') and saved.active and row.active
+                           and saved.company_id == row.company_id
+                           and (not row.company_id or row.company_id == self.env.company))
+            show = allowed and current
+            visible = bool(show and (row.phone or row.mobile))
             for column in ('phone', 'mobile'):
-                number = row._lookup_number(column) if show else False
-                entry = page['checks'].get(settings._lookup_key(number)) if number else None
+                number = row._lookup_number(column) if current else False
+                if number and number != saved._lookup_number(column):
+                    number = False
+                stopped = bool(number and profile and consent._latest(number, profile).blocked)
+                visible = visible or stopped
+                entry = page['checks'].get(settings._lookup_key(number)) if show and number else None
                 summary = note = False
                 if entry:
                     summary = entry['at'] + ' UTC'
                     if entry['state'] == 'done':
                         kind = 'VoIP' if entry['type'] == 'voip' else entry['type'].capitalize()
                         summary = ' · '.join([entry['carrier'] or 'Carrier unavailable', kind, summary])
-                    consent = self.env['connect.telnyx.sms.consent']
-                    note = advice(entry, profile and consent._latest(number, profile).blocked)
+                    note = advice(entry, False)
                 elif show and row[column] and not number:
-                    note = 'Enter a single international number or set the contact country.'
-                elif number and len(page['checks']) >= settings.telnyx_lookup_limit:
+                    note = 'Save a single international number or set the contact country.'
+                elif show and number and len(page['checks']) >= settings.telnyx_lookup_limit:
                     note = 'The company has reached its daily limit. Try again after midnight UTC.'
                 row['telnyx_%s_check' % column] = summary
-                row['telnyx_%s_advice' % column] = note
-                row['telnyx_can_check_%s' % column] = bool(number and not entry and not note)
-                cnam = bool(number and settings.telnyx_lookup_cnam and us_number(number))
+                row['telnyx_%s_sms_blocked' % column] = stopped
+                row['telnyx_%s_advice' % column] = advice({}, True) if stopped else note
+                row['telnyx_can_check_%s' % column] = bool(show and number and not entry and not note)
+                cnam = bool(show and number and settings.telnyx_lookup_cnam and us_number(number))
                 prior = page['checks'].get(settings._lookup_key(number, CNAM)) if cnam else None
                 can_request = cnam and not prior and len(page['checks']) < settings.telnyx_lookup_limit
                 row['telnyx_can_name_%s' % column] = can_request
                 row['telnyx_%s_name_note' % column] = (
                     'Caller name requested at %s UTC. Names are not saved.' % prior['at'] if prior else False)
+            row.telnyx_lookup_visible = visible
 
     def action_telnyx_check_phone(self):
         return self._check_contact_line('phone')

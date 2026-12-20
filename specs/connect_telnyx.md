@@ -2126,6 +2126,16 @@ label. Re-read the contact, role, number and installation in the completion
 transaction before showing the result to the requesting user. Only a
 timestamp and outcome remain. Clear the flag on neutralization or reauthorization.
 
+Resolve ordinary SMS and MMS opt-outs on the bound default profile even
+when the company disables carrier checks. Require the exact saved number
+under existing contact read rules. Exclude unsaved edits and unrelated
+companies. In single-recipient Telnyx mode `sms.composer._telnyx_recipient`
+uses the visible `recipient_single_number_itf` and the target record's
+country. Do not silently restore a cleared number or rewrite the contact.
+Show line guidance only for the matching saved number and authorized role.
+An unmatched edit gets a generic destination warning. The provider send
+methods recheck opt-outs independently of the composer's preview.
+
 ### SMS subscription control (ADR-094)
 
 `connect.telnyx.sms.consent` is an administrator-only immutable event log.

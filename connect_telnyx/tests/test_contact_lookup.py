@@ -109,6 +109,89 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
         self.assertIn('opted out', self.staff.telnyx_phone_advice)
         self.assertTrue(self.env['connect.telnyx.sms.consent']._latest(self.number, 'sms-default').blocked)
 
+    def _composer(self, provider='telnyx'):
+        self.startPatcher(patch.object(type(self.settings), '_get_message_provider', return_value=provider))
+        return self.env['sms.composer'].with_user(self.employee).create({
+            'res_model': 'res.partner', 'res_id': self.contact.id, 'number_field_name': 'phone',
+            'composition_mode': 'comment', 'body': 'Choose a time.'})
+
+    def test_opt_out_visible_before_lookups_and_when_paid_checks_are_off(self):
+        self.settings.telnyx_lookup_access = 'off'
+        receive_subscription(self.env)
+        self.assertTrue(self.staff.telnyx_lookup_visible)
+        self.assertTrue(self.staff.telnyx_phone_sms_blocked)
+        self.assertFalse(self.staff.telnyx_mobile_sms_blocked)
+        self.assertIn('opted out', self.staff.telnyx_phone_advice)
+        self.assertFalse(self.staff.telnyx_can_check_phone)
+        self.assertFalse(self.staff.telnyx_can_check_mobile)
+        wizard = self._composer()
+        self.assertTrue(wizard.telnyx_text_blocked)
+        self.assertIn('opted out', wizard.telnyx_text_warning)
+        wizard.recipient_single_number_itf = self.contact.mobile
+        self.assertFalse(wizard.telnyx_text_blocked)
+        self.assertFalse(wizard.telnyx_text_warning)
+        receive_subscription(self.env, keyword='START', sid='fresh-start', time='2026-03-04T10:01:03Z')
+        self.env.invalidate_all()
+        self.assertFalse(self.staff.telnyx_lookup_visible)
+        self.assertFalse(self.staff.telnyx_phone_advice)
+        self.api.assert_not_called()
+
+    def test_no_opt_out_or_lookup_oracle_for_unsaved_or_unrelated_numbers(self):
+        receive_subscription(self.env, recipient='+12025550139')
+        draft = self.env['res.partner'].with_user(self.employee).new({
+            'name': 'Draft', 'phone': '+12025550139', 'active': True})
+        self.assertFalse(draft.telnyx_phone_sms_blocked)
+        unsaved = self.env['res.partner'].with_user(self.employee).new({
+            'name': 'Unsaved', 'phone': '+12025550139', 'active': True}, origin=self.staff)
+        self.assertFalse(unsaved.telnyx_phone_sms_blocked)
+        wizard = self._composer()
+        wizard.recipient_single_number_itf = '+12025550139'
+        self.assertIn('not saved', wizard.telnyx_text_warning)
+        self.assertFalse(wizard.telnyx_text_blocked)
+        self.api.assert_not_called()
+
+    def test_composer_reuses_line_check_and_follows_the_edited_destination(self):
+        self.api.return_value['data']['carrier']['type'] = 'fixed line'
+        self.staff.action_telnyx_check_phone()
+        self.env.invalidate_all()
+        wizard = self._composer()
+        self.assertIn('unlikely', wizard.telnyx_text_warning)
+        self.assertFalse(wizard.telnyx_text_blocked)
+        self.assertEqual(wizard.recipient_single_number, self.number)
+        with patch.object(type(self.env['connect.message']), 'send') as send:
+            wizard.recipient_single_number_itf = '(202) 555-0138'
+            self.assertFalse(wizard.telnyx_text_warning)
+            wizard.action_send_sms()
+            self.assertEqual(send.call_args.args[0], self.contact.mobile)
+            self.assertEqual(self.contact.phone, '(202) 555-0137')
+            wizard.recipient_single_number_itf = ''
+            with self.assertRaises(UserError):
+                wizard.action_send_sms()
+            send.assert_called_once()
+        self.api.assert_called_once()
+
+    def test_mms_uses_the_same_visible_destination(self):
+        wizard = self._composer()
+        attachment = self.env['ir.attachment'].sudo().create({
+            'name': 'test.pdf', 'raw': b'%PDF-1.0', 'res_model': wizard._name, 'res_id': wizard.id})
+        wizard.sudo().telnyx_uploads = [(6, 0, attachment.ids)]
+        wizard.recipient_single_number_itf = self.contact.mobile
+        with patch.object(type(wizard), '_send_telnyx_attachments') as submit:
+            wizard.action_send_sms()
+            submit.assert_called_once_with(self.contact.mobile)
+        self.api.assert_not_called()
+
+    def test_compose_uses_only_the_bound_profile_and_telnyx_provider(self):
+        receive_subscription(self.env, profile='another-profile')
+        self.assertFalse(self.staff.telnyx_phone_sms_blocked)
+        receive_subscription(self.env, sid='default-opt-out')
+        self.env.invalidate_all()
+        self.assertTrue(self.staff.telnyx_phone_sms_blocked)
+        wizard = self._composer('other')
+        self.assertFalse(wizard.telnyx_text_blocked)
+        self.assertFalse(wizard.telnyx_text_warning)
+        self.api.assert_not_called()
+
     def test_cnam_separate_permission_and_us_only(self):
         self.assertFalse(self.staff.telnyx_can_name_phone)
         with self.assertRaises(AccessError):
