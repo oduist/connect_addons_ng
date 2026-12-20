@@ -36,6 +36,9 @@ Everything the module contributes to the **shared** ledger models
 carries a `telnyx_` prefix (fields *and* methods:
 `_on_telnyx_call_status`, `telnyx_render`, `get_telnyx_client_token`, …)
 so it co-installs with connect_twilio, which owns the unprefixed names.
+Static defaults for required user and settings fields use the same
+provider-neutral SQL helper in core as Twilio. Each provider supplies its
+own field list (ADR-031).
 
 On installation and upgrade, the `connect.user` and `connect.settings`
 extensions set PostgreSQL defaults for their required static Telnyx fields

@@ -59,6 +59,12 @@ Telnyx, Asterisk, etc.) in one database. In a multi-provider database:
   installed telephony module. With several providers installed you enable it
   explicitly per user (see [Users, SIP & Web Phone](users-and-sip.md)).
 
+When upgrading an existing database, upgrade Connect and the installed
+providers together. The upgrade also sets database defaults for required
+Twilio timing, priority, edge and region fields. This lets Odoo load users
+and settings before all providers are available. Current devices, region
+choices and ringing times stay unchanged.
+
 ## Version note
 
 Python source is identical across the 17.0 / 18.0 / 19.0 series branches; only

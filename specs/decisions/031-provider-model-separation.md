@@ -128,3 +128,17 @@ All decided by the product owner:
 - Versions: connect 19.0.4.0.0, connect_twilio 19.0.2.0.0,
   connect_freeswitch 19.0.2.0.0, connect_asterisk 19.0.2.0.0.
 - No 18.0 backport for now (owner decision).
+
+## Required columns during a registry rebuild
+
+The database can contain required fields from a provider that has not
+joined the current registry yet. This happens when installing or testing
+another provider on an existing database. Inserts into the two shared
+tables must still work without loading the other provider, relaxing
+constraints or creating a phone account.
+
+Core supplies a small SQL helper. Each provider opts in with an explicit
+list of its own static defaults and calls the parent initializer. Keep
+dynamic defaults, credentials and company decisions out of this list.
+Applying a default does not update existing rows. Twilio and Telnyx use
+this for their required settings and user preferences.

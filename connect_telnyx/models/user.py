@@ -11,8 +11,8 @@ from odoo import Command, fields, models, api, tools
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
-from .shared_defaults import install_column_defaults
 from .texml_response import Dial, VoiceResponse, pretty_xml
 from .utils import DIAL_OUTCOMES, dial_outcome
 

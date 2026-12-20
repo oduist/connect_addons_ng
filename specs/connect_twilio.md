@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.5.0
+- **Version:** 19.0.2.5.2
 - **Depends:** `connect`
 - **Python deps:** `twilio`; optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
@@ -40,6 +40,12 @@ models** as independent `connect.twilio.*` models: `connect.twilio.exten`,
 The exten dst-Reference mechanics, the callflow language list and the E.164
 caller-ID constraint are deliberate copies of the FreeSWITCH counterparts —
 **no shared mixin**; fixes must be applied in both modules (ADR-031).
+
+On install or upgrade, the `connect.user` initializer mirrors the two
+priorities, ring timeouts and edge as SQL defaults. The settings initializer
+does the same for region, edge and S3 region. Both call their parent and
+use the core helper for partial registries. No device activation or
+credential is derived from these defaults.
 
 This module handles: Twilio REST API client, webhook handlers for calls/messages/recordings,
 TwiML generation, SIP domain management, WhatsApp integration, Twilio Voice SDK (frontend),

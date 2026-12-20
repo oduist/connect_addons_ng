@@ -37,6 +37,11 @@ module can implement the abstract `connect.message.send()` contract.
 
 ## Models (connect/models/)
 
+`shared_defaults.install_column_defaults(model, names)` mirrors an
+explicit provider list of literal ORM defaults on the shared user and
+settings tables. It runs from provider initializers to support inserts
+with a partially loaded registry (ADR-031). It never rewrites data.
+
 ### 1. settings.py - `connect.settings` (singleton)
 
 Singleton settings model for the Connect module. Uses `get_param()`/`set_param()` pattern

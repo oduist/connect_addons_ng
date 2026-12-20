@@ -14,8 +14,8 @@ from telnyx import Telnyx
 
 from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
-from .shared_defaults import install_column_defaults
 from .texml_response import pretty_xml
 
 ODUIST_MODULES.append('connect_telnyx')

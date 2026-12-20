@@ -1,4 +1,4 @@
-"""Static defaults for shared tables when only the core registry is loaded."""
+"""Static defaults for shared tables while the registry is still loading."""
 
 from odoo.tools import SQL
 
