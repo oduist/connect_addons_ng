@@ -71,7 +71,9 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         with self.assertRaises(AccessError):
             self.leg.with_user(self.actor.user).read(['telnyx_network_data'])
         self.assertIn('Packet loss 2.0%', self.call.with_user(self.actor.user).telnyx_network_summary)
-        self.assertIn('54 ms', self.call.telnyx_network_summary)
+        admin = self.env.ref('base.user_admin')
+        self.assertTrue(admin.has_group('connect.group_admin'))
+        self.assertIn('54 ms', self.call.with_user(admin).telnyx_network_summary)
         self.assertFalse(self.call.with_user(self.other.user).telnyx_network_summary)
         self.send.assert_not_called()
 

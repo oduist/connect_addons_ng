@@ -259,6 +259,7 @@ speech score (MOS), incoming packet loss, jitter and round-trip delay.
 Higher scores and lower loss usually mean clearer speech. A dash means
 the browser could not measure that value. These figures describe the audio
 connection, independently of any AI conversation assessment.
+
 **Ready** indicates a registered web phone. **Offline** indicates a network
 problem. Wait for reconnection or select **Reconnect** when idle.
 Use **Test microphone** and speak for three seconds. The browser releases

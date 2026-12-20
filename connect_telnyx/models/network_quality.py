@@ -39,6 +39,19 @@ class NetworkChannel(models.Model):
 
     telnyx_network_data = fields.Json(groups=ADMIN, copy=False, readonly=True)
 
+    @api.constrains('telnyx_network_data')
+    def _validate_network_data(self):
+        for leg in self:
+            data = leg.telnyx_network_data
+            if not data:
+                continue
+            if (not self.env.su or not isinstance(data, dict)
+                    or set(data) != set(LIMITS) | {'reporter', 'company', 'mos', 'loss'}
+                    or data['reporter'] != self.env.uid or data['company'] not in self.env.companies.ids
+                    or data != dict(_summary({k: data[k] for k in LIMITS}),
+                                    reporter=self.env.uid, company=data['company'])):
+                raise ValidationError('Save a web phone report from its verified channel.')
+
     @api.model
     def telnyx_save_quality(self, identity, counters):
         """One final sample, without interfering with hangup or recording."""
