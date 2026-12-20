@@ -139,7 +139,10 @@ class InventorySettings(models.Model):
 
     @api.model
     def _telnyx_identity(self):
-        profile = self._telnyx_api_request('GET', 'whoami', timeout=8).get('data') or {}
+        result = self._telnyx_api_request('GET', 'whoami', timeout=8)
+        profile = result.get('data') if isinstance(result, dict) and not result.get('errors') else None
+        if not isinstance(profile, dict):
+            raise UserError('Telnyx could not confirm the configured account.')
         account = str(profile.get('organization_id') or profile.get('user_id') or '')
         expected = self.sudo().get_param('telnyx_account_sid')
         if not account or (expected and account != expected):

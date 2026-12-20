@@ -117,6 +117,8 @@ class TestWhatsAppCalling(TelnyxTestCommon):
                 'CallSid': 'wa-call', 'Direction': 'outbound-api', 'CallStatus': 'ringing',
                 'From': self.source, 'To': payload['To']}))
         self.assertEqual(call.telnyx_wa_kind, 'outbound')
+        self.assertEqual(call.call_type, 'whatsapp')
+        self.assertEqual(self.env['connect.channel'].search([('sid', '=', 'wa-call')]).call_type, 'whatsapp')
         self.assertEqual(call.partner, self.contact)
         with self.assertRaises(AccessError):
             call.with_user(self.actor.user).write({'telnyx_wa_kind': False})
@@ -127,6 +129,7 @@ class TestWhatsAppCalling(TelnyxTestCommon):
         with patch.object(type(self.calls), 'register_call'):
             call = self.calls.sudo().browse(self.calls._on_telnyx_call_status(request))
         self.assertEqual(call.telnyx_wa_kind, 'shared')
+        self.assertEqual(call.call_type, 'phone')
         self.status = 'denied'
         wiz = self.wizard()
         wiz.action_check_voice_permission()

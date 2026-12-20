@@ -109,13 +109,15 @@ class Channel(models.Model):
         return response
 
     @api.model
-    def _on_telnyx_call_status(self, params):
+    def _on_telnyx_call_status(self, params, *, byon=False):
         """Telnyx TeXML webhook adapter: map params and delegate to core."""
         debug(
             self,
             'On channel status: %s' % format_telnyx_debug_payload(params),
         )
         generic = self._map_telnyx_params(params)
+        if byon and self.env['connect.call']._telnyx_signed_event():
+            generic['call_type'] = 'whatsapp'
         current = self.sudo().search([('sid', '=', generic['sid'])], limit=1)
         status = generic['status']
         progress = {'queued': 0, 'initiated': 1, 'ringing': 2, 'in-progress': 3}

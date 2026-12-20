@@ -2248,14 +2248,19 @@ On the existing sender, only Connect administrators can select a published
 company to own the flow. Verify the bound account, enabled calling, BYON connection,
 exact active TeXML POST URLs and absence of a SIP subdomain, fallback, ordinary
 DID or shared ordinary connection. A protected stamp binds these settings to the
-installation, account, sender identity and flow. Changed identities, an incomplete
-review and neutralization invalidate it. No carrier mutation.
+installation, account, webhook verification key, sender identity and flow.
+Changed identities, an incomplete review and neutralization invalidate it.
+Require the owning company to clear or replace the flow or delete its sender.
+No carrier mutation.
 
 Require signed unambiguous forms on `/telnyx/webhook/whatsapp/voice` and
 `/telnyx/webhook/whatsapp/status`. Reject mismatched account, connection,
 direction, parties and pre-existing unrelated roots before call creation.
 Serialize new roots on the sender, assign the published flow's company before
 matching the contact and mark the original channel as inbound WhatsApp.
+Set the shared `call_type` to `whatsapp` before registration even when
+progress arrives first. Preselect this type for a WhatsApp originator too.
+Keep the default `phone` for dual-use lines and classify those separately.
 Only one voice request enters the flow. Store the connection and flow privately
 on the channel. A matching status can still end a call after a local pause.
 The routing path makes no provider configuration reads over the network.

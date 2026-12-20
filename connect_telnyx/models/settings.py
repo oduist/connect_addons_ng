@@ -520,7 +520,7 @@ class Settings(models.Model):
                 detail = (
                     body.get("errors") or body.get("detail")
                     or body.get("message") or body.get("error")
-                )
+                ) if isinstance(body, dict) else None
             except ValueError:
                 detail = None
             raise ValidationError(
@@ -1032,6 +1032,7 @@ class Settings(models.Model):
                     "technical_direction": "outbound-api",
                     "telnyx_origin_company_id": company.id,
                     "telnyx_wa_kind": 'outbound' if voice else False,
+                    "call_type": 'whatsapp' if voice else 'phone',
                     "telnyx_agenda_source": agenda,
                     "telnyx_capture_policy": policy,
                     "telnyx_redaction_scope": redaction,

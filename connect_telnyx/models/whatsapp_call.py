@@ -68,7 +68,7 @@ class Sender(models.Model):
             raise UserError(MISSING)
         path = 'whatsapp/phone_numbers/%s/calling_settings' % quote(self.number, safe='')
         reply = settings._telnyx_api_request('GET', path, timeout=6)
-        data = reply.get('data') if isinstance(reply, dict) else None
+        data = reply.get('data') if isinstance(reply, dict) and not reply.get('errors') else None
         if (not isinstance(data, dict) or data.get('phone_number') != self.number
                 or type(data.get('enabled')) is not bool):
             raise UserError(UNAVAILABLE)

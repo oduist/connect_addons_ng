@@ -44,9 +44,21 @@ class Sender(models.Model):
             raise AccessError(CONFIG)
         return super().create(vals_list)
 
+    def _require_route_owner(self):
+        if not self.env.su and any(
+                row.byon_flow_id.designer_company_id != self.env.company
+                for row in self.sudo().filtered('byon_flow_id')):
+            raise AccessError(UNAVAILABLE)
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_owned_route(self):
+        self._require_route_owner()
+
     def write(self, vals):
         if REVIEW.intersection(vals):
             raise AccessError(CONFIG)
+        if 'byon_flow_id' in vals:
+            self._require_route_owner()
         changed = SETUP.intersection(vals)
         if changed:
             for row in self.sudo().filtered('byon_stamp'):
@@ -74,14 +86,15 @@ class Sender(models.Model):
         version = flow.published_version_id
         company = flow.designer_company_id
         account = settings.get_param('telnyx_account_sid')
-        if (not connection or not account or not self.calling_enabled or self.number_id
+        key = settings.get_param('telnyx_public_key')
+        if (not connection or not account or not key or not self.calling_enabled or self.number_id
                 or not company.active or not version or version.company_id != company
                 or version.state != 'published' or version.flow_id != flow
                 or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'
                 or not E164.fullmatch(self.number or '') or self._byon_has_did()):
             return False
         return tools.hmac(self.sudo().env, 'connect.telnyx.whatsapp.byon', (
-            settings._telnyx_installation_key(), account, self.id, self.number, self.phone_number_id,
+            settings._telnyx_installation_key(), account, key, self.id, self.number, self.phone_number_id,
             self.waba_id, connection, company.id, flow.id))
 
     @api.depends('byon_flow_id', 'byon_flow_id.published_version_id', 'byon_stamp', 'byon_connection',
@@ -212,7 +225,7 @@ class Sender(models.Model):
                 return REJECT
             if progress:
                 # A hangup must close the original call even after the administrator has paused the route.
-                calls._on_telnyx_call_status(params)
+                calls._on_telnyx_call_status(dict(params, Caller=caller, Called=number))
                 return ''
         if not CONNECTION.fullmatch(connection or ''):
             return REJECT

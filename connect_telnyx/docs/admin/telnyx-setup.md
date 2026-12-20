@@ -2470,8 +2470,10 @@ porting, outgoing caller ID or Meta call permission is implied.
    [reads the connection](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-connection-id-for-a-whatsapp-calling-byon-number).
    Wait for changes to propagate before rechecking. If checks fail the route stays
    paused. No Telnyx settings are changed. **Pause inbound** blocks new calls locally.
-5. After a portal change, recheck the application and pilot with a consenting caller.
-   Confirm the flow, company, **WhatsApp inbound** filter and completed duration.
+5. After a portal change or webhook key rotation, recheck the application and
+   pilot with a consenting caller. Switch to the company that owns the flow
+   before changing or clearing the selection. Confirm the flow, company,
+   **WhatsApp** call type, **WhatsApp inbound** filter and completed duration.
    An unexpected or missing connection ID on a new call blocks routing. Confirm the
    signed request fields on your account before moving customer traffic.
 

@@ -303,7 +303,7 @@ class Call(models.Model):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
         # Channel processing via Telnyx adapter → core
-        channel = self.env['connect.channel']._on_telnyx_call_status(params)
+        channel = self.env['connect.channel']._on_telnyx_call_status(params, byon=bool(byon_company))
         if not channel:
             logger.error('No channel returned from _on_telnyx_call_status!')
             return False

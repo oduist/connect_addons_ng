@@ -97,7 +97,8 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         self.assertEqual(self.sender.byon_status, 'paused')
 
     def test_recheck_pauses_drift_instead_of_trusting_last_success(self):
-        for problem in ('missing', 'changed', 'fallback', 'sip', 'ordinary', 'status', 'aborted', 'owner'):
+        for problem in ('missing', 'changed', 'fallback', 'sip', 'ordinary', 'status', 'aborted',
+                        'owner', 'malformed', 'partial', 'disabled'):
             self.api.side_effect = inventory
             self.assertIs(self.sender.action_check_byon(), True)
 
@@ -121,6 +122,12 @@ class TestWhatsAppRouting(TelnyxTestCommon):
                     raise UserError('confidential')
                 if problem == 'owner' and path == 'whoami':
                     response['data']['organization_id'] = 'different-account'
+                if problem == 'malformed' and path == 'whoami':
+                    return ['invalid']
+                if problem == 'partial' and path == 'whoami':
+                    return {'data': ['invalid']}
+                if problem == 'disabled' and path.endswith('/calling_settings'):
+                    response['errors'] = [{'detail': 'confidential'}]
                 return response
 
             self.api.side_effect = carrier
@@ -130,6 +137,27 @@ class TestWhatsAppRouting(TelnyxTestCommon):
             self.assertFalse(self.sender.byon_stamp)
             self.assertFalse(self.sender.byon_connection)
             self.assertIn('Reject', self.hook._byon_event(event(), progress=False))
+
+    def test_key_rotation_requires_review_before_a_new_call(self):
+        self.sender.action_check_byon()
+        self.settings.set_param('telnyx_public_key', base64.b64encode(b'b' * 32).decode())
+        self.assertIn('Reject', self.hook._byon_event(event(), progress=False))
+        self.assertFalse(self.env['connect.channel'].search_count([('sid', '=', event()['CallSid'])]))
+        self.assertIs(self.sender.action_check_byon(), True)
+        self.assertIn('Gather', str(self.hook._byon_event(event(), progress=False)))
+
+    def test_progress_can_classify_the_root_before_the_menu(self):
+        self.sender.action_check_byon()
+        self.hook._byon_event(event(CallStatus='in-progress'), progress=True)
+        leg = self.env['connect.channel'].search([('sid', '=', event()['CallSid'])]).ensure_one()
+        call = leg.call
+        self.assertEqual((leg.call_type, call.call_type), ('whatsapp', 'whatsapp'))
+        self.assertFalse(leg.telnyx_wa_started)
+        self.assertIn('Gather', str(self.hook._byon_event(event(), progress=False)))
+        self.assertEqual(leg.call, call)
+        self.assertEqual(leg.status, 'in-progress')
+        self.assertTrue(leg.telnyx_wa_started)
+        self.assertIn('Hangup', self.hook._byon_event(event(), progress=False))
 
     def test_signed_root_routes_once_and_can_end_after_pause(self):
         self.sender.action_check_byon()
@@ -144,7 +172,9 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         self.sender.with_user(self.admin).action_pause_byon()
         self.assertIn('Reject', self.hook._byon_event(event('paused'), progress=False))
         end = {'CallSid': leg.sid, 'AccountSid': ACCOUNT, 'CallStatus': 'completed', 'CallDuration': '14'}
-        self.hook._byon_event(end, progress=True)
+        self.hook._byon_event(dict(end, CallerId='display label'), progress=True)
+        self.assertEqual(leg.caller, CUSTOMER)
+        self.assertEqual((leg.call_type, leg.call.call_type), ('whatsapp', 'whatsapp'))
         self.assertEqual(leg.status, 'completed')
         self.assertEqual(leg.duration, 14)
         self.assertEqual(leg.call.telnyx_wa_kind, 'inbound')
@@ -183,6 +213,12 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         second = self.env['res.company'].create({'name': 'WhatsApp other company'})
         with self.assertRaises(AccessError):
             self.sender.with_company(second).action_check_byon()
+        self.admin.company_ids = [(4, second.id)]
+        other = self.sender.with_user(self.admin).with_company(second)
+        with self.assertRaises(AccessError):
+            other.write({'byon_flow_id': False})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            other.unlink()
         self.api.assert_not_called()
 
 
@@ -235,5 +271,6 @@ class TestWhatsAppRouteHttp(HttpCase):
         self.env.invalidate_all()
         self.assertEqual(leg.status, 'completed')
         self.assertEqual(leg.duration, 17)
+        self.assertEqual((leg.call_type, leg.call.call_type), ('whatsapp', 'whatsapp'))
         self.assertEqual(leg.call.telnyx_wa_kind, 'inbound')
         self.assertEqual(leg.call.routing_company_id, self.env.company)

@@ -153,3 +153,9 @@ while a caller waits. A changed binding, mismatched caller, local number
 collision or inconclusive recheck blocks new calls on this route. Portal
 changes require another review. The portal owner must keep the application
 dedicated after verification.
+
+Bind the review to the webhook verification key too. Only the company
+that owns the selected flow can clear or replace it. The verified root
+and a server-originated WhatsApp call can set the shared ledger type
+before registration. A dual-use DID cannot supply this evidence. Keep
+the default type there and expose the ambiguity on the Telnyx tab.

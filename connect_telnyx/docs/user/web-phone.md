@@ -713,9 +713,11 @@ Only **Permitted now** enables **Call via WhatsApp**. Confirm within two minutes
 rings first. If permission has changed the call is blocked. There is no automatic telephone fallback.
 If the result is uncertain, ask an administrator to check Telnyx before making another attempt.
 
-The Telnyx page on the call shows **WhatsApp voice** for outgoing WhatsApp calls. **Shared phone and
-WhatsApp line** identifies an incoming route that accepts both. It does not identify which app the
-caller used. Normal redial and phone buttons use your usual telephone route.
+The call log shows **WhatsApp** as the call type for calls you start through
+WhatsApp and incoming calls on a dedicated WhatsApp route. A shared line keeps
+the default **Phone** type. On its Telnyx tab, **Shared phone and WhatsApp line**
+means the caller could have used either route. Normal redial and phone buttons
+use your usual telephone route.
 
 Use the **WhatsApp inbound** filter for calls through a dedicated external
 WhatsApp route. These calls use the published flow selected by your administrator.
