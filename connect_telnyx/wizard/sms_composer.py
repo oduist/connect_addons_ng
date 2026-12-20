@@ -20,17 +20,25 @@ class SendSMS(models.TransientModel):
     telnyx_text_warning = fields.Char(compute='_compute_telnyx_text_warning')
     telnyx_text_blocked = fields.Boolean(compute='_compute_telnyx_text_warning')
     telnyx_can_attach = fields.Boolean(compute='_compute_telnyx_pool')
+    telnyx_provider_missing = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool_available = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool = fields.Boolean('Use sticky sender pool')
 
     @api.depends_context('uid', 'company', 'allowed_company_ids')
-    @api.depends('telnyx_can_attach', 'comment_single_recipient', 'res_model', 'res_id',
+    @api.depends('telnyx_can_attach', 'telnyx_provider_missing', 'comment_single_recipient', 'res_model', 'res_id',
                  'recipient_single_number_itf', 'recipient_single_number')
     def _compute_telnyx_text_warning(self):
         for wizard in self:
             wizard.telnyx_text_warning = False
             wizard.telnyx_text_blocked = False
-            if not wizard.telnyx_can_attach or not wizard.comment_single_recipient:
+            if not wizard.comment_single_recipient:
+                continue
+            if wizard.telnyx_provider_missing:
+                wizard.telnyx_text_blocked = True
+                wizard.telnyx_text_warning = (
+                    'Choose a messaging provider for your account under Connect → Users before sending.')
+                continue
+            if not wizard.telnyx_can_attach:
                 continue
             if not (wizard.recipient_single_number_itf or '').strip():
                 wizard.telnyx_text_blocked = True
@@ -61,9 +69,11 @@ class SendSMS(models.TransientModel):
     @api.depends_context('uid', 'company')
     def _compute_telnyx_pool(self):
         try:
-            telnyx = self.env['connect.settings']._get_message_provider() == 'telnyx'
+            selected = self.env['connect.settings']._get_message_provider()
         except UserError:
-            telnyx = False
+            selected = False
+        self.telnyx_provider_missing = not selected and self.env.user.has_group(USER)
+        telnyx = selected == 'telnyx'
         profile = self.env['connect.telnyx.sms.profile']._current() if telnyx else False
         self.telnyx_can_attach = telnyx
         self.telnyx_pool_available = bool(profile and profile.offer_pool and profile._pool_ready())

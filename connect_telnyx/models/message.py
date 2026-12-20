@@ -549,19 +549,22 @@ class ConnectMessage(models.Model):
                 raise ValidationError('Start a new message using the SMS composer.')
             if rec.telnyx_operator_request or rec.telnyx_service_call_id:
                 raise ValidationError('Review the original conversation before sending another message.')
-            if provider != 'telnyx' and rec.telnyx_sms_profile_sid:
+            if provider and provider != 'telnyx' and rec.telnyx_sms_profile_sid:
                 raise ValidationError('Select the original messaging provider before retrying.')
+            if (provider == 'telnyx' and rec.status in ['failed'] + FAILED_STATUSES
+                    and (rec.message_type != 'sms' or rec.num_media)):
+                raise ValidationError('Resend this message from its original channel composer.')
 
     def action_retry(self):
+        if not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self):
+            self._check_retry_provider(False)
+            return super().action_retry()
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super().action_retry()
         self._check_retry_provider('telnyx')
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue
-            if rec.message_type != 'sms' or rec.num_media:
-                raise ValidationError(
-                    'Resend this message from its original channel composer.')
             try:
                 self.env['connect.message'].send(
                     recipient=rec.to_number,

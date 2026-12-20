@@ -76,6 +76,31 @@ class TestTelnyxMessaging(TelnyxTestCommon):
                     receipt.action_retry()
                 send.assert_not_called()
 
+    def test_select_provider_before_sending_and_ignore_non_failed_retries(self):
+        partner = self.env['res.partner'].create({'name': 'Routing example', 'phone': '+12025550129'})
+        receipt = self.env['connect.message'].sudo().create({
+            'from_number': partner.phone, 'to_number': '+12025550130', 'status': 'received'})
+        with patch.object(type(self.settings), '_get_message_provider', side_effect=UserError('Choose first.')):
+            self.assertTrue(receipt.action_retry())
+            wizard = self.env['sms.composer'].create({
+                'res_model': 'res.partner', 'res_id': partner.id, 'number_field_name': 'phone',
+                'composition_mode': 'comment', 'body': 'Choose a provider'})
+            self.assertIn('messaging provider', wizard.telnyx_text_warning)
+            self.assertTrue(wizard.telnyx_text_blocked)
+            self.assertFalse(wizard._list_all_numbers())
+            with self.assertRaisesRegex(UserError, 'Choose first'):
+                wizard.action_send_sms()
+
+    def test_mixed_retry_batch_validates_all_rows_before_first_delivery(self):
+        messages = self.env['connect.message'].sudo()
+        vals = {'status': 'failed', 'message_type': 'sms', 'from_number': '+12025550125',
+                'to_number': '+12025550126', 'body': 'Ordinary SMS'}
+        batch = messages.create([vals, dict(vals, message_type='mms', num_media=1)])
+        with patch.object(type(messages), 'send') as send:
+            with self.assertRaisesRegex(ValidationError, 'original channel'):
+                batch.with_user(self.sender.user).action_retry()
+            send.assert_not_called()
+
     def test_repeated_inbound_event_routes_once_as_webhook_user(self):
         message = self.env['connect.message'].with_user(
             self.env.ref('connect.user_connect_webhook'))

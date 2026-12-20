@@ -13,7 +13,8 @@ Use the **SMS composer** and check **To** and **From** before sending.
 Changing a single recipient's number in the composer applies to this
 message only. Clearing it stops the send. When Telnyx is also installed,
 the sender list follows the messaging provider selected on your Connect
-user. If you change providers, review the sender again. A receipt linked
+user. Leave **From** empty to use your caller ID. If you change providers,
+review the sender again. A receipt linked
 to a Twilio account cannot be retried through Telnyx.
 
 Incoming SMS arrive on the

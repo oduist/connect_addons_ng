@@ -7,7 +7,9 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
                 <field name="twilio_can_send_sms" invisible="1"/>
-                <field name="outgoing_callerid" string="From" invisible="not twilio_can_send_sms"/>
+                <group invisible="not twilio_can_send_sms">
+                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID"/>
+                </group>
             </xpath>
         </field>
     </record>

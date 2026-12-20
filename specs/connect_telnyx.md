@@ -386,6 +386,8 @@ and Twilio check the receipt batch before any retry. Masked, pooled, MMS,
 operator and service media receipts cannot become regular SMS retries.
 Receipts with an identified messaging profile cannot be retried through
 the other provider.
+Retry checks the entire batch, including media type, before the first
+send. Ordinary non-failed messages require no transport selection.
 
 The webhook reads routing configuration with elevated privileges without
 granting the webhook group model access. It ignores previously saved inbound
@@ -732,6 +734,8 @@ ORM and recheck the selected sender on submit. A Telnyx pool, attached
 files or previous submission prevents sending the draft through another
 provider. The Telnyx composer retains control of SMS and MMS when both
 Telnyx and Twilio are installed.
+The computed `telnyx_provider_missing` flag prevents submission of an
+ambiguous single-recipient draft and guides users to the provider setting.
 
 ### whatsapp_composer.py - `connect.telnyx.whatsapp_composer` (ADR-033)
 

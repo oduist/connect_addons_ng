@@ -415,11 +415,12 @@ class ConnectMessage(models.Model):
 
     def _check_retry_provider(self, provider):
         super()._check_retry_provider(provider)
-        if provider != 'twilio' and any(rec.account_sid or rec.messaging_service_sid for rec in self):
+        if provider and provider != 'twilio' and any(rec.account_sid or rec.messaging_service_sid for rec in self):
             raise ValidationError('Select the original messaging provider before retrying.')
 
     def action_retry(self):
-        if self.env['connect.settings']._get_message_provider() != 'twilio':
+        if (not any(rec.status == 'failed' for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'twilio'):
             return super().action_retry()
         self._check_retry_provider('twilio')
         for rec in self:

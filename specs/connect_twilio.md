@@ -674,7 +674,7 @@ twice and no URL carrying one can validate (ADR-059).
 | Field | Type | Notes |
 |-------|------|-------|
 | `outgoing_callerid` | Selection | Readable numbers for the current messaging provider, checked again before sending |
-| `twilio_can_send_sms` | Boolean | Computed per user to show the Twilio selector only for the chosen transport |
+| `twilio_can_send_sms` | Boolean | Computed per user to show the labeled From group only for the chosen transport |
 
 **Methods:**
 
