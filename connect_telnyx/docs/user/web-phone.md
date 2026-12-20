@@ -508,8 +508,11 @@ The **AI intake** section on a recording shows the topic and any confirmed
 product, quantity, date, outcome and next step. Verify the values before
 acting on them. A requested date does not reserve a calendar slot.
 
-Open **Telnyx → AI Call Quality** to review your calls. Filter by loops,
-errors, timeouts, unlinked assistants or failed tasks, or group by version.
+Open **Telnyx → AI Call Quality** to review your calls. Choose a row to
+see **AI voice quality** and **Response times and turns** above the call
+details. The regular Calls list keeps this information on the **Telnyx**
+tab. Filter by loops, errors, timeouts, unlinked assistants or failed tasks.
+Group by version or enable **Version** in the list's column selector.
 **First** shows time to first speech. P50 (median) and P95
 measure response time in milliseconds within one call. A high P95 can
 reveal a slow reply even when most replies were fast. Open the call for

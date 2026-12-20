@@ -34,7 +34,7 @@
         <field name="inherit_id" ref="connect_telnyx.view_telnyx_quality_list"/>
         <field name="arch" type="xml">
             <field name="telnyx_quality_callback" position="after">
-                <field name="telnyx_quality_booking" optional="show" widget="badge"
+                <field name="telnyx_quality_booking" width="120px" optional="show" widget="badge"
                        decoration-success="telnyx_quality_booking == 'done'"
                        decoration-muted="telnyx_quality_booking == 'canceled'"/>
             </field>
@@ -47,7 +47,7 @@
         <field name="arch" type="xml">
             <xpath expr="//div[@name='quality_callback']" position="after">
                 <label for="telnyx_quality_booking" groups="connect.group_user" invisible="not telnyx_quality_booking"/>
-                <div class="o_row" groups="connect.group_user" invisible="not telnyx_quality_booking">
+                <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" invisible="not telnyx_quality_booking">
                     <field name="telnyx_quality_booking" widget="badge" decoration-success="telnyx_quality_booking == 'done'"/>
                     <button name="action_telnyx_quality_booking" type="object" string="View appointment" class="btn-link"/>
                 </div>

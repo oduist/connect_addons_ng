@@ -1,6 +1,8 @@
 import json
 from unittest.mock import patch
 
+from lxml import etree
+
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
@@ -91,6 +93,20 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         self.assertFalse(self.call.summary)
         with self.assertRaises(AccessError):
             recording.telnyx_intake = {}
+
+    def test_report_opens_with_quality_first_without_changing_normal_calls(self):
+        action = self.env.ref('connect_telnyx.action_telnyx_quality')
+        detail = self.env.ref('connect_telnyx.view_telnyx_quality_detail')
+        self.assertEqual(action.views, [(self.env.ref('connect_telnyx.view_telnyx_quality_list').id, 'list'),
+                                        (detail.id, 'form')])
+        calls = self.call.with_user(self.owner)
+        report = etree.fromstring(calls.get_view(detail.id, 'form')['arch'])
+        regular = etree.fromstring(calls.get_view(self.env.ref('connect.view_connect_call_form').id, 'form')['arch'])
+        self.assertTrue(report.xpath("//sheet/group[1][@name='telnyx_quality_report']"))
+        self.assertEqual(len(report.xpath("//field[@name='telnyx_ai_task']")), 1)
+        self.assertTrue(report.xpath("//sheet/group[1]//button[@name='action_telnyx_quality_callback']"))
+        self.assertTrue(regular.xpath("//page[@name='telnyx']//field[@name='telnyx_ai_task']"))
+        self.assertFalse(regular.xpath("//sheet/group[1][@name='telnyx_quality_report']"))
 
     def test_quality_exact_call_version_and_reader_scope(self):
         with patch.object(Settings, '_telnyx_api_request', autospec=True, return_value={'data': self.quality}) as api:
