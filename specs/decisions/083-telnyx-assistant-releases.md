@@ -43,3 +43,20 @@ The observed creation timestamp was shared by all versions of an assistant.
 Neither that timestamp nor lexical ID order identifies its main version.
 Verify the current main version separately before a traffic change, with
 dynamic variable callbacks disabled.
+
+## Keep single-version routes intact
+
+An active messaging profile and strict transfer acceptance both require
+one deployed version. A protected recording route must not start serving
+an older unprotected version. Check these constraints in both directions
+when proposing traffic changes, including the remote main and candidate
+metadata. Serialize rollout changes and profile preparation or attachment
+on the same assistant row. Two different tests do not share a test lock.
+Always allow a verified existing split to be ended. External edits in
+the provider portal still require coordination.
+
+For quality comparison, open the existing call report with the current
+catalog's main and selected version IDs in the scope of one linked
+assistant. Keep call and document record rules and do not infer a match
+from a reused version label, a historic unlinked call or an unrelated
+assistant. A report view must not trigger any provider request.

@@ -40,6 +40,31 @@ def admin(record):
     return settings
 
 
+def _single_version(payload):
+    """A single approved configuration serves live messaging and sensitive voice routes."""
+    features = payload.get('enabled_features') or []
+    phone = payload.get('telephony_settings') or {}
+    tools_list = payload.get('tools') or []
+    if (not isinstance(features, list) or 'messaging' in features
+            or not isinstance(phone, dict) or not isinstance(tools_list, list)):
+        return True
+    recording = phone.get('recording_settings') or {}
+    if not isinstance(recording, dict) or recording.get('redaction'):
+        return True
+    for tool in tools_list:
+        if not isinstance(tool, dict):
+            return True
+        if tool.get('type') != 'transfer':
+            continue
+        transfer = tool.get('transfer')
+        if not isinstance(transfer, dict):
+            return True
+        acceptance = transfer.get('warm_transfer_acceptance') or {}
+        if not isinstance(acceptance, dict) or acceptance.get('enabled') or acceptance.get('require_acceptance'):
+            return True
+    return False
+
+
 class Assistant(models.Model):
     _inherit = 'connect.telnyx.ai_assistant'
 
@@ -73,6 +98,8 @@ class Assistant(models.Model):
                 'voice': (voice.get('voice') or '')[:150],
                 'catalog_position': position,
             }
+            if fingerprint:
+                catalog[key]['single_version'] = _single_version(v)
             if key == fingerprint:
                 # The provider can edit an existing version. Never persist its raw tools.
                 catalog[key]['stamp'] = tools.hmac(self.sudo().env, 'connect.telnyx.test.version', (
@@ -80,7 +107,16 @@ class Assistant(models.Model):
                     json.dumps(v, sort_keys=True, separators=(',', ':'), allow_nan=False)))
         return catalog
 
-    def _release_main(self, catalog):
+    def _lock_release(self):
+        self.ensure_one()
+        self.check_access('write')
+        self.flush_recordset()
+        self.env.cr.execute('SELECT id FROM connect_telnyx_ai_assistant WHERE id=%s FOR UPDATE', [self.id])
+        if not self.env.cr.fetchone():
+            raise UserError('This assistant no longer exists.')
+        self.invalidate_recordset()
+
+    def _release_main(self, catalog, *, rollout=False):
         settings = admin(self)
         sid = identifier(self.sid)
         main = self._unwrap(settings._telnyx_api_request(
@@ -88,6 +124,8 @@ class Assistant(models.Model):
         if (not isinstance(main, dict) or main.get('id') != sid
                 or identifier(main.get('version_id')) not in catalog):
             raise ValidationError('The main version does not match the catalog. Refresh versions.')
+        if rollout and _single_version(main):
+            raise UserError('The deployed assistant requires a single version. Check messaging, transfers and redaction.')
         return main['version_id']
 
     def action_refresh_versions(self):
@@ -154,6 +192,25 @@ class AIVersion(models.Model):
         admin(self)
         return {'type': 'ir.actions.act_window', 'name': 'Test assistant version',
                 'res_model': TEST, 'view_mode': 'form', 'context': {'default_version_id': self.id}}
+
+    def action_compare_quality(self):
+        self.ensure_one()
+        self.check_access('read')
+        if not self.env.su and not self.env.user.has_group(ADMIN):
+            raise AccessError('Only Connect administrators compare assistant versions.')
+        main = self.search([('assistant_id', '=', self.assistant_id.id),
+                            ('assistant_sid', '=', self.assistant_sid),
+                            ('active', '=', True), ('is_main', '=', True)], limit=2)
+        if self.assistant_id.sid != self.assistant_sid or len(main) != 1:
+            raise UserError('Refresh the version catalog before comparing quality.')
+        action = self.env['ir.actions.actions']._for_xml_id('connect_telnyx.action_telnyx_quality')
+        action.update({
+            'name': self.env._('Call quality · %s', self.assistant_id.name),
+            'domain': [('telnyx_quality_at', '!=', False), ('telnyx_ai_assistant', '=', self.assistant_id.id),
+                       ('telnyx_ai_version', 'in', (main | self).mapped('sid'))],
+            'context': {'search_default_version': 1},
+        })
+        return action
 
 
 class AITest(models.Model):
@@ -366,6 +423,11 @@ class AITest(models.Model):
         self._record_run(result)
         return True
 
+    def action_compare_quality(self):
+        self.ensure_one()
+        self.check_access('read')
+        return self.version_id.action_compare_quality()
+
     def _traffic_path(self):
         return 'ai/assistants/%s/canary-deploys' % identifier(self.version_id.assistant_sid)
 
@@ -383,8 +445,14 @@ class AITest(models.Model):
         settings = self._lock()
         if not self.rollout_eligible:
             raise UserError('A passed, directly confirmed version test and no active rollout are required.')
+        self.assistant_id._lock_release()
+        if (self.assistant_id._redaction() or self.assistant_id.require_transfer_acceptance
+                or self.assistant_id._messaging_profile().state in ('prepared', 'active')):
+            raise UserError('Messaging, strict acceptance and protected recordings require a single version.')
         catalog, _stamp = self._checked_version()
-        main = self.assistant_id._release_main(catalog)
+        main = self.assistant_id._release_main(catalog, rollout=True)
+        if catalog[main]['single_version'] or catalog[self.version_id.sid]['single_version']:
+            raise UserError('The main or candidate version requires a single-version route.')
         if self.version_id.sid == main:
             raise UserError('Select a candidate version different from the current main version.')
         if self.assistant_id.version_id and main != self.assistant_id.version_id:
@@ -401,6 +469,7 @@ class AITest(models.Model):
         settings = self._lock()
         if not self.deployment:
             raise UserError('This test has no active rollout.')
+        self.assistant_id._lock_release()
         path = self._traffic_path()
         current = self._owned_deployment(settings._telnyx_api_request('GET', path))
         if current != self.deployment:

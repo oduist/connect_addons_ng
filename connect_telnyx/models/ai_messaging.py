@@ -289,6 +289,7 @@ class Messaging(models.Model):
 
     def action_prepare(self):
         settings = self._admin()
+        self.assistant_id._lock_release()
         plan = self._checked_plan(settings)
         if plan['connected'] or self._prepared(plan):
             raise UserError('This profile is already connected or prepared.')
@@ -303,6 +304,7 @@ class Messaging(models.Model):
 
     def action_connect(self):
         settings = self._admin()
+        self.assistant_id._lock_release()
         plan = self._checked_plan(settings)
         if plan['connected'] or not self._prepared(plan):
             raise UserError('Prepare this assistant on a disconnected profile first.')
@@ -316,6 +318,7 @@ class Messaging(models.Model):
 
     def action_disconnect(self):
         settings = self._admin()
+        self.assistant_id._lock_release()
         sid = identifier(self.assistant_id.sid)
         current = self._profile(settings).get('ai_assistant_id')
         if current != sid:

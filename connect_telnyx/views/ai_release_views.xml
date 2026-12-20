@@ -12,6 +12,7 @@
                 <field name="model_name"/>
                 <field name="voice"/>
                 <button name="action_new_test" type="object" string="New Test" class="btn-primary" invisible="not active"/>
+                <button name="action_compare_quality" type="object" string="Call Quality"/>
                 <field name="active" column_invisible="True"/>
             </list>
         </field>
@@ -23,6 +24,7 @@
             <form create="0" edit="0">
                 <header>
                     <button name="action_new_test" type="object" string="New Test" class="btn-primary" invisible="not active"/>
+                    <button name="action_compare_quality" type="object" string="Call Quality"/>
                 </header>
                 <sheet>
                     <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
@@ -70,6 +72,7 @@
                     <button name="action_close_review" type="object" string="Close Review"
                             invisible="state != 'review'"
                             confirm="Have you checked the test in Telnyx? This closes the local review without canceling any remote test."/>
+                    <button name="action_compare_quality" type="object" string="Call Quality"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,running,passed"/>
                 </header>
                 <sheet>

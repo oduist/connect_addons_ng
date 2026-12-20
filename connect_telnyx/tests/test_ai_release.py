@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
@@ -217,6 +218,47 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
                     self.test.action_refresh_run()
         self.assertFalse(self.test.rollout_eligible)
 
+    def test_rollout_blocks_messaging_redaction_and_mandatory_transfer_acceptance(self):
+        self._pass()
+        for extra in ({'enabled_features': ['telephony', 'messaging']},
+                      {'telephony_settings': {'recording_settings': {'redaction': ['pii']}}},
+                      {'tools': [{'type': 'transfer', 'transfer': {
+                          'warm_transfer_acceptance': {'require_acceptance': True}}}]}):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                    self.catalog, dict(self.main, **extra)]) as check:
+                with self.assertRaisesRegex(UserError, 'single version'):
+                    self.test.action_start_rollout()
+                self.assertEqual([x.args[0] for x in check.call_args_list], ['GET', 'GET'])
+        self.assistant.with_context(skip_telnyx_ai_sync=True).require_transfer_acceptance = True
+        with patch.object(Settings, '_telnyx_api_request') as check:
+            with self.assertRaisesRegex(UserError, 'single version'):
+                self.test.action_start_rollout()
+            check.assert_not_called()
+
+    def test_candidate_with_single_version_requirements_cannot_take_live_traffic(self):
+        self.catalog['data'][0]['enabled_features'] = ['telephony', 'messaging']
+        self._pass()
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[self.catalog, self.main]) as check:
+            with self.assertRaisesRegex(UserError, 'single-version'):
+                self.test.action_start_rollout()
+            self.assertTrue(all(x.args[0] == 'GET' for x in check.call_args_list))
+
+    def test_quality_comparison_scopes_one_assistant_and_both_cached_versions(self):
+        calls = self.env['connect.call'].sudo()
+        data = {'caller': '+12025550129', 'called': '+12025550130', 'direction': 'incoming',
+                'status': 'completed', 'telnyx_ai_assistant': self.assistant.id,
+                'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_version': 'candidate'}
+        rows = calls.create([data, dict(data, telnyx_ai_version='main'),
+                             dict(data, telnyx_ai_version='unrelated'), dict(data, telnyx_quality_at=False),
+                             dict(data, telnyx_ai_assistant=False)])
+        with patch.object(Settings, '_telnyx_api_request') as check:
+            action = self.test.action_compare_quality()
+            self.assertEqual(action['context'], {'search_default_version': 1})
+            self.assertEqual(set(rows.filtered_domain(action['domain']).ids), set(rows[:2].ids))
+            main = self.versions.filtered('is_main').action_compare_quality()
+            self.assertEqual(rows.filtered_domain(main['domain']), rows[1])
+            check.assert_not_called()
+
     def test_admin_only_and_no_forged_results(self):
         employee = self._create_connect_user('release-user').user
         self._grant_group(employee, 'connect.group_user')
@@ -225,6 +267,10 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
                 record.with_user(employee).read(['name'])
         with self.assertRaises(AccessError):
             self.test.with_user(employee).action_run()
+        with self.assertRaises(AccessError):
+            self.test.with_user(employee).action_compare_quality()
+        with self.assertRaises(AccessError):
+            self.version.with_user(employee).action_compare_quality()
         with self.assertRaises(AccessError):
             self.test.state = 'passed'
         with self.assertRaises(AccessError):

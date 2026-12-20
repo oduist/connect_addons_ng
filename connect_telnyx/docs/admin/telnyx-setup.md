@@ -1914,6 +1914,12 @@ visit does not change the provider's assessment.
    Odoo keeps the verdict and rubric statuses. Review the conversation in
    Telnyx. Duplicate the test for another attempt or a different target.
 
+Select **Call Quality** on the test or version to compare actual calls
+for this assistant. The report groups the selected version and the most
+recently refreshed main version by ID. Refresh **Versions** first after
+changing the main version. The report includes only existing quality data.
+It excludes unlinked calls and never starts another test.
+
 ### Recover an interrupted test
 
 Odoo saves the request before contacting Telnyx and confirms the test ID
@@ -1944,6 +1950,11 @@ concurrently in the portal. If a request times out or Odoo reports unexpected
 rules, inspect Telnyx before retrying. Remote changes can survive an Odoo
 transaction failure. Deleting a local test does not delete the provider test.
 Only Connect administrators can access versions, tests and rollouts.
+
+Use a single version for prepared or connected AI messaging, mandatory
+transfer acceptance and protected recordings. Odoo checks the deployed
+assistant and candidate before allowing a traffic split. These checks do
+not prevent ending a previously confirmed rollout.
 
 ## Schedule an assistant call or SMS
 

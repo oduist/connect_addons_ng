@@ -1778,9 +1778,17 @@ later reads. `action_close_review` ends local review as `unverified`.
 Only a direct pass with unchanged configuration can explicitly create a
 limited `canary-deploys` rule. Recheck the live main version first.
 Recovered runs and legacy tests without a stamp cannot start a rollout.
+Check the current and candidate configurations for messaging, recording
+redaction and strict transfer acceptance. Serialize competing changes on
+the assistant row, including messaging profile preparation and connection.
 Only a GET 404 indicates no rule. Check the entire rule and provider
 revision before DELETE. The provider has no atomic compare-and-delete
 here. General assistant synchronization never starts tests or rollouts.
+
+Versions retain `is_main` from the last successful refresh. The
+administrator-only `action_compare_quality` returns the existing report
+grouped by version and scoped to the same linked assistant and selected
+and main versions. It reads no remote data and grants no call access.
 
 ### Scheduled assistant events (ADR-084)
 
