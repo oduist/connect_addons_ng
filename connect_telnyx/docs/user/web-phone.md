@@ -423,6 +423,15 @@ The assistant continues answering until you take over.
 
 ## Your assigned WhatsApp and RCS chats
 
+1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
+   Use **Refresh** to see new messages.
+2. Choose **Take over chat**. Wait for **AI paused** before replying.
+3. Enter a reply and select **Send reply**. WhatsApp requires an open service
+   window. When a receipt replaces the reply box, wait for the next message.
+   Ask an administrator to check uncertain delivery before resending.
+4. Clear any unsent draft and select **Return to AI** when finished.
+   Closing your browser leaves the assistant paused.
+
 You can read, take over, reply to and return only the conversations assigned
 to you in your selected companies. You cannot delete or reassign a chat,
 change the sender or manage the AI profile. An assignment covers one active

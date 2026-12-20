@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mayReply, selectConversation} from '../static/src/components/chat/session.js'
+import {chatRequest, forgetConversation, mayReply, selectConversation} from '../static/src/components/chat/session.js'
 
 const selected = {
     id: 'one', channel: 'WhatsApp', sender: '+12025550060',
@@ -44,4 +44,32 @@ test('a receipt in another tab blocks a duplicate draft until the next turn', ()
         state.draft = 'Retry?'
         assert.ok(!mayReply(state))
     }
+})
+
+test('My Chats sends only a local record ID and cannot route to a provider profile', () => {
+    assert.deepEqual(chatRequest(null, 'list_assistant_chats', []),
+        ['connect.telnyx.ai.chat', 'list_assistant_chats', []])
+    assert.deepEqual(chatRequest(null, 'reply_assistant_chat', [7, 'revision', 'Hello']),
+        ['connect.telnyx.ai.chat', 'reply_assistant_chat', [[7], 'revision', 'Hello']])
+    for (const id of ['carrier-thread', '7', 0, -1, null]) {
+        assert.throws(() => chatRequest(null, 'read_assistant_chat', [id]))
+    }
+    assert.deepEqual(chatRequest(13, 'read_assistant_chat', ['carrier-thread']),
+        ['connect.telnyx.ai.messaging', 'read_assistant_chat', [[13], 'carrier-thread']])
+})
+
+test('revoking an open assignment clears the transcript, draft and stale status', () => {
+    const state = fixture()
+    state.chat.messages = [{text: 'Service request'}]
+    state.notice = 'Reply submitted'
+    state.rows.push({...selected, id: 'two'})
+    forgetConversation(state, 'two')
+    assert.equal(state.draft, 'Friday works')
+    assert.equal(state.chat.messages.length, 1)
+    forgetConversation(state, 'one')
+    assert.deepEqual(state.rows, [])
+    assert.equal(state.chat, null)
+    assert.equal(state.draft, '')
+    assert.equal(state.notice, '')
+    assert.ok(!mayReply(state))
 })

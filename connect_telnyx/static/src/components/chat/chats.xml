@@ -7,7 +7,8 @@
                     <header class="d-flex align-items-center gap-3 mb-3">
                         <div class="me-auto">
                             <h1 class="h3 mb-1" t-esc="name"/>
-                            <span class="text-muted">Active WhatsApp and RCS conversations</span>
+                            <span t-if="profile" class="text-muted">Active WhatsApp and RCS conversations</span>
+                            <span t-else="" class="text-muted">WhatsApp and RCS conversations assigned to you</span>
                         </div>
                         <button class="btn btn-secondary" t-on-click="refresh" t-att-disabled="state.pending">
                             <i t-attf-class="fa fa-refresh me-2 {{ state.pending ? 'fa-spin' : '' }}" aria-hidden="true"/>Refresh
@@ -33,7 +34,10 @@
                                     <span t-attf-class="badge rounded-pill {{ row.mode === 'mine' ? 'text-bg-success' : 'text-bg-light' }}" t-esc="labels[row.mode]"/>
                                 </span>
                             </button>
-                            <p t-if="state.loaded and !state.rows.length" class="text-muted px-3">No active chats. Refresh when a customer writes.</p>
+                            <p t-if="state.loaded and !state.rows.length and !state.error" class="text-muted px-3">
+                                <t t-if="profile">No active chats. Refresh when a customer writes.</t>
+                                <t t-else="">No active conversations assigned to you.</t>
+                            </p>
                         </aside>
                         <div class="o_tnx_chat_body" t-if="state.chat">
                             <t t-set="current" t-value="state.chat"/>
@@ -45,8 +49,23 @@
                                 </div>
                                 <button t-if="current.mode === 'ai'" class="btn btn-primary" t-on-click="() => this.mode('mine')"
                                         t-att-disabled="state.pending or state.stale">Take over chat</button>
-                                <button t-if="current.mode === 'mine'" class="btn btn-secondary" t-on-click="() => this.mode('ai')"
+                                <button t-if="current.mode === 'mine' or (profile and current.mode === 'delegated')"
+                                        class="btn btn-secondary" t-on-click="() => this.mode('ai')"
                                         t-att-disabled="state.pending or state.stale or state.draft.trim()">Return to AI</button>
+                            </div>
+                            <div t-if="profile" class="o_tnx_assignment d-flex align-items-center gap-2 flex-wrap px-3 py-2 border-bottom">
+                                <span class="me-auto">
+                                    <t t-if="current.assignee">Assigned to <strong t-esc="current.assignee"/></t>
+                                    <span t-else="" class="text-muted">Unassigned</span>
+                                </span>
+                                <button t-if="current.mode === 'ai'" class="btn btn-sm btn-secondary" t-on-click="chooseOperator"
+                                        t-att-disabled="state.pending or state.stale">
+                                    <t t-if="current.assignee">Reassign</t><t t-else="">Assign chat</t>
+                                </button>
+                                <button t-if="current.assignee" class="btn btn-sm btn-link text-danger"
+                                        t-on-click="() => this.assign(current, false)" t-att-disabled="state.pending">
+                                    Remove assignment
+                                </button>
                             </div>
                             <div class="o_tnx_thread p-3" t-ref="thread" role="log" aria-label="Recent messages">
                                 <p t-if="!current.messages.length" class="text-muted text-center my-4">No recent text messages.</p>
@@ -61,7 +80,8 @@
                             </div>
                             <footer class="border-top p-3">
                                 <span t-if="current.receipt === 'check'" class="text-warning" role="status">
-                                    Check delivery and history in Messages before contacting this customer again.
+                                    <t t-if="profile">Check delivery and history in Messages before contacting this customer again.</t>
+                                    <t t-else="">Ask an administrator to check delivery before contacting this customer again.</t>
                                 </span>
                                 <span t-elif="current.receipt === 'sent'" class="text-muted" role="status">
                                     Reply submitted. Refresh to see the next message.
@@ -75,6 +95,9 @@
                                         <button class="btn btn-primary" t-on-click="send" t-att-disabled="!ready">Send reply</button>
                                     </div>
                                 </t>
+                                <span t-elif="current.mode === 'delegated'" class="text-muted">
+                                    An assigned employee paused AI. Return this chat to AI before assigning it again.
+                                </span>
                                 <span t-elif="current.mode === 'other'" class="text-muted">Another operator has paused AI. This chat is read-only.</span>
                                 <span t-else="" class="text-muted">The assistant is replying. Take over to pause AI for this chat.</span>
                             </footer>

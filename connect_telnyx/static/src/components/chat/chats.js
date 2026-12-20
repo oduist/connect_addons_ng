@@ -1,11 +1,14 @@
 /** @odoo-module **/
 
-import { Component, onMounted, useEffect, useRef, useState } from "@odoo/owl"
+import { Component, onMounted, onWillDestroy, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { _t } from "@web/core/l10n/translation"
 import { useService } from "@web/core/utils/hooks"
 import { Layout } from "@web/search/layout"
-import { mayReply, sameRoute, selectConversation } from "./session"
+import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog"
+import { chatRequest, forgetConversation, mayReply, sameRoute, selectConversation } from "./session"
+
+const CHANGED = "connect_telnyx.chat_assignment"
 
 export class AssistantChats extends Component {
     static template = "connect_telnyx.AssistantChats"
@@ -14,19 +17,42 @@ export class AssistantChats extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.profile = this.props.action.params.profile
-        this.name = this.props.action.params.name
+        this.dialog = useService("dialog")
+        const params = this.props.action.params || {}
+        this.profile = params.profile
+        this.operatorDomain = params.operatorDomain
+        this.name = this.profile ? params.name : _t("My Chats")
+        this.generation = 0
         this.state = useState({
             rows: [], chat: null, pending: false, loaded: false, stale: false,
             draft: "", error: "", notice: "", warning: false,
         })
-        this.labels = {ai: _t("Assistant"), mine: _t("You"), other: _t("Another operator")}
+        this.labels = {
+            ai: _t("Assistant"), mine: _t("You"), other: _t("Another operator"),
+            delegated: _t("Assigned operator"),
+        }
         this.roles = {assistant: _t("Assistant"), user: _t("Customer"), operator: _t("Operator")}
         this.time = new Intl.DateTimeFormat(undefined, {hour: "2-digit", minute: "2-digit"})
         const thread = useRef("thread")
         useEffect(() => {
             if (thread.el) thread.el.scrollTop = thread.el.scrollHeight
         }, () => [this.state.chat?.messages])
+        if (!this.profile) {
+            const bus = useService("bus_service")
+            const changed = ({id, removed}) => {
+                if (removed) {
+                    this.generation++
+                    forgetConversation(this.state, id)
+                }
+                if (this.state.pending) this.refreshPending = true
+                else this.refresh()
+            }
+            bus.subscribe(CHANGED, changed)
+            onWillDestroy(() => bus.unsubscribe(CHANGED, changed))
+            useExternalListener(document, "visibilitychange", () => {
+                if (!document.hidden) this.checkAccess()
+            })
+        }
         onMounted(() => this.refresh())
     }
 
@@ -34,8 +60,46 @@ export class AssistantChats extends Component {
         return mayReply(this.state)
     }
 
-    rpc(method, ...args) {
-        return this.orm.call("connect.telnyx.ai.messaging", method, [[this.profile], ...args])
+    async rpc(method, ...args) {
+        const generation = this.generation
+        const result = await this.orm.call(...chatRequest(this.profile, method, args))
+        if (generation !== this.generation) throw new Error("Chat assignment changed")
+        return result
+    }
+
+    async checkAccess() {
+        const ids = this.state.rows.map(row => row.id)
+        if (!ids.length) return
+        let current = []
+        try {
+            current = await this.orm.search("connect.telnyx.ai.chat", [["id", "in", ids]])
+        } catch {
+            // Clear previous customer details if local access cannot be verified.
+        }
+        for (const id of ids) {
+            if (!current.includes(id)) {
+                this.generation++
+                forgetConversation(this.state, id)
+            }
+        }
+    }
+
+    chooseOperator() {
+        const chat = this.state.chat
+        if (!this.profile || !chat || this.state.pending || this.state.stale) return
+        this.dialog.add(SelectCreateDialog, {
+            title: _t("Assign chat to a Connect user"), resModel: "res.users",
+            domain: this.operatorDomain, noCreate: true, multiSelect: false,
+            onSelected: ([id]) => this.assign(chat, id),
+        })
+    }
+
+    async assign(chat, userId) {
+        if (!this.profile || this.state.chat !== chat || this.state.stale) return
+        return this.run(async () => {
+            await this.rpc("assign_assistant_chat", chat.id, chat.revision, userId, chat.assignee_id)
+            await this.read(chat.id)
+        })
     }
 
     async run(work) {
@@ -50,10 +114,18 @@ export class AssistantChats extends Component {
             s.stale = false
         } catch (error) {
             s.stale = true
+            if (!this.profile) {
+                selectConversation(s, null)
+                s.rows = []
+            }
             s.error = error.data?.name === "odoo.exceptions.UserError" && error.data.message ||
                 _t("The chat could not be verified. Refresh before continuing.")
         } finally {
             s.pending = false
+            if (this.refreshPending) {
+                this.refreshPending = false
+                this.refresh()
+            }
         }
     }
 
@@ -111,16 +183,19 @@ export class AssistantChats extends Component {
         return this.run(async () => {
             const {id, revision} = s.chat
             s.warning = true
-            s.notice = _t("If delivery is uncertain, check Messages before sending again.")
+            s.notice = this.profile ? _t("If delivery is uncertain, check Messages before sending again.") :
+                _t("If delivery is uncertain, ask a Connect administrator before sending again.")
             const result = await this.rpc("reply_assistant_chat", id, revision, s.draft.trim())
             s.draft = ""
             if (result.status === "sent") {
                 s.warning = false
                 s.notice = _t("Telnyx accepted the reply.")
             } else if (result.status === "history_unconfirmed") {
-                s.notice = _t("Reply accepted. Check the history in Telnyx before returning this chat to AI.")
+                s.notice = this.profile ? _t("Reply accepted. Check the history in Telnyx before returning this chat to AI.") :
+                    _t("Reply accepted. Ask an administrator to verify the history before resuming AI.")
             } else {
-                s.notice = _t("Delivery unconfirmed. Check the receipt in Messages before sending again.")
+                s.notice = this.profile ? _t("Delivery unconfirmed. Check the receipt in Messages before sending again.") :
+                    _t("Delivery unconfirmed. Ask a Connect administrator to check the receipt.")
             }
             await this.read(id)
         })

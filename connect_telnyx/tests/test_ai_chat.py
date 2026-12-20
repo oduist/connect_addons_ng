@@ -388,3 +388,18 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertFalse(self.env['connect.telnyx.ai.chat'].with_user(staff).list_assistant_chats())
         self.assertEqual([(m, path) for m, path, body in self.writes],
                          [('PATCH', 'messaging_profiles/assistant-profile')])
+
+    def test_assignment_events_are_private_and_content_free(self):
+        alice = self._chat_employee('alice_grant_notice')
+        bob = self._chat_employee('bob_grant_notice')
+        with patch.object(type(self.env['bus.bus']), '_sendone') as send:
+            assigned = self._assign(alice)
+            self._assign(bob)
+            assigned.unlink()
+        changes = [c.args for c in send.call_args_list if c.args[1] == 'connect_telnyx.chat_assignment']
+        self.assertEqual([(partner, event) for partner, kind, event in changes], [
+            (alice.partner_id, {'id': assigned.id, 'removed': False}),
+            (alice.partner_id, {'id': assigned.id, 'removed': True}),
+            (bob.partner_id, {'id': assigned.id, 'removed': False}),
+            (bob.partner_id, {'id': assigned.id, 'removed': True}),
+        ])

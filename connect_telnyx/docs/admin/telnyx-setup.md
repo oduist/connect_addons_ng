@@ -1752,8 +1752,11 @@ After checking the history, clear any unsent draft and select **Return to AI**.
 The screen shows up to 30 recent text messages. Closing the page does not
 resume the assistant.
 
-An administrator can assign one live conversation to an active Connect
-user in the profile's company. Assignment leaves AI in control until that
+Select **Assign chat** and choose an active Connect user in the profile’s
+company. Their name appears above the conversation. Use **Reassign** to
+change the employee or **Remove assignment** to withdraw access. The
+employee opens **Telnyx → Messages → My Chats**.
+Assignment leaves AI in control until that
 employee takes over. The employee can read, take, reply and return the
 assigned conversation to AI. Access does not extend to other conversations
 with the same number, configuration or delivery receipts.

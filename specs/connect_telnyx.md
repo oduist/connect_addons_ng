@@ -1655,7 +1655,11 @@ ID. Ordinary channel composers reject connected AI senders before SDK calls.
 ### Operator handover (ADR-089)
 
 The `connect_telnyx.live_chats` Owl action opens from the connected
-administrator profile. Transcripts and drafts stay in current component
+administrator profile or **My Chats**. The second entry point delegates
+all RPCs to the local assignment model. A private bus event for the affected
+employee carries the assignment ID and a removal flag only. Revocation clears
+the open thread and draft and discards late RPC results. Returning to a
+background tab also checks the assignment list using local record rules. Transcripts and drafts stay in current component
 memory. A change of address, channel or ownership invalidates the draft.
 The existing administrator profile implements `list_assistant_chats`,
 `read_assistant_chat`, `set_assistant_chat_mode` and `reply_assistant_chat`.

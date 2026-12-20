@@ -119,7 +119,19 @@ class ChatAssignment(models.Model):
             chat = self._verify_grant(profile, vals['conversation_sid'], revision)
             prepared.append(dict(vals, company_id=profile.company_id.id,
                                  route_token=profile._chat_route_token(chat)))
-        return super().create(prepared)
+        assignments = super().create(prepared)
+        assignments._notify_change()
+        return assignments
+
+    def _notify_change(self, *, removed=False):
+        for rec in self:
+            self.env['bus.bus']._sendone(rec.user_id.partner_id, 'connect_telnyx.chat_assignment',
+                                         {'id': rec.id, 'removed': removed})
+
+    def unlink(self):
+        self.check_access('unlink')
+        self._notify_change(removed=True)
+        return super().unlink()
 
     def write(self, vals):
         return self._change_operator(vals)
@@ -133,7 +145,11 @@ class ChatAssignment(models.Model):
             chat = self._verify_grant(profile, record.conversation_sid, revision)
             if not record._matches_chat(profile, chat):
                 raise UserError('The chat route changed. Remove this assignment before assigning again.')
-        return super().write(vals)
+        changed = self.filtered(lambda rec: rec.user_id.id != vals['user_id'])
+        changed._notify_change(removed=True)
+        result = super().write(vals)
+        changed._notify_change()
+        return result
 
     def _operator_view(self, chat):
         # A personal administrator takeover remains read-only in My Chats.

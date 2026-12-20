@@ -42,7 +42,7 @@
                             invisible="state != 'active' or not whatsapp_id"/>
                     <button name="action_disconnect" type="object" string="Disconnect"
                             invisible="state != 'active'"
-                            confirm="Stop routing messages from this profile to the assistant?"/>
+                            confirm="Stop routing messages from this profile to the assistant and remove its chat assignments?"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
@@ -97,6 +97,14 @@
             </form>
         </field>
     </record>
+
+    <record id="action_telnyx_my_chats" model="ir.actions.client">
+        <field name="name">My Chats</field>
+        <field name="tag">connect_telnyx.live_chats</field>
+    </record>
+    <menuitem id="menu_telnyx_my_chats" name="My Chats"
+              parent="menu_telnyx_messages" action="action_telnyx_my_chats"
+              groups="connect.group_user,connect.group_admin" sequence="11"/>
 
     <record id="action_telnyx_ai_messaging" model="ir.actions.act_window">
         <field name="name">Assistant Messaging</field>
