@@ -94,7 +94,9 @@ grant access. Use **Stop supervision** to leave the call with the original
 two people. End supervision before transferring or starting a conference.
 
 Supervisors use **Telnyx → Live supervision** to select an eligible
-employee and a mode. After approval, answer the separate incoming call on
+employee and a mode. Wait until one employee answers on their web phone.
+Calls with multiple connected lines stay off the list.
+After approval, answer the separate incoming call on
 your own web phone. Connect checks the employee's approval again when you
 press **Answer** or **Hold and answer**. If the check fails, the phone
 leaves the conversation private. Decline any remaining invitation and

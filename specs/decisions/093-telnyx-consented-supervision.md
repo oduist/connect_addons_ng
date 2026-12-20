@@ -53,3 +53,13 @@ at manual pickup, including a waiting second line. Decline to open media
 on a missing approval, an ambiguous header or an inconclusive check.
 An unverified header by itself must never hang up a call. Keep ordinary
 incoming calls independent of the supervision service.
+
+## Confirming the live employee
+
+The shared ledger fills its final answering employee when a call completes.
+During a real ring-group conversation both signed channels were live while
+that field was still empty. Require a single active child of a verified
+incoming parent. Verify its browser owner against the current offer and
+membership. Any conflicting recorded answer, multiple live children or
+loss of verification removes eligibility, including at the approval check.
+Keep this decision local to supervision so it cannot change call reporting.

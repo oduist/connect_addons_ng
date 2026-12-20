@@ -1045,8 +1045,10 @@ a separate call leg. Normal outbound routing rules and charges apply.
    speech in each direction, especially **Coach**, before using customer
    calls. Telnyx charges may apply.
 
-Only the employee who answered on a verified browser line can accept
-a request. Changing mode needs another approval. Calls to a personal
+The board checks the signed inbound call and its one connected browser
+line. It hides calls with multiple connected lines or a conflicting answer.
+Only the employee on that line can accept a request. Changing mode needs
+another approval. Calls to a personal
 extension, consultations, assistant and mailbox calls are excluded.
 The pilot limits each supervisory call to 120 seconds. Check **Telnyx →
 Supervision log** for requests, decisions, mode and connection status.

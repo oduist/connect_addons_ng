@@ -124,8 +124,15 @@ class Supervision(models.Model):
                 or agent.user == phone.user or not agent.active or not agent.user.active or agent.user.share
                 or company not in agent.user.company_ids or not agent.user.has_group('connect.group_user')
                 or not leg._active_operator() or leg.telnyx_forward_status or leg.telnyx_hosted
-                or call.answered_user != agent.user or call.telnyx_consult_source
+                or call.status != 'in-progress' or call.telnyx_consult_source
+                or leg.parent_channel.parent_channel or not leg.parent_channel.telnyx_capture_verified
+                or (call.answered_user and call.answered_user != agent.user)
+                or (call.answered_pbx_user and call.answered_pbx_user != agent)
                 or leg.telnyx_consult_stage in ('dialing', 'waiting', 'joining', 'connected', 'uncertain')):
+            return False
+        # The shared ledger normally records the winner only at completion.
+        # Never choose between two connected legs, even for the same employee.
+        if call.channels.filtered(lambda line: line.parent_channel and line.status == 'in-progress') != leg:
             return False
         reader = leg.with_user(agent.user).with_context(allowed_company_ids=[company.id])
         if reader._telnyx_browser_leg({'channel_sid': leg.sid}) != leg:

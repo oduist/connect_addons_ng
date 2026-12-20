@@ -35,12 +35,13 @@ class TestTelnyxSupervision(TelnyxTestCommon):
             'name': 'Support', 'ring_group': cls.team.id, 'retry': 3, 'ring_time': 7})
         cls.call = cls.env['connect.call'].create({
             'caller': '+12025550025', 'called': '+12025550026', 'direction': 'incoming',
-            'status': 'in-progress', 'answered_user': cls.agent.user.id, 'telnyx_logged': True,
+            'status': 'in-progress', 'telnyx_logged': True,
             'routing_company_id': cls.env.company.id, 'called_users': [(4, cls.agent.user.id)],
             'telnyx_group_steps': {str(cls.team.id): {
                 'index': 0, 'parallel': False, 'order': cls.team.members.ids}}})
         cls.parent = cls.env['connect.channel'].create({
             'sid': 'v3:customer', 'call': cls.call.id, 'technical_direction': 'inbound',
+            'telnyx_capture_verified': True,
             'caller': cls.call.caller, 'called': cls.call.called, 'status': 'in-progress'})
         cls.leg = cls.env['connect.channel'].create({
             'sid': 'v3:answer', 'call': cls.call.id, 'technical_direction': 'inbound',
@@ -99,6 +100,27 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         self.call.telnyx_group_steps = False
         self.assertFalse(self.supervisor.supervision_board()['employees'])
         self.call.routing_company_id = self.env['res.company'].create({'name': 'Outside'})
+        self.assertFalse(self.supervisor.supervision_board()['employees'])
+        self.api.assert_not_called()
+
+    def test_live_answer_requires_one_verified_winner_before_and_during_approval(self):
+        self.assertFalse(self.call.answered_user)
+        self.parent.telnyx_capture_verified = False
+        self.assertFalse(self.supervisor.supervision_board()['employees'])
+        self.parent.telnyx_capture_verified = True
+        self.call.answered_user = self.other.user
+        self.assertFalse(self.supervisor.supervision_board()['employees'])
+        self.call.write({'answered_user': self.agent.user.id, 'answered_pbx_user': self.other.id})
+        self.assertFalse(self.supervisor.supervision_board()['employees'])
+        self.call.answered_pbx_user = self.agent
+        sibling = self.env['connect.channel'].create({
+            'sid': 'v3:sibling', 'call': self.call.id, 'parent_channel': self.parent.id,
+            'technical_direction': 'inbound', 'status': 'ringing', 'caller': self.call.caller,
+            'called': 'sip:desk@sip.telnyx.com'})
+        request = self._ask()
+        sibling.status = 'in-progress'
+        self.assertFalse(self._answer(request))
+        self.assertEqual(request.state, 'canceled')
         self.assertFalse(self.supervisor.supervision_board()['employees'])
         self.api.assert_not_called()
 

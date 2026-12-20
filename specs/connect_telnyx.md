@@ -1084,6 +1084,9 @@ journal. Use the existing `connect.group_reporting` role plus a current
 `supervisors` assignment on the exact ring group or queue. An approved
 request requires a signed answered employee leg, its original offer and
 current membership, an explicit routing company and a bound account.
+The signed root and its sole connected child establish the live answer
+before the core ledger sets `answered_user`. Any populated final employee
+fields must agree. Recheck at consent and throughout supervision.
 Contact details and SIDs do not appear in the board. Employees have no
 generic model access. Supervisors can read only their own rows. Admins
 review all entries in active companies. Private transport fields are
