@@ -32,7 +32,8 @@ the visible intake call, independently of quality collection (ADR-082).
   local clock change. `service_occurrence` describes the proposal or the
   current start. Under the normal booking lock, `_propose_occurrence`
   resolves a repeated service time to one of the two UTC instants and writes
-  only `proposed_at`. Only the ordinary move can update the calendar or SMS.
+  only `proposed_at`. Returning to the original instant clears the staff
+  proposal. A move to the same instant leaves the calendar and SMS alone.
 - `book_appointment` accepts the service and an explicitly confirmed time.
   The source call must be incoming and associated with this assistant and
   routed company. A repeated request for the same booking is idempotent.

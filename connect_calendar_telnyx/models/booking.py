@@ -302,7 +302,9 @@ class Booking(models.Model):
         start = at or row.proposed_at
         if not start or row.start_at <= fields.Datetime.now():
             raise ValidationError('Choose a new time before the appointment begins.')
-        if at and at == row.start_at:
+        if start == row.start_at:
+            if not at:
+                self.proposed_at = False
             return True
         day = local(start, row.schedule_id._get_tz()).date()
         if (not row.user_id.active or row.company_id not in row.user_id.company_ids or
@@ -332,7 +334,8 @@ class Booking(models.Model):
         choices = clock_options(local(row.proposed_at or row.start_at, tz), tz)
         if row.start_at <= fields.Datetime.now() or occurrence not in choices:
             raise UserError('Select a repeated service time before the appointment begins.')
-        self.proposed_at = choices[occurrence]
+        proposed = choices[occurrence]
+        self.proposed_at = proposed if proposed != row.start_at else False
         return True
 
     def action_move(self):

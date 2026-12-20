@@ -138,6 +138,9 @@ class TestTelnyxBooking(TransactionCase):
                 row.with_user(self.peer).action_propose_after()
             self.assertEqual(row.service_occurrence, 'before')
             row.action_propose_after()
+            row.action_propose_before()
+            self.assertFalse(row.proposed_at)
+            row.action_propose_after()
             row.action_propose_after()
             self.assertEqual(row.service_occurrence, 'after')
             self.assertEqual(row.proposed_at, row.start_at + timedelta(hours=1))
@@ -157,6 +160,10 @@ class TestTelnyxBooking(TransactionCase):
             row.action_propose_after()
         self.assertFalse(row.proposed_at)
         self.assertFalse(row.service_occurrence)
+        row.proposed_at = row.start_at
+        with patch.object(type(row), '_move_sms', side_effect=AssertionError):
+            row.action_move()
+        self.assertFalse(row.proposed_at)
 
     def test_quality_tracks_visible_appointment_without_changing_provider_result(self):
         self.call.sudo().write({
