@@ -266,6 +266,7 @@ class ConsultChannel(models.Model):
         account = settings._ensure_telnyx_account_sid()
         if not account or not leg.sid:
             raise UserError('Configure the Telnyx account first.')
+        response = leg._stop_captions(response)
         settings._telnyx_api_request(
             'POST', f'texml/Accounts/{quote(account, safe="")}/Calls/{quote(leg.sid, safe="")}',
             payload={'Texml': str(response)}, timeout=6)

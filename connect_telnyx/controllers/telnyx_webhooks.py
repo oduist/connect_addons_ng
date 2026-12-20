@@ -159,10 +159,33 @@ class ConnectTelnyxController(Controller):
         # method carries the telnyx_ prefix (connect_twilio owns the
         # unprefixed name).
         if model_name == 'connect.user':
-            res = model.telnyx_on_call_action(record_id, kw)
+            form = dict(request.httprequest.form, attempt_id=request.httprequest.args.get('attempt_id'))
+            res = model.telnyx_on_call_action(record_id, form)
+            parent = self._domain_model('connect.channel')._caption_parent(form)
+            if parent and (parent.telnyx_caption_data or {}).get('operator') == record_id:
+                res = parent._stop_captions(res)
         else:
             res = model.on_call_action(record_id, kw)
         return self._texml_response(res)
+
+    @route('/telnyx/webhook/captions/<string:kind>/<string:reference>', methods=['POST'],
+           type='http', auth='public', csrf=False, readonly=False)
+    def caption_webhook(self, kind, reference, **kw):
+        if not self.check_signature() or not request.env['connect.settings'].sudo().get_param(
+                'telnyx_verify_requests'):
+            return request.make_response('', status=403)
+        if len(self.signed_body() or b'') > 32768:
+            return request.make_response('', status=413)
+        if kind not in ('choice', 'text') or len(reference) != 32:
+            return request.make_response('', status=404)
+        channels = self._domain_model('connect.channel')
+        form = request.httprequest.form
+        if any(len(form.getlist(key)) != 1 for key in form):
+            return request.make_response('', status=400)
+        if kind == 'choice':
+            return self._texml_response(channels._caption_choice(reference, form.to_dict()))
+        channels._caption_fragment(reference, form.to_dict())
+        return ''
 
     @route('/telnyx/webhook/recordingstatus', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def recording_status_webhook(self, **kw):

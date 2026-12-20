@@ -1254,6 +1254,24 @@ uses a null initial value until the first search returns.
 
 ## Practice and web phone readiness (ADR-075)
 
+### Direct browser captions (ADR-091)
+
+The admin flag `connect.telnyx.number.live_captions` wraps a single direct
+browser Dial in a one-digit Gather. Verified POSTs to
+`/telnyx/webhook/captions/choice/<reference>` and
+`/telnyx/webhook/captions/text/<reference>` use signed form fields only.
+The parent lock serializes the decision and deduplication. Only digit 1
+starts TeXML transcription. Keep at most 12 completed fragments of up to
+480 characters each in private channel JSON, deduplicated by transcription
+ID and text. No raw event is posted to chatter or the bus.
+
+`connect.channel.telnyx_live_captions(channel_sid)` rechecks the answering
+browser leg, company, parent, route and capture policy on every read.
+A missing or invalid session returns false. An empty list means the line
+is authorized but no final phrase has arrived. The first Dial action or
+a managed transfer stops transcription. Terminal status clears the buffer
+and a cron purges expired prompts (90 seconds) and live sessions (1 hour).
+
 ### Network quality (ADR-090)
 
 The admin-only employee flag `telnyx_save_network_quality` exposes an

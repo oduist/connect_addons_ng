@@ -2,11 +2,13 @@
 import base64
 import json
 import time
-from datetime import datetime, timezone
-from urllib.parse import urlencode
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode, urlsplit
 from unittest.mock import patch
 from xml.etree import ElementTree
 
+from odoo import fields, release
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
 
@@ -505,6 +507,136 @@ class TestTelnyxWebhookSignature(HttpCase):
                               headers={'Content-Type': 'application/json', 'X-Odoo-Telnyx-Token': agent.tool_token})
         self.assertEqual(reply.status_code, 403)
         self.assertNotIn(partner.name, reply.text)
+
+    def _caption_setup(self):
+        settings = self.env['connect.settings'].sudo()
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
+        settings.set_param('telnyx_private_analysis', False)
+        settings.set_param('telnyx_recording_policy', 'legacy')
+        app = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Caption test domain', 'code_type': 'model_method',
+            'model': 'connect.telnyx.domain', 'method': 'route_call'})
+        domain = self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
+            'friendly_name': 'Caption desk', 'subdomain': 'caption-signature',
+            'sid': 'connection-caption', 'application': app.id})
+        self.connect_user.write({'telnyx_domain': domain.id, 'telnyx_client_enabled': True,
+                                 'telnyx_client_username': 'caption-reception'})
+        self.number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550073', 'destination': 'user', 'user': self.connect_user.id,
+            'live_captions': True, 'routing_company_id': self.env.company.id})
+        self.caption_channels = self.env['connect.channel']
+        field = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
+        self.connect_user.user.write({field: [(4, self.env.ref('connect.group_user').id)]})
+        self.reader = self.caption_channels.with_user(self.connect_user.user)
+        self.startPatcher(patch.object(type(self.connect_user), '_telnyx_device_offline', return_value=False))
+        return settings
+
+    def _caption_inbound(self, sid):
+        r = self._post_body('/telnyx/webhook/number', urlencode({
+            'To': self.number.phone_number, 'From': '+12025550072', 'Direction': 'inbound',
+            'CallSid': sid, 'CallStatus': 'initiated'}))
+        self.assertEqual(r.status_code, 200)
+        return ElementTree.fromstring(r.content)
+
+    def _caption_decide(self, sid, digit):
+        prompt = self._caption_inbound(sid)
+        gather = prompt.find('Gather')
+        self.assertIsNotNone(gather, ElementTree.tostring(prompt))
+        self.assertEqual(gather.get('action'), prompt.findtext('Redirect'))
+        self.assertIsNone(prompt.find('Start'))
+        path = urlsplit(gather.get('action')).path
+        data = urlencode({'CallSid': sid, 'CallStatus': 'in-progress', 'Digits': digit})
+        self.assertEqual(self._post_body(path, data, sign=False).status_code, 403)
+        self.assertEqual(self._post_body(path, data + '&Digits=1').status_code, 400)
+        result = self._post_body(path + '?Digits=1', data)
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNotNone(ElementTree.fromstring(self._post_body(path, data).content).find('Hangup'))
+        return ElementTree.fromstring(result.content)
+
+    def _caption_connected(self, sid):
+        xml = self._caption_decide(sid, '1')
+        transcribe = xml.find('Start/Transcription')
+        self.assertIsNotNone(transcribe, ElementTree.tostring(xml))
+        self.assertEqual(transcribe.get('transcriptionTracks'), 'both')
+        self.assertEqual(transcribe.get('transcriptionCallbackMethod'), 'POST')
+        self.assertIn('X-Connect-Captions=1', xml.findtext('Dial/Sip'))
+        parent = self.caption_channels.search([('sid', '=', sid)])
+        parent.status = 'in-progress'
+        parent.call.status = 'in-progress'
+        leg = self.caption_channels.create({
+            'parent_channel': parent.id, 'sid': sid + '-rtc', 'call': parent.call.id,
+            'called_user': self.connect_user.user.id, 'called_pbx_user': self.connect_user.id,
+            'technical_direction': 'inbound', 'status': 'in-progress',
+            'telnyx_capture_verified': True, 'called': 'sip:caption-reception@sip.telnyx.com'})
+        return parent, leg, urlsplit(transcribe.get('transcriptionCallback')).path, xml.find('Dial').get('action')
+
+    def test_captions_silence_refusal_private_policy_and_ended_parent(self):
+        settings = self._caption_setup()
+        for i, digit in enumerate(['', '2', '11']):
+            xml = self._caption_decide('caption-no-%s' % i, digit)
+            self.assertIsNone(xml.find('Start'))
+            self.assertIsNotNone(xml.find('Dial/Sip'))
+        for value in ('missing digit', '2' * 321):
+            with self.assertRaises(ValidationError):
+                self.number.caption_prompt = value
+        settings.set_param('telnyx_private_analysis', True)
+        self.assertIsNone(self._caption_inbound('caption-private').find('Gather'))
+        settings.set_param('telnyx_private_analysis', False)
+        settings.set_param('telnyx_recording_policy', 'off')
+        self.assertIsNone(self._caption_inbound('caption-off').find('Gather'))
+        self.number.write({'destination': 'callflow', 'callflow': self.callflow.id})
+        self.assertFalse(self.number.live_captions)
+
+    def test_caption_signed_fragments_are_transient_and_visible_only_on_answered_leg(self):
+        settings = self._caption_setup()
+        parent, leg, path, dial = self._caption_connected('caption-yes')
+        body = {'CallSid': parent.sid, 'CallStatus': 'in-progress', 'TranscriptionSid': 'caption1',
+                'TranscriptionStatus': 'completed', 'TranscriptionText': 'Call me tomorrow.'}
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), [])
+        self.assertEqual(self._post_body(path, urlencode(body), sign=False).status_code, 403)
+        self.assertEqual(self._post_body(path, b'x' * 32769).status_code, 413)
+        for changes in [{'CallSid': leg.sid}, {'TranscriptionStatus': 'partial'},
+                        {'TranscriptionText': ''}, {'TranscriptionSid': 'not valid'}]:
+            self.assertEqual(self._post_body(path, urlencode(dict(body, **changes))).status_code, 200)
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), [])
+        for _ in range(2):
+            result = self._post_body(path, urlencode(body))
+            self.assertEqual(result.status_code, 200)
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), ['Call me tomorrow.'])
+        self.assertFalse(self.reader.telnyx_live_captions(parent.sid))
+        self.assertFalse(self.caption_channels.with_user(self.env.ref('base.user_admin')).telnyx_live_captions(leg.sid))
+        with self.assertRaises(AccessError):
+            parent.with_user(self.connect_user.user).read(['telnyx_caption_data'])
+        leg.telnyx_forward_status = 'requested'
+        self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
+        leg.telnyx_forward_status = False
+        settings.set_param('telnyx_private_analysis', True)
+        self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
+        settings.set_param('telnyx_private_analysis', False)
+        url = urlsplit(dial)
+        end = self._post_body(url.path + '?' + url.query, urlencode({
+            'CallSid': parent.sid, 'DialCallSid': leg.sid, 'DialCallStatus': 'completed'}))
+        self.assertIsNotNone(ElementTree.fromstring(end.content).find('Stop/Transcription'))
+        parent.invalidate_recordset()
+        self.assertFalse(parent.telnyx_caption_data)
+        self._post_body(path, urlencode(body))
+        self.assertFalse(self.reader.telnyx_live_captions(leg.sid))
+
+    def test_live_captions_disappear_on_hangup_or_missing_event(self):
+        self._caption_setup()
+        parent, leg, path, _ = self._caption_connected('caption-bounded')
+        for i in range(14):
+            self._post_body(path, urlencode({'CallSid': parent.sid, 'TranscriptionStatus': 'completed',
+                'TranscriptionSid': 'frag-%d' % i, 'TranscriptionText': 'Line %d' % i}))
+        self.assertEqual(self.reader.telnyx_live_captions(leg.sid), ['Line %s' % i for i in range(2, 14)])
+        parent.status = 'completed'
+        self.assertFalse(parent.telnyx_caption_data)
+        another, other, _, _ = self._caption_connected('caption-expiry')
+        another.telnyx_caption_until = fields.Datetime.now() - timedelta(seconds=2)
+        self.assertFalse(self.reader.telnyx_live_captions(other.sid))
+        self.caption_channels._expire_captions()
+        self.assertFalse(another.telnyx_caption_data)
 
     def test_signed_history_routes_only_to_the_live_assistant(self):
         settings = self.env['connect.settings'].sudo()

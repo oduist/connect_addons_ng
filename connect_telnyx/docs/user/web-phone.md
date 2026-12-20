@@ -249,6 +249,14 @@ another available action to open a form for that contact. Save or discard
 it to return to the phone. Employee records are available for viewing
 through HR. The counters refresh after you close a form.
 
+## Read captions during a call
+
+When a caller agrees to live transcription on a direct line, the answering
+employee can read the latest 12 phrases in **Captions**. Both sides of the
+conversation appear without speaker labels. Final phrases can arrive late.
+Confirm names and numbers with the caller. Captions are temporary and do
+not create a transcript in the contact history.
+
 ## Check the phone and practise
 
 Select the connection label in the phone header to open **Phone checks**.

@@ -537,6 +537,28 @@ including when you enter several digits quickly to navigate a phone menu.
 Hold and resume use the existing browser session. They need no conference
 or additional phone number. See the [web phone guide](../user/web-phone.md).
 
+### Offer live captions on an incoming number
+
+Choose an inbound company and a direct employee with a web phone on the
+number. Enable **Offer live captions** and choose a speech language such as
+`en`. Explain what the caller is agreeing to in the consent prompt. Include
+the key **1**. Staying silent or pressing another key continues the call
+without captions. Changing to a different destination disables this option.
+
+This option is off by default. It requires verified webhooks, a bound
+installation, an eligible employee and one web phone on the first attempt.
+Practice calls, parallel devices, queues, private analysis and a recording
+policy of **Off** skip the prompt. Caption consent is separate from permission
+to record the call. Review both policies before enabling it.
+
+Transcription can incur Telnyx charges. Test that the route forwards the
+`X-Connect-Captions` SIP header and delivers signed
+[final text callbacks](https://developers.telnyx.com/api-reference/callbacks/texml-transcription)
+for [real-time transcription](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/transcription).
+A route that only delivers a transcript after hangup cannot show live text.
+The phone only reads the last 12 final fragments. Odoo clears this buffer
+on call end and sweeps abandoned buffers after an hour.
+
 ### Managing SIP domains and routing applications
 
 Select a separate routing TeXML application for each domain. For a second

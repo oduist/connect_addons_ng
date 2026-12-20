@@ -180,6 +180,8 @@ class Number(models.Model):
                 and self.sudo().routing_company_id - self.env.companies):
             raise AccessError('Activate the current inbound company before changing its assignment.')
         if 'destination' in vals:
+            if vals['destination'] != 'user' and self.sudo().filtered('live_captions'):
+                vals = dict(vals, live_captions=False)
             for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group', 'queue', 'mailbox']:
                 if field != vals['destination']:
                     vals.update({field: None})
@@ -273,7 +275,7 @@ class Number(models.Model):
         if self.destination == 'texml' and self.texml:
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
-            return self.user.telnyx_render(request)
+            return self._offer_captions(request, self.user.telnyx_render(request))
         elif self.destination == 'mailbox' and self.mailbox:
             return self.mailbox.render(request)
         elif self.destination == 'queue' and self.queue:

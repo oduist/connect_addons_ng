@@ -59,6 +59,14 @@
             <field name="code">model._process_telnyx_photos()</field>
             <field name="state">code</field>
         </record>
+        <record id="telnyx_expire_captions" model="ir.cron">
+            <field name="name">Remove expired Telnyx live captions</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="connect.model_connect_channel"/>
+            <field name="code">model._expire_captions()</field>
+            <field name="state">code</field>
+        </record>
         <record id="telnyx_expire_briefings" model="ir.cron">
             <field name="name">Remove expired Telnyx assistant briefings</field>
             <field name="interval_number">5</field>
