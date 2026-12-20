@@ -33,6 +33,16 @@ class Assistant(models.Model):
     def _local_voice_writes(self):
         return super()._local_voice_writes() | (TOOLS - {'find_booking_slots'})
 
+    def _prepare_voice_tool(self, call, tool_name, payload):
+        if not super()._prepare_voice_tool(call, tool_name, payload):
+            return False
+        if (tool_name in ('book_appointment', 'move_appointment') and payload.get('confirmed') is True
+                and self.booking_enabled and self.booking_employee
+                and call._telnyx_route_company() == self.booking_company):
+            # A competing request must retry before the calendar sees a stale snapshot.
+            self.env[BOOKING]._lock_staff_time(self.booking_employee.user)
+        return True
+
     def _sms_profile(self):
         self.ensure_one()
         number = self.booking_sms_sender

@@ -26,6 +26,8 @@ of the organizer or attendee also block time. Calendar entries marked
 **Available** leave time open.
 
 Connect serializes confirmations and time changes for the same employee.
+Concurrent voice requests check availability again before storing customer
+details. The employee profile and its last edit date stay unchanged.
 If another caller takes a slot during the conversation, the tool returns
 `booking_unavailable`. Ask the assistant to search again before offering
 a different start. Only the call that canceled a visit can repeat that

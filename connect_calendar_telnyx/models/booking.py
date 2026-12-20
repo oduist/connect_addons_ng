@@ -170,9 +170,12 @@ class Booking(models.Model):
 
     @api.model
     def _lock_staff_time(self, user):
-        # Concurrent GiST inserts can both wait for the other transaction.
-        # The constraint still protects a waiter with a stale snapshot.
-        self.env.cr.execute('SELECT pg_advisory_xact_lock(hashtext(%s), %s)', [BOOKING, user.id])
+        # A plain lock does not refresh the caller's repeatable-read snapshot.
+        # Serialize on the employee before inserting any customer data.
+        self.env.cr.execute(
+            'UPDATE connect_user SET write_date=write_date WHERE "user"=%s', [user.id], log_exceptions=False)
+        if self.env.cr.rowcount != 1:
+            raise ValidationError(CONFLICT)
 
     @api.model_create_multi
     def create(self, vals_list):

@@ -29,10 +29,14 @@ cancellation are managed from the booking.
 
 The call lock in ADR-035 handles a replay from a single conversation.
 Two distinct callers can still select the same person and time. Simultaneous
-GiST exclusion checks produced a database deadlock in that case. Serialize
-the conflicting insert or move per staff user with a transaction advisory
-lock. Keep the exclusion constraint for stale snapshots. A losing request
-can ask for slots again. A repeated move to the same start must leave the
+GiST exclusion checks produced a database deadlock in that case. An advisory
+lock avoided the deadlock, but left a stale snapshot. A losing insert
+still wrote the SQL including the phone and service to the error log.
+Instead, take a row version on the unique Connect employee without changing
+any values. Do this before local tool dispatch so Odoo can retry with a
+fresh view of the employee's meetings. Serialize independent staff changes
+on the same employee. Keep the exclusion constraint as a final check.
+A losing request can ask for slots again. A repeated move must leave the
 reminder and any subsequent employee proposal unchanged.
 
 On cancellation through the assistant, remember the requesting call

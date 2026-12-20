@@ -31,10 +31,12 @@ the visible intake call, independently of quality collection (ADR-082).
   keeps the meeting, proposal and reminder intact. A canceled appointment
   can be confirmed again only on its recorded `cancel_call_id`. Staff
   cancellations leave this admin-only link empty.
-- `_lock_staff_time` takes a transaction advisory lock for one organizer
-  before a reservation insert or move. The GiST constraint remains the
-  final check for overlapping intervals. A competing transaction returns
-  `booking_unavailable` so the assistant can search again.
+- `_lock_staff_time` serializes insert and move on the organizer's
+  unique Connect employee row without changing its values. For confirmed
+  voice requests, take this lock before dispatch so a concurrent write
+  can restart with a fresh snapshot before the customer details enter SQL.
+  Keep the interval exclusion constraint. A competing request returns
+  `booking_unavailable` if the chosen time is gone.
 - `connect.telnyx.booking` has company and assignment rules. Administrators
   create bookings and manage settings. Employees can update staff notes,
   propose a time and process only assigned records. Confirmed rows cannot

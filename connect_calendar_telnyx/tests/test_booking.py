@@ -227,6 +227,21 @@ class TestTelnyxBooking(TransactionCase):
             self.assertFalse(self.Booking.search([('source_call_id', '=', self.call.id)]))
         self.assertIn(self.stamp, self._slots())
 
+    def test_staff_lock_precedes_dispatch_for_confirmed_slot_claims_only(self):
+        employee_date = self.staff.write_date
+        prepare = self.assistant.sudo()._prepare_voice_tool
+        with patch.object(type(self.Booking), '_lock_staff_time', autospec=True) as lock:
+            for name in ('find_booking_slots', 'cancel_appointment'):
+                self.assertTrue(prepare(self.call, name, {'confirmed': True}))
+            self.assertTrue(prepare(self.call, 'book_appointment', {'confirmed': 'yes'}))
+            lock.assert_not_called()
+            for name in ('book_appointment', 'move_appointment'):
+                self.assertTrue(prepare(self.call, name, self.data))
+            self.assertEqual([args[0][1] for args in lock.call_args_list], [self.owner, self.owner])
+        self._book()
+        self.staff.invalidate_recordset(['write_date'])
+        self.assertEqual(self.staff.write_date, employee_date)
+
     def test_employee_only_moves_own_booking_without_delete(self):
         row = self._book()
         own = row.with_user(self.owner)
