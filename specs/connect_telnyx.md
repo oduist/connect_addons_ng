@@ -1918,3 +1918,13 @@ semantics and keys a single submission to the reviewed wizard. Public originate_
 select WhatsApp. Mark the root channel with telnyx_wa_kind and derive the searchable call field from it.
 The existing signed inbound number route marks eligible shared lines without inferring the caller's app.
 No change to the underlying call record rules. This integration needs provider pilot validation.
+
+### Portability and order tracking (ADR-072)
+
+`connect.telnyx.port` and immutable `connect.telnyx.port.event` milestones are limited to Connect
+administrators in active companies. The verified database and carrier account gate all requests.
+One E.164 number per case. POST portability_checks cannot order a transfer. GET porting_orders by
+number or ID requires exact membership and an unambiguous single-number response. Reject older updates
+and conflicting terminal states. Snapshot only approved fields and a digest for change detection. Convert
+offset-aware requested and confirmed cutover times to UTC. The post-port routing check only reads
+inventory, the number application and the active local destination. No inventory mutation on refresh.

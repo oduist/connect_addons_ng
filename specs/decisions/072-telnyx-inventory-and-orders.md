@@ -142,3 +142,34 @@ Reject the call until the administrator archives the duplicate. Leave
 archived inventory and release history intact. Recheck uniqueness before
 starting transcription or returning a fragment if a duplicate appears
 after the prompt.
+
+## Port-in cases
+
+Use separate administrator-only port cases and event history, scoped to
+the active company. Existing orders purchase or release inventory. A port
+has a losing carrier, authorization evidence, requirements, exceptions and
+two different dates (requested and carrier-confirmed). Do not treat a
+portability result or a confirmed date as an owned, routable number.
+
+A case covers one E.164 number. Look up an existing carrier order by the
+exact number or supplied order ID. Verify ownership against the bound
+Telnyx account and match the full number set before attaching the result.
+Do not infer company from returned subscriber data or import an account's
+entire order history. Keep only allowlisted status, evidence references,
+exception codes, carrier instructions and milestones. Multi-number orders
+remain in Mission Control so one company's changes cannot affect others.
+Keep sensitive losing-carrier inputs outside the permanent log.
+
+Separate non-ordering checks from paid operations. Require explicit
+enablement and an active-company administrator for changes. Persist a
+single submission intent before each irreversible request and reconcile
+uncertain results using a deterministic reference or the verified carrier
+order. Review a new carrier snapshot before confirmation. Do not retry
+an ambiguous POST, auto-activate a number, cancel a service or rewrite
+routing as part of a status refresh. Verify the number, connection and
+local destination after cutover, then direct the administrator to the
+existing inventory review for any routing repairs.
+
+See [Telnyx porting](https://developers.telnyx.com/docs/numbers/porting/getting-started),
+[requirements](https://developers.telnyx.com/docs/numbers/porting/port-in-requirements)
+and [activation windows](https://developers.telnyx.com/docs/numbers/porting/allowed-foc-dates).

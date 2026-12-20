@@ -2057,3 +2057,20 @@ Enable calling on the business account in Telnyx. Do not use this workflow for a
 The token is hidden from Connect users. A separate Meta call permission check includes the contact
 number. The application never sends an invitation on its own. An ambiguous originate result needs
 manual reconciliation in Telnyx. The ordinary phone button still places a telephone call.
+
+## Bring a number to Telnyx
+
+In **Telnyx → Configuration → Number Porting** select the correct company and create a case
+for one full international phone number. Only Connect administrators in that company can work
+on it. **Check portability** asks Telnyx whether it can accept the number. A FastPort indication
+does not guarantee a date. Keep the existing service active until the transfer is complete.
+
+For an existing transfer, enter the Telnyx order ID or use **Find existing order** by number.
+The order must contain only that number. Manage split or multi-number orders in Mission Control.
+Choose **Refresh** for current status, document references, outstanding requirements and corrections.
+The requested and confirmed cutover times are separate. Odoo displays them in your timezone.
+
+After **Ported**, select **Check voice route**. It compares active Telnyx inventory, the connected
+TeXML application and the active company destination in Odoo. Nothing is reconfigured. Review any
+mismatch in the inventory preview and verify calls in and out, hours, emergency settings and messaging
+separately. See [Telnyx porting](https://developers.telnyx.com/docs/numbers/porting/getting-started).

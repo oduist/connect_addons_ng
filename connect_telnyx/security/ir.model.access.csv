@@ -39,3 +39,5 @@ access_telnyx_supervision_report,Review own supervision requests,model_connect_t
 access_telnyx_supervision_admin,Review company supervision requests,model_connect_telnyx_supervision,connect.group_admin,1,1,1,1
 access_telnyx_sms_consent_admin,Telnyx subscription history,model_connect_telnyx_sms_consent,connect.group_admin,1,1,1,1
 access_telnyx_sms_profile_admin,Telnyx SMS profile,model_connect_telnyx_sms_profile,connect.group_admin,1,1,1,1
+access_telnyx_port_admin,Telnyx number portability,model_connect_telnyx_port,connect.group_admin,1,1,1,1
+access_telnyx_port_event_admin,Telnyx porting milestones,model_connect_telnyx_port_event,connect.group_admin,1,1,1,1

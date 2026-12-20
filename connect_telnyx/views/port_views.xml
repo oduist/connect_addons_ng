@@ -1,0 +1,113 @@
+<odoo>
+    <record id="port_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.port.list</field>
+        <field name="model">connect.telnyx.port</field>
+        <field name="arch" type="xml">
+            <list string="Number porting" decoration-warning="state == 'exception'">
+                <field name="phone"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="available" widget="badge" decoration-success="available == 'yes'"
+                       decoration-danger="available == 'no'"/>
+                <field name="state" widget="badge" decoration-warning="state == 'exception'"
+                       decoration-success="state == 'ported'"/>
+                <field name="missing"/>
+                <field name="requested_at" optional="hide"/>
+                <field name="confirmed_at"/>
+                <field name="refreshed"/>
+                <field name="route"/>
+            </list>
+        </field>
+    </record>
+    <record id="port_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.port.form</field>
+        <field name="model">connect.telnyx.port</field>
+        <field name="arch" type="xml">
+            <form string="Number porting" duplicate="0">
+                <header>
+                    <button type="object" name="action_portability" string="Check portability"
+                            class="btn-primary" invisible="carrier_id"
+                            confirm="Send this number to Telnyx for a portability check? No order will be created."/>
+                    <button type="object" name="action_refresh" string="Find existing order" invisible="carrier_id"/>
+                    <button type="object" name="action_refresh" string="Refresh" icon="fa-refresh"
+                            invisible="not carrier_id"/>
+                    <button type="object" name="action_check_route" string="Check voice route"
+                            invisible="state != 'ported'"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="phone"/>
+                        <h1><field name="phone" placeholder="+442071234567" readonly="id"/></h1>
+                    </div>
+                    <group>
+                        <group string="Portability">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="reference" invisible="not reference"/>
+                            <field name="available" widget="badge" decoration-success="available == 'yes'"
+                                   decoration-danger="available == 'no'" invisible="not checked"/>
+                            <field name="fast" invisible="available != 'yes'"/>
+                            <field name="reason" invisible="not reason"/>
+                            <field name="checked" invisible="not checked"/>
+                        </group>
+                        <group string="Carrier order">
+                            <field name="lookup_sid" invisible="carrier_id" placeholder="Optional, for an exact match"/>
+                            <field name="carrier_id" invisible="not carrier_id"/>
+                            <field name="state" widget="badge" invisible="not carrier_id" decoration-success="state == 'ported'"
+                                   decoration-warning="state == 'exception'"/>
+                            <field name="refreshed" invisible="not carrier_id"/>
+                            <field name="updated" invisible="not updated"/>
+                            <field name="requested_at" invisible="not carrier_id"/>
+                            <field name="confirmed_at" invisible="not carrier_id"/>
+                        </group>
+                    </group>
+                    <p class="text-muted" invisible="carrier_id">One number per case. Check portability
+                        or look up an order using the number or its Telnyx order ID. Neither action starts a transfer.</p>
+                    <div class="alert alert-warning" role="alert" invisible="not issues">
+                        <strong>Carrier corrections</strong><br/><field name="issues" nolabel="1"/>
+                    </div>
+                    <group string="After cutover" invisible="state != 'ported'">
+                        <field name="route"/>
+                        <field name="route_checked"/>
+                        <p colspan="2">Check the destination, schedule and a real inbound call separately.
+                            Use the inventory preview to review routing changes.</p>
+                    </group>
+                    <notebook>
+                        <page string="Requirements" name="proof" invisible="not carrier_id">
+                            <group>
+                                <group>
+                                    <field name="requirements_met"/>
+                                    <field name="missing"/>
+                                </group>
+                                <group>
+                                    <field name="loa_ref"/>
+                                    <field name="invoice_ref"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="History" name="history">
+                            <field name="event_ids" nolabel="1" readonly="1">
+                                <list create="0" delete="0" edit="0">
+                                    <field name="create_date" string="Time"/>
+                                    <field name="create_uid" string="Operator"/>
+                                    <field name="label"/>
+                                    <field name="state"/>
+                                    <field name="confirmed_at"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_porting" model="ir.actions.act_window">
+        <field name="name">Number Porting</field>
+        <field name="res_model">connect.telnyx.port</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Check a number or follow an existing transfer</p>
+            <p>Review portability, documents, carrier corrections and the confirmed cutover.</p>
+        </field>
+    </record>
+    <menuitem id="menu_number_porting" name="Number Porting" parent="menu_telnyx_config"
+              groups="connect.group_admin" sequence="24" action="action_porting"/>
+</odoo>
