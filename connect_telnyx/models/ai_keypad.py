@@ -22,9 +22,15 @@ RING_SECONDS = 15
 DIGIT_SECONDS = 10
 PROMPT = 'An AI receptionist has a caller. Press 1 to take the call, or 2 to decline.'
 RETURN_MESSAGE = (
-    'The requested employee cannot take this call. Tell the caller now that the person '
-    'is unavailable and offer to take a message. Do not retry or disclose why.'
+    'Final result of request_employee: unavailable. The check is over. This replaces the earlier '
+    'asking result. Do not check again or ask the caller to wait. Your next words to the caller '
+    'must say that the person is unavailable and offer to take a message. Do not disclose why.'
 )
+
+
+def _gpt_live(model):
+    # Telnyx does not support a forced assistant turn on GPT Live sessions.
+    return isinstance(model, str) and model.strip().lower().split('/')[-1].startswith('gpt-live')
 
 
 class Assistant(models.Model):
@@ -35,13 +41,15 @@ class Assistant(models.Model):
         help='Keep the caller with AI while a registered employee answers a private invitation. '
              'Only pressing 1 allows a connection. Incoming calls on company numbers only.')
 
-    @api.constrains('keypad_acceptance', 'require_transfer_acceptance', 'imported', 'live_briefing')
+    @api.constrains('keypad_acceptance', 'require_transfer_acceptance', 'imported', 'live_briefing', 'model')
     def _check_keypad_settings(self):
         for assistant in self.sudo().filtered('keypad_acceptance'):
             if not assistant.require_transfer_acceptance:
                 raise ValidationError('Keep recipient acceptance enabled when using keypad confirmation.')
             if assistant.imported or assistant.live_briefing:
                 raise ValidationError('Use an Odoo-managed assistant without live briefing for keypad confirmation.')
+            if _gpt_live(assistant.model):
+                raise ValidationError('Keypad confirmation needs a model that supports a new turn after a tool result.')
 
     def _keypad_instructions(self):
         return (
@@ -49,10 +57,12 @@ class Assistant(models.Model):
             "- When the caller asks to speak with a person and a matching choice is listed, "
             "use request_employee once with that choice number. If none are available, "
             "offer to take a message. Never invent or read out a choice number.\n"
-            "- When the result is asking, say you are checking availability and stay with the caller. "
+            "- The asking result is temporary. Acknowledge it once and stay with the caller. "
             "Answer questions while waiting. Odoo connects the call automatically on acceptance. "
             "Do not announce a connection, hang up, retry or call another transfer tool.\n"
-            "- If unavailable, offer to take a message. Never say that the person declined.\n"
+            "- A final request_employee result from the system overrides asking immediately. "
+            "If unavailable, say the person is unavailable and offer to take a message. "
+            "Never ask the caller to wait again or say that the person declined.\n"
         )
 
     def _tool_payload(self):
@@ -65,6 +75,8 @@ class Assistant(models.Model):
         return result
 
     def _keypad_configuration_problem(self, remote):
+        if _gpt_live(remote.get('model')) or _gpt_live(self.model):
+            return 'GPT Live cannot start the required response. Publish a different model for keypad confirmation.'
         hooks = []
         for tool in remote['tools']:
             if not isinstance(tool, dict) or tool.get('type') in ('transfer', 'refer'):

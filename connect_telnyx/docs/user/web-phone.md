@@ -35,6 +35,8 @@ The private line closes after a refusal. The assistant can invite one
 employee per call. If the caller leaves while the phone rings, the
 invitation closes automatically. The caller does not hear your decision
 or the reason your line was unavailable.
+Rejecting a ringing web phone can show as **Busy** to the administrator.
+To explicitly decline after answering, press **2**.
 
 If the assistant asks whether you can take the call, wait for the question
 and answer clearly. Say yes to take the call. Check that you and the caller

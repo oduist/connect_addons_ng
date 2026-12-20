@@ -208,6 +208,10 @@ the underlying customer line remains in progress.
 Map the invitation leg's busy and failed callbacks to `busy` and
 `unavailable`. Only a signed digit 2 means `declined`. A ring timeout
 and absence of a keypad decision both map to `unanswered`.
+The fixed system message gives a final result that supersedes the
+temporary asking state, including when a browser immediately signals
+busy. Reject GPT Live locally and on the published model because a
+system message cannot start a forced response on those sessions.
 
 Disabling transfers or removing the last destination excludes the shared
 Transfer ID from `tool_ids`. Send an explicit list, retaining contributions

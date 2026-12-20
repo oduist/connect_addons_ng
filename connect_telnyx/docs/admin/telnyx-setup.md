@@ -129,6 +129,11 @@ phone. Do Not Disturb, an unconfirmed registration or a changed assignment
 prevents the invitation. Outbound calls, shared missed-call reception,
 protected conversations and messaging cannot use this route.
 
+Choose a model that can speak as soon as the employee becomes unavailable.
+GPT Live cannot start a turn on this system message. Odoo blocks that
+combination on save and checks the published model before offering anyone.
+See [Telnyx deferred context and message roles](https://developers.telnyx.com/docs/inference/ai-assistants/async-tools).
+
 The employee sees the business number. The separate invitation rings for
 up to 15 seconds. After the private English prompt the employee has 10
 seconds to press **1** to accept or **2** to decline. One invitation is

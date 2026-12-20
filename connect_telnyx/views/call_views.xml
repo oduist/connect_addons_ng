@@ -54,7 +54,7 @@
                         </group>
                         <group>
                             <button name="action_refresh_voice_charges" string="Refresh voice charges"
-                                    icon="fa-refresh" type="object" class="btn-secondary"/>
+                                    icon="fa-refresh" type="object" class="btn-secondary text-nowrap" colspan="2"/>
                             <div colspan="2" class="text-muted">
                                 Includes consultation attempts and web phone invitations. Excludes recording, storage and AI fees.
                                 Incomplete totals include only the amounts Telnyx reported.
@@ -68,10 +68,10 @@
                                 <field name="telnyx_progress" optional="hide"/>
                                 <field name="duration"/>
                                 <field name="telnyx_fee_billed"/>
-                                <field name="telnyx_fee_transport"/>
-                                <field name="telnyx_fee_browser" optional="show"/>
-                                <field name="telnyx_fee_control"/>
-                                <field name="telnyx_fee_conference"/>
+                                <field name="telnyx_fee_transport" width="112px" class="text-wrap"/>
+                                <field name="telnyx_fee_browser" width="112px" class="text-wrap" optional="show"/>
+                                <field name="telnyx_fee_control" width="112px" class="text-wrap"/>
+                                <field name="telnyx_fee_conference" width="112px" class="text-wrap"/>
                                 <field name="telnyx_fee_complete" string="Complete"/>
                                 <field name="telnyx_fee_checked" optional="hide"/>
                             </list>

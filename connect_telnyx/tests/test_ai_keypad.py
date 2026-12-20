@@ -114,6 +114,13 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         with self.assertRaises(ValidationError):
             self.assistant.require_transfer_acceptance = False
 
+    def test_no_invitation_on_a_model_without_forced_responses(self):
+        self.remote['model'] = 'openai/gpt-live-1'
+        self.assertIn('GPT Live', self.assistant._transfer_check_problem())
+        self.assertFalse(self.offer())
+        with self.assertRaises(ValidationError):
+            self.assistant.model = 'openai/gpt-live-1'
+
     def test_offer_is_private_and_bound_to_signed_company_call(self):
         self.assertFalse(self.call._offer_telnyx_keypad(self.leg.sid))
         self.assertFalse(self.signed._offer_telnyx_keypad('unknown'))
@@ -195,6 +202,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(path, 'calls/v3%3Acaller/actions/ai_assistant_add_messages')
         self.assertIs(payload['trigger_response'], True)
         self.assertEqual(payload['messages'][0]['role'], 'system')
+        self.assertIn('Final result of request_employee: unavailable', payload['messages'][0]['content'])
         self.assertNotIn(self.employee.name, str(payload))
         self.assertNotIn(self.employee.telnyx_client_username, str(payload))
 
