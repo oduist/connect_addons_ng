@@ -52,7 +52,7 @@ class ConnectMessage(models.Model):
 
     @api.model
     def _masked_receipt(self, values, payload):
-        if values.get('message_type') != 'sms':
+        if values.get('message_type') not in ('sms', 'mms'):
             return False
         phone = values.get('from_number')
         profile = self.env['connect.telnyx.sms.profile']._current()
@@ -61,7 +61,7 @@ class ConnectMessage(models.Model):
         if values.get('message_sid') and values.get('to_number'):
             self.with_context({}).sudo().create({
                 'from_number': masked(phone), 'to_number': values['to_number'],
-                'message_sid': values['message_sid'], 'message_type': 'sms', 'status': 'received',
+                'message_sid': values['message_sid'], 'message_type': values['message_type'], 'status': 'received',
                 'telnyx_masked': True, 'telnyx_sms_profile_sid': payload.get('messaging_profile_id'),
             })
         return True
@@ -126,7 +126,7 @@ class ConnectMessage(models.Model):
             return 'WhatsApp'
         if payload_type == 'rcs':
             return 'RCS'
-        return 'sms'
+        return 'mms' if payload_type == 'mms' or payload.get('media') else 'sms'
 
     @api.model
     def _telnyx_message_values(self, payload):
@@ -147,7 +147,7 @@ class ConnectMessage(models.Model):
             'num_media': len(media),
             'status': 'received',
         }
-        if media and self._telnyx_message_type(payload) == 'sms':
+        if media and self._telnyx_message_type(payload) == 'mms':
             values.update(self._mms_incoming_values(payload))
         elif media:
             values.update({
@@ -188,7 +188,8 @@ class ConnectMessage(models.Model):
                     [
                         ('from_number', '=', to_number),
                         ('to_number', '=', from_number),
-                        ('message_type', '=', values['message_type']),
+                        ('message_type', 'in', ('sms', 'mms') if values['message_type'] in ('sms', 'mms')
+                         else (values['message_type'],)),
                         ('res_model', '!=', False), ('res_id', '!=', False),
                     ],
                     order='create_date desc',
@@ -310,7 +311,7 @@ class ConnectMessage(models.Model):
                         kwargs = {
                             'body': body,
                             'subtype_id': mt_comment,
-                            'message_type': message.message_type,
+                            'message_type': 'sms' if message.message_type == 'mms' else message.message_type,
                         }
                         if partner:
                             kwargs.update({'author_id': partner.id})

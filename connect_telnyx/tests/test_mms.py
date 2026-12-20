@@ -88,10 +88,15 @@ class TestTelnyxMms(TelnyxTestCommon):
             {'name': 'test-%s.png' % index, 'res_model': wizard._name, 'res_id': wizard.id,
              'raw': picture()} for index in (1, 2)])
         wizard.telnyx_uploads = [(6, 0, uploads.ids)]
+        self.assertFalse(wizard.telnyx_mms_issue)
+        wizard.outgoing_callerid = False
+        self.assertIn('From', wizard.telnyx_mms_issue)
+        wizard.outgoing_callerid = self.number.phone_number
         wizard._send_telnyx_attachments('+12025550137')
         self.assertFalse(uploads.exists())
         self.assertFalse(self.writes)
         row = self.Messages.search([('body', '=', 'Reference shots'), ('sender_user', '=', self.user.id)])
+        self.assertEqual(row.message_type, 'mms')
         self.assertEqual(row.num_media, 2)
         self.assertIn('Download file 2', row.telnyx_mms_links)
         self.assertEqual(row.sudo()._mms_file(1)[1], 'image/png')
@@ -142,6 +147,7 @@ class TestTelnyxMms(TelnyxTestCommon):
         self.signed._telnyx_receive(event)
         self.signed._telnyx_receive(event)
         row = self.Messages.sudo().search([('message_sid', '=', payload['id'])])
+        self.assertEqual(row.message_type, 'mms')
         self.assertEqual(row.telnyx_mms_state, 'pending')
         self.assertFalse(row.media_url)
         with patch('odoo.addons.connect_telnyx.models.mms.requests.get') as request:

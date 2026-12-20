@@ -14,6 +14,7 @@ class SendSMS(models.TransientModel):
     telnyx_uploads = fields.Many2many('ir.attachment', 'connect_telnyx_sms_upload_rel',
                                       'wizard_id', 'attachment_id', string='MMS files', copy=False)
     telnyx_submitted = fields.Boolean(readonly=True, copy=False)
+    telnyx_mms_issue = fields.Char(compute='_compute_telnyx_issue')
     telnyx_can_attach = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool_available = fields.Boolean(compute='_compute_telnyx_pool')
     telnyx_pool = fields.Boolean('Use sticky sender pool')
@@ -27,6 +28,24 @@ class SendSMS(models.TransientModel):
         profile = self.env['connect.telnyx.sms.profile']._current() if telnyx else False
         self.telnyx_can_attach = telnyx
         self.telnyx_pool_available = bool(profile and profile.offer_pool and profile._pool_ready())
+
+    @api.depends_context('uid', 'company')
+    @api.depends('telnyx_pool', 'telnyx_uploads', 'outgoing_callerid')
+    def _compute_telnyx_issue(self):
+        for wizard in self:
+            wizard.telnyx_mms_issue = False
+            if not wizard.telnyx_uploads:
+                continue
+            profile = self.env['connect.telnyx.sms.profile']._current()
+            available = [n for n in (profile.snapshot or {}).get('attached', [])
+                         if n['company'] == self.env.company.id and n['mms']]
+            if not profile or not profile.enabled or profile.uncertain or not available:
+                wizard.telnyx_mms_issue = 'No verified MMS sender for this company. Ask an administrator to review the SMS profile.'
+            elif wizard.telnyx_pool:
+                if not wizard.telnyx_pool_available or len(available) != profile.count_attached:
+                    wizard.telnyx_mms_issue = 'Choose a specific MMS number. The pool cannot deliver these files.'
+            elif wizard.outgoing_callerid not in {n['number'] for n in available}:
+                wizard.telnyx_mms_issue = 'Select an MMS-capable number in From.'
 
     @api.model
     def _list_all_numbers(self):

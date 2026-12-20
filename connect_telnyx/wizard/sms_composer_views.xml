@@ -5,20 +5,30 @@
         <field name="model">sms.composer</field>
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='body']" position="before">
-                <field name="telnyx_pool_available" invisible="1"/>
-                <field name="telnyx_pool" invisible="not telnyx_pool_available"/>
-                <field name="outgoing_callerid" invisible="telnyx_pool"/>
+            <xpath expr="//field[@name='body'][@invisible='not comment_single_recipient']" position="attributes">
+                <attribute name="invisible" add="telnyx_uploads" separator=" or "/>
             </xpath>
-            <xpath expr="//field[@name='body']" position="after">
+            <xpath expr="//field[@name='body']" position="before">
                 <field name="telnyx_can_attach" invisible="1"/>
-                <field name="telnyx_uploads" widget="many2many_binary"
-                       options="{'accepted_file_extensions': '.jpg,.jpeg,.png,.webp,.pdf'}"
-                       invisible="not telnyx_can_attach or not comment_single_recipient"/>
-                <div class="text-muted" colspan="2" invisible="not telnyx_can_attach or not comment_single_recipient">
-                    Up to 10 JPEG, PNG, WebP or PDF files, 5 MiB combined. MMS charges and carrier limits apply.
-                    Image metadata is removed. Review PDF contents and metadata before sending.
+                <field name="telnyx_pool_available" invisible="1"/>
+                <group invisible="not telnyx_can_attach">
+                    <field name="telnyx_pool" invisible="not telnyx_pool_available"/>
+                    <field name="outgoing_callerid" string="From" placeholder="Default SMS number" invisible="telnyx_pool"/>
+                    <field name="telnyx_uploads" widget="many2many_binary" string="MMS files"
+                           options="{'accepted_file_extensions': '.jpg,.jpeg,.png,.webp,.pdf'}"
+                           invisible="not comment_single_recipient"/>
+                </group>
+                <div class="alert alert-warning" role="alert" invisible="not telnyx_mms_issue">
+                    <field name="telnyx_mms_issue" nolabel="1" readonly="1"/>
                 </div>
+                <div class="text-muted mb-2" invisible="not telnyx_uploads">
+                    One MMS with up to 10 JPEG, PNG, WebP or PDF files, 5 MiB combined.
+                    Carrier charges and limits apply. Images lose metadata. Check PDFs before sending.
+                </div>
+                <field name="body" widget="text" invisible="not telnyx_uploads" placeholder="Write an MMS..."/>
+            </xpath>
+            <xpath expr="//button[@name='action_send_sms'][1]" position="attributes">
+                <attribute name="invisible" add="telnyx_mms_issue" separator=" or "/>
             </xpath>
         </field>
     </record>

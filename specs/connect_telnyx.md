@@ -1876,3 +1876,7 @@ An authenticated download under `/telnyx/mms/` enforces ledger access and
 masking. The one-minute job clears temporary data and fetches ordinary
 inbound MMS using bounded authenticated requests to the Telnyx media host.
 It exposes no partial collection. Assistant photo routing retains priority.
+
+Ordinary MMS receipts use `message_type=mms` and share SMS reply threading.
+Use Odoo's SMS notification type in chatter. The single-recipient composer
+replaces SMS segment estimates with MMS limits and a sender preflight.

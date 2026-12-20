@@ -546,3 +546,7 @@ show **Receiving files** while processing. **Files unavailable** means the
 complete set could not be verified. **Delivery unconfirmed** on an outgoing
 message requires checking the carrier log before you send again. When
 masking is enabled, message history does not offer a file download.
+
+Attaching a file switches the composer from SMS segments to a single MMS.
+Use **From** to select the sender. A warning replaces the send action if
+the selected number or pool cannot deliver the files.

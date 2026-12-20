@@ -239,7 +239,7 @@ class Message(models.Model):
         row = self.with_context({}).sudo().create({
             'sender_user': self.env.uid, 'to_number': masked(recipient) if private else recipient,
             'from_number': 'Awaiting Telnyx sender' if pooled else sender,
-            'body': False if private else text, 'num_media': len(files), 'message_type': 'sms',
+            'body': False if private else text, 'num_media': len(files), 'message_type': 'mms',
             'partner': partner, 'res_model': False if private else model,
             'res_id': False if private else record_id, 'status': 'unconfirmed',
             'telnyx_mms_until': int(time.time()) + LIFETIME,
