@@ -1958,6 +1958,25 @@ A receipt for the current turn replaces the reply box, including when you
 return from another tab. Refresh after the next message arrives. If Telnyx
 reports an error alongside WhatsApp template IDs, the receipt stays unconfirmed.
 
+## Check a contact's carrier
+
+Select the company, then open **Telnyx → Settings → Telnyx API → Number lookup**.
+After binding the account to this installation, choose **Connect administrators**
+or **Connect users**. Leave it disabled if the company has not approved sharing
+numbers with the provider. Set a limit from 1 to 100 attempts per company per
+UTC day. The initial limit is 20. Check **Attempts today (UTC)** for usage.
+
+The [Telnyx lookup](https://developers.telnyx.com/docs/identity/number-lookup)
+uses the [paid carrier option](https://telnyx.com/pricing/number-lookup).
+Only a button on a saved contact initiates it. Imports, edits and opening the
+contact make no requests. The same number reuses its result throughout the day,
+even on another contact. Timeouts and unmatched replies count against the limit.
+Review them in Telnyx. A new check is possible on the next UTC day.
+
+Connect stores the time, status, carrier and line type in a limited daily cache.
+The next day's first check replaces this cache. No caller name or raw provider
+response is saved. The contact remains unchanged.
+
 ## SMS opt-outs
 
 Keep request verification enabled and direct the messaging profile's inbound

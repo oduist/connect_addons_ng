@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="partner_contact_lookup" model="ir.ui.view">
+        <field name="name">res.partner.form.telnyx.lookup</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/notebook" position="inside">
+                <page string="Phone checks" name="telnyx_lookup" groups="connect.group_user"
+                      invisible="not telnyx_lookup_visible or not id">
+                    <field name="telnyx_lookup_visible" invisible="1"/>
+                    <field name="telnyx_can_check_phone" invisible="1"/>
+                    <field name="telnyx_can_check_mobile" invisible="1"/>
+                    <group>
+                        <group string="Phone" invisible="not phone">
+                            <field name="phone" readonly="1" nolabel="1" colspan="2"/>
+                            <button type="object" name="action_telnyx_check_phone" string="Check phone"
+                                    icon="fa-search" class="btn-primary" invisible="not telnyx_can_check_phone"
+                                    confirm="Share this phone number with Telnyx for a paid carrier check?"/>
+                            <field name="telnyx_phone_check" invisible="not telnyx_phone_check"
+                                   nolabel="1" colspan="2" class="fw-semibold"/>
+                            <field name="telnyx_phone_advice" invisible="not telnyx_phone_advice"
+                                   nolabel="1" colspan="2"/>
+                        </group>
+                        <group string="Mobile" invisible="not mobile or mobile == phone">
+                            <field name="mobile" readonly="1" nolabel="1" colspan="2"/>
+                            <button type="object" name="action_telnyx_check_mobile" string="Check mobile"
+                                    icon="fa-search" class="btn-primary" invisible="not telnyx_can_check_mobile"
+                                    confirm="Share this mobile number with Telnyx for a paid carrier check?"/>
+                            <field name="telnyx_mobile_check" invisible="not telnyx_mobile_check"
+                                   nolabel="1" colspan="2" class="fw-semibold"/>
+                            <field name="telnyx_mobile_advice" invisible="not telnyx_mobile_advice"
+                                   nolabel="1" colspan="2"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">
+                        Results are reused until midnight UTC. A carrier check does not verify ownership,
+                        message delivery, WhatsApp or RCS availability, or permission to send.
+                    </div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

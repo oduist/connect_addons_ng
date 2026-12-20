@@ -103,6 +103,16 @@
                                     <field name="telnyx_meta_version" groups="base.group_system"
                                            invisible="not display_telnyx_meta_access_token"/>
                                 </group>
+                                <group string="Number lookup" colspan="2">
+                                    <field name="telnyx_lookup_access"
+                                           readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_lookup_limit" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
+                                    <field name="telnyx_lookup_usage" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
+                                    <div class="text-muted" colspan="2">
+                                        Each check shares a saved number with Telnyx and may incur a charge.
+                                        Contacts with the same number in the current company reuse today's result.
+                                    </div>
+                                </group>
                                 <group string="AI Assistants" colspan="2">
                                     <label for="telnyx_ai_summary_instructions"/>
                                     <div colspan="2">

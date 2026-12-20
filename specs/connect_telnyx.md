@@ -1854,6 +1854,24 @@ delegated pause can be released by the assignee or profile administrator.
 A pause set by another operator stays read-only. Replies use the actual
 employee for attribution and retain the standard restricted receipt.
 
+### Contact line checks (ADR-098)
+
+`res.partner.action_telnyx_check_phone` and `action_telnyx_check_mobile`
+resolve the saved number under contact read rules in the active company.
+Require an internal Connect user, the configured company role and a ready
+installation. Use E.164 or the contact country. The GET to
+`number_lookup/{number}?type=carrier` must echo that number and return a
+boolean validity flag. Only the allowlisted line type, carrier, time and state
+are kept. Compute advice on the form, including the default profile STOP rule.
+
+`connect.settings.telnyx_lookup_access` defaults off. The per-company
+`telnyx_lookup_limit` caps attempts at 1–100 per UTC day. Reserve the keyed
+number in `telnyx_lookup_book` in a committed, locked cursor before network I/O.
+An identical number on another contact, a concurrent request, an ambiguous
+response or an Odoo retry reuses this attempt. Finish only the matching entry.
+The counter and results do not cross company boundaries. No partner write,
+automatic lookup, permission grant or alternate sender selection is involved.
+
 ### SMS subscription control (ADR-094)
 
 `connect.telnyx.sms.consent` is an administrator-only immutable event log.

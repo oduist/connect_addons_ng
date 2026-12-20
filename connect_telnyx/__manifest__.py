@@ -32,6 +32,7 @@
         'security/device_rules.xml',
         'views/device_views.xml',
         'views/settings_views.xml',
+        'views/contact_lookup_views.xml',
         'views/ai_assistant_views.xml',
         'views/ai_release_views.xml',
         'views/ai_knowledge_views.xml',

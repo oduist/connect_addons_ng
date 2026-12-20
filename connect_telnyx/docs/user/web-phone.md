@@ -519,6 +519,19 @@ conversation. A new conversation with the same customer needs its own
 assignment. If an administrator removes your access, stop using that chat
 and refresh your list.
 
+## Check the line before texting
+
+Open the saved contact and choose **Phone checks**. If your administrator
+has enabled it, choose **Check phone** or **Check mobile** and confirm the
+paid request. For local numbers, set the contact's country first. Each result
+belongs to that number and is reused until midnight UTC.
+
+Read the carrier and SMS guidance. A mobile line can often receive texts.
+For a fixed line or an uncertain result, ask which channel the person prefers.
+An opt-out on the default profile takes priority. A carrier check does not
+give you permission to send or prove that someone owns a number. Your
+contact details and notes remain as entered.
+
 ## When a customer opts out of text messages
 
 If a customer texts STOP, SMS and MMS from every number on that messaging

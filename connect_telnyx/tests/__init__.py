@@ -53,3 +53,4 @@ from . import test_mms
 from . import test_whatsapp_call
 from . import test_port
 from . import test_redaction
+from . import test_contact_lookup
