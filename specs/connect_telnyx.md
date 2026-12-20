@@ -699,6 +699,11 @@ error is played into a remaining live leg (ADR-053).
 | `/telnyx/webhook/assistant/<id>/tool/<name>` | Token-authenticated allowlisted Odoo tool |
 | `/telnyx/webhook/assistant/insights` | Signed conversation summary delivery |
 
+Unexpected tool exceptions roll back the savepoint and return HTTP 400
+with `invalid_tool_request` for validation or `tool_unavailable` otherwise.
+Only the assistant ID and exception class enter the controller warning.
+Explicit tool results keep their individual machine-readable reasons.
+
 ---
 
 ## Wizards

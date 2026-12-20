@@ -4,6 +4,7 @@ import logging
 import hmac
 from urllib.parse import quote
 
+from odoo.exceptions import ValidationError
 from odoo.http import request, Controller, route
 from telnyx.lib.webhook_verification import (
     verify_webhook_signature,
@@ -386,7 +387,7 @@ class ConnectTelnyxController(Controller):
         supplied = request.httprequest.headers.get(
             'X-Odoo-Telnyx-Token', '')
         expected = assistant.tool_token or '' if assistant.exists() else ''
-        if not expected or not hmac.compare_digest(supplied, expected):
+        if not expected or not hmac.compare_digest(supplied.encode(), expected.encode()):
             return request.make_json_response(
                 {'error': 'unauthorized'}, status=403)
         call_id = request.httprequest.headers.get('x-telnyx-call-control-id')
@@ -409,9 +410,11 @@ class ConnectTelnyxController(Controller):
                         'x-telnyx-call-control-id'),
                 )
         except Exception as exc:
-            logger.warning('Telnyx AI tool %s failed: %s', tool_name, exc)
-            return request.make_json_response(
-                {'ok': False, 'error': str(exc)}, status=400)
+            # A voice model may repeat the response verbatim. Keep record labels,
+            # remote error bodies and SQL details out of the conversation.
+            error = 'invalid_tool_request' if isinstance(exc, ValidationError) else 'tool_unavailable'
+            logger.warning('Telnyx AI tool failed for assistant %s (%s)', assistant.id, type(exc).__name__)
+            return request.make_json_response({'ok': False, 'error': error}, status=400)
         return request.make_json_response(result)
 
     @route(

@@ -1,7 +1,9 @@
 from datetime import timedelta
 import json
+from unittest.mock import patch
 
 from lxml import html
+from psycopg2.errors import SerializationFailure
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
@@ -161,6 +163,14 @@ class TestTelnyxOrderPortal(OrderCase, HttpCase):
         self.assertEqual(self._tool().json(), {'ok': True, 'order_status': 'confirmed'})
         self.assertEqual(self._tool().json(), DENIED)
         self.assertNotIn('id="voice-status"', self.url_open(path).text)
+
+    def test_competing_http_request_never_reveals_database_errors(self):
+        self.assertEqual(self.approve(), 'approved')
+        with patch.object(type(self.leg), '_consult_lock', side_effect=SerializationFailure('internal detail')):
+            response = self._tool()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), DENIED)
+        self.assertEqual(self._tool().json(), {'ok': True, 'order_status': 'confirmed'})
 
     def test_access_token_alone_does_not_authorize_speech(self):
         code = self._tool().json()['pairing_code']

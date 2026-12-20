@@ -2,6 +2,8 @@
 import math
 import re
 
+from psycopg2.errors import DeadlockDetected, LockNotAvailable, SerializationFailure
+
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect_telnyx.models.flow_graph import E164
@@ -162,7 +164,12 @@ class Assistant(models.Model):
             if payload == {} and source.order_status_enabled:
                 leg = source._sales_leg(call_control_id)
                 if leg:
-                    return leg._order_tool(source)
+                    try:
+                        with self.env.cr.savepoint():
+                            return leg._order_tool(source)
+                    except (SerializationFailure, LockNotAvailable, DeadlockDetected):
+                        # The winning transaction may already have consumed or revoked this approval.
+                        return {'ok': False, 'error': 'order_unavailable'}
             return {'ok': False, 'error': 'order_unavailable'}
         if tool_name != LOOKUP:
             return super()._execute_tool(tool_name, payload, call_control_id)

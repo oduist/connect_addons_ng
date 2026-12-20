@@ -54,3 +54,5 @@ the binding. Used, withdrawn and blocked entries keep a terminal marker.
 Expiration applies synchronously, with vacuum cleanup for old entries.
 Completing either the channel or call clears the fields. No order mutation,
 outbound messaging or new customer record is involved.
+Competing reads that lose a PostgreSQL channel lock roll back their
+savepoint and return the same `order_unavailable` response as a used grant.

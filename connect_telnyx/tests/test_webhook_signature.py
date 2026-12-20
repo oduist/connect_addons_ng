@@ -498,6 +498,26 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertIn(f'metadata->odoo_memory_assistant=eq.{assistant.id}&',
                       private['memory']['conversation_query'])
 
+    def test_tool_failure_rolls_back_without_speaking_or_logging_internal_details(self):
+        agent = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Failure fixture', 'sid': 'tool-failure-test'})
+        private = 'private label for rollback test'
+        path = f'/telnyx/webhook/assistant/{agent.id}/tool/lookup_contact'
+        headers = {'Content-Type': 'application/json', 'X-Odoo-Telnyx-Token': agent.tool_token}
+        for kind, code in ((RuntimeError, 'tool_unavailable'), (ValidationError, 'invalid_tool_request')):
+            def failing(record, *args, **kwargs):
+                record.env['res.partner'].create({'name': private})
+                raise kind(private)
+
+            with patch.object(type(agent), '_execute_tool', failing), self.assertLogs(
+                    'odoo.addons.connect_telnyx.controllers.telnyx_webhooks', level='WARNING') as logs:
+                response = self.url_open(path, data='{}', headers=headers)
+            self.env.invalidate_all()
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json(), {'ok': False, 'error': code})
+            self.assertNotIn(private, str(logs.output))
+            self.assertFalse(self.env['res.partner'].search_count([('name', '=', private)]))
+
     def test_messaging_does_not_inherit_voice_contact_or_tool_authority(self):
         agent = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
             'name': 'Customer messaging', 'sid': 'msg-agent', 'memory_enabled': True,

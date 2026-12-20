@@ -302,8 +302,11 @@ scheduled actions disabled; run that action manually when testing historical
 calls in such an environment.
 
 Telnyx signs context and insight callbacks with the account Ed25519 public
-key. Odoo tools use a separate random token per assistant; rotate it from the
-assistant form if it may have been exposed.
+key. Odoo tools use a separate random token per assistant. Rotate it from
+the assistant form if it may have been exposed. An invalid tool request
+can return `invalid_tool_request`. For `tool_unavailable`, check the Odoo
+log for the assistant ID and error class. Check the outcome before
+repeating any request that can send a message.
 
 ### Credentials
 

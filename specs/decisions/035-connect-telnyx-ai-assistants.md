@@ -35,3 +35,13 @@ partner matching, webhook verification and coexistence with users/callflows.
 - CRM and Helpdesk tools appear only when their companion modules are installed.
 - Inline webhook tools are limited to per-assistant Odoo endpoints whose token
   cannot be shared safely in the global Telnyx tool library.
+
+## Tool failures on the voice channel
+
+The assistant can speak any text in a tool response. An exception can
+contain a record label, SQL details or remote response content. Keep
+explicit business results and return stable error codes for uncaught
+failures. Never return or log exception text from the tool dispatcher.
+Keep the savepoint boundary. Avoid replaying an arbitrary failed tool
+because some tools send messages. A competing order read can safely
+return the same refusal as an expired approval (ADR-102).
