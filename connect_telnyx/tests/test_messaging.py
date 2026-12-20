@@ -77,11 +77,11 @@ class TestTelnyxMessaging(TelnyxTestCommon):
                 send.assert_not_called()
 
     def test_select_provider_before_sending_and_ignore_non_failed_retries(self):
-        partner = self.env['res.partner'].create({'name': 'Routing example', 'phone': '+12025550129'})
+        partner = self.env['res.partner'].sudo().create({'name': 'Routing example', 'phone': '+12025550129'})
         receipt = self.env['connect.message'].sudo().create({
             'from_number': partner.phone, 'to_number': '+12025550130', 'status': 'received'})
         with patch.object(type(self.settings), '_get_message_provider', side_effect=UserError('Choose first.')):
-            self.assertTrue(receipt.action_retry())
+            self.assertTrue(receipt.with_user(self.sender.user).action_retry())
             wizard = self.env['sms.composer'].create({
                 'res_model': 'res.partner', 'res_id': partner.id, 'number_field_name': 'phone',
                 'composition_mode': 'comment', 'body': 'Choose a provider'})
