@@ -101,7 +101,8 @@ your own web phone. Connect checks the employee's approval again when you
 press **Answer** or **Hold and answer**. If the check fails, the phone
 leaves the conversation private. Decline any remaining invitation and
 check the supervision board. Hang up that line to leave. If a stop is unconfirmed,
-hang up on the supervisor phone and check the connection status.
+hang up on the supervisor phone and check the connection status. The
+supervisor's connection is logged separately from the customer call.
 
 ### Stay on a conference
 

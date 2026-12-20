@@ -273,6 +273,33 @@ class Supervision(models.Model):
         account = self.env['connect.settings'].get_param('telnyx_account_sid')
         return 'texml/Accounts/{}/Calls'.format(quote(account, safe=''))
 
+    @api.model
+    def _supervisor_application(self, params):
+        """A TeXML instruction fetch can arrive even without status callbacks."""
+        reference = params.get('SipHeader_X-Connect-Coach')
+        if (params.get('Direction') != 'outbound-api' or params.get('CallStatus') != 'in-progress'
+                or not isinstance(reference, str) or not re.fullmatch(r'[A-Za-z0-9_-]{32}', reference)
+                or not self.env['connect.call']._telnyx_signed_event()):
+            return False
+        request = self.sudo().search([('reference', '=', reference)], limit=2)
+        if len(request) != 1 or not request.decision_at or not request.account_ref:
+            return False
+        request._lock()
+        phone = request.supervisor_phone
+        config = phone and request._configuration(phone)
+        if (not config or request.account_ref != request._account()
+                or config != (params.get('AccountSid'), params.get('ConnectionId'), params.get('From'))
+                or not phone.telnyx_client_username
+                or params.get('To') != phone._telnyx_credential_uri(phone.telnyx_client_username)):
+            return False
+        # Never learn a hangup target from a SIP header. Only the response to
+        # our outbound command can establish the separate supervisor SID.
+        if (request.state in ('joining', 'unknown') and request.remote_sid
+                and request.remote_sid == params.get('CallSid')
+                and fields.Datetime.now() < request.deadline and request._valid()):
+            request._transition('active', connected_at=request.connected_at or fields.Datetime.now())
+        return True
+
     def _remote_state(self, stop=False):
         settings = self.env['connect.settings']
         if (not self.remote_sid or self.remote_sid in (self.channel_id.sid, self.channel_id.parent_channel.sid)
@@ -298,6 +325,9 @@ class Supervision(models.Model):
         now = fields.Datetime.now()
         if self.state == 'asking':
             self._transition('canceled', stop_at=now, stopped_by=user_id)
+            return
+        if self.state == 'ending' and self._remote_state() in FINAL:
+            self._transition('ended')
             return
         if self.state != 'ending':
             self._transition('ending', stop_at=now, stopped_by=user_id)

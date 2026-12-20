@@ -1048,10 +1048,13 @@ a separate call leg. Normal outbound routing rules and charges apply.
 The board checks the signed inbound call and its one connected browser
 line. It hides calls with multiple connected lines or a conflicting answer.
 Only the employee on that line can accept a request. Changing mode needs
-another approval. Calls to a personal
-extension, consultations, assistant and mailbox calls are excluded.
+another approval. Calls to a personal extension, consultations, assistant
+and mailbox calls are excluded.
 The pilot limits each supervisory call to 120 seconds. Check **Telnyx →
 Supervision log** for requests, decisions, mode and connection status.
+The supervisor's pickup appears in this journal. It does not create a
+second customer call. If the end is uncertain, Connect checks the same
+line with Telnyx before trying to close it again.
 The supervisor board shows employee and route names only. A pending
 request or active connection blocks transfers until supervision ends.
 Supervisors see their own requests and administrators see their active

@@ -1100,6 +1100,11 @@ The employee and supervisor can stop the separate call. The private bus
 carries an invalidation, never conversation data. UI reads and the cleanup
 cron recheck grants and poll the remote leg. Missing or contradictory
 identifiers must neither trigger another dial nor end a principal leg.
+The number application consumes a signed outbound pickup with a matching
+`SipHeader_X-Connect-Coach`, account, application, source and destination
+outside the customer ledger. Only the previously returned supervisor SID
+can confirm pickup. An inconclusive stop is reconciled with a GET for
+that exact SID before another termination attempt.
 Open sessions block transfers. The SIP reference selects the supervisor
 phone notice. Only a previously verified supervisor line can automatically
 disconnect when its session stops. The phone never auto-answers this leg.

@@ -343,6 +343,8 @@ class Number(models.Model):
 
     @api.model
     def route_call(self, request, params={}):
+        if self.env['connect.telnyx.supervision']._supervisor_application(request):
+            return '<Response/>'
         debug(
             self,
             'Route number call: %s'

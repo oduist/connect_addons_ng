@@ -63,3 +63,13 @@ incoming parent. Verify its browser owner against the current offer and
 membership. Any conflicting recorded answer, multiple live children or
 loss of verification removes eligibility, including at the approval check.
 Keep this decision local to supervision so it cannot change call reporting.
+
+## Application fetch and termination
+
+The carrier can still fetch the number application's TeXML on pickup,
+even though no status or action callback follows. A signed outbound fetch
+for the approved supervisor credential belongs to the supervision journal.
+Do not treat it as a new customer call that will never receive a completion.
+The SIP hint alone cannot confirm a connection or provide a target to stop.
+After a stop with no definitive response, read the same provider leg before
+retrying. The provider can reject an update on a call that already ended.

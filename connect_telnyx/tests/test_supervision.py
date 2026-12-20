@@ -5,6 +5,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
+from ..models.queue_agent import SIGNED_DOMAIN
 from .common import TelnyxTestCommon
 
 
@@ -225,6 +226,33 @@ class TestTelnyxSupervision(TelnyxTestCommon):
             self.assertEqual(self.api.call_args.kwargs['payload'], {'Status': 'completed'})
             self.assertTrue(self.api.call_args.kwargs['form'])
 
+    def test_supervisor_instruction_fetch_does_not_create_an_outbound_call(self):
+        request = self._ask()
+        self._answer(request)
+        account, app, caller = request._configuration(self.boss)
+        event = {'Direction': 'outbound-api', 'CallStatus': 'in-progress',
+                 'AccountSid': account, 'ConnectionId': app, 'From': caller, 'CallSid': request.remote_sid,
+                 'To': self.boss._telnyx_credential_uri(self.boss.telnyx_client_username),
+                 'SipHeader_X-Connect-Coach': request.reference}
+        service = self.audit.with_user(self.env.ref('connect.user_connect_webhook'))
+        self.assertFalse(service._supervisor_application(event))
+        signed = service.with_context(telnyx_signed_domain=SIGNED_DOMAIN)
+        for changes in [{'Direction': 'inbound'}, {'AccountSid': 'elsewhere'}, {'ConnectionId': 'other'},
+                        {'From': '+12025550000'}, {'To': self.leg.called}, {'SipHeader_X-Connect-Coach': ''}]:
+            self.assertFalse(signed._supervisor_application(dict(event, **changes)))
+        self.assertTrue(signed._supervisor_application(dict(event, CallSid=self.parent.sid)))
+        self.assertEqual(request.state, 'joining')
+        self.assertEqual(request.remote_sid, 'v3:supervisor')
+        router = signed.env['connect.telnyx.number']
+        self.assertEqual(router.route_call(event), '<Response/>')
+        self.assertEqual(request.state, 'active')
+        self.assertTrue(request.connected_at)
+        self.assertFalse(self.env['connect.channel'].search([('sid', '=', request.remote_sid)]))
+        self.api.return_value = {'sid': request.remote_sid, 'account_sid': account, 'status': 'completed'}
+        self.supervisor.stop_supervision(request.id)
+        self.assertEqual(router.route_call(event), '<Response/>')
+        self.assertEqual(request.state, 'ended')
+
     def test_unconfirmed_start_or_stop_never_retargets_or_redials(self):
         for result in ({'sid': self.leg.sid}, {'sid': self.parent.sid}, {'status': 'queued'},
                        {'account_sid': 'foreign', 'sid': 'v3:unknown'}, UserError('Timeout')):
@@ -251,3 +279,4 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         self.api.return_value = {'sid': 'v3:supervisor', 'account_sid': 'account', 'status': 'completed'}
         self.audit._expire_supervision()
         self.assertEqual(request.state, 'ended')
+        self.assertEqual(self.api.call_args.args[0], 'GET')
