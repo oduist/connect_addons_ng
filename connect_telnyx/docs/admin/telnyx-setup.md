@@ -1468,6 +1468,34 @@ a file. Test delivery and arrange appropriate caller notices before use.
 The manual start requests a beep. If confirmation is lost, check the
 current call and recordings in Telnyx before taking further action.
 
+### Filter English recordings
+
+Leave **English recording redaction** disabled until you have tested your routes
+with fictional data. [Telnyx](https://developers.telnyx.com/docs/voice/programmable-voice/recording-redaction)
+can silence detected card details, personal information and health information in
+English audio. It can miss words. Check the [Deepgram transcription rate](https://telnyx.com/pricing/speech-to-text)
+and your contract before enabling this paid service.
+
+1. Enable signed requests and select one or more categories in **Calls**.
+   The choice applies to newly generated Dial, Conference, voicemail,
+   server callback and manual recording commands. It does not turn recording on.
+2. Configure voice assistants separately. Use a dedicated voice assistant, enable
+   recording, select a fixed English language and set recognition to English.
+   Clear the remote workflow, remove specialists, disable delegation, intake,
+   memory and briefings, then choose the categories and publish. Review any
+   previous Telnyx retention, post-call analysis and tool configuration in the
+   provider portal before sending calls. Audio filtering does not erase provider text.
+3. Use a controlled call with made-up examples. Check playback for each route.
+   The Odoo label shows the requested protection. A completion callback does
+   not certify that every sensitive word was suppressed.
+
+Connect skips live captions, analysis and archive copies for protected calls.
+An assistant receipt retains the conversation ID without fetching its audio,
+messages, notes or intake. A protected phone leg also suppresses Odoo processing
+after a transfer. Enable filtering on each assistant that can receive the call.
+Changing the setting leaves existing recordings and earlier archive copies alone.
+Review custom TeXML and externally configured recording routes separately.
+
 ## Keep a private Google Cloud Storage copy
 
 Telnyx remains the original store. For an optional second copy, open

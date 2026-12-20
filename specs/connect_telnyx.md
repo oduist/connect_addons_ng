@@ -1416,6 +1416,28 @@ create media. The completed recording callback uses only the signed form,
 keeps the original call/leg and deduplicates new recordings by unique
 `telnyx_callback_key`. A ringing sibling has no right to the media.
 
+### Recording redaction (ADR-077, ADR-078)
+
+The admin selection `telnyx_recording_redaction` defaults to off and requires
+signature checks. The [English redaction request](https://developers.telnyx.com/docs/voice/programmable-voice/recording-redaction)
+uses canonical PCI, PII and PHI keys, in lower case. Send `recordingRedaction`
+on generated Dial and Conference, `redaction` on Record and `RecordingRedaction`
+on recorded originates and manual starts. It must not enable recording by itself.
+Retain the scope on the leg, including parent inheritance, and on the receipt
+before the core create constraints run. Protected callbacks require the signed
+domain. A completion does not attest to the accuracy of the filtered audio.
+Keep only a local proxy path for normal playback. Exclude protected receipts
+from automatic and manual analysis, intake, sharing, copies and the archive queue.
+
+The assistant selection `recording_redaction` controls the remote
+`telephony_settings.recording_settings.redaction` array independently.
+Allow only dedicated fixed-English voice assistants without message history,
+memory, delegation, workflows, specialists or structured intake. Omit webhook
+tools, reject late tool calls and suppress Odoo insights. Remember the choice
+on the call as `telnyx_ai_redaction`. A protected leg or assistant takes the
+metadata-only conversation path, including on webhook replay and subsequent
+polls. Carrier retention, recognition accuracy and custom XML remain external.
+
 ## Company recording archives (ADR-078)
 
 The optional GCS adapter is confined to `connect_telnyx`. Company-dependent

@@ -191,7 +191,7 @@ class ConnectTelnyxController(Controller):
     def recording_status_webhook(self, **kw):
         if not self.check_signature():
             return ''
-        recording = request.env['connect.recording'].with_user(request.env.ref("connect.user_connect_webhook"))
+        recording = self._domain_model('connect.recording')
         res = recording._on_telnyx_recording_status(request.httprequest.form.to_dict())
         return f'{res}'
 
@@ -343,7 +343,8 @@ class ConnectTelnyxController(Controller):
                 }
             },
         }
-        if assistant.memory_enabled and phone and not shared and not company:
+        if (assistant.memory_enabled and phone and not shared and not company
+                and not assistant._redaction() and not call._redaction_scope()):
             # Only private conversations carry this marker, even after sharing is turned off.
             result['conversation']['metadata']['odoo_memory_assistant'] = str(assistant.id)
             result['memory'] = {
@@ -368,13 +369,15 @@ class ConnectTelnyxController(Controller):
         if not expected or not hmac.compare_digest(supplied, expected):
             return request.make_json_response(
                 {'error': 'unauthorized'}, status=403)
+        call_id = request.httprequest.headers.get('x-telnyx-call-control-id')
+        origin = request.env['connect.call']._telnyx_call_for_sid(call_id)
+        if assistant._redaction() or origin._redaction_scope():
+            return request.make_json_response({'error': 'protected_call'}, status=403)
         payload = self._ai_json_body()
         if payload is None:
             return request.make_json_response(
                 {'error': 'invalid_json'}, status=400)
         if assistant._messaging_profile():
-            sid = request.httprequest.headers.get('x-telnyx-call-control-id')
-            origin = request.env['connect.call']._telnyx_call_for_sid(sid)
             if not assistant._messaging_call_allowed(origin):
                 return request.make_json_response({'error': 'voice_call_required'}, status=403)
         try:

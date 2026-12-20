@@ -617,6 +617,7 @@ class User(models.Model):
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
+            **self.env['connect.settings']._record_attributes(),
             recordingStatusCallback=voicemail_record_status_url,
         )
 

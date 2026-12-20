@@ -211,6 +211,8 @@ class Messaging(models.Model):
         self.ensure_one()
         self._check_routing()
         agent = self.assistant_id
+        if agent._redaction():
+            raise UserError('A protected voice assistant cannot manage text conversations.')
         sid = identifier(agent.sid)
         profile = self._profile(settings)
         if (not agent.active or not settings.get_param('telnyx_verify_requests')

@@ -359,6 +359,13 @@ their related records.
 
 ## Record part of a conversation
 
+If a recording shows **Protected recording**, the listed categories were
+requested for filtering in English speech. Sensitive words may still be audible.
+Follow your team's procedure before taking confidential information. Never
+ask a caller to read out a card security code or paste private details into
+a note. You will not see a transcript, summary or archive copy for this recording.
+For protected AI conversations only the call details are available in Odoo.
+
 If your administrator lets you choose, wait for the other party to answer
 and select **Record**. For an outgoing call the button appears after
 the second phone answers, even if the call timer started earlier. You will see **Starting recording** until Telnyx

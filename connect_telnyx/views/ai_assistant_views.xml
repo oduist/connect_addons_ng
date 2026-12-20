@@ -126,6 +126,15 @@
                                 <field name="time_limit_secs"/>
                                 <field name="user_idle_timeout_secs"/>
                                 <field name="record_calls"/>
+                                <field name="recording_redaction" invisible="not record_calls and recording_redaction in [False, 'off']"/>
+                                <div colspan="2" class="alert alert-warning" role="alert"
+                                     invisible="not recording_redaction or recording_redaction == 'off'">
+                                    Paid English-only filtering. Choose fixed English and English speech recognition.
+                                    Use a dedicated voice assistant. Clear the workflow, remove specialists and disable
+                                    delegation, intake, memory and live briefings.
+                                    Odoo skips conversation content, audio copies, briefings and tools that write notes.
+                                    Publish and test the assistant before routing calls.
+                                </div>
                                 <field name="live_briefing" groups="connect.group_admin"
                                        invisible="not transfer_enabled or not record_calls"/>
                                 <field name="memory_enabled"

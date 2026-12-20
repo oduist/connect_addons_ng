@@ -29,6 +29,10 @@ class RecordingChannel(models.Model):
         if not self:
             return
         vals = {}
+        if not self.telnyx_redaction_scope:
+            scope = self.parent_channel.telnyx_redaction_scope or self.env['connect.settings']._redaction()
+            if scope:
+                vals['telnyx_redaction_scope'] = scope
         if not self.telnyx_capture_policy:
             vals['telnyx_capture_policy'] = (
                 self.parent_channel.telnyx_capture_policy
@@ -167,6 +171,9 @@ class RecordingChannel(models.Model):
                 raise UserError('The active recording is unknown.')
             channel.write({'recording_state': pending, 'telnyx_capture_revision': revision,
                            'telnyx_capture_sid': False if start else previous})
+            scope = channel.telnyx_redaction_scope or settings._redaction()
+            if start and scope and not channel.telnyx_redaction_scope:
+                channel.telnyx_redaction_scope = scope
             callback = urljoin(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
 
         # Another tab or a retried RPC now sees the committed transition.
@@ -175,6 +182,8 @@ class RecordingChannel(models.Model):
             data = {'PlayBeep': 'true', 'RecordingChannels': 'dual', 'RecordingTrack': 'both',
                     'RecordingStatusCallback': callback, 'RecordingStatusCallbackEvent': 'completed',
                     'RecordingStatusCallbackMethod': 'POST'}
+            if scope:
+                data['RecordingRedaction'] = scope
         else:
             path += '/' + quote(previous, safe='')
             data = {'Status': 'stopped'}

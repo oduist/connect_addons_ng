@@ -81,6 +81,13 @@
                                 <group string="Calls">
                                     <field name="telnyx_device_limit"/>
                                     <field name="telnyx_recording_policy"/>
+                                    <field name="telnyx_recording_redaction"/>
+                                    <div colspan="2" class="alert alert-warning" role="alert"
+                                         invisible="not telnyx_recording_redaction or telnyx_recording_redaction == 'off'">
+                                        English speech only. Extra transcription charges apply. Telnyx may miss
+                                        details. Protected phone recordings skip captions, summaries and archive
+                                        copies. Configure each AI assistant separately.
+                                    </div>
                                     <field name="telnyx_fetch_call_prices"/>
                                     <field name="telnyx_outbound_destinations"
                                            placeholder="PL, DE, US — empty allows every destination"/>

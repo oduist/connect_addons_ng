@@ -74,7 +74,7 @@ class Assistant(models.Model):
     def _can_send_briefing(self, company):
         self.ensure_one()
         assistant = self.sudo()
-        if not (company and assistant.active and assistant.live_briefing
+        if not (company and assistant.active and not assistant._redaction() and assistant.live_briefing
                 and assistant.record_calls and assistant._has_transfer_configuration()):
             return False
         settings = self.env['connect.settings'].sudo().with_company(company)

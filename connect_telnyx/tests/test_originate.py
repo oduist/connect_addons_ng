@@ -45,6 +45,24 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             self.env['connect.settings'].originate_call(
                 '+15559998888', user=self.caller.user, **kwargs)
 
+    def test_redaction_does_not_enable_recording(self):
+        self.settings.set_param('telnyx_verify_requests', True)
+        self.settings.set_param('telnyx_recording_redaction', 'pii')
+        self.settings.set_param('telnyx_recording_policy', 'off')
+        self.assertFalse(self.settings._telnyx_dial_recording(True))
+        captured = {}
+        self._originate(captured)
+        self.assertNotIn('RecordingRedaction', captured)
+        self.assertNotIn('Record', captured)
+
+    def test_recorded_callback_requests_carrier_filtering(self):
+        self.settings.set_param('telnyx_verify_requests', True)
+        self.settings.set_param('telnyx_recording_redaction', 'pci,pii,phi')
+        self.settings.set_param('telnyx_recording_policy', 'mandatory')
+        captured = {}
+        self._originate(captured)
+        self.assertEqual(captured['RecordingRedaction'], 'pci,pii,phi')
+
     def test_originate_sends_the_application_sid(self):
         captured = {}
         self._originate(captured)

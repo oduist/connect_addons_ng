@@ -52,3 +52,24 @@ The signed webhook is sufficient for identity and duration. Resolve the
 provider link only at playback, archive copy or transcription. Preserve
 the old fallback for historical rows that still contain an HTTPS URL.
 Never send a relative Odoo path back to a server-side media downloader.
+
+## Opt-in English recording redaction
+
+Ask Telnyx to silence selected payment, personal and health information
+before it stores audio. Preserve recording on/off and consent decisions.
+Apply the standard policy to Connect-generated Dial, Conference, voicemail
+Record, manual starts and server originates. Keep assistants separately
+configurable because they are published remote resources and multilingual.
+An enabled assistant requires fixed English. It cannot safely republish raw
+conversation history, AI-written notes, intake, summaries or recordings.
+Do not assume the provider's text or tools inherit audio filtering.
+
+Remember protection on the call leg and resulting receipt so a later
+settings change cannot authorize transcription, capture raw captions or
+archive an earlier protected recording. Treat the policy as a request,
+never a guarantee of speech recognition. Do not copy sensitive text into
+debug output. Custom TeXML and historical imports are not retroactively
+rewritten. Keep redaction off until authorized and tested on sample calls.
+
+See [Telnyx recording redaction](https://developers.telnyx.com/docs/voice/programmable-voice/recording-redaction)
+and [speech pricing](https://telnyx.com/pricing/speech-to-text).

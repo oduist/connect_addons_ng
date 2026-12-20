@@ -454,6 +454,9 @@ class Settings(models.Model):
             'record': mode,
             'recordingStatusCallback': urljoin(self.get_param('api_url'), 'telnyx/webhook/recordingstatus'),
         }
+        scope = self._redaction()
+        if scope:
+            attrs['recordingRedaction'] = scope
         if mode != 'record-from-start':
             attrs['recordingStatusCallbackEvent'] = 'in-progress completed absent'
         return attrs
@@ -985,7 +988,10 @@ class Settings(models.Model):
             'StatusCallback': status_url,
             'StatusCallbackEvent': 'initiated answered completed',
         }
+        redaction = self._redaction()
         if record:
+            if redaction:
+                payload['RecordingRedaction'] = redaction
             payload.update({
                 'Record': True,
                 'RecordingChannels': 'dual',
@@ -1019,6 +1025,7 @@ class Settings(models.Model):
                     "telnyx_wa_kind": 'outbound' if voice else False,
                     "telnyx_agenda_source": agenda,
                     "telnyx_capture_policy": policy,
+                    "telnyx_redaction_scope": redaction,
                     "telnyx_browser_callback": method == 'client',
                     "caller_user": user.id,
                     "caller_pbx_user": connect_user.id,

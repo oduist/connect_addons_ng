@@ -76,7 +76,8 @@ class CaptionNumber(models.Model):
                 or self._caption_conflict()):
             return False
         settings = self.env['connect.settings'].sudo().with_company(company)
-        if (not settings.get_param('telnyx_verify_requests') or settings.get_param('telnyx_private_analysis')
+        if (settings._redaction() or parent.call._redaction_scope()
+                or not settings.get_param('telnyx_verify_requests') or settings.get_param('telnyx_private_analysis')
                 or settings.get_param('telnyx_recording_policy') == 'off'
                 or settings._telnyx_binding_state() != 'ready'):
             return False

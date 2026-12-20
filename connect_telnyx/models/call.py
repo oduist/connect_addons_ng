@@ -417,6 +417,9 @@ class Call(models.Model):
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', params.get('CallSid'))], limit=1) if params.get('CallSid') else None
         if channel and channel.call:
+            if ((channel.call._redaction_scope() or self.env['connect.settings']._redaction())
+                    and not channel.call._telnyx_signed_event()):
+                return True
             if channel.call.telnyx_mailbox_id:
                 channel.call._handle_mailbox_callback(params)
                 return True
@@ -550,6 +553,10 @@ class Call(models.Model):
                     and metadata['assistant_id'] != call.telnyx_ai_assistant.sid):
                 return False
             assistant = call.telnyx_ai_assistant
+        protected = call._redaction_scope() or (assistant and assistant._redaction())
+        if protected:
+            channel = call.channels.filtered(lambda row: row.sid == metadata.get('call_control_id'))[:1]
+            return call._restricted_ai_result(assistant, conversation_id, channel, protected)
         messages_response = settings._telnyx_api_request(
             'GET', 'ai/conversations/{}/messages'.format(conversation_id)
         )

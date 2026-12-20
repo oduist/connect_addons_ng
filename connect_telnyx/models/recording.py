@@ -42,7 +42,7 @@ class Recording(models.Model):
     def telnyx_attach_ai_audio(self, call_control_id):
         """Attach the Telnyx AI call recording without re-transcribing it."""
         self.ensure_one()
-        if self.telnyx_media_purged or self.recording_attachment or not call_control_id:
+        if self.telnyx_redaction_scope or self.telnyx_media_purged or self.recording_attachment or not call_control_id:
             return self
         response = self.env['connect.settings'].sudo()._telnyx_api_request(
             'GET', 'recordings', params={
@@ -170,6 +170,9 @@ class Recording(models.Model):
         # The signed form does not cover the callback path. Never expose
         # a mailbox event as an ordinary recording on the shared call.
         call = channel.call
+        if ((call._redaction_scope() or self.env['connect.settings']._redaction())
+                and not call._telnyx_signed_event()):
+            return True
         if (call.telnyx_mailbox_sid == sid or self.env['connect.telnyx.voicemail'].search_count([
                 ('recording_id', '=', rid)], limit=1)):
             return True

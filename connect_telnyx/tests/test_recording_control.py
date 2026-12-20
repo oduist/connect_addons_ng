@@ -134,6 +134,12 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
                 self.assertIn('in-progress', dial.element.get('recordingStatusCallbackEvent'))
         self.send.assert_not_called()
 
+    def test_manual_start_redaction_and_leg_snapshot(self):
+        self.settings.set_param('telnyx_recording_redaction', 'pci,pii')
+        self.rpc.start_softphone_recording(self.payload)
+        self.assertEqual(self.send.call_args.kwargs['payload']['RecordingRedaction'], 'pci,pii')
+        self.assertEqual(self.leg.telnyx_redaction_scope, 'pci,pii')
+
     def test_start_stop_idempotent_and_late_completion(self):
         rpc, key = self.rpc, self.payload
         self.assertEqual(rpc.get_softphone_recording_state(key), {
