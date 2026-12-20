@@ -106,6 +106,22 @@ class AIReport(models.Model):
     telnyx_ai_task = fields.Selection([('success', 'Succeeded'), ('failure', 'Failed'), ('unknown', 'Unknown')],
                                       string='Task result', readonly=True, copy=False)
     telnyx_ai_failures = fields.Char('Provider failures', readonly=True, copy=False)
+    telnyx_quality_assistant = fields.Char('Assistant', compute='_quality_labels')
+    telnyx_quality_ending = fields.Char('Call ending', compute='_quality_labels')
+
+    @api.depends('telnyx_ai_assistant.name', 'telnyx_ai_end_reason', 'telnyx_quality_at')
+    @api.depends_context('lang', 'uid')
+    def _quality_labels(self):
+        labels = {
+            'error': self.env._('Error'), 'timeout': self.env._('Timeout'),
+            'transfer': self.env._('Transferred'), 'assistant_hangup': self.env._('Assistant hung up'),
+            'user_hangup': self.env._('Caller hung up'), 'other': self.env._('Other'),
+        }
+        for call in self:
+            agent = call.telnyx_ai_assistant
+            call.telnyx_quality_assistant = (agent.display_name if agent and agent.has_access('read')
+                                              else self.env._('Unlinked') if call.telnyx_quality_at else False)
+            call.telnyx_quality_ending = labels.get(call.telnyx_ai_end_reason, call.telnyx_ai_end_reason)
 
     @api.model_create_multi
     def create(self, vals_list):

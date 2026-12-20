@@ -14,7 +14,8 @@
                     <field name="telnyx_quality_at"/>
                     <field name="telnyx_ai_version" invisible="not telnyx_ai_version"/>
                     <field name="telnyx_ai_task"/>
-                    <field name="telnyx_ai_end_reason"/>
+                    <field name="telnyx_quality_ending" decoration-warning="telnyx_quality_ending and telnyx_ai_end_reason == 'timeout'"/>
+                    <field name="telnyx_ai_end_reason" invisible="1"/>
                     <field name="telnyx_ai_loop"/>
                     <field name="telnyx_ai_failures" invisible="not telnyx_ai_failures"/>
                     <field name="telnyx_first_speech_ms" invisible="'telnyx_first_speech_ms' not in (telnyx_quality_present or [])"/>
@@ -36,17 +37,20 @@
             <list create="0" edit="0" delete="0" default_order="create_date desc"
                   decoration-danger="telnyx_ai_errors or telnyx_ai_loop == 'yes'">
                 <field name="create_date" string="Call"/>
-                <field name="telnyx_ai_assistant" string="Assistant"/>
-                <field name="telnyx_ai_version"/>
-                <field name="telnyx_ai_task" widget="badge" decoration-success="telnyx_ai_task == 'success'"
+                <field name="telnyx_quality_assistant"/>
+                <field name="telnyx_ai_version" string="Version"/>
+                <field name="telnyx_ai_task" string="Task" widget="badge" decoration-success="telnyx_ai_task == 'success'"
                        decoration-warning="telnyx_ai_task == 'failure'"/>
                 <field name="telnyx_quality_present" column_invisible="1"/>
-                <field name="telnyx_latency_p50" invisible="'telnyx_latency_p50' not in (telnyx_quality_present or [])"/>
-                <field name="telnyx_latency_p95" invisible="'telnyx_latency_p95' not in (telnyx_quality_present or [])"/>
-                <field name="telnyx_ai_errors" invisible="'telnyx_ai_errors' not in (telnyx_quality_present or [])"/>
-                <field name="telnyx_ai_loop"/>
-                <field name="telnyx_ai_failures" optional="show"/>
-                <field name="telnyx_ai_end_reason" optional="show"/>
+                <field name="telnyx_first_speech_ms" string="First (ms)"
+                       invisible="'telnyx_first_speech_ms' not in (telnyx_quality_present or [])"/>
+                <field name="telnyx_latency_p50" string="P50 (ms)" invisible="'telnyx_latency_p50' not in (telnyx_quality_present or [])"/>
+                <field name="telnyx_latency_p95" string="P95 (ms)" invisible="'telnyx_latency_p95' not in (telnyx_quality_present or [])"/>
+                <field name="telnyx_ai_errors" string="Errors" invisible="'telnyx_ai_errors' not in (telnyx_quality_present or [])"/>
+                <field name="telnyx_ai_loop" string="Loop"/>
+                <field name="telnyx_ai_failures" optional="hide"/>
+                <field name="telnyx_ai_end_reason" column_invisible="1"/>
+                <field name="telnyx_quality_ending" decoration-warning="telnyx_ai_end_reason == 'timeout'"/>
             </list>
         </field>
     </record>
@@ -61,6 +65,9 @@
                 <filter name="loop" string="Loops" domain="[('telnyx_ai_loop','=','yes')]"/>
                 <filter name="failed" string="Failed tasks" domain="[('telnyx_ai_task','=','failure')]"/>
                 <filter name="errors" string="Errors" domain="[('telnyx_ai_errors','&gt;',0)]"/>
+                <separator/>
+                <filter name="timeouts" string="Timeouts" domain="[('telnyx_ai_end_reason','=','timeout')]"/>
+                <filter name="unlinked" string="Unlinked assistants" domain="[('telnyx_ai_assistant','=',False)]"/>
                 <separator/>
                 <filter name="call_date" string="Call date" date="create_date"/>
                 <group>

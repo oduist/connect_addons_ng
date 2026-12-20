@@ -1696,6 +1696,9 @@ opt-in, and require a unique conversation and completed channel. Compare
 the assistant and version in conversation metadata to the quality record.
 Only write validated measurements. Repeating the action is a no-op.
 Reject client-supplied quality field defaults as well as direct writes.
+Computed labels show unlinked historical assistants and readable call
+endings. Keep raw end reasons for searching and the timeout filter. The
+list shows time to first speech, P50 and P95 in milliseconds.
 
 The optional [CRM Telnyx bridge](connect_crm_telnyx.md) displays eligible
 intake details directly on the matching lead (ADR-082).

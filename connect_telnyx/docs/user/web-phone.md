@@ -502,13 +502,17 @@ product, quantity, date, outcome and next step. Verify the values before
 acting on them. A requested date does not reserve a calendar slot.
 
 Open **Telnyx → AI Call Quality** to review your calls. Filter by loops,
-errors or failed tasks, or group by assistant version. Median and P95
+errors, timeouts, unlinked assistants or failed tasks, or group by version.
+**First** shows time to first speech. P50 (median) and P95
 measure response time in milliseconds within one call. A high P95 can
 reveal a slow reply even when most replies were fast. Open the call for
 additional timing, turn counts and provider failures. **Unknown** means
 Telnyx could not assess the task. This assessment does not close Odoo tasks.
 An administrator can recover a missing report from an older call. You
 may see the recorded version even when the assistant has been removed.
+**Unlinked** means there is no accessible local assistant on the report.
+**Timeout** can indicate caller silence or a call duration limit. It does
+not by itself mean the provider reported an error.
 
 ## Handle a scheduled assistant call or SMS
 

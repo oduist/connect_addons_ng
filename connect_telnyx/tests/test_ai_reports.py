@@ -114,7 +114,7 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         conversation = dict(self.conversation, metadata=dict(
             self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id']))
         with patch.object(Settings, '_telnyx_api_request', side_effect=[
-                {'data': conversation}, self.quality]) as api:
+                {'data': conversation}, dict(self.quality, end_reason='timeout')]) as api:
             with self.assertRaises(AccessError):
                 self.call.with_user(self.owner).action_telnyx_load_quality()
             api.assert_not_called()
@@ -125,6 +125,9 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         self.assertTrue(self.call.telnyx_quality_at)
         self.assertFalse(self.call.telnyx_ai_assistant or self.call.transcript)
         self.assertEqual(self.call.with_user(self.owner).telnyx_latency_p95, 1120)
+        self.assertEqual(self.call.with_user(self.owner).telnyx_quality_assistant, 'Unlinked')
+        self.assertEqual(self.call.with_user(self.owner).telnyx_quality_ending, 'Timeout')
+        self.assertEqual(self.call.telnyx_ai_end_reason, 'timeout')
         self.assertFalse(self.call.with_user(self.peer).has_access('read'))
 
     def test_historical_report_needs_unique_finished_call_and_matching_version(self):
