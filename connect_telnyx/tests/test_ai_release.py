@@ -130,8 +130,10 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
 
     def test_lost_template_receipt_never_starts_an_unidentified_run(self):
         with patch.object(Settings, '_telnyx_api_request', side_effect=[self.catalog, UserError('timeout')]) as req:
+            # Only the template transaction rolls back. The reservation already committed.
+            self.test.action_run()
             with self.assertRaises(UserError):
-                self._reserve(req)
+                self.test._create_committed_template(self.test.request_key, self.installation)
             self.assertFalse(self.test.test_sid)
             self.assertEqual(self.test.state, 'review')
             with self.assertRaises(AccessError):
