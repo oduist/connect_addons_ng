@@ -1125,7 +1125,8 @@ Check the highlighted branch, then try `sales` and an empty answer.
 Fill every required field for a complete result. **No** is an explicit
 answer and **No answer** exercises the incomplete path. Use the optional
 **JSON** switch to try a raw sample such as `{"reason":"repair"}`.
-The trace uses the same step numbers as the diagram. **Clear samples**
+The trace uses the same step numbers as the diagram. Choose **Samples**
+to return to the inputs without losing the highlighted route. **Clear samples**
 removes the answers and test time. Samples never become part of a draft
 or a publication. Preview never contacts Telnyx. Publish only after all
 exits are wired.

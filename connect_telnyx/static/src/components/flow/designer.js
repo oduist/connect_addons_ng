@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onWillStart, useExternalListener, useRef, useState } from "@odoo/owl"
+import { Component, onMounted, onWillStart, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
@@ -25,6 +25,8 @@ export class FlowDesigner extends Component {
         this.dialog = useService("dialog")
         this.notify = useService("notification")
         this.canvas = useRef("canvas")
+        this.trace = useRef("trace")
+        this.examples = useRef("examples")
         this.flowId = this.props.action.params.flow_id
         this.state = useState({
             graph: [], layout: {}, labels: {}, versions: [], models: {}, issues: [], path: [],
@@ -62,6 +64,9 @@ export class FlowDesigner extends Component {
         }
         onWillStart(() => this.reload())
         onMounted(() => this.fit(false))
+        useEffect(() => {
+            if (this.state.path.length) this.trace.el?.scrollIntoView({block: "start"})
+        }, () => [this.state.path])
         useExternalListener(window, "pointermove", e => this.move(e))
         useExternalListener(window, "pointerup", () => this.finishDrag())
         useExternalListener(window, "pointercancel", () => this.finishDrag())
@@ -147,6 +152,9 @@ export class FlowDesigner extends Component {
     sampleKey(node, field) { return sampleKey(node, field) }
     clearTrace() {
         if (this.state.path.length) this.state.path = []
+    }
+    editSamples() {
+        this.examples.el?.scrollIntoView({block: "start"})
     }
     resetPreview() {
         const inputs = Object.fromEntries(this.state.graph.filter(n => n.type === "queue").map(n => [n.id, "timeout"]))

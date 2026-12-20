@@ -39,6 +39,7 @@
     .tnx_palette { width: 200px; border-right: 1px solid var(--tnx-border); }
     .tnx_inspector {
         width: clamp(260px, 22vw, 330px);
+        scroll-padding-block: 12px 72px;
         border-left: 1px solid var(--tnx-border);
         .form-label { font-weight: 500; }
         h2 { font-weight: 600; }
@@ -200,7 +201,20 @@
             }
         }
     }
-    .tnx_path { padding-left: 22px; li { padding: 6px 0; } }
+    .tnx_path {
+        margin: 16px 0 8px;
+        &:not(:empty) { border-top: 1px solid var(--tnx-border); padding-top: 8px; }
+        li { padding: 6px 0; }
+    }
+    .tnx_trace {
+        position: sticky;
+        bottom: -20px;
+        padding: 12px 0;
+        margin-bottom: -20px;
+        background: #fff;
+        border-top: 1px solid var(--tnx-border);
+        z-index: 1;
+    }
     .tnx_mobile { display: none; }
     @media (max-width: 1000px) {
         .tnx_mobile { display: inline-flex; }

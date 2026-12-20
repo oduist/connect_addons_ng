@@ -178,7 +178,7 @@
     </t>
 
     <t t-name="connect_telnyx.FlowPreview">
-        <div class="d-flex align-items-baseline gap-2">
+        <div class="d-flex align-items-baseline gap-2" t-ref="examples">
             <h2 class="h4">Preview</h2>
             <button type="button" class="btn btn-link btn-sm ms-auto p-0" t-on-click="resetPreview" t-att-disabled="state.pending">Clear samples</button>
         </div>
@@ -227,15 +227,20 @@
                 </t>
             </div>
         </fieldset>
-        <button class="btn btn-primary w-100 my-3" t-att-disabled="state.pending" t-on-click="() => this.task(() => this.check(true))">
-            <i class="fa fa-play me-1"/>Trace path
-        </button>
-        <ol class="tnx_path list-unstyled ps-0 text-break" aria-live="polite">
+        <ol class="tnx_path list-unstyled text-break" aria-live="polite" t-ref="trace">
             <li t-foreach="state.path" t-as="step" t-key="step_index">
                 <strong t-out="display(node(step.node))"/>
                 <div class="text-muted" t-if="step.port"><i class="fa fa-level-down me-1"/><t t-out="portLabel(step.port)"/></div>
             </li>
         </ol>
+        <div class="tnx_trace d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-primary flex-grow-1" t-att-disabled="state.pending" t-on-click="() => this.task(() => this.check(true))">
+                <i class="fa fa-play me-1"/>Trace path
+            </button>
+            <button type="button" class="btn btn-secondary" t-if="state.path.length" t-on-click="editSamples">
+                <i class="fa fa-arrow-up me-1"/>Samples
+            </button>
+        </div>
     </t>
 
     <t t-name="connect_telnyx.FlowInspector">
