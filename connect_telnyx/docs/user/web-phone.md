@@ -26,9 +26,13 @@ before speaking or trying again.
 ## Accept a call from an assistant
 
 If the assistant asks whether you can take the call, wait for the question
-and answer clearly. Say yes to speak to the caller or decline to send them
-back to the assistant. Silence until the deadline also returns the caller.
-The caller hears ringback during this private exchange.
+and answer clearly. Say yes to take the call. Check that you and the caller
+can hear each other. Declining or staying silent until the deadline ends
+your private call without connecting you to the caller.
+
+During a test, ask the person on the calling line to check that they hear
+the assistant again after a refusal or timeout. If they hear silence, tell
+your Connect administrator the time of the call and which outcome you tried.
 
 If a transfer never reaches you, ask a Connect administrator to check the
 published acceptance settings. Odoo withholds your extension while it

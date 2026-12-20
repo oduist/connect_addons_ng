@@ -1179,7 +1179,9 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
                 Settings, '_telnyx_api_request', side_effect=[self.deployed(), None] * 2) as request:
             result = self.assistant.action_check_transfer_acceptance()
             self.assertEqual(result['params']['type'], 'success')
-            self.assertIn('No call', result['params']['message'])
+            notice = result['params']['message']
+            for check in ('No call', 'two-way audio', 'caller hears', 'refusal', 'timeout'):
+                self.assertIn(check, notice)
             self.assertTrue(self.assistant._strict_transfer_ready())
             self.assertEqual(request.call_args_list[:2], request.call_args_list[2:])
             self.assertEqual([x.args[0] for x in request.call_args_list], ['GET'] * 4)

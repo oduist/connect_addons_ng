@@ -85,10 +85,12 @@ request instead.
 
 **Require the recipient to accept** asks the employee privately whether to
 take the call. Under **Calling**, choose 10 to 600 seconds (default 60) from
-the start of the consult. Save and push the assistant. Refusal, silence or an
-unsupported consult sends the caller back to the assistant. The assistant
-offers to take a message and asks before requesting a callback. Turning the
-option off and pushing again restores briefing only.
+the start of the consult. Save and push the assistant. Only an explicit yes
+should connect the caller. If the recipient declines, stays silent or the
+consult cannot start, the assistant is instructed to resume the conversation,
+offer to take a message and ask before requesting a callback. Turning the
+option off and pushing again restores briefing only and removes the
+requirement for consent.
 
 On the saved assistant, click **Check deployed acceptance**. Odoo reads
 the current tool, version and traffic split without placing a call.
@@ -101,12 +103,27 @@ check, publish assistants, rotate tool tokens, create extensions or start
 outbound calls from **Call with Assistant**.
 
 Telnyx documents [acceptance](https://developers.telnyx.com/docs/inference/ai-assistants/warm-transfer-acceptance)
-for a single caller with `ai_assistant_start`. First test your TeXML route with
-a colleague who accepts, declines, then stays silent on three separate calls.
-Do not enable it for production until those tests succeed. Odoo withholds
-destinations while it cannot confirm the strict tool and active version,
-including during a traffic split. If transfers stop, finish any rollout and
-check the deployed assistant version and tool.
+for a single caller with `ai_assistant_start`. Odoo withholds destinations
+while it cannot confirm the strict tool and active version, including during
+a traffic split. If transfers stop, finish any rollout and check the deployed
+assistant version and tool.
+
+**Test the audio on your TeXML route before using it with customers.**
+The deployment check reads settings only. In the [Odoo 19 pilot](voice-acceptance.md),
+conversation history showed replies after refusal and timeout while the
+caller heard silence. Use two test phones and make three separate calls.
+
+1. Accept. Check that the consultation stays private and that both people
+   can hear each other once connected.
+2. Decline. The employee's phone should disconnect. The caller must hear
+   the assistant offer the next step and respond to another question.
+3. Answer and remain silent. After the deadline, check the same two things
+   on the caller's phone. Verify that nobody was connected by default.
+
+If any check fails, keep the number on a tested route. To leave the AI
+answering without human handoff, clear **Transfer Enabled**, push the
+assistant and verify it on the test line. Keep recipient approval enabled
+wherever it is required.
 
 ### Give the answering web phone a short briefing
 

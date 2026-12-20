@@ -175,7 +175,12 @@ uses the same checks for a reserved `complete_transfer` tool name, dynamic
 caller, warm briefing, delay and premium voicemail stop action. GET of the
 assistant disables dynamic webhook resolution. Both GETs use one-second
 timeouts within the existing lookup budget. Diagnostic messages contain
-only local text. Turning the option off sends explicit false flags (ADR-054).
+only local text. Success means the published settings match. The Calling
+tab and the result prompt administrators to verify audio on both sides
+after acceptance and at the caller after refusal and timeout. Conversation
+history can contain replies that never reach the caller. There is no
+automatic retry or downgrade to a transfer without consent.
+Turning the option off sends explicit false flags (ADR-054).
 Opt-in `live_briefing` on recorded transfers uses signed full-history posts
 at `/telnyx/webhook/assistant/<id>/history` and an employee-specific
 `X-Odoo-Brief` SIP header. A signed offer, matching session and original

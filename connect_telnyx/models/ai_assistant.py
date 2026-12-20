@@ -339,8 +339,9 @@ class TelnyxAIAssistant(models.Model):
     )
     require_transfer_acceptance = fields.Boolean(
         string="Require the recipient to accept",
-        help="Ask the recipient privately. On refusal, silence or an unsupported "
-             "consult, return the caller to the assistant.",
+        help="Only connect the caller after a private, explicit acceptance. "
+             "Test that the caller can hear the assistant again after a "
+             "refusal or timeout before using this route.",
     )
     transfer_acceptance_timeout = fields.Integer(
         string="Time to accept (seconds)", default=60, required=True,
@@ -932,9 +933,10 @@ class TelnyxAIAssistant(models.Model):
         return {
             "type": "ir.actions.client", "tag": "display_notification", "params": {
                 "type": "warning" if problem else "success", "sticky": True,
-                "title": "Transfer destinations withheld" if problem else "Acceptance settings confirmed",
+                "title": "Transfer destinations withheld" if problem else "Published acceptance settings match",
                 "message": problem or (
-                    "No call was made. Test acceptance, refusal and silence separately on this TeXML route."),
+                    "No call was made. Test two-way audio after acceptance. On separate calls, "
+                    "verify that the caller hears the assistant again after refusal and after timeout."),
             },
         }
 

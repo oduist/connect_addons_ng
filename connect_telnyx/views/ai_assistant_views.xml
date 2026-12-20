@@ -109,12 +109,13 @@
                                             string="Check deployed acceptance" class="btn-secondary" colspan="2"
                                             groups="connect.group_admin"
                                             invisible="not transfer_enabled or not require_transfer_acceptance"/>
-                                    <div class="text-muted" colspan="2"
+                                    <div class="alert alert-warning mb-0" role="alert" colspan="2"
+                                         groups="connect.group_admin"
                                          invisible="not transfer_enabled or not require_transfer_acceptance">
-                                        Telnyx supports private acceptance on single-caller
-                                        ai_assistant_start calls. Test your TeXML route before
-                                        use. Transfers pause if the active settings cannot be
-                                        confirmed or a version rollout is running.
+                                        <strong>Test caller audio before going live.</strong>
+                                        A transcript can show an AI reply while the caller hears silence.
+                                        Check both directions after acceptance. After refusal or timeout,
+                                        confirm the caller hears the assistant again.
                                     </div>
                                 </group>
                                 <group string="SIP / WebRTC Extension">
