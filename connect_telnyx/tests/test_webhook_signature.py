@@ -223,6 +223,38 @@ class TestTelnyxWebhookSignature(HttpCase):
             self.assertEqual(response.status_code, 200)
             self.assertIsNotNone(ElementTree.fromstring(response.content).find(tag))
 
+    def test_signed_inbound_queue_requires_the_choice_in_the_verified_form(self):
+        agent = self.connect_user
+        queue = self.env['connect.telnyx.queue'].create({
+            'name': 'Signed callback queue', 'direct_agents': [(4, agent.id)],
+            'callback_employee': agent.id, 'paused': [(4, agent.id)]})
+        number = self.env['connect.telnyx.number'].create({
+            'phone_number': '+12025550054', 'destination': 'queue', 'queue': queue.id,
+            'routing_company_id': self.env.company.id})
+        path = f'/telnyx/webhook/connect.telnyx.queue/call_action/{queue.id}?step=0'
+        for i, choice in enumerate(['', '1']):
+            sid = 'signed-queue-opt-%d' % i
+            start = self._post_body('/telnyx/webhook/number', urlencode({
+                'To': number.phone_number, 'From': '+12025550055', 'Direction': 'inbound',
+                'CallSid': sid, 'CallStatus': 'initiated'}))
+            gather = ElementTree.fromstring(start.content).find('Gather')
+            self.assertIsNotNone(gather, start.text)
+            self.assertTrue(gather.get('action').endswith(path))
+            body = urlencode({'CallSid': sid, 'CallStatus': 'in-progress', 'Digits': choice})
+            req = self.env['connect.telnyx.callback']
+            call = self.env['connect.call']._telnyx_call_for_sid(sid)
+            domain = [('source_call_id', '=', call.id)]
+            self._post_body(path, body, sign=False)
+            self.assertFalse(req.search(domain))
+            for attempt in range(2):
+                result = self._post_body(path + '&Digits=1&From=%2B12025550056', body)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(req.search_count(domain), i)
+            call.invalidate_recordset()
+            self.assertEqual(call.telnyx_queue_state, 'callback' if choice else 'waiting')
+            if choice:
+                self.assertEqual(req.search(domain).phone, '+12025550055')
+
     def test_queue_action_uses_signed_dial_result_and_url_step(self):
         queue = self.env['connect.telnyx.queue'].create({
             'name': 'Signed offer', 'direct_agents': [(4, self.connect_user.id)]})
