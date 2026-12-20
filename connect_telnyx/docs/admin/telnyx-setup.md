@@ -1487,7 +1487,8 @@ The web phone blocks access through this path when it cannot match the
 employee, phone, current company, signed active call, contact or record.
 The same applies after reauthorization clears the Verify profile. Configure
 the new profile explicitly. The employee must confirm consent for each SMS.
-An existing STOP blocks delivery. Wait a minute before resending. Limits
+A STOP on any messaging profile blocks delivery until the caller opts
+back in on every affected profile. Wait a minute before resending. Limits
 are three requests per number and twelve per employee in a rolling hour.
 The code expires within five minutes and allows three attempts. A successful
 check is valid for one open within the remaining time, for at most 60 seconds.

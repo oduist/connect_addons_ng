@@ -270,8 +270,10 @@ class VerificationLeg(models.Model):
             raise UserError('The SMS verification limit was reached. Wait before requesting another code.')
 
     def _verification_consent(self, phone):
-        if self.env['connect.telnyx.sms.consent'].sudo().search_count([
-                ('recipient', '=', phone), ('blocked', '=', True)], limit=1):
+        consent = self.env['connect.telnyx.sms.consent'].sudo()
+        profiles = consent._read_group(
+            [('recipient', '=', phone), ('blocked', '=', True)], ['profile_sid'])
+        if any(consent._latest(phone, profile).blocked for profile, in profiles):
             raise UserError('This caller opted out of messages. Do not send a verification code.')
 
     def _reserve_verification(self, token, phone, data):

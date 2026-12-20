@@ -21,6 +21,7 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         cls.profile = '4945ff81-d9f1-44ed-a20d-ecaf7e743a3a'
         cls.verification = 'b7c1f1c0-7a9d-4f0a-9d3e-2f6a1c4b8e21'
         cls.settings.write({'telnyx_verify_requests': True, 'telnyx_verify_documents': True,
+                            'telnyx_messaging_profile_id': 'sms-default',
                             'telnyx_verify_profile': cls.profile})
         cls.agent = cls._create_web_phone_user('sms-document-agent')
         cls.peer = cls._create_web_phone_user('sms-document-peer')
@@ -140,9 +141,16 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
             self.operator.telnyx_begin_verification(*self.args, True)
         self.another.phone = False
         receive_subscription(self.env, recipient=self.number)
+        consent = self.env['connect.telnyx.sms.consent'].sudo()
+        self.assertTrue(consent._latest(self.number, 'sms-default').blocked)
         with self.assertRaisesRegex(UserError, 'opted out'):
             self.operator.telnyx_begin_verification(*self.args, True)
         self.provider.assert_not_called()
+        receive_subscription(self.env, recipient=self.number, sid='sms-rejoin', keyword='START',
+                             time='2026-03-04T10:22:02.455Z')
+        self.assertFalse(consent._latest(self.number, 'sms-default').blocked)
+        self.assertTrue(self.begin())
+        self.assertEqual(len(self.sms), 1)
 
     def test_refuse_second_reservation_on_another_leg_for_the_same_phone(self):
         ref = self.begin()
