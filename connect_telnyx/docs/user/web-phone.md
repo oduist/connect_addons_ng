@@ -526,6 +526,8 @@ that a colleague has promised to make, use **Callback Requests**.
 - **Refresh Status** shows the next attempt and the history in UTC.
   You can refresh a completed or failed event if an attempt or its
   duration is missing. Refresh never calls or texts the recipient.
+  The event lists attempts in UTC. If you have access to a linked call,
+  **Telnyx → Attempted at** shows the time in your Odoo time zone.
   Use **Operator notes** to record any follow-up.
 - **Reschedule** cancels an unattempted event and reopens its draft.
   Choose the new time, save and schedule again. **Cancel Event** stops a

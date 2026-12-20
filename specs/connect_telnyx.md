@@ -1749,6 +1749,8 @@ attempt numbers, timestamps, outcomes, IDs and durations. Explicit refresh
 of a completed or failed event fills delayed fields without reopening the
 event, creating duplicates or replacing a linked conversation. New outbound
 calls retain the original schedule and link the successful conversation.
+`connect.call.telnyx_attempt_at` records the actual attempt timestamp for
+the call name, Telnyx tab and admin list. Audit creation dates are unchanged.
 An SMS, an unconfirmed dispatch or an attempt without a stable identifier
 does not create a call. See the [provider contract](https://developers.telnyx.com/docs/inference/ai-assistants/scheduled-events).
 

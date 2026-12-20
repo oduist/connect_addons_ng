@@ -83,7 +83,17 @@
                         <field name="checked_at"/>
                         <field name="attempt_count" invisible="channel != 'phone_call'"/>
                         <field name="history" invisible="not history"/>
-                        <field name="call_ids" widget="many2many_tags" groups="connect.group_admin" invisible="not call_ids"/>
+                    </group>
+                    <group string="Linked calls · local time" groups="connect.group_admin" invisible="not call_ids">
+                        <field name="call_ids" nolabel="1" colspan="2">
+                            <list create="0" delete="0" edit="0" default_order="telnyx_attempt_at asc,id asc">
+                                <field name="telnyx_attempt_at"/>
+                                <field name="status" widget="badge" decoration-success="status == 'completed'"
+                                       decoration-warning="status in ('busy','no-answer')"
+                                       decoration-danger="status == 'failed'"/>
+                                <field name="duration" string="Seconds"/>
+                            </list>
+                        </field>
                     </group>
                     <group string="Telnyx references" groups="connect.group_admin" invisible="state == 'draft' and not prior_sid">
                         <field name="event_sid" invisible="not event_sid"/>

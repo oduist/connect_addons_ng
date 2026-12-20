@@ -96,6 +96,7 @@
                     </group>
                     <group string="AI Assistant" invisible="not telnyx_ai_assistant">
                         <field name="telnyx_ai_assistant"/>
+                        <field name="telnyx_attempt_at" invisible="not telnyx_attempt_at"/>
                         <field name="telnyx_ai_conversation_id"/>
                         <field name="telnyx_ai_last_sync_at"/>
                     </group>

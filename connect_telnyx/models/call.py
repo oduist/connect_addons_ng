@@ -32,6 +32,9 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     telnyx_logged = fields.Boolean(copy=False, readonly=True)
+    telnyx_attempt_at = fields.Datetime(
+        'Attempted at', copy=False, readonly=True,
+        help='Start time reported by Telnyx for a scheduled assistant call.')
     telnyx_hours_state = fields.Selection(
         HOURS, string='Working hours decision', readonly=True, copy=False, index=True,
         help='First closed branch or, if all were open, the last schedule checked.')
@@ -111,6 +114,15 @@ class Call(models.Model):
     )
     telnyx_ai_fallback_user = fields.Many2one('connect.user', readonly=True, copy=False)
     telnyx_ai_fallback_company = fields.Many2one('res.company', readonly=True, copy=False)
+
+    @api.depends_context('tz')
+    @api.depends('status', 'direction', 'create_date', 'telnyx_attempt_at')
+    def _get_name(self):
+        super()._get_name()
+        for call in self.filtered('telnyx_attempt_at'):
+            when = fields.Datetime.context_timestamp(call, call.telnyx_attempt_at)
+            call.name = '%s outbound AI call at %s' % (
+                (call.status or '').capitalize(), fields.Datetime.to_string(when))
 
     @api.model
     def _telnyx_call_for_sid(self, sid):

@@ -197,7 +197,7 @@ class ScheduledCall(models.Model):
             raise ValidationError('The event does not match the submission key.')
         return data
 
-    def _link_attempt(self, sid, status, duration, conversation):
+    def _link_attempt(self, sid, status, duration, conversation, attempted_at):
         # Only a final call with a provider ID belongs in the shared ledger.
         channels = self.env['connect.channel'].search([('sid', '=', sid)], limit=2)
         if channels:
@@ -208,11 +208,14 @@ class ScheduledCall(models.Model):
                     or call.called != self.to_number or call.direction != 'outgoing'
                     or call.telnyx_ai_assistant != self.assistant_id or call.status != status
                     or channels.status != status or channels.technical_direction != 'outbound-api'
+                    or (call.telnyx_attempt_at and call.telnyx_attempt_at != attempted_at)
                     or (call.scheduled_datetime and call.scheduled_datetime != self.scheduled_at)
                     or (conversation and not call._telnyx_accepts_conversation(conversation))
                     or self.search_count([('id', '!=', self.id), ('call_ids', 'in', [call.id])], limit=1)):
                 raise ValidationError('The attempt conflicts with an existing call.')
             updates = {}
+            if not call.telnyx_attempt_at:
+                updates['telnyx_attempt_at'] = attempted_at
             if conversation and not call.telnyx_ai_conversation_id:
                 updates['telnyx_ai_conversation_id'] = conversation
             if self.recording_policy and not call.telnyx_ai_redaction:
@@ -231,7 +234,8 @@ class ScheduledCall(models.Model):
         call = self.env['connect.call'].create(dict(
             common, direction='outgoing', routing_company_id=self.company_id.id, telnyx_logged=True,
             telnyx_ai_assistant=self.assistant_id.id, telnyx_ai_conversation_id=conversation,
-            telnyx_ai_redaction=self.recording_policy, scheduled_datetime=self.scheduled_at))
+            telnyx_ai_redaction=self.recording_policy, scheduled_datetime=self.scheduled_at,
+            telnyx_attempt_at=attempted_at))
         self.env['connect.channel'].create(dict(
             common, call=call.id, sid=sid, technical_direction='outbound-api',
             telnyx_origin_company_id=self.company_id.id))
@@ -294,7 +298,8 @@ class ScheduledCall(models.Model):
             lines.append('#%s  %s  %s  (%s s)' % (count, item['at'], status, duration))
             if status in ATTEMPT_END and sid:
                 linked = conversation if status == 'completed' and data['status'] == 'completed' else False
-                links.append((4, self._link_attempt(sid, status, duration, linked)))
+                links.append((4, self._link_attempt(
+                    sid, status, duration, linked, fields.Datetime.to_datetime(item['at']))))
         super().write({
             'event_sid': data['scheduled_event_id'], 'state': data['status'],
             'next_attempt_at': next_at if data['status'] == 'pending' else False,

@@ -75,6 +75,7 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         with self.assertRaises(UserError):
             self.event.action_prepare_move()
         attempts.append(dict(attempts[0], attempt_number=2, call_status='completed',
+                             attempted_at=(self.when + timedelta(minutes=10)).isoformat() + 'Z',
                              telnyx_call_control_id='v3:answered', call_duration=23))
         self.provider.return_value = dict(self.pending, call_attempts=attempts, status='completed',
                                           conversation_id='ai-conversation')
@@ -86,6 +87,9 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
             'id': 'ai-conversation', 'metadata': {'call_control_id': 'v3:answered'}})
         self.assertIn(call, self.event.call_ids)
         self.assertEqual(call.duration, 23)
+        self.assertEqual(call.scheduled_datetime, self.when)
+        self.assertEqual(call.telnyx_attempt_at, self.when + timedelta(minutes=10))
+        self.assertIn(fields.Datetime.to_string(call.telnyx_attempt_at), call.with_context(tz='UTC').name)
         self.assertEqual(call.company_id, self.env.company)
         self.assertFalse(call.caller_user)
         self.assertEqual(self.env['connect.channel'].search_count([('sid', '=', 'v3:busy-first')]), 1)

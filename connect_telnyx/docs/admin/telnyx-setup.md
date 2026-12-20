@@ -1887,7 +1887,9 @@ An attempt without an identifier stays in the event history. Only a
 confirmed conversation can be matched to the recording pipeline. Refresh
 completed or failed events to import missing attempt IDs, durations or a
 late conversation ID. A conflicting identity stops the import. The call
-keeps any recording restrictions that applied at submission.
+keeps any recording restrictions that applied at submission. **Linked calls**
+lists each identified attempt in your Odoo time zone. Open a row for its
+call record. The attempt time comes from Telnyx and can precede import.
 
 If the status is **Check in Telnyx**, leave **Event ID to check** blank
 and click **Check Provider Event**. Odoo searches up to five pages by the
