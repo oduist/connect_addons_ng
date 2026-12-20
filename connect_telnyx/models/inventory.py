@@ -269,6 +269,7 @@ class InventorySettings(models.Model):
                 'telnyx_issues': False, 'telnyx_issue_types': False,
             })
             self.sudo()._reset_contact_checks()
+            self.env['connect.settings']._reset_voice_checks()
             if not self.sudo().get_param('telnyx_account_sid'):
                 self.sudo().set_param('telnyx_account_sid', plan['account'])
             return True

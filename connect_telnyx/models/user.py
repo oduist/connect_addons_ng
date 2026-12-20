@@ -762,6 +762,9 @@ class User(models.Model):
                and employee.sudo().telnyx_mic_filter in ('on', 'off') else {}),
             **({'saveQuality': True} if not employee.telnyx_practice
                and employee.sudo().telnyx_save_network_quality else {}),
+            **({'voiceCheck': True} if not employee.telnyx_practice
+               and employee.sudo().telnyx_voice_mode in ('pilot', 'request')
+               and self.env.company == employee.user.company_id else {}),
             'scope': tools.hmac(self.sudo().env, 'connect.telnyx.browser', (
                 self.env.cr.dbname, self.env.uid, employee.id, employee.telnyx_practice)),
         }

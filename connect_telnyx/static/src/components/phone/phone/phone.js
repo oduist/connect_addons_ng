@@ -1070,9 +1070,11 @@ export class Phone extends Component {
             const call = this.userAgent.newCall({
                 destinationNumber: destination, audio: microphoneConstraints(this.props.token_data.micFilter), video: false,
                 remoteElement: this.lines.nextAudioId(),
+                ...(props.voiceTicket && {customHeaders: [{name: "X-Connect-Voice", value: props.voiceTicket}]}),
             })
             const line = this.lines.attach(call, phone)
             if (line && props.room) line.room = props.room
+            if (line && props.voiceTicket) line.voiceRequested = true
             if (!line || !this._activate(line)) {
                 if (line) this.lines.remove(line)
                 call.hangup()
@@ -1267,6 +1269,55 @@ export class Phone extends Component {
 
     _onClickMakeCall() {
         return this._dialInput(false)
+    }
+
+    get canCheckVoice() {
+        return Boolean(this.props.token_data.voiceCheck && this.peers.owner && !this.practice &&
+            !this.session && !this.state.remote && !this.state.switchPending && !this.state.handoff &&
+            !this.choosingDevice && !this.state.inIncoming && this.sipRegistered)
+    }
+
+    async _callWithVoiceCheck() {
+        const input = this.state.phoneNumber
+        if (!this.canCheckVoice || !input || this.state.pendingNumber) return
+        this.state.pendingNumber = true
+        try {
+            const number = await this.orm.call("connect.user", "telnyx_normal_number", [input, this.state.country])
+            if (!this.canCheckVoice || input !== this.state.phoneNumber) return
+            if (!/^\+[1-9]\d{6,14}$/.test(number)) {
+                this.notification.add(_t("Use an external number with a country code."), {type: "warning"})
+                return
+            }
+            this.dialog.add(ConfirmationDialog, {
+                title: _t("Call %s with a voice check?", number),
+                body: _t("Confirm you have permission for Telnyx to analyze the other person's speech. Charges may apply. The call continues even if the check is unavailable. The result cannot confirm identity."),
+                confirmLabel: _t("I have permission, call"),
+                confirm: () => this._confirmVoiceCheck(input, number),
+            })
+        } catch (error) {
+            this.notification.add(error.data?.message || _t("Check the number and try again."), {type: "warning"})
+        } finally {
+            this.state.pendingNumber = false
+        }
+    }
+
+    async _confirmVoiceCheck(input, number) {
+        if (!this.canCheckVoice || input !== this.state.phoneNumber || this.state.pendingNumber) return
+        this.state.pendingNumber = true
+        try {
+            const voiceTicket = await this.orm.call("connect.user", "telnyx_request_voice_check", [number, true])
+            if (!voiceTicket || !this.canCheckVoice || input !== this.state.phoneNumber) return
+            this.state.isContactList = false
+            this.state.isDisplayLastState = this.state.isDisplay
+            this.state.callPhoneNumber = number
+            this.makeCall({phone: number, voiceTicket})
+            if (this.session && input === this.state.phoneNumber) {
+                this.state.phoneNumber = ""
+                this.phoneInput.el.value = ""
+            }
+        } finally {
+            this.state.pendingNumber = false
+        }
     }
 
     async _dialInput(choose) {

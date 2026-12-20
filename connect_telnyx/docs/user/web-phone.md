@@ -302,6 +302,23 @@ end of the call, the old check cannot open the record. If the number is
 shared, the person cannot receive a text or the check fails, use your
 company's approved identity procedure.
 
+## Request a voice check
+
+When an administrator authorizes this feature, the keypad on the registered
+web phone has a shield button, **Call with a voice check**. Use it only when
+you already have permission to let Telnyx analyze the other person's speech.
+Enter an external number including the country code, press the shield and
+confirm the number and permission. Charges may apply. In a pilot you can
+only check the approved test number. **Call** still dials normally.
+
+**Possible synthetic voice** is a prompt to verify a sensitive request by
+an independent method, such as calling a previously verified business
+number. A human voice can trigger an alert. A lack of alerts cannot
+confirm identity. If the check is unavailable or the person does not speak
+enough, the phone cannot draw a conclusion. Continue the conversation and
+follow your usual verification procedure. Odoo does not block or end the
+call, open records, change recording rules or mark the contact as suspicious.
+
 ## Read captions during a call
 
 When a caller agrees to live transcription on a direct line, the answering

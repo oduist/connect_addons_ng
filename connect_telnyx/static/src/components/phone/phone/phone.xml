@@ -287,6 +287,8 @@
             </div>
             <!--Dial panel-->
             <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone o_tnx_conversation">
+                <t t-if="!practice and !state.isHeld and state.capture and state.capture.voice and state.phone_status === status.accepted"
+                   t-call="connect_telnyx.voice_advisory"/>
                 <t t-if="canShowCaptions" t-call="connect_telnyx.live_captions"/>
                 <div t-elif="canShowBriefing" class="o_tnx_briefing px-3">
                     <button class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
@@ -395,6 +397,11 @@
                             t-on-click="_choosePhone">
                         <i class="fa fa-mobile me-1"/><i class="fa fa-angle-down"/>
                     </button>
+                    <button t-if="!state.inCall and canCheckVoice" aria-label="Call with a voice check"
+                            class="flex-item" title="Call with a voice check" t-on-click="_callWithVoiceCheck"
+                            t-att-disabled="!state.phoneNumber or state.pendingNumber">
+                        <i class="fa fa-shield" aria-hidden="true"/>
+                    </button>
                     <button aria-label="Call" t-attf-class="{{ state.inCall ? 'o_hide' : '' }} o_tnx_action o_tnx_call flex-item" title="Call" t-on-click="_onClickMakeCall">
                         <i class="icon-call call"/><span>Call</span>
                     </button>
@@ -413,6 +420,20 @@
                 </div>
             </div>
       </div>
+    </t>
+
+    <t t-name="connect_telnyx.voice_advisory" owl="1">
+        <t t-set="signal" t-value="state.capture.voice"/>
+        <div t-if="signal == 'fake'" role="alert" class="alert alert-warning mx-2 mt-1 mb-0 py-2 small">
+            <strong><i class="fa fa-shield me-1"/>Possible synthetic voice</strong>
+            <div>Verify sensitive requests independently. This result can be wrong.</div>
+        </div>
+        <div t-else="" role="status" class="text-muted text-center small px-2 pt-1">
+            <t t-if="signal == 'pending'">Checking remote speech…</t>
+            <t t-elif="signal == 'real'">No alert. Identity is unverified.</t>
+            <t t-elif="signal == 'silence_timeout'">Not enough speech for a check.</t>
+            <t t-else="">Voice check unavailable.</t>
+        </div>
     </t>
 
     <t t-name="connect_telnyx.capture" owl="1">

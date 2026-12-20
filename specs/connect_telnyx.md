@@ -1881,6 +1881,36 @@ Refreshing a price retains line identities. Local cancellation never sends a
 carrier DELETE. Neutralization or reauthorization disables reservations and
 contact lookups and clears company lookup caches.
 
+### Outgoing voice advisory (ADR-100)
+
+The admin selects `connect.user.telnyx_voice_mode` (off, pilot or request).
+Pilot labels include an approved E.164 number, spoken language and known
+voice source. `telnyx_request_voice_check` requires explicit operator consent
+and binds a 45-second ticket to the authorized installation, employee,
+client, home company, destination and pilot configuration. The dedicated
+keypad action sets the WebRTC `X-Connect-Voice` custom header once.
+The signed domain application checks the credential and RTC ID on the
+outgoing root before claiming its unique receipt. Only the single direct
+PSTN [Number](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial)
+gets `deepfakeDetection` and `deepfakeDetectionCallbackUrl`.
+
+The signed **POST /telnyx/webhook/voice-check** form must match the answered
+child SID under that verified browser root and the intended number.
+Reject mixed, unknown or duplicate identifiers. Accept one terminal category
+per check. Preserve neither numeric scores nor error bodies. The private
+`connect.channel.telnyx_voice_session` contributes only a categorical
+`voice` field to the owner's current web phone state. It is removed on
+hangup and expires after 150 seconds even without a completion callback.
+The expiry cron removes consumed receipts. No classifier result authorizes
+an operation or changes a call, recording, contact or document.
+
+The private `connect.settings.telnyx_voice_counts` aggregates pilot categories
+by employee, user, company, declared language and known source. The admin
+form computes `telnyx_voice_report` with classification coverage, false
+alarms, misses, timeouts, missing results and provider failures. Non-pilot
+checks do not contribute. Reauthorization and neutralization reset access
+and totals. An HTTP fixture verifies the protocol, not recognition quality.
+
 ### Caller approval for existing related records (ADR-099)
 
 With `connect.settings.telnyx_verify_documents` enabled, reject direct

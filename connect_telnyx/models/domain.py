@@ -462,6 +462,7 @@ class Domain(models.Model):
             number,
             statusCallback=status_url,
             statusCallbackEvent="initiated answered completed",
+            **self.env['connect.channel']._voice_check_attributes(user, number, request),
         )
         response.append(dial)
         debug(self, "Originate external: %s" % pretty_xml(str(response)))

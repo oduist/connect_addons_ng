@@ -11,6 +11,12 @@ UPDATE connect_recording
    SET transcription_pending = false, telnyx_analysis_requested = false
  WHERE telnyx_recording_id IS NOT NULL OR source = 'telnyx-ai';
 DELETE FROM ir_config_parameter WHERE key = 'connect_telnyx.provisioning_binding';
+UPDATE connect_user SET telnyx_voice_mode = 'off', telnyx_voice_number = NULL,
+    telnyx_voice_expected = NULL, telnyx_voice_language = NULL;
+UPDATE connect_settings SET telnyx_voice_counts = NULL;
+UPDATE connect_channel
+   SET telnyx_voice_session = NULL, telnyx_voice_receipt = NULL, telnyx_voice_until = NULL
+ WHERE telnyx_voice_until IS NOT NULL;
 UPDATE connect_telnyx_outgoing_callerid
    SET reputation_snapshot = NULL, reputation_request = NULL;
 UPDATE connect_channel

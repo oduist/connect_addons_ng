@@ -82,11 +82,26 @@ class ConnectTelnyxController(Controller):
         if not self.check_signature():
             return ''
         params = request.httprequest.form.to_dict()
+        if 'DeepfakeResult' in params or 'DeepfakeError' in params:
+            return ''
         if params.get('CallStatus') in MESSAGE_EVENTS or 'MessageHistory' in params or 'Messages' in params:
             # Telnyx falls back to StatusCallback when the dedicated URL is absent.
             return ''
         res = self._domain_model('connect.call')._on_telnyx_call_status(params)
         return f'{res}'
+
+    @route('/telnyx/webhook/voice-check', methods=['POST'], type='http', auth='public',
+           csrf=False, readonly=False, save_session=False)
+    def voice_check_webhook(self, **kw):
+        req = request.httprequest
+        if (req.mimetype != 'application/x-www-form-urlencoded' or not self.check_signature()
+                or not request.env['connect.settings'].sudo().get_param('telnyx_verify_requests')):
+            return ''
+        if (not req.args and len(req.form) <= 64
+                and all(len(req.form.getlist(k)) == 1 for k in req.form)
+                and ('DeepfakeResult' in req.form or 'DeepfakeError' in req.form)):
+            self._domain_model('connect.channel')._receive_voice_check(req.form)
+        return ''
 
     @route('/telnyx/webhook/number', methods=['POST'], type='http', auth='public', csrf=False, readonly=False)
     def number_webhook(self, **kw):

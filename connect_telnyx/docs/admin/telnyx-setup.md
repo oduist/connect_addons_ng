@@ -1493,6 +1493,46 @@ are three requests per number and twelve per employee in a rolling hour.
 The code expires within five minutes and allows three attempts. A successful
 check is valid for one open within the remaining time, for at most 60 seconds.
 
+## Pilot a synthetic voice check
+
+The [Telnyx voice detector](https://developers.telnyx.com/docs/voice/programmable-voice/deepfake-detection)
+processes the remote party's speech. Reviews must cover permission, privacy,
+account availability and costs before a test. Keep it **Off** by default.
+Telnyx can charge for both calling and detection. Odoo does not start a
+recording for a check. Existing recording policies still apply.
+
+1. Use an authorized HTTPS installation with signed webhooks. Allow POST to
+   **/telnyx/webhook/voice-check**. Test the Telnyx web phone on a dedicated
+   employee account. Incoming, hardware, practice, conference, internal,
+   automatic and ordinary keypad calls do not request detection.
+2. In **Connect → Users → Telnyx Phone**, set **Synthetic voice check** to
+   **One test destination**. Enter one consented number with country code,
+   a language label such as `pl`, `en-US`, `ro` or `ru`, and the independently
+   known source, **Human speech** or **Synthetic speech**. Save before each
+   change of sample. The labels describe the test. They do not configure
+   a Telnyx language model or influence the detector.
+3. Refresh the phone, enter the number and select the shield. Confirm
+   permission before dialing. The remote party should speak after answering.
+   Refresh the employee form to see **Labeled test calls** for their main
+   company. A missing SIP header can leave the phone without a check. Keep an
+   independent count of attempted calls and compare it with the report.
+4. Repeat with separately labeled speakers and synthetic voices in each
+   working language, under representative codecs and background noise.
+   Keep both types of samples. Test silence and bad connections separately.
+   For each language compare the classified fraction of all enrolled calls,
+   false alerts among classified human samples and missed alerts among
+   classified synthetic samples. No result includes unanswered calls. A
+   small or unrepresentative sample cannot establish accuracy.
+5. After reviewing the results, return to **Off** or authorize **On request,
+   outgoing only**. In the latter mode only the explicit keypad action
+   analyzes a call. It does not update labeled test counts. Reauthorizing
+   the installation resets these settings and counters.
+
+The [TeXML Number](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial)
+callback describes the person dialed. Applying the same check to an
+incoming call routed to an employee would check the employee's speech.
+The current integration therefore covers direct outgoing calls only.
+
 ## Set up a practice phone
 
 Create a separate Connect employee for training. In the Telnyx page keep
