@@ -16,6 +16,12 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         super().setUpClass()
         cls.employee = cls._create_web_phone_user('scheduled_owner', originate_provider='telnyx').user
         cls.peer = cls._create_web_phone_user('scheduled_peer', originate_provider='telnyx').user
+        # A staging company can already have a spending limit and live reservations.
+        # Exercise the real aggregate in a separate company without touching either.
+        office = cls.env['res.company'].create({'name': 'Scheduled outreach tests'})
+        (cls.employee | cls.peer | cls.env.ref('connect.user_connect_webhook')).write({
+            'company_ids': [(4, office.id)]})
+        cls.env = cls.env(context=dict(cls.env.context, allowed_company_ids=[office.id]))
         cls.caller = cls.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+12025550129', 'friendly_name': 'Outbound test',
         })
