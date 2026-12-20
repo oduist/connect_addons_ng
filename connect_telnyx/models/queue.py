@@ -143,11 +143,12 @@ class Queue(models.Model):
     callback_employee = fields.Many2one(
         'connect.user', string='Callback owner', groups=ADMIN, ondelete='restrict',
         help='Choose a queue member to offer callers a return call on the first waiting turn.')
+    callback_candidates = fields.Many2many('connect.user', compute='_compute_callback_candidates', groups=ADMIN)
     callback_minutes = fields.Integer('Call back within (minutes)', groups=ADMIN, default=30)
-    callback_prompt = fields.Char(
+    callback_prompt = fields.Text(
         groups=ADMIN, default='For a callback within {minutes} minutes, press 1. Otherwise please hold.',
         help='Offer key 1. Use {minutes} for the configured deadline.')
-    callback_confirmation = fields.Char(groups=ADMIN, default='Your callback has been requested. Goodbye.')
+    callback_confirmation = fields.Text(groups=ADMIN, default='Your callback has been requested. Goodbye.')
     overflow_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
     timeout_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
     schedule_id = fields.Many2one('connect.schedule', string='Working Schedule', ondelete='restrict')
@@ -171,12 +172,19 @@ class Queue(models.Model):
         groups = self.ring_group | self.extra_groups
         return groups.mapped('members.employee') | self.direct_agents
 
+    @api.depends('ring_group.members.employee', 'extra_groups.members.employee', 'direct_agents')
+    def _compute_callback_candidates(self):
+        for queue in self:
+            queue.callback_candidates = queue._roster().filtered(
+                lambda agent: agent.active and agent.user.active and not agent.user.share
+                and (agent.user.sudo().has_group('connect.group_user') or agent.user.sudo().has_group(ADMIN)))
+
     @api.constrains('callback_employee', 'callback_minutes', 'callback_prompt', 'callback_confirmation',
                     'ring_group', 'extra_groups', 'direct_agents')
     def _check_callback(self):
         for queue in self.filtered('callback_employee'):
-            if queue.callback_employee not in queue._roster():
-                raise ValidationError('The callback owner must belong to this queue.')
+            if queue.callback_employee not in queue.callback_candidates:
+                raise ValidationError('Choose an active Connect user from this queue.')
             if not 1 <= queue.callback_minutes <= 1440:
                 raise ValidationError('Choose a callback window between 1 and 1440 minutes.')
             if any(not 1 <= len((text or '').strip()) <= 160

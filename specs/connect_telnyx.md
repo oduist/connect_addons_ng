@@ -898,7 +898,9 @@ handler before contacting Telnyx.
 
 ### Dispatching a waiting call
 
-The optional queue callback uses a one-digit [TeXML Gather](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/gather)
+The admin-only `callback_candidates` field filters the effective roster
+for active Connect users. The optional queue callback uses a one-digit
+[TeXML Gather](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/gather)
 and the existing signed queue action. Bind the current offer to its company,
 caller, owner and terms. Consume it once on a waiting turn. On acceptance,
 release any pending offer, set the terminal outcome to `callback` and create

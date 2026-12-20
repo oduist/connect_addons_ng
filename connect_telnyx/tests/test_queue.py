@@ -146,6 +146,12 @@ class TestTelnyxQueue(TelnyxTestCommon):
         self.assertFalse(self.env['connect.telnyx.callback'].search([('queue_id', '=', self.queue.id)]))
 
     def test_queue_callback_releases_pending_dispatch_and_rejects_invalid_settings(self):
+        self.assertEqual(self.queue.callback_candidates, self.first | self.second)
+        self.assertNotIn('callback_candidates', self.queue.with_user(self.first.user).fields_get())
+        self.queue.direct_agents = self.outside
+        self.assertIn(self.outside, self.queue.callback_candidates)
+        self.queue.direct_agents = False
+        self.assertNotIn(self.outside, self.queue.callback_candidates)
         for vals in [{'callback_employee': self.outside.id}, {'callback_minutes': 0},
                      {'callback_minutes': 1441}, {'callback_prompt': '  '}, {'callback_confirmation': False}]:
             with self.assertRaises(ValidationError):

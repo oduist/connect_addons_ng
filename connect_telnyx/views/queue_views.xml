@@ -53,13 +53,14 @@
                     </group>
                     <group string="Leave the queue for a callback" groups="connect.group_admin">
                         <group>
-                            <field name="callback_employee" options="{'no_create':True}"
+                            <field name="callback_candidates" invisible="1"/>
+                            <field name="callback_employee" options="{'no_create':True}" domain="[('id', 'in', callback_candidates)]"
                                    placeholder="Disabled"/>
                             <field name="callback_minutes" invisible="not callback_employee" required="callback_employee"/>
                         </group>
                         <group invisible="not callback_employee">
-                            <field name="callback_prompt" required="callback_employee"/>
-                            <field name="callback_confirmation" required="callback_employee"/>
+                            <field name="callback_prompt" required="callback_employee" rows="2"/>
+                            <field name="callback_confirmation" required="callback_employee" rows="2"/>
                             <div colspan="2" class="text-muted">
                                 Ask callers to press 1. Use {minutes} for the callback window.
                                 Silence keeps the caller in the queue.

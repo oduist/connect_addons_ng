@@ -763,7 +763,9 @@ data are excluded. Fallback reasons are captured on new personal routes.
 ### Queues
 
 To let callers leave a signed inbound queue, set **Callback owner** to a
-queue member and choose a window of 1–1440 minutes. Leaving the owner blank
+queue member and choose a window of 1–1440 minutes. The picker includes
+active Connect users from all the queue's groups and direct assignments.
+Leaving the owner blank
 disables the offer. Keep the prompt short, include key 1 and use
 `{minutes}` for the window. Check both spoken messages with the system voice.
 The window runs continuously, including outside office hours.
