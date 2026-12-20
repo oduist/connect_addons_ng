@@ -1128,6 +1128,28 @@ and mixed currencies block a purchase. If the catalog is empty, **Special
 request** saves an advanced order for review. Avoid personal information
 in the description. Telnyx does not guarantee a price for a special request.
 
+### Hold numbers while a purchase is reviewed
+
+In the authorized database, enable **Allow temporary number reservations**
+under **Telnyx API** if administrators may hold inventory. This setting
+is independent of paid purchases. Search with **Reservable only**, add the
+numbers, review the quote, then select **Reserve numbers** and confirm.
+
+[Telnyx reservations](https://developers.telnyx.com/docs/numbers/phone-numbers/number-reservations)
+normally last 30 minutes. Use **Check reservation** to read the current
+result. Check each line and the earliest expiry. With an active hold,
+**Extend reservation** requests another 30 minutes. **Refresh quote**
+updates prices separately and creates a new purchase confirmation.
+
+If a response is lost, check the existing reservation. The refresh button
+never repeats the request. For a partial result, inspect each row. Odoo
+blocks a purchase unless the entire reservation is confirmed with more
+than 45 seconds left. For expired or failed holds, cancel the draft and
+start a new quote. Canceling a draft leaves an accepted hold to expire
+at Telnyx. It does not release a number you own.
+
+### Confirm a purchase
+
 Paid operations default to off. Only enable them in **Telnyx Settings**
 after reviewing the account, spending permissions and terms. For each
 order, verify the company, currency, one-time and monthly amounts. Type
@@ -1975,7 +1997,9 @@ Review them in Telnyx. A new check is possible on the next UTC day.
 
 Connect stores the time, status, carrier and line type in a limited daily cache.
 The next day's first check replaces this cache. No caller name or raw provider
-response is saved. The contact remains unchanged.
+response is saved. The contact remains unchanged. Authorizing a new installation
+clears these results and disables checks for all companies. Review the limit
+and access separately in each company before enabling checks again.
 
 ## SMS opt-outs
 

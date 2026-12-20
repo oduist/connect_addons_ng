@@ -14,7 +14,7 @@ export class NumberCatalog extends Component {
         this.action = useService("action")
         this.state = useState({
             info: null, country: "", kind: "local", area: "", starts: "", ends: "", consecutive: "1",
-            voice: true, sms: false, offers: [], cart: [], searched: false,
+            voice: true, sms: false, reservable: false, offers: [], cart: [], searched: false,
             busy: false, error: "", special: false, quantity: "1", comments: "",
         })
         onWillStart(() => this.info())
@@ -75,7 +75,8 @@ export class NumberCatalog extends Component {
             s.offers = []
             s.special = false
             s.offers = await this.orm.call("connect.settings", "telnyx_catalog_search",
-                [s.country, s.kind, s.starts.trim(), s.ends.trim(), s.area.trim(), this.features, Number(s.consecutive)])
+                [s.country, s.kind, s.starts.trim(), s.ends.trim(), s.area.trim(), this.features,
+                    Number(s.consecutive), s.reservable])
             s.searched = true
         })
     }

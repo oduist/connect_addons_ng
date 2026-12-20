@@ -262,10 +262,12 @@ class InventorySettings(models.Model):
             self.env['ir.config_parameter'].sudo().set_param(BINDING, self._telnyx_installation_key())
             self.sudo().search([], limit=1).write({
                 'telnyx_allow_orders': False, 'telnyx_allow_ports': False, 'telnyx_auto_sync': False,
+                'telnyx_allow_reservations': False,
                 'telnyx_monitor_account': False, 'telnyx_balance': False,
                 'telnyx_available_credit': False, 'telnyx_checked_at': False,
                 'telnyx_issues': False, 'telnyx_issue_types': False,
             })
+            self.sudo()._reset_contact_checks()
             if not self.sudo().get_param('telnyx_account_sid'):
                 self.sudo().set_param('telnyx_account_sid', plan['account'])
             return True

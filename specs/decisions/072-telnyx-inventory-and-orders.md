@@ -182,3 +182,24 @@ Control handle country-specific secrets or multi-order work. Read comments
 on demand. A lost carrier acknowledgement leaves the permanent case pending.
 Only evidence from a follow-up read can reconcile an order or submission.
 No cron may replay a write. Keep the porting switch separate from paid orders.
+
+## Optional reservations before purchase
+
+A cart is a quote. A local duplicate-order lock cannot reserve inventory at
+Telnyx. Let a Connect administrator explicitly reserve an eligible cart in
+the bound account, including when buying is disabled. Control those rights
+independently. Keep both switches off by default. A reservation, extension
+or status refresh conveys no purchase authority and never extends a price.
+
+Store the reservation on the purchase order and display its outcome on
+each number. Commit the operation and unique local number locks before a
+single POST. Check using a distinct customer reference or verified provider
+ID. Never retry a write to resolve a lost acknowledgement. The earliest
+confirmed expiry governs a multi-line cart. Retain the local lock while a
+number may be held. Reuse it for purchase only on the same order. Check
+the whole hold before confirmation and again in the submission worker.
+A partial, expired, failed or uncertain hold cannot turn into an unreserved
+purchase. Start a fresh quote if needed. Canceling a local request does
+not release an already accepted reservation or a telephone number.
+
+[Telnyx reservation lifecycle](https://developers.telnyx.com/docs/numbers/phone-numbers/number-reservations)

@@ -1105,8 +1105,8 @@ available numbers. Checkout verifies the exact national digits against
 the returned E.164 inventory. Decimal strings preserve carrier precision
 and unknown costs. `connect.telnyx.number.order`, its `.line` and `.event`
 models have global company rules. Workflow commands own all state changes.
-Confirmed lines claim a unique number. Quoted and confirmed drafts do not
-send carrier requests. A worker commits a claim in a separate transaction
+An explicit reservation or purchase confirmation claims a unique local number.
+Creating a quote never submits an order. A worker commits a claim in a separate transaction
 before the one purchase or advanced-order POST. Recovery only checks the
 order ID or matches its unique customer reference. A partial result retains
 per-line state. Signed, deduplicated POSTs at `/telnyx/webhook/number_order`
@@ -1853,6 +1853,22 @@ shared lock on its grant while checking and contacting the provider. The
 delegated pause can be released by the assignee or profile administrator.
 A pause set by another operator stays read-only. Replies use the actual
 employee for attribution and retain the standard restricted receipt.
+
+### Temporary DID reservations (ADR-072)
+
+`telnyx_allow_reservations` gates admin-only changes separately from ordering.
+Require a reviewed quote, current company, installation and account. Search
+with reservable and exclude-held filters, validate exact prices and capabilities,
+then persist a separate `reservation_ref`, action and unique local line locks.
+One post-commit callback creates or extends a [carrier reservation](https://developers.telnyx.com/docs/numbers/phone-numbers/number-reservations).
+Read-only recovery matches its ID or an unambiguous customer reference, plus
+the entire set of phone numbers. Record individual results, earliest UTC
+expiry and history. No automatic extension. An extension needs later expiry
+times for all held lines. Recheck the bound reservation and allow a 45-second
+margin before confirmation, at worker claim and immediately before submission.
+Refreshing a price retains line identities. Local cancellation never sends a
+carrier DELETE. Neutralization or reauthorization disables reservations and
+contact lookups and clears company lookup caches.
 
 ### Contact line checks (ADR-098)
 

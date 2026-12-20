@@ -33,6 +33,7 @@ def normalize_offer(record):
                 for item in record.get('features') or []}
     return {
         'phone': record.get('phone_number') or '',
+        'reservable': record.get('reservable') is True,
         'kind': record.get('phone_number_type') or '',
         'features': sorted(features.intersection(FEATURES)),
         'region': ', '.join(dict.fromkeys(r['region_name'] for r in record.get('region_information') or []
@@ -87,7 +88,8 @@ class Catalog(models.Model):
                 'enabled': self._telnyx_binding_state() == 'ready' and self.get_param('telnyx_allow_orders')}
 
     @api.model
-    def _catalog_offers(self, country, kind, starts='', ends='', area='', features=(), consecutive=1, limit=20):
+    def _catalog_offers(self, country, kind, starts='', ends='', area='', features=(), consecutive=1,
+                        limit=20, reservation=None):
         self._catalog_location(country, kind)
         if (not isinstance(features, (list, tuple)) or not all(f in FEATURES for f in features)
                 or any(not isinstance(v, str) or not re.fullmatch('[0-9]{0,15}', v) for v in (starts, ends, area))
@@ -95,6 +97,10 @@ class Catalog(models.Model):
             raise ValidationError('Use digits for matching and a consecutive range of 1–10.')
         params = {'filter[country_code]': country, 'filter[phone_number_type]': kind,
                   'filter[best_effort]': 'false', 'filter[limit]': limit}
+        if reservation == 'eligible':
+            params.update({'filter[reservable]': 'true', 'filter[exclude_held_numbers]': 'true'})
+        elif reservation == 'held':
+            params['filter[only_reserved_numbers]'] = 'true'
         if starts:
             params['filter[phone_number][starts_with]'] = starts
         if ends:
@@ -109,6 +115,8 @@ class Catalog(models.Model):
         items = []
         for record in result.get('data') or []:
             offer = normalize_offer(record)
+            if reservation == 'eligible' and not offer['reservable']:
+                continue
             if (not NUMBER.fullmatch(offer['phone']) or offer['kind'] != kind or record.get('best_effort')
                     or not set(features).issubset(offer['features'])):
                 continue
@@ -116,12 +124,14 @@ class Catalog(models.Model):
         return items
 
     @api.model
-    def telnyx_catalog_search(self, country, kind, starts='', ends='', area='', features=None, consecutive=1):
+    def telnyx_catalog_search(self, country, kind, starts='', ends='', area='', features=None, consecutive=1,
+                              reservable=False):
         self._telnyx_require_admin()
-        return self._catalog_offers(country, kind, starts, ends, area, features or [], consecutive)
+        return self._catalog_offers(country, kind, starts, ends, area, features or [], consecutive,
+                                    reservation='eligible' if reservable is True else None)
 
     @api.model
-    def _catalog_exact(self, country, kind, numbers):
+    def _catalog_exact(self, country, kind, numbers, reservation=None):
         self._catalog_location(country, kind)
         if (not isinstance(numbers, list) or not 1 <= len(numbers) <= 10
                 or any(not isinstance(n, str) or not NUMBER.fullmatch(n) for n in numbers)
@@ -129,9 +139,12 @@ class Catalog(models.Model):
             raise ValidationError('Choose up to ten different phone numbers.')
         offers = []
         for phone in sorted(numbers):
-            candidates = self._catalog_offers(country, kind, starts=national_digits(phone, country), limit=5)
+            candidates = self._catalog_offers(country, kind, starts=national_digits(phone, country),
+                                               limit=5, reservation=reservation)
             exact = [entry for entry in candidates if entry['phone'] == phone]
             if len(exact) != 1:
+                if reservation == 'eligible':
+                    raise UserError('A number is not reservable. Search again with the Reservable only filter.')
                 raise UserError('A selected number is no longer available. Refresh the catalog.')
             if not all(exact[0][field] is not False for field in ('currency', 'upfront', 'monthly')):
                 raise UserError('Telnyx did not return the full price. Check the number in Mission Control.')

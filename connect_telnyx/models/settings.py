@@ -472,7 +472,8 @@ class Settings(models.Model):
         """
         if method.upper() not in ('GET', 'HEAD'):
             provisioning = path.lstrip('/').startswith((
-                'phone_numbers', 'number_orders', 'porting_orders', 'portability_checks', 'advanced_orders', 'messaging_profiles',
+                'phone_numbers', 'number_orders', 'number_reservations', 'porting_orders', 'portability_checks',
+                'advanced_orders', 'messaging_profiles',
                 'texml_applications', 'ai/', 'requirement_groups', 'documents', 'addresses',
                 'whatsapp/', 'credential_connections', 'telephony_credentials', 'outbound_voice_profiles',
                 'external_requirements', 'number_order_phone_numbers', 'sub_number_orders', 'comments'))

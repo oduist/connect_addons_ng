@@ -54,3 +54,4 @@ from . import test_whatsapp_call
 from . import test_port
 from . import test_redaction
 from . import test_contact_lookup
+from . import test_number_reservation

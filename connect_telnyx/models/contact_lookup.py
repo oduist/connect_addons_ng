@@ -116,6 +116,15 @@ class Settings(models.Model):
         self.env.cr.execute('SELECT id FROM connect_settings WHERE id=%s FOR UPDATE', [self.id])
         self.invalidate_recordset(['telnyx_lookup_access', 'telnyx_lookup_limit', 'telnyx_lookup_book'])
 
+    @api.model
+    def _reset_contact_checks(self):
+        settings = self.sudo().search([], limit=1)
+        for company in self.env['res.company'].sudo().with_context(active_test=False).search([]):
+            current = settings.with_company(company)
+            if current.telnyx_lookup_book or current.telnyx_lookup_access in ('user', 'admin'):
+                current.with_context(lookup_internal=INTERNAL, skip_protected_fields=True).write({
+                    'telnyx_lookup_access': 'off', 'telnyx_lookup_book': False})
+
 
 class Partner(models.Model):
     _inherit = 'res.partner'
