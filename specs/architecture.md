@@ -293,7 +293,7 @@ Optional bridges keep host applications out of the provider
 dependencies. [CRM intake](connect_crm_telnyx.md) extends the lead with
 accessible structured results. [Calendar](connect_calendar_telnyx.md)
 owns `connect.telnyx.booking` and extends the assistant with calendar tools.
-[Sales](connect_sale_telnyx.md) adds live public prices for signed voice calls.
+[Sales](connect_sale_telnyx.md) adds live prices and portal-approved order status on signed voice calls.
 
 ### Bird models (`connect_bird`, ADR-038)
 

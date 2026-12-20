@@ -24,3 +24,21 @@ The product's currency applies even for a shared item. Customer pricelists,
 order details and cost prices stay private. The assistant uses its initial
 language or the language of a uniquely matched contact when configured.
 Protected calls and calls answered by staff are excluded.
+
+## Authorize one spoken order status
+
+Turn on **Offer order status** on the assistant's **Sales** tab for one
+sales company. You can leave price questions off. Save and push the
+assistant, then use a dedicated portal customer and phone number to test.
+
+Only the signed-in buyer can choose a confirmed or cancelled order in the
+portal. The call must match that exact contact and company. Check for
+duplicate contacts and simultaneous calls. A staff account, a shared link
+and another member of the buyer's organization cannot give permission.
+
+Test a correct approval, withdrawal and expiry. The assistant can read
+the status once within three minutes of the first request. Three incorrect
+entries close the request. The assistant never requests a login code.
+Odoo sends no SMS, updates no order and shares no order number, amount,
+line item, address or invoice. Tell customers that the carrier handles
+the spoken reply under the call's existing recording and retention policy.

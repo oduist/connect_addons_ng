@@ -28,3 +28,29 @@ price extras. `_catalog_stock` is an empty extension point. Unknown products
 and unavailable data share a single negative response. No pricelist,
 order, partner or cost data enter the result. No calls to Telnyx are
 needed to obtain the price.
+
+## Customer-selected order
+
+`order_status_enabled` adds `check_order_status` without parameters.
+Require one live call and an unambiguous exact contact in the routed
+company. The first request returns six pairing digits and seconds left.
+Repetition cannot extend the 180-second lifetime. Derive the digits from
+a random nonce and an installation-bound HMAC. Protect channel fields
+`telnyx_order_check` and `telnyx_order_until` from RPC defaults and writes.
+
+The sale portal page resolves its panel under the actual visitor. The
+CSRF-protected POST `/my/orders/<int:order_id>/voice-status` accepts
+approval with a checked consent box and six digits or withdrawal. Require
+authenticated portal membership, the exact buyer, current record access,
+company membership, order state sale or cancel and a matching live call.
+Reject public links and other contacts in a commercial hierarchy. Three
+mistakes lock the request. No approval data appear in a URL.
+
+Acquire the channel lock for each transition. Consume once after
+revalidating the call and portal identity, order ACL, record rule and
+company in a fresh non-sudo user environment. The assistant only receives
+`order_status` (confirmed or cancelled). Account or call changes invalidate
+the binding. Used, withdrawn and blocked entries keep a terminal marker.
+Expiration applies synchronously, with vacuum cleanup for old entries.
+Completing either the channel or call clears the fields. No order mutation,
+outbound messaging or new customer record is involved.

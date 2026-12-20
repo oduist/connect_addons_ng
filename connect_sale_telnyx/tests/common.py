@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from odoo.tests import TransactionCase
+from odoo.tests.common import new_test_user
 
 
 class SalesCase(TransactionCase):
@@ -37,3 +38,29 @@ class SalesCase(TransactionCase):
 
     def lookup(self, code='CH-42'):
         return self.assistant._execute_tool('lookup_catalog_product', {'reference': code}, self.leg.sid)
+
+
+class OrderCase(SalesCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.assistant.order_status_enabled = True
+        cls.portal = new_test_user(cls.env, login='tnx-order-customer', password='synthetic-order-client',
+                                   groups='base.group_portal', email=False)
+        cls.partner = cls.portal.partner_id
+        cls.partner.write({'phone': '+447700900847', 'country_id': cls.env.ref('base.uk').id})
+        cls.call.write({'partner': cls.partner.id, 'caller': cls.partner.phone})
+        cls.leg.caller = cls.partner.phone
+        cls.order = cls.env['sale.order'].with_context(tracking_disable=True).create({
+            'partner_id': cls.partner.id,
+            'order_line': [(0, 0, {'product_id': cls.product.id, 'product_uom_qty': 3})],
+        })
+        cls.order.state = 'sale'
+        cls.own = cls.order.with_user(cls.portal)
+
+    def check(self):
+        return self.assistant._execute_tool('check_order_status', {}, self.leg.sid)
+
+    def approve(self):
+        return self.own._voice_decide('approve', self.check()['pairing_code'])

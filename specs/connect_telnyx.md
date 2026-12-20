@@ -1868,6 +1868,7 @@ bucket IDs against `GET ai/embeddings/buckets` before pushing one native
 Separate the public sources from live sales facts. The optional
 [Sales bridge](connect_sale_telnyx.md) checks current prices for
 approved variants in the routed company on a verified voice call.
+The buyer can authorize one spoken order status in the sale portal.
 
 ### Specialist handoffs, workflows and delegation (ADR-087)
 
