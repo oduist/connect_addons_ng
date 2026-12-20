@@ -29,10 +29,18 @@
                 </div>
                 <section t-if="card.documents.length" class="o_tnx_documents">
                     <h5 class="mt-4">Related records</h5>
+                    <label class="d-flex flex-wrap gap-2 align-items-center mb-3"
+                           t-if="card.verifyDocuments and !state.check and card.verifyChannels?.length">
+                        <span>Verification code by</span>
+                        <select t-model="state.channel" class="form-select w-auto" t-att-disabled="state.working or card.verifyChannels.length === 1">
+                            <option t-foreach="card.verifyChannels" t-as="channel" t-key="channel"
+                                    t-att-value="channel" t-esc="channelNames[channel]"/>
+                        </select>
+                    </label>
                     <div t-if="state.check" class="border rounded p-3" role="status">
-                        <strong><i class="fa fa-lock me-1"/>Waiting for the caller · <t t-esc="state.check.label"/></strong>
+                        <strong><i class="fa fa-lock me-1"/>Waiting for the caller · <t t-esc="state.check.label"/> · <t t-esc="state.check.method"/></strong>
                         <p class="my-2">Ask the caller to visit <b class="text-break" t-esc="state.check.page"/>
-                            and enter the reference below. Never ask for the SMS code.</p>
+                            and enter the reference below. Never ask for the code.</p>
                         <div class="text-center rounded bg-light p-2 mb-2 fs-4 font-monospace" t-esc="state.check.reference"/>
                         <p class="text-muted" t-if="state.notice" t-esc="state.notice"/>
                         <div class="d-flex flex-wrap gap-2">

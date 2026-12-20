@@ -295,12 +295,16 @@ through HR. The counters refresh after you close a form.
 
 ### When a related record shows a lock
 
-1. Answer the incoming call in your web phone. Select the related record
-   the caller wants to discuss. Ask if they agree to receive a text.
-2. Choose **Send verification text** only after they agree. Read the
+1. Answer the incoming call in your web phone. Ask how the caller wants
+   to receive the one-time code. In **Verification code by**, choose an
+   available method and select the related record they asked to discuss.
+   For voice, first check they can answer another call privately without
+   disconnecting you. Avoid speakerphone, call merging and shared lines.
+2. Confirm **Send verification text**, **Send WhatsApp code** or
+   **Request verification call** only after the caller agrees. Read the
    **reference** on your screen to the caller. Ask them to open your
    company's verification page themselves. They enter that reference and
-   the SMS code privately. Never ask them to read or forward the SMS code.
+   the code privately. Never ask them to read or forward the code.
 3. When they confirm completion, use **Check and open** within one minute.
    Your usual document permissions still apply. The customer does not
    receive a file or a link to the record.
@@ -308,7 +312,7 @@ through HR. The counters refresh after you close a form.
 Use **Cancel check** if the caller changes their mind. The code expires
 within five minutes. After three incorrect attempts, a transfer or the
 end of the call, the old check cannot open the record. If the number is
-shared, the person cannot receive a text or the check fails, use your
+shared, the person cannot receive a private code or the check fails, use your
 company's approved identity procedure.
 
 ## Handle a payment request

@@ -17,7 +17,7 @@ class CallerVerification(http.Controller):
             result = 'failed'
             if (not req.args and req.mimetype == 'application/x-www-form-urlencoded'
                     and len(req.form.getlist('reference')) == len(req.form.getlist('code')) == 1
-                    and req.form.get('confirmed') == 'yes'):
+                    and req.form.getlist('confirmed') == ['yes']):
                 if request.env['connect.channel']._approve_verification(req.form['reference'], req.form['code']):
                     result = 'accepted'
         response = request.render('connect_telnyx.verify_caller', {'result': result})

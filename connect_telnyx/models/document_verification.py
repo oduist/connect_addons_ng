@@ -1,6 +1,7 @@
 """One approval per connected employee, caller and related document."""
 from datetime import timedelta
 import logging
+import math
 import re
 import secrets
 from urllib.parse import urlsplit
@@ -24,8 +25,12 @@ ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'
 FIELDS = {'telnyx_verify_hash', 'telnyx_verify_subject', 'telnyx_verify_data',
           'telnyx_verify_sent', 'telnyx_verify_times'}
 BLOCKED = 'This request is unavailable. Check the call, contact, company and document permissions.'
-SETUP = 'Use an authorized HTTPS installation, signed callbacks and a dedicated Telnyx Verify SMS profile.'
-PROFILE = 'Check the Verify profile, approved countries, SMS code length and daily spend limit.'
+SETUP = 'Use an authorized HTTPS installation, signed callbacks and a dedicated Telnyx Verify profile.'
+PROFILE = 'Check the selected Verify channel, approved countries, code length and daily spend limit.'
+CHANNELS = [('sms', 'SMS only'), ('whatsapp', 'WhatsApp only'), ('call', 'Voice call only'),
+            ('sms_whatsapp', 'SMS or WhatsApp'), ('sms_call', 'SMS or voice call'),
+            ('whatsapp_call', 'WhatsApp or voice call'), ('sms_whatsapp_call', 'SMS, WhatsApp or voice call')]
+DELIVERY = {'sms': 'verifications/sms', 'call': 'verifications/call', 'whatsapp': 'verifications/whatsapp'}
 
 
 def reference_hash(env, value):
@@ -37,29 +42,32 @@ def reference_hash(env, value):
     return tools.hmac(env, 'connect.telnyx.document.check', value)
 
 
-def checked_profile(response, profile, phone):
+def checked_profile(response, profile, phone, channel='sms'):
     data = response.get('data') if isinstance(response, dict) else None
-    if not isinstance(data, dict) or data.get('id') != profile:
+    if (not isinstance(data, dict) or data.get('id') != profile
+            or not isinstance(channel, str) or channel not in DELIVERY):
         raise UserError(PROFILE)
-    sms = data.get('sms')
-    if not isinstance(sms, dict):
+    policy = data.get(channel)
+    if not isinstance(policy, dict):
         raise UserError(PROFILE)
-    digits = sms.get('code_length')
-    countries = sms.get('whitelisted_destinations')
+    digits = policy.get('code_length')
+    countries = policy.get('whitelisted_destinations')
     country = phonenumbers.region_code_for_number(phonenumbers.parse(phone))
     budget = data.get('daily_spend_limit')
     if (type(digits) is not int or not 6 <= digits <= 10
             or data.get('daily_spend_limit_enabled') is not True
-            or type(budget) not in (int, float) or not budget > 0
+            or type(budget) not in (int, float) or budget <= 0
+            or (type(budget) is float and not math.isfinite(budget))
             or not country or not isinstance(countries, list)
             or (country not in countries and countries != ['*'])):
         raise UserError(PROFILE)
     return digits
 
 
-def checked_delivery(response, profile, phone):
+def checked_delivery(response, profile, phone, channel='sms'):
     body = response.get('data') if isinstance(response, dict) else None
-    if (isinstance(body, dict) and body.get('status') == 'pending' and body.get('type') == 'sms'
+    if (isinstance(channel, str) and channel in DELIVERY and isinstance(body, dict)
+            and body.get('status') == 'pending' and body.get('type') == channel
             and body.get('phone_number') == phone and body.get('verify_profile_id') == profile
             and not body.get('custom_code') and isinstance(body.get('id'), str)
             and UUID.fullmatch(body['id'])):
@@ -73,7 +81,10 @@ class VerificationSettings(models.Model):
     telnyx_verify_documents = fields.Boolean(
         'Verify callers before opening related records', groups=ADMIN, copy=False,
         help='Applies to existing records opened from Number details. Requires a signed incoming web phone call.')
-    telnyx_verify_profile = fields.Char('Verify SMS profile ID', groups=ADMIN, copy=False)
+    telnyx_verify_profile = fields.Char('Verify profile ID', groups=ADMIN, copy=False)
+    telnyx_verify_channels = fields.Selection(
+        CHANNELS, string='Code delivery', groups=ADMIN, default='sms', copy=False,
+        help='Allow only channels enabled on this Verify profile. Each delivery requires separate consent.')
     telnyx_verify_page = fields.Char('Caller verification page', compute='_compute_verification_page', groups=ADMIN)
 
     def _verification_page(self):
@@ -88,16 +99,22 @@ class VerificationSettings(models.Model):
         for row in self:
             row.telnyx_verify_page = row._verification_page()
 
+    def _verification_channels(self):
+        policy = self.sudo().get_param('telnyx_verify_channels')
+        return policy.split('_') if policy in dict(CHANNELS) else []
+
     def _document_profile(self):
         settings = self.sudo()
         settings._telnyx_check_binding()
         profile = settings.get_param('telnyx_verify_profile')
         if (not settings.get_param('telnyx_verify_documents') or not settings.get_param('telnyx_verify_requests')
+                or not settings._verification_channels()
                 or not settings._verification_page() or not UUID.fullmatch(profile or '')):
             raise UserError(SETUP)
         return profile
 
-    @api.constrains('telnyx_verify_documents', 'telnyx_verify_profile', 'telnyx_verify_requests')
+    @api.constrains('telnyx_verify_documents', 'telnyx_verify_profile', 'telnyx_verify_requests',
+                    'telnyx_verify_channels')
     def _check_verification_access(self):
         for row in self.sudo():
             if row.telnyx_verify_documents and row.telnyx_verify_profile:
@@ -167,24 +184,26 @@ class VerifiedDocument(models.Model):
         return {'model': doc['model'], 'domain': doc['domain']}
 
     @api.model
-    def telnyx_begin_verification(self, partner_id, key, record_id, agreed=False):
+    def telnyx_begin_verification(self, partner_id, key, record_id, agreed=False, channel='sms'):
         if agreed is not True or type(record_id) is not int:
-            raise UserError('Select one record and confirm the caller requested an SMS.')
+            raise UserError('Select one record and confirm how the caller wants to receive the code.')
         leg, phone, profile, doc = self._document_scope(partner_id, key, record_id)
         settings = leg.env['connect.settings']
+        if not isinstance(channel, str) or channel not in settings._verification_channels():
+            raise UserError('This verification method is unavailable. Reopen Number details.')
         leg._verification_limits(phone)
         try:
             response = settings._telnyx_api_request('GET', 'verify_profiles/' + profile, timeout=7)
         except UserError:
             raise UserError(PROFILE) from None
-        digits = checked_profile(response, profile, phone)
+        digits = checked_profile(response, profile, phone, channel)
         value = ''.join(secrets.choice(ALPHABET) for _ in range(10))
         token = reference_hash(leg.env, value)
         leg._reserve_verification(token, phone, {
             'uid': self.env.uid, 'company': self.env.company.id, 'partner': partner_id,
             'key': key, 'model': doc['model'], 'record': record_id, 'call': leg.call.id,
             'binding': settings._telnyx_installation_key(), 'profile': profile,
-            'digits': digits, 'stage': 'queued', 'tries': 0})
+            'channel': channel, 'digits': digits, 'stage': 'queued', 'tries': 0})
         return {'reference': value[:5] + '-' + value[5:], 'page': settings._verification_page(),
                 'seconds': DURATION}
 
@@ -267,7 +286,7 @@ class VerificationLeg(models.Model):
                 caller_times.extend(times)
         if (len(recent) >= 20 or employee_count >= 12 or len(caller_times) >= 3
                 or caller_times and max(caller_times) > fields.Datetime.to_string(now - timedelta(minutes=1))):
-            raise UserError('The SMS verification limit was reached. Wait before requesting another code.')
+            raise UserError('The verification limit was reached. Wait before requesting another code.')
 
     def _verification_consent(self, phone):
         consent = self.env['connect.telnyx.sms.consent'].sudo()
@@ -280,7 +299,7 @@ class VerificationLeg(models.Model):
         # Different calls (and even employees) can share a caller's limit.
         # Take a write conflict on the installation *after* the profile GET.
         # Under repeatable read the losing request must re-evaluate all limits
-        # before it can enqueue a billable SMS. A row lock alone cannot do this.
+        # before it can enqueue a billable request. A row lock alone cannot do this.
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         settings.flush_recordset(['write_date'])
         self.env.cr.execute(
@@ -305,7 +324,7 @@ class VerificationLeg(models.Model):
                     env = api.Environment(cr, uid, {'allowed_company_ids': [company]})
                     env['connect.channel'].sudo().browse(leg_id)._send_verification(token)
             except Exception:
-                _logger.warning('Unable to confirm SMS verification delivery on channel %d', leg_id)
+                _logger.warning('Unable to confirm verification delivery on channel %d', leg_id)
 
     def _verification_live(self):
         return bool(self and self.telnyx_verify_hash and self.telnyx_verify_data
@@ -320,6 +339,7 @@ class VerificationLeg(models.Model):
         leg, phone, profile, doc = user._document_scope(data['partner'], data['key'], data['record'])
         if (leg != self or self.call.id != data['call'] or doc['model'] != data['model']
                 or profile != data['profile'] or self._subject(phone) != self.telnyx_verify_subject
+                or data.get('channel', 'sms') not in self.env['connect.settings']._verification_channels()
                 or data['binding'] != self.env['connect.settings']._telnyx_installation_key()):
             raise AccessError(BLOCKED)
         return phone
@@ -332,11 +352,12 @@ class VerificationLeg(models.Model):
         try:
             phone = self._current_verification(data)
             self._verification_consent(phone)
+            channel = data.get('channel', 'sms')
             result = self.env['connect.settings'].sudo()._telnyx_api_request(
-                'POST', 'verifications/sms', payload={
+                'POST', DELIVERY[channel], payload={
                     'phone_number': phone, 'verify_profile_id': data['profile'], 'timeout_secs': DURATION,
                 }, timeout=9)
-            sid = checked_delivery(result, data['profile'], phone)
+            sid = checked_delivery(result, data['profile'], phone, channel)
         except UserError:
             sid = False
         if not sid:

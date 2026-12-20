@@ -58,6 +58,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
 
     def test_preview_authorize_and_sync_are_distinct(self):
         self.config.set_param(BINDING, False)
+        self.settings.set_param('telnyx_verify_channels', 'sms_whatsapp_call')
         self.settings.set_param('telnyx_lookup_access', 'admin')
         self.settings.set_param('telnyx_lookup_cnam', True)
         self.settings.set_param('telnyx_allow_reservations', True)
@@ -73,6 +74,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertEqual(row['before'], row['after'])
             self.assertEqual(row['action'], 'Ignored')
             self.settings.telnyx_confirm_sync(review['when'], review['signature'], 'authorize')
+            self.assertEqual(self.settings.get_param('telnyx_verify_channels'), 'sms')
             sync.assert_not_called()
             self.assertFalse(self.settings.get_param('telnyx_allow_orders'))
             self.assertFalse(self.settings.get_param('telnyx_allow_reservations'))

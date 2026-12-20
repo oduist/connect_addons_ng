@@ -22,7 +22,7 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         cls.verification = 'b7c1f1c0-7a9d-4f0a-9d3e-2f6a1c4b8e21'
         cls.settings.write({'telnyx_verify_requests': True, 'telnyx_verify_documents': True,
                             'telnyx_messaging_profile_id': 'sms-default',
-                            'telnyx_verify_profile': cls.profile})
+                            'telnyx_verify_channels': 'sms', 'telnyx_verify_profile': cls.profile})
         cls.agent = cls._create_web_phone_user('sms-document-agent')
         cls.peer = cls._create_web_phone_user('sms-document-peer')
         for person in (cls.agent, cls.peer):
@@ -57,10 +57,11 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         self.startPatcher(patch.object(type(self.partner), '_connect_document_types', return_value=self.spec))
         self.startPatcher(patch.object(type(self.env['oduist.license']), 'check_license', return_value=True))
         self.provider = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.api))
-        self.sms = []
+        self.deliveries = []
         self.submissions = []
         self.wrong = False
         self.timeout = False
+        self.receipt_type = False
         self.policy = {'id': self.profile, 'daily_spend_limit_enabled': True, 'daily_spend_limit': 2,
                        'sms': {'code_length': 6, 'whitelisted_destinations': ['US']}}
 
@@ -68,30 +69,108 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         if method == 'GET' and path == 'verify_profiles/' + self.profile:
             return {'data': self.policy}
         self.assertEqual(method, 'POST')
-        if path == 'verifications/sms':
+        if path in ('verifications/sms', 'verifications/call', 'verifications/whatsapp'):
             self.assertEqual(payload, {'phone_number': self.number, 'verify_profile_id': self.profile,
                                        'timeout_secs': 300})
-            self.sms.append(path)
+            self.deliveries.append(path)
             if self.timeout:
                 raise UserError('Unconfirmed')
-            return {'data': dict(payload, id=self.verification, status='pending', type='sms')}
+            return {'data': dict(payload, id=self.verification, status='pending',
+                                 type=self.receipt_type or path.split('/')[-1])}
         self.assertEqual(path, 'verifications/%s/actions/verify' % self.verification)
         self.assertEqual(set(payload), {'code'})
         self.submissions.append(path)
         return {'data': {'phone_number': '+12025550198' if self.wrong else self.number,
-                         'response_code': 'accepted' if payload['code'] == '019358' else 'rejected'}}
+                         'response_code': 'accepted' if payload['code'] in ('019358', '00019358') else 'rejected'}}
 
-    def begin(self):
-        info = self.operator.telnyx_begin_verification(*self.args, True)
+    def begin(self, channel='sms'):
+        info = self.operator.telnyx_begin_verification(*self.args, True, channel)
         self.assertEqual(set(info), {'page', 'seconds', 'reference'})
         self.assertEqual(info['page'], 'https://odoo.example.test/telnyx/verify')
         self.assertEqual(self.leg.telnyx_verify_data['stage'], 'queued')
-        self.assertFalse(self.sms)
+        self.assertFalse(self.deliveries)
         token = self.leg.telnyx_verify_hash
         self.leg._send_verification(token)
         self.leg._send_verification(token)
-        self.assertEqual(len(self.sms), 1)
+        self.assertEqual(self.deliveries, ['verifications/' + channel])
         return info['reference']
+
+    def test_allowed_channels_require_their_own_consent_and_policy(self):
+        card = self.operator.telnyx_number_card(self.number)
+        self.assertEqual(card['verifyChannels'], ['sms'])
+        self.assertNotIn(self.profile, str(card))
+        with self.assertRaises(AccessError):
+            self.settings.with_user(self.agent.user).read(['telnyx_verify_channels'])
+        for channel in ('call', 'whatsapp', 'flashcall', 'sms/send', False, ['sms']):
+            with self.assertRaises(UserError):
+                self.operator.telnyx_begin_verification(*self.args, True, channel)
+        self.settings.telnyx_verify_channels = 'whatsapp_call'
+        self.assertEqual(self.operator.telnyx_number_card(self.number)['verifyChannels'], ['whatsapp', 'call'])
+        with self.assertRaises(UserError):
+            self.operator.telnyx_begin_verification(*self.args, True)
+        with self.assertRaises(UserError):
+            self.operator.telnyx_begin_verification(*self.args, False, 'call')
+        self.provider.assert_not_called()
+        for policy in (None, {}, {'code_length': 5, 'whitelisted_destinations': ['US']},
+                       {'code_length': 7, 'whitelisted_destinations': ['PL']}):
+            self.policy['call'] = policy
+            with self.assertRaises(UserError):
+                self.operator.telnyx_begin_verification(*self.args, True, 'call')
+        self.assertFalse(self.deliveries)
+        self.assertFalse(self.leg.telnyx_verify_data)
+
+    def test_whatsapp_has_its_own_code_length_and_one_use_grant(self):
+        self.settings.telnyx_verify_channels = 'whatsapp'
+        self.policy['whatsapp'] = {'code_length': 8, 'whitelisted_destinations': ['US']}
+        ref = self.begin('whatsapp')
+        self.assertFalse(self.channels._approve_verification(ref, '019358'))
+        self.assertFalse(self.submissions)
+        self.assertEqual(self.leg.telnyx_verify_data['channel'], 'whatsapp')
+        self.assertTrue(self.channels._approve_verification(ref, '00019358'))
+        self.assertEqual(self.operator.telnyx_open_verified(ref)['id'], self.document.id)
+        with self.assertRaises(AccessError):
+            self.operator.telnyx_open_verified(ref)
+
+    def test_call_requires_private_entry_and_revocation_blocks_a_grant(self):
+        self.settings.telnyx_verify_channels = 'sms_call'
+        self.policy['call'] = self.policy['sms']
+        ref = self.begin('call')
+        self.assertTrue(self.channels._approve_verification(ref, '019358'))
+        self.settings.telnyx_verify_channels = 'sms'
+        with self.assertRaises(AccessError):
+            self.operator.telnyx_open_verified(ref)
+
+    def test_disabling_the_selected_channel_cancels_the_queued_request(self):
+        self.settings.telnyx_verify_channels = 'sms_whatsapp'
+        self.policy['whatsapp'] = self.policy['sms']
+        self.operator.telnyx_begin_verification(*self.args, True, 'whatsapp')
+        self.settings.telnyx_verify_channels = 'sms'
+        self.leg._send_verification(self.leg.telnyx_verify_hash)
+        self.assertFalse(self.deliveries)
+        self.assertFalse(self.leg.telnyx_verify_hash)
+
+    def test_wrong_delivery_type_has_no_sms_fallback_or_new_quota(self):
+        self.settings.telnyx_verify_channels = 'sms_whatsapp_call'
+        self.policy['call'] = self.policy['whatsapp'] = self.policy['sms']
+        self.receipt_type = 'sms'
+        ref = self.begin('call')
+        self.assertFalse(self.leg.telnyx_verify_hash)
+        self.assertFalse(self.channels._approve_verification(ref, '019358'))
+        for channel in ('sms', 'whatsapp'):
+            with self.assertRaisesRegex(UserError, 'limit'):
+                self.operator.telnyx_begin_verification(*self.args, True, channel)
+        self.assertEqual(self.deliveries, ['verifications/call'])
+
+    def test_opt_out_covers_all_methods_before_and_after_enqueue(self):
+        self.settings.telnyx_verify_channels = 'sms_whatsapp_call'
+        self.policy['call'] = self.policy['whatsapp'] = self.policy['sms']
+        self.operator.telnyx_begin_verification(*self.args, True, 'call')
+        receive_subscription(self.env, recipient=self.number)
+        self.leg._send_verification(self.leg.telnyx_verify_hash)
+        for channel in ('sms', 'whatsapp', 'call'):
+            with self.assertRaisesRegex(UserError, 'opted out'):
+                self.operator.telnyx_begin_verification(*self.args, True, channel)
+        self.assertFalse(self.deliveries)
 
     def test_single_document_code_cannot_authorize_another_employee(self):
         self.assertTrue(self.operator.telnyx_number_card(self.number)['verifyDocuments'])
@@ -150,7 +229,7 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
                              time='2026-03-04T10:22:02.455Z')
         self.assertFalse(consent._latest(self.number, 'sms-default').blocked)
         self.assertTrue(self.begin())
-        self.assertEqual(len(self.sms), 1)
+        self.assertEqual(len(self.deliveries), 1)
 
     def test_refuse_second_reservation_on_another_leg_for_the_same_phone(self):
         ref = self.begin()
@@ -163,7 +242,7 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         with self.assertRaisesRegex(UserError, 'limit'):
             peer._reserve_verification('unreachable', self.number, {})
         self.assertFalse(peer.telnyx_verify_hash)
-        self.assertEqual(len(self.sms), 1)
+        self.assertEqual(len(self.deliveries), 1)
 
     def test_three_bad_codes_and_no_immediate_resend(self):
         ref = self.begin()
@@ -175,7 +254,7 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         self.assertFalse(self.leg.telnyx_verify_data)
         with self.assertRaisesRegex(UserError, 'limit'):
             self.operator.telnyx_begin_verification(*self.args, True)
-        self.assertEqual(len(self.sms), 1)
+        self.assertEqual(len(self.deliveries), 1)
 
     def test_transfer_document_or_end_call_invalidates_approval(self):
         ref = self.begin()
@@ -210,7 +289,7 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         self.assertFalse(checked_delivery({'data': {'phone_number': self.number, 'verify_profile_id': self.profile,
                         'type': 'sms', 'status': 'pending', 'id': self.verification, 'custom_code': 'example'}},
                                           self.profile, self.number))
-        self.assertEqual(len(self.sms), 1)
+        self.assertEqual(len(self.deliveries), 1)
 
     def test_wrong_recipient_in_success_response(self):
         ref = self.begin()
@@ -244,6 +323,8 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
         body = {'reference': ref, 'code': '019358', 'csrf_token': csrf}
         refused = self.url_open('/telnyx/verify', data=body)
         self.assertIn('could not confirm', refused.text)
+        ambiguous = self.url_open('/telnyx/verify', data=dict(body, confirmed=['yes', 'no']))
+        self.assertIn('could not confirm', ambiguous.text)
         self.assertFalse(self.submissions)
         success = self.url_open('/telnyx/verify', data=dict(body, confirmed='yes'))
         self.assertIn('Phone confirmed', success.text)

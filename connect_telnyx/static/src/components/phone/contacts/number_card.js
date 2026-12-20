@@ -18,7 +18,9 @@ export class NumberCard extends Component {
         this.orm = useService("orm")
         this.action = useService("action")
         this.dialog = useService("dialog")
-        this.state = useState({card: this.props.card, check: null, working: false, notice: ""})
+        this.state = useState({card: this.props.card, check: null, working: false, notice: "",
+            channel: this.props.card.verifyChannels?.[0] || "sms"})
+        this.channelNames = {sms: _t("SMS"), whatsapp: _t("WhatsApp"), call: _t("Voice call")}
         const orm = this.env.services.orm
         onWillDestroy(() => {
             this.closed = true
@@ -47,6 +49,7 @@ export class NumberCard extends Component {
     async reload() {
         const {number, partner} = this.state.card
         this.state.card = await this.orm.call("connect.user", "telnyx_number_card", [number, partner?.id || false])
+        this.state.channel = this.state.card.verifyChannels?.[0] || "sms"
     }
 
     manual() {
@@ -80,17 +83,33 @@ export class NumberCard extends Component {
 
     confirmCheck(partner, doc, target) {
         if (this.closed || !target || this.state.working || this.state.check) return
+        const channel = this.state.channel
+        const consent = {
+            sms: _t("Has the caller asked to open this record and agreed to receive an SMS code?"),
+            whatsapp: _t("Has the caller asked to open this record and agreed to receive the code on WhatsApp?"),
+            call: _t("Has the caller asked to open this record and agreed to a second, private voice call? They must be able to take it without ending this call or playing the code aloud."),
+        }
+        const confirmLabel = {
+            sms: _t("Send verification text"),
+            whatsapp: _t("Send WhatsApp code"),
+            call: _t("Request verification call"),
+        }
+        if (!Object.hasOwn(consent, channel)) return
         this.dialog.add(ConfirmationDialog, {
             title: _t("Confirm access to the caller's phone"),
-            body: _t("Has the caller asked to open this record and agreed to receive a verification text? Telnyx may charge for the SMS. Never ask for the SMS code."),
-            confirmLabel: _t("Send verification text"),
+            body: consent[channel] + " " + _t("Telnyx may charge for delivery. Never ask for the code."),
+            confirmLabel: confirmLabel[channel],
             confirm: async () => {
                 if (this.closed || this.state.working || this.state.check) return
                 this.state.working = true
                 try {
                     const check = await this.orm.call("connect.user", "telnyx_begin_verification",
-                        [partner, doc.key, target, true])
-                    this.state.check = {...check, label: doc.label}
+                        [partner, doc.key, target, true, channel])
+                    if (this.closed) {
+                        await this.orm.call("connect.user", "telnyx_cancel_verification", [check.reference])
+                        return
+                    }
+                    this.state.check = {...check, label: doc.label, method: this.channelNames[channel]}
                     this.state.notice = ""
                 } finally {
                     this.state.working = false

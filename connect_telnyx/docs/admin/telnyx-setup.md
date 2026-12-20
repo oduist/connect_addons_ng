@@ -1539,12 +1539,13 @@ The optional **Caller verification** policy applies across this installation
 to existing records opened from **Number details** in the Telnyx web phone.
 It leaves standard Odoo permissions, other entry points and the creation
 of new records unchanged. Confirmation is an additional check of possession.
-SMS can be forwarded. It cannot establish identity or approve a payment,
-account change or document release.
+Calls and messages can be forwarded. A code cannot establish identity
+or approve a payment, account change or document release.
 
-1. Configure a dedicated [Telnyx Verify SMS profile](https://developers.telnyx.com/docs/identity/verify).
+1. Configure a dedicated [Telnyx Verify profile](https://developers.telnyx.com/docs/identity/verify).
    Set an enforced positive daily spend limit, allow only the countries you
-   serve and configure 6–10 digits. Each delivery may be billed. Use a
+   serve and configure 6–10 digits for each allowed method. Each delivery
+   may be billed. For messages, use a
    [branded template](https://developers.telnyx.com/docs/identity/verify/custom-templates)
    with the company's fixed HTTPS verification address and a warning to
    keep the code private. Do not put codes or references in a URL.
@@ -1552,7 +1553,11 @@ account change or document release.
    set the Connect API URL to the public HTTPS origin. Confirm that the
    reverse proxy serves **/telnyx/verify** without logging request bodies.
    In **Telnyx → Settings → Telnyx API → Caller verification**, enter the
-   existing profile ID and enable the policy. Keep the displayed address
+   existing profile ID and enable the policy. **Code delivery** defaults
+   to SMS only. Choose the combination of SMS, WhatsApp and voice calls
+   supported by this profile and approved for your team. A voice check
+   requires a second incoming call that the customer can answer privately
+   while keeping the original call connected. Keep the displayed address
    available to employees. The form becomes available when configured.
 3. Use a test contact with one unique number and an assigned inbound company.
    Answer in the employee's web phone. Check that the employee can already
@@ -1562,10 +1567,14 @@ account change or document release.
 The web phone blocks access through this path when it cannot match the
 employee, phone, current company, signed active call, contact or record.
 The same applies after reauthorization clears the Verify profile. Configure
-the new profile explicitly. The employee must confirm consent for each SMS.
-A STOP on any messaging profile blocks delivery until the caller opts
+the new profile explicitly and review **Code delivery**, which resets to
+SMS only. The employee must confirm consent for each selected method.
+Odoo sends one request with no automatic fallback. Removing a method
+invalidates pending checks for that method.
+A STOP on any messaging profile blocks all three methods until the caller opts
 back in on every affected profile. Wait a minute before resending. Limits
-are three requests per number and twelve per employee in a rolling hour.
+are three requests per number and twelve per employee in a rolling hour,
+shared by all methods.
 The code expires within five minutes and allows three attempts. A successful
 check is valid for one open within the remaining time, for at most 60 seconds.
 

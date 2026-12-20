@@ -39,12 +39,12 @@
                         <t t-if="result == 'accepted'">
                             <h1>Phone confirmed</h1>
                             <p>You can close this page. Tell the employee you have finished.</p>
-                            <aside>Keep the SMS code private. Your confirmation applies only to this request.</aside>
+                            <aside>Keep your code private. Your confirmation applies only to this request.</aside>
                         </t>
                         <t t-else="">
                             <h1>Confirm your phone</h1>
                             <p>Continue only if you called us and asked the employee to look up a record.</p>
-                            <aside>Never read the SMS code aloud or send it to the employee. Enter it only on this page.</aside>
+                            <aside>Never read the code aloud or send it to the employee. Enter it only on this page.</aside>
                             <div t-if="result == 'failed'" role="alert">
                                 We could not confirm the request. Check both entries and the time limit.
                             </div>
@@ -53,7 +53,7 @@
                                 <label for="reference">Reference from the employee</label>
                                 <input id="reference" name="reference" type="text" autocapitalize="characters"
                                        spellcheck="false" maxlength="24" required="required" placeholder="XXXXX-XXXXX"/>
-                                <label for="code">Code from the text message</label>
+                                <label for="code">Your one-time code</label>
                                 <input id="code" name="code" type="password" inputmode="numeric" pattern="[0-9]{6,10}"
                                        autocomplete="one-time-code" maxlength="10" required="required"/>
                                 <label class="agreement">

@@ -136,15 +136,18 @@
                                 <group string="Caller verification" colspan="2">
                                     <field name="telnyx_verify_profile" placeholder="Existing Verify profile ID"/>
                                     <field name="telnyx_verify_documents"/>
+                                    <field name="telnyx_verify_channels" invisible="not telnyx_verify_documents"
+                                           required="telnyx_verify_documents"/>
                                     <field name="telnyx_verify_page" invisible="not telnyx_verify_documents"/>
                                     <div class="alert alert-warning" role="alert" colspan="2"
                                          invisible="not telnyx_verify_documents or telnyx_verify_profile">
                                         Opening related records in the phone is blocked until a Verify profile is set.
                                     </div>
                                     <div colspan="2" class="text-muted">
-                                        Only the answering employee can request a paid SMS. Require a dedicated profile,
-                                        a daily budget and at least six digits. The caller must enter the code privately
-                                        on the page above. Other Odoo entry points keep their usual access rules.
+                                        Only the answering employee may request a paid code with the caller's consent.
+                                        Use an approved country list and at least six digits for each method, plus a
+                                        daily budget. Voice requires a separate private call. The caller enters the
+                                        code on the page above. Other Odoo entry points keep their usual access rules.
                                     </div>
                                 </group>
                                 <group string="AI Assistants" colspan="2">

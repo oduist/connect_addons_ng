@@ -2106,13 +2106,24 @@ The operator selects a single result from `telnyx_verification_selection`.
 `telnyx_begin_verification` requires explicit consent, the matched employee,
 one signed incoming browser leg, a unique caller and an exact document
 relationship under the activated company's read rules. Persist the pending
-request on `connect.channel`. Enforce profile budget, SMS country, code length,
+request on `connect.channel`. Enforce profile budget, channel country, code length,
 opt-outs and request limits. Check each messaging profile for an active
 STOP using the latest signed subscription event. Flush pending contact phone edits before
 matching. Serialize reservations across independent calls on the installation
 row so concurrent requests must re-evaluate the same hourly limits on retry.
-Issue a [Verify SMS](https://developers.telnyx.com/api-reference/verify/trigger-sms-verification)
-after commit, without a custom code or automatic retry.
+An administrator selects the methods in `telnyx_verify_channels`.
+`telnyx_number_card` exposes the allowed method names only when the policy
+is enabled. The optional final `channel` argument to `telnyx_begin_verification`
+defaults to `sms` for existing clients. Authorize the requested method
+against the installation policy and that method's profile section. Issue
+one [SMS](https://developers.telnyx.com/api-reference/verify/trigger-sms-verification),
+[WhatsApp](https://developers.telnyx.com/api-reference/verify/trigger-whatsapp-verification)
+or [call](https://developers.telnyx.com/api-reference/verify/trigger-call-verification)
+request after commit, without a custom code, extension, fallback or automatic
+retry. Require the exact delivery type in the pending receipt and recheck
+method access at dispatch, code submission and opening. All methods share
+STOP checks and counters. Reauthorization and neutralization clear the
+profile ID and restore the SMS-only policy.
 
 Public GET/POST `/telnyx/verify` serves an isolated, non-cacheable HTML form.
 Require CSRF, a random reference, explicit confirmation and a numeric code.
