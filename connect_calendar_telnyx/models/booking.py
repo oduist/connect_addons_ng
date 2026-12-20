@@ -162,7 +162,7 @@ class Booking(models.Model):
                           user_id=user.id, company_id=company.id, schedule_id=schedule.id, state='booked',
                           source_call_id=vals.get('source_call_id') or False, proposed_at=False,
                           sms_state='off', sms_due=False, sms_for_start=False, sms_source=False,
-                          sms_sender=False, sms_profile=False, sms_minutes=0, sms_token=False, sms_sid=False,
+                          sms_sender=False, sms_profile=False, sms_minutes=0, sms_sid=False,
                           event_id=False, reference='%08d' % secrets.randbelow(100000000))
             try:
                 with self.env.cr.savepoint():

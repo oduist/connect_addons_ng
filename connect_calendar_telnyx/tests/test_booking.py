@@ -224,6 +224,20 @@ class TestTelnyxBooking(TransactionCase):
                             'from': {'phone_number': self.call.caller}, 'to': [{'phone_number': '+12025550183'}],
                             'messaging_profile_id': 'ordinary-booking'}})
 
+    def test_admin_can_create_booking_without_technical_features(self):
+        self._sms_enabled()
+        admin = new_test_user(self.env, login='tnx_calendar_admin',
+                              groups='base.group_user,connect.group_admin')
+        row = self.Booking.with_user(admin).with_context(default_sms_state='scheduled').create({
+            'name': 'Customer service', 'assistant_id': self.assistant.id,
+            'phone': self.call.caller, 'start_at': self.start,
+        })
+        self.assertEqual(row.sms_state, 'off')
+        row.action_plan_sms()
+        self.assertEqual(row.sms_state, 'scheduled')
+        with self.assertRaises(AccessError):
+            row.read(['sms_token'])
+
     def test_reminder_permission_is_separate_and_assignee_can_only_stop(self):
         self._sms_enabled()
         self.assertIn('sms_confirmed', str(self.assistant._tool_payload()))
