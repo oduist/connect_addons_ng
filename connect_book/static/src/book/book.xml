@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="connect_book.BookApp">
-        <div class="o_connect_book d-flex h-100">
+        <div class="o_connect_book d-flex h-100" t-att-class="{ o_book_browsing: state.browsing }">
             <div class="o_connect_book_sidebar d-flex flex-column">
-                <div class="o_connect_book_search p-2">
-                    <input type="text" class="form-control form-control-sm"
+                <div class="o_connect_book_search p-2 d-flex gap-2">
+                    <button class="btn btn-secondary btn-sm d-md-none" type="button"
+                            t-att-aria-expanded="state.browsing ? 'true' : 'false'"
+                            t-on-click="toggleContents">Contents</button>
+                    <input type="search" class="form-control form-control-sm" maxlength="160"
+                           aria-label="Search the documentation"
                            placeholder="Search the documentation…"
                            t-att-value="state.search"
+                           t-on-keydown="onSearchKey"
                            t-on-input="onSearch"/>
                 </div>
                 <div class="o_connect_book_toc flex-grow-1 overflow-auto">
@@ -14,15 +19,25 @@
                         <div class="text-muted p-3">Loading…</div>
                     </t>
                     <t t-elif="filteredModules.length === 0">
-                        <div class="text-muted p-3">No documentation found.</div>
+                        <div class="text-muted p-3" role="status">
+                            <t t-if="state.search.trim()">No matches in this guide.</t>
+                            <t t-else="">No documentation found.</t>
+                        </div>
                     </t>
                     <t t-foreach="filteredModules" t-as="mod" t-key="mod.id">
                         <div class="o_connect_book_module" t-esc="mod.title"/>
                         <t t-foreach="mod.pages" t-as="page" t-key="page.id">
-                            <div class="o_connect_book_page_link"
-                                 t-att-class="{ o_active: page.id === state.activeId }"
-                                 t-on-click="() => this.selectPage(page.id)"
-                                 t-esc="page.title"/>
+                            <button type="button" class="o_connect_book_page_link"
+                                    t-att-class="{ o_active: page.id === state.activeId }"
+                                    t-att-aria-current="page.id === state.activeId ? 'page' : undefined"
+                                    t-on-click="() => this.selectMatch(page)"
+                                    t-esc="page.title"/>
+                            <button type="button" class="o_connect_book_section"
+                                    t-foreach="page.hits || []" t-as="hit" t-key="hit.position"
+                                    t-on-click="() => this.selectPage(page.id, hit.position)">
+                                <span t-if="hit.title" class="d-block fw-semibold" t-esc="hit.title"/>
+                                <span><t t-esc="hit.before"/><mark t-esc="hit.match"/><t t-esc="hit.after"/></span>
+                            </button>
                         </t>
                     </t>
                 </div>

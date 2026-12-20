@@ -3,6 +3,7 @@
 import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
 import { Component, useState, useRef, onWillStart, onPatched, markup } from "@odoo/owl";
+import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
 
 /**
  * The "Book" client action: a two-pane documentation viewer.
@@ -21,6 +22,7 @@ export class BookApp extends Component {
             modules: [],
             activeId: null,
             search: "",
+            browsing: false,
             loaded: false,
         });
         this.contentRef = useRef("content");
@@ -37,30 +39,18 @@ export class BookApp extends Component {
         });
     }
 
-    /**
-     * The module list narrowed down by the search box. A module whose own name
-     * matches keeps all of its pages; otherwise only its matching pages stay,
-     * and a module left with none drops out of the list.
-     */
     get filteredModules() {
-        const query = this.state.search.trim().toLowerCase();
+        const query = this.state.search.trim();
         if (!query) {
             return this.state.modules;
         }
-        const matches = [];
-        for (const mod of this.state.modules) {
-            if (mod.title.toLowerCase().includes(query)) {
-                matches.push(mod);
-                continue;
-            }
-            const pages = mod.pages.filter((page) =>
-                page.title.toLowerCase().includes(query)
-            );
-            if (pages.length) {
-                matches.push({ ...mod, pages });
-            }
+        // This cache belongs only to the current guide and component lifetime.
+        if (query !== this.lastQuery) {
+            this.index ??= indexGuide(this.state.modules);
+            this.lastMatches = searchGuide(this.index, query);
+            this.lastQuery = query;
         }
-        return matches;
+        return this.lastMatches;
     }
 
     get activePage() {
@@ -73,6 +63,14 @@ export class BookApp extends Component {
         return null;
     }
 
+    selectMatch(page) {
+        this.selectPage(page.id, page.hits?.[0]?.position);
+    }
+
+    toggleContents() {
+        this.state.browsing = !this.state.browsing;
+    }
+
     /**
      * Open a page by id, ignoring an id this book does not hold.
      *
@@ -81,22 +79,39 @@ export class BookApp extends Component {
      * module that is not installed here. Blanking the content pane would be a
      * worse answer than staying put, so an unknown id is a no-op.
      */
-    selectPage(id) {
+    selectPage(id, position = null) {
         const known = this.state.modules.some((mod) =>
             mod.pages.some((page) => page.id === id)
         );
         if (!known) {
             return;
         }
+        const samePage = this.state.activeId === id;
+        this.clearHit();
+        this.position = position;
+        this.state.browsing = false;
         this.state.activeId = id;
         // A new page starts at its own beginning: carrying the previous page's
         // scroll position over drops the reader into the middle of the text.
         if (this.contentRef.el) {
             this.contentRef.el.scrollTop = 0;
         }
+        if (samePage) {
+            this.scrollToHeading();
+        }
+    }
+
+    clearHit() {
+        this.contentRef.el?.querySelector(".o_connect_book_hit")?.classList.remove("o_connect_book_hit");
     }
 
     scrollToHeading() {
+        if (Number.isInteger(this.position) && this.contentRef.el) {
+            const block = this.contentRef.el.querySelectorAll(TEXT_BLOCKS)[this.position];
+            block?.classList.add("o_connect_book_hit");
+            block?.scrollIntoView({block: "center"});
+            this.position = null;
+        }
         if (this.heading && this.contentRef.el) {
             const target = this.contentRef.el.querySelector("#" + CSS.escape(this.heading));
             target?.scrollIntoView({ block: "start" });
@@ -105,7 +120,28 @@ export class BookApp extends Component {
     }
 
     onSearch(ev) {
+        this.clearHit();
         this.state.search = ev.target.value;
+        this.state.browsing = true;
+    }
+
+    onSearchKey(ev) {
+        if (ev.isComposing) {
+            return;
+        }
+        if (ev.key === "Escape") {
+            this.clearHit();
+            this.state.search = "";
+            this.state.browsing = false;
+        } else if (ev.key === "Enter" && this.state.search.trim()) {
+            const page = this.filteredModules[0]?.pages[0];
+            if (page) {
+                this.selectMatch(page);
+            }
+        } else {
+            return;
+        }
+        ev.preventDefault();
     }
 
     /**

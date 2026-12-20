@@ -23,7 +23,14 @@
         color: #868e96;
     }
 
-    .o_connect_book_page_link {
+    .o_connect_book_page_link, .o_connect_book_section {
+        display: block;
+        width: 100%;
+        border: 0;
+        color: inherit;
+        text-align: start;
+        background: transparent;
+        overflow-wrap: anywhere;
         padding: 0.4rem 0.75rem 0.4rem 1.25rem;
         cursor: pointer;
         font-size: 13px;
@@ -40,13 +47,31 @@
         }
     }
 
+    .o_connect_book_section {
+        padding-inline-start: 1.75rem;
+        font-size: 12px;
+        line-height: 1.4;
+        color: #495057;
+
+        mark {
+            padding: 0;
+            background: #ffe69c;
+        }
+    }
+
     .o_connect_book_content {
+        min-width: 0;
         padding: 2rem 3rem;
     }
 
     .o_connect_book_doc {
         max-width: 820px;
         line-height: 1.6;
+
+        .o_connect_book_hit {
+            background-color: #fff3cd;
+            box-shadow: -3px 0 #e0a800;
+        }
 
         h1, h2, h3, h4 {
             margin-top: 1.5rem;
@@ -202,5 +227,32 @@
 
     .o_connect_book_placeholder {
         padding: 3rem;
+    }
+
+    @media (max-width: 767.98px) {
+        flex-direction: column;
+
+        .o_connect_book_sidebar {
+            flex-shrink: 0;
+            width: 100%;
+            min-width: 0;
+            max-height: 46%;
+            border-right: 0;
+            border-bottom: 1px solid #dee2e6;
+        }
+
+        &:not(.o_book_browsing) .o_connect_book_toc {
+            display: none;
+        }
+
+        .o_connect_book_content {
+            padding: 1rem;
+            overflow-wrap: anywhere;
+        }
+
+        .o_connect_book_doc table {
+            display: block;
+            overflow-x: auto;
+        }
     }
 }

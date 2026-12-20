@@ -36,6 +36,17 @@ contents; the module's technical name is the fallback if it is missing.
 A module with no `mkdocs.yml`, or whose `nav` lists no readable page for an
 audience, simply does not appear in that book.
 
+## How readers find a feature
+
+The browser searches only the guide that Odoo returned to this user.
+It indexes displayed text when a reader first searches, including headings,
+lists and table cells. Search terms stay in the browser. Closing the guide
+discards its index. Reopen the guide after updating pages or changing roles.
+
+Use descriptive headings for long pages and name each button in text.
+Readers can open the matching paragraph from the sidebar. A screenshot
+alone does not make the words in the image searchable.
+
 ## Which book a page lands in
 
 Every page belongs to exactly one audience. The rule is applied in this order,

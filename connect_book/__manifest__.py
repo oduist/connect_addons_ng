@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Oduist Connect Book',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Phone',
     'summary': 'Read the Connect documentation inside Odoo',
     'author': 'Oduist',
@@ -27,6 +27,7 @@ matches what you run. No separate wiki, nothing to keep in sync by hand.
     'assets': {
         'web.assets_backend': [
             '/connect_book/static/src/book/book.scss',
+            '/connect_book/static/src/book/search.js',
             '/connect_book/static/src/book/book.js',
             '/connect_book/static/src/book/book.xml',
             '/connect_book/static/src/admin/adminbook.js',
