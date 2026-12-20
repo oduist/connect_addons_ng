@@ -11,6 +11,7 @@
                 <field name="assistant_id"/>
                 <field name="user_id"/>
                 <field name="next_attempt_at"/>
+                <field name="sms_revoked" optional="hide"/>
                 <field name="attempt_count" optional="show"/>
                 <field name="company_id" groups="base.group_multi_company"/>
                 <field name="state" widget="badge" decoration-success="state == 'completed'"
@@ -30,7 +31,7 @@
                     <button name="action_refresh" type="object" string="Refresh Status"
                             invisible="state not in ['pending','in_progress']"/>
                     <button name="action_prepare_move" type="object" string="Reschedule"
-                            invisible="state != 'pending' or attempt_count &gt; 0"
+                            invisible="state != 'pending' or attempt_count &gt; 0 or sms_revoked"
                             confirm="Cancel the current Telnyx event and return it to draft? You must submit the new time separately."/>
                     <button name="action_cancel" type="object" string="Cancel Event" invisible="state != 'pending'"
                             confirm="Cancel the pending Telnyx event and stop any remaining retries?"/>
@@ -43,6 +44,9 @@
                     Do not submit a second request.
                 </div>
                 <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="not sms_revoked">
+                        The recipient opted out. Check the cancellation status before taking any action.
+                    </div>
                     <field name="can_configure" invisible="1"/>
                     <div class="oe_title">
                         <h1><field name="name" placeholder="Workshop reminder"

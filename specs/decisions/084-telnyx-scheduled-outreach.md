@@ -22,3 +22,10 @@ A submitted schedule, a telephone pair or an SMS is never evidence of a
 completed call. Keep details without stable IDs in the event history only.
 Do not assign an AI call to a human in the shared ledger. Linking the
 provider conversation lets normal insight and transcript sync handle it.
+
+## Revoked SMS consent
+
+Snapshot the messaging profile for scheduled SMS. A signed STOP flags pending
+events for cancellation on the next sync (ADR-094). Reuse the remote identity
+and pending-state checks. A race with dispatch or an ambiguous cancellation
+requires review. Never move or automatically re-submit a revoked event.

@@ -511,3 +511,12 @@ change the sender or manage the AI profile. An assignment covers one active
 conversation. A new conversation with the same customer needs its own
 assignment. If an administrator removes your access, stop using that chat
 and refresh your list.
+
+## When a customer opts out of text messages
+
+If a customer texts STOP, SMS and MMS from every number on that messaging
+profile are blocked. This includes retries and service images. Wait for
+the customer to opt back in. Changing the sender does not remove a block.
+Check the status of scheduled texts before following up. A withdrawn
+message cannot be rescheduled. Ask an administrator to review uncertain
+cancellations. Voice calls have separate permission requirements.

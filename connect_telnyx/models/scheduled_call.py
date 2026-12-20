@@ -67,6 +67,8 @@ class ScheduledCall(models.Model):
     ], required=True, default='draft', readonly=True, index=True, copy=False)
     request_key = fields.Char(readonly=True, copy=False, groups=ADMIN)
     assistant_sid = fields.Char(readonly=True, copy=False, groups=ADMIN)
+    sms_profile_sid = fields.Char(readonly=True, copy=False, groups=ADMIN, index=True)
+    sms_revoked = fields.Boolean('SMS permission withdrawn', readonly=True, copy=False)
     sender = fields.Char('Scheduled sender', readonly=True, copy=False)
     event_sid = fields.Char('Telnyx event', readonly=True, copy=False, index=True, groups=ADMIN)
     prior_sid = fields.Char('Last replaced event', readonly=True, copy=False, groups=ADMIN)
@@ -122,6 +124,7 @@ class ScheduledCall(models.Model):
                 raise AccessError('Provider event data cannot be set manually.')
             clean.append(dict(vals, state='draft', request_key=uuid.uuid4().hex,
                               event_sid=False, assistant_sid=False, sender=False, prior_sid=False,
+                              sms_profile_sid=False, sms_revoked=False,
                               reconcile_sid=False, cancel_uncertain=False, next_attempt_at=False,
                               checked_at=False, history=False, attempt_count=0, call_ids=False,
                               conversation_sid=False))
@@ -267,7 +270,11 @@ class ScheduledCall(models.Model):
             [('phone_number', '=', row.caller_id.number)], limit=1)
         if number.routing_company_id and number.routing_company_id != row.company_id:
             raise ValidationError('This outgoing number belongs to another company.')
+        profile = False
+        if row.channel == 'sms_chat':
+            profile = row.env['connect.telnyx.sms.consent']._check_send(row.to_number, row.caller_id.number)
         super(ScheduledCall, row).write({'assistant_sid': _identifier(row.assistant_id.sid),
+                                         'sms_profile_sid': profile,
                                          'sender': row.caller_id.number})
         try:
             with self.env.cr.savepoint():
@@ -302,6 +309,8 @@ class ScheduledCall(models.Model):
 
     def _cancel_event(self, move):
         row = self._lock_event({'pending'})
+        if move and row.sms_revoked:
+            raise UserError('This SMS was revoked. Do not reschedule it.')
         current = row._read_event(row.event_sid)
         if current['status'] != 'pending' or _utc(current.get('scheduled_at_fixed_datetime')) <= fields.Datetime.now():
             raise UserError('Dispatch may have started. Refresh this event before proceeding.')
@@ -326,9 +335,33 @@ class ScheduledCall(models.Model):
         return self._cancel_event(True)
 
     @api.model
+    def _revoke_sms(self, event):
+        rows = self.sudo().search([
+            ('channel', '=', 'sms_chat'), ('to_number', '=', event.recipient),
+            ('state', 'in', ('pending', 'review', 'draft')), ('sms_revoked', '=', False),
+            '|', ('sms_profile_sid', '=', event.profile_sid), ('sms_profile_sid', '=', False)])
+        for row in rows:
+            profile = row.sms_profile_sid or event._profile_for(row.sender or row.caller_id.number)
+            if profile == event.profile_sid:
+                super(ScheduledCall, row).write({
+                    'permission_confirmed': False, 'sms_revoked': row.state != 'draft'})
+
+    @api.model
+    def _cancel_revoked_sms(self, limit):
+        rows = self.sudo().search([('state', '=', 'pending'), ('channel', '=', 'sms_chat'),
+                                   ('sms_revoked', '=', True)], limit=limit)
+        for row in rows:
+            try:
+                with self.env.cr.savepoint():
+                    row._cancel_event(False)
+            except UserError:
+                row._review()
+
+    @api.model
     def _sync_due(self, limit=8):
         if not self.env.su and not self.env.user.has_group(ADMIN):
             return
+        self._cancel_revoked_sms(limit)
         rows = self.sudo().search([
             '|', ('state', '=', 'in_progress'),
             '&', ('state', '=', 'pending'), ('next_attempt_at', '<=', fields.Datetime.now()),

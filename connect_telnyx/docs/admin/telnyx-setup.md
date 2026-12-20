@@ -1929,3 +1929,23 @@ the ticket returned by Odoo for this caller can receive the copies.
 A receipt for the current turn replaces the reply box, including when you
 return from another tab. Refresh after the next message arrives. If Telnyx
 reports an error alongside WhatsApp template IDs, the receipt stays unconfirmed.
+
+## SMS opt-outs
+
+Keep request verification enabled and direct the messaging profile's inbound
+webhook to `/telnyx/webhook/message`. **Telnyx → Messages → SMS Subscription
+History** shows verified changes, newest first. Filter by recipient and
+messaging profile. A STOP also applies when another sender from that profile
+is selected. A separate assistant profile has its own history.
+
+Telnyx handles replies. The [provider's STOP and START rules](https://developers.telnyx.com/docs/messaging/messages/advanced-opt-in-out)
+include custom keywords identified by the provider. A usable event needs
+the original recipient and sender, profile, timestamp and message ID.
+Unsigned requests cannot update this history. A masked inbound number prevents
+local matching. This log starts with the first event received by this database.
+It cannot recover earlier opt-outs. A carrier can still reject a send.
+
+A STOP withdraws authorization from matching drafts and flags pending
+assistant SMS for cancellation during the next AI synchronization. Check
+**Scheduled Outreach** for uncertain results. A message already in transit
+may still arrive. A later START does not re-submit a canceled message.

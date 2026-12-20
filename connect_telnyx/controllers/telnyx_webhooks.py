@@ -237,6 +237,8 @@ class ConnectTelnyxController(Controller):
         data = event.get('data') if isinstance(event, dict) else None
         if not isinstance(data, dict):
             return ''
+        if self._domain_model('connect.telnyx.sms.consent')._receive(data):
+            return ''
         if data.get('event_type') == 'message.received' and self._domain_model(
                 'connect.call')._receive_telnyx_photos(data.get('payload')):
             return ''

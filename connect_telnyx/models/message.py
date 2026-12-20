@@ -393,6 +393,7 @@ class ConnectMessage(models.Model):
                 )
 
     def telnyx_client_send(self, recipient, sender, body):
+        self.env['connect.telnyx.sms.consent']._check_send(recipient, sender)
         try:
             client = self.env['connect.settings'].get_telnyx_client()
             response = client.messages.send(

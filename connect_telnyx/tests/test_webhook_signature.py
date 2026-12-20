@@ -878,3 +878,33 @@ class TestTelnyxWebhookSignature(HttpCase):
             self.assertIn('No more messages', keys(4, '2'))
             self.assertNotIn('Play', keys(5, '1'))
             self.assertEqual(refresh.call_count, 2)
+
+    def test_signed_subscription_event_replay_order_and_no_contact_routing(self):
+        from .common import subscription
+
+        def notify(data, signed=True):
+            result = self._post_body('/telnyx/webhook/message', json.dumps({'data': data}),
+                                     sign=signed, content_type='application/json')
+            self.assertEqual(result.status_code, 200)
+            self.env.invalidate_all()
+
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
+        log = self.env['connect.telnyx.sms.consent'].sudo()
+        latest = lambda: log._latest('+12025550137', 'sms-default')
+        notify(subscription(), signed=False)
+        self.assertFalse(latest())
+        notify(subscription())
+        notify(subscription())
+        self.assertTrue(latest().blocked)
+        self.assertEqual(log.search_count([('message_sid', '=', 'sms-stop')]), 1)
+        self.assertFalse(self.env['connect.message'].sudo().search([('message_sid', '=', 'sms-stop')]))
+        notify(subscription('START', 'sms-tie'))
+        notify(subscription('UNSTOP', 'sms-older', time='2026-03-04T11:01:02.454+01:00'))
+        notify(subscription('START', 'sms-unsigned', time='2026-03-04T10:01:03Z'), signed=False)
+        self.assertTrue(latest().blocked)
+        restart = subscription('custom', 'sms-start', time='2026-03-04T10:01:02.456Z')
+        restart['payload']['autoresponse_type'] = 'START'
+        notify(restart)
+        self.assertFalse(latest().blocked)
+        notify(subscription('OPT OUT', 'sms-late'))
+        self.assertFalse(latest().blocked)

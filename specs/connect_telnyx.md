@@ -1831,3 +1831,15 @@ shared lock on its grant while checking and contacting the provider. The
 delegated pause can be released by the assignee or profile administrator.
 A pause set by another operator stays read-only. Replies use the actual
 employee for attribution and retain the standard restricted receipt.
+
+### SMS subscription control (ADR-094)
+
+`connect.telnyx.sms.consent` is an administrator-only immutable event log.
+The signed message webhook consumes SMS/MMS subscription changes ahead of
+photo, assistant, contact and chatter handling. The latest provider timestamp
+per E.164 recipient and profile wins, including fractional seconds with STOP
+winning ties. Deduplicate by message ID. Ignore untrusted mutations.
+SMS send/retry, assistant image sends and scheduled SMS use the same scope.
+Scheduled events snapshot `sms_profile_sid`. STOP clears draft permission
+and sets `sms_revoked` on pending and uncertain events. Reuse verified
+cancellation during sync. Unconfirmed outcomes go to review.

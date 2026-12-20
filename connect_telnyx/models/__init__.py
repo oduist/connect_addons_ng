@@ -60,3 +60,4 @@ from . import ai_messaging
 from . import ai_chat
 from . import ai_chat_assignment
 from . import ai_service_photos
+from . import sms_consent

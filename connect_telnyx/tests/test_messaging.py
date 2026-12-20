@@ -119,3 +119,47 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         self.assertTrue(
             hasattr(client.messages, 'whatsapp'),
             'The Telnyx SDK no longer exposes messages.whatsapp')
+
+    def test_subscription_scope_sender_switch_and_retry(self):
+        from .common import receive_subscription
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        self.assertTrue(receive_subscription(self.env, keyword='  Stop all '))
+        messages = self.env['connect.message']
+        consent = self.env['connect.telnyx.sms.consent']
+        with patch.object(Settings, 'get_telnyx_client') as api:
+            with self.assertRaisesRegex(ValidationError, 'opted out'):
+                messages.send('+12025550137', 'Hi', outgoing_callerid=self.callerid.number)
+            failed = messages.sudo().create({
+                'message_sid': 'sms-retry', 'message_type': 'sms', 'status': 'failed',
+                'from_number': self.callerid.number, 'to_number': '+12025550137',
+            })
+            with self.assertRaisesRegex(ValidationError, 'opted out'):
+                failed.with_user(self.sender.user).action_retry()
+            api.assert_not_called()
+        self.assertTrue(consent._check_send('+12025550137', self.callerid.number, 'different-profile'))
+        self.assertTrue(consent._check_send('+12025550138', self.callerid.number))
+
+    def test_subscription_history_is_private_and_cannot_be_forged(self):
+        from odoo.exceptions import AccessError
+        from .common import receive_subscription, subscription
+
+        self.settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        log = self.env['connect.telnyx.sms.consent']
+        self.assertFalse(log._receive(subscription('please stop')))
+        self.assertTrue(log._receive(subscription('STOP')))
+        self.assertTrue(receive_subscription(self.env, profile='another'))
+        self.assertTrue(receive_subscription(self.env, time='invalid'))
+        self.assertFalse(log._latest('+12025550137', 'sms-default'))
+        receive_subscription(self.env)
+        event = log._latest('+12025550137', 'sms-default')
+        user = self._create_connect_user('sms-subscriptions').user
+        self._grant_group(user, 'connect.group_user')
+        with self.assertRaises(AccessError):
+            event.with_user(user).read(['recipient'])
+        with self.assertRaises(AccessError):
+            log.create({'operation': 'start'})
+        with self.assertRaises(AccessError):
+            event.write({'blocked': False})
+        with self.assertRaises(AccessError):
+            event.unlink()

@@ -186,3 +186,43 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertIn('08:00:00  no-answer', self.event.history)
         self.assertFalse(self.event.call_ids)
         self.assertTrue(all(c.args[0] == 'GET' for c in self.provider.call_args_list))
+
+    def test_stop_cancels_only_pending_sms_even_after_start(self):
+        from .common import receive_subscription
+
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
+        vals = dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder')
+        row = self.Events.create(vals)
+        draft = self.Events.create(vals)
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
+        row.action_submit()
+        self.provider.reset_mock()
+        receive_subscription(self.env)
+        self.assertTrue(row.sms_revoked)
+        self.assertFalse(draft.permission_confirmed)
+        self.assertTrue(self.event.permission_confirmed)
+        with self.assertRaises(UserError):
+            row.action_prepare_move()
+        draft.permission_confirmed = True
+        with self.assertRaisesRegex(ValidationError, 'opted out'):
+            draft.action_submit()
+        receive_subscription(self.env, keyword='UNSTOP', sid='sms-resume', time='2026-03-04T10:01:03Z')
+        self.provider.assert_not_called()
+        self.Events._sync_due()
+        self.assertEqual(row.state, 'canceled')
+        self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET', 'DELETE'])
+        self.assertEqual(self.event.state, 'draft')
+
+    def test_revoked_sms_ambiguous_dispatch_requires_review(self):
+        from .common import receive_subscription
+
+        self.env['connect.settings'].sudo().set_param('telnyx_messaging_profile_id', 'sms-default')
+        row = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder'))
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
+        row.action_submit()
+        receive_subscription(self.env)
+        self.provider.reset_mock()
+        self.provider.return_value = dict(self.provider.return_value, status='in_progress')
+        self.Events._sync_due()
+        self.assertEqual(row.state, 'review')
+        self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])

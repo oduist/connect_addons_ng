@@ -218,3 +218,12 @@ class TestTelnyxServicePhotos(MessagingCase):
             self.assertFalse(self.call.telnyx_photo_ticket)
             copy.assert_not_called()
             ticket.message_post.assert_not_called()
+
+    def test_stop_blocks_diagrams_on_assistant_profile(self):
+        from .common import receive_subscription
+
+        receive_subscription(self.env, recipient=self.call.caller, sender=self.call.called,
+                             profile=self.profile.profile_sid)
+        with patch.object(type(self.profile), '_profile') as read:
+            self.assertEqual(self.call._send_telnyx_diagrams(self.profile).get('error'), 'recipient_opted_out')
+            read.assert_not_called()

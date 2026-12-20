@@ -237,6 +237,8 @@ class Call(models.Model):
         if self.telnyx_diagrams_sid:
             return {'ok': True, 'status': 'already_sent'}
         settings = self.env['connect.settings'].sudo().with_company(profile.company_id)
+        if self.env['connect.telnyx.sms.consent']._latest(self.caller, profile.profile_sid).blocked:
+            return {'ok': False, 'error': 'recipient_opted_out'}
         if profile._profile(settings).get('ai_assistant_id') != profile.assistant_id.sid:
             return {'ok': False, 'error': 'profile_changed'}
         urls = profile._service_images()
