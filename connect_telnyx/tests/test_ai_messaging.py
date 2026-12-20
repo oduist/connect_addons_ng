@@ -85,6 +85,33 @@ class MessagingCase(TelnyxAssistantCommon):
 @tagged('post_install', '-at_install')
 class TestTelnyxMessagingProfile(MessagingCase):
 
+    def test_only_connected_dedicated_mms_profile_can_recover_its_own_blocks(self):
+        with self.assertRaises(UserError):
+            self.profile.action_import_optouts()
+        self.enable()
+        original = self.carrier
+
+        def provider(method, path, **kwargs):
+            if path != 'messaging_optouts':
+                return original(method, path, **kwargs)
+            self.assertEqual(method, 'GET')
+            self.assertEqual(kwargs['params']['filter[messaging_profile_id]'], self.profile.profile_sid)
+            return {'data': [{'from': self.number.phone_number, 'to': '+12025550168',
+                              'created_at': '2026-03-03T11:00:00Z',
+                              'messaging_profile_id': self.profile.profile_sid}],
+                    'meta': {'page_size': 250, 'page_number': 1, 'total_pages': 1, 'total_results': 1}}
+
+        self.request.side_effect = provider
+        self.profile.action_import_optouts()
+        self.assertIn('Added to history 1', self.profile.optout_summary)
+        self.assertTrue(self.env['connect.telnyx.sms.consent']._latest(
+            '+12025550168', self.profile.profile_sid).blocked)
+        with self.assertRaises(AccessError):
+            self.profile.write({'optout_checked_at': False})
+        self.provider['messaging_profiles/assistant-profile']['ai_assistant_id'] = 'another'
+        with self.assertRaises(UserError):
+            self.profile.action_import_optouts()
+
     def test_explicit_activation_preserves_voice_and_other_tools(self):
         self.profile.action_review()
         self.assertEqual(self.profile.state, 'reviewed')

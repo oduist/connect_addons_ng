@@ -297,6 +297,20 @@ class TestTelnyxBooking(TransactionCase):
         self.assertEqual(row.sms_state, 'canceled')
         self.assertFalse(self.Booking._claim_sms(self.start))
 
+    def test_recovered_carrier_stop_withdraws_only_the_reminder(self):
+        provider = self._mock_sms()
+        row = self._sms_booking()
+        profile = row.sms_profile
+        provider.return_value = {
+            'data': [{'from': '+12025550183', 'to': row.phone, 'messaging_profile_id': profile,
+                      'created_at': '2026-03-10T12:15:00Z'}],
+            'meta': {'page_size': 250, 'page_number': 1, 'total_pages': 1, 'total_results': 1}}
+        self.env['connect.telnyx.sms.consent']._import_profile_blocks(self.env['connect.settings'], {'id': profile})
+        self.assertEqual(row.sms_state, 'canceled')
+        self.assertEqual(row.state, 'booked')
+        self.assertEqual([x.args[0] for x in provider.call_args_list], ['GET'])
+        self.assertFalse(self.Booking._claim_sms(self.start))
+
     def test_stop_then_start_does_not_revive_claim_or_cancel_meeting(self):
         api = self._mock_sms()
         row = self._sms_booking()

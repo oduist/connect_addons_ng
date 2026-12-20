@@ -13,7 +13,7 @@ from .ai_results import IDENTIFIER
 ADMIN = 'connect.group_admin'
 PROFILE = 'connect.telnyx.ai.messaging'
 ASSISTANT = 'connect.telnyx.ai_assistant'
-PRIVATE = {'state', 'review', 'checked_at', 'checked_by'}
+PRIVATE = {'state', 'review', 'checked_at', 'checked_by', 'optout_checked_at', 'optout_summary'}
 ROUTING = {'profile_sid', 'assistant_id', 'company_id', 'whatsapp_id', 'rcs_id',
            'mms_number_id', 'vision_confirmed', 'idle_minutes'}
 
@@ -52,6 +52,8 @@ class Messaging(models.Model):
     checked_by = fields.Many2one('res.users', readonly=True, copy=False)
     review = fields.Json(readonly=True, copy=False)
     overview = fields.Text(compute='_compute_overview', string='Last profile check')
+    optout_checked_at = fields.Datetime('Opt-outs checked', readonly=True, copy=False)
+    optout_summary = fields.Text('Opt-out reconciliation', readonly=True, copy=False)
 
     if release.version_info[0] >= 19:
         _single_profile = Constraint('UNIQUE(profile_sid)', 'This messaging profile is already configured.')
@@ -104,7 +106,8 @@ class Messaging(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        return super().create([dict(vals, state='draft', review=False, checked_at=False, checked_by=False)
+        return super().create([dict(vals, state='draft', review=False, checked_at=False, checked_by=False,
+                                    optout_summary=False, optout_checked_at=False)
                                for vals in vals_list])
 
     def write(self, vals):
@@ -113,7 +116,8 @@ class Messaging(models.Model):
         if ROUTING.intersection(vals):
             if any(rec.state == 'active' for rec in self):
                 raise UserError('Disconnect this profile before changing its routing.')
-            vals = dict(vals, state='draft', review=False, checked_at=False, checked_by=False)
+            vals = dict(vals, state='draft', review=False, checked_at=False, checked_by=False,
+                        optout_summary=False, optout_checked_at=False)
         return super().write(vals)
 
     @api.ondelete(at_uninstall=False)
@@ -280,6 +284,21 @@ class Messaging(models.Model):
     def action_review(self):
         settings = self._admin()
         self._remember(self._inspect(settings))
+        return True
+
+    def action_import_optouts(self):
+        settings = self._admin()
+        self.flush_recordset()
+        self.env.cr.execute('SELECT id FROM connect_telnyx_ai_messaging WHERE id=%s FOR UPDATE', [self.id])
+        self.invalidate_recordset()
+        if (self.state != 'active' or not self.mms_number_id or not self.assistant_id.sid
+                or self.company_id not in self.env.companies):
+            raise UserError('Select a connected assistant MMS profile in your active company.')
+        profile = self._profile(settings)
+        if profile.get('ai_assistant_id') != self.assistant_id.sid:
+            raise UserError('Review the assistant connection in Telnyx before importing opt-outs.')
+        summary = self.env['connect.telnyx.sms.consent']._import_profile_blocks(settings, profile)
+        super().write({'optout_summary': summary, 'optout_checked_at': fields.Datetime.now()})
         return True
 
     def _assistant_options(self):

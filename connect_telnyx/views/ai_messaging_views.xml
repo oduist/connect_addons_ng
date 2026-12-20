@@ -53,6 +53,15 @@
                         Use a dedicated profile with only the senders selected here.
                         Review reads the Telnyx configuration. Connect starts replies for the whole profile.
                     </div>
+                    <div invisible="state != 'active' or not mms_number_id" class="mb-3">
+                        <button name="action_import_optouts" string="Recover MMS opt-outs" type="object"
+                                class="btn-secondary me-2" icon="fa-refresh"
+                                confirm="Read the full Telnyx list of blocked recipients for this assistant profile? Missing blocks will be added to SMS Subscription History. This cannot opt anyone back in."/>
+                        <span invisible="not optout_checked_at" class="text-muted">
+                            Last checked <field name="optout_checked_at" class="oe_inline"/>
+                        </span>
+                        <field name="optout_summary" readonly="1" nolabel="1" invisible="not optout_checked_at"/>
+                    </div>
                     <group>
                         <group string="Assistant">
                             <field name="company_id" readonly="state == 'active'" groups="base.group_multi_company"/>

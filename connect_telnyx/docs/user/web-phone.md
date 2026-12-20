@@ -633,6 +633,8 @@ contact details and notes remain as entered.
 If a customer texts STOP, SMS and MMS from every number on that messaging
 profile are blocked. This includes retries and service images. Wait for
 the customer to opt back in. Changing the sender does not remove a block.
+An earlier opt-out can also be recovered by your administrator. The same
+restrictions apply even when there is no STOP in the conversation.
 Check the status of scheduled texts before following up. A withdrawn
 message cannot be rescheduled. Ask an administrator to review uncertain
 cancellations. Voice calls have separate permission requirements.

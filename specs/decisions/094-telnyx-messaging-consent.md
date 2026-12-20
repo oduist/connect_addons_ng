@@ -6,7 +6,7 @@ profile may have a different subscription. Never infer consent from an
 ordinary reply, a customer record, a successful call or the absence of a block.
 
 Keep signed subscription events in an administrator-only, append-only
-provider log. Only the authenticated webhook can append entries. Order by
+provider log. Only the authenticated webhook can append opt-ins. Order by
 provider time, prefer STOP on ties and deduplicate by provider message ID.
 Do this before inbound photo routing, contact creation or assistant handling.
 Do not post the keyword to chatter, send a second acknowledgement or expose
@@ -22,3 +22,21 @@ Reference [Telnyx opt-in and opt-out events](https://developers.telnyx.com/docs/
 Appointment reminders reuse this decision and the booking record (ADR-085).
 The authenticated message handler passes trusted event context to installed
 bridges so delivery state can be updated by exact provider message ID.
+
+## Recover missed blocks
+
+An administrator may explicitly reconcile the configured ordinary profile
+or a connected assistant MMS profile using the authenticated Telnyx
+[list of opt-outs](https://developers.telnyx.com/api-reference/opt-out-management/list-opt-outs).
+It is a list of active blocks. It can supply missing STOP records only.
+Never infer START from an empty list, a missing entry, a profile change
+or a carrier failure. Respect local masking and carrier redaction. An
+incomplete or inconsistent page invalidates the run.
+
+The list has no message ID. Derive a separate stable event key from the
+profile, sender, recipient and precise provider timestamp, and skip
+equivalent signed events already recorded. Preserve the latest provider
+event ordering, including a newer signed START. Alert administrators to
+conflicts. Route newly effective stops through the existing withdrawal
+logic. Store only counts on the profile. Never issue an opt-out mutation
+or send a notification to the recipient through this action.

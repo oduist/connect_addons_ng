@@ -9,6 +9,7 @@
                 <field name="operation" widget="badge" decoration-danger="operation == 'stop'"
                        decoration-success="operation == 'start'"/>
                 <field name="sender"/>
+                <field name="source"/>
                 <field name="profile_sid"/>
                 <field name="message_sid" optional="hide"/>
             </list>

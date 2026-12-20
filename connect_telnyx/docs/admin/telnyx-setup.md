@@ -2302,8 +2302,21 @@ Telnyx handles replies. The [provider's STOP and START rules](https://developers
 include custom keywords identified by the provider. A usable event needs
 the original recipient and sender, profile, timestamp and message ID.
 Unsigned requests cannot update this history. A masked inbound number prevents
-local matching. This log starts with the first event received by this database.
-It cannot recover earlier opt-outs. A carrier can still reject a send.
+local matching. A carrier can still reject a send.
+
+After connecting an existing profile or repairing a webhook, open **Telnyx
+→ Messages → SMS Profile** and choose **Recover opt-outs**. On a connected
+assistant profile with an MMS number use **Recover MMS opt-outs**. Odoo reads
+the [current list of Telnyx blocks](https://developers.telnyx.com/api-reference/opt-out-management/list-opt-outs).
+It sends no messages and makes no changes at Telnyx. Recovery needs an
+unmasked profile. The action checks up to 20 pages of 250 entries. A masked,
+incomplete or inconsistent list leaves the previous report intact.
+
+**Source** in **SMS Subscription History** identifies blocks recovered from
+the list. Repeating the check skips matching events. A missing entry cannot
+grant permission to send. If the report shows newer opt-ins, check the
+latest signed START and the carrier block before contacting the customer.
+Only a signed subscription message can opt a recipient back in.
 
 A STOP withdraws authorization from matching drafts and flags pending
 assistant SMS for cancellation during the next AI synchronization. Check

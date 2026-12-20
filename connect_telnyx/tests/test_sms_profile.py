@@ -41,6 +41,8 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
                       'messaging_profile_id': self.item['id']}
         self.receipt = {'id': 'pooled-msg', 'from': {'phone_number': self.number.phone_number}}
         self.writes = []
+        self.snapshots = []
+        self.read_pages = []
         self.ignore = False
         for model, method, kwargs in [
                 (Settings, '_telnyx_api_request', {'side_effect': self.provider}),
@@ -51,6 +53,12 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.addCleanup(obj.stop)
 
     def provider(self, method, path, **kwargs):
+        if method == 'GET' and path == 'messaging_optouts':
+            params = kwargs['params']
+            self.assertEqual(params['filter[messaging_profile_id]'], self.item['id'])
+            self.assertEqual(params['redaction_enabled'], 'false')
+            self.read_pages.append(params['page[number]'])
+            return self.snapshots.pop(0)
         if method == 'GET' and path == 'phone_numbers/messaging':
             return {'data': [deepcopy(self.line)], 'meta': {'total_pages': 1}}
         if method == 'GET' and path == 'messaging_profiles/ordinary-check':
@@ -66,6 +74,93 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
 
     def open(self):
         return self.Profiles.browse(self.Profiles.action_open_current()['res_id'])
+
+    def _block(self, **kw):
+        return dict({'from': self.number.phone_number, 'to': '+12025550137',
+                     'messaging_profile_id': self.item['id'], 'keyword': 'STOP',
+                     'created_at': '2026-03-04 10:01:02.455000+00:00'}, **kw)
+
+    def _list(self, rows, page=1, total=1):
+        return {'data': rows, 'meta': {'total_pages': total, 'page_size': 1,
+                                       'page_number': page, 'total_results': total}}
+
+    def test_import_missed_blocks_no_opt_in_on_disappearance(self):
+        row = self.open()
+        first = self._list([self._block()], total=2)
+        second = self._list([self._block(to='+12025550138')], page=2, total=2)
+        self.snapshots = [first, second, first, second, self._list([], total=0)]
+        log = self.env['connect.telnyx.sms.consent']
+        row.action_import_optouts()
+        self.assertIn('Added to history 2', row.optout_summary)
+        self.assertNotIn('+1202', row.optout_summary)
+        self.assertTrue(row.optout_checked_at)
+        row.action_import_optouts()
+        self.assertIn('Added to history 0', row.optout_summary)
+        row.action_import_optouts()
+        self.assertIn('Listed by Telnyx 0', row.optout_summary)
+        self.assertEqual(self.read_pages, [1, 2, 1, 2, 1])
+        self.assertFalse(self.writes)
+        self.assertEqual(log.search_count([('profile_sid', '=', row.profile_sid)]), 2)
+        for recipient in ('+12025550137', '+12025550138'):
+            event = log._latest(recipient, row.profile_sid)
+            self.assertEqual(event.source, 'snapshot')
+            self.assertEqual(event.microsecond, 455000)
+            with self.assertRaisesRegex(ValidationError, 'opted out'):
+                log._check_send(recipient, '+12025550148', row.profile_sid)
+            self.assertEqual(log._check_send(recipient, '+12025550148', 'elsewhere'), 'elsewhere')
+
+    def test_signed_changes_outrank_older_import_and_same_stop_is_deduplicated(self):
+        row = self.open()
+        log = self.env['connect.telnyx.sms.consent']
+        sender = self.number.phone_number
+        receive_subscription(self.env, sender=sender, profile=row.profile_sid)
+        self.snapshots = [self._list([self._block()]), self._list([self._block()]),
+                          self._list([self._block(created_at='2026-03-04T10:01:02.455001Z')])]
+        row.action_import_optouts()
+        self.assertIn('Added to history 0', row.optout_summary)
+        self.assertEqual(log._latest('+12025550137', row.profile_sid).source, 'message')
+        receive_subscription(self.env, sender=sender, profile=row.profile_sid, keyword='START', sid='newer',
+                             time='2026-03-04T10:01:02.455001Z')
+        row.action_import_optouts()
+        self.assertIn('Newer opt-ins 1', row.optout_summary)
+        self.assertFalse(log._latest('+12025550137', row.profile_sid).blocked)
+        row.action_import_optouts()
+        self.assertTrue(log._latest('+12025550137', row.profile_sid).blocked)
+
+    def test_stop_import_validates_full_profile_before_any_mutation(self):
+        row = self.open()
+        bad = [
+            self._list([self._block(to='+12025550138')], page=1, total=2),
+            self._list([self._block(to='+12025550138')], page=2, total=3),
+            self._list([self._block()], page=2, total=2),
+            self._list([], page=2, total=2), {}, None,
+        ]
+        for changes in ({'messaging_profile_id': 'other'}, {'to': '+1202*****'},
+                        {'to': None}, {'from': ''}, {'created_at': '2026-03-04'},
+                        {'created_at': '2126-03-04T10:01:02.455001Z'}):
+            bad.append(self._list([self._block(**changes)], page=2, total=2))
+        for page in bad:
+            self.snapshots = [self._list([self._block()], total=2), page]
+            with self.assertRaises(UserError):
+                row.action_import_optouts()
+            self.assertFalse(row.optout_checked_at)
+            self.assertFalse(self.env['connect.telnyx.sms.consent'].search_count([
+                ('profile_sid', '=', row.profile_sid)]))
+
+    def test_employee_private_profile_and_stale_carrier_mask_cannot_import(self):
+        row = self.open()
+        with self.assertRaises(AccessError):
+            row.with_user(self.user).action_import_optouts()
+        with self.assertRaises(AccessError):
+            row.write({'optout_summary': 'Forged'})
+        row.mask_local = True
+        with self.assertRaises(UserError):
+            row.action_import_optouts()
+        row.mask_local = False
+        self.item['redaction_enabled'] = True
+        with self.assertRaises(UserError):
+            row.action_import_optouts()
+        self.assertFalse(self.read_pages)
 
     def ready(self):
         self.pool['sticky_sender'] = True

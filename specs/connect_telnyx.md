@@ -2126,6 +2126,18 @@ Scheduled events snapshot `sms_profile_sid`. STOP clears draft permission
 and sets `sms_revoked` on pending and uncertain events. Reuse verified
 cancellation during sync. Unconfirmed outcomes go to review.
 
+An administrator may use `action_import_optouts` on the bound SMS profile
+or an active, company-scoped assistant MMS profile. Check the carrier
+profile ID, assignment and redaction before issuing a filtered
+`GET messaging_optouts`. Accept at most 20 complete, consistent pages
+of 250 rows. Validate all recipients, senders, timestamps and profile IDs
+before mutation. Append missing STOP records with an `optout:` key derived
+from profile, addresses and precise time. Show the computed `source`.
+Never treat a missing block as START. Count newer local opt-ins for
+review and withdraw reminders or scheduled texts only for effective
+blocks. Only `optout_checked_at` and `optout_summary` persist on the
+profile. The subscriber list remains restricted to administrators.
+
 The message controller propagates verified webhook provenance to
 `connect.message._telnyx_receive`. The optional Calendar bridge consumes
 exact-ID appointment delivery notifications before shared ledger routing.

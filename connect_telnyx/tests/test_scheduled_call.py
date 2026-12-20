@@ -379,6 +379,23 @@ class TestTelnyxScheduledEvents(TelnyxAssistantCommon):
         self.assertFalse(self.event.call_ids)
         self.assertTrue(all(c.args[0] == 'GET' for c in self.provider.call_args_list))
 
+    def test_opt_out_list_marks_existing_sms_for_normal_cancellation(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_messaging_profile_id', 'sms-default')
+        row = self.Events.create(dict(self.values, channel='sms_chat', retries=0, text='Workshop reminder'))
+        self.provider.return_value = dict(self.pending, telnyx_conversation_channel='sms_chat')
+        self.submit(row)
+        self.provider.reset_mock()
+        self.provider.return_value = {
+            'data': [{'from': self.caller.number, 'to': row.to_number, 'messaging_profile_id': 'sms-default',
+                      'created_at': '2026-03-10T12:15:00Z'}],
+            'meta': {'page_size': 250, 'page_number': 1, 'total_pages': 1, 'total_results': 1}}
+        self.env['connect.telnyx.sms.consent']._import_profile_blocks(settings, {'id': 'sms-default'})
+        self.assertTrue(row.sms_revoked)
+        self.assertFalse(row.permission_confirmed)
+        self.assertTrue(self.event.permission_confirmed)
+        self.assertEqual([x.args[0] for x in self.provider.call_args_list], ['GET'])
+
     def test_stop_cancels_only_pending_sms_even_after_start(self):
         from .common import receive_subscription
 

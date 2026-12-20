@@ -65,6 +65,8 @@ class SmsProfile(models.Model):
     ten_dlc_checked_at = fields.Datetime('10DLC checked', readonly=True)
     ten_dlc_data = fields.Json(readonly=True, copy=False)
     ten_dlc_report = fields.Html(compute='_compute_ten_dlc')
+    optout_checked_at = fields.Datetime('Opt-outs checked', readonly=True, copy=False)
+    optout_summary = fields.Text('Opt-out reconciliation', readonly=True, copy=False)
 
     if release.version_info[0] >= 19:
         _one_profile = Constraint('UNIQUE(profile_sid)', PROFILE_UNIQUE)
@@ -195,6 +197,19 @@ class SmsProfile(models.Model):
     def action_refresh(self):
         settings = self._lock_profile()
         self._save_readback(self._read_profile(settings, self.profile_sid))
+        return True
+
+    def action_import_optouts(self):
+        settings = self._lock_profile()
+        if self._private() or self.redaction != 'off':
+            raise UserError('Keep the ordinary profile unmasked before importing its opt-out list.')
+        sid = identifier(self.profile_sid)
+        item = resource(settings._telnyx_api_request('GET', 'messaging_profiles/' + sid, timeout=8), sid)
+        if item.get('ai_assistant_id') or self.env['connect.telnyx.ai.messaging'].sudo().search_count([
+                ('profile_sid', '=', sid)], limit=1):
+            raise UserError('Keep ordinary and assistant messaging profiles separate.')
+        summary = self.env['connect.telnyx.sms.consent']._import_profile_blocks(settings, item)
+        super().write({'optout_summary': summary, 'optout_checked_at': fields.Datetime.now()})
         return True
 
     @api.depends('ten_dlc_data')

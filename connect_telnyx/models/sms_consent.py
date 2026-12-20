@@ -1,10 +1,12 @@
 """Profile-wide Telnyx SMS/MMS subscription events."""
 from datetime import datetime, timezone
+import hashlib
+import re
 
 from psycopg2.errors import UniqueViolation
 
 from odoo import api, fields, models, release
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
@@ -18,6 +20,10 @@ STOP = {'STOP', 'STOPALL', 'STOP ALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT',
 START = {'START', 'UNSTOP'}
 REPEAT = 'This subscription event has already been processed.'
 BLOCKED = 'This recipient opted out of SMS and MMS on this messaging profile. Wait for them to opt in again.'
+INCOMPLETE = 'Telnyx returned an incomplete or masked opt-out list. No subscription changes were imported.'
+SENDER = re.compile(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,10}')
+PAGE_SIZE = 250
+MAX_PAGES = 20
 
 
 def event_time(value):
@@ -30,6 +36,48 @@ def event_time(value):
     return None
 
 
+def _read_blocks(settings, sid):
+    """Fetch a consistent profile snapshot before applying even the first block."""
+    events, total = {}, None
+    for page in range(1, MAX_PAGES + 1):
+        response = settings._telnyx_api_request('GET', 'messaging_optouts', params={
+            'filter[messaging_profile_id]': sid, 'page[number]': page,
+            'page[size]': PAGE_SIZE, 'redaction_enabled': 'false',
+        }, timeout=8)
+        if not isinstance(response, dict) or response.get('errors'):
+            raise UserError(INCOMPLETE)
+        rows, meta = response.get('data'), response.get('meta')
+        if not isinstance(rows, list) or not isinstance(meta, dict):
+            raise UserError(INCOMPLETE)
+        count, pages = meta.get('total_results'), meta.get('total_pages')
+        size, index = meta.get('page_size'), meta.get('page_number')
+        if (any(type(x) is not int for x in (count, pages, size, index))
+                or index != page or count < 0 or not 1 <= size <= PAGE_SIZE or pages > MAX_PAGES
+                or (total is not None and total != (count, pages, size))
+                or (pages != (count + size - 1) // size and not (count == 0 and pages == 1))
+                or len(rows) != min(size, count - (index - 1) * size)):
+            raise UserError(INCOMPLETE)
+        total = count, pages, size
+        for item in rows:
+            if not isinstance(item, dict) or item.get('messaging_profile_id') != sid:
+                raise UserError(INCOMPLETE)
+            sender, recipient = item.get('from'), item.get('to')
+            at = event_time(item.get('created_at'))
+            if (not isinstance(sender, str) or not (E164.fullmatch(sender) or SENDER.fullmatch(sender))
+                    or not isinstance(recipient, str) or not E164.fullmatch(recipient)
+                    or not at or at > fields.Datetime.now().replace(microsecond=999999)):
+                raise UserError(INCOMPLETE)
+            identity = (sender, recipient, at)
+            if identity in events:
+                raise UserError(INCOMPLETE)
+            # A colon cannot occur in a signed Telnyx message ID. Never synthesize START.
+            raw = '|'.join((sid, sender, recipient, at.isoformat(timespec='microseconds')))
+            events[identity] = 'optout:' + hashlib.sha256(raw.encode()).hexdigest()
+        if page >= pages and len(events) == count:
+            return events
+    raise UserError(INCOMPLETE)
+
+
 class SmsConsent(models.Model):
     _name = MODEL
     _description = 'Telnyx SMS subscription event'
@@ -40,6 +88,8 @@ class SmsConsent(models.Model):
     recipient = fields.Char(readonly=True, required=True, index=True)
     sender = fields.Char('Received on', readonly=True, required=True)
     message_sid = fields.Char('Message ID', readonly=True, required=True)
+    source = fields.Selection([('message', 'Signed message'), ('snapshot', 'Telnyx opt-out list')],
+                              compute='_compute_consent_source')
     occurred_at = fields.Datetime('Event time', readonly=True, required=True)
     microsecond = fields.Integer(readonly=True)
     blocked = fields.Boolean('Opted out', readonly=True)
@@ -51,9 +101,14 @@ class SmsConsent(models.Model):
     else:
         _sql_constraints = [('message_unique', 'UNIQUE(message_sid)', REPEAT)]
 
+    @api.depends('message_sid')
+    def _compute_consent_source(self):
+        for row in self:
+            row.source = 'snapshot' if (row.message_sid or '').startswith('optout:') else 'message'
+
     @api.model_create_multi
     def create(self, vals_list):
-        raise AccessError('Subscription changes require a signed Telnyx event.')
+        raise AccessError('Subscription changes require a verified Telnyx event or opt-out list.')
 
     def write(self, vals):
         raise AccessError('Subscription history is read-only.')
@@ -137,3 +192,36 @@ class SmsConsent(models.Model):
     def _stop_sending(self):
         self.ensure_one()
         self.env['connect.telnyx.scheduled_call']._revoke_sms(self)
+
+    @api.model
+    def _import_profile_blocks(self, settings, profile):
+        self.env['connect.settings']._telnyx_require_admin()
+        sid = profile.get('id')
+        if (not isinstance(sid, str) or not IDENTIFIER.fullmatch(sid)
+                or profile.get('redaction_enabled', False) is not False):
+            raise UserError('Keep the profile unmasked before importing its opt-out list.')
+        events = _read_blocks(settings, sid)
+        log = self.with_context({}).sudo()
+        recipients = {entry[1] for entry in events}
+        history = log.search([('profile_sid', '=', sid), ('recipient', 'in', list(recipients))])
+        known = {(e.sender, e.recipient, e.occurred_at.replace(microsecond=e.microsecond))
+                 for e in history if e.blocked}
+        values = [{
+            'profile_sid': sid, 'sender': sender, 'recipient': recipient, 'message_sid': key,
+            'operation': 'stop', 'blocked': True, 'occurred_at': at.replace(microsecond=0),
+            'microsecond': at.microsecond,
+        } for (sender, recipient, at), key in events.items() if (sender, recipient, at) not in known]
+        imported = super(SmsConsent, log).create(values) if values else log
+        latest = {}
+        for row in log.search([('profile_sid', '=', sid), ('recipient', 'in', list(recipients))]):
+            latest.setdefault(row.recipient, row)
+        created = set(imported.ids)
+        for row in latest.values():
+            if row.id in created:
+                row._stop_sending()
+        conflicts = sum(not row.blocked for row in latest.values())
+        result = 'Listed by Telnyx %s · Added to history %s · Newer opt-ins %s' % (
+            len(events), len(created), conflicts)
+        if conflicts:
+            result += '. Review newer opt-ins in Telnyx before sending.'
+        return result
