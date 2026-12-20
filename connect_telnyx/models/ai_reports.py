@@ -4,7 +4,7 @@ import logging
 from urllib.parse import urljoin
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_results import IDENTIFIER, INTAKE, INTAKE_SCHEMA, QUALITY_FIELDS, quality_values
 from .analysis import INTERNAL
@@ -109,7 +109,8 @@ class AIReport(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        if not self.env.su and any(QUALITY_FIELDS.intersection(vals) for vals in vals_list):
+        if not self.env.su and (any(QUALITY_FIELDS.intersection(vals) for vals in vals_list)
+                                or any('default_' + key in self.env.context for key in QUALITY_FIELDS)):
             raise AccessError('Only Telnyx synchronization can set quality measurements.')
         return super().create(vals_list)
 
@@ -117,6 +118,60 @@ class AIReport(models.Model):
         if not self.env.su and QUALITY_FIELDS.intersection(vals):
             raise AccessError('Only Telnyx synchronization can set quality measurements.')
         return super().write(vals)
+
+    def action_telnyx_load_quality(self):
+        """Recover one verified report, including calls made by a retired test assistant."""
+        self.ensure_one()
+        if not (self.env.su or self.env.user.has_group(ADMIN)):
+            raise AccessError('Only Connect administrators can retrieve a historical AI report.')
+        self.check_access('write')
+        call = self.with_context({}, allowed_company_ids=self.env.companies.ids).sudo()
+        call.flush_recordset()
+        call.env.cr.execute('SELECT id FROM connect_call WHERE id = %s FOR UPDATE', [call.id])
+        call.invalidate_recordset()
+        if call.telnyx_quality_at:
+            return {'type': 'ir.actions.client', 'tag': 'reload'}
+        conversation = call.telnyx_ai_conversation_id
+        assistant = call.telnyx_ai_assistant
+        if (not call.telnyx_logged or call.status != 'completed'
+                or not conversation or not IDENTIFIER.fullmatch(conversation)
+                or assistant and not assistant.collect_quality):
+            raise UserError('Select a completed Telnyx conversation and check its quality settings.')
+        settings = call.env['connect.settings']
+        settings._telnyx_check_binding()
+        path = 'ai/conversations/' + conversation
+        problem = 'Could not verify the conversation, call channel, assistant and version for this report.'
+
+        def read(endpoint):
+            try:
+                body = settings._telnyx_api_request('GET', endpoint, timeout=6)
+            except UserError:
+                raise UserError('Telnyx did not return this report. Check availability and permissions.') from None
+            data = body.get('data', body) if isinstance(body, dict) else None
+            if not isinstance(data, dict):
+                raise UserError(problem)
+            return data
+
+        remote = read(path)
+        meta = remote.get('metadata')
+        if remote.get('id') != conversation or not isinstance(meta, dict):
+            raise UserError(problem)
+        sid = meta.get('call_control_id')
+        agent = meta.get('assistant_id')
+        version = meta.get('assistant_version_id')
+        if (not isinstance(sid, str) or not 1 <= len(sid) <= 512
+                or not all(isinstance(v, str) and IDENTIFIER.fullmatch(v) for v in (agent, version))
+                or assistant and assistant.sid != agent or call._telnyx_find_ai_call(remote) != call):
+            raise UserError(problem)
+        channels = call.env['connect.channel'].search([('sid', '=', sid)], limit=2)
+        if len(channels) != 1 or channels.call != call or channels.status != 'completed':
+            raise UserError(problem)
+        report = read(path + '/quality')
+        values = quality_values(report, conversation, agent)
+        if not values or report.get('assistant_version_id') != version:
+            raise UserError(problem)
+        call.write(values)
+        return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def _telnyx_read_quality(self):
         self.ensure_one()

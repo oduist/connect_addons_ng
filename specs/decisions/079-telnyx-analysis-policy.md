@@ -44,3 +44,18 @@ including the exact provider-reported assistant version. An absent value
 is not a measured zero or a failed task. Missing provider data must not
 prevent the normal conversation sync. Fetch quality in the background
 rather than adding another external dependency to a live call.
+
+### One historical report
+
+A temporary assistant can be removed before its quality report becomes
+available. An administrator may request the report for one completed
+Telnyx call without recreating that assistant or enabling periodic sync.
+The explicit per-call choice covers a missing assistant. Keep the
+collection preference of an existing assistant, including an archived one.
+
+A conversation ID alone is insufficient. Verify the provider's metadata
+against the unique local conversation and call control channel, then
+require the quality response to confirm the same assistant, version and
+conversation. Do not fetch messages, recordings or insights. Leave an
+existing report untouched. Use the same quality fields, company rules
+and readers as for scheduled collection.

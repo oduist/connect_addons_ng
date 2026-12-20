@@ -1,7 +1,7 @@
 import json
 from unittest.mock import patch
 
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from ..models.ai_results import INTAKE_SCHEMA, parse_intake, quality_values, split_insights
@@ -107,6 +107,60 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
         self.assertFalse(self.call.with_user(self.peer).has_access('read'))
         with self.assertRaises(AccessError):
             self.call.with_user(self.owner).telnyx_ai_task = 'success'
+
+    def test_historical_report_for_a_removed_assistant_is_metadata_only(self):
+        admin = self.env.ref('base.user_admin')
+        self.call.write({'telnyx_logged': True, 'telnyx_ai_assistant': False})
+        conversation = dict(self.conversation, metadata=dict(
+            self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id']))
+        with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                {'data': conversation}, self.quality]) as api:
+            with self.assertRaises(AccessError):
+                self.call.with_user(self.owner).action_telnyx_load_quality()
+            api.assert_not_called()
+            self.call.with_user(admin).action_telnyx_load_quality()
+            self.call.with_user(admin).action_telnyx_load_quality()
+        self.assertEqual([a.args for a in api.call_args_list], [
+            ('GET', 'ai/conversations/qa-conv'), ('GET', 'ai/conversations/qa-conv/quality')])
+        self.assertTrue(self.call.telnyx_quality_at)
+        self.assertFalse(self.call.telnyx_ai_assistant or self.call.transcript)
+        self.assertEqual(self.call.with_user(self.owner).telnyx_latency_p95, 1120)
+        self.assertFalse(self.call.with_user(self.peer).has_access('read'))
+
+    def test_historical_report_needs_unique_finished_call_and_matching_version(self):
+        self.call.telnyx_logged = True
+        meta = dict(self.conversation['metadata'], assistant_version_id=self.quality['assistant_version_id'])
+        for mismatch in ({'call_control_id': 'not-this-call'}, {'assistant_id': 'not-this-assistant'},
+                         {'assistant_version_id': 'different'}, {'assistant_id': None}):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=[
+                    dict(self.conversation, metadata=dict(meta, **mismatch)), self.quality]):
+                with self.assertRaises(UserError):
+                    self.call.action_telnyx_load_quality()
+            self.assertFalse(self.call.telnyx_quality_at)
+        self.call.channels.status = 'in-progress'
+        with patch.object(Settings, '_telnyx_api_request', return_value=dict(self.conversation, metadata=meta)) as api:
+            with self.assertRaises(UserError):
+                self.call.action_telnyx_load_quality()
+            api.assert_called_once()
+        self.call.channels.status = 'completed'
+        self.assistant.collect_quality = False
+        with patch.object(Settings, '_telnyx_api_request') as api:
+            with self.assertRaises(UserError):
+                self.call.action_telnyx_load_quality()
+            api.assert_not_called()
+        self.assertFalse(self.call.telnyx_quality_at)
+
+    def test_report_does_not_accept_defaults_or_disclose_carrier_details(self):
+        admin = self.env.ref('base.user_admin')
+        with self.assertRaises(AccessError):
+            self.call.with_user(admin).with_context(default_telnyx_ai_errors=17).create({
+                'caller': '+12025550183', 'called': '+12025550182', 'direction': 'incoming'})
+        self.call.telnyx_logged = True
+        with patch.object(Settings, '_telnyx_api_request', side_effect=UserError('private provider details')):
+            with self.assertRaises(UserError) as error:
+                self.call.with_user(admin).action_telnyx_load_quality()
+            self.assertNotIn('private provider details', str(error.exception))
+        self.assertFalse(self.call.telnyx_quality_at)
 
     def test_quality_unavailable_and_invalid_records(self):
         for changes in [{'assistant_id': 'other'}, {'conversation_id': 'other'}, {'error_count': -1},

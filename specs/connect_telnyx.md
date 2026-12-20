@@ -1689,6 +1689,14 @@ loop signal on connect.call, protected against ordinary writes. The quality
 action reuses call access and company rules. Preserve absence separately
 from zero. A missing report does not affect recording reconciliation.
 
+The admin-only `action_telnyx_load_quality` recovers one absent report
+from a completed call, including an unlinked historical assistant. Check
+write access and account binding before GET, enforce existing assistant
+opt-in, and require a unique conversation and completed channel. Compare
+the assistant and version in conversation metadata to the quality record.
+Only write validated measurements. Repeating the action is a no-op.
+Reject client-supplied quality field defaults as well as direct writes.
+
 The optional [CRM Telnyx bridge](connect_crm_telnyx.md) displays eligible
 intake details directly on the matching lead (ADR-082).
 

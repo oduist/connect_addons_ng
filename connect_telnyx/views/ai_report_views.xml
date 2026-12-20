@@ -4,13 +4,15 @@
         <field name="model">connect.call</field>
         <field name="inherit_id" ref="view_connect_call_form_telnyx"/>
         <field name="arch" type="xml">
-            <field name="telnyx_ai_last_sync_at" position="after">
-                <field name="telnyx_ai_version" invisible="not telnyx_quality_at"/>
-            </field>
             <xpath expr="//group[field[@name='telnyx_ai_assistant']]" position="after">
+                <button type="object" name="action_telnyx_load_quality" string="Fetch AI quality"
+                        groups="connect.group_admin" class="btn btn-secondary" icon="fa-download"
+                        invisible="telnyx_quality_at or not telnyx_ai_conversation_id or status != 'completed'"
+                        confirm="Fetch metrics for this completed call from Telnyx? Call readers will see the report even if the original assistant was removed. No audio or messages will be imported."/>
                 <group string="AI voice quality" invisible="not telnyx_quality_at">
                     <field name="telnyx_quality_present" invisible="1"/>
                     <field name="telnyx_quality_at"/>
+                    <field name="telnyx_ai_version" invisible="not telnyx_ai_version"/>
                     <field name="telnyx_ai_task"/>
                     <field name="telnyx_ai_end_reason"/>
                     <field name="telnyx_ai_loop"/>

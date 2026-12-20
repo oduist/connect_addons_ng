@@ -1826,6 +1826,15 @@ remains in the sync window. Only Telnyx voice conversations with a matching
 assistant and conversation ID qualify. Check **Telnyx → AI Call Quality**.
 A version identifies the assistant used during the call, even after edits.
 
+To retrieve one missing historical report, open a completed call and
+select **Telnyx → Fetch AI quality**. Confirm that the metrics can be
+shown to the call's existing readers. The action can recover a call from
+a removed test assistant. If the assistant still exists, **Collect voice
+AI quality** must be enabled. Odoo checks the conversation, call channel,
+assistant and version against the [Telnyx quality report](https://developers.telnyx.com/docs/inference/ai-insights/call-quality).
+Incomplete or conflicting identifiers leave the call unchanged. This
+action never recreates an assistant or downloads audio or messages.
+
 ## Test a specific assistant version
 
 1. Open **Telnyx → AI Assistants** and click **Versions** on a synced assistant.

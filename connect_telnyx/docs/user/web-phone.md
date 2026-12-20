@@ -507,6 +507,8 @@ measure response time in milliseconds within one call. A high P95 can
 reveal a slow reply even when most replies were fast. Open the call for
 additional timing, turn counts and provider failures. **Unknown** means
 Telnyx could not assess the task. This assessment does not close Odoo tasks.
+An administrator can recover a missing report from an older call. You
+may see the recorded version even when the assistant has been removed.
 
 ## Handle a scheduled assistant call or SMS
 
