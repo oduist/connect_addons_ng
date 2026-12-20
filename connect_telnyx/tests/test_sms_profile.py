@@ -133,7 +133,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self._list([self._block(to='+12025550138')], page=1, total=2),
             self._list([self._block(to='+12025550138')], page=2, total=3),
             self._list([self._block()], page=2, total=2),
-            self._list([], page=2, total=2), {}, None,
+            self._list([], page=2, total=2), self._list(None, page=2, total=2), {}, None,
         ]
         for changes in ({'messaging_profile_id': 'other'}, {'to': '+1202*****'},
                         {'to': None}, {'from': ''}, {'created_at': '2026-03-04'},
@@ -146,6 +146,16 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.assertFalse(row.optout_checked_at)
             self.assertFalse(self.env['connect.telnyx.sms.consent'].search_count([
                 ('profile_sid', '=', row.profile_sid)]))
+
+    def test_explicit_null_requires_verified_zero_totals(self):
+        row = self.open()
+        empty = dict(data=None, meta={'total_results': 0, 'total_pages': 0, 'page_size': 250, 'page_number': 1})
+        self.snapshots = [empty, self._list(None), {'meta': empty['meta']}, self._list(None, total=1)]
+        row.action_import_optouts()
+        self.assertIn('Listed by Telnyx 0', row.optout_summary)
+        for _ in range(3):
+            with self.assertRaises(UserError):
+                row.action_import_optouts()
 
     def test_employee_private_profile_and_stale_carrier_mask_cannot_import(self):
         row = self.open()

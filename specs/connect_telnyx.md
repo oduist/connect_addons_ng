@@ -2131,7 +2131,8 @@ or an active, company-scoped assistant MMS profile. Check the carrier
 profile ID, assignment and redaction before issuing a filtered
 `GET messaging_optouts`. Accept at most 20 complete, consistent pages
 of 250 rows. Validate all recipients, senders, timestamps and profile IDs
-before mutation. Append missing STOP records with an `optout:` key derived
+before mutation. Accept explicit null data only on page one with zero
+total results and zero pages. Append missing STOP records with an `optout:` key derived
 from profile, addresses and precise time. Show the computed `source`.
 Never treat a missing block as START. Count newer local opt-ins for
 review and withdraw reminders or scheduled texts only for effective

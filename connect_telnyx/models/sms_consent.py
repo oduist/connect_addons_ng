@@ -47,6 +47,10 @@ def _read_blocks(settings, sid):
         if not isinstance(response, dict) or response.get('errors'):
             raise UserError(INCOMPLETE)
         rows, meta = response.get('data'), response.get('meta')
+        # Telnyx returns explicit null for an empty list in some accounts.
+        if ('data' in response and rows is None and page == 1 and isinstance(meta, dict)
+                and meta.get('total_results') == 0 and meta.get('total_pages') == 0):
+            rows = []
         if not isinstance(rows, list) or not isinstance(meta, dict):
             raise UserError(INCOMPLETE)
         count, pages = meta.get('total_results'), meta.get('total_pages')
