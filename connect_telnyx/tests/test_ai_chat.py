@@ -23,6 +23,7 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.provider['ai/conversations'] = [self.wa_chat, self.rcs_chat]
         self.provider[self.path] = self.wa_chat
         self.provider['ai/conversations/conversation-b'] = self.rcs_chat
+        self.provider['ai/conversations/conversation-b/messages'] = [{'role': 'user', 'text': 'Help'}]
         self.provider[self.path + '/messages'] = [
             {'role': 'user', 'text': 'Can I book?', 'sent_at': self.now.isoformat()},
             {'role': 'assistant', 'text': 'Welcome', 'sent_at': (self.now - timedelta(seconds=2)).isoformat()},
@@ -303,7 +304,6 @@ class TestTelnyxOperatorChat(MessagingCase):
 
     def test_employee_rcs_reply_uses_the_bound_agent_without_profile_access(self):
         employee = self._chat_employee('take_rcs')
-        self.provider['ai/conversations/conversation-b/messages'] = [{'role': 'user', 'text': 'Help'}]
         assignment = self._assign(employee, 'conversation-b').with_user(employee)
         row = assignment.read_assistant_chat()
         self.assertEqual((row['channel'], row['id']), ('RCS', assignment.id))
@@ -336,7 +336,7 @@ class TestTelnyxOperatorChat(MessagingCase):
             self._assign(alice)
         self.profile.assign_assistant_chat('conversation-a', admin['revision'], False, bob.id)
         self.assertEqual(len(self.writes), 1)
-        self.assertTrue(self.wa_chat['metadata']['ai_disabled'] == 'true')
+        self.assertEqual(self.wa_chat['metadata']['ai_disabled'], 'true')
         self.assertFalse(original.exists())
         self.assertEqual(second.list_assistant_chats(), [])
         with self.assertRaises(AccessError):

@@ -144,6 +144,8 @@ class ChatAssignment(models.Model):
         actor = self.env.user
         if not actor.active or actor.share or not (actor.has_group(USER) or actor.has_group(ADMIN)):
             raise AccessError(DENIED)
+        if self and self.exists() != self:
+            raise AccessError(DENIED)
         self.check_access('read')
         if any(r.user_id != actor or r.company_id not in self.env.companies for r in self):
             raise AccessError(DENIED)
