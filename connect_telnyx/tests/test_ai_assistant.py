@@ -1119,6 +1119,43 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
         return {'id': self.assistant.sid, 'version_id': self.assistant.version_id,
                 'tools': [tool]}
 
+    def test_disable_and_reenable_detaches_and_reuses_library_tool(self):
+        self.assistant.transfer_enabled = False
+        with patch.object(Settings, '_telnyx_api_request', return_value={'version_id': 'detached'}) as request:
+            self.assistant.action_push_to_telnyx()
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args, ('POST', 'ai/assistants/assistant-test'))
+            self.assertEqual(request.call_args.kwargs['payload']['tool_ids'], [])
+            self.assertEqual(self.assistant._transfer_targets(), ([], []))
+            self.assertEqual(self.assistant.version_id, 'detached')
+            self.assertEqual(self.assistant.transfer_tool_sid, 'tool-acceptance')
+
+            request.reset_mock()
+            self.assistant.transfer_enabled = True
+            self.assistant.action_push_to_telnyx()
+            self.assertEqual([item.args for item in request.call_args_list], [
+                ('PATCH', 'ai/tools/tool-acceptance'), ('POST', 'ai/assistants/assistant-test')])
+            self.assertEqual(request.call_args.kwargs['payload']['tool_ids'], ['tool-acceptance'])
+
+    def test_missing_destination_does_not_republish_a_detached_transfer_tool(self):
+        self.assistant.manager = False
+        with patch.object(Settings, '_telnyx_api_request', side_effect=ValidationError('offline')) as request:
+            with self.assertRaises(ValidationError):
+                self.assistant.action_push_to_telnyx()
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args, ('POST', 'ai/assistants/assistant-test'))
+            self.assertEqual(request.call_args.kwargs['payload']['tool_ids'], [])
+        self.assertEqual(self.assistant.transfer_tool_sid, 'tool-acceptance')
+        self.assertEqual(self.assistant.version_id, 'v-acceptance')
+
+    def test_auto_sync_unlink_preserves_tool_of_restorable_assistant(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, '_telnyx_api_request', return_value={}) as request:
+            self.assistant.with_context(skip_telnyx_ai_sync=False).unlink()
+            request.assert_called_once_with('DELETE', 'ai/assistants/assistant-test')
+        self.assertFalse(self.assistant.exists())
+
     def test_strict_tool_and_normal_rollback(self):
         self.assistant.write({'require_transfer_acceptance': True,
                               'transfer_acceptance_timeout': 45})

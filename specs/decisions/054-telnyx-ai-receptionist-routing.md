@@ -156,3 +156,23 @@ assistant-originated calls require Connect Admin at the server boundary.
 Keep the existing read ACL for employees selecting a configured assistant.
 Only the webhook adapter may attach assistant initialization data to a
 call. Conversation reconciliation runs as an administrator or system job.
+
+## Shared tools when disabling transfers or deleting an assistant
+
+The [Telnyx Tools Library](https://developers.telnyx.com/docs/inference/ai-assistants/tools-library)
+manages shared tools independently of an assistant's inline tools.
+Deleting a shared tool while an assistant still references it fails.
+The same constraint applies to assistants in Recently Deleted. We saw a
+successful assistant deletion followed by a rejected tool deletion on
+the test account. Rolling back Odoo could not undo that first request.
+
+On a push with no configured transfer, omit the managed Transfer ID from
+the explicit `tool_ids` list. Keep the ID locally so the assistant can
+reuse its tool after reactivation. Other integrations can still contribute
+their own library IDs. Never patch the detached tool during this push.
+
+With automatic synchronization, deleting an assistant uses the normal
+recoverable Telnyx deletion. Leave its tools intact for restoration and
+other references. Do not force a permanent delete or make restoring a
+deleted assistant part of normal synchronization. An administrator may
+remove an unused tool separately after checking its references.

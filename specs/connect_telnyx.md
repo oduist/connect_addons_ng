@@ -181,6 +181,14 @@ after acceptance and at the caller after refusal and timeout. Conversation
 history can contain replies that never reach the caller. There is no
 automatic retry or downgrade to a transfer without consent.
 Turning the option off sends explicit false flags (ADR-054).
+
+Disabling transfers or removing the last destination excludes the shared
+Transfer ID from `tool_ids`. Send an explicit list, retaining contributions
+from messaging, and skip changes to the library entry. Keep the local ID
+for reuse. Auto-sync unlink uses the normal recoverable assistant DELETE
+without deleting any shared tool. A restorable assistant can still reference
+that tool. Local-only unlink never contacts Telnyx.
+
 Opt-in `live_briefing` on recorded transfers uses signed full-history posts
 at `/telnyx/webhook/assistant/<id>/history` and an employee-specific
 `X-Odoo-Brief` SIP header. A signed offer, matching session and original

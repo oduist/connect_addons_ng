@@ -369,6 +369,8 @@ class TelnyxAIAssistant(models.Model):
     sip_uri = fields.Char(compute="_compute_sip_uri", string="SIP URI")
     transfer_tool_sid = fields.Char(
         string="Telnyx Transfer Tool ID", readonly=True, copy=False,
+        help="Odoo keeps this library ID when transfers are disabled. The next "
+             "push detaches the tool and a later push can reuse it.",
     )
     active = fields.Boolean(default=True)
     imported = fields.Boolean(readonly=True, copy=False)
@@ -967,22 +969,11 @@ class TelnyxAIAssistant(models.Model):
             "timeout_ms": 5000,
         }
 
-    def _delete_transfer_tool(self):
-        self.ensure_one()
-        if not self.transfer_tool_sid:
-            return
-        try:
-            self.env["connect.settings"]._telnyx_api_request(
-                "DELETE", "ai/tools/{}".format(self.transfer_tool_sid))
-        except ValidationError as exc:
-            if "HTTP 404" not in str(exc):
-                raise
-        self.with_context(skip_telnyx_ai_sync=True).transfer_tool_sid = False
-
     def _sync_transfer_tool(self):
         self.ensure_one()
         if not self._has_transfer_configuration():
-            self._delete_transfer_tool()
+            # The assistant update detaches the tool. A shared library entry
+            # can still be referenced by a different or restorable assistant.
             return False
         settings = self.env["connect.settings"]
         payload = self._transfer_tool_payload()
@@ -1021,9 +1012,8 @@ class TelnyxAIAssistant(models.Model):
             "dynamic_variables_webhook_url": self._variables_url(),
             "dynamic_variables_webhook_timeout_ms": 5000,
             "tools": self._tool_payload(),
-            "tool_ids": (
-                [self.transfer_tool_sid] if self.transfer_tool_sid else []
-            ),
+            "tool_ids": [self.transfer_tool_sid] if (
+                self.transfer_tool_sid and self._has_transfer_configuration()) else [],
             "telephony_settings": {
                 "time_limit_secs": self.time_limit_secs,
                 # Telnyx treats null as "never stop", which is what let an
@@ -1272,10 +1262,10 @@ class TelnyxAIAssistant(models.Model):
                 )):
             for rec in self:
                 if rec.sid:
+                    # Recently Deleted assistants keep their shared tool links.
                     self.env["connect.settings"]._telnyx_api_request(
                         "DELETE", "ai/assistants/{}".format(rec.sid)
                     )
-                rec._delete_transfer_tool()
         return super().unlink()
 
     @api.model

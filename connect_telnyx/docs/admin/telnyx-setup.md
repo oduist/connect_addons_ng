@@ -125,6 +125,19 @@ answering without human handoff, clear **Transfer Enabled**, push the
 assistant and verify it on the test line. Keep recipient approval enabled
 wherever it is required.
 
+Disabling transfers detaches the shared Transfer tool on the next push.
+Odoo keeps **Telnyx Transfer Tool ID** so you can enable transfers again
+without creating a duplicate. The ID can remain visible while no employee
+is available for transfer. Check the published tool list to confirm the
+change.
+
+With automatic synchronization, deleting an assistant moves it to
+**Recently Deleted** in Telnyx. Its shared tools remain in the
+[Tools Library](https://developers.telnyx.com/docs/inference/ai-assistants/tools-library).
+To retire a tool, first detach it from every assistant that still uses
+it, including any you intend to restore. Remove the unused tool in
+Telnyx only after checking those references.
+
 ### Give the answering web phone a short briefing
 
 In **Calling**, configure a transfer destination, enable **Record Calls** and
