@@ -23,6 +23,10 @@
                         <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
                     </group>
+                    <group string="Web phone quality" invisible="not telnyx_network_summary"
+                           groups="connect.group_user,connect.group_admin">
+                        <field name="telnyx_network_summary" nolabel="1" colspan="2"/>
+                    </group>
                     <group string="Call instructions" groups="connect.group_admin"
                            invisible="not telnyx_result or telnyx_result == 'active' or telnyx_manual or not telnyx_call_sid">
                         <group>

@@ -515,6 +515,16 @@ does not replace the final call outcome.
 
 ### Using the web phone
 
+On the employee's **Telnyx** tab, enable **Save web phone quality** and
+reload the web phone to keep a numeric report with each verified browser
+leg. This option starts off. It requires signed webhooks and a matching
+WebRTC identity in the employee's current company. A report may be absent
+for a short call, an unverified leg, or a tab closed during hangup.
+No microphone audio, addresses, device identifiers or SDK logs are saved
+by this feature. Reports follow the lifetime of the channel. The provider's
+own [SDK reports](https://developers.telnyx.com/docs/voice/webrtc/guides/call-quality)
+are managed separately.
+
 Search contacts by name or phone number. Press **Enter** to dial the number
 currently in the input. During a call, each number key sends its own tone,
 including when you enter several digits quickly to navigate a phone menu.

@@ -42,6 +42,7 @@ from . import directory
 from . import agenda
 from . import callback
 from . import recording_control
+from . import network_quality
 from . import recording_archive
 from . import analysis
 from . import ai_reports

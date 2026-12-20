@@ -1,7 +1,9 @@
+from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
-from odoo.exceptions import UserError, ValidationError
+from odoo import fields
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 
 from ..models.queue_agent import SIGNED_DOMAIN
@@ -54,6 +56,70 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         else:
             self.registry.enter_test_mode(self.env.cr)
             self.addCleanup(self.registry.leave_test_mode)
+
+    def test_network_data_opt_in_reports_only_own_leg_once(self):
+        key = {'channel_sid': self.leg.sid}
+        data = {'samples': 10, 'received': 980, 'lost': 20, 'rtt': 54, 'jitter': 5}
+        self.assertFalse(self.rpc.telnyx_save_quality(key, data))
+        self.actor.telnyx_save_network_quality = True
+        self.assertTrue(self.actor.with_user(self.actor.user).telnyx_phone_context()['saveQuality'])
+        self.assertFalse(self.channels.with_user(self.other.user).telnyx_save_quality(key, data))
+        self.assertFalse(self.rpc.telnyx_save_quality(dict(key, user_id=self.actor.user.id), data))
+        self.assertTrue(self.rpc.telnyx_save_quality(key, data))
+        self.assertFalse(self.rpc.telnyx_save_quality(key, dict(data, lost=3)))
+        self.assertEqual(self.leg.telnyx_network_data['loss'], 2)
+        with self.assertRaises(AccessError):
+            self.leg.with_user(self.actor.user).read(['telnyx_network_data'])
+        self.assertIn('Packet loss 2.0%', self.call.with_user(self.actor.user).telnyx_network_summary)
+        self.assertIn('54 ms', self.call.telnyx_network_summary)
+        self.assertFalse(self.call.with_user(self.other.user).telnyx_network_summary)
+        self.send.assert_not_called()
+
+    def test_network_report_requires_verified_leg_and_sanitized_rtp_counters(self):
+        key = {'channel_sid': self.leg.sid}
+        self.actor.telnyx_save_network_quality = True
+        data = {'samples': 1, 'received': 25, 'lost': 0, 'rtt': None, 'jitter': 0}
+        for invalid in [None, {}, dict(data, ip='192.0.2.1'), dict(data, received=False),
+                        dict(data, jitter=1.1), dict(data, rtt=-1), dict(data, lost=100000001),
+                        dict(data, samples=0), dict(data, received=0)]:
+            with self.assertRaises(ValidationError):
+                self.rpc.telnyx_save_quality(key, invalid)
+        self.leg.telnyx_capture_verified = False
+        self.assertFalse(self.rpc.telnyx_save_quality(key, data))
+        self.leg.telnyx_capture_verified = True
+        self.assertTrue(self.rpc.telnyx_save_quality(key, data))
+        self.assertIsNone(self.leg.telnyx_network_data['mos'])
+        summary = self.call.with_user(self.actor.user).telnyx_network_summary
+        self.assertIn('Jitter 0 ms', summary)
+        self.assertIn('Round trip —', summary)
+
+    def test_recent_signed_hangup_allows_metrics_but_never_recording(self):
+        key = {'channel_sid': self.leg.sid}
+        self.actor.telnyx_save_network_quality = True
+        data = {'samples': 3, 'received': 324, 'lost': 7, 'rtt': 88, 'jitter': 9}
+        self.call.status = self.parent.status = self.leg.status = 'completed'
+        self.leg._telnyx_capture_leg({'CallStatus': 'completed'})
+        self.assertFalse(self.rpc.telnyx_save_quality(key, data))
+        hook = self.leg.with_user(self.env.ref('connect.user_connect_webhook')).sudo().with_context(
+            telnyx_signed_domain=SIGNED_DOMAIN)
+        hook._telnyx_capture_leg({'CallStatus': 'completed'})
+        self.assertTrue(self.leg.telnyx_media_closed_at)
+        self.assertFalse(self.rpc._telnyx_recording_leg(key))
+        self.assertTrue(self.rpc.telnyx_save_quality(key, data))
+        self.leg.telnyx_media_closed_at = fields.Datetime.now() - timedelta(minutes=3)
+        hook._telnyx_capture_leg({'CallStatus': 'completed'})
+        self.assertFalse(self.rpc._telnyx_browser_leg(key, report=True))
+
+    def test_outgoing_network_report_uses_original_rtc_id(self):
+        self.actor.telnyx_save_network_quality = True
+        self.call.caller_user = self.actor.user
+        self.parent.write({'caller_pbx_user': self.actor.id, 'caller_user': self.actor.user.id,
+                           'telnyx_rtc_uuid': self.rid})
+        data = {'samples': 40, 'received': 1449, 'lost': 0, 'rtt': 20, 'jitter': 2}
+        self.assertFalse(self.rpc.telnyx_save_quality({'rtc_id': str(uuid4())}, data))
+        self.assertTrue(self.rpc.telnyx_save_quality({'rtc_id': self.rid}, data))
+        self.assertGreater(self.parent.telnyx_network_data['mos'], 4)
+        self.assertFalse(self.leg.telnyx_network_data)
 
     def test_auto_policy_and_callback(self):
         for policy, route, expected in [('legacy', False, False), ('legacy', True, True),

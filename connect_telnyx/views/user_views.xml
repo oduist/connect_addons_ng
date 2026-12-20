@@ -121,6 +121,8 @@
                                 Calls are simulated in this browser. Odoo records and activity edits are real.
                             </div>
                             <field name="telnyx_client_enabled" string="Enabled"/>
+                            <field name="telnyx_save_network_quality" invisible="not telnyx_client_enabled or telnyx_practice"
+                                   groups="connect.group_admin"/>
                             <field name="telnyx_client_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_client_ring_timeout" string="Ring Timeout"
                                    invisible="not telnyx_client_enabled or telnyx_ring_strategy == 'parallel'"/>

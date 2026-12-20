@@ -71,6 +71,10 @@ class User(models.Model):
         default=lambda self: self._default_telnyx_domain(),
     )
     telnyx_sip_enabled = fields.Boolean('Telnyx SIP Phone Enabled')
+    telnyx_save_network_quality = fields.Boolean(
+        'Save web phone quality', groups='connect.group_admin', copy=False,
+        help='Keep numeric audio statistics on this user’s verified WebRTC channels. '
+             'Refresh the phone after changing this setting.')
     telnyx_practice = fields.Boolean(
         'Practice phone', copy=False,
         help='Simulate calls locally in this browser without a carrier connection. '
@@ -746,6 +750,8 @@ class User(models.Model):
             return {}
         return {
             'practice': employee.telnyx_practice,
+            **({'saveQuality': True} if not employee.telnyx_practice
+               and employee.sudo().telnyx_save_network_quality else {}),
             'scope': tools.hmac(self.sudo().env, 'connect.telnyx.browser', (
                 self.env.cr.dbname, self.env.uid, employee.id, employee.telnyx_practice)),
         }

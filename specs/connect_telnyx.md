@@ -1254,6 +1254,19 @@ uses a null initial value until the first search returns.
 
 ## Practice and web phone readiness (ADR-075)
 
+### Network quality (ADR-090)
+
+The admin-only employee flag `telnyx_save_network_quality` exposes an
+optional `saveQuality` switch in `telnyx_phone_context`. The client submits
+samples, received and lost packet counts, mean jitter and RTT in milliseconds
+to `connect.channel.telnyx_save_quality`. Validate the active user and
+company, lock the exact verified browser leg and store only its first
+summary. A signed completion opens a two-minute submission window for
+that leg only. Recording control always requires a live connection.
+Derive loss and estimated MOS from the counters. The non-stored
+`connect.call.telnyx_network_summary` is scoped to the current user,
+selected companies and visible legs. Raw data is restricted to administrators.
+
 `connect.user.telnyx_practice` excludes primary SIP and browser phones,
 credentials and additional devices. The token response uses
 `{practice: true, token: false}` and no callback methods are available.
