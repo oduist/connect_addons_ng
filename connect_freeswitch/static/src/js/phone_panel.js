@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import { Component, useState, onMounted, onWillUnmount } from "@odoo/owl";
+import { _t } from "@web/core/l10n/translation";
 import { PhoneDialpad } from "./phone_systray";
 import { ParkingPanel } from "./parking_panel";
 
@@ -28,6 +29,9 @@ export class PhonePanel extends Component {
         };
         this._onCallStateChanged = ({ detail }) => {
             this.state.callState = detail.callState;
+            if (detail.callState === "incoming") {
+                this.state.activeTab = "dialer";
+            }
             if (detail.callState === "idle") {
                 this.state.callerName = "";
                 this.state.callerNumber = "";
@@ -74,6 +78,17 @@ export class PhonePanel extends Component {
             this.props.bus.removeEventListener("phoneClose", this._onClose);
             this.props.bus.removeEventListener("phoneNavigated", this._onNavigated);
         });
+    }
+
+    getStateText() {
+        switch (this.state.vertoState) {
+            case "disconnected": return _t("Disconnected");
+            case "connecting": return _t("Connecting...");
+            case "reconnecting": return _t("Reconnecting...");
+            case "registered": return _t("Ready");
+            case "error": return _t("Error");
+            default: return this.state.vertoState;
+        }
     }
 
     get modeClass() {

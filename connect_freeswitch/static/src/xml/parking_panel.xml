@@ -11,13 +11,13 @@
             </div>
             <div class="o_parking_grid">
                 <t t-foreach="state.slots" t-as="slot" t-key="slot.id">
-                    <div t-att-class="slotClass(slot)" t-on-click="() => this.onSlotClick(slot)">
-                        <div class="o_parking_slot_exten">
+                    <button t-att-class="slotClass(slot)" t-on-click="() => this.onSlotClick(slot)">
+                        <span class="o_parking_slot_exten">
                             <t t-esc="slot.exten"/>
-                        </div>
-                        <div class="o_parking_slot_label" t-esc="slotLabel(slot)"/>
-                        <div class="o_parking_slot_name" t-esc="slot.name"/>
-                    </div>
+                        </span>
+                        <span class="o_parking_slot_label" t-esc="slotLabel(slot)"/>
+                        <span class="o_parking_slot_name" t-esc="slot.name"/>
+                    </button>
                 </t>
             </div>
             <div class="o_parking_empty" t-if="!state.slots.length and !state.loading">
