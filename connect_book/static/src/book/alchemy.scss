@@ -125,6 +125,15 @@
         &:first-child { flex:1; background:var(--text); color:var(--surface); font-weight:600; font-size:14px; }
         &:hover { border-color:var(--primary); }
     }
+    @media (min-width:951px) {
+        .al_grid.al_medium {
+            grid-template-columns:repeat(4,minmax(0,1fr));
+            .al_tile { min-height:clamp(128px,18vh,172px); padding:14px; }
+            b { font-size:clamp(36px,3.8vw,52px); }
+            .al_name { font-size:15px; }
+            .al_number { font-size:14px; }
+        }
+    }
     @media (max-width:950px), (hover:none) {
         .al_desktop, .al_number i { display:none; }
         .al_layout { grid-template-columns:1fr; }
@@ -141,7 +150,13 @@
         .al_grid b { font-size:31px; }
     }
     @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-        [data-shine] b, [data-shine] .al_name { animation:book_glint 2.4s ease-in-out infinite; }
+        [data-shine] b, [data-shine] .al_name {
+            background:linear-gradient(112deg, currentColor 32%, var(--glow) 45%, white 50%, var(--glow) 55%, currentColor 68%) 100% 0 / 300% 100%;
+            background-clip:text;
+            -webkit-text-fill-color:transparent;
+            animation:book_glint 2.4s ease-in-out infinite;
+        }
+        [data-shine] .al_name { animation-delay:.14s; }
     }
     @media (prefers-reduced-motion:reduce) {
         .al_motion { display:none; }
@@ -151,5 +166,7 @@
 }
 @keyframes book_glint {
     0%, 75%, 100% { filter:none; }
+    0% { background-position:100% 0; }
+    75%, 100% { background-position:0 0; }
     37% { filter:drop-shadow(0 0 5px var(--glow)) brightness(1.6); }
 }

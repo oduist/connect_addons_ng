@@ -1,38 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="connect_book.Search">
-                <div class="px-2 pb-2">
-                    <input type="search" class="form-control form-control-sm" maxlength="160"
-                           aria-label="Search all modules" placeholder="Search all modules…"
-                           t-att-value="state.search" t-on-keydown="onSearchKey" t-on-input="onSearch"/>
-                </div>
-                <div class="o_connect_book_toc flex-grow-1 overflow-auto">
-                    <div t-if="!groups.length" class="text-muted p-3" role="status">
-                        <t t-if="state.search.trim()">No matches.</t>
-                        <t t-else="">No documentation found.</t>
-                    </div>
-                    <details t-foreach="groups" t-as="group" t-key="group.id"
-                             t-att-open="!!state.search.trim() || group.id === activePage?.guide">
-                        <summary class="o_connect_book_module">
-                            <t t-if="state.search.trim()" t-esc="group.title"/>
-                            <t t-elif="group.id === 'user'">User Guide</t>
-                            <t t-else="">Admin Guide</t>
-                        </summary>
-                        <t t-foreach="group.pages" t-as="page" t-key="page.id">
-                            <button type="button" class="o_connect_book_page_link"
-                                    t-att-class="{ o_active: page.id === state.activeId }"
-                                    t-att-aria-current="page.id === state.activeId ? 'page' : undefined"
-                                    t-on-click="() => this.selectPage(page.id, page.hits?.[0]?.position)"
-                                    t-esc="page.title"/>
-                            <button type="button" class="o_connect_book_section"
-                                    t-foreach="page.hits || []" t-as="hit" t-key="hit.position"
-                                    t-on-click="() => this.selectPage(page.id, hit.position)">
-                                <span t-if="hit.title" class="d-block fw-semibold" t-esc="hit.title"/>
-                                <span><t t-esc="hit.before"/><mark t-esc="hit.match"/><t t-esc="hit.after"/></span>
-                            </button>
-                        </t>
-                    </details>
-                </div>
+        <div class="px-2 pb-2">
+            <input type="search" class="form-control form-control-sm" maxlength="160"
+                   aria-label="Search all modules" placeholder="Search all modules…"
+                   t-att-value="state.search" t-on-keydown="onSearchKey" t-on-input="onSearch"/>
+        </div>
+        <div class="o_connect_book_toc flex-grow-1 overflow-auto">
+            <div t-if="!groups.length" class="text-muted p-3" role="status">
+                <t t-if="state.search.trim()">No matches.</t>
+                <t t-else="">No documentation found.</t>
+            </div>
+            <details t-foreach="groups" t-as="group" t-key="group.id"
+                     t-att-open="!!state.search.trim() || group.id === activePage?.guide">
+                <summary class="o_connect_book_module">
+                    <t t-if="state.search.trim()" t-esc="group.title"/>
+                    <t t-elif="group.id === 'user'">User Guide</t>
+                    <t t-else="">Admin Guide</t>
+                </summary>
+                <t t-foreach="group.pages" t-as="page" t-key="page.id">
+                    <button type="button" class="o_connect_book_page_link"
+                            t-att-class="{ o_active: page.id === state.activeId }"
+                            t-att-aria-current="page.id === state.activeId ? 'page' : undefined"
+                            t-on-click="() => this.selectPage(page.id, page.hits?.[0]?.position)"
+                            t-esc="page.title"/>
+                    <button type="button" class="o_connect_book_section"
+                            t-foreach="page.hits || []" t-as="hit" t-key="hit.position"
+                            t-on-click="() => this.selectPage(page.id, hit.position)">
+                        <span t-if="hit.title" class="d-block fw-semibold" t-esc="hit.title"/>
+                        <span><t t-esc="hit.before"/><mark t-esc="hit.match"/><t t-esc="hit.after"/></span>
+                    </button>
+                </t>
+            </details>
+        </div>
     </t>
     <t t-name="connect_book.BookApp">
         <t t-if="!activePage">

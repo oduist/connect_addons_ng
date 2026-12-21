@@ -6,7 +6,7 @@
                 <header class="al_top">
                     <div>
                         <h1>Connect <span>Alchemy</span></h1>
-                        <p>Installed modules · <t t-esc="elements.length"/> available guides</p>
+                        <p><t t-esc="elements.length"/> installed modules with documentation</p>
                     </div>
                     <div class="al_search" t-att-class="{searching: props.searching}">
                         <t t-slot="default"/>
@@ -31,7 +31,8 @@
                 <div t-if="!elements.length" class="p-3" role="status">No documentation found.</div>
                 <div t-else="" class="al_layout">
                     <div>
-                        <div class="al_grid" t-ref="grid">
+                        <div class="al_grid" t-ref="grid"
+                             t-att-class="{al_medium: elements.length >= 8 and elements.length &lt;= 12}">
                             <div t-foreach="visible" t-as="mod" t-key="mod.id" t-att-data-family="mod.family"
                                  t-att-class="{chosen: mod.id === selected.id, required: selected.dependencies.includes(mod)}">
                                 <button class="al_tile" type="button" t-att-aria-label="mod.label"
@@ -67,7 +68,7 @@
             <div class="al_sky">
                 <div class="al_row">
                     <span><i t-att-class="'fa fa-' + icons[item.family]"/> <t t-esc="labels[item.family]"/></span>
-                    <span t-if="item.stats?.lines != null"><t t-esc="item.stats.lines"/> lines of code</span>
+                    <span t-if="item.stats?.lines != null" title="Counted from installed files by Odoo"><t t-esc="item.stats.lines"/> lines of code</span>
                 </div>
                 <div class="al_atom">
                     <div t-att-style="'transform:rotate(' + elements.indexOf(item) * 13 + 'deg)'">

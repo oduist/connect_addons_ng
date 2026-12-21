@@ -27,7 +27,8 @@ export class Alchemy extends Component {
             current: this.props.saved?.module.id || this.elements.find(m => m.id === "connect_telnyx")?.id,
         });
         useEffect(() => {
-            if (!this.grid.el || this.state.paused || this.props.searching) {
+            if (!this.grid.el || this.state.paused || this.props.searching ||
+                window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
                 return;
             }
             const grid = this.grid.el;

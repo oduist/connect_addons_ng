@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {installedElements} from "../static/src/book/catalog.js";
 import {combineGuides, outline} from "../static/src/book/navigation.js";
 
 const telnyx = {id: "connect_telnyx", title: "Telnyx", pages: [{id: "user"}]};
@@ -22,7 +23,6 @@ test("repeated and empty heading slugs get unique destinations in document order
     assert.equal(links[0].level, 3);
 });
 
-import {installedElements} from "../static/src/book/catalog.js";
 
 test("the table is an intersection of installed, authorized guides and their dependencies", () => {
     const phone = {...telnyx, stats: {lines: 42}, requires: ["connect", "connect_twilio"]};
