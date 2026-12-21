@@ -5,6 +5,10 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+You can use click-to-call with your regular Connect access. If the first
+call after an upgrade reports a setup error, ask a Connect administrator
+to check **Number Calls** and the account connection.
+
 During a call, select **DTMF** to enter digits for a voice menu and **Call**
 to return to the caller. **Mute** controls your microphone. **Add** starts
 a second call and **Forward** opens the transfer directory when available.
@@ -644,6 +648,9 @@ sender or ask a Connect administrator to assign you the conversation.
 The assistant continues answering until you take over.
 
 ## Your assigned WhatsApp and RCS chats
+
+Ask a Connect administrator to refresh the list of senders or agents and
+to submit new WhatsApp templates for approval.
 
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
    Use **Refresh** to see new messages.

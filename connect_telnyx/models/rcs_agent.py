@@ -51,31 +51,23 @@ class TelnyxRcsAgent(models.Model):
 
     @api.model
     def sync(self):
-        client = self.env['connect.settings'].get_telnyx_client()
-        try:
-            items = list(client.messaging.rcs.agents.list())
-        except Exception as e:
-            raise ValidationError("Failed to sync RCS agents: {}".format(
-                format_connect_response(e)))
-        seen = set()
-        for item in items:
-            if not item.agent_id:
-                continue
-            seen.add(item.agent_id)
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        items = settings._telnyx_inventory('messaging/rcs/agents', key='agent_id')
+        for agent_id, item in items.items():
             vals = {
-                'agent_id': item.agent_id,
-                'agent_name': item.agent_name,
-                'enabled': bool(item.enabled),
-                'profile_id': item.profile_id,
+                'agent_id': agent_id,
+                'agent_name': item.get('agent_name'),
+                'enabled': item.get('enabled') is True,
+                'profile_id': item.get('profile_id'),
             }
-            rec = self.search([('agent_id', '=', item.agent_id)], limit=1)
+            rec = self.search([('agent_id', '=', agent_id)], limit=1)
             if rec:
                 rec.write(vals)
             else:
                 self.create([vals])
-                debug(self, 'Created RCS agent {}'.format(item.agent_id))
-        missing = self.search([('agent_id', 'not in', list(seen))]) if seen \
-            else self.search([])
+                debug(self, 'Created RCS agent {}'.format(agent_id))
+        missing = self.search([('agent_id', 'not in', list(items))])
         linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('rcs_id')
         reserved = missing.filtered(lambda row: row.id in linked.ids)
         if reserved:

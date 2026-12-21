@@ -60,7 +60,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
             self.read_pages.append(params['page[number]'])
             return self.snapshots.pop(0)
         if method == 'GET' and path == 'phone_numbers/messaging':
-            return {'data': [deepcopy(self.line)], 'meta': {'total_pages': 1}}
+            return {'data': [deepcopy(self.line)], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 1}}
         if method == 'GET' and path == 'messaging_profiles/ordinary-check':
             return {'data': deepcopy(self.item)}
         self.writes.append((method, path, kwargs['payload']))

@@ -21,7 +21,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_sync" string="Sync" type="object" class="btn-primary"/>
+                    <button name="action_sync" string="Sync" type="object" class="btn-primary" groups="connect.group_admin"/>
                     <button name="action_check_voice" string="Check calling" type="object"
                             icon="fa-phone" groups="connect.group_admin"/>
                 </header>

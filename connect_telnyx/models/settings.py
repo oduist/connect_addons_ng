@@ -591,7 +591,10 @@ class Settings(models.Model):
                 ("connect.telnyx.rcs_agent", "RCS Agents"),
             ]:
                 try:
-                    self.env[model].sync()
+                    # The next catalog can still sync after a local constraint
+                    # failure. Never commit the first half of a failed import.
+                    with self.env.cr.savepoint():
+                        self.env[model].sync()
                 except Exception as e:
                     logger.warning('%s sync failed: %s', title, e)
                     self.connect_notify(
@@ -978,7 +981,10 @@ class Settings(models.Model):
         debug(self, 'Originate destination TeXML: {}'.format(texml))
         # Telnyx rejects a TeXML originate without ApplicationSid, even
         # when the dialplan is supplied inline.
-        application = self.env['connect.telnyx.number'].get_number_app()
+        # The authorized caller can recover this one system resource.
+        # Drop RPC defaults before creating a privileged TeXML record.
+        numbers = self.env['connect.telnyx.number'].with_context({}, skip_telnyx_sync=True).sudo()
+        application = numbers.get_number_app(create_if_missing=not voice)
         if not application.sid:
             if voice:
                 raise ValidationError('Set up the Telnyx number application before placing WhatsApp calls.')

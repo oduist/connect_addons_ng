@@ -692,6 +692,12 @@ class TestTelnyxRouting(TelnyxTestCommon):
             'friendly_name': 'Default',
             'is_default': True,
         })
+        personal = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550004444', 'friendly_name': 'Personal',
+        })
+        self.user.with_context(skip_telnyx_sync=True).write({
+            'telnyx_outgoing_callerid': personal.id, 'record_calls': True,
+        })
         request = self._request(
             To='+15550009999', Called=False, Caller=False,
             From='{}@sip.telnyx.eu'.format(
@@ -701,6 +707,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
         with patch.object(type(self.env['connect.call']),
                           '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
+        self.assertIn('callerId="{}"'.format(personal.number), result)
         self.assertIn('record="record-from-answer"', result)
         self.assertIn('recordingStatusCallback=', result)
 

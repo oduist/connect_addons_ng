@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
 from odoo.addons.connect_telnyx.models.settings import Settings
@@ -75,6 +76,50 @@ class TestTelnyxOriginate(TelnyxTestCommon):
             [('sid', '=', 'call-sid-test')])
         self.assertEqual(len(channel), 1)
         self.assertEqual(channel.called, '+15559998888')
+
+    def _recover_number_app(self, *, missing=False):
+        self._grant_group(self.caller.user, 'connect.group_user')
+        self.settings.set_param('telnyx_outbound_voice_profile_id', 'qa-voice-profile')
+        model = self.env['connect.telnyx.number']
+        app = model.get_number_app()
+        if missing:
+            app.unlink()
+            with self.assertRaises(AccessError):
+                model.with_user(self.caller.user).get_number_app()
+        else:
+            app.with_context(skip_telnyx_sync=True).write({'sid': False})
+        settings = self.settings.with_user(self.caller.user).with_context(
+            default_sid='untrusted', default_texpy='untrusted', default_voice_url='untrusted')
+        client = Mock()
+        client.texml_applications.create.return_value.data.id = 'created-app'
+        with patch.object(Settings, 'get_telnyx_client', return_value=client), patch.object(
+                Settings, '_telnyx_api_request', return_value={'sid': 'call-recovered'}) as post:
+            settings.originate_call('+15559997777')
+        client.texml_applications.create.assert_called_once()
+        self.assertEqual(post.call_args.kwargs['payload']['ApplicationSid'], 'created-app')
+        restored = model.get_number_app()
+        self.assertEqual(restored.sid, 'created-app')
+        self.assertFalse(restored.texpy)
+        self.assertEqual(restored.method, 'route_call')
+        self.assertEqual(restored.model, 'connect.telnyx.number')
+        self.assertFalse(restored.with_user(self.caller.user).has_access('write'))
+        self.assertFalse(restored.with_user(self.caller.user).has_access('create'))
+
+    def test_employee_can_recover_number_application_sid(self):
+        self._recover_number_app()
+
+    def test_employee_can_recover_missing_number_application(self):
+        self._recover_number_app(missing=True)
+
+    def test_unauthorized_caller_cannot_bootstrap_telephony(self):
+        app = self.env['connect.telnyx.number'].get_number_app()
+        app.with_context(skip_telnyx_sync=True).write({'sid': False})
+        other = self._create_web_phone_user('other_number_app_user', originate_provider='telnyx')
+        self._grant_group(other.user, 'connect.group_user')
+        with patch.object(Settings, 'get_telnyx_client') as client, self.assertRaises(AccessError):
+            self.settings.with_user(other.user).originate_call('+15559997777', user=self.caller.user)
+        client.assert_not_called()
+        self.assertFalse(app.sid)
 
     def test_originate_omits_empty_custom_headers(self):
         """Telnyx rejects an X- header with an empty value."""

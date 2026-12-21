@@ -76,7 +76,7 @@ class MessagingCase(TelnyxAssistantCommon):
             if path.startswith('ai/assistants/'):
                 row['version_id'] = 'v2'
         if isinstance(row, list):
-            return {'data': deepcopy(row), 'meta': {'total_pages': 1, 'total_results': len(row)}}
+            return {'data': deepcopy(row), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(row)}}
         return {'data': deepcopy(row)}
 
     def enable(self):
@@ -197,10 +197,8 @@ class TestTelnyxMessagingProfile(MessagingCase):
         self.provider['whatsapp/phone_numbers/' + self.wa.number]['enabled'] = False
         with self.assertRaises(UserError):
             self.profile.action_review()
-        client = Mock()
-        client.messaging.rcs.agents.list.return_value = []
-        with patch.object(type(self.settings), 'get_telnyx_client', return_value=client):
-            self.rcs.sync()
+        self.provider['messaging/rcs/agents'] = []
+        self.rcs.sync()
         self.assertTrue(self.rcs.exists())
         self.assertFalse(self.rcs.enabled)
         self.assertEqual(self.profile.rcs_id, self.rcs)

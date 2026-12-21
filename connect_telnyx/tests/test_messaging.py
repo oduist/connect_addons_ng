@@ -216,7 +216,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
 
         def api_response(_self, method, path, **kwargs):
             calls.append(path)
-            return {'data': []}
+            return {'data': [], 'meta': {'page_number': 1, 'total_pages': 0, 'total_results': 0}}
 
         with patch.object(Settings, '_telnyx_api_request', autospec=True,
                           side_effect=api_response):
@@ -308,3 +308,118 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             event.write({'blocked': False})
         with self.assertRaises(AccessError):
             event.unlink()
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxCatalogs(TelnyxTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.senders = cls.env['connect.telnyx.whatsapp_sender']
+        cls.templates = cls.env['connect.telnyx.whatsapp_template']
+        cls.agents = cls.env['connect.telnyx.rcs_agent']
+        cls.wa = cls.senders.create({'number': '+12025550144', 'profile_about': 'Before sync'})
+        cls.draft = cls.templates.create({'name': 'draft_template', 'body': 'Unsubmitted'})
+        cls.template = cls.templates.create({'name': 'existing_template', 'telnyx_id': 'tpl-2'})
+        cls.rcs = cls.agents.create({'agent_id': 'rcs-2', 'agent_name': 'Before sync'})
+
+    @staticmethod
+    def _page(*rows, page=1, pages=1, total=None):
+        return {'data': list(rows), 'meta': {
+            'page_number': page, 'total_pages': pages,
+            'total_results': len(rows) if total is None else total,
+        }}
+
+    def test_two_pages_preserve_local_references_and_remove_stale_mirrors(self):
+        stale = self.senders.create({'number': '+12025550145'})
+        stale_template = self.templates.create({'name': 'gone', 'telnyx_id': 'old'})
+        stale_agent = self.agents.create({'agent_id': 'old-rcs'})
+        catalogs = {
+            'whatsapp/phone_numbers': [
+                {'phone_number': '+12025550143'},
+                {'phone_number': self.wa.number, 'phone_number_id': 'updated'}],
+            'whatsapp/message_templates': [
+                {'id': 'tpl-1', 'name': 'first_template', 'language': 'en', 'category': 'UTILITY'},
+                {'id': 'tpl-2', 'name': self.template.name, 'language': 'en', 'category': 'UTILITY',
+                 'components': [{'type': 'BODY', 'text': 'Updated'}]}],
+            'messaging/rcs/agents': [
+                {'agent_id': 'rcs-1', 'agent_name': 'First'},
+                {'agent_id': 'rcs-2', 'agent_name': 'Updated', 'enabled': True}],
+        }
+        calls = []
+
+        def fetch(method, path, params, **kwargs):
+            self.assertEqual(method, 'GET')
+            self.assertEqual(params['page[size]'], 100)
+            page = params['page[number]']
+            calls.append((path, page))
+            return self._page(catalogs[path][page - 1], page=page, pages=2, total=2)
+
+        with patch.object(type(self.senders), '_fetch_profile'), patch.object(
+                Settings, '_telnyx_api_request', side_effect=fetch):
+            self.senders.sync()
+            self.templates.sync()
+            self.agents.sync()
+        self.assertEqual(calls, [(path, page) for path in catalogs for page in (1, 2)])
+        self.assertEqual(self.wa.phone_number_id, 'updated')
+        self.assertEqual(self.template.body, 'Updated')
+        self.assertEqual(self.rcs.agent_name, 'Updated')
+        self.assertTrue(self.rcs.enabled)
+        self.assertTrue(self.draft.exists())
+        for rec in (stale, stale_template, stale_agent):
+            self.assertFalse(rec.exists())
+
+    def test_incomplete_or_unstable_inventory_leaves_mirrors_untouched(self):
+        row = {'phone_number': self.wa.number, 'phone_number_id': 'changed'}
+        first = self._page(row, pages=2, total=2)
+        other = {'phone_number': '+12025550123'}
+        for replies in (
+                [None], [{}], [{'data': []}], [dict(self._page(), errors=['pending'])],
+                [dict(self._page(), data=None)], [self._page(page=True)],
+                [self._page(total=False)], [self._page(pages=-1)], [self._page(pages=101)],
+                [self._page(total=1)], [self._page({})], [self._page({'phone_number': 'broken'})],
+                [self._page(row, total=2)], [first, UserError('unavailable')],
+                [first, self._page(other, pages=2, total=2)],
+                [first, self._page(row, page=2, pages=2, total=2)],
+                [first, self._page(other, page=2, pages=3, total=2)],
+                [first, self._page(other, page=2, pages=2, total=3)]):
+            with self.subTest(replies=replies), patch.object(
+                    Settings, '_telnyx_api_request', side_effect=replies), self.assertRaises(UserError):
+                self.senders.sync()
+            self.assertTrue(self.wa.exists())
+            self.assertFalse(self.wa.phone_number_id)
+        for model, record in ((self.templates, self.template), (self.agents, self.rcs)):
+            with patch.object(Settings, '_telnyx_api_request', return_value=self._page({})), \
+                    self.assertRaises(UserError):
+                model.sync()
+            self.assertTrue(record.exists())
+
+    def test_excluded_sender_survives_changes_and_empty_inventory(self):
+        self.wa.no_sync = True
+        rows = [self._page({'phone_number': self.wa.number, 'phone_number_id': 'changed'}),
+                self._page(pages=0), self._page(pages=0)]
+        with patch.object(Settings, '_telnyx_api_request', side_effect=rows), patch.object(
+                type(self.senders), '_fetch_profile') as profile:
+            self.senders.sync()
+            self.senders.sync()
+            self.templates.sync()
+        profile.assert_not_called()
+        self.assertTrue(self.wa.exists())
+        self.assertFalse(self.wa.phone_number_id)
+        self.assertEqual(self.wa.profile_about, 'Before sync')
+        self.assertFalse(self.template.exists())
+        self.assertTrue(self.draft.exists())
+
+    def test_employee_cannot_sync_or_submit_a_template(self):
+        user = new_test_user(self.env, login='catalog_reader', groups='base.group_user,connect.group_user')
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            for record in (self.wa, self.draft, self.rcs):
+                reader = record.with_user(user)
+                self.assertTrue(reader.has_access('read'))
+                self.assertFalse(reader.has_access('write'))
+                with self.assertRaises(AccessError):
+                    reader.action_sync()
+            with self.assertRaises(AccessError):
+                self.draft.with_user(user).create_in_telnyx()
+            request.assert_not_called()

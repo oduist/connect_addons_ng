@@ -50,7 +50,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
             if path == 'phone_numbers/did-38':
                 return {'data': self.remote}
             if path == 'phone_numbers':
-                return {'data': self.inventory, 'meta': {'total_pages': 1, 'total_results': len(self.inventory)}}
+                return {'data': self.inventory, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(self.inventory)}}
             if path in self.details:
                 self.reads.append(path)
                 return {'data': self.details[path]}

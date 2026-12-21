@@ -66,7 +66,7 @@ class TestNumberReservation(TelnyxTestCommon):
                              for n in self.numbers]}
         if path == 'number_reservations':
             self.assertEqual(kwargs['params']['filter[customer_reference]'], self.remote['customer_reference'])
-            return {'data': [deepcopy(self.remote)], 'meta': {'total_pages': 1, 'total_results': 1}}
+            return {'data': [deepcopy(self.remote)], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 1}}
         if path == 'number_reservations/reserved-12':
             return {'data': deepcopy(self.remote)}
         if path == 'balance':

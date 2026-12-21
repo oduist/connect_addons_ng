@@ -7,6 +7,34 @@ module. Existing phone settings and routing choices are preserved.
 Private message receipts stay hidden during a core-only registry rebuild.
 Once the full application loads, the usual company and call permissions apply.
 
+## Upgrade an existing Odoo 19 database
+
+1. Back up the database and filestore together. Rehearse on an isolated
+   copy with outgoing requests and scheduled jobs disabled. Keep the
+   production webhooks and the deployment identity on the original system.
+2. Deploy the matching Connect modules together. Update the Apps list and
+   upgrade `connect_telnyx` with `connect` and the installed Connect modules
+   that changed, including `connect_book`, `connect_crm` and `connect_twilio`
+   where applicable.
+3. Check the following modules in Apps. An upgrade from `19.0.1.5.0`
+   can leave new integrations uninstalled even when all dependencies
+   are present. Install the applicable modules in the order shown.
+
+| Existing apps | Integration to check |
+| --- | --- |
+| Calendar | `connect_calendar_telnyx` |
+| Connect CRM | `connect_crm_telnyx` |
+| Connect CRM with Product | `connect_crm_telnyx_product` |
+| Sales | `connect_sale_telnyx` |
+| Sales with Inventory and `sale_stock` | `connect_sale_stock_telnyx` |
+
+4. Check an existing number, its schedule, a published flow and its draft,
+   an employee's devices and a sample of call and message history. Verify
+   the employee's view of queues and mailboxes before enabling traffic.
+   The upgrade itself requires no account sync.
+5. If validation fails, restore the previous code, database and filestore
+   together before resuming calls.
+
 ## Prerequisites
 
 - Install the `telnyx` and `PyNaCl` Python packages in Odoo's environment.
@@ -480,6 +508,11 @@ The confirmed sync imports and configures the following resources.
   number supports SMS, to the messaging profile)
 - Outgoing caller IDs (numbers owned in the account)
 
+If **Number Calls** or its identifier is missing on an authorized deployment,
+the next regular click-to-call can recreate the application and save its ID.
+The employee keeps read-only TeXML access. Provision **Number Calls** before
+enabling WhatsApp voice.
+
 A number without SMS capability cannot join the messaging profile; the sync
 logs that and continues, since the number still works for voice.
 
@@ -489,6 +522,14 @@ webhook URL pointing at your Odoo instance.
 If an optional WhatsApp/RCS resource or an Odoo AI Assistant cannot be
 synchronized, Odoo shows a persistent warning. The warning remains visible
 until it is dismissed so the API error can be reviewed and corrected.
+
+Only a Connect administrator can sync messaging catalogs or submit WhatsApp
+templates for approval. Connect checks all pages of each catalog before
+changing local entries. If a page is missing or inconsistent, that catalog
+keeps its previous data. A confirmed empty catalog can remove old mirrors.
+**Do not sync** protects a sender from both updates and removal. Local
+template drafts remain available. Review the warning and retry the affected
+catalog once Telnyx returns the complete list.
 
 ## Voice Routing
 

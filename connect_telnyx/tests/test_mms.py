@@ -62,7 +62,7 @@ class TestTelnyxMms(TelnyxTestCommon):
         if method == 'GET' and path == 'messaging_profiles/ordinary-mms':
             return {'data': {'id': 'ordinary-mms', 'name': 'Standard', 'enabled': True}}
         if method == 'GET' and path == 'phone_numbers/messaging':
-            return {'data': [self.line], 'meta': {'total_pages': 1}}
+            return {'data': [self.line], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 1}}
         if method == 'POST' and path == 'messages':
             self.writes.append(kwargs['payload'])
             return {'data': {'id': 'test-mms-submitted'}}

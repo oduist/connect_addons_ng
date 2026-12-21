@@ -42,7 +42,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
         if path == 'whoami':
             return {'data': {'organization_id': 'org-inventory'}}
         rows = self.remote[path]
-        return {'data': rows, 'meta': {'total_pages': 1, 'total_results': len(rows)}}
+        return {'data': rows, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
 
     def test_upgrade_clears_only_the_unreviewed_sync_default(self):
         for binding, expected in ((False, False), (self.settings._telnyx_installation_key(), True)):
@@ -100,7 +100,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
 
     def test_incomplete_inventory_never_applied(self):
         with patch.object(type(self.settings), '_telnyx_api_request',
-                          return_value={'data': [], 'meta': {'total_pages': 1, 'total_results': 10}}):
+                          return_value={'data': [], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 10}}):
             with self.assertRaises(UserError):
                 self.settings._telnyx_inventory('phone_numbers')
         with patch.object(type(self.settings), '_telnyx_api_request',

@@ -187,3 +187,15 @@ to the original channel and parent. A failed transfer rings the transferring
 web phone once. A successful answer or caller hangup ends routing. Retain
 the original channel and its transfer destination for history. Outbound
 and attended transfer require separate leg and consultation handling.
+
+## Recovering the Number Calls application
+
+The TeXML originate request requires the account's Number Calls SID even
+when the dial plan is inline. After an upgrade, an authorized employee can
+be the first person to place a call. Resolve the fixed number routing
+application and persist a missing SID with system privileges inside the
+private originate path, after checking the caller, destination and company.
+Discard caller-supplied defaults during recovery and retain the deployment
+binding check. Keep general TeXML configuration and account sync restricted
+to administrators. WhatsApp voice requires a provisioned application before
+the call starts.

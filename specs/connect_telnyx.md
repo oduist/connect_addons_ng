@@ -605,6 +605,14 @@ number supports SMS, to the messaging profile. A messaging failure is
 logged and does not abort the sync — numbers without SMS capability are
 still valid voice numbers.
 
+After caller and destination checks, `_originate_telnyx` resolves the
+fixed Number Calls application with a clean context and elevated access.
+Only that application can be created or assigned a missing SID on behalf
+of an employee. The public lookup returns records with the caller's own
+rights. WhatsApp voice uses `get_number_app(create_if_missing=False)` and
+requires an existing SID. SIP calls use the normalized Caller or From
+identity for both the personal outgoing number and recording preference.
+
 Inbound calls therefore arrive on that app's webhook
 (`/telnyx/webhook/texml/<app id>` → `route_call()`) and are dispatched by
 `Called`/`To`: `render_inbound()` honours `destination`, falls back to an
@@ -711,8 +719,16 @@ Same shape as the Twilio counterparts (`connect.telnyx.*`).
 
 ### whatsapp_sender.py - `connect.telnyx.whatsapp_sender` (ADR-033)
 
+Catalog sync and WhatsApp template submission require a Connect administrator.
+`_telnyx_inventory` reads up to 100 pages of 100 entries. It checks the
+page number, stable totals, distinct keys and final count before returning
+any rows. A failed optional import rolls back to its own savepoint. Only
+complete lists can remove stale entries. Sender exclusions apply to both
+updates and removals. Retain unpublished template drafts, AI endpoints
+and configured inbound WhatsApp routes.
+
 WhatsApp-enabled phone numbers synced from
-`whatsapp.phone_numbers.list()` (+ profile subresource). Fields:
+`GET whatsapp/phone_numbers` (+ profile subresource). Fields:
 `number` (unique), `phone_number_id`, `waba_id`, `status`,
 `display_name`, `quality_rating`, `calling_enabled` (info only),
 editable `profile_*` (pushed via `profile.update`), `number_id`,
@@ -723,7 +739,7 @@ an inbound message within 24h — else a template; creates
 
 ### whatsapp_template.py - `connect.telnyx.whatsapp_template` (ADR-033)
 
-Meta-approved templates synced from `whatsapp.templates.list()`
+Meta-approved templates synced from `GET whatsapp/message_templates`
 (`telnyx_id`, `template_id`, `name`, `language`, `category`, `status`,
 `rejection_reason`, raw `components`, extracted `body`).
 `create_in_telnyx()` submits a body-only template for approval;
@@ -732,7 +748,7 @@ send-time payload from `{{n}}` variables.
 
 ### rcs_agent.py - `connect.telnyx.rcs_agent` (ADR-033)
 
-RCS agents synced read-only from `messaging.rcs.agents.list()`
+RCS agents synced read-only from `GET messaging/rcs/agents`
 (`agent_id` unique, `agent_name`, `enabled`, `profile_id`,
 `is_default`). `send_rcs()` sends `content_message.text` with an
 optional SMS fallback (`messages.rcs.send`) and logs a

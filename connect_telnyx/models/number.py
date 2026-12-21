@@ -105,7 +105,7 @@ class Number(models.Model):
                 raise ValidationError('Choose employees with access to the inbound company.')
 
     @api.model
-    def get_number_app(self):
+    def get_number_app(self, *, create_if_missing=True):
         """The TeXML application inbound calls to numbers are routed to.
 
         Telnyx numbers carry no per-number webhook URL, so every number
@@ -121,7 +121,8 @@ class Number(models.Model):
             ],
             limit=1,
         )
-        if not app:
+        if not app and create_if_missing:
+            self.env['connect.settings']._telnyx_require_admin()
             app = self.env['connect.telnyx.texml'].create(
                 {
                     'model': 'connect.telnyx.number',

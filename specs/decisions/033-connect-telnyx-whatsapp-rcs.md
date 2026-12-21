@@ -159,3 +159,17 @@ that owns the selected flow can clear or replace it. The verified root
 and a server-originated WhatsApp call can set the shared ledger type
 before registration. A dual-use DID cannot supply this evidence. Keep
 the default type there and expose the ambiguity on the Telnyx tab.
+
+## Reconciling messaging catalogs
+
+Only a Connect administrator can reconcile senders, templates and RCS
+agents or submit templates. Read the complete catalog through the same
+bounded inventory reader used by the account preview (ADR-072). Require
+stable pagination totals, matching page numbers and unique identities.
+An explicit zero count can remove stale mirrors. Missing data, duplicates
+or a failed page cannot establish that a mirror disappeared.
+
+Apply each optional catalog in its own savepoint. This lets the account
+sync report a warning and continue without committing part of that
+catalog. Preserve excluded senders, local template drafts and the existing
+retention rules for AI profiles and inbound voice routes.

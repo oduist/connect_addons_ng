@@ -115,7 +115,7 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
         def read(method, path, **kwargs):
             self.assertEqual(method, 'GET')
             data = routes[path]
-            return {'data': data, 'meta': {'total_pages': 1, 'total_results': len(data)}}
+            return {'data': data, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(data)}}
 
         with patch.object(type(manager), '_telnyx_identity', return_value='org'), \
                 patch.object(type(manager), '_telnyx_api_request', side_effect=read) as carrier:

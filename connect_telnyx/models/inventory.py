@@ -153,19 +153,42 @@ class InventorySettings(models.Model):
     def _telnyx_inventory(self, path, key="id"):
         """Refuse incomplete pages. They must never trigger archival or reassignment."""
         result = {}
+        expected = None
         for page in range(1, 101):
             response = self._telnyx_api_request(
                 'GET', path, params={'page[number]': page, 'page[size]': 100}, timeout=12)
-            rows, meta = response.get('data'), response.get('meta') or {}
-            if not isinstance(rows, list) or not isinstance(meta.get('total_pages'), int):
+            if not isinstance(response, dict) or response.get('errors'):
+                break
+            rows, meta = response.get('data'), response.get('meta')
+            if not isinstance(rows, list) or not isinstance(meta, dict):
+                break
+            current, pages, total = (meta.get(k) for k in ('page_number', 'total_pages', 'total_results'))
+            size = meta.get('page_size', 100)
+            if (any(type(n) is not int for n in (current, pages, total, size))
+                    or current != page or not 1 <= size <= 100 or len(rows) > size
+                    or not 0 <= pages <= 100 or not 0 <= total <= pages * size):
+                break
+            if page == 1:
+                expected = (pages, total, size)
+            if (pages, total, size) != expected:
+                break
+            if not rows:
+                if page == 1 and total == 0 and pages in (0, 1):
+                    return {}
+                break
+            if not page <= pages <= total:
                 break
             for row in rows:
-                if not isinstance(row, dict) or not row.get(key) or row[key] in result:
+                identity = row.get(key) if isinstance(row, dict) else None
+                if (not isinstance(identity, str) or not identity or identity.strip() != identity
+                        or identity in result):
                     raise UserError('Inconsistent Telnyx inventory. Refresh and retry.')
-                result[row[key]] = row
-            if page >= meta['total_pages']:
-                if meta.get('total_results', len(result)) == len(result):
+                result[identity] = row
+            if page == pages:
+                if len(result) == total:
                     return result
+                break
+            if len(result) >= total:
                 break
         raise UserError('Telnyx returned an incomplete inventory. No changes were made.')
 

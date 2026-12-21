@@ -10,6 +10,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
+from .flow_graph import E164
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
@@ -135,19 +136,12 @@ class TelnyxWhatsappSender(models.Model):
 
     @api.model
     def sync(self):
-        try:
-            response = self.env['connect.settings']._telnyx_api_request(
-                'GET', 'whatsapp/phone_numbers')
-            items = response.get('data') or []
-        except Exception as e:
-            raise ValidationError("Failed to sync WhatsApp Senders: {}".format(
-                format_connect_response(e)))
-        seen_numbers = set()
-        for item in items:
-            number = item.get('phone_number')
-            if not number:
-                continue
-            seen_numbers.add(number)
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        items = settings._telnyx_inventory('whatsapp/phone_numbers', key='phone_number')
+        if any(not E164.fullmatch(number) for number in items):
+            raise ValidationError('Invalid WhatsApp phone number in the Telnyx inventory.')
+        for number, item in items.items():
             vals = self._prepare_vals_from_api(item)
             rec = self.search([('number', '=', number)], limit=1)
             if rec:
@@ -160,13 +154,10 @@ class TelnyxWhatsappSender(models.Model):
                 rec = self.with_context(skip_telnyx_sync=True).create([vals])[0]
                 debug(self, 'Created a WhatsApp sender {}'.format(rec.number))
             rec._fetch_profile()
-        # Remove local senders missing in Telnyx
-        missing = self.search([('number', 'not in', list(seen_numbers))]) if seen_numbers \
-            else self.search([])
-        # A partial catalog must never discard an AI profile's endpoint.
+        missing = self.search([('no_sync', '=', False), ('number', 'not in', list(items))])
+        # Retain AI endpoints and configured inbound routes for review.
         linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('whatsapp_id')
-        missing = missing.filtered(lambda row: not row.no_sync and row.id not in linked.ids)
-        # A partial catalog must not discard a locally configured inbound route.
+        missing -= linked
         byon = missing.sudo().filtered('byon_flow_id')
         if byon:
             byon.write({'calling_enabled': False})

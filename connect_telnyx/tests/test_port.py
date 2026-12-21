@@ -56,7 +56,7 @@ class TestNumberPort(TelnyxTestCommon):
             return {'data': [self.check]}
         if method == 'GET' and path in ('porting_orders', 'phone_numbers'):
             rows = ([self.order] if self.exists else []) if path == 'porting_orders' else self.inventory
-            return {'data': deepcopy(rows), 'meta': {'total_pages': 1, 'total_results': len(rows)}}
+            return {'data': deepcopy(rows), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
         if (method, path) == ('GET', 'porting_orders/case-120'):
             return {'data': deepcopy(self.order)}
         if (method, path) == ('GET', 'porting_orders/case-120/allowed_foc_windows'):
