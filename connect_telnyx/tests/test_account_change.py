@@ -47,13 +47,13 @@ class TestAccountChange(TelnyxTestCommon):
         self._mock(patch('odoo.addons.connect_telnyx.wizard.account_change.Telnyx',
                          return_value=self.client))
         self._mock(patch.object(type(self.settings), 'get_telnyx_client', return_value=self.client))
+        self.api_request = self.settings._telnyx_api_request
         self.request = self._mock(patch.object(type(self.settings), '_telnyx_api_request',
                                                return_value={'data': {'organization_id': 'new'}}))
         self.url = self._mock(patch.object(type(self.settings), '_telnyx_get_recording_download_url',
                                           return_value='https://example.test/audio.wav'))
         self.download = self._mock(patch('odoo.addons.connect_telnyx.models.recording.requests.get'))
-        self.download.return_value.headers = {'Content-Length': '5'}
-        self.download.return_value.iter_content.return_value = [b'AUDIO']
+        self.download.side_effect = AssertionError('Account changes must not download media')
 
     def change(self, *args, **kwargs):
         return self.wizard.telnyx_change_account(self.key, self.public, *args, **kwargs)
@@ -89,22 +89,85 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertEqual(self.settings.telnyx_account_sid, 'old')
         self.url.assert_not_called()
 
-    def test_failed_backup_stops_switch(self):
-        self.download.return_value.iter_content.return_value = [b'cut']
-        with self.assertRaisesRegex(ValidationError, 'Could not save recording'):
-            self.change(self.change(), confirmed=True)
-        self.assertEqual(self.settings.telnyx_api_key, 'old-test-key')
-        self.assertEqual(self.domain.sid, 'connection-test')
+    def test_stale_setup_with_key_already_saved_and_empty_account(self):
+        self.settings.with_context(skip_protected_fields=True).write({
+            'telnyx_api_key': self.key, 'telnyx_account_sid': False,
+        })
+        self.env['connect.telnyx.number'].create({'phone_number': '+15550000009', 'sid': 'old-number'})
+        self.domain.application.sid = 'old-app'
+        self.inventory.clear()
+        self.client.texml_applications.list.return_value = []
+        self.client.texml_applications.create.return_value.data.id = 'new-app'
+        self.client.messaging_profiles.create.return_value.data.id = 'new-msg'
+        self.url.side_effect = AssertionError('The old key is unavailable')
+
+        def request(method, path, **kw):
+            if path == 'outbound_voice_profiles/old-voice':
+                self.assertEqual(kw.get('api_key'), self.key)
+                self.assertTrue(kw.get('allow_missing'))
+                return None
+            return {
+                ('GET', 'whoami'): {'data': {'organization_id': 'new'}},
+                ('GET', 'outbound_voice_profiles'): {'data': []},
+                ('POST', 'outbound_voice_profiles'): {'data': {'id': 'fresh-profile'}},
+                ('GET', 'outbound_voice_profiles/fresh-profile'): {'data': {}},
+                ('GET', 'text-to-speech/voices'): {'data': []},
+            }[method, path]
+
+        self.request.side_effect = request
+        for model in ('whatsapp_sender', 'whatsapp_template', 'rcs_agent'):
+            self._mock(patch.object(type(self.env['connect.telnyx.' + model]), 'sync'))
+        preview = self.change()
+        self.assertTrue(preview['stale_setup'])
+        self.assertTrue(preview['switching'])
+        self.assertFalse(preview['numbers'])
+        with self.assertRaisesRegex(ValidationError, r'Are you sure\?'):
+            self.change(preview)
+        self.assertTrue(self.domain.exists())
+        self.change(preview, confirmed=True)
+        self.assertEqual(self.settings.telnyx_outbound_voice_profile_id, 'fresh-profile')
+        self.assertFalse(self.domain.exists())
+        self.client.texml_applications.update.assert_not_called()
+        self.assertEqual(self.client.texml_applications.create.call_count, 4)
+        for call in self.client.texml_applications.create.call_args_list:
+            self.assertEqual(call.kwargs['outbound']['outbound_voice_profile_id'], 'fresh-profile')
+        self.url.assert_not_called()
+        self.download.assert_not_called()
+
+    def test_missing_profile_with_matching_app_keeps_routes(self):
+        self.domain.application.sid = 'valid-app'
+        self.client.texml_applications.list.return_value = [SimpleNamespace(id='valid-app')]
+        self.inventory.clear()
+        self.request.side_effect = lambda method, path, **kw: (
+            {'data': {'organization_id': 'old'}} if path == 'whoami' else None)
+        preview = self.change()
+        self.assertFalse(preview['switching'])
+        self.assertTrue(preview['missing_profile'])
+        with patch.object(type(self.settings), '_sync_telnyx_account', return_value=[]):
+            self.change(preview)
+        self.assertFalse(self.settings.telnyx_outbound_voice_profile_id)
+        self.assertTrue(self.domain.exists())
+        self.assertEqual(self.domain.application.sid, 'valid-app')
         self.assertTrue(self.remote.media_url)
 
-    def test_voicemail_failure_rolls_back_call_recording_copy(self):
-        self.url.side_effect = lambda sid: '' if sid == 'archive-voicemail' else 'https://example.test/audio.wav'
-        with self.assertRaisesRegex(ValidationError, 'voicemail'):
-            self.change(self.change(), confirmed=True)
-        self.assertFalse(self.remote.recording_attachment)
-        self.assertTrue(self.remote.media_url)
-        self.assertTrue(self.voicemail.voicemail_url)
+    def test_only_404_means_missing(self):
+        with patch('odoo.addons.connect_telnyx.models.settings.requests.request') as http:
+            http.return_value.status_code = 404
+            self.assertIsNone(self.api_request('GET', 'outbound_voice_profiles/demo', allow_missing=True))
+            with self.assertRaises(ValidationError):
+                self.api_request('GET', 'outbound_voice_profiles/demo')
+            for status in (403, 500):
+                http.return_value.status_code = status
+                with self.assertRaises(ValidationError):
+                    self.api_request('GET', 'outbound_voice_profiles/demo', allow_missing=True)
+
+    def test_profile_check_error_cannot_trigger_reset(self):
+        self.request.side_effect = [{'data': {'organization_id': 'old'}}, ValidationError(self.key)]
+        with self.assertRaisesRegex(ValidationError, 'Cannot verify the saved') as caught:
+            self.change()
+        self.assertNotIn(self.key, str(caught.exception))
         self.assertTrue(self.domain.exists())
+        self.assertTrue(self.remote.media_url)
 
     def test_sync_failure_restores_settings_and_audio(self):
         self.settings.set_param('telnyx_auto_sync', True)
@@ -113,7 +176,7 @@ class TestAccountChange(TelnyxTestCommon):
             with self.assertRaisesRegex(ValidationError, 'sync failed') as caught:
                 self.change(self.change(), confirmed=True)
         self.assertNotIn(self.key, str(caught.exception))
-        self.download.assert_called()
+        self.download.assert_not_called()
         self.assertTrue(self.settings.telnyx_auto_sync)
         self.assertEqual(self.env.ref('connect_telnyx.number_route_call'), app)
         self.assertTrue(app.exists())
@@ -234,12 +297,17 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertGreaterEqual(preview['erase']['number'], 2)
         result = self.change(preview, confirmed=True)
         self.assertIn('Voice catalog', result['warnings'])
-        self.assertEqual(result['saved'], preview['recordings'] + preview['voicemails'])
-        self.assertEqual(base64.b64decode(self.voicemail.telnyx_voicemail_audio), b'AUDIO')
-        self.assertIn('field=telnyx_voicemail_audio', self.voicemail._get_voicemail_src(True))
+        self.assertFalse(self.voicemail.telnyx_voicemail_audio)
+        self.assertEqual(self.voicemail.telnyx_voicemail_recording_id, 'archive-voicemail')
+        self.assertFalse(self.voicemail._get_voicemail_src(True))
         self.assertFalse(self.voicemail._get_voicemail_download_url())
-        self.assertEqual(base64.b64decode(self.remote.recording_attachment), b'AUDIO')
-        self.assertFalse(self.remote.media_url)
+        self.assertTrue(self.remote.exists())
+        self.assertEqual(self.remote.telnyx_recording_id, 'archive-test')
+        self.assertFalse(self.remote.recording_attachment)
+        self.assertFalse(self.remote._get_media_src(True))
+        self.assertFalse(self.remote._get_media_download_url())
+        self.url.assert_not_called()
+        self.download.assert_not_called()
         self.assertEqual(self.settings.telnyx_outbound_voice_profile_id, 'new-voice')
         self.assertEqual(self.settings.telnyx_messaging_profile_id, 'new-msg')
         self.assertFalse(self.settings.telnyx_auto_sync)

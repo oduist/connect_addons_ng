@@ -23,13 +23,16 @@ Enter both new keys and select **Test Connection**. This reads the account ID
 and phone numbers and checks the public key format. Check the first signed
 webhook after switching to confirm the key belongs to this account.
 
-For the same account, **Update Keys and Sync** skips the reset.
+For the same account, **Update Keys and Sync** normally skips the reset.
+Odoo replaces a missing outbound voice profile during sync. If the profile
+is missing and none of the saved numbers or routing apps match, Odoo asks
+you to confirm a reset even if the key has already been changed in Settings.
 
 For a different account, schedule the switch outside active calls. Review
-the counts, check **Are you sure?** and select **Switch and Sync**. Odoo first
-saves remote recordings and voicemails under the existing access rules.
-The switch stops if any copy fails. Calls, messages, recordings, voicemails
-and Connect users remain in Odoo.
+the counts, check **Are you sure?** and select **Switch and Sync**.
+Odoo keeps calls, messages, recording and voicemail history, transcripts,
+existing audio attachments and Connect users. It skips audio downloads.
+Audio stored only in the old account loses playback in Odoo.
 
 The wizard turns off **Auto Sync** and clears the old setup from Odoo,
 including archived numbers, caller IDs, domains, extensions, call flows,
@@ -41,7 +44,7 @@ Odoo restores the standard TeXML apps and syncs the new account once.
 Review any warnings. Even matching numbers need new routes. Enable
 **Auto Sync** in Settings when ready to configure domains and phones.
 
-If backup or required sync fails, Odoo rolls back the change. Resources
+If the required sync fails, Odoo rolls back the change. Resources
 already created in the new Telnyx account may need cleanup before a retry.
 
 ## Route callers to their assigned salesperson

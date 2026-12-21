@@ -430,7 +430,7 @@ class Settings(models.Model):
 
     @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
-                           timeout=20, *, api_key=None):
+                           timeout=20, *, api_key=None, allow_missing=False):
         """Call Telnyx v2 endpoints not consistently exposed by SDK releases.
 
         The account key never appears in error messages or debug output.  The
@@ -461,6 +461,8 @@ class Settings(models.Model):
             raise ValidationError(
                 "Telnyx API request failed: {}".format(exc)
             ) from exc
+        if allow_missing and response.status_code == 404:
+            return None
         if response.status_code >= 400:
             try:
                 body = response.json()

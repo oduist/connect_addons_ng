@@ -211,8 +211,8 @@ class Call(models.Model):
         return super()._get_voicemail_src(proxy_recordings)
 
     def _get_voicemail_download_url(self):
-        if (self.voicemail_url or '').startswith('/web/content?model=connect.call&'):
-            # Saved voicemails are served by Odoo under the call's access rules.
+        if not self.voicemail_url or self.voicemail_url.startswith('/web/content?model=connect.call&'):
+            # A retired link or a local copy must never use the new account.
             return False
         if not self.telnyx_voicemail_recording_id:
             return super()._get_voicemail_download_url()

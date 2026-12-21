@@ -1,6 +1,5 @@
 import base64
 from contextlib import contextmanager
-from urllib.parse import urlsplit
 
 from telnyx import Telnyx
 
@@ -72,7 +71,7 @@ class TelnyxAccountChange(models.Model):
             )) from None
 
         current = self.telnyx_account_sid or ''
-        if self.telnyx_api_key == key:
+        if not current and self.telnyx_api_key == key:
             current = target
         elif not current and self.telnyx_api_key:
             try:
@@ -80,21 +79,44 @@ class TelnyxAccountChange(models.Model):
             except Exception:
                 # A revoked key must not prevent recovery using a replacement.
                 pass
-        switching = target != current
         env = self.with_context(active_test=False).env
         local = env['connect.telnyx.number'].search([])
+        missing_profile = stale_setup = False
+        profile = self.telnyx_outbound_voice_profile_id
+        if current == target and profile:
+            # The administrator may already have replaced the key in Settings.
+            # Check ownership before passing a cached profile ID to TeXML.
+            try:
+                remote = self._telnyx_api_request(
+                    'GET', 'outbound_voice_profiles/{}'.format(profile),
+                    api_key=key, allow_missing=True)
+                missing_profile = remote is None
+                if missing_profile:
+                    linked = local.filtered('active').mapped('phone_number')
+                    apps = set(env['connect.telnyx.texml'].search([('sid', '!=', False)]).mapped('sid'))
+                    if (linked or apps) and set(linked).isdisjoint(numbers):
+                        stale_setup = not apps or apps.isdisjoint(
+                            str(app.id) for app in client.texml_applications.list())
+            except Exception:
+                raise ValidationError(self.env._(
+                    'Cannot verify the saved Telnyx setup. Check API access and try again.'
+                )) from None
+        switching = target != current or stale_setup
         recordings = self.env['connect.recording']
         voicemails = self.env['connect.call']
         if switching:
             recordings = recordings.search([
                 ('telnyx_recording_id', '!=', False),
+                ('media_url', '!=', False),
                 ('recording_attachment', '=', False),
             ])
             voicemails = voicemails.search([
-                ('telnyx_voicemail_recording_id', '!=', False), ('telnyx_voicemail_audio', '=', False),
+                ('telnyx_voicemail_recording_id', '!=', False), ('voicemail_url', '!=', False),
+                ('telnyx_voicemail_audio', '=', False),
             ])
         preview = {
             'current': current, 'target': target, 'switching': switching,
+            'stale_setup': stale_setup, 'missing_profile': missing_profile,
             'numbers': numbers,
             'missing': sorted(set(local.mapped('phone_number')) - set(numbers)),
             'recordings': len(recordings),
@@ -107,30 +129,6 @@ class TelnyxAccountChange(models.Model):
             } if switching else {},
         }
         return preview, inventory, recordings, voicemails
-
-    def _telnyx_save_recordings(self, recordings, voicemails):
-        for rec in [*recordings, *voicemails]:
-            voicemail = rec._name == 'connect.call'
-            try:
-                sid = rec.telnyx_voicemail_recording_id if voicemail else rec.telnyx_recording_id
-                url = self._telnyx_get_recording_download_url(sid)
-                extension = 'wav' if urlsplit(url).path.lower().endswith('.wav') else 'mp3'
-                if voicemail:
-                    rec.write({
-                        'telnyx_voicemail_audio': recordings._telnyx_download_audio(url),
-                        'voicemail_url': '/web/content?model=connect.call&id={}&field='
-                                         'telnyx_voicemail_audio&filename=voicemail.{}'.format(
-                                             rec.id, extension),
-                        'telnyx_voicemail_recording_id': False,
-                    })
-                else:
-                    rec._telnyx_store_audio(url, sid, extension)
-            except Exception:
-                raise ValidationError(self.env._(
-                    'Could not save recording %(number)s (%(kind)s). The account has not changed. '
-                    'Restore access to the audio in the old account before switching.',
-                    number=rec.id, kind='voicemail' if voicemail else 'call',
-                )) from None
 
     def _telnyx_reset_bindings(self):
         """Only change local bindings. Never revoke or delete old provider resources."""
@@ -203,8 +201,17 @@ class TelnyxAccountChange(models.Model):
 
         with _account_savepoint(self.env):
             if verified['switching']:
-                settings._telnyx_save_recordings(recordings, voicemails)
+                # Retire only provider links. Keep the history, transcripts, IDs
+                # and any local audio. Never request old media with the new key.
+                recordings.with_context(skip_transcription=True).write({'media_url': False})
+                voicemails.write({'voicemail_url': False})
                 settings._telnyx_reset_bindings()
+            elif verified['missing_profile']:
+                # A deleted profile alone does not require a destructive reset.
+                settings.with_context(skip_protected_fields=True).write({
+                    'telnyx_outbound_voice_profile_id': False,
+                    'telnyx_outbound_destinations': False,
+                })
             settings.with_context(skip_protected_fields=True).write({
                 'telnyx_api_key': key, 'display_telnyx_api_key': '*' * len(key),
                 'telnyx_public_key': public, 'telnyx_account_sid': verified['target'],
@@ -219,4 +226,4 @@ class TelnyxAccountChange(models.Model):
                     'messaging and application permissions. '
                     'Resources already created on the new account may remain there.'
                 )) from None
-        return {'saved': len(recordings) + len(voicemails), 'warnings': warnings}
+        return {'warnings': warnings}

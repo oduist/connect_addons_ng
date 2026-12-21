@@ -5,7 +5,8 @@
             <t t-set="p" t-value="state.preview"/>
             <t t-if="state.result">
                 <h4>Telnyx account updated</h4>
-                <p>Connected to <strong t-esc="p.target"/>. Saved <t t-esc="state.result.saved"/> audio files in Odoo.</p>
+                <p>Connected to <strong t-esc="p.target"/>.</p>
+                <p t-if="!p.numbers.length">This account has no phone numbers. Add a number in Telnyx and sync again before setting up number routing.</p>
                 <p t-if="p.switching">Auto Sync is off. Configure domains, phones and routing for the new account before enabling it again.</p>
                 <div t-if="state.result.warnings.length" class="alert alert-warning">
                     Review these items in Telnyx Settings
@@ -28,7 +29,7 @@
                 <div class="alert alert-success">API access verified. Public key format is valid. Webhook verification is pending.</div>
                 <dl class="row mb-2">
                     <dt class="col-4">Current account</dt><dd class="col-8 text-break" t-esc="p.current || 'Unknown'"/>
-                    <dt class="col-4">New account</dt><dd class="col-8 text-break" t-esc="p.target"/>
+                    <dt class="col-4">Verified account</dt><dd class="col-8 text-break" t-esc="p.target"/>
                     <dt class="col-4">Phone numbers</dt><dd class="col-8" t-esc="p.numbers.length"/>
                 </dl>
                 <div t-if="!p.switching and p.missing.length" class="alert alert-warning text-break">
@@ -36,6 +37,10 @@
                     <strong t-esc="p.missing.join(', ')"/>
                 </div>
                 <t t-if="p.switching">
+                    <p t-if="p.stale_setup" class="alert alert-warning">
+                        The saved voice profile is missing and no saved numbers or routing apps match this account.
+                        Confirm below to reset the old setup even though the account ID matches.
+                    </p>
                     <div class="alert alert-danger">
                         <strong>This permanently erases the old Telnyx setup in Odoo.</strong>
                         <p class="mt-1 mb-1">
@@ -46,10 +51,10 @@
                         This also clears user assignments, phone credentials, caller IDs, profiles,
                         messaging rules, senders, templates and custom TeXML apps. Even matching numbers lose their routes.
                     </div>
-                    <p>Odoo keeps users, calls, messages, recordings and voicemails. The old Telnyx account stays unchanged.</p>
-                    <p t-if="p.recordings || p.voicemails">
-                        Odoo must first save <t t-esc="p.recordings"/> call recordings and
-                        <t t-esc="p.voicemails"/> voicemails. If a copy fails, the switch stops.
+                    <p>Odoo keeps users, communication history and audio already saved here. No audio is downloaded or deleted from Telnyx.</p>
+                    <p t-if="p.recordings || p.voicemails" class="alert alert-warning">
+                        Playback in Odoo will stop for audio stored only on the old account.
+                        Affected recordings: <t t-esc="p.recordings"/>. Affected voicemails: <t t-esc="p.voicemails"/>.
                     </p>
                     <p>Odoo will sync the new account once. Auto Sync will stay off.</p>
                     <div class="form-check">
@@ -60,6 +65,7 @@
                         </label>
                     </div>
                 </t>
+                <p t-elif="p.missing_profile">Odoo will update the keys and replace the missing voice profile. Your routing setup will be kept.</p>
                 <p t-else="">Same account detected. Odoo will update the keys and sync without resetting profiles or credentials.</p>
             </t>
             <div t-if="state.error" role="alert" class="alert alert-danger mt-3 mb-0" t-esc="state.error"/>

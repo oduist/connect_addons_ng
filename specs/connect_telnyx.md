@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.4.15
+- **Version:** 19.0.1.4.16
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `nacl` (PyNaCl)
 - **Application:** False
@@ -13,8 +13,9 @@
 ## Overview
 
 Connect administrators can preview and confirm an account change from
-Telnyx Settings. Switching requires explicit confirmation and a successful
-copy of any provider-only recordings and voicemails. Odoo clears local
+Telnyx Settings. Switching or recovering mismatched provider links requires
+explicit confirmation. Odoo keeps existing audio attachments, retires
+remote-only playback links without downloading audio and clears local
 Telnyx configuration and user assignments, keeps communication history,
 syncs the new account once and leaves Auto Sync disabled. Key rotation skips
 the reset.
