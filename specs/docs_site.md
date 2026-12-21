@@ -11,7 +11,8 @@ content. See [build and release](../portal/README.md) and ADR-059.
 - `/changelog/` lists the published first-parent Git history with links to
   PRs and commits. Each module and integration has a `changelog/` page
   filtered by its current and former directories, including changes to
-  tests and documentation. Older package names remain visible in file lists.
+  tests and documentation. Paths are used only for filtering. Entries show
+  the title, date, PR when available and commit link.
   The home page, sidebar and search expose the history. The monthly summary
   comes from `docs/changelog.md` at `/highlights/`.
 - Each article URL uses the module, optional integration, audience and page

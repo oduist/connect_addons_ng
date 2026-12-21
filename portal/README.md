@@ -34,8 +34,8 @@ Build from a full clone with an up-to-date origin/19.0. Run
 `git fetch origin 19.0:refs/remotes/origin/19.0` first. The importer uses
 the merge base with HEAD so preview builds cannot announce unmerged changes.
 Git subjects supply PR numbers, with verified exceptions in history.mjs.
-Direct commits link to GitHub by SHA. File lists are scoped to the selected
-module. The expanded commit description covers the whole change.
+Direct commits link to GitHub by SHA. Changed paths select the module timeline at build time.
+Open the PR or commit on GitHub for the description and file diff.
 Edit docs/changelog.md for the separate monthly highlights.
 Run `node --test history.test.mjs` to check Git parsing and module attribution.
 

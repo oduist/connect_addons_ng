@@ -49,6 +49,9 @@ for (const [i, mod] of modules.entries()) {
   }
 }
 for (const [url, $] of documents) {
+  if (url.endsWith('/changelog/') && $('.change details, .change ul, .change a[href$="/files"]').length) {
+    errors.add(url + ' contains inline change details');
+  }
   for (const el of $('a[href],img[src]')) {
     const href = $(el).attr('href') ?? $(el).attr('src');
     const target = new URL(href, 'https://connect.docs.oduist.com' + url);

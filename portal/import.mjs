@@ -147,7 +147,6 @@ function page(slug, title, md) {
     ',body:' + id + '.default,toc:' + id + '.toc,structuredData:' + id + '.structuredData}}');
 }
 const history = readHistory();
-output('generated/history.json', json(Object.fromEntries(history.map(c => [c.sha, c]))));
 const directory = [];
 const roots = modules.filter(m => m.folder === m.root);
 
