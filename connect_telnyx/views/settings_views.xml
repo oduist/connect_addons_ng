@@ -20,7 +20,7 @@
                                             <a href="https://portal.telnyx.com/" target="_blank">your Mission Control Portal</a>
                                         </strong></small>
                                     </div>
-                                    <field name="telnyx_auto_sync" groups="base.group_no_one"/>
+                                    <field name="telnyx_auto_sync" groups="connect.group_admin" string="Auto Sync"/>
                                     <field name="display_telnyx_api_key" string="API Key" password="1"/>
                                     <field name="telnyx_public_key" string="Public Key"
                                            help="The Ed25519 public key from Mission Control (Account &gt; Keys &amp; Credentials &gt; Public Key), used to verify webhook signatures."/>
@@ -28,6 +28,9 @@
                                            help="The TeXML Account SID (your Telnyx account ID) from Mission Control. Required for click-to-call."/>
                                     <button colspan="2" name="telnyx_sync" type="object"
                                             string="SYNC TELNYX ACCOUNT" class="btn btn-primary"/>
+                                    <button colspan="2" name="action_change_telnyx_account" type="object"
+                                            groups="connect.group_admin" string="Change Telnyx Account"
+                                            class="btn btn-secondary" icon="fa-exchange"/>
                                 </group>
                                 <group string="Balance">
                                     <field name="telnyx_balance" string="Current Balance" readonly="1"/>

@@ -1170,6 +1170,8 @@ class TelnyxAIAssistant(models.Model):
                     self._ensure_summary_group()
                     rec._update_remote()
             except Exception as e:
+                if self.env.context.get("telnyx_switch_account"):
+                    raise
                 logger.warning(
                     "AI assistant '%s' (model %s) push failed: %s",
                     rec.name, rec.model or "default", e)

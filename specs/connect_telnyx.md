@@ -4,13 +4,21 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.4.9
+- **Version:** 19.0.1.4.15
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `nacl` (PyNaCl)
 - **Application:** False
 - **License:** Other proprietary
 
 ## Overview
+
+Connect administrators can preview and confirm an account change from
+Telnyx Settings. Switching requires explicit confirmation and a successful
+copy of any provider-only recordings and voicemails. Odoo clears local
+Telnyx configuration and user assignments, keeps communication history,
+syncs the new account once and leaves Auto Sync disabled. Key rotation skips
+the reset.
+See [account setup](../connect_telnyx/docs/admin/telnyx-setup.md).
 
 The `connect_telnyx` module extends the core `connect` module with
 Telnyx-specific functionality, structurally mirroring `connect_twilio`

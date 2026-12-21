@@ -82,6 +82,8 @@ class Call(models.Model):
         string='Telnyx Price Fetched', default=False, readonly=True,
         help='Indicates if call price has been fetched from Telnyx detail records'
     )
+    telnyx_voicemail_audio = fields.Binary(
+        string='Saved Telnyx Voicemail', attachment=True, readonly=True, copy=False)
     telnyx_voicemail_recording_id = fields.Char(
         string='Telnyx Voicemail Recording ID', readonly=True, copy=False,
         help='Telnyx recording resource of the voicemail. Its download links '
@@ -209,6 +211,9 @@ class Call(models.Model):
         return super()._get_voicemail_src(proxy_recordings)
 
     def _get_voicemail_download_url(self):
+        if (self.voicemail_url or '').startswith('/web/content?model=connect.call&'):
+            # Saved voicemails are served by Odoo under the call's access rules.
+            return False
         if not self.telnyx_voicemail_recording_id:
             return super()._get_voicemail_download_url()
         try:

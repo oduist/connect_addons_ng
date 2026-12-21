@@ -141,3 +141,21 @@ decided up front:
 - Live verification against a real Telnyx account (TeXML signature
   format, subdomain routing, credential JWT) is required before release;
   install-level and UI-level checks run in the oduflow environment.
+
+## Account changes
+
+Use a two-step client dialog on the existing administrator settings model.
+Pending credentials stay out of wizard rows, action parameters and URLs.
+Both requests check the Connect administrator group before reading secrets.
+The first request performs read-only discovery. The second checks the
+inventory again under the settings lock before making changes.
+
+Account identity determines whether to clear the configuration. A key
+rotation skips the reset. A different account requires explicit confirmation
+and a successful local copy of provider-only call recordings and voicemails.
+Disable Auto Sync and clear the old key before unlinking local configuration,
+including archived rows. The same number can belong to a different owner
+and must start with no old routes. Keep the shared ledger and user records.
+Reinstall the module's default TeXML applications, sync the new account once
+and leave Auto Sync off. Database rollback cannot undo objects already
+created on the new account, so report that distinction on failure.

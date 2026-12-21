@@ -430,14 +430,15 @@ class Settings(models.Model):
 
     @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
-                           timeout=20):
+                           timeout=20, *, api_key=None):
         """Call Telnyx v2 endpoints not consistently exposed by SDK releases.
 
         The account key never appears in error messages or debug output.  The
         returned value is the decoded JSON body; callers normalize the few
         endpoints that wrap their result in ``data`` themselves.
         """
-        api_key = self.sudo().get_param("telnyx_api_key")
+        if api_key is None:
+            api_key = self.sudo().get_param("telnyx_api_key")
         if not api_key:
             raise ValidationError("Set Telnyx API key first!")
         url = urljoin(TELNYX_API_BASE, path.lstrip("/"))
@@ -500,6 +501,12 @@ class Settings(models.Model):
         return urls.get('mp3') or urls.get('wav') or ''
 
     def telnyx_sync(self):
+        self._sync_telnyx_account()
+
+    def _sync_telnyx_account(self, inventory=None):
+        # The account wizard supplies a freshly verified inventory. Reuse it
+        # for both number routes and caller IDs so the preview is authoritative.
+        warnings = []
         if not self.sudo().get_param("telnyx_api_key"):
             raise ValidationError("You must set the Telnyx API key!")
         api_url_check = self.check_api_url()
@@ -511,19 +518,26 @@ class Settings(models.Model):
             except Exception as e:
                 # Click-to-call needs it, the rest of the sync does not.
                 logger.warning('Cannot resolve the Telnyx account SID: %s', e)
-            self._ensure_telnyx_outbound_voice_profile()
+            profile = self._ensure_telnyx_outbound_voice_profile()
+            if inventory is not None and not profile:
+                raise ValidationError(self.env._("Unable to configure the outbound voice profile."))
             self._ensure_telnyx_messaging_profile()
             try:
                 self._sync_telnyx_tts_voices()
             except Exception as e:
+                warnings.append("Voice catalog")
                 logger.warning(
                     "Cannot refresh the Telnyx TTS voice catalog: %s", e)
             # Checked after the numbers are known, at the end of the sync.
             self.env["connect.telnyx.texml"].sync()
             self.env["connect.telnyx.ai_assistant"].sync()
             self.env["connect.telnyx.domain"].sync()
-            self.env["connect.telnyx.number"].sync()
-            self.env["connect.telnyx.outgoing_callerid"].sync()
+            if inventory is None:
+                self.env["connect.telnyx.number"].sync()
+                self.env["connect.telnyx.outgoing_callerid"].sync()
+            else:
+                self.env["connect.telnyx.number"]._sync_numbers(inventory)
+                self.env["connect.telnyx.outgoing_callerid"]._sync_numbers(inventory)
             # WhatsApp/RCS onboarding is optional on the Telnyx account —
             # keep their sync failures non-fatal (ADR-033).
             for model, title in [
@@ -532,15 +546,20 @@ class Settings(models.Model):
                 ("connect.telnyx.rcs_agent", "RCS Agents"),
             ]:
                 try:
-                    self.env[model].sync()
+                    with self.env.cr.savepoint():
+                        self.env[model].sync()
                 except Exception as e:
+                    warnings.append(title)
                     logger.warning('%s sync failed: %s', title, e)
                     self.connect_notify(
                         "{} sync failed: {}".format(title, e),
                         title="Sync Warning", warning=True, sticky=True)
-            self._check_telnyx_outbound_destinations()
-            self.connect_notify(
-                "Telnyx account synced successfully", title="Sync Complete")
+            if not self._check_telnyx_outbound_destinations():
+                warnings.append("Outbound destinations")
+            if inventory is None:
+                self.connect_notify(
+                    "Telnyx account synced successfully", title="Sync Complete")
+            return warnings
         except ValidationError:
             raise
         except Exception as e:
@@ -614,6 +633,8 @@ class Settings(models.Model):
         except Exception as e:
             # Attaching the profile is what enables outbound calls, but a
             # resource is still worth creating without it.
+            if self.env.context.get('telnyx_switch_account'):
+                raise
             logger.warning(
                 'Cannot resolve the Telnyx outbound voice profile: %s', e)
             return False
@@ -638,7 +659,9 @@ class Settings(models.Model):
             logger.warning('Cannot read the outbound voice profile: %s', e)
             return False
         destinations = ', '.join(profile.get('whitelisted_destinations') or [])
-        self.sudo().set_param('telnyx_outbound_destinations', destinations)
+        # Reading a new profile must never PATCH its destination restrictions.
+        self.sudo().with_context(skip_protected_fields=True).set_param(
+            'telnyx_outbound_destinations', destinations)
         return destinations
 
     def _push_telnyx_outbound_destinations(self, destinations):

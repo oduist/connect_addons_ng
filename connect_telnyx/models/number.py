@@ -18,6 +18,7 @@ class Number(models.Model):
     _order = 'phone_number'
 
     phone_number = fields.Char(required=True)
+    active = fields.Boolean(default=True)
     friendly_name = fields.Char()
     destination = fields.Selection(selection=[
         ('user', 'User'),
@@ -120,18 +121,30 @@ class Number(models.Model):
         res = super().write(vals)
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return res
-        client = self.env['connect.settings'].get_telnyx_client()
-        for rec in self:
-            if not self.env.context.get('skip_telnyx_sync'):
+        if not self.env.context.get('skip_telnyx_sync'):
+            client = self.env['connect.settings'].get_telnyx_client()
+            for rec in self.filtered('sid'):
                 rec.update_telnyx_number(client)
         return res
 
     @api.model
     def sync(self):
         client = self.env['connect.settings'].get_telnyx_client()
-        numbers = list(client.phone_numbers.list())
+        self._sync_numbers(list(client.phone_numbers.list()))
+
+    def _sync_numbers(self, numbers):
+        client = self.env['connect.settings'].get_telnyx_client()
         for number in numbers:
-            rec = self.search([('sid', '=', number.id)])
+            rec = self.with_context(active_test=False).search([('sid', '=', number.id)])
+            if rec and not rec.active:
+                # Respect a manual archive. The provider still owns the number.
+                continue
+            if not rec:
+                rec = self.with_context(active_test=False).search([
+                    ('phone_number', '=', number.phone_number), ('sid', '=', False),
+                ], limit=1)
+                if rec:
+                    rec.with_context(skip_telnyx_sync=True).write({'sid': number.id, 'active': True})
             if not rec:
                 rec = self.with_context(skip_telnyx_sync=True).create(
                     {
@@ -162,7 +175,13 @@ class Number(models.Model):
                     [k.phone_number for k in numbers_to_remove]
                 )
             )
-            numbers_to_remove.unlink()
+            if self.env.context.get('telnyx_switch_account'):
+                # Even a same-account sync can find a number that was ported out.
+                numbers_to_remove.with_context(skip_telnyx_sync=True).write({
+                    'active': False, 'sid': False,
+                })
+            else:
+                numbers_to_remove.unlink()
             self.env['connect.settings'].connect_notify(
                 title="Telnyx Sync",
                 warning=True,

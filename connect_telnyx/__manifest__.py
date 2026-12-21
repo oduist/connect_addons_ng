@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx',
-    'version': '19.0.1.4.14',
+    'version': '19.0.1.4.15',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Telnyx integration for Oduist Connect',
@@ -43,6 +43,7 @@
             'connect_telnyx/static/src/services/actions/*',
             'connect_telnyx/static/src/services/mail/*',
             'connect_telnyx/static/src/widgets/voice_field/*',
+            'connect_telnyx/static/src/account_change/*',
         ],
     },
     'post_init_hook': 'post_init_hook',
