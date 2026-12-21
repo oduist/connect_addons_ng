@@ -5,6 +5,10 @@ copyright: Copyright &copy; Oduist OÜ
 
 docs_dir: docs
 
+plugins:
+  - search
+  - monorepo
+
 theme:
   name: material
   custom_dir: docs/overrides
@@ -58,6 +62,12 @@ nav:
       - Working Schedules: admin/working-schedule.md
       - Security: admin/security.md
       - SIP Firewall: admin/firewall.md
+  - Telnyx: '!include ./connect_telnyx/mkdocs.yml'
+  - Telnyx Calendar: '!include ./connect_calendar_telnyx/mkdocs.yml'
+  - Telnyx Sales: '!include ./connect_sale_telnyx/mkdocs.yml'
+  - Telnyx Inventory: '!include ./connect_sale_stock_telnyx/mkdocs.yml'
+  - CRM Telnyx Bridge: '!include ./connect_crm_telnyx/mkdocs.yml'
+  - CRM RCS Product Offers: '!include ./connect_crm_telnyx_product/mkdocs.yml'
   - User Guide:
       - Getting Started: user/getting-started.md
       - Making and Receiving Calls: user/calls.md
