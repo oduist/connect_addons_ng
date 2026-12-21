@@ -120,28 +120,22 @@ class TestTelnyxAgenda(TelnyxTestCommon):
         if 'tasks' not in self.contact._connect_document_types():
             return
         self._grant_group(self.user, 'project.group_project_user')
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True) as entitled:
-            self.assertTrue(self.plan()['can_create_task'])
-            self.assertEqual(self.agenda.telnyx_agenda_task(*args), {
-                'model': 'project.task', 'context': {'default_partner_id': self.contact.id},
-            })
-            with self.assertRaises(AccessError):
-                self.agenda.with_user(self.peer.user).telnyx_agenda_task(*args)
-            with self.assertRaises(AccessError):
-                self.agenda.telnyx_agenda_task(self.row.id, revision, call_id + 1)
-            entitled.return_value = False
-            self.assertFalse(self.plan()['can_create_task'])
-            with self.assertRaises(AccessError):
-                self.agenda.telnyx_agenda_task(*args)
-            entitled.return_value = True
-            call.write({'status': 'busy'})
-            self.assertFalse(self.plan()['can_create_task'])
-            with self.assertRaises(AccessError):
-                self.agenda.telnyx_agenda_task(*args)
-            call.write({'status': 'completed', 'partner': self.peer.user.partner_id.id})
-            self.assertFalse(self.plan()['can_create_task'])
-            with self.assertRaises(AccessError):
-                self.agenda.telnyx_agenda_task(*args)
+        self.assertTrue(self.plan()['can_create_task'])
+        self.assertEqual(self.agenda.telnyx_agenda_task(*args), {
+            'model': 'project.task', 'context': {'default_partner_id': self.contact.id},
+        })
+        with self.assertRaises(AccessError):
+            self.agenda.with_user(self.peer.user).telnyx_agenda_task(*args)
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_task(self.row.id, revision, call_id + 1)
+        call.write({'status': 'busy'})
+        self.assertFalse(self.plan()['can_create_task'])
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_task(*args)
+        call.write({'status': 'completed', 'partner': self.peer.user.partner_id.id})
+        self.assertFalse(self.plan()['can_create_task'])
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_task(*args)
 
     def test_task_rechecks_customer_even_when_the_number_is_unchanged(self):
         revision = self.plan()['revision']

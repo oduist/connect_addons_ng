@@ -8,8 +8,7 @@
 - **Depends:** `connect_memory`, `sale`, `account`
 - **Python deps:** none
 - **Application:** False
-- **License:** Other proprietary
-- **post_init_hook:** `post_init_hook` (starts the trial clock, refreshes the Connect license)
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -19,11 +18,9 @@ contract. It captures sale-order lifecycle, posted invoices/refunds, customer
 payments, and an hourly per-customer payment-behavior digest. Like the base
 module, **capture never breaks the host operation** — every path snapshots
 before `super()` and wraps emission in `try/except` — and every emit goes through
-`connect.memory.mixin._memory_emit(..., module="connect_memory_sale")`, so it is
-gated by the master switch and its own Connect license.
+`connect.memory.mixin._memory_emit(...)`, so it is
+gated by the master switch.
 
-Registers `"connect_memory_sale"` in
-`odoo.addons.connect.models.license.ODUIST_MODULES`.
 
 All events use `sensitivity="financial"` and `domain` in (`sale`, `account`).
 

@@ -44,7 +44,6 @@ class TestTelnyxVoiceCheck(TelnyxTestCommon, HttpCase):
 
     def setUp(self):
         super().setUp()
-        self.startPatcher(patch.object(type(self.env['oduist.license']), 'check_license', return_value=True))
         self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request',
                                                   side_effect=AssertionError('unexpected API')))
         self.key = {'provider': 'telnyx', 'rtc_id': str(uuid4())}

@@ -12,13 +12,10 @@ from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from telnyx import Telnyx
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
 from .texml_response import pretty_xml
-
-ODUIST_MODULES.append('connect_telnyx')
 
 
 logger = logging.getLogger(__name__)
@@ -915,7 +912,6 @@ class Settings(models.Model):
             company = self.env.company
         if company and (company not in self.env.companies or company not in user.sudo().company_ids):
             raise AccessError('Select a phone and document in an active company of the employee.')
-        self.env["oduist.license"].check_license("connect", silent=False)
         account_sid = self._ensure_telnyx_account_sid()
         if not account_sid:
             raise ValidationError(

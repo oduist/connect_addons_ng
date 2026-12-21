@@ -48,7 +48,7 @@ class MemoryBackfill(models.Model):
     def _process_batch(self):
         self.ensure_one()
         mixin = self.env["connect.memory.mixin"]
-        if self.state != "running" or not mixin._memory_enabled() or not mixin._memory_license_ok():
+        if self.state != "running" or not mixin._memory_enabled():
             return 0
         messages = self.env["mail.message"].search(
             self._message_domain() + [("id", ">", self.last_message_id)],

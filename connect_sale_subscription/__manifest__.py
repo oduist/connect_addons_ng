@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Subscriptions',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Phone',
     'summary': 'Open recurring orders for the selected customer from a Connect phone',
     'author': 'Oduist',

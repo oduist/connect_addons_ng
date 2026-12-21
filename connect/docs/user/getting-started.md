@@ -4,8 +4,6 @@
 
 Your Connect administrator creates a PBX user account for you. Once set up, you'll see a **phone icon** in the Odoo top navigation bar — this is your phone widget.
 
-On a narrow screen, the trial badge shows the remaining days in a short
-label so the phone controls and account menu stay within reach.
 
 ## Phone Widget
 

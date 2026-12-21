@@ -55,8 +55,7 @@ class TestWhatsAppCalling(TelnyxTestCommon):
         for obj, method, kwargs in [
                 (type(self.settings), '_telnyx_api_request', {'side_effect': self.telnyx}),
                 (type(self.settings), '_telnyx_check_binding', {'return_value': True}),
-                (type(self.settings), 'get_telnyx_client', {'return_value': object()}),
-                (type(self.env['oduist.license']), 'check_license', {'return_value': True})]:
+                (type(self.settings), 'get_telnyx_client', {'return_value': object()})]:
             p = patch.object(obj, method, **kwargs)
             p.start()
             self.addCleanup(p.stop)

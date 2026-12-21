@@ -1,7 +1,6 @@
 import logging
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -24,8 +23,6 @@ class SaleCall(models.Model):
 
     def _match_call_records(self):
         super()._match_call_records()
-        if not self.env['oduist.license'].check_license('connect_sale', silent=True):
-            return
         call = self
         try:
             if not call.sale_order and call.partner:
@@ -39,8 +36,6 @@ class SaleCall(models.Model):
 
     def create_sale_order_button(self):
         self.ensure_one()
-        if not self.env['oduist.license'].check_license('connect_sale', silent=True):
-            raise ValidationError('Connect Sale license is not activated!')
         context = {'connect_call_id': self.id, 'default_partner_id': self.partner.id}
         if not self.sale_order and self.partner:
             order = self.env['sale.order'].get_order_by_partner(self.partner)
@@ -67,8 +62,6 @@ class SaleCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_sale', silent=True):
-            return targets
         record = self.sale_order
         if record:
             targets.append(record)

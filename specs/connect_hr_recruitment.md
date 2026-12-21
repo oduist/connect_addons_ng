@@ -6,6 +6,6 @@ are `connect_hr` and `hr_recruitment`. No new models or access grants. The
 `hr.applicant.partner_id` for applications for the selected contact.
 It pre-fills `default_partner_name` when starting an application, without searching by a private phone number.
 
-See ADR-076 for filters, record rules, bridge entitlement and creation.
+See ADR-076 for filters, record rules and creation.
 The installed application's form enforces all required fields and access
 on save.

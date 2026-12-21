@@ -117,7 +117,7 @@ class TestCall(ConnectTestCommon):
             technical_direction='inbound',
             status='ringing',
         )
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             call_id = self.env['connect.call'].process_call_event(channel)
         self.assertTrue(call_id)
         self.assertTrue(channel.call)
@@ -125,8 +125,7 @@ class TestCall(ConnectTestCommon):
 
     def test_process_call_event_no_channel(self):
         """Test process_call_event returns False with no channel."""
-        with self.mock_license_check():
-            result = self.env['connect.call'].process_call_event(None)
+        result = self.env['connect.call'].process_call_event(None)
         self.assertFalse(result)
 
     def test_process_call_event_links_parent(self):
@@ -136,7 +135,7 @@ class TestCall(ConnectTestCommon):
             technical_direction='inbound',
             status='ringing',
         )
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(parent)
 
         child = self._create_channel(
@@ -146,7 +145,7 @@ class TestCall(ConnectTestCommon):
             parent_channel=parent.id,
         )
         child.parent_channel = parent
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(child)
         self.assertEqual(child.call.id, parent.call.id)
 
@@ -154,7 +153,7 @@ class TestCall(ConnectTestCommon):
         root = self._create_channel('incomplete-root', status='completed', duration=7)
         child = self._create_channel('incomplete-child', status='busy', parent_channel=root.id)
         calls = self.env['connect.call']
-        with self.mock_license_check(), self.mock_connect_reload_view(), \
+        with self.mock_connect_reload_view(), \
                 patch.object(type(root), '_ready_for_registration', autospec=True,
                              side_effect=lambda leg: leg != root), \
                 patch.object(type(calls), '_match_call_records') as match, \
@@ -171,7 +170,7 @@ class TestCall(ConnectTestCommon):
         """Test error data is stored on the call."""
         channel = self._create_channel('err1', technical_direction='inbound', status='failed')
         error = {'error_code': '404', 'error_message': 'Not found'}
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(channel, error_data=error)
         self.assertTrue(channel.call.has_error)
         self.assertEqual(channel.call.error_code, '404')
@@ -208,7 +207,7 @@ class TestCall(ConnectTestCommon):
         child = self._create_channel('answered', status='completed',
                                      parent_channel=parent.id, called_pbx_user=agent.id)
         canceled = self._create_channel('canceled', status='canceled', parent_channel=parent.id)
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             for leg in (parent, child, canceled):
                 self.env['connect.call'].process_call_event(leg)
         self.assertEqual(parent.call.status, 'completed')
@@ -218,7 +217,7 @@ class TestCall(ConnectTestCommon):
         parent = self._create_channel('parallel-parent', status='in-progress')
         phone = self._create_channel('parallel-phone', status='ringing', parent_channel=parent.id)
         sibling = self._create_channel('parallel-sibling', status='busy', parent_channel=parent.id)
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             for leg in (parent, phone, sibling):
                 self.env['connect.call'].process_call_event(leg)
             self.assertEqual(parent.call.status, 'ringing')
@@ -234,7 +233,7 @@ class TestCall(ConnectTestCommon):
         phone = self._create_channel('early-child', status='in-progress', duration=1)
         parent = self._create_channel('later-parent', status='completed', duration=32)
         phone.parent_channel = parent
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             calls = self.env['connect.call']
             calls.process_call_event(parent)
             for status in ('ringing', 'in-progress', 'completed'):

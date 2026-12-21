@@ -27,17 +27,16 @@ class TestAutoCreateLead(ConnectCrmTestCommon):
         params = dict(phone=call.caller, user_id=False)
         shared = self._create_lead(**params, company_id=False)
         foreign = self._create_lead(**params, company_id=self.env.company.id)
-        with self.mock_license_check():
-            action = call.create_lead_button()
-            self.assertFalse(action['res_id'])
-            self.assertEqual(action['context']['default_company_id'], office.id)
-            for other in (shared, foreign):
-                with self.assertRaises(ValidationError), self.env.cr.savepoint():
-                    call.lead = other.id
-            own = self._create_lead(**params, company_id=office.id)
-            self._create_lead(**params, company_id=False)
-            call._match_call_records()
-            self.assertEqual(call.lead, own)
+        action = call.create_lead_button()
+        self.assertFalse(action['res_id'])
+        self.assertEqual(action['context']['default_company_id'], office.id)
+        for other in (shared, foreign):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                call.lead = other.id
+        own = self._create_lead(**params, company_id=office.id)
+        self._create_lead(**params, company_id=False)
+        call._match_call_records()
+        self.assertEqual(call.lead, own)
 
     def test_incoming_answered_unknown_caller_creates_lead(self):
         self._set_autocreate_flags(

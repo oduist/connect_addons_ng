@@ -106,8 +106,7 @@ class TestTelnyxVoiceEvents(TelnyxTestCommon):
             self.assertFalse(queue._roster().telnyx_reserved_call)
 
     def test_captured_progress_and_reordered_end(self):
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(self.calls), 'register_call'), \
+        with patch.object(type(self.calls), 'register_call'), \
                 patch.object(type(self.env['connect.channel']), 'telnyx_connect_notify'), \
                 patch.object(type(self.agents[1]), '_telnyx_registration_status',
                              return_value={'registered': True}):

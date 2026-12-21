@@ -46,8 +46,7 @@ class TestTelnyxSmsProfile(TelnyxTestCommon):
         self.ignore = False
         for model, method, kwargs in [
                 (Settings, '_telnyx_api_request', {'side_effect': self.provider}),
-                (type(self.settings), '_telnyx_check_binding', {'return_value': True}),
-                (type(self.env['oduist.license']), 'check_license', {'return_value': True})]:
+                (type(self.settings), '_telnyx_check_binding', {'return_value': True})]:
             obj = patch.object(model, method, **kwargs)
             obj.start()
             self.addCleanup(obj.stop)

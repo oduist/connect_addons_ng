@@ -75,9 +75,3 @@ class ConnectController(http.Controller):
         res.make_conditional(http.request.httprequest.environ, accept_ranges=True,
                              complete_length=len(response.content))
         return res
-
-    @http.route('/connect/<string:uid>/', methods=['GET', 'POST'], type='http',
-                auth='public', csrf=False)
-    def health_check(self, uid):
-        instance_uid = http.request.env['connect.settings'].sudo().get_param('instance_uid')
-        return "True" if uid == instance_uid else "False"

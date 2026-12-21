@@ -8,10 +8,8 @@ import requests
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS, debug, strip_number
 
-ODUIST_MODULES.append('connect_asterisk')
 
 # Mask the agent token the same way the core module masks openai_api_key.
 if "display_asterisk_agent_token" not in PROTECTED_FIELDS:
@@ -330,7 +328,6 @@ class Settings(models.Model):
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
         if not self.sudo().get_param("asterisk_enabled"):
             raise ValidationError("Asterisk is disabled.")
-        self.env["oduist.license"].check_license("connect", silent=False)
         number = strip_number(number)
         if not number:
             raise ValidationError("No number to dial!")

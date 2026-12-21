@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Oduist Connect Book',
-    'version': '19.0.1.0.1',
+    'version': '19.0.1.0.2',
     'category': 'Phone',
     'summary': 'Read the Connect documentation inside Odoo',
     'author': 'Oduist',

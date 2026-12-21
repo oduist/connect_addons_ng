@@ -31,8 +31,6 @@ class CrmCall(models.Model):
 
     def _match_call_records(self):
         super()._match_call_records()
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return
         call = self
         try:
             if call.direction == 'incoming' and not call.source:
@@ -51,16 +49,15 @@ class CrmCall(models.Model):
             logger.exception('CRM call matching error:')
 
     def register_call(self, channel, params):
-        if self.env['oduist.license'].check_license('connect_crm', silent=True):
-            try:
-                with self.env.cr.savepoint():
-                    channel.call.sudo()._auto_create_lead()
-            except TransactionRollbackError:
-                # Entering the savepoint flushes pending call updates. A
-                # conflict there requires a fresh transaction from Odoo.
-                raise
-            except Exception:
-                logger.exception('Auto create lead error (handled):')
+        try:
+            with self.env.cr.savepoint():
+                channel.call.sudo()._auto_create_lead()
+        except TransactionRollbackError:
+            # Entering the savepoint flushes pending call updates. A
+            # conflict there requires a fresh transaction from Odoo.
+            raise
+        except Exception:
+            logger.exception('Auto create lead error (handled):')
         return super().register_call(channel, params)
 
     def _auto_create_lead(self):
@@ -144,7 +141,6 @@ class CrmCall(models.Model):
             return True
 
     def create_lead_button(self):
-        self.env['oduist.license'].check_license('connect_crm', silent=False)
         self.ensure_one()
         name_number = self.caller if self.direction == 'incoming' else self.called
         context = {
@@ -180,8 +176,6 @@ class CrmCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return targets
         record = self.lead
         if record:
             targets.append(record)

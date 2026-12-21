@@ -7,7 +7,7 @@ and vendor payments, and an hourly per-customer payment-behavior digest.
 
 The module holds **no configuration of its own**. Every event it produces is
 handed to `connect_memory` through
-`connect.memory.mixin._memory_emit(..., module="connect_memory_sale")`, which
+`connect.memory.mixin._memory_emit(...)`, which
 enqueues it on the shared **outbox** (`connect.memory.outbox`). An external
 memory engine (Hindsight / Cognee) pulls the outbox and pushes results back into
 the inbox — Odoo never calls the engine directly. See the **Memory** module
@@ -46,9 +46,6 @@ From `__manifest__.py`:
 | `account` | Host app for the `account.move` and `account.partial.reconcile` capture. |
 
 `application` is `False` — this is a bridge/domain add-on, not a standalone app.
-The module registers `connect_memory_sale` in Connect's licensed-module registry
-(`ODUIST_MODULES`), so it is enforced by its **own** Connect license; the
-`post_init_hook` starts the trial clock and refreshes the license at install.
 
 ## Prerequisites
 
@@ -57,9 +54,6 @@ The module registers `connect_memory_sale` in Connect's licensed-module registry
 - The **Memory master switch** turned on in the `connect_memory` settings
   (`memory_enabled`). While it is off, `_memory_enabled()` returns false and
   **nothing** is captured — every path checks it first.
-- A valid Connect license for `connect_memory_sale` (silent gate: a license
-  failure degrades to "allow" so capture never blocks the business operation,
-  but events are dropped when the license check returns false).
 - The external memory engine configured on the `connect_memory` side to drain the
   outbox. This module only produces events; it does not talk to the engine.
 

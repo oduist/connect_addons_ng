@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Recruitment',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Phone',
     'summary': 'Open applications for the selected contact from a Connect phone',
     'author': 'Oduist',

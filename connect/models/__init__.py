@@ -1,7 +1,5 @@
 from . import call
 from . import dashboard
-from . import ir_module_module
-from . import license
 from . import channel
 from . import debug
 from . import favorite

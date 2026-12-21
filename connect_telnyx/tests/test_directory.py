@@ -125,12 +125,11 @@ class TestTelnyxDirectory(TelnyxTestCommon):
     def test_native_document_actions_recheck_rules_and_creation_rights(self):
         from unittest.mock import patch
 
-        spec = {'bridge': 'connect', 'model': 'res.partner', 'link': 'parent_id',
+        spec = {'model': 'res.partner', 'link': 'parent_id',
                 'label': 'Contacts', 'sequence': 1}
         child = self.env['res.partner'].create({'name': 'Visible child', 'parent_id': self.contact.id})
         action = self.directory.telnyx_contact_action
-        with patch.object(type(self.contact), '_connect_document_types', return_value={'children': spec}), \
-                patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
+        with patch.object(type(self.contact), '_connect_document_types', return_value={'children': spec}):
             row, = self.directory.telnyx_number_card(self.number)['documents']
             self.assertEqual(set(row), {'key', 'count', 'create', 'label'})
             self.assertEqual(row['count'], 1)

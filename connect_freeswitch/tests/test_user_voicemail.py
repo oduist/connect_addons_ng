@@ -182,10 +182,6 @@ class TestVoicemailCdrLink(TransactionCase):
         }
 
         with patch.object(
-            type(self.env['oduist.license']),
-            'check_license',
-            return_value=True,
-        ), patch.object(
             type(self.env['connect.settings']),
             'connect_reload_view',
         ):

@@ -39,9 +39,6 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.fail_history = False
         self.history_result = {}
         self.enable_receipt_transactions()
-        check = patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)
-        check.start()
-        self.addCleanup(check.stop)
 
     def chat(self, sid, channel, sender):
         return {'id': sid, 'last_message_at': self.now.isoformat(), 'metadata': {
