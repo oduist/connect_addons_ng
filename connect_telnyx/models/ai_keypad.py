@@ -3,6 +3,7 @@ from datetime import timedelta
 import json
 import logging
 import re
+import secrets
 import uuid
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -22,6 +23,11 @@ UNAVAILABLE = {'ok': False, 'status': 'unavailable'}
 RING_SECONDS = 15
 DIGIT_SECONDS = 10
 PROMPT = 'An AI receptionist has a caller. Press 1 to take the call, or 2 to decline.'
+SPOKEN_CODES = dict(zip('3456789', ('three', 'four', 'five', 'six', 'seven', 'eight', 'nine')))
+VOICE_PROMPT = (
+    'An AI receptionist has a caller. Press one to accept or two to decline. '
+    'You can also say decline, or say accept followed by your code. Your code is %s.'
+)
 RETURN_MESSAGE = (
     'Final result of request_employee: unavailable. The check is over. This replaces the earlier '
     'asking result. Do not check again or ask the caller to wait. Your next words to the caller '
@@ -34,6 +40,29 @@ def _gpt_live(model):
     return isinstance(model, str) and model.strip().lower().split('/')[-1].startswith('gpt-live')
 
 
+def invitation_reply(params, code):
+    """Reduce a signed final Gather result to the same decision as one key."""
+    digit = params.get('Digits')
+    speech = params.get('SpeechResult')
+    if params.get('UnstableSpeechResult') or params.get('PartialResult'):
+        return None
+    if speech in (None, ''):
+        return digit if digit in ('1', '2') else None
+    if (digit not in (None, '') or not isinstance(code, str) or code not in SPOKEN_CODES
+            or not isinstance(speech, str) or len(speech) > 40 or not speech.isascii()):
+        return None
+    confidence = params.get('Confidence')
+    if (not isinstance(confidence, str) or not re.fullmatch(r'0\.\d{1,16}|1(?:\.0{1,16})?', confidence)
+            or float(confidence) < 0.85):
+        return None
+    phrase = speech.strip().lower().removesuffix('.')
+    if phrase == 'decline':
+        return '2'
+    if phrase in ('accept ' + code, 'accept ' + SPOKEN_CODES[code]):
+        return '1'
+    return None
+
+
 class Assistant(models.Model):
     _inherit = 'connect.telnyx.ai_assistant'
 
@@ -41,7 +70,16 @@ class Assistant(models.Model):
         groups=ASSISTANT_CONFIG,
         string='Confirm on the web phone keypad',
         help='Keep the caller with AI while a registered employee answers a private invitation. '
-             'Only pressing 1 allows a connection. Incoming calls on company numbers only.')
+             'Press 1 to connect. Incoming calls on company numbers only.')
+    keypad_voice_reply = fields.Boolean(
+        groups='connect.group_admin', copy=False, string='Allow a spoken reply on the private line',
+        help='Also let the employee say accept followed by the invitation code, or decline, in English. '
+             'Telnyx processes the employee reply and may charge for speech recognition.')
+
+    @api.constrains('keypad_acceptance', 'keypad_voice_reply')
+    def _check_keypad_voice_reply(self):
+        if any(a.keypad_voice_reply and not a.keypad_acceptance for a in self.sudo()):
+            raise ValidationError('Enable web phone keypad confirmation before allowing a spoken reply.')
 
     @api.constrains('keypad_acceptance', 'require_transfer_acceptance', 'imported', 'live_briefing', 'model')
     def _check_keypad_settings(self):
@@ -190,6 +228,7 @@ class Call(models.Model):
         data = {
             'account': account, 'root': sid, 'assistant': agent.id, 'version': agent.version_id,
             'company': number.routing_company_id.id, 'number': number.id,
+            'voice': agent.keypad_voice_reply,
             'choices': {str(i): key for i, key in enumerate(choices, start=1)},
         }
         if self.telnyx_keypad_data and self.telnyx_keypad_data != data:
@@ -226,11 +265,16 @@ class Call(models.Model):
     def _keypad_limit(self):
         return min(14400, int(self.env['connect.settings'].get_param('call_duration_limit') or 3600))
 
-    def _keypad_prompt(self):
+    def _keypad_prompt(self, code=None):
         response = VoiceResponse()
         url = self._keypad_url('decision')
-        gather = response.append(Gather(input='dtmf', numDigits=1, timeout=DIGIT_SECONDS, action=url, method='POST'))
-        gather.say(PROMPT)
+        options = dict(numDigits=1, timeout=DIGIT_SECONDS, action=url, method='POST')
+        if code:
+            # Start recognition only after the announcement, never on our own voice.
+            response.say(VOICE_PROMPT % SPOKEN_CODES[code])
+            response.append(Gather(input='dtmf speech', language='en-US', speechTimeout=2, **options))
+        else:
+            response.append(Gather(input='dtmf', **options)).say(PROMPT)
         response.redirect(url, method='POST')
         return self.env['connect.settings'].telnyx_apply_system_voice(str(response))
 
@@ -257,9 +301,13 @@ class Call(models.Model):
                     or (status.get('registered') is not True and status.get('sip_registration_status') != 'registered')):
                 raise ValidationError('The web phone is not registered.')
             target = employee._telnyx_credential_uri(employee.telnyx_client_username)
+            code = None
+            if data.get('voice') and self.telnyx_ai_assistant.keypad_voice_reply:
+                code = secrets.choice(tuple(SPOKEN_CODES))
+                data = dict(data, speech_code=code)
             payload = {
                 'From': number.phone_number, 'To': target, 'ApplicationSid': app.sid,
-                'Timeout': RING_SECONDS, 'TimeLimit': self._keypad_limit(), 'Texml': self._keypad_prompt(),
+                'Timeout': RING_SECONDS, 'TimeLimit': self._keypad_limit(), 'Texml': self._keypad_prompt(code),
                 'StatusCallback': self._keypad_url('status'), 'StatusCallbackMethod': 'POST',
                 'StatusCallbackEvent': 'completed',
             }
@@ -426,7 +474,8 @@ class Call(models.Model):
             # TeXML Gather callbacks can omit CallStatus. The signed leg,
             # account, active invitation and deadline still have to match.
             if stage == 'decision' and params.get('CallStatus') in (None, 'in-progress'):
-                return self._keypad_decision(params.get('Digits'))
+                code = data.get('speech_code') if self.telnyx_ai_assistant.keypad_voice_reply else None
+                return self._keypad_decision(invitation_reply(params, code))
             if stage == 'status' and params.get('CallStatus') in CALL_END_STATUSES:
                 if self.telnyx_keypad_state in PENDING:
                     outcome = {'busy': 'busy', 'failed': 'unavailable'}.get(params['CallStatus'], 'unanswered')

@@ -180,6 +180,19 @@ acceptance. The invitation and conference can add Telnyx charges. Odoo
 requests no recording of either. Review the assistant's own recording
 policy separately.
 
+For an English voice alternative, enable **Allow a spoken reply on the
+private line** and save. This local option defaults to off. The employee
+waits for the prompt to finish, then says **accept** followed by the
+announced digit, or **decline**. The keypad remains available. Use a single
+method per invitation. A wrong code, unclear speech or simultaneous speech
+and keypad input leaves the caller with AI. Clear the spoken option before
+turning off keypad confirmation.
+
+Telnyx processes the employee's reply on the private line and may charge
+for speech recognition. Odoo discards the reply after evaluating it.
+Test the prompt and the caller's audio after acceptance, refusal and silence
+before assigning a production number.
+
 On refusal, no answer or silence, the caller stays on the original AI line.
 Odoo sends a fixed instruction to offer a message without disclosing the
 employee's decision. For diagnostics, open the call's **Telnyx** tab and

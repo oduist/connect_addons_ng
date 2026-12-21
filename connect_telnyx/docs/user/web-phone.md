@@ -32,6 +32,12 @@ before speaking or trying again.
 
 ## Accept a call from an assistant
 
+If the private invitation gives you a code, wait until the prompt ends.
+Say **accept** followed by that digit in English. For example, say
+**accept seven** for code 7. Say **decline** to refuse. A simple “yes”
+leaves the caller with the assistant. You can use the keypad instead.
+Choose one method and avoid sharing personal details in your reply.
+
 If you hear an invitation to press a key, open the web phone keypad.
 Press **1** to take the call or **2** to decline. You have 10 seconds
 after the prompt. Answering the phone alone keeps the caller with the
@@ -574,10 +580,10 @@ The standard call form keeps AI results on the **Telnyx** tab.
 In **AI Call Quality**, filter by loops, errors, timeouts, unlinked assistants or failed tasks.
 Group by version or enable **Version** in the list's column selector.
 
-**AI handoff** means the receptionist passed the conversation to an AI
-specialist. The report covers the entire call. **Version** identifies the
-last assistant. When a transcript is available, read from the top and look
-for **SPECIALIST** to see where the second assistant began speaking.
+Use **AI handoffs** to find calls passed to an AI specialist. The report
+covers the entire call. **Version** identifies the last assistant.
+When a transcript is available, look for **SPECIALIST** to see where the
+second assistant began speaking.
 
 **First** shows time to first speech. P50 (median) and P95
 measure response time in milliseconds within one call. A high P95 can

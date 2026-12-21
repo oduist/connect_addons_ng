@@ -172,7 +172,7 @@ class AIReport(models.Model):
                                               else self.env._('Unlinked') if call.telnyx_quality_at else False)
             if call.telnyx_ai_handoff:
                 call.telnyx_quality_assistant = self.env._(
-                    '%s · AI handoff', call.telnyx_quality_assistant or self.env._('Unlinked'))
+                    'AI handoff · %s', call.telnyx_quality_assistant or self.env._('Unlinked'))
             call.telnyx_quality_ending = labels.get(call.telnyx_ai_end_reason, call.telnyx_ai_end_reason)
 
     @api.model_create_multi

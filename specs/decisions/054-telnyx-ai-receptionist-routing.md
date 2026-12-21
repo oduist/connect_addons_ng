@@ -200,8 +200,8 @@ per caller leg. A second attempt needs a new call.
 
 Use the existing call for private state and a dedicated signed TeXML
 callback for the invitation. A separate, unrecorded browser call asks
-for a single digit without disclosing any caller details. Only 1 on that
-leg within its deadline permits a handoff. A rejection, silence or failure
+for a single digit without disclosing any caller details. By default only
+1 on that leg within its deadline permits a handoff. A rejection, silence or failure
 leaves the conversation in place. Inject a fixed system update into that
 same live assistant, never employee speech or a fabricated customer turn.
 See [Add Messages](https://developers.telnyx.com/docs/inference/ai-assistants/async-tools).
@@ -217,6 +217,23 @@ Keep the assistant's write authority suspended from the redirect through
 confirmation even when the customer line itself stays active. TeXML may
 replace the assistant without a conversation end event. Retain the minimum
 charge references described in ADR-073 after clearing the active offer.
+
+### Optional spoken reply on the private leg
+
+The second live pilot reproduced the loss of caller audio after both a
+native refusal and a native timeout. Keep the two-party invitation with
+its signed decision callback. Administrators may opt into speech on the
+employee leg only, alongside the existing keys. The extra recognition
+can incur charges. Never enable it as a side effect of upgrading.
+
+Use the [TeXML Gather](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/gather)
+final result. Ask for the word “accept” followed by a fresh digit on
+this invitation. This is a deliberate response check, not authentication.
+Keep the prompt outside speech capture. A generic yes, a partial result,
+uncertain recognition, conflicting inputs or an incorrect code cannot
+authorize the bridge. Do not retain employee speech or pass it to the
+assistant. Existing signed account, call, live employee, deadline, and
+participant checks remain in force. No new webhook or access group.
 
 The employee phone leg has no independent ledger row. Attribute the
 original call to the employee only after the signed customer join or

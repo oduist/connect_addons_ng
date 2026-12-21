@@ -192,9 +192,18 @@ Use the receiving number as caller ID. The private invitation uses a
 Redirect. Reject unsolicited choices or a second invitation.
 
 The signed POST endpoint `/telnyx/webhook/keypad/<call_id>/<stage>`
-handles `decision`, `status` and `conference`. Only 1 on the bound employee
-leg permits joining a unique two-person conference. The employee join
+handles `decision`, `status` and `conference`. By default only 1 on the bound
+employee leg permits joining a unique two-person conference. The employee join
 authorizes one TeXML replacement, the customer's join confirms transfer.
+An administrator may set `keypad_voice_reply` locally. Require keypad
+confirmation and snapshot permission at offer time. Speak a fresh digit
+on the employee line before starting a combined DTMF and en-US speech
+Gather. `invitation_reply` accepts only the word "accept" plus that digit
+(numeral or English word), or "decline". Reject partial and mixed results
+and require a [final speech confidence](https://developers.telnyx.com/api-reference/callbacks/texml-gather)
+of at least 0.85. Only the decision enters the existing bridge state
+machine. Never store the employee transcript.
+
 Refusal or silence invokes `ai_assistant_add_messages` with a fixed system
 message and `trigger_response` on the live customer leg. Keep the final
 `telnyx_keypad_state` and `telnyx_keypad_employee_id` on the call for
