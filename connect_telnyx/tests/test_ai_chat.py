@@ -58,11 +58,12 @@ class TestTelnyxOperatorChat(MessagingCase):
             return {'data': deepcopy(self.provider[path])}
         if method == 'POST' and (path.startswith('messages/') or path.endswith('/message')):
             self.writes.append((method, path, kwargs['payload']))
-            self.assertTrue(kwargs['idempotency_key'])
             if path.endswith('/message'):
+                self.assertNotIn('idempotency_key', kwargs)
                 if self.fail_history:
                     raise UserError('Delayed response')
                 return self.history_result
+            self.assertTrue(kwargs['idempotency_key'])
             return {'data': deepcopy(self.provider[path])}
         return super().carrier(method, path, **kwargs)
 
@@ -376,6 +377,31 @@ class TestTelnyxOperatorChat(MessagingCase):
         self.assertEqual(self.writes[1][2]['agent_id'], self.rcs.agent_id)
         self.assertNotIn('sms_fallback', self.writes[1][2])
         self.assertEqual(assignment.set_assistant_chat_mode(taken['revision'], 'ai')['mode'], 'ai')
+
+    def test_operator_history_advances_the_turn_before_return_to_ai(self):
+        employee = self._chat_employee('operator_history')
+        for chat in (self.wa_chat, self.rcs_chat):
+            with self.subTest(chat=chat['id']):
+                assignment = self._assign(employee, chat['id']).with_user(employee)
+                current = assignment.read_assistant_chat()
+                taken = assignment.set_assistant_chat_mode(current['revision'], 'mine')
+                self.assertEqual(assignment.reply_assistant_chat(taken['revision'], 'Booked.'), {'status': 'sent'})
+                path = 'ai/conversations/' + chat['id']
+                history = self.writes[-1]
+                self.assertEqual(history[:2], ('POST', path + '/message'))
+                turn = history[2]
+                self.assertEqual(turn['metadata']['odoo_reply'], 'true')
+                self.assertEqual(turn['role'], 'assistant')
+                at = (self.now + timedelta(seconds=1)).isoformat()
+                chat['last_message_at'] = at
+                self.provider[path + '/messages'].append(dict(turn, text=turn['content'], sent_at=at))
+                before = len(self.writes)
+                with self.assertRaises(UserError):
+                    assignment.reply_assistant_chat(taken['revision'], 'Booked.')
+                self.assertEqual(len(self.writes), before)
+                updated = assignment.read_assistant_chat()
+                self.assertEqual(updated['messages'][-1], {'text': 'Booked.', 'role': 'operator', 'at': at})
+                self.assertEqual(assignment.set_assistant_chat_mode(updated['revision'], 'ai')['mode'], 'ai')
 
     def test_reassignment_and_revocation_invalidate_old_access(self):
         alice = self._chat_employee('alice_reassign')

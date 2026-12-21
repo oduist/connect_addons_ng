@@ -2487,6 +2487,8 @@ an open customer service window. RCS never falls back to SMS. Messages can
 incur provider charges. Check **Messages** for the receipt. An unconfirmed
 status means the provider may have accepted the reply. If only history is
 unconfirmed, the message was accepted but the assistant may lack context.
+Connect appends the reply to conversation history once. A failed history
+update does not trigger a new delivery or an automatic retry.
 Check both delivery and history in Telnyx before resending or resuming AI.
 
 After changing the deployed assistant version, choose **Review profile**

@@ -2213,7 +2213,9 @@ separately. Reject conflicting direction, channel, sender, recipient or
 failed recipient status in [WhatsApp](https://developers.telnyx.com/api-reference/whatsapp-messaging/send-a-whatsapp-message)
 and [RCS](https://developers.telnyx.com/api-reference/rcs/send-an-rcs-message)
 responses. A [manual history](https://developers.telnyx.com/api-reference/conversations/create-message)
-error leaves delivery intact and history unconfirmed. No retry worker stores
+error leaves delivery intact and history unconfirmed. Keep the delivery
+idempotency key on the channel request only. Append one manual history
+message without that header after committing the receipt. No retry worker stores
 or resends template instructions or chat text.
 
 A new deployed version invalidates the operator view and WhatsApp initiation

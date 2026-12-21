@@ -679,6 +679,8 @@ to post there. For RCS, you need permission to edit the document.
    Ask an administrator to check uncertain delivery before resending.
    If your session disconnects while sending, reopen **My Chats** and
    refresh. An unconfirmed reply may already have reached the customer.
+   If only history is unconfirmed, keep AI paused and ask an administrator
+   to check the conversation. Sending again can duplicate the message.
 4. Clear any unsent draft and select **Return to AI** when finished.
    Closing your browser leaves the assistant paused.
 

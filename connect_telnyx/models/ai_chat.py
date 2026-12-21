@@ -256,14 +256,14 @@ class Chat(models.Model):
         except UserError:
             return {'status': 'unconfirmed'}
         try:
-            # This endpoint adds history only. The chat endpoint would generate
-            # an assistant response and potentially contact the customer twice.
+            # The history endpoint rejected Idempotency-Key on live requests.
+            # Its POST is one-shot. The committed delivery receipt blocks resends.
             history = settings._telnyx_api_request(
                 'POST', 'ai/conversations/%s/message' % conversation,
                 payload={'role': 'assistant', 'name': 'Operator', 'content': text.strip(),
                          'sent_at': datetime.now(timezone.utc).isoformat(),
                          'metadata': {'odoo_reply': 'true', 'message_id': sid}},
-                idempotency_key='history-' + key, timeout=8)
+                timeout=8)
             if history and (not isinstance(history, dict) or history.get('errors')
                             or isinstance(history.get('data'), dict) and history['data'].get('errors')):
                 raise UserError('Unconfirmed conversation history.')
