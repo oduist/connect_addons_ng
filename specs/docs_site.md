@@ -8,6 +8,12 @@ content. See [build and release](../portal/README.md) and ADR-059.
   links, local images, role defaults, tabs and callouts. A generated Fumadocs
   source uses root folders for product selection. Bridge pages live under
   Integrations inside their provider. Odoo still filters by installed addon.
+- `/changelog/` lists the published first-parent Git history with links to
+  PRs and commits. Each module and integration has a `changelog/` page
+  filtered by its current and former directories, including changes to
+  tests and documentation. Older package names remain visible in file lists.
+  The home page, sidebar and search expose the history. The monthly summary
+  comes from `docs/changelog.md` at `/highlights/`.
 - Each article URL uses the module, optional integration, audience and page
   basename. Next.js exports static pages with a section TOC and a local search
   index. Both audiences are public on this site.

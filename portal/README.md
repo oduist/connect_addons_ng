@@ -28,6 +28,17 @@ in navigation are used as page titles. Use relative Markdown links and local
 raster images. The adapter handles the repository's admonitions and tabs.
 MDX is compiled as code. Only build trusted changes with deployment access.
 
+## Engineering changelog
+
+Build from a full clone with an up-to-date origin/19.0. Run
+`git fetch origin 19.0:refs/remotes/origin/19.0` first. The importer uses
+the merge base with HEAD so preview builds cannot announce unmerged changes.
+Git subjects supply PR numbers, with verified exceptions in history.mjs.
+Direct commits link to GitHub by SHA. File lists are scoped to the selected
+module. The expanded commit description covers the whole change.
+Edit docs/changelog.md for the separate monthly highlights.
+Run `node --test history.test.mjs` to check Git parsing and module attribution.
+
 ## Connect Alchemy
 
 Edit `app/page.jsx`, `app/table.jsx` and `app/table.css` to change the landing

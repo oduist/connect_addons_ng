@@ -136,3 +136,12 @@ parser and cache per file revision. Do not fetch a public catalog, send the
 installed module list to a remote service or run a build tool in Odoo.
 The portal keeps its pinned cloc build. Odoo counts Python syntax nodes by
 line, so its totals can differ from the portal even for the same revision.
+
+### Engineering history on the public portal
+
+Generate the engineering changelog from the first-parent history of the
+published 19.0 branch at build time. This records a merge once, keeps direct
+commits, and works without GitHub API credentials or an Odoo database.
+A module owns changes under its directory, including predecessor names.
+The editorial monthly summary stays separate. Installed addons often lack
+Git history, so Book does not try to collect it at runtime.
