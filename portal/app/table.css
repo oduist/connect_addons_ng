@@ -197,8 +197,8 @@
   @media (hover:hover) {
     .grid-elements .element:hover { transform:translateY(-3px); border-color:var(--accent); }
   }
-  .desktop-preview { position:relative; min-width:0; }
-  .desktop-preview > .specimen { position:absolute; inset:0; overflow-y:auto; }
+  .desktop-preview { min-width:0; min-height:590px; }
+  .desktop-preview > .specimen { height:100%; }
   dialog .sky { flex-basis:224px; }
   .specimen {
     display:flex;
@@ -271,6 +271,7 @@
     & { --gap:8px; }
   }
   @media(min-width:1101px) and (max-width:1250px), (min-width:1101px) and (max-height:880px) {
+    .desktop-preview { min-height:540px; }
     .details { padding:16px; }
     .details h2 { font-size:22px; }
     .details p { margin:10px 0; line-height:1.45; min-height:4.35em; }

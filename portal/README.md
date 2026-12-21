@@ -33,8 +33,8 @@ MDX is compiled as code. Only build trusted changes with deployment access.
 Edit `app/page.jsx`, `app/table.jsx` and `app/table.css` to change the landing
 page independently of the Fumadocs article layout. The table links each
 module to the first page in its nav. Hover or focus a tile to see its
-description, integrations and direct Connect dependencies. On small screens and touch
-devices use the info button. Select a category again to clear its filter.
+description, integrations and direct Connect dependencies. Use the + count to open a list of extensions.
+On touch devices the information button also opens the preview. Select a category again to clear its filter.
 The shimmer moves between visible modules every 2.4 seconds. Pause it next
 to the filters or enable reduced motion in the operating system.
 
