@@ -69,6 +69,16 @@ Clear the checkbox to use the standard flow for every caller.
 
 ## AI Voice Assistants
 
+Connect administrators configure assistants. Employees and supervisors can
+see the assistant's name and extension in their work and reports. The
+assistant's instructions, configuration, transfer destinations and provider
+identifiers are hidden from these roles. The dedicated webhook account can
+read the settings needed to route calls.
+
+Custom Odoo integrations should use the authorized click-to-call action or
+the configured Telnyx webhooks. Dial plan rendering, inbound call actions
+and recording import are internal server methods.
+
 After the credentials and public HTTPS API URL are configured, open
 **Connect > Telnyx > AI Assistants**. Creating a record creates the Telnyx AI
 Assistant and configures its dynamic-variable and tool webhooks. Odoo is the

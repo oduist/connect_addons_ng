@@ -199,3 +199,12 @@ Discard caller-supplied defaults during recovery and retain the deployment
 binding check. Keep general TeXML configuration and account sync restricted
 to administrators. WhatsApp voice requires a provisioned application before
 the call starts.
+
+## Server-side routing methods
+
+Rendering a route can advance a call and run the configured provider logic.
+Only trusted Python paths should do that, including authenticated webhooks
+and authorized click-to-call. Keep the method names used by existing TeXML
+records, and mark routing, callback, media import and client helpers private
+at the Odoo RPC dispatcher. This preserves existing database references
+without exposing a second way to enter the dial plan.

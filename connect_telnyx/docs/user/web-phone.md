@@ -9,6 +9,9 @@ You can use click-to-call with your regular Connect access. If the first
 call after an upgrade reports a setup error, ask a Connect administrator
 to check **Number Calls** and the account connection.
 
+Your call reports show the assistant's name. Contact a Connect administrator
+to change its greeting, instructions or transfer rules.
+
 During a call, select **DTMF** to enter digits for a voice menu and **Call**
 to return to the caller. **Mute** controls your microphone. **Add** starts
 a second call and **Forward** opens the transfer directory when available.

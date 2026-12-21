@@ -204,6 +204,7 @@ class Channel(models.Model):
             'parent_sid': params.get('ParentCallSid') or existing.parent_sid,
         }
 
+    @api.private
     def telnyx_connect_notify(
         self, title='Connect', sticky=False, warning=False
     ):

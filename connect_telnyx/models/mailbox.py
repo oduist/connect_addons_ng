@@ -108,6 +108,7 @@ class Mailbox(models.Model):
         action['display_name'] = self.name
         return action
 
+    @api.private
     def render(self, request=None, params=None):
         """Freeze the destination before asking the provider to start recording."""
         self.ensure_one()

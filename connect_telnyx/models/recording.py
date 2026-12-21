@@ -39,6 +39,7 @@ class Recording(models.Model):
     def _uses_provider_transcript(self):
         return self.source == 'telnyx-ai' or super()._uses_provider_transcript()
 
+    @api.private
     def telnyx_attach_ai_audio(self, call_control_id):
         """Attach the Telnyx AI call recording without re-transcribing it."""
         self.ensure_one()
@@ -122,6 +123,7 @@ class Recording(models.Model):
             return self.media_url if self.media_url.startswith('https://') else ''
 
     @api.model
+    @api.private
     def telnyx_prepare_data(self, rec):
         """Map a Telnyx recording resource to connect.recording values."""
         urls = getattr(rec, 'download_urls', None)

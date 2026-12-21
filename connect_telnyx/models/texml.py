@@ -65,6 +65,7 @@ class TeXMLApp(models.Model):
                 return app
         return None
 
+    @api.private
     def create_telnyx_app(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
@@ -124,6 +125,7 @@ class TeXMLApp(models.Model):
                 rec.update_telnyx_app(client)
         return res
 
+    @api.private
     def update_telnyx_app(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
@@ -184,6 +186,7 @@ class TeXMLApp(models.Model):
             if rec.code_type == 'texpy' and rec.texpy:
                 rec.render()
 
+    @api.private
     def render(self, request=None, params=None):
         # Copy into fresh dicts so shared defaults are never mutated
         # across requests.
@@ -214,6 +217,7 @@ class TeXMLApp(models.Model):
         debug(self, 'TeXML render result: %s' % pretty_xml(res))
         return res
 
+    @api.private
     def render_texml(self, request=None, params=None):
         environment = SandboxedEnvironment()
         template = environment.from_string(self.texml)

@@ -431,6 +431,7 @@ class Settings(models.Model):
         }
 
     @api.model
+    @api.private
     def telnyx_apply_system_voice(self, content):
         from .texml_response import apply_say_voice
 
@@ -439,6 +440,7 @@ class Settings(models.Model):
         return apply_say_voice(content, voice)
 
     @api.model
+    @api.private
     def get_telnyx_client(self):
         self._telnyx_check_binding(required=False)
         # connect.settings is admin-only; credentials are read with sudo()
@@ -850,6 +852,7 @@ class Settings(models.Model):
     def compute_telnyx_sip_uri(self, user):
         return "sip:{}".format(self.env.user.connect_user.telnyx_uri)
 
+    @api.private
     def get_telnyx_external_call_route(self, number, callerId, status_url):
         call_duration_limit = int(self.sudo().get_param('call_duration_limit'))
         texml = """

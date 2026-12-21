@@ -67,3 +67,13 @@ each request, suppress identical notes for that target and accept corrections.
 No cached tool response, raw note or contact data is needed for this.
 Use Connect Webhook as the audit actor for tool operations. An HTTP
 session's public or signed-in user is never the author of an AI request.
+
+## What employees can see
+
+Reports, scheduled work and the extension directory use the assistant
+as a named reference. Keep that reference readable. Apply field groups
+to the configuration itself so a direct read or export cannot disclose
+prompts, remote identifiers, transfer rules, the manager, tool switches
+or recording settings. Keep the existing stricter groups on secrets.
+The routing service must still be able to read the settings. A supervisor
+inherits the employee boundary unless also granted Connect administration.

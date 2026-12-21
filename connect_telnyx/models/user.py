@@ -309,6 +309,7 @@ class User(models.Model):
                 or super().get_user_by_uri(userinfo))
 
     @api.model
+    @api.private
     def get_user_by_telnyx_uri(self, userinfo):
         # Only enabled Telnyx phones may use the Telnyx outbound route.
         match = re.match(r'^(?:sip:)?([^@\s]+)@', userinfo or '')
@@ -554,9 +555,11 @@ class User(models.Model):
                          statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'))
         response.append(dial)
 
+    @api.private
     def telnyx_render_client(self, response, request, params):
         self._telnyx_dial_phones(response, request, params, ['client'], self.telnyx_client_ring_timeout)
 
+    @api.private
     def telnyx_render_sip(self, response, request, params):
         self._telnyx_dial_phones(response, request, params, ['sip'], self.telnyx_sip_ring_timeout)
 
@@ -579,6 +582,7 @@ class User(models.Model):
         response.append(dial)
         response.hangup()
 
+    @api.private
     def telnyx_render_voicemail_prompt(self):
         self.ensure_one()
         environment = jinja2.Environment()
@@ -606,6 +610,7 @@ class User(models.Model):
             voice=voice,
         )
 
+    @api.private
     def telnyx_render_voicemail(self, response, request, params):
         self.ensure_one()
         if self.user:
@@ -669,6 +674,7 @@ class User(models.Model):
             response.hangup()
         return response.to_xml()
 
+    @api.private
     def telnyx_render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
@@ -1017,6 +1023,7 @@ class User(models.Model):
             )
 
     @api.model
+    @api.private
     def telnyx_on_call_action(self, record_id, request):
         # Called by the public Dial action webhook, whose user has no
         # read access on connect.user.

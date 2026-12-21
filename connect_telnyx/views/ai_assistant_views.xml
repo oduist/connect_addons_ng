@@ -42,7 +42,7 @@
                     <div class="oe_title">
                         <h1><field name="name" placeholder="Assistant name..."/></h1>
                     </div>
-                    <group>
+                    <group groups="connect.group_admin">
                         <group string="Telnyx">
                             <field name="sid"/>
                             <field name="version_id"/>
@@ -69,7 +69,7 @@
                             <field name="transcription_language"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook groups="connect.group_admin">
                         <page string="Agent" name="agent">
                             <group>
                                 <field name="description"/>

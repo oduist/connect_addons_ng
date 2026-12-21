@@ -2,6 +2,8 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
+from .ai_assistant import ASSISTANT_CONFIG
+
 
 CATEGORIES = [
     ('pci', 'Card details'), ('pii', 'Personal details'), ('phi', 'Health details'),
@@ -123,7 +125,8 @@ class Call(models.Model):
 class Assistant(models.Model):
     _inherit = 'connect.telnyx.ai_assistant'
 
-    recording_redaction = fields.Selection(OPTIONS, default='off', string='English recording redaction')
+    recording_redaction = fields.Selection(
+        OPTIONS, default='off', string='English recording redaction', groups=ASSISTANT_CONFIG)
 
     def _redaction(self):
         return self.recording_redaction if self.recording_redaction in dict(CATEGORIES) else False

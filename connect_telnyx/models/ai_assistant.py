@@ -20,6 +20,10 @@ from .utils import find_partner_matches
 
 logger = logging.getLogger(__name__)
 
+# Reports and the directory need the name and extension, while only
+# administrators and the routing identity can inspect the configuration.
+ASSISTANT_CONFIG = "connect.group_admin,connect.group_webhook"
+
 # Telnyx validates the voice id against the account; this one ships with
 # every account and is used when the configured voice is unavailable.
 DEFAULT_VOICE = "AWS.Polly.Joanna-Neural"
@@ -156,42 +160,49 @@ class TelnyxAIAssistant(models.Model):
     _description = "Telnyx AI Assistant"
     _order = "name"
 
-    sid = fields.Char(string="Telnyx ID", readonly=True, copy=False, index=True)
-    version_id = fields.Char(readonly=True, copy=False)
+    sid = fields.Char(string="Telnyx ID", readonly=True, copy=False, index=True, groups=ASSISTANT_CONFIG)
+    version_id = fields.Char(readonly=True, copy=False, groups=ASSISTANT_CONFIG)
     name = fields.Char(required=True)
-    description = fields.Text()
+    description = fields.Text(groups=ASSISTANT_CONFIG)
     instructions = fields.Text(
+        groups=ASSISTANT_CONFIG,
         required=True,
         default=DEFAULT_INSTRUCTIONS,
     )
-    greeting = fields.Text(default=DEFAULT_GREETING)
-    model = fields.Char(help="Leave empty to use the Telnyx default model.")
+    greeting = fields.Text(default=DEFAULT_GREETING, groups=ASSISTANT_CONFIG)
+    model = fields.Char(help="Leave empty to use the Telnyx default model.", groups=ASSISTANT_CONFIG)
     voice_language = fields.Selection(
+        groups=ASSISTANT_CONFIG,
         selection="_get_voice_language_selection",
         compute="_compute_voice_language", store=True, readonly=False,
         string="Voice Language",
         help="Language filter for the voice catalog. It narrows the voice "
              "list only and is never published to Telnyx.")
     voice_provider = fields.Selection(
+        groups=ASSISTANT_CONFIG,
         selection="_get_voice_provider_selection",
         compute="_compute_voice_provider", store=True, readonly=False,
         string="Voice Provider",
         help="Provider filter for the voice catalog. It narrows the voice "
              "list only and is never published to Telnyx.")
     voice = fields.Char(
+        groups=ASSISTANT_CONFIG,
         default=DEFAULT_VOICE,
         help="Telnyx voice used by the assistant, selected from the voices "
              "available to the account. Choose a multilingual voice such as "
              "Telnyx Ultra, Azure Multilingual, MiniMax, or Inworld when one "
              "assistant must speak several languages.")
     voice_label = fields.Char(
+        groups=ASSISTANT_CONFIG,
         compute="_compute_voice_label", string="Voice Name",
         help="Catalog name of the selected voice.")
     voice_is_expressive = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         compute="_compute_voice_is_expressive",
         string="Voice Supports Expression",
         help="Technical flag driving the visibility of Expressive Mode.")
     voice_speed = fields.Float(
+        groups=ASSISTANT_CONFIG,
         default=1.0,
         help="Speech rate multiplier between 0.5 and 1.5. Telnyx rejects a "
              "speed the selected voice does not support, and such a call "
@@ -199,22 +210,26 @@ class TelnyxAIAssistant(models.Model):
              "at least 0.8; keep 1.0 when unsure.")
     language_boost = fields.Selection(
         LANGUAGE_BOOST_SELECTION,
+        groups=ASSISTANT_CONFIG,
         string="Voice Language Boost",
         help="Optional Telnyx TTS language hint. Use Automatic for supported "
              "multilingual voices, an explicit provider-supported language, "
              "or leave empty to keep the provider default.",
     )
     expressive_mode = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Expressive Mode",
         help="Allow supported voices such as Telnyx Ultra to add contextual "
              "expression. Leave disabled for voices that do not support it.",
     )
     transcription_model = fields.Char(
+        groups=ASSISTANT_CONFIG,
         default="deepgram/nova-3",
         help="Speech recognition model. Telnyx recommends deepgram/nova-3 "
              "for multilingual assistants."
     )
     transcription_language = fields.Char(
+        groups=ASSISTANT_CONFIG,
         default="auto",
         help="Speech recognition language. Use auto for multilingual "
              "detection, or a supported language code to constrain it."
@@ -225,6 +240,7 @@ class TelnyxAIAssistant(models.Model):
             ("fixed", "Fixed Agent Language"),
             ("automatic", "Automatic Detection"),
         ],
+        groups=ASSISTANT_CONFIG,
         default="contact", required=True,
         help="Contact mode uses the language of the single contact matched "
              "by phone, then follows an explicit caller language change. "
@@ -234,6 +250,7 @@ class TelnyxAIAssistant(models.Model):
     )
     default_lang = fields.Many2one(
         "res.lang", string="Agent Language", ondelete="restrict",
+        groups=ASSISTANT_CONFIG,
         default=lambda self: self.env["res.lang"].search([
             ("code", "=", self.env.user.lang or "en_US")
         ], limit=1),
@@ -241,8 +258,9 @@ class TelnyxAIAssistant(models.Model):
              "contact language is available. Activate additional Odoo "
              "languages before assigning them to contacts."
     )
-    time_limit_secs = fields.Integer(default=1800, required=True)
+    time_limit_secs = fields.Integer(default=1800, required=True, groups=ASSISTANT_CONFIG)
     user_idle_timeout_secs = fields.Integer(
+        groups=ASSISTANT_CONFIG,
         string="Caller Silence Timeout (s)",
         default=DEFAULT_USER_IDLE_TIMEOUT_SECS,
         help="Stop the assistant after this much caller silence. Telnyx "
@@ -250,25 +268,30 @@ class TelnyxAIAssistant(models.Model):
              "keep answering silence for the whole call time limit, which "
              "leaves an abandoned call running until the time limit expires.")
     allow_interruptions = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Caller Can Interrupt",
         default=True,
         help="Let the caller cut the assistant off mid-sentence. Disable "
              "only for scripted announcements.")
     protect_greeting = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Protect Greeting",
         default=False,
         help="Ignore the caller until the greeting has finished playing.")
     start_speaking_wait_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Wait Before Speaking (s)",
         default=DEFAULT_START_SPEAKING_WAIT_SECS,
         help="Silence the assistant waits through before it starts its "
              "answer. Lower values make it jump into the caller's pauses.")
     endpointing_punctuation_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Pause After Punctuation (s)",
         default=DEFAULT_ENDPOINTING_PUNCTUATION_SECS,
         help="Silence that ends the caller's turn when the transcript "
              "already looks like a finished sentence.")
     endpointing_no_punctuation_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Pause Without Punctuation (s)",
         default=DEFAULT_ENDPOINTING_NO_PUNCTUATION_SECS,
         help="Silence that ends the caller's turn when the transcript has "
@@ -276,17 +299,20 @@ class TelnyxAIAssistant(models.Model):
              "assistant from answering a pause taken in the middle of a "
              "thought, so keep it the longest of the three.")
     endpointing_number_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Pause After Numbers (s)",
         default=DEFAULT_ENDPOINTING_NUMBER_SECS,
         help="Silence that ends the caller's turn while they are dictating "
              "digits, such as a phone number or an order reference.")
-    record_calls = fields.Boolean(default=False)
+    record_calls = fields.Boolean(default=False, groups=ASSISTANT_CONFIG)
     memory_enabled = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=False,
         help="Let Telnyx retrieve recent conversations for the same caller. "
              "This is Telnyx conversation memory, not Odoo Connect Memory.",
     )
     enable_contact_tools = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=True,
         help="Allow the assistant to find one unambiguous Odoo contact and "
              "add internal notes to it.",
@@ -298,24 +324,29 @@ class TelnyxAIAssistant(models.Model):
              "For missed calls the original recipient takes priority. Leave empty to disable.",
     )
     enable_crm_tools = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=False,
         help="Allow the assistant to create or update an Odoo CRM lead.",
     )
     enable_helpdesk_tools = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=False,
         help="Allow the assistant to create or update an Odoo Helpdesk ticket.",
     )
     receptionist_mode = fields.Selection(
         [("personal", "Personal Receptionist"),
          ("company", "Company Receptionist")],
+        groups=ASSISTANT_CONFIG,
         required=True, default="personal",
     )
-    transfer_enabled = fields.Boolean(default=True)
+    transfer_enabled = fields.Boolean(default=True, groups=ASSISTANT_CONFIG)
     manager = fields.Many2one(
         "connect.user", ondelete="set null",
+        groups=ASSISTANT_CONFIG,
         help="The transfer destination when someone calls the receptionist directly.",
     )
     share_for_unanswered_calls = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Allow All Users to Choose This Assistant", default=False, copy=False,
         help="Any Connect user can select this assistant in Call Settings. "
              "It answers missed calls on behalf of the person the caller tried to reach. "
@@ -325,28 +356,34 @@ class TelnyxAIAssistant(models.Model):
         "connect.telnyx.callflow",
         "connect_telnyx_ai_assistant_callflow_rel",
         "assistant_id", "callflow_id",
+        groups=ASSISTANT_CONFIG,
         string="Department Call Flows",
         help="Company departments the assistant may transfer to. Their ring "
              "users become the available human recipients.",
     )
     check_registration_before_transfer = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=True,
         help="Use Telnyx live SIP registration status to omit definitely "
              "offline SIP and WebRTC devices. API errors remain advisory.",
     )
     warm_transfer_instructions = fields.Text(
+        groups=ASSISTANT_CONFIG,
         required=True, default=DEFAULT_WARM_TRANSFER_INSTRUCTIONS,
     )
     require_transfer_acceptance = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Require the recipient to accept",
         help="Only connect the caller after a private, explicit acceptance. "
              "Test that the caller can hear the assistant again after a "
              "refusal or timeout before using this route.",
     )
     transfer_acceptance_timeout = fields.Integer(
+        groups=ASSISTANT_CONFIG,
         string="Time to accept (seconds)", default=60, required=True,
     )
     warm_transfer_message_delay_ms = fields.Integer(
+        groups=ASSISTANT_CONFIG,
         string="Warm Transfer Message Delay (ms)",
         default=2000,
         help="Wait after the recipient answers before playing the private "
@@ -355,6 +392,7 @@ class TelnyxAIAssistant(models.Model):
     )
     domain = fields.Many2one(
         "connect.telnyx.domain", ondelete="set null",
+        groups=ASSISTANT_CONFIG,
         default=lambda self: self.env["connect.telnyx.domain"].search(
             [], limit=1),
         help="SIP domain used to call this assistant by extension.",
@@ -366,15 +404,16 @@ class TelnyxAIAssistant(models.Model):
     exten_number = fields.Char(
         related="exten.number", store=True, string="Extension Number",
     )
-    sip_uri = fields.Char(compute="_compute_sip_uri", string="SIP URI")
+    sip_uri = fields.Char(compute="_compute_sip_uri", string="SIP URI", groups=ASSISTANT_CONFIG)
     transfer_tool_sid = fields.Char(
+        groups=ASSISTANT_CONFIG,
         string="Telnyx Transfer Tool ID", readonly=True, copy=False,
         help="Odoo keeps this library ID when transfers are disabled. The next "
              "push detaches the tool and a later push can reuse it.",
     )
     active = fields.Boolean(default=True)
-    imported = fields.Boolean(readonly=True, copy=False)
-    last_sync_at = fields.Datetime(readonly=True, copy=False)
+    imported = fields.Boolean(readonly=True, copy=False, groups=ASSISTANT_CONFIG)
+    last_sync_at = fields.Datetime(readonly=True, copy=False, groups=ASSISTANT_CONFIG)
     tool_token = fields.Char(
         readonly=True, copy=False,
         groups="connect.group_admin,base.group_erp_manager",
@@ -1383,6 +1422,7 @@ class TelnyxAIAssistant(models.Model):
         return self.env["connect.telnyx.exten"].create_extension(
             self, self._name)
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         if not self.sid:

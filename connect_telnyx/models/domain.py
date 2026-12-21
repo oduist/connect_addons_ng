@@ -132,6 +132,7 @@ class Domain(models.Model):
             'connect.settings']._ensure_telnyx_outbound_voice_profile()
         return {'outbound_voice_profile_id': profile_id} if profile_id else None
 
+    @api.private
     def create_telnyx_domain(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
@@ -195,6 +196,7 @@ class Domain(models.Model):
                 debug(self, "Error creating Telnyx credential for user {}: {}".format(
                     user.name, str(e)), level="error")
 
+    @api.private
     def create_domain(self, client):
         self.ensure_one()
         try:
@@ -257,6 +259,7 @@ class Domain(models.Model):
                     raise ValidationError(format_connect_response(e))
         return super().unlink()
 
+    @api.private
     def update_telnyx_domain(self, client):
         self.ensure_one()
         self.env['connect.settings']._telnyx_check_binding()
@@ -352,6 +355,7 @@ class Domain(models.Model):
                 odoo_domain.update_telnyx_domain(client)
 
     @api.model
+    @api.private
     def route_call(self, request, params={}):
         if not self.env["oduist.license"].check_license('connect'):
             return '<Response><Say>Service unavailable.</Say></Response>'
@@ -438,6 +442,7 @@ class Domain(models.Model):
         else:
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
+    @api.private
     def originate_external_call(self, number, request, params={}):
         debug(self, "Outgoing call to %s" % number)
         default_number = self.env["connect.telnyx.outgoing_callerid"].search(

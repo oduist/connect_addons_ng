@@ -134,6 +134,7 @@ class Number(models.Model):
             )
         return app
 
+    @api.private
     def update_telnyx_number(self, client):
         """Attach the number to the number-routing TeXML app (voice) and
         to the Odoo messaging profile (SMS). Telnyx numbers carry no
@@ -280,6 +281,7 @@ class Number(models.Model):
                 message=user_message,
             )
 
+    @api.private
     def render(self, request={}, params={}):
         self.ensure_one()
         if self.inbound_paused or self.released_at or not self.active:
@@ -343,6 +345,7 @@ class Number(models.Model):
             return '<Response><Say>Number not configured. Goodbye!</Say></Response>'
 
     @api.model
+    @api.private
     def route_call(self, request, params={}):
         if self.env['connect.telnyx.supervision']._supervisor_application(request):
             return '<Response/>'
@@ -356,6 +359,7 @@ class Number(models.Model):
         return self.sudo().render_inbound(request, params=params)
 
     @api.model
+    @api.private
     def render_inbound(self, request, params={}):
         """Render the dialplan for a call arriving on one of our numbers.
 

@@ -10,6 +10,7 @@ from odoo import Command, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
+from .ai_assistant import ASSISTANT_CONFIG
 from .texml_response import Dial, Gather, VoiceResponse
 
 _logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ class Assistant(models.Model):
     _inherit = 'connect.telnyx.ai_assistant'
 
     keypad_acceptance = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string='Confirm on the web phone keypad',
         help='Keep the caller with AI while a registered employee answers a private invitation. '
              'Only pressing 1 allows a connection. Incoming calls on company numbers only.')

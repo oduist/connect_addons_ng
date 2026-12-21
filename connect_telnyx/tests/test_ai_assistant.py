@@ -1282,6 +1282,30 @@ class TestTelnyxAcceptance(TelnyxAssistantCommon):
             self.assertNotIn('PRIVATE', str(result))
             self.assertEqual(result['params']['type'], 'warning')
 
+    def test_assistant_configuration_is_private_even_for_supervisors(self):
+        private = {
+            'sid', 'version_id', 'description', 'instructions', 'greeting', 'voice', 'model',
+            'manager', 'transfer_callflows', 'transfer_tool_sid', 'warm_transfer_instructions',
+            'keypad_acceptance', 'record_calls', 'recording_redaction', 'enable_contact_tools',
+            'enable_crm_tools', 'enable_helpdesk_tools', 'tool_token',
+        }
+        for role in ('connect.group_user', 'connect.group_reporting'):
+            self._grant_group(self.employee.user, role)
+            reader = self.assistant.with_user(self.employee.user)
+            self.assertEqual(reader.read(['name'])[0]['name'], self.assistant.name)
+            self.assertFalse(private.intersection(reader.fields_get(attributes=['type'])))
+            for name in ('instructions', 'warm_transfer_instructions', 'keypad_acceptance'):
+                with self.subTest(role=role, name=name), self.assertRaises(AccessError):
+                    reader.read([name])
+        self._grant_group(self.employee.user, 'connect.group_admin')
+        manager = self.assistant.with_user(self.employee.user)
+        self.assertTrue(private.issubset(manager.fields_get(attributes=['type'])))
+        self.assertEqual(manager.instructions, self.assistant.instructions)
+        routing = self.assistant.with_user(self.env.ref('connect.user_connect_webhook'))
+        self.assertEqual(routing.sid, self.assistant.sid)
+        with self.assertRaises(AccessError):
+            routing.read(['tool_token'])
+
     def test_reader_can_select_assistant_but_cannot_manage_or_dispatch(self):
         reader = self.assistant.with_user(self.employee.user)
         self.assertEqual(reader.read(['name'])[0]['name'], self.assistant.name)

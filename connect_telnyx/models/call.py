@@ -167,6 +167,7 @@ class Call(models.Model):
         return self.partner.filtered(lambda rec: rec.company_id == self.telnyx_ai_fallback_company)
 
     @api.model
+    @api.private
     def telnyx_on_call_action(self, params):
         debug(
             self,
@@ -435,6 +436,7 @@ class Call(models.Model):
         return {'error_code': reason, 'error_message': message}
 
     @api.model
+    @api.private
     def on_telnyx_vm_recording_status(self, params):
         if not (self.env.su or self.env.uid == self.env.ref('connect.user_connect_webhook').id
                 or self.env.user.has_group('connect.group_admin')):

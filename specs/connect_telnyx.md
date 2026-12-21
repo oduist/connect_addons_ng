@@ -885,14 +885,21 @@ read / admin full; `message_configuration` — admin only;
 `outgoing_callerid` webhook has **no write** row (no validation
 callback); WhatsApp senders — user R / admin CRUD / webhook R;
 WhatsApp templates and RCS agents — user R / admin CRUD; the WhatsApp
-and RCS composers — user CRUD (transients); AI assistants — admin CRUD
-/ user read / webhook read; the AI call wizard — admin CRUD only
+and RCS composers — user CRUD (transients); AI assistants — admin CRUD,
+employee and supervisor access to name, active status and extension,
+webhook read for routing fields. Configuration fields use
+`ASSISTANT_CONFIG` or stricter field groups. The AI call wizard is admin CRUD only
 (transient). Plus the `sms.composer` user grant.
 
 Assistant sync, push, token rotation, extension creation, acceptance
 diagnostics and outbound assistant dispatch require admin access server-side.
 The controller calls the internal `_telnyx_link_ai_conversation` adapter.
 The polling job accepts only Connect Admin or a system environment.
+
+Odoo's RPC dispatcher excludes provider client creation, call rendering,
+status actions, media import and device resolution via `@api.private`.
+The method names stored in existing TeXML records still resolve internally.
+Refreshing the outbound caller ID list requires a Connect administrator.
 
 ---
 

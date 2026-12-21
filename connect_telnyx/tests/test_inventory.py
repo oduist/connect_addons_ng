@@ -139,9 +139,42 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.numbers.with_user(self.employee.user).sync()
         self.settings.set_param('telnyx_auto_sync', True)
         with patch.object(type(self.settings), 'get_telnyx_client') as client:
+            with self.assertRaises(AccessError):
+                reader.env['connect.telnyx.outgoing_callerid'].sync()
             self.number.write({'destination': 'user', 'user': self.employee.id})
             self.number.write({'closed_message': 'Closed'})
             client.assert_not_called()
+
+    def test_routing_is_unavailable_through_rpc(self):
+        from odoo import release
+        if release.version_info[0] >= 19:
+            from odoo.service.model import get_public_method
+
+        targets = {
+            'connect.settings': ['get_telnyx_client', 'get_telnyx_external_call_route'],
+            'connect.telnyx.texml': ['render', 'render_texml', 'create_telnyx_app'],
+            'connect.telnyx.ai_assistant': ['render'],
+            'connect.telnyx.domain': ['route_call', 'originate_external_call'],
+            'connect.telnyx.number': ['route_call', 'render_inbound', 'render'],
+            'connect.telnyx.callflow': ['gather_action', 'on_call_action', 'render'],
+            'connect.telnyx.exten': ['render'],
+            'connect.telnyx.mailbox': ['render'],
+            'connect.telnyx.queue': ['render', 'on_call_action'],
+            'connect.telnyx.ring_group': ['render', 'on_call_action'],
+            'connect.user': ['telnyx_render', 'telnyx_on_call_action', 'get_user_by_telnyx_uri'],
+            'connect.call': ['telnyx_on_call_action', 'on_telnyx_vm_recording_status'],
+            'connect.channel': ['telnyx_connect_notify'],
+            'connect.recording': ['telnyx_attach_ai_audio'],
+        }
+        for model, names in targets.items():
+            record = self.env[model].with_user(self.employee.user)
+            for method in names:
+                with self.subTest(model=model, method=method):
+                    if release.version_info[0] >= 19:
+                        with self.assertRaises(AccessError):
+                            get_public_method(record, method)
+                    else:
+                        self.assertTrue(getattr(getattr(record, method), '_api_private', False))
 
     def test_archival_preserves_ignored_and_reactivation(self):
         client = Mock()

@@ -453,6 +453,7 @@ class Queue(models.Model):
                     'telnyx_queue_state': 'ringing' if step['agents'] else 'waiting'})
         return self._response(call)
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         self.check_access('write')
@@ -490,6 +491,7 @@ class Queue(models.Model):
         return self._dispatch(call, request)
 
     @api.model
+    @api.private
     def on_call_action(self, record_id, request):
         if not (self.env.su or self.env.user.has_group('connect.group_webhook')
                 or self.env.user.has_group(ADMIN)):

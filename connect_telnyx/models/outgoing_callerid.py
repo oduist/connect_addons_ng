@@ -65,6 +65,7 @@ class OutgoingCallerID(models.Model):
 
     @api.model
     def sync(self):
+        self.env['connect.settings']._telnyx_require_admin()
         client = self.env['connect.settings'].get_telnyx_client()
         numbers = list(client.phone_numbers.list())
         for number in numbers:
