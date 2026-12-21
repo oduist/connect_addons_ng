@@ -3,6 +3,7 @@
 import {useService} from "@web/core/utils/hooks"
 import {Component, onWillStart, proxy, t, useProps} from "@odoo/owl"
 import {user} from "@web/core/user"
+import {contactInitial, contactTone} from "@connect_asterisk/js/utils"
 
 const uid = user.userId
 
@@ -43,6 +44,14 @@ export class Favorites extends Component {
         this.orm.searchRead("connect.favorite", [], fields, {limit: 30}).then((records) => {
             this.state.favorites = records
         })
+    }
+
+    initial(text) {
+        return contactInitial(text)
+    }
+
+    tone(text) {
+        return contactTone(text)
     }
 
     _onClickContactCall(phone_number) {
