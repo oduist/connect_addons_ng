@@ -2320,6 +2320,15 @@ again. Telnyx routes by assistant ID. Editing a specialist in the portal
 can affect live calls immediately. Disconnect the route first when you
 need to test a change in isolation.
 
+After a test handoff, synchronize conversations before reviewing quality.
+Check the original call for both voices and an **AI handoff** label.
+Odoo verifies the linked channel, the receptionist and the reviewed version
+of the final specialist. A missing participant, changed version or partial
+message history blocks import. Check the original deployment and retry
+after Telnyx finishes processing. Protected calls still skip speech retrieval.
+The quality report covers both speakers. Comparisons of receptionist
+versions exclude these calls.
+
 ### Script a conversation workflow
 
 The default **Keep the Telnyx workflow** leaves the provider graph

@@ -19,6 +19,64 @@ OPTIONS = {'specialist_ids', 'handoff_voice_mode', 'delegation_policy', 'delegat
 KEY = re.compile(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}')
 
 
+class Call(models.Model):
+    _inherit = 'connect.call'
+
+    telnyx_ai_handoff = fields.Boolean('AI handoff', readonly=True, copy=False)
+
+    def _telnyx_handoff_target(self, conversation):
+        """A terminal specialist can finish an existing call, never claim a new one."""
+        self.ensure_one()
+        meta = conversation.get('metadata') or {}
+        pair = meta.get('assistant_id')
+        receptionist = self.telnyx_ai_assistant
+        if (not self.telnyx_logged or self.status != 'completed' or not self._telnyx_route_company()
+                or not receptionist or receptionist.receptionist_mode != 'company'
+                or self.telnyx_ai_conversation_id != conversation.get('id')
+                or not self.telnyx_ai_conversation_id
+                or meta.get('odoo_assistant_id') != str(receptionist.id)
+                or meta.get('telnyx_conversation_channel') != 'phone_call'
+                or not isinstance(pair, list) or len(pair) != 2 or pair[0] == pair[1]
+                or pair[0] != receptionist.sid or not meta.get('assistant_version_id')):
+            return False
+        sid = meta.get('call_control_id')
+        if not isinstance(sid, str) or not sid:
+            return False
+        channel = self.env['connect.channel'].search([('sid', '=', sid)], limit=2)
+        if (len(channel) != 1 or channel.call != self or channel.status != 'completed'
+                or not channel.telnyx_capture_verified):
+            return False
+        target = receptionist._selected_specialists().filtered(
+            lambda row: row.sid == pair[1] and row.version_id == meta['assistant_version_id'])
+        return target if len(target) == 1 else False
+
+    def _telnyx_handoff_turns_match(self, messages, target):
+        """Require one chronological change of speaker to the reviewed target."""
+        self.ensure_one()
+        root = self.telnyx_ai_assistant.sid
+        started = transferred = False
+        for message in messages:
+            meta = message.get('metadata') or {}
+            if not isinstance(meta, dict):
+                return False
+            destination = meta.get('handoff_target_assistant_id')
+            if destination and destination != target.sid:
+                return False
+            speaker = meta.get('assistant_id')
+            if speaker and speaker not in (root, target.sid):
+                return False
+            if message.get('role') != 'assistant':
+                continue
+            if speaker == root and not transferred:
+                started = True
+            elif (started and speaker == target.sid and not message.get('tool_calls')
+                  and meta.get('assistant_version_id') == target.version_id):
+                transferred = True
+            else:
+                return False
+        return transferred
+
+
 class Specialist(models.Model):
     _name = SPECIALIST
     _description = 'Reviewed Telnyx specialist'

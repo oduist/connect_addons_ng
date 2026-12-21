@@ -39,3 +39,18 @@ Represent the three update semantics separately. Omission preserves a
 portal-managed flow. A validated graph replaces it atomically. Only an
 explicit clear selection sends null. For a managed tree, specialist edges
 replace the general handoff tool to preserve branch restrictions.
+
+## Reconcile a completed handoff
+
+Telnyx can return two assistant IDs in conversation order and one version
+for the final speaker. Keep the existing company call and its receptionist.
+Accept this shape only for a conversation already linked to a verified call
+channel, with one currently selected, reviewed terminal specialist. Before
+importing speech, check the ordered turns against the two participants and
+the reviewed target version. A protected call still skips content retrieval.
+An array never authorizes tools, structured intake or a new call binding.
+
+Telnyx reports the final speaker's ID and version with measurements for
+the entire conversation. Flag a verified handoff on the call, identify it
+in the quality report and exclude it from receptionist version comparisons.
+Keep the specialist configuration restricted to administrators.

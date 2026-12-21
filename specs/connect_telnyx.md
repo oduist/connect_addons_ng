@@ -2105,6 +2105,18 @@ Explicit removal sends null on update. The optional `delegation_settings`
 block uses Telnyx-managed backend work. No new call leg or Odoo tool
 authorization is created by a conversational handoff.
 
+For a completed company call, a two-element `metadata.assistant_id` must
+match the original Odoo assistant followed by a selected specialist.
+`_telnyx_handoff_target` checks the existing conversation ID, unique
+verified channel, local assistant ID and reviewed terminal version.
+Import up to ten complete 100-message pages in speech order. Keep only
+caller and assistant speech, mark the terminal turns as SPECIALIST and
+reject a third or returning speaker. Keep protected calls content-free.
+No structured intake is accepted from a multi-assistant result.
+`connect.call.telnyx_ai_handoff` is set by synchronization only. Quality
+requires the final ID and version and covers the whole call. It is
+excluded from single-assistant release comparisons.
+
 ## Assistant messaging (ADR-089)
 
 `connect.telnyx.ai.messaging` is an admin-only company setting, unique by
