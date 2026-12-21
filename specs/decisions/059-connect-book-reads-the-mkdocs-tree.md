@@ -109,3 +109,17 @@ HTML attributes, link targets or inline image bytes.
   quoted keys spanning lines) will parse as far as it can and silently skip the
   rest; the site would still build. Keeping module navs to the plain
   `- Title: path.md` form is therefore part of the contract.
+
+## Module-first navigation and Fumadocs (December 2026)
+
+Keep Markdown and the module nav as the authoring contract. Odoo must
+work offline without a Node build or executing JSX from installed addons.
+The public site can use Fumadocs through a build-time adapter. Only NG
+module docs belong on connect.docs.oduist.com. Mintlify and other products
+have independent lifecycles.
+
+A single Documentation action groups the two authorized responses by
+module. Keep the existing RPCs and server-side access checks, including
+the default admin audience for unclassified pages. A user's index must
+never include content from an unauthorized guide. The public builder
+has its own scope, independent of the installed modules in one database.

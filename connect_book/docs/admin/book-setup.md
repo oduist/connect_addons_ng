@@ -38,7 +38,7 @@ audience, simply does not appear in that book.
 
 ## How readers find a feature
 
-The browser searches only the guide that Odoo returned to this user.
+The browser searches all guides Odoo returned to this user.
 It indexes displayed text when a reader first searches, including headings,
 lists and table cells. Search terms stay in the browser. Closing the guide
 discards its index. Reopen the guide after updating pages or changing roles.
@@ -121,14 +121,17 @@ the site, not the Book.
 
 ## Access
 
-| Menu | Group required |
-|------|----------------|
-| Connect ▸ Documentation ▸ User Guide | **Connect / User** (`connect.group_user`) |
-| Connect ▸ Documentation ▸ Admin Guide | **Connect / Admin** (`connect.group_admin`) |
+Upgrade **Connect Book** to replace the two submenu entries with one
+**Connect → Documentation** action. Select a module to see the available
+sections. The User Guide and Admin Guide still have separate permissions.
 
-The menus are hidden from anyone without the group, and the model checks the
-group again on every call — a hidden menu is a convenience, not the access
-control. `connect.group_admin` implies `connect.group_user`, so an
+
+| Section | Group required |
+|------|----------------|
+| User Guide | **Connect / User** (`connect.group_user`) |
+| Admin Guide | **Connect / Admin** (`connect.group_admin`) |
+
+Odoo checks the group on every request. `connect.group_admin` implies `connect.group_user`, so an
 administrator sees both books.
 
 `connect.book` is an abstract model: it stores nothing and has no table, so

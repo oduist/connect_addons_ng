@@ -307,3 +307,8 @@ class TestConnectBook(TransactionCase):
         self._write_doc("images/demo.png", "sample")
         result = self.book._read_module_doc(self.module_path, "admin/index.md", "en")
         self.assertIn('src="data:image/png;base64,c2FtcGxl"', result)
+
+    def test_documentation_menu_opens_the_reader_directly(self):
+        menu = self.env.ref("connect_book.menu_connect_documentation")
+        self.assertEqual(menu.action, self.env.ref("connect_book.action_connect_book"))
+        self.assertFalse(menu.child_id)

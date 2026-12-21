@@ -6,29 +6,19 @@ modules that are actually installed on your database — so what you read always
 matches what you run. There is nothing to install separately and nothing to
 keep in sync by hand.
 
-## Opening a book
+## Choose a module
 
-Everything sits under the **Connect** top menu, in the **Documentation**
-section. The whole **Connect** menu is reserved for people who have a Connect
-role, so if you cannot see it at all, ask your administrator to give you one.
+Open **Connect → Documentation**. Choose an installed module in the top
+left corner. Expand **User Guide** for everyday tasks. Connect administrators
+can also expand **Admin Guide** for setup and troubleshooting.
 
-- **Connect ▸ Documentation ▸ User Guide** — the everyday guides, for everyone
-  who can open Connect. The page you are reading now is one of them.
-- **Connect ▸ Documentation ▸ Admin Guide** — setup and configuration, for
-  Connect administrators only. The menu is hidden if you are not one.
+Select a page on the left. **On this page** lists its headings and highlights
+your current section as you scroll. Choose a heading to jump there, then
+copy the browser URL to share it with a colleague who has access.
+Odoo remembers the last page you selected in this browser.
 
-## Finding your way around
-
-The window has two panes.
-
-On the left is the table of contents: the installed modules in order, each with
-its own pages underneath. The first page is opened for you when the window
-loads. Click any other line to switch to it.
-
-On the right is the page itself.
-
-On a phone, use **Contents** to open the list. Choosing a result gives
-the whole width back to the page.
+On a narrow screen, open the **On this page** list above the article.
+On a phone, **Contents** shows the list of pages.
 
 ## Find a feature
 
@@ -42,8 +32,7 @@ Click an excerpt to jump to the highlighted passage. Press **Enter** for
 the first result or **Esc** to clear the search. Use your browser's find
 command to step through every occurrence on a single page.
 
-Search covers the guide you have open. Administrators looking for setup
-instructions should open the **Admin Guide**.
+Search covers all installed modules and both guides you have access to.
 
 ## Following a cross-reference
 
@@ -64,7 +53,7 @@ The Book only shows what is on your database:
 
 - a module that is **not installed** contributes no pages at all;
 - a module that ships **no documentation** does not appear in the list;
-- the **Admin Guide** menu is invisible unless you are a Connect administrator.
+- the **Admin Guide** section is invisible unless you are a Connect administrator.
 
 If a page you expected is not there, that is what to check first — with your
 administrator if need be.

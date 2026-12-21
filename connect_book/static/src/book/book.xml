@@ -3,34 +3,38 @@
     <t t-name="connect_book.BookApp">
         <div class="o_connect_book d-flex h-100" t-att-class="{ o_book_browsing: state.browsing }">
             <div class="o_connect_book_sidebar d-flex flex-column">
-                <div class="o_connect_book_search p-2 d-flex gap-2">
+                <div class="p-2 d-flex gap-2">
+                    <select class="form-select fw-bold" aria-label="Documentation module"
+                            t-if="activePage" t-on-change="changeModule">
+                        <option t-foreach="modules" t-as="mod" t-key="mod.id" t-att-value="mod.id"
+                                t-att-selected="mod.id === activePage.module.id" t-esc="mod.title"/>
+                    </select>
                     <button class="btn btn-secondary btn-sm d-md-none" type="button"
                             t-att-aria-expanded="state.browsing ? 'true' : 'false'"
-                            t-on-click="toggleContents">Contents</button>
+                            t-on-click="() => state.browsing = !state.browsing">Contents</button>
+                </div>
+                <div class="px-2 pb-2">
                     <input type="search" class="form-control form-control-sm" maxlength="160"
-                           aria-label="Search the documentation"
-                           placeholder="Search the documentation…"
-                           t-att-value="state.search"
-                           t-on-keydown="onSearchKey"
-                           t-on-input="onSearch"/>
+                           aria-label="Search all modules" placeholder="Search all modules…"
+                           t-att-value="state.search" t-on-keydown="onSearchKey" t-on-input="onSearch"/>
                 </div>
                 <div class="o_connect_book_toc flex-grow-1 overflow-auto">
-                    <t t-if="!state.loaded">
-                        <div class="text-muted p-3">Loading…</div>
-                    </t>
-                    <t t-elif="filteredModules.length === 0">
-                        <div class="text-muted p-3" role="status">
-                            <t t-if="state.search.trim()">No matches in this guide.</t>
-                            <t t-else="">No documentation found.</t>
-                        </div>
-                    </t>
-                    <t t-foreach="filteredModules" t-as="mod" t-key="mod.id">
-                        <div class="o_connect_book_module" t-esc="mod.title"/>
-                        <t t-foreach="mod.pages" t-as="page" t-key="page.id">
+                    <div t-if="!groups.length" class="text-muted p-3" role="status">
+                        <t t-if="state.search.trim()">No matches.</t>
+                        <t t-else="">No documentation found.</t>
+                    </div>
+                    <details t-foreach="groups" t-as="group" t-key="group.id"
+                             t-att-open="!!state.search.trim() || group.id === activePage.guide">
+                        <summary class="o_connect_book_module">
+                            <t t-if="state.search.trim()" t-esc="group.title"/>
+                            <t t-elif="group.id === 'user'">User Guide</t>
+                            <t t-else="">Admin Guide</t>
+                        </summary>
+                        <t t-foreach="group.pages" t-as="page" t-key="page.id">
                             <button type="button" class="o_connect_book_page_link"
                                     t-att-class="{ o_active: page.id === state.activeId }"
                                     t-att-aria-current="page.id === state.activeId ? 'page' : undefined"
-                                    t-on-click="() => this.selectMatch(page)"
+                                    t-on-click="() => this.selectPage(page.id, page.hits?.[0]?.position)"
                                     t-esc="page.title"/>
                             <button type="button" class="o_connect_book_section"
                                     t-foreach="page.hits || []" t-as="hit" t-key="hit.position"
@@ -39,21 +43,34 @@
                                 <span><t t-esc="hit.before"/><mark t-esc="hit.match"/><t t-esc="hit.after"/></span>
                             </button>
                         </t>
-                    </t>
+                    </details>
                 </div>
             </div>
             <div class="o_connect_book_content flex-grow-1 overflow-auto"
-                 t-ref="content"
-                 t-on-click="onContentClick">
+                 t-ref="content" t-on-click="onContentClick" t-on-scroll="onScroll">
                 <t t-if="activePage">
+                    <div class="o_book_crumb">
+                        <t t-esc="activePage.module.title"/> /
+                        <t t-if="activePage.guide === 'user'">User Guide</t>
+                        <t t-else="">Admin Guide</t>
+                    </div>
+                    <select t-if="activePage.headings.length" class="form-select d-xl-none mb-3"
+                            aria-label="On this page" t-on-change="onOutlineChange">
+                        <option value="">On this page</option>
+                        <option t-foreach="activePage.headings" t-as="h" t-key="h.id"
+                                t-att-value="h.id" t-esc="h.title"/>
+                    </select>
                     <div class="o_connect_book_doc" t-out="activePage.body"/>
                 </t>
-                <t t-else="">
-                    <div class="o_connect_book_placeholder text-muted">
-                        Select a page on the left to start reading.
-                    </div>
-                </t>
             </div>
+            <aside t-if="activePage and activePage.headings.length"
+                   class="o_book_outline d-none d-xl-block overflow-auto" aria-label="On this page">
+                <strong>On this page</strong>
+                <button t-foreach="activePage.headings" t-as="h" t-key="h.id" type="button"
+                        t-att-aria-current="state.section === h.id ? 'location' : undefined"
+                        t-att-style="'padding-inline-start:' + (h.level - 1) * 12 + 'px'"
+                        t-on-click="() => this.selectPage(activePage.id, null, h.id)" t-esc="h.title"/>
+            </aside>
         </div>
     </t>
 </templates>

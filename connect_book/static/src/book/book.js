@@ -2,127 +2,140 @@
 
 import { registry } from "@web/core/registry";
 import { rpc } from "@web/core/network/rpc";
-import { Component, useState, useRef, onWillStart, onPatched, markup } from "@odoo/owl";
+import { user } from "@web/core/user";
+import { session } from "@web/session";
+import { browser } from "@web/core/browser/browser";
+import { router } from "@web/core/browser/router";
+import { Component, useState, useRef, onWillStart, useEffect, markup } from "@odoo/owl";
 import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
+import { combineGuides, outline } from "./navigation";
 
-/**
- * The "Book" client action: a two-pane documentation viewer.
- * On the left -- a searchable list of the installed Connect modules, each with
- * its own pages; on the right -- the page you selected.
- */
 export class BookApp extends Component {
     static template = "connect_book.BookApp";
     static props = { "*": true };
-    //: JSON endpoint the book pulls its pages from. Subclasses override it
-    //  (e.g. the Admin Guide reads /connect_book/admin) -- everything else is shared.
-    static endpoint = "/connect_book/book";
 
     setup() {
         this.state = useState({
-            modules: [],
-            activeId: null,
-            search: "",
-            browsing: false,
-            loaded: false,
+            activeId: null, search: "", browsing: false, section: "",
         });
         this.contentRef = useRef("content");
-
-        onPatched(() => this.scrollToHeading());
+        this.storageKey = `connect.book.${session.db}.${user.userId}`;
         onWillStart(async () => {
-            const data = await rpc(this.constructor.endpoint);
-            this.state.modules = data.modules || [];
-            this.state.loaded = true;
-            const first = this.state.modules[0];
-            if (first && first.pages.length) {
-                this.state.activeId = first.pages[0].id;
+            const [book, admin] = await Promise.all([
+                rpc("/connect_book/book"),
+                user.hasGroup("connect.group_admin").then(allowed =>
+                    allowed ? rpc("/connect_book/admin") : {modules: []}
+                ),
+            ]);
+            this.modules = combineGuides(book.modules, admin.modules);
+            this.pages = new Map();
+            for (const mod of this.modules) {
+                for (const page of mod.pages) {
+                    this.pages.set(page.id, {...page, module: mod});
+                }
+            }
+            const requested = router.current.book_page;
+            const saved = browser.localStorage.getItem(this.storageKey);
+            const first = this.pages.get(requested) || this.pages.get(saved) ||
+                this.pages.values().next().value;
+            if (first) {
+                this.state.activeId = first.id;
+                this.heading = first.id === requested ? router.current.book_section : "";
             }
         });
-    }
-
-    get filteredModules() {
-        const query = this.state.search.trim();
-        if (!query) {
-            return this.state.modules;
-        }
-        // This cache belongs only to the current guide and component lifetime.
-        if (query !== this.lastQuery) {
-            this.index ??= indexGuide(this.state.modules);
-            this.lastMatches = searchGuide(this.index, query);
-            this.lastQuery = query;
-        }
-        return this.lastMatches;
+        useEffect(() => this.moveToTarget(), () => [this.state.activeId]);
     }
 
     get activePage() {
-        // Keep the markup object stable while the user changes the search or
-        // opens the mobile contents list. A replacement discards the highlight.
-        if (this.renderedPage?.id === this.state.activeId) {
-            return this.renderedPage;
+        const page = this.pages.get(this.state.activeId);
+        if (!page) {
+            return null;
         }
-        for (const mod of this.state.modules) {
-            const page = mod.pages.find((p) => p.id === this.state.activeId);
-            if (page) {
-                this.renderedPage = { ...page, body: markup(page.html) };
-                return this.renderedPage;
+        if (this.renderedPage?.id !== page.id) {
+            const template = document.createElement("template");
+            template.innerHTML = page.html;
+            const headings = outline(template.content.querySelectorAll("h2,h3,h4"));
+            this.renderedPage = {...page, headings, body: markup(template.innerHTML)};
+        }
+        return this.renderedPage;
+    }
+
+    get groups() {
+        const query = this.state.search.trim();
+        if (query) {
+            if (query !== this.lastQuery) {
+                this.index ??= indexGuide(this.modules);
+                this.lastMatches = searchGuide(this.index, query);
+                this.lastQuery = query;
             }
+            return this.lastMatches;
         }
-        return null;
+        const pages = this.activePage?.module.pages || [];
+        return ["user", "admin"].map(id => ({
+            id, pages: pages.filter(page => page.guide === id),
+        })).filter(group => group.pages.length);
     }
 
-    selectMatch(page) {
-        this.selectPage(page.id, page.hits?.[0]?.position);
+    changeModule(ev) {
+        const mod = this.modules.find(mod => mod.id === ev.target.value);
+        const page = mod.pages.find(page => page.guide === this.activePage.guide);
+        this.state.search = "";
+        this.selectPage((page || mod.pages[0]).id);
+        this.state.browsing = true;
     }
 
-    toggleContents() {
-        this.state.browsing = !this.state.browsing;
-    }
-
-    /**
-     * Open a page by id, ignoring an id this book does not hold.
-     *
-     * A cross-reference can point at a page that is not in this book -- an
-     * administrator page reached from the User Guide, or a page belonging to a
-     * module that is not installed here. Blanking the content pane would be a
-     * worse answer than staying put, so an unknown id is a no-op.
-     */
-    selectPage(id, position = null) {
-        const known = this.state.modules.some((mod) =>
-            mod.pages.some((page) => page.id === id)
-        );
-        if (!known) {
+    selectPage(id, position = null, heading = "") {
+        if (!this.pages.has(id)) {
             return;
         }
-        const needsPatch = this.state.activeId !== id || this.state.browsing;
+        const same = id === this.state.activeId;
         this.clearHit();
         this.position = position;
+        this.heading = heading;
         this.state.browsing = false;
         this.state.activeId = id;
-        // A new page starts at its own beginning: carrying the previous page's
-        // scroll position over drops the reader into the middle of the text.
-        if (this.contentRef.el) {
-            this.contentRef.el.scrollTop = 0;
+        browser.localStorage.setItem(this.storageKey, id);
+        router.replaceState({book_page: id, book_section: heading || undefined});
+        if (same) {
+            this.moveToTarget();
         }
-        if (!needsPatch) {
-            this.scrollToHeading();
+    }
+
+    moveToTarget() {
+        const el = this.contentRef.el;
+        el.scrollTop = 0;
+        this.headings = [...el.querySelectorAll("h2,h3,h4")];
+        if (Number.isInteger(this.position)) {
+            const block = el.querySelectorAll(TEXT_BLOCKS)[this.position];
+            block?.classList.add("o_connect_book_hit");
+            block?.scrollIntoView({block: "center"});
+        } else if (this.heading) {
+            const target = el.querySelector("#" + CSS.escape(this.heading));
+            target?.scrollIntoView({block: "start"});
         }
+        this.heading = "";
+        this.position = null;
+        this.onScroll();
+    }
+
+    onScroll() {
+        const el = this.contentRef.el;
+        const top = el.getBoundingClientRect().top + 64;
+        let active = this.headings?.[0];
+        for (const heading of this.headings || []) {
+            if (heading.getBoundingClientRect().top > top) {
+                break;
+            }
+            active = heading;
+        }
+        if (el.scrollTop && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) {
+            active = this.headings.at(-1);
+        }
+        this.state.section = active?.id || "";
     }
 
     clearHit() {
         this.contentRef.el?.querySelector(".o_connect_book_hit")?.classList.remove("o_connect_book_hit");
-    }
-
-    scrollToHeading() {
-        if (Number.isInteger(this.position) && this.contentRef.el) {
-            const block = this.contentRef.el.querySelectorAll(TEXT_BLOCKS)[this.position];
-            block?.classList.add("o_connect_book_hit");
-            block?.scrollIntoView({block: block.matches("h1,h2,h3,h4,h5,h6") ? "start" : "center"});
-            this.position = null;
-        }
-        if (this.heading && this.contentRef.el) {
-            const target = this.contentRef.el.querySelector("#" + CSS.escape(this.heading));
-            target?.scrollIntoView({ block: "start" });
-            this.heading = null;
-        }
     }
 
     onSearch(ev) {
@@ -132,17 +145,13 @@ export class BookApp extends Component {
     }
 
     onSearchKey(ev) {
-        if (ev.isComposing) {
-            return;
-        }
         if (ev.key === "Escape") {
-            this.clearHit();
             this.state.search = "";
             this.state.browsing = false;
         } else if (ev.key === "Enter" && this.state.search.trim()) {
-            const page = this.filteredModules[0]?.pages[0];
+            const page = this.groups[0]?.pages[0];
             if (page) {
-                this.selectMatch(page);
+                this.selectPage(page.id, page.hits?.[0]?.position);
             }
         } else {
             return;
@@ -150,30 +159,20 @@ export class BookApp extends Component {
         ev.preventDefault();
     }
 
-    /**
-     * Follow a cross-reference between two documentation pages.
-     *
-     * The Markdown cross-links pages by file name; the server rewrites those
-     * into `data-book-page="<module>/<path>"` (see
-     * `connect.book._rewrite_internal_links`) because a bare `.md` href means
-     * nothing inside Odoo. Anything else in the page -- external links
-     * included -- is left to the browser.
-     */
+    onOutlineChange(ev) {
+        this.selectPage(this.state.activeId, null, ev.target.value);
+        ev.target.value = "";
+    }
+
     onContentClick(ev) {
         const anchor = ev.target.closest("[data-book-page]");
-        if (!anchor) {
-            return;
-        }
-        ev.preventDefault();
-        const current = this.state.activeId;
-        this.selectPage(anchor.dataset.bookPage);
-        if (this.state.activeId === anchor.dataset.bookPage) {
-            this.heading = anchor.getAttribute("href").slice(1);
-            if (current === this.state.activeId) {
-                this.scrollToHeading();
-            }
+        if (anchor) {
+            ev.preventDefault();
+            this.selectPage(anchor.dataset.bookPage, null, anchor.getAttribute("href").slice(1));
         }
     }
 }
 
 registry.category("actions").add("connect_book.book", BookApp);
+// Keep old action bookmarks functional after the menu upgrade.
+registry.category("actions").add("connect_book.admin", BookApp);

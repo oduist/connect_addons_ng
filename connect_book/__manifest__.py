@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Oduist Connect Book',
-    'version': '19.0.1.0.1',
+    'version': '19.0.1.0.2',
     'category': 'Phone',
     'summary': 'Read the Connect documentation inside Odoo',
     'author': 'Oduist',
@@ -14,7 +14,7 @@ Connect Book
 
 Crawls every installed ``connect*`` module, reads the Markdown pages from its
 ``docs`` folder -- the very same files the documentation site is built from --
-and assembles them into two books inside the Odoo UI: the User Guide and the
+and assembles them into a module browser inside Odoo with the User Guide and the
 administrator-only Admin Guide.
 
 The documentation lives next to the module code, so what you read always
@@ -28,9 +28,9 @@ matches what you run. No separate wiki, nothing to keep in sync by hand.
         'web.assets_backend': [
             '/connect_book/static/src/book/book.scss',
             '/connect_book/static/src/book/search.js',
+            '/connect_book/static/src/book/navigation.js',
             '/connect_book/static/src/book/book.js',
             '/connect_book/static/src/book/book.xml',
-            '/connect_book/static/src/admin/adminbook.js',
         ],
     },
     'images': ['static/description/icon.png'],
