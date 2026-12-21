@@ -20,7 +20,7 @@ export const families = {
     ['livekit', 'Lk', 'LiveKit', 'Host video rooms, connect a SIP trunk and run voice agents.'],
   ],
   memory: [
-    ['memory', 'Hs', 'Hindsight', 'Bring context from earlier conversations into each customer record.'],
+    ['hindsight', 'Hs', 'Hindsight', 'Bring context from earlier conversations into each customer record.'],
   ],
   agents: [
     ['elevenlabs', 'El', 'ElevenLabs', 'Answer calls with a voice agent, use Odoo tools and transfer callers to staff.'],
@@ -46,7 +46,7 @@ export const integrations = {
     connect_telnyx_sale_stock: {parent: "connect_telnyx", label: "Inventory", legacy: "connect_sale_stock_telnyx"},
     connect_twilio_crm: {parent: "connect_twilio", label: "CRM", legacy: "connect_crm_twilio"},
     connect_freeswitch_website: {parent: "connect_freeswitch", label: "Phone Widgets"},
-    connect_memory_sale: {parent: "connect_memory", label: "Sales"},
+    connect_hindsight_sale: {parent: "connect_hindsight", label: "Sales"},
     connect_hr_recruitment: {parent: "connect_hr", label: "Recruitment"},
     connect_sale_subscription: {parent: "connect_sale", label: "Subscriptions"},
     connect_elevenlabs_helpdesk: {parent: "connect_elevenlabs", label: "Helpdesk"},

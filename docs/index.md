@@ -60,7 +60,7 @@ hide:
     <a href="Project/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_project" data-label="Odoo apps" data-tip="Attach conversations to project tasks."><span class="mod-sym">Prj</span><span class="mod-nm">Project</span><span class="mod-code">connect_<wbr>project</span></a>
     <a href="HR/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_hr" data-label="Odoo apps" data-tip="Employee directory and internal calling."><span class="mod-sym">HR</span><span class="mod-nm">HR</span><span class="mod-code">connect_<wbr>hr</span></a>
     <a href="Accounting/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_account" data-label="Odoo apps" data-tip="Payment reminders and finance context on the line."><span class="mod-sym">Acc</span><span class="mod-nm">Accounting</span><span class="mod-code">connect_<wbr>account</span></a>
-    <a href="hindsight/admin/memory-setup/" class="mod-tile" data-cat="memory" style="--c:#c98500" data-code="connect_memory" data-label="Memory" data-tip="Hindsight builds durable, long-term memory from every interaction."><span class="mod-sym">Hs</span><span class="mod-nm">Hindsight</span><span class="mod-code">connect_<wbr>memory</span></a>
+    <a href="hindsight/admin/memory-setup/" class="mod-tile" data-cat="memory" style="--c:#c98500" data-code="connect_hindsight" data-label="Hindsight" data-tip="Hindsight builds durable, long-term memory from every interaction."><span class="mod-sym">Hs</span><span class="mod-nm">Hindsight</span><span class="mod-code">connect_<wbr>memory</span></a>
   </div>
   <div class="mod-tip" id="mod-tip" role="status" aria-live="polite"></div>
 </section>

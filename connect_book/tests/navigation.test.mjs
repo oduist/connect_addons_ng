@@ -60,3 +60,14 @@ test("old page links map to current modules without guessing by suffix", () => {
     assert.equal(currentPage("connect_custom/index.md"), "connect_custom/index.md");
     assert.equal(currentPage(null), undefined);
 });
+
+test("Hindsight groups its Sales guide under one memory tile", () => {
+    const base = {id: "connect_hindsight", pages: [{id: "setup"}]};
+    const sales = {id: "connect_hindsight_sale", pages: [{id: "events"}]};
+    const cards = installedElements([sales, base]);
+    assert.deepEqual(cards.map(card => card.id), [base.id]);
+    assert.equal(cards[0].label, "Hindsight");
+    assert.equal(cards[0].symbol, "Hs");
+    assert.equal(cards[0].family, "memory");
+    assert.deepEqual(cards[0].integrations.map(child => child.id), [sales.id]);
+});

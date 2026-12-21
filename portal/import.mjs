@@ -9,16 +9,21 @@ const output = (file, value) => {
   mkdirSync(path.dirname(file), {recursive: true});
   writeFileSync(file, value);
 };
+// Published paths stay stable when the Odoo package name changes.
+const publishedFolders = new Map([
+  ['connect_hindsight', 'memory'],
+  ['connect_hindsight_sale', 'memory-sale'],
+]);
 const modules = [];
 const routes = new Map();
 for (const name of readdirSync('..').sort()) {
   const config = '../' + name + '/mkdocs.yml';
   if (!/^connect(_\w+)?$/.test(name) || !existsSync(config)) continue;
   const {site_name: title, nav} = parse(read(config));
-  const key = name === 'connect' ? 'core' : name.slice(8);
   const integration = integrations[name];
-  const root = integration ? integration.parent.slice(8) : key;
-  const stable = (integration?.legacy || name).slice(8).replaceAll('_', '-');
+  const parent = integration?.parent || name;
+  const root = publishedFolders.get(parent) ?? (parent === 'connect' ? 'core' : parent.slice(8));
+  const stable = publishedFolders.get(name) ?? (integration?.legacy || name).slice(8).replaceAll('_', '-');
   const folder = integration ? root + '/integrations/' + stable : root;
   const mod = {title, root, folder, name, pages: []};
   // Keep the published article URLs after folding Knowledge into ElevenLabs.

@@ -285,7 +285,7 @@ are stored in Odoo and published by automatic sync and **Push to Telnyx**.
   installed.
 - **Memory Enabled** asks Telnyx to retrieve recent conversations for the same
   caller. It is Telnyx conversation memory and is independent of the Odoo
-  `connect_memory` module. Shared assistants skip history on all calls.
+  `connect_hindsight` module. Shared assistants skip history on all calls.
   Private assistants only request conversations saved with their own private
   history marker. Conversations from before this change are excluded.
 

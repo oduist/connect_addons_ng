@@ -147,7 +147,7 @@ version bumps, repository moves — is deliberately left out.
   for callers that are not in Contacts, as documented; calls from known
   contacts no longer create stray leads when the answered/missed toggles are
   off.
-- **connect_memory** — The **Backfill** menu is now visible to Connect
+- **connect_hindsight** — The **Backfill** menu is now visible to Connect
   administrators only (it previously showed an access error to regular users),
   and the **Memory** button on contacts appears only for Connect users.
 
