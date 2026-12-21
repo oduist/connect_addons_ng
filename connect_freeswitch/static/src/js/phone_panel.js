@@ -28,8 +28,10 @@ export class PhonePanel extends Component {
             this.state.vertoState = detail.vertoState;
         };
         this._onCallStateChanged = ({ detail }) => {
+            // An auto-answered parking callback skips the incoming state.
+            const autoAnswered = this.state.callState === "idle" && detail.callState === "active";
             this.state.callState = detail.callState;
-            if (detail.callState === "incoming") {
+            if (detail.callState === "incoming" || autoAnswered) {
                 this.state.activeTab = "dialer";
             }
             if (detail.callState === "idle") {
