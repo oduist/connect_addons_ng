@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Telnyx',
-    'version': '20.0.1.4.10',
+    'version': '20.0.1.6.1',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Telnyx integration for Oduist Connect',
@@ -45,7 +45,6 @@
             'connect_telnyx/static/src/widgets/voice_field/*',
         ],
     },
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

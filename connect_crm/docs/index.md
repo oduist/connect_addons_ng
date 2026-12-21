@@ -41,9 +41,6 @@ From `__manifest__.py`:
   telephony provider configured.
 - The **CRM** and **UTM** apps installed (pulled in automatically as
   dependencies).
-- A valid Oduist Connect license — CRM behavior (matching, auto-create, summary
-  posting) is gated on `check_license('connect_crm')`. Without a valid license
-  the overrides fall through and do nothing.
 
 ## Guide contents
 

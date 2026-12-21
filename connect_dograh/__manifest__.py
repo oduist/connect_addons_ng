@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Dograh',
-    'version': '20.0.1.0.1',
+    'version': '20.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Dograh AI voice agents for FreeSWITCH',
@@ -14,7 +14,6 @@
         'views/agent_views.xml',
         'views/settings_views.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

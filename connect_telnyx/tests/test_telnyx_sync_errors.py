@@ -5,7 +5,7 @@ from unittest.mock import patch
 from odoo.tests import TransactionCase, tagged
 from odoo.exceptions import ValidationError
 
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect_telnyx.models.settings import Settings
 
 

@@ -42,11 +42,10 @@ class TestLivekitLedger(LivekitTestCommon):
         browser = {'room': {'name': room},
                    'participant': {'sid': 'PA_web',
                                    'identity': 'user-{}'.format(self.connect_user.id)}}
-        with self.mock_license_check():
-            self._dispatch(_participant_event('participant_joined', room, 'SIP_in'))
-            self._dispatch(dict(browser, event='participant_joined'))
-            self._dispatch(_participant_event('participant_left', room, 'SIP_in'))
-            self._dispatch(dict(browser, event='participant_left'))
+        self._dispatch(_participant_event('participant_joined', room, 'SIP_in'))
+        self._dispatch(dict(browser, event='participant_joined'))
+        self._dispatch(_participant_event('participant_left', room, 'SIP_in'))
+        self._dispatch(dict(browser, event='participant_left'))
         call = self.env['connect.call'].search([('livekit_room_name', '=', room)])
         self.assertEqual(call.direction, 'incoming')
         self.assertEqual(call.status, 'completed')
@@ -57,7 +56,7 @@ class TestLivekitLedger(LivekitTestCommon):
         room = self._user_room()
         join = _participant_event('participant_joined', room, 'SIP_missed')
         leave = _participant_event('participant_left', room, 'SIP_missed')
-        with self.mock_license_check(), patch.object(
+        with patch.object(
                 type(self.env['connect.call']), 'register_call') as register:
             for event in (join, leave, leave, join):
                 self._dispatch(event)
@@ -69,9 +68,8 @@ class TestLivekitLedger(LivekitTestCommon):
 
     def test_room_finished_without_leave_preserves_no_answer(self):
         room = self._user_room()
-        with self.mock_license_check():
-            self._dispatch(_participant_event('participant_joined', room, 'SIP_last'))
-            self._dispatch({'event': 'room_finished', 'room': {'name': room}})
+        self._dispatch(_participant_event('participant_joined', room, 'SIP_last'))
+        self._dispatch({'event': 'room_finished', 'room': {'name': room}})
         call = self.env['connect.call'].search([('livekit_room_name', '=', room)])
         self.assertEqual(call.status, 'no-answer')
 
@@ -83,9 +81,8 @@ class TestLivekitLedger(LivekitTestCommon):
         self.assertFalse(result)
 
     def test_inbound_did_creates_channel_and_call(self):
-        with self.mock_license_check(True):
-            self._dispatch(_participant_event(
-                'participant_joined', 'did-1-abcd', 'CALL_1'))
+        self._dispatch(_participant_event(
+            'participant_joined', 'did-1-abcd', 'CALL_1'))
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_1')])
         self.assertTrue(channel)
@@ -95,11 +92,10 @@ class TestLivekitLedger(LivekitTestCommon):
         self.assertEqual(channel.call.livekit_room_name, 'did-1-abcd')
 
     def test_participant_left_completes(self):
-        with self.mock_license_check(True):
-            self._dispatch(_participant_event(
-                'participant_joined', 'did-1-ef01', 'CALL_2'))
-            self._dispatch(_participant_event(
-                'participant_left', 'did-1-ef01', 'CALL_2'))
+        self._dispatch(_participant_event(
+            'participant_joined', 'did-1-ef01', 'CALL_2'))
+        self._dispatch(_participant_event(
+            'participant_left', 'did-1-ef01', 'CALL_2'))
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_2')])
         self.assertEqual(channel.status, 'completed')

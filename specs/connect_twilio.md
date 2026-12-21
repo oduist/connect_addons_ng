@@ -9,9 +9,7 @@
 - **Python deps:** `twilio`; optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
 - **Application:** False
-- **License:** Other proprietary
-- **post_init_hook:** stamps the module install date and refreshes the Oduist
-  license status (`update_license_status`)
+- **License:** Business Source License 1.1
 - **Migrations:** `migrations/19.0.2.0.1/post-migration.py` — drops the obsolete
   `is_default` column from `connect_twilio_number` (outbound defaults are owned
   by `connect.twilio.outgoing_callerid`);

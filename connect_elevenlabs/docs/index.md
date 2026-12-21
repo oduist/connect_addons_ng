@@ -46,12 +46,6 @@ the external Python dependency `elevenlabs`.
   post-call data over webhooks; the module also pushes webhook URLs built from
   the core **API URL** into your ElevenLabs workspace settings.
 
-!!! info "Licensed module"
-    ElevenLabs is a licensed Oduist module. Creating or updating an agent, and
-    rendering the routing TwiML at call time, all check the `connect_elevenlabs`
-    license. An invalid or expired license blocks agent creation and plays a
-    "trial period is over" message instead of connecting the call. See
-    [Maintenance ▸ Licensing](maintenance.md#licensing).
 
 ## Guide contents
 
@@ -63,7 +57,7 @@ the external Python dependency `elevenlabs`.
    tools, transfers, and TTS files.
 4. [Webhooks & Security](webhooks-security.md) — webhook routes, the agent
    token, HMAC post-call verification, and access groups.
-5. [Maintenance](maintenance.md) — licensing, transcription, routing internals,
+5. [Maintenance](maintenance.md) — transcription, routing internals,
    and troubleshooting.
 
 !!! info "Menu location"

@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged, new_test_user
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 
 
 @tagged('at_install', '-post_install')

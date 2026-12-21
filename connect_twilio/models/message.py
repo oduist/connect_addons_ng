@@ -41,8 +41,6 @@ class ConnectMessage(models.Model):
 
     @api.model
     def receive(self, params):
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return str(MessagingResponse())
         try:
             if params.get('AccountSid') != self.env[
                 'connect.settings'
@@ -305,7 +303,6 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
         if res_model and res_id:
             target = self.env[res_model].browse(res_id)

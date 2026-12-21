@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Shared fixtures for connect_3cx tests."""
 from odoo.tests import TransactionCase, new_test_user
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 
 API_KEY = 'test-3cx-api-key-0123456789abcdef'
 PBX_URL = 'https://pbx.example.com'

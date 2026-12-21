@@ -7,7 +7,7 @@
 - **Version:** 20.0.2.1.7
 - **Depends:** `connect`, `web`
 - **Application:** False
-- **License:** Proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 

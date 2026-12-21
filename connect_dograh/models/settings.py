@@ -9,9 +9,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError
 
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
-from odoo.addons.connect.models.license import ODUIST_MODULES
 
-ODUIST_MODULES.append('connect_dograh')
 PROTECTED_FIELDS.append('display_dograh_service_token')
 
 logger = logging.getLogger(__name__)

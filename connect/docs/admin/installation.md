@@ -3,7 +3,7 @@
 ## Requirements
 
 - Odoo 20.0 for this branch
-- Python packages: `phonenumbers`, `jinja2`, `httpx`, `openai`, `PyJWT`
+- Python packages: `phonenumbers`, `jinja2`, `httpx`, `openai`
 - A telephony provider: Twilio account, FreeSWITCH server, or an existing Asterisk PBX (several providers can be installed side by side)
 
 ### Provider-specific requirements
@@ -29,7 +29,7 @@
 2. Install Python dependencies:
 
     ```bash
-    pip install phonenumbers jinja2 httpx openai PyJWT
+    pip install phonenumbers jinja2 httpx openai
     # For Twilio:
     pip install twilio
     ```

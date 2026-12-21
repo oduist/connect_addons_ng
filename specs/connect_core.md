@@ -6,13 +6,10 @@
 - **Technical:** `connect`
 - **Version:** 20.0.4.5.2
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
-- **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific), `PyJWT`
+- **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
-- **License:** Other proprietary
-- **post_init_hook:** `post_init_hook` — stamps the module's `create_date`
-  (trial start) and runs a non-raising `oduist.license.update_license_status()`
-- **Assets:** `web.assets_backend` bundles `static/src/components/license_banner/`,
-  `static/src/components/calls/` and `static/src/services/active_calls/` (see
+- **License:** Business Source License 1.1
+- **Assets:** `web.assets_backend` bundles `static/src/components/calls/` and `static/src/services/active_calls/` (see
   [Frontend](#frontend-connectstaticsrc))
 
 ## Odoo 20 upgrades with Website
@@ -66,7 +63,6 @@ for easy access from other models.
 | `openai_summary_model` | Selection | `gpt-5.4-mini` (default) or `gpt-4o` |
 | `summary_prompt` | Text | GPT prompt for call summaries |
 | `register_summary` | Boolean | Default: True - post summary to chatter |
-| `instance_uid` | Char | Computed UUID |
 | `api_url` | Char | Computed |
 | `api_fallback_url` | Char | |
 | `web_base_url` | Char | Computed |
@@ -182,7 +178,7 @@ Order: `id desc`
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
 | `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
-| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Gated on the `connect` license check |
+| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
 ---
@@ -634,56 +630,6 @@ regeneration hooks.
 
 ---
 
-### 13. license.py - `oduist.license`
-
-Single-record license configuration and validation for Oduist modules
-(JWT tokens issued by the license server at `oduist_license_server`,
-validated RS256 against a public key stored in
-`ir.config_parameter` `oduist_license.public_key`). Uses the same
-`get_param()`/`set_param()` singleton pattern as `connect.settings`.
-
-**Fields:**
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `instance_uid` | Char | Auto-generated UUID on first create; readonly |
-| `license_token` | Text | JWT from oduist.com; Groups: `base.group_erp_manager`. Empty = 30-day trial |
-| `registration_number` | Char | From the license server |
-| `subscribe_email` | Char | |
-| `subscribe_to_security_alerts` / `subscribe_to_onboarding` / `subscribe_to_updates` | Boolean | Subscription preferences; changing them re-checks the license |
-| `name` | Char | Computed ("License Configuration") |
-| `oduist_modules` | Many2many | Computed: installed Oduist modules |
-| `all_modules_purchased` | Boolean | Computed |
-
-**Key methods:**
-
-| Method | Description |
-|--------|-------------|
-| `get_param()` / `set_param()` | Singleton parameter access (creates the record on demand) |
-| `open_license_form()` | UI action opening the singleton form |
-| `validate_token(token)` | RS256-decode the JWT and verify it matches `instance_uid` |
-| `is_trial_valid(module_name)` | 30-day trial from the module's install date (missing `create_date` counts as a full trial) |
-| `get_license_status(module_name)` | `demo` / purchased (`production`) / `trial_active` (+days left) / `trial_expired` |
-| `check_license(module_name, silent=True)` | Boolean gate used by runtime code (e.g. `process_call_event`); raises when not silent |
-| `update_license_status(raise_exc=True)` | Call the license server `/license/v1/check`, store token/registration number and per-module prices/versions |
-| `action_update_license_status()` | Button wrapper reporting the outcome as a notification |
-| `buy_all_licenses()` / `buy_licenses(module_list)` | `/license/v1/buy` — returns an `act_url` to the payment link |
-| `get_oduist_license_banner()` | Banner payload for the frontend systray item (trial_expired > trial_active > demo) |
-
-### 14. ir_module_module.py - inherits `ir.module.module`
-
-| Field | Type | Notes |
-|-------|------|-------|
-| `oduist_license_status` | Char | Computed from `oduist.license.get_license_status()` |
-| `oduist_module_purchased` | Boolean | Computed |
-| `oduist_module_price` | Char | Readonly; written by `update_license_status()` |
-| `oduist_module_show_price` | Char | Computed (empty when purchased/demo) |
-
-`buy_oduist_license()` starts the purchase flow for the single module via
-`oduist.license.buy_licenses()`.
-
----
-
 ## Controllers (connect/controllers/)
 
 ### main.py
@@ -693,7 +639,6 @@ validated RS256 against a public key stored in
 | `/connect/transcript/<id>` | POST | public, `csrf=False` | Receive transcript callback; guarded by the recording's `transcription_token` (request rejected with 404 unless the token matches) |
 | `/connect/recording/<id>` | GET | user | Serve proxied recording audio from `_get_media_download_url()` |
 | `/connect/voicemail/<id>` | GET | user | Serve proxied voicemail audio from `_get_voicemail_download_url()` |
-| `/connect/<uid>/` | GET, POST | public, `csrf=False` | Health check endpoint |
 
 **Notes:**
 - `_serve_media()` fetches the provider's audio and streams it to the browser. It takes
@@ -759,8 +704,6 @@ All models get access rules for the three groups (`security/access_rules.xml`):
 | `connect.schedule.slot` | Read | Full | - |
 | `resource.calendar` (+attendance, +leaves) | Read | Full | - |
 
-`security/license.xml` grants `oduist.license` full CRUD to
-`base.group_system` only — no Connect group can access the license model.
 
 Access rules for the PBX configuration models live in the provider modules
 next to the models themselves (ADR-031).
@@ -799,11 +742,6 @@ non-sudo (configuration writes remain manager-only). The `debug()` helper writes
 - `<function>` call running `connect.settings.set_defaults()` on install/upgrade
   (creates the settings singleton and installation defaults)
 
-### data/license.xml
-
-- `ir.config_parameter` `oduist_license_server` (noupdate) — license server
-  base URL, default `https://license.oduist.com`
-
 ### data/ir_cron.xml
 
 | Cron (XML ID) | Interval | Description |
@@ -831,7 +769,6 @@ All models get list (tree) and form views. Key view details:
 | `schedule_views.xml` | Working schedules, special days, slot calendar (Availability) |
 | `menu.xml` | Connect app root and shared menu skeleton |
 | `wizard/transfer_views.xml` | Transfer wizard form |
-| `license.xml` | License form + menu |
 
 ### Menu Structure
 
@@ -866,7 +803,6 @@ Connect (root, seq 10)
       +-- Working Schedules (admin, seq 40)
       +-- Special Working Days (admin, seq 41)
       +-- Working Times (admin, seq 42, resource.calendar)
-      +-- License (admin)
 ```
 
 ---
@@ -877,7 +813,6 @@ Core owns the provider-agnostic phone-widget pieces that read the shared
 ledger, so they are defined once instead of being copy-pasted per provider
 (`web.assets_backend`):
 
-- `components/license_banner/` — license banner systray item.
 - `components/calls/` — shared **Calls history tab** (`Calls` / `CallDetail`,
   templates `connect.calls` / `connect.call_detail`). Provider phone panels
   import it (`import {Calls} from "@connect/components/calls/calls"`) and mount
@@ -922,7 +857,7 @@ Shared fixtures live in `common.py`.
 ```
 connect (core)
   depends: ['base', 'mail', 'contacts', 'sms', 'resource']
-  python:  ['phonenumbers', 'jinja2', 'httpx', 'openai', 'PyJWT']
+  python:  ['phonenumbers', 'jinja2', 'httpx', 'openai']
 ```
 
 ### Recording retention and version metadata
@@ -932,7 +867,3 @@ answering PBX user's prompt takes precedence, then the calling user's prompt
 when there is no answering user, then the global prompt. On the call,
 `transcript_recording_id` and `summary_recording_id` retain the latest source
 IDs after audio deletion. Repeated synchronization skips unchanged text.
-
-License refresh stores the advertised release in
-`ir.module.module.oduist_catalog_version`. Only Odoo manages the installed
-database version in `latest_version`.

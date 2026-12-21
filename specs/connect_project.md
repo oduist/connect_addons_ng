@@ -7,8 +7,7 @@
 - **Version:** 20.0.1.0.2
 - **Depends:** `connect`, `project`
 - **Application:** False
-- **License:** Other proprietary
-- **Post-init hook:** `post_init_hook` — stamps the module install date and refreshes the Oduist license status
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -37,11 +36,6 @@ M2O fields are mutually exclusive by construction (see `_get_ref()` below).
 
 ## Models (connect_project/models/) — all use `_inherit` unless noted
 
-### 1. settings.py — `_inherit = 'connect.settings'`
-
-Registers `'connect_project'` in `ODUIST_MODULES` (`models/license.py`) for license
-tracking. Adds no fields.
-
 ### 2. call.py — `_inherit = 'connect.call'`
 
 Links calls to tasks/projects.
@@ -63,7 +57,7 @@ Links calls to tasks/projects.
 | `create_task_button()` | UI action: opens the linked task's form, or a blank "New Task" form pre-filled with `default_partner_id` and a `default_name` derived from the caller |
 | `unlink_task()` | UI action: clears **both** `task` and `project` on this call |
 | `get_widget_fields()` | Override: adds `'task'` and `'project'` to the active-calls widget field list |
-| `_get_registration_targets()` | Adds `task`, else `project` to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds `task`, else `project` to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **`_match_call_records()` lookup order (by-partner, open task first):**
 
@@ -84,8 +78,7 @@ if not call.task and not call.project and call.partner:
 An **open** task (`stage_id.fold = False` — the task's kanban stage is not marked
 "folded", i.e. not a Done/Cancelled-style stage) for the partner wins over a
 project match. If no open task exists, the most recent project owned by the partner
-is linked instead. The lookup is gated by `check_license('connect_project',
-silent=True)` and wrapped in a broad `try/except` so a lookup failure never breaks
+is linked instead. The lookup is wrapped in a broad `try/except` so a lookup failure never breaks
 call ingestion. Unlike `connect_hr`/`connect_sale`/`connect_account`, this lookup
 runs inline in `call.py` rather than delegating to a model method on the target —
 there is no `get_task_by_partner()` helper on `project.task`.
@@ -94,8 +87,7 @@ there is no `get_task_by_partner()` helper on `project.task`.
 `connect_sale.create_sale_order_button()`); it always opens either the already-linked
 task or a blank form. `default_partner_id` and `connect_call_id` travel in the
 action context; `project.task.create()` reads `connect_call_id` from context to
-back-link the new task onto the call (see below). The button raises
-`ValidationError` if the `connect_project` license is not active.
+back-link the new task onto the call (see below).
 
 ---
 
@@ -241,7 +233,6 @@ both models.
 | `connect.recording` | Extended with `task`/`project` back-fill on `create()`, powering the "Recorded Calls" pages |
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
 | `connect.group_webhook` | Security group granted read-only access to `project.task` and `project.project` |
-| `ODUIST_MODULES` / `check_license('connect_project')` | License tracking registration; every hook checks the license (`silent=True` in matching, raising in the button) before acting |
 
 ---
 

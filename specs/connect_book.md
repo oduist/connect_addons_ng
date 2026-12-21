@@ -8,7 +8,7 @@
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -32,10 +32,6 @@ Responsibilities:
 Non-responsibilities: it has **no settings**, stores **nothing** and writes
 nothing to the database.
 
-**Connect Book is free.** It is deliberately absent from `ODUIST_MODULES`
-(`connect/models/license.py`) — do not add it — and its Apps Store page carries
-no trial strip. Nothing about reading the documentation is gated on a
-purchase.
 
 ---
 

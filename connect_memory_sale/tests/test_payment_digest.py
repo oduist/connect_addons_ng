@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from odoo.fields import Command
 from odoo.tests import tagged
 
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.sale.tests.common import TestSaleCommon
 
 

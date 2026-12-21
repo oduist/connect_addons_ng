@@ -12,8 +12,7 @@ import openai
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError, UserError
 
-from odoo.addons.connect.models.license import ODUIST_MODULES, get_system_param, set_system_param
-ODUIST_MODULES.append('connect')
+from odoo.addons.connect.system_parameters import get_system_param, set_system_param
 
 
 logger = logging.getLogger(__name__)
@@ -112,7 +111,6 @@ class Settings(models.Model):
     register_summary = fields.Boolean(
         default=True, help="Register summary at partner of reference chat."
     )
-    instance_uid = fields.Char("Instance UID", compute="_get_instance_data")
     api_url = fields.Char("API URL", compute="_get_instance_data")
     api_fallback_url = fields.Char("API Fallback URL")
     web_base_url = fields.Char(compute="_get_instance_data", string="Odoo URL")
@@ -120,9 +118,6 @@ class Settings(models.Model):
 
     def _get_instance_data(self):
         for rec in self:
-            rec.instance_uid = (
-                get_system_param(self.env, "connect.instance_uid")
-            )
             rec.api_url = (
                 get_system_param(self.env, "connect.api_url")
             )
@@ -185,14 +180,6 @@ class Settings(models.Model):
                 get_system_param(self.env, "web.base.url")
             )
             set_system_param(self.env, "connect.api_url", web_base_url)
-        installation_date = (
-            get_system_param(self.env, "connect.installation_date")
-        )
-        if not installation_date:
-            installation_date = fields.Datetime.now()
-            set_system_param(self.env, 
-                "connect.installation_date", installation_date
-            )
 
     @api.model
     def _get_name(self):

@@ -8,8 +8,8 @@
 - **Depends:** `connect`
 - **Python deps:** `vonage`
 - **Application:** False
-- **License:** Other proprietary
-- **Hooks:** `post_init_hook`; migrations: `migrations/19.0.1.0.1/`
+- **License:** Business Source License 1.1
+- **Migrations:** `migrations/19.0.1.0.1/`
 
 ## Provider configuration
 

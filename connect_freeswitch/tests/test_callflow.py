@@ -4,7 +4,7 @@ suite after the provider model separation, ADR-031)."""
 from odoo.tests import tagged
 from odoo import Command
 
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 from .common import FsTestCommon
 
 

@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect HR',
-    'version': '20.0.1.0.2',
+    'version': '20.0.1.0.4',
     'category': 'Phone',
     'summary': 'HR integration for Oduist Connect',
     'author': 'Oduist',
@@ -10,7 +10,6 @@
         'views/hr_employee_views.xml',
         'views/call_views.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,
