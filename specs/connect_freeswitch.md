@@ -318,6 +318,16 @@ trace shows the outbound method or inbound message type. It omits
 request parameters, responses, and event payloads in every mode. Failed
 RPCs surface a generic error with the numeric server code when available.
 
+### Web phone layout
+
+The floating and dropdown modes share a 356 × 548 CSS pixel panel capped
+to the available viewport. The header displays Verto state and a hide
+button on both tabs. An incoming event selects Dialer, including when
+Parking was open. The same key layout edits the number when idle and
+sends DTMF when active. The current destination identifies an outgoing
+call until caller information arrives. Parking slots are keyboard-accessible
+buttons. The dark bundle overrides the panel colour variables.
+
 ### Softphone connection state
 
 The phone service starts Verto before the Odoo interface mounts. The panel
@@ -331,6 +341,13 @@ stale dialog events are ignored. Cancelling during microphone or ICE setup
 prevents an invitation. The client gathers candidates until completion or
 timeout, treats early media as a provisional answer and preserves mute on
 recovery. The timer follows the active dialog's answer time.
+
+Parking retrieval and click-to-call share `connect.call._fs_callback_legs`.
+The callback rings only selected SIP and Verto devices. An auto-answered
+callback returns the panel to Dialer. The Verto BYE sends the rejection
+cause alongside `dialogParams`. When the caller's dialplan ends normally
+after an unanswered bridge, the CDR parser preserves a rejected or busy
+`originate_disposition` so the ledger can display Busy.
 
 ### Softphone recording controls
 
