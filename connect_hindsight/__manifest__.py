@@ -2,12 +2,12 @@
     'name': 'Oduist Connect Hindsight',
     'version': '19.0.1.0.5',
     'category': 'Phone',
-    'summary': 'External AI memory (Hindsight, Cognee)',
+    'summary': 'Customer memory powered by Hindsight',
     'description': """
 Connect Hindsight — base module
 ===============================
 
-External AI memory for Odoo, provider-neutral (engines: Hindsight, Cognee, …).
+Customer memory for Odoo through the Hindsight gateway.
 
 Odoo **does not call** the memory engine directly. It emits neutral domain
 events into the ``connect.hindsight.outbox`` table (JSONB); a separate external

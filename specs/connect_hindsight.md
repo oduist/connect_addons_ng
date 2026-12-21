@@ -12,11 +12,11 @@
 
 ## Overview
 
-`connect_hindsight` gives Odoo an **external, engine-neutral AI memory** (ADR-043).
+`connect_hindsight` gives Odoo customer memory through **Hindsight** (ADR-043).
 Odoo is strictly an **event emitter**: it never calls a memory engine. It writes
-neutral domain events into `connect.hindsight.outbox` (a JSON envelope per row); an
-external per-engine sidecar **pulls** pending rows over HTTP, loads them into its
-brain (Hindsight, Cognee, …) and **acks** them. Questions travel the other way:
+neutral domain events into `connect.hindsight.outbox` (a JSON envelope per row); the
+Hindsight gateway pulls pending rows over HTTP, stores them in Hindsight,
+and acknowledges them. Questions travel the other way:
 Odoo writes a `pending` request into `connect.hindsight.inbox`, the sidecar claims
 it, asks the engine and writes the answer back.
 
@@ -31,8 +31,9 @@ Design invariants:
   `try/except`.
 - **Idempotent.** `_enqueue` deduplicates on `(dedup_key, content_hash)`; an
   edit (new `content_hash`) produces a new event.
-- **Provider-neutral.** The envelope carries an optional `engine`; the sidecar,
-  not Odoo, decides how to load it.
+- **Provider ownership.** The Hindsight addon and gateway own the
+  `/connect_hindsight/` routes. The gateway requests Hindsight and unscoped
+  events. Other providers own their own routes and gateways.
 - **Byte-identical Python across series.** `memory_outbox.py` branches on
   `release.version_info[0] >= 19` for `models.Constraint` vs `_sql_constraints`;
   `controllers/main.py` branches the route type `json` vs `jsonrpc`.
@@ -173,10 +174,10 @@ they return `{"error": "unauthorized"}`.
 
 | Route | Purpose | Returns |
 |-------|---------|---------|
-| `/connect_memory/outbox/fetch` | pull pending events (`limit`, `domain`, `engine`) | `{"events": [...]}` |
-| `/connect_memory/outbox/ack` | ack processed events (`ids`, `ok`, `error`) | `{"acked": n}` |
-| `/connect_memory/inbox/fetch` | claim pending requests (`limit`, `engine`) | `{"requests": [...]}` |
-| `/connect_memory/inbox/answer` | write an answer (`id`, `answer`, `ok`) | `{"stored": bool}` |
+| `/connect_hindsight/outbox/fetch` | pull pending events (`limit`, `domain`, `engine`) | `{"events": [...]}` |
+| `/connect_hindsight/outbox/ack` | ack processed events (`ids`, `ok`, `error`) | `{"acked": n}` |
+| `/connect_hindsight/inbox/fetch` | claim pending requests (`limit`, `engine`) | `{"requests": [...]}` |
+| `/connect_hindsight/inbox/answer` | write an answer (`id`, `answer`, `ok`) | `{"stored": bool}` |
 
 ---
 
@@ -221,8 +222,8 @@ computes via `sudo()`, so the field is safe for any internal user.
 External pull-based gateway (`hindsight_gateway.py`) driving the Hindsight
 engine: `Dockerfile`, `docker-compose.yml`, `requirements.txt`, `SETUP.md`,
 `README.md`, `.env.example` (+ `.gitignore` ignoring the real `.env`). It polls
-`/connect_memory/outbox/fetch`, loads events into the engine, `_ack`s them, and
-answers inbox requests via `/connect_memory/inbox/*`, authenticating with the
+`/connect_hindsight/outbox/fetch`, loads events into the engine, `_ack`s them, and
+answers inbox requests via `/connect_hindsight/inbox/*`, authenticating with the
 shared `memory_service_token`. No Docker image is built/pushed by the module;
 the real `.env` is never committed.
 

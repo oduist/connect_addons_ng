@@ -7,8 +7,9 @@ from odoo.http import request
 _logger = logging.getLogger(__name__)
 route_type = "json" if release.version_info[0] < 19.0 else 'jsonrpc'
 
-class MemoryController(http.Controller):
-    """HTTP (JSON-RPC) contract between Odoo and the external memory service.
+
+class HindsightController(http.Controller):
+    """HTTP (JSON-RPC) contract between Odoo and the Hindsight gateway.
 
     The service PULLS pending events and request answers; Odoo never calls the
     service. All endpoints are token-protected (Connect settings field
@@ -29,7 +30,7 @@ class MemoryController(http.Controller):
     # ------------------------------------------------------------------
     # outbox: service pulls events, then acks them
     # ------------------------------------------------------------------
-    @http.route("/connect_memory/outbox/fetch", type=route_type, auth="public",
+    @http.route("/connect_hindsight/outbox/fetch", type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def outbox_fetch(self, **kw):
         if not self._check_token(kw):
@@ -40,7 +41,7 @@ class MemoryController(http.Controller):
             engine=kw.get("engine"))
         return {"events": events}
 
-    @http.route("/connect_memory/outbox/ack", type=route_type, auth="public",
+    @http.route("/connect_hindsight/outbox/ack", type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def outbox_ack(self, **kw):
         if not self._check_token(kw):
@@ -54,7 +55,7 @@ class MemoryController(http.Controller):
     # ------------------------------------------------------------------
     # inbox: service claims requests, then writes answers back
     # ------------------------------------------------------------------
-    @http.route("/connect_memory/inbox/fetch", type=route_type, auth="public",
+    @http.route("/connect_hindsight/inbox/fetch", type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def inbox_fetch(self, **kw):
         if not self._check_token(kw):
@@ -64,7 +65,7 @@ class MemoryController(http.Controller):
             engine=kw.get("engine"))
         return {"requests": requests}
 
-    @http.route("/connect_memory/inbox/answer", type=route_type, auth="public",
+    @http.route("/connect_hindsight/inbox/answer", type=route_type, auth="public",
                 methods=["POST"], csrf=False)
     def inbox_answer(self, **kw):
         if not self._check_token(kw):

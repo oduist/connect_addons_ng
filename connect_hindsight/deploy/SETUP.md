@@ -13,14 +13,14 @@ Odoo **never calls** the memory engine. Everything works on a pull model:
 ```
 message_post / write  ──►  connect.hindsight.outbox (pending)        ── Odoo only writes cheap rows
                               ▲
-   the Hindsight gateway pulls ┘   POST /connect_memory/outbox/fetch  (+ /ack)
+   the Hindsight gateway pulls ┘   POST /connect_hindsight/outbox/fetch  (+ /ack)
         │
         ▼  retain into the bank partner-<commercial_partner_id>
    Hindsight Cloud (https://api.hindsight.vectorize.io)
 
         │  reflect
         ▼
-   POST /connect_memory/inbox/answer  ──►  connect.hindsight.inbox (done)   ── the answer is stored in Odoo
+   POST /connect_hindsight/inbox/answer  ──►  connect.hindsight.inbox (done)   ── the answer is stored in Odoo
 ```
 
 Three components:
@@ -77,6 +77,9 @@ S.set_param('memory_outbox_retention_days', 7)
 
 ## B. The gateway side (this directory `connect_hindsight/deploy/`)
 
+Use the gateway from the same revision as the installed addon. Set
+`ODOO_BASE_URL` to the instance URL without the `/connect_hindsight/` prefix.
+
 ### B.1. Fill in `.env`
 
 ```bash
@@ -100,7 +103,7 @@ POLL_INTERVAL=10                           # seconds between cycles
 BATCH=50
 ```
 
-Critical: **`ODOO_TOKEN` must match `memory_service_token`** in Odoo (Connect → Hindsight → Configuration → Settings) — otherwise `/connect_memory/outbox/fetch` silently returns empty.
+Critical: **`ODOO_TOKEN` must match `memory_service_token`** in Odoo (Connect → Hindsight → Configuration → Settings) — otherwise `/connect_hindsight/outbox/fetch` silently returns empty.
 
 ### B.2. Get the Hindsight key
 

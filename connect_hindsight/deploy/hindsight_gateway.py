@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Oduist Memory — Hindsight gateway service.
+"""Oduist Connect Hindsight gateway.
 
 Pulls engine-neutral events from the Odoo `connect_hindsight` module (table connect.hindsight.outbox),
 loads them into Hindsight (retain), and answers connect.hindsight.inbox requests via
@@ -69,11 +69,12 @@ class Config(object):
 
 
 # --------------------------------------------------------------------------
-# Odoo side (JSON-RPC over the memory.* HTTP contract)
+# Odoo side (Hindsight JSON-RPC endpoints)
 # --------------------------------------------------------------------------
 def odoo_call(cfg, path, params):
     body = {"jsonrpc": "2.0", "method": "call", "params": params}
-    resp = requests.post(cfg.odoo_base + path, json=body, timeout=30)
+    url = f"{cfg.odoo_base}/connect_hindsight/{path}"
+    resp = requests.post(url, json=body, timeout=30)
     resp.raise_for_status()
     data = resp.json()
     if data.get("error"):
@@ -200,7 +201,7 @@ def serve_recall(cfg):
 # Cycles
 # --------------------------------------------------------------------------
 def process_outbox(cfg):
-    res = odoo_call(cfg, "/connect_memory/outbox/fetch",
+    res = odoo_call(cfg, "outbox/fetch",
                     {"token": cfg.odoo_token, "engine": "hindsight", "limit": cfg.batch})
     events = res.get("events", [])
     ok_ids, failed = [], []
@@ -217,17 +218,17 @@ def process_outbox(cfg):
             failed.append((ev.get("id"), str(exc)))
             log.warning("retain failed for event %s: %s", ev.get("id"), exc)
     if ok_ids:
-        odoo_call(cfg, "/connect_memory/outbox/ack",
+        odoo_call(cfg, "outbox/ack",
                   {"token": cfg.odoo_token, "ids": ok_ids, "ok": True})
     for fid, err in failed:
-        odoo_call(cfg, "/connect_memory/outbox/ack",
+        odoo_call(cfg, "outbox/ack",
                   {"token": cfg.odoo_token, "ids": [fid], "ok": False,
                    "error": err})
     return len(ok_ids), len(failed)
 
 
 def process_inbox(cfg):
-    res = odoo_call(cfg, "/connect_memory/inbox/fetch",
+    res = odoo_call(cfg, "inbox/fetch",
                     {"token": cfg.odoo_token, "engine": "hindsight", "limit": 10})
     requests_ = res.get("requests", [])
     done = 0
@@ -248,14 +249,14 @@ def process_inbox(cfg):
             else:
                 ans = hs_reflect(cfg, bank, body.get("query") or "",
                                  tags=body.get("tags"))
-            odoo_call(cfg, "/connect_memory/inbox/answer",
+            odoo_call(cfg, "inbox/answer",
                       {"token": cfg.odoo_token, "id": rid,
                        "answer": {"text": ans.get("text"),
                                   "usage": ans.get("usage")}, "ok": True})
             done += 1
             log.info("answered inbox %s -> bank %s", rid, bank)
         except Exception as exc:
-            odoo_call(cfg, "/connect_memory/inbox/answer",
+            odoo_call(cfg, "inbox/answer",
                       {"token": cfg.odoo_token, "id": rid,
                        "answer": {"error": str(exc)}, "ok": False})
             log.warning("reflect failed for inbox %s: %s", rid, exc)

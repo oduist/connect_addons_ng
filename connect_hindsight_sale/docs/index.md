@@ -8,9 +8,8 @@ and vendor payments, and an hourly per-customer payment-behavior digest.
 The module holds **no configuration of its own**. Every event it produces is
 handed to `connect_hindsight` through
 `connect.hindsight.mixin._memory_emit(...)`, which
-enqueues it on the shared **outbox** (`connect.hindsight.outbox`). An external
-memory engine (Hindsight / Cognee) pulls the outbox and pushes results back into
-the inbox — Odoo never calls the engine directly. See the **Hindsight** module
+enqueues it on the shared **outbox** (`connect.hindsight.outbox`). The Hindsight
+gateway pulls events from the outbox and writes answers to the inbox. See the **Hindsight** module
 documentation (`connect_hindsight`) for the outbox/inbox contract, the master
 switch, and the sidecar.
 

@@ -1,8 +1,8 @@
-# Oduist Memory — Hindsight gateway (deploy)
+# Oduist Connect Hindsight gateway
 
-External per-engine service for **Oduist Memory** (engine: Hindsight). It PULLS
-engine-neutral events from the Odoo `connect_hindsight` module and projects them into
-Hindsight (see `../specs/`):
+Deploy this gateway and the Odoo `connect_hindsight` addon from the same
+revision. Set `ODOO_BASE_URL` to the Odoo instance URL. The gateway adds
+`/connect_hindsight/` when it calls Odoo.
 
 - `connect.hindsight.outbox` events → Hindsight **retain** into bank `partner-<commercial_partner_id>`
 - `connect.hindsight.inbox` requests → Hindsight **reflect** → answer written back to Odoo
@@ -43,10 +43,10 @@ python hindsight_gateway.py          # poll loop
 ```
 
 ## Odoo contract (JSON-RPC, token-protected)
-- `POST /connect_memory/outbox/fetch` → `{events:[{id, payload}]}`
-- `POST /connect_memory/outbox/ack`   `{ids, ok, error}`
-- `POST /connect_memory/inbox/fetch`  → `{requests:[{id, request}]}`
-- `POST /connect_memory/inbox/answer` `{id, answer, ok}`
+- `POST /connect_hindsight/outbox/fetch` → `{events:[{id, payload}]}`
+- `POST /connect_hindsight/outbox/ack`   `{ids, ok, error}`
+- `POST /connect_hindsight/inbox/fetch`  → `{requests:[{id, request}]}`
+- `POST /connect_hindsight/inbox/answer` `{id, answer, ok}`
 
 Token in JSON-RPC `params.token` or header `X-Memory-Token`.
 

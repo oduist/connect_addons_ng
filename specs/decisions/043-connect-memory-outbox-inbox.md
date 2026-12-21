@@ -45,7 +45,7 @@ Adopt **option B**. Concretely:
    sensitivity, dedup_key, content_hash) is engine-agnostic — the sidecar
    decides how to load it.
 2. **Odoo emits, never calls.** A token-protected JSON-RPC pull API
-   (`/connect_memory/outbox/{fetch,ack}`, `/connect_memory/inbox/{fetch,answer}`)
+   (`/connect_hindsight/outbox/{fetch,ack}`, `/connect_hindsight/inbox/{fetch,answer}`)
    lets the sidecar drive the exchange; Odoo opens no outbound connection to the
    engine. An external gateway (`deploy/hindsight_gateway.py`) is the reference
    sidecar.
@@ -73,7 +73,7 @@ infrastructure disproportionate to the workload and awkward to ship on-prem).
   and `connect_hindsight_sale` (19.0.1.0.0, `depends: ['connect_hindsight','sale','account']`).
 - A memory install needs an external sidecar deployed from
   `connect_hindsight/deploy/` and a shared `memory_service_token` set in
-  Connect → Settings → Memory; without it, events simply accumulate in the
+  Connect → Hindsight → Configuration → Settings. Without it, events accumulate in the
   outbox.
 - Security follows repo convention: `connect.group_user` reads the outbox
   (read + create on the inbox), `connect.group_admin` full CRUD, backfill
@@ -95,4 +95,15 @@ Neither development package has been installed by customers, so we ship no
 compatibility addons or upgrade scripts. Both addons use the
 `connect.hindsight.*` namespace so developers can find the models by the
 same name they see in Apps. The event format remains engine-neutral.
-Gateway HTTP routes and published documentation paths stay unchanged.
+
+## Gateway ownership
+
+Each provider owns its Odoo addon, HTTP routes and gateway. The Hindsight
+gateway uses the four POST routes under `/connect_hindsight/`. It ships with
+the addon and must be deployed from the same revision. There are no aliases
+for development routes. Published documentation paths are independent of
+the JSON-RPC paths.
+
+Other providers implement their own transport. Shared functionality belongs
+in `connect` or provider-independent app modules such as `connect_sale`.
+`connect_hindsight_sale` sends its events through the Hindsight addon.

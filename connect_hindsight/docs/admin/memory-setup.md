@@ -1,8 +1,8 @@
 # Hindsight
 
 The `connect_hindsight` module gives Odoo a durable, external **AI memory** of
-each customer — correspondence and business events that an AI engine
-(Hindsight, Cognee, …) can summarize and answer questions against. Install the
+each customer. Hindsight uses correspondence and business events to answer
+questions and summarize the customer history. Install the
 optional `connect_hindsight_sale` module to also feed sale orders, invoices and
 payments into that memory.
 
@@ -10,7 +10,7 @@ payments into that memory.
 
 Odoo never talks to the memory engine directly. It writes engine-neutral events
 into an **outbox** table (`connect.hindsight.outbox`) and questions into an
-**inbox** table (`connect.hindsight.inbox`). An external per-engine **gateway**
+**inbox** table (`connect.hindsight.inbox`). The **Hindsight gateway**
 (shipped in `connect_hindsight/deploy/`) *pulls* pending events over HTTP, loads
 them into the brain, acknowledges them, and writes answers back.
 
@@ -35,7 +35,11 @@ want sale/invoice/payment events and the payment-behavior digest.
 
 ## 3. Deploy the gateway
 
-The reference gateway lives in `connect_hindsight/deploy/`
+Deploy the gateway from the same revision as your Odoo addon.
+Set `ODOO_BASE_URL` to the Odoo instance URL. The gateway adds
+`/connect_hindsight/` automatically.
+
+The gateway lives in `connect_hindsight/deploy/`
 (`hindsight_gateway.py`, `Dockerfile`, `docker-compose.yml`,
 `requirements.txt`, `SETUP.md`). Copy `.env.example` → `.env`, set your Odoo URL
 and the **same** memory service token you entered in step 2, and start it with
@@ -46,10 +50,10 @@ param or the `X-Memory-Token` header) against these routes:
 
 | Route | Purpose |
 |-------|---------|
-| `POST /connect_memory/outbox/fetch` | pull pending events |
-| `POST /connect_memory/outbox/ack` | acknowledge processed events |
-| `POST /connect_memory/inbox/fetch` | claim pending questions |
-| `POST /connect_memory/inbox/answer` | write an answer back |
+| `POST /connect_hindsight/outbox/fetch` | pull pending events |
+| `POST /connect_hindsight/outbox/ack` | acknowledge processed events |
+| `POST /connect_hindsight/inbox/fetch` | claim pending questions |
+| `POST /connect_hindsight/inbox/answer` | write an answer back |
 
 ## 4. Backfill history (optional)
 
