@@ -3,11 +3,8 @@ name: Connect NG documentation
 on:
   pull_request:
     paths: &inputs
-      - "connect*/docs/**"
-      - "connect*/mkdocs.yml"
-      - "connect*/__manifest__.py"
-      - "connect_book/static/src/**"
-      - "connect_book/tests/*.mjs"
+      # The home page counts source files as well as importing module guides.
+      - "connect*/**"
       - "portal/**"
       - ".github/workflows/connect-portal.yml"
   push:
@@ -34,6 +31,8 @@ jobs:
           cache-dependency-path: portal/package-lock.json
       - run: node --test connect_book/tests/*.mjs
       - run: npm ci
+        working-directory: portal
+      - run: node --test source-stats.test.mjs
         working-directory: portal
       - run: npm run build
         working-directory: portal

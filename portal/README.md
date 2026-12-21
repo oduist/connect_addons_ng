@@ -7,7 +7,8 @@ including in Admin Guide. No Odoo database or credentials are used.
 
 ## Local development
 
-Use Node 24, npm and Python 3 (standard library only) inside this directory.
+Use Node 24, npm, Python 3 (standard library only) and Perl 5. The locked
+`cloc` development dependency runs under Perl during the import.
 
 ```sh
 npm ci
@@ -45,6 +46,23 @@ Set the family, symbol, label and introduction in `elements.mjs`. Unlisted
 modules with docs appear under Odoo apps with a generated symbol, the site
 title and the manifest summary. The build reads manifests with Python's
 `ast.literal_eval` and only includes dependencies with published guides.
+
+### Source counts
+
+`source-stats.mjs` scans each documented addon on every import. The number
+on a tile counts lines of Python, XML and JavaScript according to `cloc`.
+Hover or focus a tile to see the file counts, or use the info button on
+touch screens. JavaScript includes `.js`, `.mjs` and `.cjs`.
+
+Tests and migrations count. Blank lines and comments do not. Empty files
+still count as files. Identical files count once per path. The scan skips
+hidden entries, symlinks, minified files, docs, deployment services and
+vendored libraries in `vendor`, `node_modules`, `static/lib` and
+`static/src/lib`. Only totals go into the generated catalog.
+
+Run `node --test source-stats.test.mjs` to check the counting rules. A local
+build reads the current filesystem. CI builds from the checked-out commit
+and runs on changes under any Connect addon, including code-only changes.
 
 ## Release
 

@@ -26,6 +26,11 @@ for (const key of ['name', 'symbol', 'url']) {
 }
 for (const [i, mod] of modules.entries()) {
   const tile = tiles.eq(i);
+  if (!Number.isInteger(mod.stats.lines) || mod.stats.lines <= 0 ||
+      tile.find('.loc').text() !== mod.stats.lines.toLocaleString('en-US') ||
+      !['python', 'xml', 'js'].every(key => Number.isInteger(mod.stats[key]) && mod.stats[key] >= 0)) {
+    errors.add('Incorrect source counts for ' + mod.name);
+  }
   if (tile.attr('href') !== mod.url || tile.find('b').text() !== mod.symbol ||
       tile.find('.module-name').text() !== mod.label || !routes.includes(mod.url)) {
     errors.add('Incorrect module link for ' + mod.name);

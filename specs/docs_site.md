@@ -21,9 +21,13 @@ content. See [build and release](../portal/README.md) and ADR-059.
   `elements.mjs` combines editorial labels
   with direct dependencies from addon manifests. The preview highlights
   those dependencies and links to their guides.
+- `source-stats.mjs` derives tile line counts and preview file counts for
+  Python, XML and JavaScript from the same checkout as the guides.
+  The [counting rules](../portal/README.md#source-counts) apply across
+  all modules. CI tests file additions, edits, moves and removals.
 - `check.mjs` checks the logo, favicon, theme controls, module table,
-  exported routes, links, images and search file.
-  The workflow rebuilds on changes to docs, navigation or manifests.
+  line counts, exported routes, links, images and search file.
+  The workflow rebuilds on any Connect addon change.
   Credentials are confined to the separate 19.0 deployment job.
 
 ## Existing GitHub Pages site

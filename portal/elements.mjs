@@ -1,3 +1,4 @@
+import {sourceStats} from './source-stats.mjs';
 import {execFileSync} from 'node:child_process';
 
 // Editorial order, shorthand and one-sentence introductions for the table.
@@ -51,6 +52,8 @@ const families = {
 };
 
 export function elements(modules) {
+  const names = modules.map(m => m.name);
+  const stats = sourceStats(names);
   // Read literal manifest data without importing Odoo or executing addon code.
   const manifests = JSON.parse(execFileSync('python3', ['-c', `
 import ast, json, pathlib, sys
@@ -60,7 +63,7 @@ for name in sys.argv[1:]:
     manifest = ast.literal_eval(path.read_text(encoding='utf-8'))
     data[name] = {key: manifest.get(key) for key in ('depends', 'summary')}
 print(json.dumps(data))
-`, ...modules.map(m => m.name)], {encoding: 'utf8'}));
+`, ...names], {encoding: 'utf8'}));
   const pending = new Map(modules.map(m => [m.name, m]));
   const result = [];
   function add(name, family, symbol, label, description) {
@@ -68,7 +71,7 @@ print(json.dumps(data))
     if (!mod) return;
     pending.delete(name);
     const requires = (manifests[name].depends ?? []).filter(d => Object.hasOwn(manifests, d));
-    result.push({number: String(result.length + 1).padStart(2, '0'), name, family, symbol, label, description, requires,
+    result.push({name, family, symbol, label, description, requires, stats: stats.get(name),
       url: mod.pages[0].url});
   }
   for (const [family, entries] of Object.entries(families)) {

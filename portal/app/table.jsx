@@ -4,6 +4,12 @@ import {useEffect, useId, useRef, useState} from 'react';
 import {Brand, ThemeSwitch} from './branding';
 import {useSearchContext} from 'fumadocs-ui/contexts/search';
 
+const formatLines = new Intl.NumberFormat('en-US').format;
+
+function describeSource({lines, python, xml, js}) {
+  return `${formatLines(lines)} lines of code · Files by language · Python ${python} · XML ${xml} · JS ${js}`;
+}
+
 const labels = {
   all: 'All modules', core: 'Core', providers: 'Providers', agents: 'AI agents',
   apps: 'Odoo apps', memory: 'Memory',
@@ -45,7 +51,7 @@ function Masthead() {
 }
 
 // A fixed projection keeps the orbital paths crisp at any display density.
-function Atom({symbol, number}) {
+function Atom({symbol, position}) {
   const id = useId();
   return <div className="atom" aria-hidden="true">
     <svg viewBox="-160 -110 320 220" fill="none">
@@ -61,7 +67,7 @@ function Atom({symbol, number}) {
       </defs>
       <circle r="99" stroke="#fff" strokeOpacity=".36" strokeDasharray="1 6" />
       <circle r="76" stroke="#fff" strokeOpacity=".12" />
-      <g className="shells" style={{transform: 'rotate(' + number * 13 + 'deg)'}}>
+      <g className="shells" style={{transform: 'rotate(' + position * 13 + 'deg)'}}>
         {[-56, 4, 64].map((angle, i) => <g key={angle} transform={'rotate(' + angle + ')'}>
           <ellipse rx="107" ry="38" stroke="var(--glow)" strokeOpacity=".86"/>
           <ellipse rx="113" ry="41" stroke="var(--glow)" strokeOpacity=".23"/>
@@ -78,12 +84,19 @@ function Atom({symbol, number}) {
 }
 
 function Inspector({mod, modules, cycle}) {
+  const {lines, python, xml, js} = mod.stats;
   const dependencies = modules.filter(m => mod.requires.includes(m.name));
   return <aside className="specimen" data-family={mod.family} aria-label="Module preview">
     <div className="sky">
       <div className="marker"><Icon name={mod.family}/>{labels[mod.family]}</div>
-      <span className="serial">{mod.number}</span>
-      <Atom symbol={mod.symbol} number={Number(mod.number)} />
+      <span className="loc">{formatLines(lines)} lines of code</span>
+      <Atom symbol={mod.symbol} position={modules.indexOf(mod) + 1} />
+      <div className="file-counts">
+        <span>Files</span>
+        <span><strong>{python}</strong> Python</span>
+        <span><strong>{xml}</strong> XML</span>
+        <span><strong>{js}</strong> JS</span>
+      </div>
     </div>
     <div className="details">
       <h2 aria-live="polite">{mod.label}</h2>
@@ -209,8 +222,9 @@ export function PeriodicTable({modules}) {
                 }
               }}
               onPointerLeave={() => clearTimeout(timer.current)}>
-              <a className="element" href={mod.url} aria-label={mod.label} onFocus={() => choose(mod.name)}>
-                <span className="serial">{mod.number}</span>
+              <a className="element" href={mod.url} aria-label={mod.label} aria-description={describeSource(mod.stats)}
+                onFocus={() => choose(mod.name)}>
+                <span className="loc" title={describeSource(mod.stats)}>{formatLines(mod.stats.lines)}</span>
                 <Icon name={mod.family}/>
                 <b>{mod.symbol}</b>
                 <span className="module-name">{mod.label}</span>
