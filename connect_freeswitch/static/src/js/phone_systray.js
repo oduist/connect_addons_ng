@@ -205,14 +205,14 @@ export class PhoneDialpad extends Component {
         return this.isRecordingOn() ? _t("Stop Recording") : _t("Start Recording");
     }
 
-    getRecordingIconClass() {
+    getRecordingIcon() {
         if (this.state.recordingState === "error") {
-            return "fa fa-exclamation-triangle";
+            return "warning";
         }
         if (this.state.recordingBusy) {
-            return "fa fa-spinner fa-spin";
+            return "autorenew";
         }
-        return this.isRecordingOn() ? "fa fa-stop-circle" : "fa fa-dot-circle-o";
+        return this.isRecordingOn() ? "stop_circle" : "radio_button_checked";
     }
 
     async onToggleRecording() {
