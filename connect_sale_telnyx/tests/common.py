@@ -57,6 +57,9 @@ class OrderCase(SalesCase):
             'order_line': [(0, 0, {'product_id': cls.product.id, 'product_uom_qty': 3})],
         })
         cls.order.state = 'sale'
+        # tracking_disable avoids mail in tests but also skips the customer
+        # subscription required by the Odoo 18 portal's order record rule.
+        cls.order.message_subscribe(partner_ids=cls.partner.ids)
         cls.own = cls.order.with_user(cls.portal)
 
     def check(self):

@@ -55,8 +55,15 @@ class TestNumberComments(TelnyxTestCommon):
         return {'data': dict(self.msg, id='reply-1', commenter_type='user', body=payload['body'])}
 
     def send(self, thread, body='Request a status update'):
-        with self.enter_registry_test_mode():
-            return self.order.send_carrier_reply(thread['signature'], thread['when'], body)
+        args = thread['signature'], thread['when'], body
+        if hasattr(self, 'enter_registry_test_mode'):
+            with self.enter_registry_test_mode():
+                return self.order.send_carrier_reply(*args)
+        self.registry.enter_test_mode(self.env.cr)
+        try:
+            return self.order.send_carrier_reply(*args)
+        finally:
+            self.registry.leave_test_mode()
 
     def test_company_admin_only_and_no_unrelated_comments(self):
         foreign = self.env['res.company'].create({'name': 'Different request company'})

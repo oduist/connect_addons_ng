@@ -124,6 +124,13 @@ caller history on shared assistants and keep their conversations out of
 other assistants' memory queries. Tie requests and media to verified call
 and conversation identifiers, preserving company and contact access rules.
 
+The same restriction must hold for a search, a direct read and a recording
+whose call has been removed. Odoo 18 checks an individual record in Python
+and treats a query on the right of `in` as one value. Use a relational
+`any` predicate with the current user's read rules after checking the
+related model's ACL. Odoo 19 can use the current user's subquery directly.
+Neither path builds a list of every readable contact or call.
+
 ## Explicit acceptance of a human transfer
 
 A private briefing alone cannot establish consent. An administrator may request

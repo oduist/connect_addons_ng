@@ -8,10 +8,24 @@ else:
 
 
 def _intersect(base, restriction):
-    """Keep record-rule subqueries in SQL on both ORM versions."""
     if release.version_info[0] >= 19:
         return Domain.AND([base, restriction])
     return expression.AND([base, restriction])
+
+
+def _readable(records, relation, domain=None):
+    """Apply the related model's read access before Odoo evaluates in sudo."""
+    records = records.with_context(active_test=False)
+    try:
+        if release.version_info[0] >= 19:
+            return (relation, 'in', records._search(domain or []))
+        # 18's filtered_domain compares a Query to an ID instead of checking
+        # membership. A nested domain works in both filtered_domain and SQL.
+        records.check_access('read')
+        rules = records.env['ir.rule']._compute_domain(records._name, 'read')
+        return (relation, 'any', _intersect(rules, domain or []))
+    except AccessError:
+        return (relation, 'in', [])
 
 
 class IrRule(models.Model):
@@ -22,30 +36,19 @@ class IrRule(models.Model):
         if self.env.su:
             return domain
         if model_name == 'connect.call':
-            # Odoo 19 evaluates record-rule predicates in sudo. Build the
-            # contact query as the current user before evaluating the rule.
-            try:
-                partners = self.env['res.partner'].with_context(active_test=False)._search([])
-            except AccessError:
-                partners = []
             return _intersect(domain, [
                 '|', ('telnyx_ai_fallback_company', '=', False),
                 '&', ('telnyx_ai_fallback_company', 'in', self.env.companies.ids),
-                '|', ('partner', '=', False), ('partner', 'in', partners),
+                '|', ('partner', '=', False), _readable(self.env['res.partner'], 'partner'),
             ])
         if model_name == 'connect.recording':
-            try:
-                calls = self.env['connect.call'].with_context(active_test=False)._search([
-                    ('telnyx_ai_fallback_company', '!=', False),
-                ])
-            except AccessError:
-                calls = []
             # A dotted domain requires a linked call. Keep ordinary standalone
             # recordings under the core rules, but never lose AI call protection
             # when its call is deleted (the relation uses ondelete='set null').
             return _intersect(domain, [
                 '|', '&', ('call', '=', False), ('source', '!=', 'telnyx-ai'),
                 '&', ('call', '!=', False),
-                '|', ('call.telnyx_ai_fallback_company', '=', False), ('call', 'in', calls),
+                '|', ('call.telnyx_ai_fallback_company', '=', False),
+                _readable(self.env['connect.call'], 'call', [('telnyx_ai_fallback_company', '!=', False)]),
             ])
         return domain
