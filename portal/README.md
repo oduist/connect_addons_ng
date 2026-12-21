@@ -26,13 +26,20 @@ in navigation are used as page titles. Use relative Markdown links and local
 raster images. The adapter handles the repository's admonitions and tabs.
 MDX is compiled as code. Only build trusted changes with deployment access.
 
-## Home page
+## Connect Alchemy
 
 Edit `app/page.jsx`, `app/table.jsx` and `app/table.css` to change the landing
 page independently of the Fumadocs article layout. The table links each
 module to the first page in its nav. Hover or focus a tile to see its
 description and direct Connect dependencies. On small screens and touch
 devices use the info button. Select a category again to clear its filter.
+The shimmer moves between visible modules every 2.4 seconds. Pause it next
+to the filters or enable reduced motion in the operating system.
+
+The home page and guides share the theme selector in the top navigation.
+The first visit uses dark mode. The browser remembers explicit choices.
+The logo and favicon share `public/icon.png`, copied from
+[oduist.com](https://oduist.com/icon.png).
 
 Set the family, symbol, label and introduction in `elements.mjs`. Unlisted
 modules with docs appear under Odoo apps with a generated symbol, the site

@@ -11,14 +11,19 @@ content. See [build and release](../portal/README.md) and ADR-059.
 - Each article URL uses the module, optional integration, audience and page
   basename. Next.js exports static pages with a section TOC and a local search
   index. Both audiences are public on this site.
-- The Next.js root page is a standalone periodic table with category filters,
-  guide links, search and theme controls. The article layout is scoped to
-  `[...slug]`. Each documented module, including a bridge, gets its own
-  tile linked to the first nav page. `elements.mjs` combines editorial labels
+- Connect Alchemy is the standalone root page. Its periodic table has
+  category filters, guide links and search. The pausable shimmer cycles
+  through visible modules without changing the preview. It respects reduced
+  motion. The portal defaults to dark mode and shares a persistent theme
+  switch and Oduist branding in the home and article headers.
+  The article layout is scoped to `[...slug]`. Each documented module,
+  including a bridge, gets its own tile linked to the first nav page.
+  `elements.mjs` combines editorial labels
   with direct dependencies from addon manifests. The preview highlights
   those dependencies and links to their guides.
-- `check.mjs` checks the module table, exported routes, links, images and search
-  file. The workflow rebuilds on changes to docs, navigation or manifests.
+- `check.mjs` checks the logo, favicon, theme controls, module table,
+  exported routes, links, images and search file.
+  The workflow rebuilds on changes to docs, navigation or manifests.
   Credentials are confined to the separate 19.0 deployment job.
 
 ## Existing GitHub Pages site

@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect, useId, useRef, useState} from 'react';
-import {useTheme} from 'next-themes';
+import {Brand, ThemeSwitch} from './branding';
 import {useSearchContext} from 'fumadocs-ui/contexts/search';
 
 const labels = {
@@ -10,8 +10,8 @@ const labels = {
 };
 const paths = {
   search: 'M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0',
-  moon: 'M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z',
-  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+  pause: 'M8 5v14M16 5v14',
+  play: 'M7 4v16l12-8Z',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   external: 'M6 18 18 6M7 6h11v11',
   back: 'm14 6-6 6 6 6',
@@ -33,18 +33,15 @@ function Icon({name}) {
 
 function Masthead() {
   const {setOpenSearch, hotKey} = useSearchContext();
-  const {resolvedTheme, setTheme} = useTheme();
   return <header className="mast"><div className="wrap">
-    <a className="brand" href="/">Oduist Connect</a>
+    <a href="/"><Brand/></a>
     <span className="edition">Odoo 19</span>
     <button className="lookup" aria-label="Search documentation" onClick={() => setOpenSearch(true)}>
       <Icon name="search" /><span>Search documentation</span>
       <kbd>{hotKey.map((key, i) => <span key={i}>{key.display}</span>)}</kbd>
     </button>
     <a className="repo" href="https://github.com/oduist/connect_addons_ng">GitHub <Icon name="external" /></a>
-    <button className="theme" aria-label="Toggle theme" onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}>
-      <Icon name="sun" /><Icon name="moon" />
-    </button>
+    <ThemeSwitch/>
   </div></header>;
 }
 
@@ -112,6 +109,48 @@ export function PeriodicTable({modules}) {
   const [current, setCurrent] = useState('connect_telnyx');
   const timer = useRef();
   const dialog = useRef();
+  const grid = useRef();
+  const [paused, setPaused] = useState(false);
+
+  // The glint only decorates visible labels. It never changes the user's preview.
+  useEffect(() => {
+    if (paused) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const cells = [...grid.current.children].filter(cell => !cell.inert);
+    let cursor = 0;
+    let active;
+    let timerId;
+    function advance() {
+      active?.removeAttribute('data-shine');
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[cursor++ % cells.length];
+        const {top, bottom} = cell.getBoundingClientRect();
+        if (top < 0 || bottom > window.innerHeight) continue;
+        active = cell;
+        active.setAttribute('data-shine', '');
+        break;
+      }
+    }
+    function stop() {
+      clearInterval(timerId);
+      active?.removeAttribute('data-shine');
+    }
+    function sync() {
+      stop();
+      if (motion.matches || document.hidden) return;
+      advance();
+      timerId = setInterval(advance, 2400);
+    }
+    sync();
+    motion.addEventListener('change', sync);
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      stop();
+      motion.removeEventListener('change', sync);
+      document.removeEventListener('visibilitychange', sync);
+    };
+  }, [filter, paused]);
+
   useEffect(() => () => clearTimeout(timer.current), []);
   const visible = modules.filter(m => filter === 'all' || filter === m.family);
   const selected = visible.find(m => m.name === current) ?? visible[0];
@@ -136,24 +175,31 @@ export function PeriodicTable({modules}) {
     <main className="wrap">
       <div className="intro">
         <div>
-          <h1>The elements of <span>Connect</span></h1>
-          <p>Explore {modules.length} Odoo modules. Choose an element to open its documentation.</p>
+          <h1>Connect <span>Alchemy</span></h1>
+          <p>Explore {modules.length} Odoo modules. Select an element to open its guide.</p>
         </div>
         <nav aria-label="Start here">
           <a href="/core/user/getting-started/">Make your first call <Icon name="arrow"/></a>
           <a href="/core/admin/installation/">Install Connect <Icon name="arrow"/></a>
         </nav>
       </div>
-      <div className="legend" role="group" aria-label="Filter modules">
-        {categories.map(([key, title]) =>
-          <button key={key} data-family={key} aria-pressed={filter === key}
-            onClick={() => filterBy(key)}>
-            {key !== 'all' && <i/>}{title}
-            <small>{key === 'all' ? modules.length : modules.filter(m => m.family === key).length}</small>
-          </button>)}
+      <div className="controls">
+        <div className="legend" role="group" aria-label="Filter modules">
+          {categories.map(([key, title]) =>
+            <button key={key} data-family={key} aria-pressed={filter === key}
+              onClick={() => filterBy(key)}>
+              {key !== 'all' && <i/>}{title}
+              <small>{key === 'all' ? modules.length : modules.filter(m => m.family === key).length}</small>
+            </button>)}
+        </div>
+        <button className="motion" onClick={() => setPaused(!paused)}
+          aria-label={paused ? 'Resume shimmer' : 'Pause shimmer'}
+          title={paused ? 'Resume shimmer' : 'Pause shimmer'}>
+          <Icon name={paused ? 'play' : 'pause'}/>
+        </button>
       </div>
       <div className="atlas">
-        <div className="grid-elements" aria-label="Connect modules" role="list">
+        <div ref={grid} className="grid-elements" aria-label="Connect modules" role="list">
           {modules.map(mod => {
             const dim = filter !== 'all' && filter !== mod.family;
             return <div key={mod.name} role="listitem" data-family={mod.family} inert={dim}

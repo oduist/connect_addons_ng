@@ -8,6 +8,13 @@ for (const url of ['/', ...routes]) {
   const html = readFileSync('out' + url + 'index.html', 'utf8');
   const $ = load(html);
   if (!$('h1').length) errors.add(url + ' missing heading');
+  if (!$('link[rel="icon"][href="/icon.png"]').length || !$('.brand img[src="/icon.png"]').length) {
+    errors.add(url + ' missing Oduist icon');
+  }
+  if (!$('.theme-switch button[aria-label="Light theme"]').length ||
+      !$('.theme-switch button[aria-label="Dark theme"]').length) {
+    errors.add(url + ' missing theme switch');
+  }
   documents.set(url, $);
 }
 const modules = JSON.parse(readFileSync('generated/elements.json'));

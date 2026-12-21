@@ -2,6 +2,7 @@ import './global.css';
 import {Providers} from './providers';
 
 export const metadata = {
+  icons: {icon: '/icon.png', apple: '/icon.png'},
   metadataBase: new URL('https://connect.docs.oduist.com'),
   title: {template: '%s | Oduist Connect', default: 'Oduist Connect'},
 };

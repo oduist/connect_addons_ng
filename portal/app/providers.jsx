@@ -22,5 +22,5 @@ function Search(props) {
 }
 
 export function Providers({children}) {
-  return <RootProvider search={{SearchDialog: Search}}>{children}</RootProvider>;
+  return <RootProvider theme={{defaultTheme: 'dark'}} search={{SearchDialog: Search}}>{children}</RootProvider>;
 }
