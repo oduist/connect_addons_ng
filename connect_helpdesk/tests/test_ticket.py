@@ -17,8 +17,7 @@ class TestTicketLink(TransactionCase):
             'technical_direction': 'inbound', 'status': 'completed',
         })
         calls = self.env['connect.call']
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(calls), 'register_call_post_message') as post:
+        with patch.object(type(calls), 'register_call_post_message') as post:
             calls.process_call_event(channel)
         self.assertEqual(channel.call.ticket, ticket)
         self.assertIn(ticket, [args[0] for args, _ in post.call_args_list])
@@ -66,8 +65,7 @@ class TestTicketRouting(TransactionCase):
         call = self._call()
         self.assertFalse(call._auto_create_ticket())
         self.assertFalse(call.ticket)
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
-            context = call.create_ticket_button()['context']
+        context = call.create_ticket_button()['context']
         self.assertFalse(context['default_team_id'])
         self.assertEqual(context['allowed_company_ids'], [self.office.id])
         self.settings.set_param('auto_create_tickets_team', extra.id)
@@ -82,6 +80,5 @@ class TestTicketRouting(TransactionCase):
         wrong = tickets.create(dict(values, team_id=self.foreign.id))
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             call.ticket = wrong
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
-            call._match_call_records()
-            self.assertEqual(call.ticket, right)
+        call._match_call_records()
+        self.assertEqual(call.ticket, right)

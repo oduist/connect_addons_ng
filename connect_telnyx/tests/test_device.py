@@ -245,8 +245,7 @@ class TestTelnyxDevice(TelnyxTestCommon):
         data = {'CallSid': 'managed-source', 'CallStatus': 'ringing', 'Direction': 'inbound',
                 'From': 'sip:office@sip.telnyx.com', 'To': local.phone,
                 'routing_company_id': self.env.company.id}
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(calls), 'register_call'):
+        with patch.object(type(calls), 'register_call'):
             call = calls.browse(calls._on_telnyx_call_status(data))
             self.assertEqual(call.routing_company_id, office)
             self.assertEqual(call.channels.telnyx_origin_company_id, office)

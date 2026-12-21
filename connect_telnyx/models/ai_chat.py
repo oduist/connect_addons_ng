@@ -237,7 +237,6 @@ class Chat(models.Model):
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 1500 or not isinstance(revision, str):
             raise ValidationError('Enter an operator reply of up to 1500 characters.')
         settings, plan = self._chat_access(change=True)
-        self.env['oduist.license'].check_license('connect', silent=False)
         chat = self._current_chat(settings, plan, conversation, revision, assignment=assignment)
         if chat['mode'] != 'mine':
             raise UserError('Take over this chat and wait for confirmation before replying.')

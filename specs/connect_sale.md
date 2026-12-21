@@ -7,8 +7,7 @@
 - **Version:** 19.0.1.0.1
 - **Depends:** `connect`, `sale`
 - **Application:** False
-- **License:** Other proprietary
-- **Post-init hook:** `post_init_hook` — stamps the module install date and refreshes the Oduist license status
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -35,11 +34,6 @@ call must already have `partner` populated (set by core's own partner-matching i
 
 ## Models (connect_sale/models/) — all use `_inherit` unless noted
 
-### 1. settings.py — `_inherit = 'connect.settings'`
-
-Registers `'connect_sale'` in `ODUIST_MODULES` (`models/license.py`) for license
-tracking. Adds no fields.
-
 ### 2. call.py — `_inherit = 'connect.call'`
 
 Links calls to sale orders.
@@ -60,7 +54,7 @@ Links calls to sale orders.
 | `create_sale_order_button()` | UI action: if not already linked, links (or creates via the target form) a sale order for the call's partner; opens the order form (existing or blank `New Sale Order` with `default_partner_id`/`connect_call_id` in context) |
 | `unlink_sale_order()` | UI action: clear `sale_order` on this call |
 | `get_widget_fields()` | Override: adds `'sale_order'` to the active-calls widget field list |
-| `_get_registration_targets()` | Adds the linked order to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked order to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **`_match_call_records()` behavior:**
 
@@ -71,7 +65,7 @@ if not call.sale_order and call.partner:
         call.sale_order = order
 ```
 
-The lookup is gated by `check_license('connect_sale', silent=True)` and wrapped in
+The lookup is wrapped in
 a broad `try/except` so a lookup failure never breaks call ingestion.
 
 **`create_sale_order_button()` behavior:** re-runs the same partner lookup as a
@@ -80,9 +74,7 @@ created meanwhile), then opens the sale order form. `default_partner_id` and
 `connect_call_id` travel in the action context; `sale.order.create()` reads
 `connect_call_id` from context to back-link the new order onto the call (see below)
 — this is how a brand-new order created through the button ends up linked, not a
-direct field write from the button itself. The button raises `ValidationError` if
-the `connect_sale` license is not active (unlike the silent, best-effort matching in
-`_match_call_records()`, since this is a direct user action).
+direct field write from the button itself.
 
 ---
 
@@ -164,7 +156,6 @@ unlink `sale.order` directly — read access is the full requirement.
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
 | `connect.debug` | Not used directly by this bridge (no number-matching to log) |
 | `connect.group_webhook` | Security group granted read-only access to `sale.order` |
-| `ODUIST_MODULES` / `check_license('connect_sale')` | License tracking registration; every hook checks the license (`silent=True` in matching, raising in the button) before acting |
 
 ---
 
@@ -184,5 +175,5 @@ Creating a linked record requires access to the call and preserves an existing l
 
 `res.partner._connect_document_types()` adds `sales` for `sale.order.partner_id`.
 Native creation uses the contact as the default customer and requires create permission.
-The shared resolver applies entitlement, field permissions, record rules
+The shared resolver applies field permissions, record rules
 and active companies before counting or opening.

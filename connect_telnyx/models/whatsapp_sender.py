@@ -240,7 +240,6 @@ class TelnyxWhatsappSender(models.Model):
         messages = self.env['connect.message']
         messages.check_access('create')
         messages._telnyx_message_document(res_model, res_id)
-        self.env['oduist.license'].check_license('connect', silent=False)
         self.env['connect.telnyx.ai.messaging']._check_manual_sender('whatsapp', self)
         if not E164.fullmatch(self.number or '') or not isinstance(recipient, str) or not E164.fullmatch(recipient):
             raise ValidationError('Enter full international WhatsApp numbers.')

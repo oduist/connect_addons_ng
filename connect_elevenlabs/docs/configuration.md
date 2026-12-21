@@ -36,7 +36,7 @@ shared voice library.
 
 | Button | Method | What it does |
 |--------|--------|--------------|
-| **SYNC** | `elevenlabs_sync` | Full sync: imports voices, **regenerates the agent token** and re-pushes both webhooks, syncs all non-system tools, then updates every agent in ElevenLabs. Skipped if the license check fails. |
+| **SYNC** | `elevenlabs_sync` | Full sync: imports voices, **regenerates the agent token** and re-pushes both webhooks, syncs all non-system tools, then updates every agent in ElevenLabs. |
 | **UNBIND ACCOUNT** | `elevenlabs_unbind_account` | Clears all local `agent_uid` and tool `tool_id` values so records can be re-synced to a **different** ElevenLabs account. Does not touch the remote account. |
 | **REGENERATE PROMPTS** | `elevenlabs_regenerate_prompts` | Re-generates the ElevenLabs TTS audio files for every Twilio call-flow prompt, invalid-input and voicemail message. |
 | **SYNC TOOLS** | `elevenlabs_sync_tools` | Creates or updates every non-system tool in ElevenLabs (system tools are managed inside agent config, not as standalone tools). |

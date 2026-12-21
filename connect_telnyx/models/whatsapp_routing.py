@@ -256,8 +256,6 @@ class Sender(models.Model):
             return ''
         if root.status in CALL_END_STATUSES:
             return HANGUP
-        if not self.env['oduist.license'].sudo().check_license('connect'):
-            return REJECT
         root.call._flow_lock()
         if root.telnyx_wa_started:
             return HANGUP

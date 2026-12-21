@@ -7,8 +7,7 @@
 - **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
-- **License:** Other proprietary
-- **Post-init hook:** `post_init_hook` — stamps the module install date and refreshes the Oduist license status
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -30,7 +29,6 @@ Responsibilities:
 
 ### 1. settings.py — `_inherit = 'connect.settings'`
 
-Registers `'connect_crm'` in `ODUIST_MODULES` for license tracking.
 
 **Additional Fields:**
 
@@ -76,7 +74,7 @@ conflict and can leave one line unfinished.
 | `create_lead_button()` | UI action: create/link a lead from the call form |
 | `unlink_crm_lead()` | UI action: unlink the lead from this call |
 | `get_widget_fields()` | Override: adds `'lead'` to widget field list |
-| `_get_registration_targets()` | Adds the linked lead to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked lead to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **Semantic note on auto-create timing:**
 The old module hooked `on_call_status()` which fired on every status change. The new
@@ -209,7 +207,6 @@ behaviour) remains a possible future addition:
 | `connect.settings.get_param()` | Read CRM auto-create config values |
 | `connect.twilio.message_configuration` | `crm.lead` routing destination added by the `connect_crm_twilio` bridge (auto-installed with connect_twilio) |
 | `connect.group_webhook` | Security group for webhook-triggered lead creation |
-| `ODUIST_MODULES` / `check_license('connect_crm')` | License tracking registration |
 
 ## Prerequisites in Core `connect`
 
@@ -231,7 +228,7 @@ Creating a linked record requires access to the call and preserves an existing l
 
 `res.partner._connect_document_types()` adds `crm` for `crm.lead.partner_id`.
 Native creation uses the contact as the default customer and requires create permission.
-The shared resolver applies entitlement, field permissions, record rules
+The shared resolver applies field permissions, record rules
 and active companies before counting or opening.
 
 ### Calls with a routing company

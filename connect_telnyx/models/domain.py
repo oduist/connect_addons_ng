@@ -357,8 +357,6 @@ class Domain(models.Model):
     @api.model
     @api.private
     def route_call(self, request, params={}):
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         to_val = request.get("To") or ''
         # Extract the dialed number from the SIP URI
         found = re.search(

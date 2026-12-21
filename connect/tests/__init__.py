@@ -14,4 +14,3 @@ from . import test_call_origin
 from . import test_dashboard
 from . import test_company_scope
 from . import test_contact_documents
-from . import test_license_banner

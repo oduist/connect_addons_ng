@@ -39,8 +39,8 @@ class ResPartner(models.Model):
         family = self.env["res.partner"].search(
             [("commercial_partner_id", "=", commercial.id)])
         mixin = self.env["connect.memory.mixin"]
-        if not mixin._memory_enabled() or not mixin._memory_license_ok():
-            raise UserError(_("Enable licensed memory capture before running backfill."))
+        if not mixin._memory_enabled():
+            raise UserError(_("Enable memory capture before running backfill."))
         limit = 5000
         messages = self.env["mail.message"].search(
             [("id", ">", commercial.sudo().memory_backfill_cursor),

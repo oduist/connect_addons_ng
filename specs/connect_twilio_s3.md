@@ -91,9 +91,6 @@ with the ARNs in `build_iam_policy`.
 
 ### 2. `s3_settings.py` — `_inherit = 'connect.settings'`
 
-Licensed as part of `connect_twilio`; it no longer registers a module of its
-own in `ODUIST_MODULES`.
-
 **Fields**
 
 | Field | Type | Notes |

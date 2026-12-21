@@ -55,8 +55,7 @@ class Recording(models.Model):
         self._check_transcription_access()
         settings = self.env['connect.settings'].sudo()
         if (settings.get_param('transcript_provider') != 'elevenlabs'
-                or not settings.get_param('elevenlabs_enabled')
-                or not self.env['oduist.license'].check_license('connect_elevenlabs', silent=True)):
+                or not settings.get_param('elevenlabs_enabled')):
             return super().transcribe_recording(openai_api_key, summary_prompt)
         result = {'transcription_error': False, 'transcription_pending': False}
         try:

@@ -476,7 +476,6 @@ class Booking(models.Model):
         settings = self.env['connect.settings'].sudo().with_company(self.company_id)
         try:
             settings._telnyx_check_binding()
-            self.env['oduist.license'].check_license('connect', silent=False)
             result = settings._telnyx_api_request(
                 'POST', 'messages', timeout=5, idempotency_key=token,
                 payload={'from': self.sms_sender, 'to': self.phone, 'type': 'SMS',

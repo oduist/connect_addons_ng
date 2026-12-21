@@ -8,9 +8,7 @@
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
-- **License:** Other proprietary
-- **post_init_hook:** resets the module `create_date` (trial clock) and
-  refreshes `oduist.license` status
+- **License:** Business Source License 1.1
 
 ## Overview
 
