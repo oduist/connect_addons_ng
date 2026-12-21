@@ -65,7 +65,7 @@
   .intro h1 { font:650 clamp(38px, 4vw, 62px)/1.07 var(--display); letter-spacing:-.04em; text-wrap:balance; }
   .intro h1 span { color:var(--primary); }
   .intro p { margin:12px 0 0; color:var(--soft); line-height:1.5; }
-  .intro nav { gap:20px; font-size:14px; font-weight:600; }
+  .intro nav { flex-wrap:wrap; gap:20px; font-size:14px; font-weight:600; }
   .intro a { gap:7px; color:var(--primary); white-space:nowrap; padding:7px 0; }
   .intro a:hover { text-decoration:underline; text-underline-offset:5px; }
   .intro a:last-child { padding:10px 15px; border-radius:9px; background:var(--text); color:var(--surface); }

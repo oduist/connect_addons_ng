@@ -194,6 +194,7 @@ export function PeriodicTable({modules}) {
           <p>{modules.length} modules · {modules.reduce((sum, mod) => sum + mod.integrations.length, 0)} integrations</p>
         </div>
         <nav aria-label="Start here">
+          <a href="/changelog/">Changelog <Icon name="arrow"/></a>
           <a href="/core/user/getting-started/">Make your first call <Icon name="arrow"/></a>
           <a href="/core/admin/installation/">Set up Connect <Icon name="arrow"/></a>
         </nav>

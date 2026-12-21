@@ -1,3 +1,4 @@
+import {Change} from '../change';
 import {notFound} from 'next/navigation';
 import {DocsPage, DocsTitle, DocsBody} from 'fumadocs-ui/layouts/docs/page';
 import components from 'fumadocs-ui/mdx';
@@ -27,7 +28,7 @@ export default async function Page({params}) {
   return (
     <DocsPage toc={data.toc}>
       <DocsTitle>{data.title}</DocsTitle>
-      <DocsBody><Content components={{...components, Tabs, Tab, Callout}} /></DocsBody>
+      <DocsBody><Content components={{...components, Change, Tabs, Tab, Callout}} /></DocsBody>
     </DocsPage>
   );
 }

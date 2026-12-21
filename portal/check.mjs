@@ -19,6 +19,13 @@ for (const url of ['/', ...routes]) {
 }
 const modules = JSON.parse(readFileSync('generated/elements.json'));
 const home = documents.get('/');
+if (!home('a[href="/changelog/"]').length || !documents.get('/changelog/')?.('h2').length) {
+  errors.add('Missing changelog link or release history');
+}
+for (const mod of modules.flatMap(m => [m, ...m.integrations])) {
+  const url = mod.url.replace(/\/(admin|user)\/.*$/, '/changelog/');
+  if (!documents.has(url)) errors.add('Missing module history for ' + mod.name);
+}
 const tiles = home('.grid-elements a.element');
 if (!modules.length || tiles.length !== modules.length) errors.add('Incorrect module count');
 for (const key of ['name', 'symbol', 'url']) {
@@ -54,6 +61,8 @@ for (const [url, $] of documents) {
     }
   }
 }
-JSON.parse(readFileSync('out/search.json', 'utf8'));
+const search = readFileSync('out/search.json', 'utf8');
+JSON.parse(search);
+if (!search.includes('"/changelog"')) errors.add('Changelog missing from search');
 if (errors.size) throw Error([...errors].join('\n'));
 console.log('Verified module table, pages, links, anchors, images and search export:', documents.size);
