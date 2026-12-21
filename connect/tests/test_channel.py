@@ -175,7 +175,6 @@ class TestChannel(ConnectTestCommon):
         self.assertEqual(self.channel.call_type, 'phone')
 
 
-
     # --- process_channel_event: originate destination survives the webhook ---
     # Click-to-call creates the channel with the dialed number as "called",
     # then the first status event for that same leg reports the agent's
@@ -253,7 +252,7 @@ class TestChannel(ConnectTestCommon):
             'status': 'ringing',
             'call_type': 'phone',
         })
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(ch)
         self.assertEqual(ch.call.call_type, 'whatsapp')
 

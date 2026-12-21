@@ -14,8 +14,7 @@ class TestTicketLink(TransactionCase):
             'technical_direction': 'inbound', 'status': 'completed',
         })
         calls = self.env['connect.call']
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(calls), 'register_call_post_message') as post:
+        with patch.object(type(calls), 'register_call_post_message') as post:
             calls.process_call_event(channel)
         self.assertEqual(channel.call.ticket, ticket)
         self.assertIn(ticket, [args[0] for args, _ in post.call_args_list])

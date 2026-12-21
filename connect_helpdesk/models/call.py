@@ -1,7 +1,6 @@
 import logging
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -26,8 +25,6 @@ class HelpdeskCall(models.Model):
 
     def _match_call_records(self):
         super()._match_call_records()
-        if not self.env['oduist.license'].check_license('connect_helpdesk', silent=True):
-            return
         call = self
         try:
             if not call.ticket:
@@ -48,12 +45,11 @@ class HelpdeskCall(models.Model):
             logger.exception('Helpdesk call matching error:')
 
     def register_call(self, channel, params):
-        if self.env['oduist.license'].check_license('connect_helpdesk', silent=True):
-            try:
-                with self.env.cr.savepoint():
-                    channel.call.sudo()._auto_create_ticket()
-            except Exception:
-                logger.exception('Auto create ticket error (handled):')
+        try:
+            with self.env.cr.savepoint():
+                channel.call.sudo()._auto_create_ticket()
+        except Exception:
+            logger.exception('Auto create ticket error (handled):')
         return super().register_call(channel, params)
 
     def _auto_create_ticket(self):
@@ -136,10 +132,6 @@ class HelpdeskCall(models.Model):
 
     def create_ticket_button(self):
         self.ensure_one()
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            raise ValidationError('Connect Helpdesk license is not activated!')
         name_number = self.caller if self.direction == 'incoming' else self.called
         context = {
             'connect_call_id': self.id,
@@ -171,8 +163,6 @@ class HelpdeskCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_helpdesk', silent=True):
-            return targets
         record = self.ticket
         if record:
             targets.append(record)

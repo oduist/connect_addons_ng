@@ -79,8 +79,6 @@ class ConnectMessage(models.Model):
     @api.model
     def _telnyx_receive(self, event):
         """Process a Telnyx messaging webhook (v2 JSON envelope)."""
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return ''
         try:
             data = event.get('data', {}) or {}
             event_type = data.get('event_type')
@@ -302,7 +300,6 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
         message_data = {
             'message_type': 'sms',

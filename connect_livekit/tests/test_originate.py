@@ -23,14 +23,14 @@ class TestLivekitOriginate(LivekitTestCommon):
 
     def test_disabled_phone_does_not_dial_carrier(self):
         self.connect_user.livekit_client_enabled = False
-        with self.mock_license_check(), self.mock_api() as api:
+        with self.mock_api() as api:
             with self.assertRaises(ValidationError):
                 self.settings.originate_call('+15559998877', user=self.admin_user)
         api.assert_not_called()
 
     def test_widget_dial_returns_room_and_preserves_number_on_join(self):
         sent = []
-        with self.mock_license_check(), self.mock_api(
+        with self.mock_api(
                 return_value=MagicMock(sip_call_id='CALL_widget')):
             with self._capture_bus(sent):
                 payload = self.settings.originate_call(
@@ -55,11 +55,10 @@ class TestLivekitOriginate(LivekitTestCommon):
             return MagicMock()
 
         sent = []
-        with self.mock_license_check(True):
-            with self.mock_api(side_effect=_api):
-                with self._capture_bus(sent):
-                    self.env['connect.settings'].originate_call(
-                        '+15559998877', user=self.admin_user)
+        with self.mock_api(side_effect=_api):
+            with self._capture_bus(sent):
+                self.env['connect.settings'].originate_call(
+                    '+15559998877', user=self.admin_user)
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_out')])
         self.assertTrue(channel)
@@ -92,10 +91,9 @@ class TestLivekitOriginate(LivekitTestCommon):
                 return MagicMock(sip_call_id='CALL_race')
             return MagicMock()
 
-        with self.mock_license_check(True):
-            with self.mock_api(side_effect=_api):
-                self.env['connect.settings'].originate_call(
-                    '+15559998877', user=self.admin_user)
+        with self.mock_api(side_effect=_api):
+            self.env['connect.settings'].originate_call(
+                '+15559998877', user=self.admin_user)
         channels = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_race')])
         calls = self.env['connect.call'].search([

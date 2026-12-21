@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect FreeSWITCH Website',
-    'version': '18.0.1.0.1',
+    'version': '18.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Website widgets for phone schedules',

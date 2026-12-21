@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Project',
-    'version': '18.0.1.0.2',
+    'version': '18.0.1.0.4',
     'category': 'Phone',
     'summary': 'Project integration for Oduist Connect',
     'author': 'Oduist',
@@ -11,7 +11,6 @@
         'views/task_views.xml',
         'views/call_views.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

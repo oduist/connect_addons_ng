@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect 3CX',
-    'version': '18.0.1.0.1',
+    'version': '18.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': '3CX integration for Oduist Connect',

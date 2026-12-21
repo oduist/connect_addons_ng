@@ -8,8 +8,7 @@
 - **Depends:** `connect`
 - **Python deps:** none
 - **Application:** True
-- **License:** Other proprietary
-- **post_init_hook:** `post_init_hook` (starts the trial clock, refreshes the Connect license)
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -29,7 +28,7 @@ modules** (`connect_memory_sale`, and future `connect_memory_crm`), never here.
 
 Design invariants:
 - **Capture never breaks the host operation.** Every capture path is wrapped in
-  `try/except` and the license gate degrades to "allow" on any error.
+  `try/except`.
 - **Idempotent.** `_enqueue` deduplicates on `(dedup_key, content_hash)`; an
   edit (new `content_hash`) produces a new event.
 - **Provider-neutral.** The envelope carries an optional `engine`; the sidecar,
@@ -38,8 +37,6 @@ Design invariants:
   `release.version_info[0] >= 19` for `models.Constraint` vs `_sql_constraints`;
   `controllers/main.py` branches the route type `json` vs `jsonrpc`.
 
-Registers `"connect_memory"` in `odoo.addons.connect.models.license.ODUIST_MODULES`
-so it is enforced by its own Connect license.
 
 ---
 
@@ -112,13 +109,7 @@ Reusable helpers shared by the base and every domain module:
 - `_memory_clean_body(html)` → plaintext.
 - `_memory_enabled()` — master capture switch (`connect.settings.memory_enabled`),
   single source of truth.
-- `_memory_emit(envelope, module="connect_memory")` — enqueue gated by the master
-  switch **and** the Connect license of the owning module; domain modules pass
-  their own name so each is licensed independently.
-- `_memory_license_check_cached(date_key, module)` — `@tools.ormcache` gate keyed
-  on `(day, module)`; re-evaluates an expiring trial within 24 h without an RS256
-  verify per captured event (backfill replays hundreds of thousands of messages).
-- `_memory_license_ok(module)` — never raises; any failure degrades to **allow**.
+- `_memory_emit(envelope)` adds an event to the outbox when capture is enabled.
 
 ### `mail.thread` (override) — models/mail_thread.py
 
@@ -237,5 +228,5 @@ the real `.env` is never committed.
 
 Queue helpers are private. Claims older than 30 minutes are eligible again.
 The partner backfill cursor advances by message ID after each full batch.
-Both backfill paths require enabled, licensed capture. The gateway filters by
+Both backfill paths require enabled capture. The gateway filters by
 engine and uses the requested recall or reflect operation.

@@ -39,8 +39,6 @@ class Lead(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return super().create(vals_list)
         call = None
         if self.env.context.get('connect_call_id'):
             call = self.env['connect.call'].browse(

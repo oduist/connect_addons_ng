@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Bird',
-    'version': '18.0.1.0.1',
+    'version': '18.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Bird.com (MessageBird) integration for Oduist Connect',
@@ -20,7 +20,6 @@
         'wizard/whatsapp_composer_views.xml',
         'data/ir_cron.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,
