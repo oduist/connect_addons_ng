@@ -9,32 +9,13 @@
 - Reconciliation is manual, via the settings buttons (**SYNC**, **SYNC TOOLS**,
   **REGENERATE PROMPTS**, **UNBIND ACCOUNT**).
 
-## Licensing
-
-ElevenLabs is a licensed Oduist module (`connect_elevenlabs` is registered in the
-core license module). The license is checked at three points:
-
-- **Agent create / write** — `check_license('connect_elevenlabs', silent=False)`
-  raises if the license is invalid, blocking the change.
-- **Call render** — `agent.render()` returns a spoken *"Your trial period is
-  over. Please buy a license to continue."* message instead of dialling
-  ElevenLabs when the license check fails.
-- **Feature gates** — `elevenlabs_enabled` on users/recordings, the
-  transcription override, and **SYNC** short-circuit when the license check fails
-  (silently), falling back to base Twilio behaviour.
-
-The `post_init_hook` refreshes the license status on install. If agents refuse
-to save or calls play the trial message, verify the `connect_elevenlabs` license
-in the core settings.
-
-## Recordings and transcription
+## Recordings & transcription
 
 When enabled and **Transcript Provider** is set to **ElevenLabs**, `connect.recording`'s
 `transcribe_recording` override downloads the recording media and transcribes it
 with ElevenLabs Speech-to-Text (`speech_to_text.convert`, model `scribe_v1`,
 diarization on), then writes an OpenAI-generated summary. With any other provider
-it falls back to the core transcription pipeline. The license is checked first;
-without it, the core pipeline is always used.
+it falls back to the core transcription pipeline.
 
 Post-call webhooks additionally persist the ElevenLabs conversation transcript
 and summary directly onto a `connect.recording` (with `skip_transcription`) so
@@ -72,8 +53,6 @@ and private Twilio S3 recordings.
 
 | Symptom | Check |
 |---------|-------|
-| Agent will not save / *license* error | Verify the `connect_elevenlabs` license in core settings. |
-| Call plays *"trial period is over"* instead of connecting | Same — the license check failed at render time. |
 | Agent answers but has no caller context | Confirm the conversation-initiation webhook is pushed (run **SYNC**), the agent token matches, and the core **API URL** is your public HTTPS URL. Initiation errors return empty variables, not an error. |
 | Post-call logs *"no webhook secret configured; run ElevenLabs sync"* | The post-call webhook/secret is missing — run **SYNC** to (re)create it. |
 | Post-call **401** / *HMAC signature mismatch* | The stored secret no longer matches ElevenLabs, the timestamp is >30 min old, or the body was altered by a proxy. Re-run **SYNC**. |

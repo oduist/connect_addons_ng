@@ -62,8 +62,6 @@ class Partner(models.Model):
             try:
                 if not records.has_access('read'):
                     continue
-                if not self.env['oduist.license'].check_license(spec['bridge'], silent=True):
-                    continue
                 extra = spec.get('domain', [])
                 required = {link, *(field for field, _, _ in extra)}
                 if 'company_id' in records._fields:

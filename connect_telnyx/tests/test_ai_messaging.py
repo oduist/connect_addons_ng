@@ -242,9 +242,6 @@ class TestTelnyxWhatsAppStart(MessagingCase):
         self.enable_receipt_transactions()
         self.provider[self.path] = {'message_id': 'start-id', 'conversation_id': 'native-chat-id'}
         self.writes.clear()
-        license_check = patch.object(type(self.env['oduist.license']), 'check_license', return_value=True)
-        license_check.start()
-        self.addCleanup(license_check.stop)
 
     def test_submit_once_without_logging_instructions(self):
         self.wizard.action_start_assistant()
@@ -324,8 +321,7 @@ class TestTelnyxDedicatedMessages(MessagingCase):
                       'from': {'phone_number': '+12025550063'}, 'to': [{'agent_id': self.rcs.agent_id}]}
 
     def test_inbound_chat_never_resolves_a_contact_or_creates_a_shared_message(self):
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+        with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
             for payload in (self.event,
                             dict(self.event, type='WHATSAPP', to=[{'phone_number': self.wa.number}]),
                             dict(self.event, messaging_profile_id=self.profile.profile_sid, to=[])):
@@ -343,8 +339,7 @@ class TestTelnyxDedicatedMessages(MessagingCase):
         self.assertFalse(self.profile._owns_inbound_chat(self.event))
 
     def test_active_senders_are_reserved_for_controlled_handover(self):
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(self.settings), 'get_telnyx_client') as client:
+        with patch.object(type(self.settings), 'get_telnyx_client') as client:
             for send in (self.wa.send_whatsapp, self.rcs.send_rcs):
                 with self.assertRaisesRegex(UserError, 'reserved'):
                     send('+12025550063', 'Do not send')
@@ -353,8 +348,7 @@ class TestTelnyxDedicatedMessages(MessagingCase):
     def test_incomplete_delivery_event_cannot_update_an_unconfirmed_receipt(self):
         rec = self.messages.sudo().create({'status': 'unconfirmed', 'from_number': self.wa.number,
                                           'to_number': '+12025550063', 'message_type': 'RCS'})
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
-            for target in ([{'status': 'delivered'}], {'status': 'delivered'}):
-                self.messages._telnyx_receive({'data': {'event_type': 'message.finalized',
-                                                       'payload': {'to': target}}})
+        for target in ([{'status': 'delivered'}], {'status': 'delivered'}):
+            self.messages._telnyx_receive({'data': {'event_type': 'message.finalized',
+                                                   'payload': {'to': target}}})
         self.assertEqual(rec.status, 'unconfirmed')

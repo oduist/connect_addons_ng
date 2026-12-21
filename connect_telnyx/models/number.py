@@ -285,8 +285,6 @@ class Number(models.Model):
             if call and not call.telnyx_route_reason:
                 call.telnyx_route_reason = 'paused'
             return '<Response><Reject reason="rejected"/></Response>'
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         closed = render_closed(self, request, params)
         if closed is not None:
             return closed

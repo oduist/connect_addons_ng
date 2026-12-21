@@ -76,7 +76,6 @@ class TestWhatsAppRouting(TelnyxTestCommon):
     def setUp(self):
         super().setUp()
         self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request', side_effect=inventory))
-        self.startPatcher(patch.object(type(self.env['oduist.license']), 'check_license', return_value=True))
 
     def test_only_admin_can_check_dedicated_application(self):
         with self.assertRaises(AccessError):
@@ -258,9 +257,8 @@ class TestWhatsAppRouteHttp(HttpCase):
         self.assertIn('Reject', self.post_form('voice', params, more='&To=%2B442079460145'))
         self.assertIn('Reject', self.post_form('voice', dict(params, ConnectionId='000')))
         self.assertFalse(self.env['connect.channel'].search_count([('sid', '=', 'wa-http')]))
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
-            self.assertIn('Gather', self.post_form('voice', params))
-            self.assertIn('Hangup', self.post_form('voice', params))
+        self.assertIn('Gather', self.post_form('voice', params))
+        self.assertIn('Hangup', self.post_form('voice', params))
         end = dict(params, CallStatus='completed', CallDuration='17')
         self.post_form('status', end, unsigned=True)
         self.post_form('status', dict(end, To=CUSTOMER))

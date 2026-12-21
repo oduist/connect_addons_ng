@@ -234,7 +234,6 @@ class Message(models.Model):
 
     @api.model
     def _queue_mms(self, recipient, sender, pooled, text, files, model, record_id):
-        self.env['oduist.license'].check_license('connect', silent=False)
         profile, base = self._mms_route(recipient, sender, pooled)
         private = profile._private()
         document = self._telnyx_message_document(model, record_id, post=not private)

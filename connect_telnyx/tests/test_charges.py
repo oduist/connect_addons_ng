@@ -362,8 +362,7 @@ class TestTelnyxCharges(TelnyxTestCommon):
         data = dict(parent, CallSid='v3:child-first', ParentCallSid=parent['CallSid'],
                     CallStatus='completed', CallDuration='6', Direction='outbound-dial')
         calls = self.env['connect.call']
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(calls), 'register_call'):
+        with patch.object(type(calls), 'register_call'):
             self.assertFalse(calls._on_telnyx_call_status(data))
             root_id = calls._on_telnyx_call_status(parent)
             calls._on_telnyx_call_status(dict(parent, CallStatus='completed', CallDuration='7'))

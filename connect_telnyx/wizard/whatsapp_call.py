@@ -55,7 +55,6 @@ class Composer(models.TransientModel):
                 or actor.telnyx_outgoing_callerid.number != sender.number or self.phone == sender.number
                 or 'client' not in actor._telnyx_call_methods() or not settings.sudo().get_param('telnyx_verify_requests')):
             raise UserError(MISSING)
-        self.env['oduist.license'].check_license('connect', silent=False)
         self.env['connect.telnyx.ai.messaging']._check_manual_sender('whatsapp', sender)
         regions = settings.sudo().get_param('telnyx_outbound_destinations') or ''
         allowed = {r.strip().upper() for r in re.split('[,;]', regions) if r.strip()}

@@ -93,7 +93,6 @@ class TelnyxRcsAgent(models.Model):
         self.ensure_one()
         self.check_access('read')
         self.env['connect.message'].check_access('create')
-        self.env['oduist.license'].check_license('connect', silent=False)
         if (not self.enabled or not isinstance(recipient, str) or not E164.fullmatch(recipient)
                 or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9@._-]{0,255}', self.agent_id or '')):
             raise ValidationError('Choose an active RCS agent and a full international number.')

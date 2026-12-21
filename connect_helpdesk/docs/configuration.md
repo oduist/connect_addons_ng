@@ -88,7 +88,7 @@ On the **Connect call** form (**Connect ▸ Calls**):
 - **Ticket** button — creates or opens the ticket for this call. If the call has
   no ticket yet, it first tries to match an existing open ticket by number; if
   none is found it opens a new ticket form pre-filled with the call's partner
-  and number, and links it to the call on save. Requires an active license.
+  and number, and links it to the call on save.
 - **Helpdesk** notebook page — shows the linked `ticket` and an **Unlink**
   button to detach it.
 - The call list gains a **Ticket** column (shown by default).

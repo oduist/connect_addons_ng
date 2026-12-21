@@ -42,13 +42,11 @@ From `__manifest__.py`:
 - The core `connect` module installed and configured with at least one telephony
   provider.
 - Core partner matching working, so calls carry a `partner` for the lookup to use.
-- A valid Oduist Connect Project license. Automatic matching checks the license
-  silently; the **Task** button raises an error if the license is not active.
 
 ## Guide contents
 
 1. [Configuration & Usage](configuration.md) — how task/project matching works, the
-   create button, recordings, summary posting, and the license gate.
+   create button, recordings, summary posting.
 2. [Security](security.md) — access groups and the webhook grants.
 
 !!! note "Menus"

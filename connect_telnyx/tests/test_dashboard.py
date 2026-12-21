@@ -100,8 +100,7 @@ class TestCallDashboard(TelnyxTestCommon):
         calls = self.env['connect.call']
         data = {'CallSid': 'owner-first', 'From': local.phone, 'To': number.phone_number,
                 'CallStatus': 'ringing', 'Direction': 'inbound'}
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(self.env['connect.channel']), '_find_partner', return_value=other):
+        with patch.object(type(self.env['connect.channel']), '_find_partner', return_value=other):
             first = calls.browse(calls._on_telnyx_call_status(data))
             self.assertEqual(first.partner, local)
             self.assertEqual(first.channels.partner, local)
@@ -124,8 +123,7 @@ class TestCallDashboard(TelnyxTestCommon):
             'phone_number': '+12025555051', 'routing_company_id': self.env.company.id})
         event = {'CallSid': 'v3:did-company', 'CallStatus': 'ringing', 'Direction': 'inbound',
                  'From': contact.phone, 'To': number.phone_number}
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True), \
-                patch.object(type(self.env['connect.channel']), '_find_partner', return_value=contact), \
+        with patch.object(type(self.env['connect.channel']), '_find_partner', return_value=contact), \
                 patch.object(type(calls), 'register_call'):
             first = calls.browse(calls._on_telnyx_call_status(event))
             self.assertEqual(first.routing_company_id, self.env.company)

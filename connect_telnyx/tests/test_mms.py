@@ -50,8 +50,7 @@ class TestTelnyxMms(TelnyxTestCommon):
         for model, method, kwargs in [
                 (type(self.settings), '_telnyx_api_request', {'side_effect': self.provider}),
                 (type(self.settings), '_telnyx_check_binding', {'return_value': True}),
-                (type(self.settings), '_telnyx_binding_state', {'return_value': 'ready'}),
-                (type(self.env['oduist.license']), 'check_license', {'return_value': True})]:
+                (type(self.settings), '_telnyx_binding_state', {'return_value': 'ready'})]:
             obj = patch.object(model, method, **kwargs)
             obj.start()
             self.addCleanup(obj.stop)

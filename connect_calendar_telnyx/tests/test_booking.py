@@ -375,7 +375,6 @@ class TestTelnyxBooking(TransactionCase):
         calls = []
         for model, method, result in [
                 (settings, '_telnyx_check_binding', True),
-                (type(self.env['oduist.license']), 'check_license', True),
                 (settings, '_telnyx_api_request', {'data': {'id': 'calendar-message'}})]:
             obj = patch.object(model, method, return_value=result)
             calls.append(obj.start())

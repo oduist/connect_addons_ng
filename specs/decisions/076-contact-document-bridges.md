@@ -12,8 +12,7 @@ shared by multiple people and may be reassigned.
 Use the exact accessible contact on the card. The core partner extension
 exposes a private hook for installed business bridges to describe the
 relationship, native creation defaults and titles. A common resolver filters
-the descriptors by model and field access, selected companies, bridge
-entitlement and record rules in the operator's environment. Counts use
+the descriptors by model and field access, selected companies and record rules in the operator's environment. Counts use
 the same search as opening a list. A card returns no document identifiers,
 record names or counts for invisible records. Recheck access on click.
 All edits go through the application's normal form.
@@ -26,7 +25,7 @@ matching phone number alone.
 Keep Recruitment and Subscriptions opt-in. The recruitment bridge extends
 Connect HR for linked applicants. The subscription bridge extends Connect
 Sale and partitions sale orders so a recurring order appears in one list.
-These adapters reuse the host bridges' entitlement and do not add models,
+These adapters do not add models,
 record rules or provider dependencies. The Enterprise components stay
 outside this repository.
 

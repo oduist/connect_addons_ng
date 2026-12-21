@@ -41,13 +41,11 @@ From `__manifest__.py`:
 - The core `connect` module installed and configured with at least one telephony
   provider.
 - Core partner matching working, so calls carry a `partner` for the lookup to use.
-- A valid Oduist Connect Sale license. The automatic matching checks the license
-  silently; the **Sale Order** button raises an error if the license is not active.
 
 ## Guide contents
 
 1. [Configuration & Usage](configuration.md) — how order matching works, the create
-   button, summary posting, and the license gate.
+   button, summary posting.
 2. [Security](security.md) — access groups and the webhook grant.
 
 !!! note "Menus"

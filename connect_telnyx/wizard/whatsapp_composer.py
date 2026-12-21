@@ -160,7 +160,6 @@ class TelnyxWhatsappComposer(models.TransientModel):
                 ('waba_id', '=', sender.waba_id), ('status', '=', 'APPROVED'),
                 ('telnyx_id', '!=', False)], limit=1):
             raise UserError('Attach the WhatsApp template tool and sync an approved template for this account.')
-        self.env['oduist.license'].check_license('connect', silent=False)
         receipt_id = messages._reserve_chat_receipt(profile.company_id.id, {
             'message_type': 'WhatsApp', 'from_number': sender.number, 'to_number': customer,
             'sender_user': self.env.uid, 'status': 'unconfirmed', 'body': 'AI-selected WhatsApp template',

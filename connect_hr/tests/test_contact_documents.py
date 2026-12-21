@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 from odoo.tests import TransactionCase, tagged
 
 
@@ -11,8 +9,7 @@ class TestHrPhoneDocuments(TransactionCase):
             'name': 'Hr Contact', 'email': 'hr@example.test'})
 
         def doc(key):
-            with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
-                result, = contact._connect_contact_documents(key)
+            result, = contact._connect_contact_documents(key)
             return result
 
         employee = self.env['hr.employee'].create({'name': 'Colleague', 'work_contact_id': contact.id})

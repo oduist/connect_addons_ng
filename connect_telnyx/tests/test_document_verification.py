@@ -52,10 +52,9 @@ class TestTelnyxDocumentVerification(TelnyxTestCommon, HttpCase):
 
     def setUp(self):
         super().setUp()
-        self.spec = {'children': {'bridge': 'connect', 'model': 'res.partner', 'link': 'parent_id',
+        self.spec = {'children': {'model': 'res.partner', 'link': 'parent_id',
                                   'label': 'Documents', 'sequence': 1}}
         self.startPatcher(patch.object(type(self.partner), '_connect_document_types', return_value=self.spec))
-        self.startPatcher(patch.object(type(self.env['oduist.license']), 'check_license', return_value=True))
         self.provider = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.api))
         self.deliveries = []
         self.submissions = []
