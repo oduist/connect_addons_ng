@@ -1,4 +1,4 @@
-# Customer Memory
+# Hindsight
 
 The `connect_memory` module gives Odoo a durable, external **AI memory** of
 each customer — correspondence and business events that an AI engine

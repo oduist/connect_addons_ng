@@ -60,7 +60,7 @@ hide:
     <a href="Project/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_project" data-label="Odoo apps" data-tip="Attach conversations to project tasks."><span class="mod-sym">Prj</span><span class="mod-nm">Project</span><span class="mod-code">connect_<wbr>project</span></a>
     <a href="HR/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_hr" data-label="Odoo apps" data-tip="Employee directory and internal calling."><span class="mod-sym">HR</span><span class="mod-nm">HR</span><span class="mod-code">connect_<wbr>hr</span></a>
     <a href="Accounting/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_account" data-label="Odoo apps" data-tip="Payment reminders and finance context on the line."><span class="mod-sym">Acc</span><span class="mod-nm">Accounting</span><span class="mod-code">connect_<wbr>account</span></a>
-    <a href="customer-memory/admin/memory-setup/" class="mod-tile" data-cat="memory" style="--c:#c98500" data-code="connect_memory" data-label="Memory" data-tip="Hindsight builds durable, long-term memory from every interaction."><span class="mod-sym">Mem</span><span class="mod-nm">Customer Memory</span><span class="mod-code">connect_<wbr>memory</span></a>
+    <a href="hindsight/admin/memory-setup/" class="mod-tile" data-cat="memory" style="--c:#c98500" data-code="connect_memory" data-label="Memory" data-tip="Hindsight builds durable, long-term memory from every interaction."><span class="mod-sym">Hs</span><span class="mod-nm">Hindsight</span><span class="mod-code">connect_<wbr>memory</span></a>
   </div>
   <div class="mod-tip" id="mod-tip" role="status" aria-live="polite"></div>
 </section>
@@ -87,7 +87,7 @@ Connect consists of a core module plus provider integrations:
 | **connect_vonage** | Vonage integration. NCCO-driven voice, browser calling, IVR and SMS. |
 | **connect_3cx** | 3CX integration for existing 3CX V20 PBXs. Contact sync, call journaling, click-to-call. |
 
-The AI-agent modules (ElevenLabs, Dograh, Pipecat), Odoo-app bridges (CRM, Helpdesk, Sales, Project, HR, Accounting) and Customer Memory sit on top — see the module grid above.
+The AI-agent modules (ElevenLabs, Dograh, Pipecat), Odoo-app bridges (CRM, Helpdesk, Sales, Project, HR, Accounting) and Hindsight sit on top — see the module grid above.
 
 Install the **connect** core module plus the integration module(s) matching your telephony provider — several providers can coexist in one database. Each integration adds its own submenu (**Twilio**, **FreeSWITCH**, **Asterisk**, **Telnyx**, **LiveKit**, …) inside the **Connect** app, after **Calls** and in installation order.
 

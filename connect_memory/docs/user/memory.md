@@ -1,6 +1,6 @@
-# Customer Memory
+# Hindsight
 
-When Customer Memory is enabled, Connect quietly builds an AI memory of each
+When the Connect memory integration is enabled, Connect quietly builds an AI memory of each
 customer from your day-to-day work — the emails and messages you exchange, and
 (with the Sale add-on) their orders, invoices and payments. You can then ask
 that memory for a summary instead of digging through the history yourself.

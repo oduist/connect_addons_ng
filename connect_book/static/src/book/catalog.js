@@ -20,7 +20,7 @@ export const families = {
     ['livekit', 'Lk', 'LiveKit', 'Host video rooms, connect a SIP trunk and run voice agents.'],
   ],
   memory: [
-    ['memory', 'Me', 'Customer Memory', 'Bring context from earlier conversations into each customer record.'],
+    ['memory', 'Hs', 'Hindsight', 'Bring context from earlier conversations into each customer record.'],
   ],
   agents: [
     ['elevenlabs', 'El', 'ElevenLabs', 'Answer calls with a voice agent, use Odoo tools and transfer callers to staff.'],

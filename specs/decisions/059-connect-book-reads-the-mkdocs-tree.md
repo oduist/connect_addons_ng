@@ -100,7 +100,7 @@ HTML attributes, link targets or inline image bytes.
   `connect_book/docs/admin/book-setup.md`.
 - With the audience rule applied to the tree as it stands, the User Guide is
   thin: the pages written for end users are `connect/docs/user/`, plus one each
-  in FreeSWITCH, LiveKit and Customer Memory. Everything else is setup and
+  in FreeSWITCH, LiveKit and Hindsight. Everything else is setup and
   configuration, correctly classified as administrator documentation. Widening
   the User Guide is a documentation task — move a page under `docs/user/` or
   list it in a `User Guide:` section — not a code change.
