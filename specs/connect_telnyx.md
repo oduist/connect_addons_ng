@@ -2122,7 +2122,10 @@ Import up to ten complete 100-message pages in speech order. Keep only
 caller and assistant speech, mark the terminal turns as SPECIALIST and
 reject a third or returning speaker. Keep protected calls content-free.
 No structured intake is accepted from a multi-assistant result.
-`connect.call.telnyx_ai_handoff` is set by synchronization only. Quality
+`connect.call.telnyx_ai_handoff` is set by synchronization only. The
+administrator-only `telnyx_ai_handoff_key` binds both speakers and the
+reviewed version to that conversation. A stale single-assistant result
+cannot import turns already attributed to another speaker. Quality
 requires the final ID and version and covers the whole call. It is
 excluded from single-assistant release comparisons.
 

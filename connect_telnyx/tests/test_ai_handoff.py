@@ -166,6 +166,30 @@ class TestTelnyxHandoff(TelnyxAssistantCommon):
         self.assertFalse(result.summary)
         self.http.assert_not_called()
 
+    def test_wait_for_metadata_before_importing_a_new_speaker(self):
+        self._finished_call()
+        meta = self.remote['metadata']
+        self.remote['metadata'] = dict(meta, assistant_id=self.assistant.sid)
+        self.assertFalse(self._sync())
+        self.assertFalse(self.env['connect.recording'].search([('call', '=', self.call.id)]))
+        self.remote['metadata'] = meta
+        self.assertTrue(self._sync())
+
+    def test_verified_second_target_cannot_replace_the_original_handoff(self):
+        self._finished_call()
+        recording = self._sync()
+        original = recording.transcript
+        another = self.specialist.create({'name': 'Accounts', 'sid': 'accounts'})
+        self.http.side_effect = [{'data': dict(self.target, id='accounts', version_id='v2')}, None]
+        another.action_verify()
+        self.assistant.write({'specialist_ids': [(4, another.id)]})
+        self.http.reset_mock()
+        self.remote['metadata'].update(assistant_id=[self.assistant.sid, another.sid], assistant_version_id='v2')
+        self.assertFalse(self._sync())
+        self.assertFalse(self.call._telnyx_read_quality(self.remote))
+        self.assertEqual(recording.transcript, original)
+        self.http.assert_not_called()
+
     def test_company_handoff_preserves_human_and_existing_portal_configuration(self):
         self._approve()
         self.assistant.write({'specialist_ids': [(4, self.specialist.id)], 'handoff_voice_mode': 'distinct'})

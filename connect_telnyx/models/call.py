@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
-from .ai_results import IDENTIFIER, ordered_turns, split_insights
+from .ai_results import IDENTIFIER, ordered_turns, speech_text, split_insights
 from .texml_response import VoiceResponse
 from .schedule import HOURS, ROUTES
 from .utils import DIAL_OUTCOMES, find_partner_matches, format_telnyx_debug_payload
@@ -569,14 +569,8 @@ class Call(models.Model):
             if (specialist_sid and role == 'ASSISTANT'
                     and message['metadata']['assistant_id'] == specialist_sid):
                 role = 'SPECIALIST'
-            text = message.get('text') or message.get('content') or ''
-            if isinstance(text, list):
-                text = ' '.join(
-                    part for item in text
-                    if (not isinstance(item, dict) or item.get('type') in (None, 'text', 'output_text'))
-                    and isinstance(part := item.get('text') if isinstance(item, dict) else item, str)
-                )
-            if isinstance(text, str) and text.strip():
+            text = speech_text(message)
+            if text:
                 lines.append('{}: {}'.format(role, text))
         return '\n'.join(lines)
 
@@ -641,7 +635,7 @@ class Call(models.Model):
             channel = call.channels.filtered(lambda row: row.sid == metadata.get('call_control_id'))[:1]
             return call._restricted_ai_result(assistant, conversation_id, channel, protected)
         messages = self._telnyx_ai_messages(conversation_id, handoff=bool(target))
-        if messages is None or (target and not call._telnyx_handoff_turns_match(messages, target)):
+        if messages is None or not call._telnyx_speakers_match(messages, assistant, target):
             return False
         if summary is None:
             try:
@@ -723,6 +717,7 @@ class Call(models.Model):
             'telnyx_ai_assistant': assistant.id,
             'telnyx_ai_conversation_id': conversation_id,
             'telnyx_ai_handoff': bool(target),
+            'telnyx_ai_handoff_key': call._telnyx_handoff_key(target) if target else False,
             'telnyx_ai_last_sync_at': fields.Datetime.now(),
         })
         if intake and assistant.structured_intake and metadata.get('assistant_id') == assistant.sid:

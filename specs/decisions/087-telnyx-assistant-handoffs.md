@@ -50,6 +50,13 @@ importing speech, check the ordered turns against the two participants and
 the reviewed target version. A protected call still skips content retrieval.
 An array never authorizes tools, structured intake or a new call binding.
 
+Conversation metadata and messages arrive in separate requests. If the
+turns already show another speaker while metadata names only the original
+assistant, defer the import. Once validated, bind the original and final
+assistant IDs and reviewed version to this call with a private fingerprint.
+Even another selected specialist cannot replace that conversation on
+a later poll.
+
 Telnyx reports the final speaker's ID and version with measurements for
 the entire conversation. Flag a verified handoff on the call, identify it
 in the quality report and exclude it from receptionist version comparisons.

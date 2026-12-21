@@ -2,7 +2,7 @@
 from collections import defaultdict
 import re
 
-from odoo import api, fields, models, release
+from odoo import api, fields, models, release, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
@@ -23,6 +23,12 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     telnyx_ai_handoff = fields.Boolean('AI handoff', readonly=True, copy=False)
+    telnyx_ai_handoff_key = fields.Char(groups=ADMIN, readonly=True, copy=False)
+
+    def _telnyx_handoff_key(self, target):
+        self.ensure_one()
+        return tools.hmac(self.env, 'connect.telnyx.handoff', (
+            self.id, self.telnyx_ai_conversation_id, self.telnyx_ai_assistant.sid, target.sid, target.version_id))
 
     def _telnyx_handoff_target(self, conversation):
         """A terminal specialist can finish an existing call, never claim a new one."""
@@ -48,21 +54,29 @@ class Call(models.Model):
             return False
         target = receptionist._selected_specialists().filtered(
             lambda row: row.sid == pair[1] and row.version_id == meta['assistant_version_id'])
-        return target if len(target) == 1 else False
+        if (len(target) != 1
+                or self.telnyx_ai_handoff and self.telnyx_ai_handoff_key != self._telnyx_handoff_key(target)):
+            return False
+        return target
 
-    def _telnyx_handoff_turns_match(self, messages, target):
-        """Require one chronological change of speaker to the reviewed target."""
+    def _telnyx_speakers_match(self, messages, assistant, target):
+        """Do not import a new speaker under a stale single-assistant summary."""
         self.ensure_one()
-        root = self.telnyx_ai_assistant.sid
+        root = assistant.sid
         started = transferred = False
         for message in messages:
             meta = message.get('metadata') or {}
             if not isinstance(meta, dict):
                 return False
+            speaker = meta.get('assistant_id')
+            if not target:
+                # Legacy exports may omit speaker metadata entirely.
+                if message.get('role') == 'assistant' and speaker and speaker != root:
+                    return False
+                continue
             destination = meta.get('handoff_target_assistant_id')
             if destination and destination != target.sid:
                 return False
-            speaker = meta.get('assistant_id')
             if speaker and speaker not in (root, target.sid):
                 return False
             if message.get('role') != 'assistant':
@@ -74,7 +88,7 @@ class Call(models.Model):
                 transferred = True
             else:
                 return False
-        return transferred
+        return not target or transferred
 
 
 class Specialist(models.Model):
