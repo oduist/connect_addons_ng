@@ -43,6 +43,7 @@ jobs:
           retention-days: 7
 
   publish:
+    environment: connect-docs
     needs: verify
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/19.0' && vars.CONNECT_DOCS_DEPLOY == 'true'
     runs-on: ubuntu-latest
@@ -57,8 +58,16 @@ jobs:
           path: portal/out/
       - run: npm ci --ignore-scripts
         working-directory: portal
-      - run: npm run deploy
+      # Only update the existing Worker. Custom domains are managed separately.
+      - name: Publish the verified build
         working-directory: portal
+        shell: bash
+        run: |
+          output="$(mktemp)"
+          WRANGLER_OUTPUT_FILE_PATH="$output" ./node_modules/.bin/wrangler versions upload --message "$GITHUB_SHA"
+          version="$(jq -er 'select(.type == "version-upload") | .version_id' "$output")"
+          [[ "$version" =~ ^[0-9a-f-]{36}$ ]]
+          ./node_modules/.bin/wrangler versions deploy "${version}@100%" --yes --message "$GITHUB_SHA"
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

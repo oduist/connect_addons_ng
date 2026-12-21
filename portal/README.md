@@ -31,8 +31,13 @@ MDX is compiled as code. Only build trusted changes with deployment access.
 The workflow uploads a checked static artifact. Only 19.0 can publish it.
 To enable publishing set the repository variables `CONNECT_DOCS_DEPLOY=true`
 and `CLOUDFLARE_ACCOUNT_ID` for Oduist, plus a scoped
-`CLOUDFLARE_API_TOKEN` Actions secret. Never put credentials in the checkout.
-For a manual release run `npm run deploy -- --dry-run` and `npm run deploy`
+`CLOUDFLARE_API_TOKEN` Actions secret in the `connect-docs` environment.
+Restrict that environment to the `19.0` branch. The account API token needs
+Individual Workers Editor on `oduist-connect-ng-docs` only. CI uploads a
+version and deploys the returned ID. It leaves the custom domain unchanged.
+Never put credentials in the checkout.
+For a manual release including domain configuration, use an account with
+route permissions. Run `npm run deploy -- --dry-run` and `npm run deploy`
 after a successful build, with the Oduist account selected.
 The Worker serves only out/ on connect.docs.oduist.com. GitHub Pages and
 docs.oduist.com are separate deployments.
