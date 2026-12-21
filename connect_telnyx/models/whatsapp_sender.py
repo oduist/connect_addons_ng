@@ -88,20 +88,24 @@ class TelnyxWhatsappSender(models.Model):
 
     def _fetch_profile(self, client=None):
         self.ensure_one()
+        if self.no_sync:
+            return
         try:
             # The WhatsApp resources of the Telnyx SDK prefix their paths
             # with /v2 while the client base URL already ends in /v2, so
             # these endpoints are called through the settings helper.
             response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'whatsapp/phone_numbers/{}/profile'.format(self.number))
-            profile = response.get('data') or {}
-            self.with_context(skip_telnyx_sync=True).write({
-                'profile_about': profile.get('about'),
-                'profile_address': profile.get('address'),
-                'profile_description': profile.get('description'),
-                'profile_email': profile.get('email'),
-                'profile_website': profile.get('website'),
-            })
+            profile = response.get('data') if isinstance(response, dict) and not response.get('errors') else None
+            if not isinstance(profile, dict):
+                raise ValidationError('Invalid WhatsApp profile response.')
+            # Omitted fields are unknown. Only an explicit empty value clears one.
+            values = {'profile_' + key: profile[key] for key in
+                      ('about', 'address', 'description', 'email', 'website') if key in profile}
+            if any(value is not None and not isinstance(value, str) for value in values.values()):
+                raise ValidationError('Invalid WhatsApp profile values.')
+            if values:
+                self.with_context(skip_telnyx_sync=True).write(values)
         except Exception as e:
             debug(self, 'Cannot fetch WhatsApp profile for {}: {}'.format(
                 self.number, e), level='warning')
@@ -116,7 +120,7 @@ class TelnyxWhatsappSender(models.Model):
                           'profile_email', 'profile_website'}
         if not (profile_fields & set(vals.keys())):
             return res
-        for rec in self:
+        for rec in self.filtered(lambda sender: not sender.no_sync):
             try:
                 self.env['connect.settings']._telnyx_api_request(
                     'PATCH',

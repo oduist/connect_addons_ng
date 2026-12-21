@@ -227,41 +227,37 @@ class Number(models.Model):
         if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
             return settings.action_telnyx_review_sync()
         settings._telnyx_check_binding()
-        client = self.env['connect.settings'].get_telnyx_client()
-        numbers = list(client.phone_numbers.list())
-        reviewed = self.env.context.get('telnyx_reviewed_numbers')
-        if reviewed is not None and set(reviewed) != {(n.id, n.phone_number) for n in numbers}:
-            raise ValidationError('The Telnyx inventory changed during sync. Review the numbers again.')
+        numbers = settings._telnyx_number_inventory()
+        client = settings.get_telnyx_client()
         local = self.with_context(active_test=False, skip_telnyx_sync=True)
-        for number in numbers:
-            rec = local.search([('sid', '=', number.id)], limit=1)
+        for sid, number in numbers.items():
+            phone = number['phone_number']
+            rec = local.search([('sid', '=', sid)], limit=1)
             if not rec:
-                rec = local.search([('phone_number', '=', number.phone_number), ('released_at', '=', False)], limit=1)
+                rec = local.search([('phone_number', '=', phone), ('released_at', '=', False)], limit=1)
             if rec and (rec.is_ignored or rec.released_at or rec._release_pending()):
                 continue
-            if rec and (not rec.active or rec.sid != number.id):
-                rec.write({'active': True, 'sid': number.id})
+            if rec and (not rec.active or rec.sid != sid):
+                rec.write({'active': True, 'sid': sid})
             if not rec:
                 rec = self.with_context(skip_telnyx_sync=True).create(
                     {
-                        'phone_number': number.phone_number,
-                        'sid': number.id,
-                        'friendly_name': number.customer_reference or '',
+                        'phone_number': phone,
+                        'sid': sid,
+                        'friendly_name': number.get('customer_reference') or '',
                     }
                 )
                 rec.update_telnyx_number(client)
                 self.env['connect.settings'].connect_notify(
                     title="Telnyx Sync",
-                    message='Number {} added'.format(
-                        number.phone_number
-                    ),
+                    message='Number {} added'.format(phone),
                 )
             else:
                 rec.update_telnyx_number(client)
         # Retain routing history for released DIDs and leave ignored rows alone.
         numbers_to_remove = self.search(
             [
-                ('sid', 'not in', [k.id for k in numbers]),
+                ('sid', 'not in', list(numbers)),
                 ('sid', '!=', False),
                 ('is_ignored', '=', False),
             ]

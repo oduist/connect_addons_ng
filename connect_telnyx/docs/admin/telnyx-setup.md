@@ -498,6 +498,10 @@ proposed voice and messaging assignments, application URLs and the target
 database. Check shared webhooks before continuing. **Authorize database**
 only saves the local binding. **Apply sync** is a separate confirmation.
 The review expires after five minutes and is checked again on submission.
+Connect checks the full list of numbers again when importing routes and
+outgoing caller IDs. Missing pages, duplicate numbers or changes since
+review stop the import. Check the current assignments and open a fresh
+review before retrying.
 
 Repeat authorization after a move, a database rename, an API key rotation
 or a public Connect URL change. Verify the configured account SID before
@@ -537,8 +541,10 @@ Only a Connect administrator can sync messaging catalogs or submit WhatsApp
 templates for approval. Connect checks all pages of each catalog before
 changing local entries. If a page is missing or inconsistent, that catalog
 keeps its previous data. A confirmed empty catalog can remove old mirrors.
-**Do not sync** protects a sender from both updates and removal. Local
-template drafts remain available. Review the warning and retry the affected
+**Do not sync** protects a sender from updates and removal. Profile edits
+on that sender stay in Odoo even when automatic sync is enabled. A partial
+profile response leaves omitted fields unchanged. Local template drafts
+remain available. Review the warning and retry the affected
 catalog once Telnyx returns the complete list.
 
 ## Voice Routing

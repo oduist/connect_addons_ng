@@ -180,21 +180,52 @@ class TestTelnyxInventory(TelnyxTestCommon):
                         self.assertTrue(getattr(getattr(record, method), '_api_private', False))
 
     def test_archival_preserves_ignored_and_reactivation(self):
-        client = Mock()
-        item = SimpleNamespace(id='first', phone_number=self.number.phone_number, customer_reference='First')
-        with patch.object(type(self.settings), 'get_telnyx_client', return_value=client), \
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client'), \
                 patch.object(type(self.numbers), 'update_telnyx_number') as update:
-            client.phone_numbers.list.return_value = []
+            self.remote['phone_numbers'] = []
             self.numbers.sudo().sync()
             self.assertFalse(self.number.active)
             self.assertTrue(self.ignored.active)
             self.assertTrue(self.number.exists())
-            client.phone_numbers.list.return_value = [item]
+            self.remote['phone_numbers'] = [{'id': 'first', 'phone_number': self.number.phone_number}]
             with self.assertRaises(ValidationError):
                 self.numbers.sudo().with_context(telnyx_reviewed_numbers=()).sync()
             self.numbers.sudo().sync()
             self.assertTrue(self.number.active)
             update.assert_called_once()
+
+    def test_incomplete_or_changed_numbers_keep_routes_and_caller_ids(self):
+        callers = self.env['connect.telnyx.outgoing_callerid'].sudo()
+        caller = callers.create({'number': self.number.phone_number, 'sid': 'first', 'friendly_name': 'Saved'})
+        reviewed = (('first', caller.number), ('ignored', self.ignored.phone_number))
+        first = {'id': 'first', 'phone_number': caller.number, 'customer_reference': 'Changed'}
+        for rows, total in (([], 1), ([first], 2), ([first], 1),
+                            ([first, dict(first, id='second')], 2),
+                            ([first, {'id': 'ignored', 'phone_number': None}], 2)):
+            response = {'data': rows, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': total}}
+            with self.subTest(rows=rows, total=total), patch.object(
+                    type(self.settings), '_telnyx_api_request', return_value=response), patch.object(
+                    type(self.numbers), 'update_telnyx_number') as update:
+                for model in (self.numbers.sudo(), callers):
+                    with self.assertRaises(UserError):
+                        model.with_context(telnyx_reviewed_numbers=reviewed).sync()
+                update.assert_not_called()
+                self.assertTrue(self.number.active)
+                self.assertTrue(caller.exists())
+                self.assertEqual(caller.friendly_name, 'Saved')
+
+    def test_caller_id_sync_checks_every_page_before_removing_stale_numbers(self):
+        callers = self.env['connect.telnyx.outgoing_callerid'].sudo()
+        stale = callers.create({'number': '+12025550006', 'sid': 'gone', 'friendly_name': 'Stale'})
+        rows = self.remote['phone_numbers']
+        reviewed = tuple((item['id'], item['phone_number']) for item in rows)
+        pages = [{'data': [row], 'meta': {'page_number': i, 'page_size': 1, 'total_pages': 2, 'total_results': 2}}
+                 for i, row in enumerate(rows, 1)]
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=pages):
+            callers.with_context(telnyx_reviewed_numbers=reviewed).sync()
+        self.assertFalse(stale.exists())
+        self.assertEqual(set(callers.search([]).mapped('number')), {phone for sid, phone in reviewed})
 
     def test_profile_changes_follow_the_reviewed_messaging_capabilities(self):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):

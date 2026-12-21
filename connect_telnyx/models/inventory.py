@@ -12,6 +12,8 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.sql import column_exists
 
+from .flow_graph import E164
+
 BINDING = 'connect_telnyx.provisioning_binding'
 CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
@@ -193,6 +195,21 @@ class InventorySettings(models.Model):
         raise UserError('Telnyx returned an incomplete inventory. No changes were made.')
 
     @api.model
+    def _telnyx_number_inventory(self):
+        """Check each number list before using it to archive DIDs or remove caller IDs."""
+        inventory = self._telnyx_inventory('phone_numbers')
+        phones = set()
+        for item in inventory.values():
+            phone = item.get('phone_number')
+            if not isinstance(phone, str) or not E164.fullmatch(phone) or phone in phones:
+                raise ValidationError('Invalid or duplicate phone number in the Telnyx inventory.')
+            phones.add(phone)
+        reviewed = self.env.context.get('telnyx_reviewed_numbers')
+        if reviewed is not None and set(reviewed) != {(sid, row['phone_number']) for sid, row in inventory.items()}:
+            raise ValidationError('The Telnyx inventory changed during sync. Review the numbers again.')
+        return inventory
+
+    @api.model
     def _telnyx_sync_snapshot(self):
         self._telnyx_require_admin()
         url = self.env['ir.config_parameter'].sudo().get_param('connect.api_url') or ''
@@ -202,7 +219,7 @@ class InventorySettings(models.Model):
         if self._telnyx_binding_state() == 'disabled':
             raise UserError('This database is neutralized.')
         account = self._telnyx_identity()
-        inventory = self._telnyx_inventory('phone_numbers')
+        inventory = self._telnyx_number_inventory()
         try:
             capabilities = self._telnyx_inventory('phone_numbers/messaging') if inventory else {}
         except UserError:

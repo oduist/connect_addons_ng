@@ -655,8 +655,10 @@ Schedule-only number writes issue no provider updates. See ADR-037.
 
 Owned numbers only (no Telnyx validation API): `number` (E.164
 constraint — copy of Twilio/FS, fix all three), `friendly_name`,
-`is_default` (single default), `sid`, `sync()` from
-`phone_numbers.list()`.
+`is_default` (single default), `sid`. Preview, DID sync and caller ID sync
+use `_telnyx_number_inventory()` to validate all pages of `GET phone_numbers`
+and unique E.164 values. Both sync passes compare the full ID and number
+set against the reviewed set before reconciling records.
 
 The admin-only `reputation.py` extension (ADR-072) reads
 `GET reputation/numbers` filtered by the exact US caller ID. It uses the
@@ -731,9 +733,11 @@ WhatsApp-enabled phone numbers synced from
 `GET whatsapp/phone_numbers` (+ profile subresource). Fields:
 `number` (unique), `phone_number_id`, `waba_id`, `status`,
 `display_name`, `quality_rating`, `calling_enabled` (info only),
-editable `profile_*` (pushed via `profile.update`), `number_id`,
+editable `profile_*` (pushed via profile PATCH), `number_id`,
 `no_sync`, `is_default`. Methods: `sync()`, `get_default_sender(user)`
 (user pref → default flag → any), `send_whatsapp()`, `chatter_post()`.
+An excluded sender skips both profile reads and automatic writes.
+Profile imports update only explicitly returned valid fields.
 A freeform reply requires a matching sender, customer and inbound receipt
 within 24 hours. Legacy webhook receipts with a message SID remain valid.
 Templates require APPROVED status, a Telnyx ID and matching business

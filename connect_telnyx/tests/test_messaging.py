@@ -411,6 +411,28 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
         self.assertFalse(self.template.exists())
         self.assertTrue(self.draft.exists())
 
+    def test_profile_only_updates_explicit_valid_fields_and_respects_exclusion(self):
+        self.env['connect.settings'].sudo().set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, '_telnyx_api_request') as api:
+            for response in ({}, {'errors': ['fail'], 'data': {'about': None}},
+                             {'data': {'about': ['invalid']}}, {'data': {'address': 'New address'}}):
+                api.return_value = response
+                self.wa._fetch_profile()
+                self.assertEqual(self.wa.profile_about, 'Before sync')
+            self.assertEqual(self.wa.profile_address, 'New address')
+            api.return_value = {'data': {'address': None}}
+            self.wa._fetch_profile()
+            self.assertFalse(self.wa.profile_address)
+            self.assertEqual(api.call_count, 5)
+            api.reset_mock()
+            self.wa.write({'no_sync': True, 'profile_about': 'Local'})
+            self.wa._fetch_profile()
+            api.assert_not_called()
+            self.assertEqual(self.wa.profile_about, 'Local')
+            self.wa.write({'no_sync': False, 'profile_about': 'Publish'})
+            api.assert_called_once()
+            self.assertEqual(api.call_args.args[0], 'PATCH')
+
     def test_employee_cannot_sync_or_submit_a_template(self):
         user = new_test_user(self.env, login='catalog_reader', groups='base.group_user,connect.group_user')
         with patch.object(Settings, '_telnyx_api_request') as request:
