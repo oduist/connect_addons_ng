@@ -1,9 +1,5 @@
 from odoo import fields, models
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
-
-ODUIST_MODULES.append('connect_crm')
-
 
 class CrmSettings(models.Model):
     _inherit = 'connect.settings'

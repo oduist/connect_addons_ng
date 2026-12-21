@@ -4,7 +4,7 @@ import time
 from urllib.parse import urlencode
 
 from odoo.tests import HttpCase, new_test_user, tagged
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 
 
 @tagged('post_install', '-at_install')

@@ -7,7 +7,7 @@ import pytz
 from markupsafe import Markup, escape
 
 from odoo import api, fields, models, release
-from .license import get_system_param
+from ..system_parameters import get_system_param
 from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)

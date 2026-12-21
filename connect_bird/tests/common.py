@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from odoo.tests import TransactionCase, new_test_user
 
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect_bird.models.settings import Settings as BirdSettings
 
 # Standard-Webhooks style secret: whsec_ + base64 payload.

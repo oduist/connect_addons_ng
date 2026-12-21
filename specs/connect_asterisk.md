@@ -7,12 +7,8 @@
 - **Version:** 20.0.2.1.2
 - **Depends:** `connect`, `web`
 - **Application:** False
-- **License:** Proprietary
-- **post_init_hook:** resets the module `create_date` (trial clock),
-  refreshes `oduist.license` status and calls `setup_agent_token(env)`
-  (`__init__.py`) — an idempotent bootstrap, shared with the per-version
-  post-migration scripts, that generates the shared
-  `asterisk_agent_token` if missing
+- **License:** Business Source License 1.1
+- **post_init_hook:** Creates the Asterisk agent token on installation.
 
 ## Overview
 

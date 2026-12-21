@@ -74,9 +74,3 @@ class ConnectController(http.Controller):
         res = http.Response(response.content, content_type='audio/wav')
         res.headers['Content-Disposition'] = http.content_disposition(media_name)
         return res
-
-    @http.route('/connect/<string:uid>/', methods=['GET', 'POST'], type='http',
-                auth='public', csrf=False)
-    def health_check(self, uid):
-        instance_uid = http.request.env['connect.settings'].sudo().get_param('instance_uid')
-        return "True" if uid == instance_uid else "False"

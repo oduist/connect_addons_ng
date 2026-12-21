@@ -4,7 +4,7 @@ from unittest.mock import patch
 from odoo.tests import tagged, new_test_user
 from odoo.exceptions import AccessError, ValidationError
 
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 from .common import BirdTestCommon, FakeResponse, BirdApiMock, patch_bird_request
 
 

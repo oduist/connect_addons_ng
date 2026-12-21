@@ -9,7 +9,7 @@
 - **Python Dependencies**: none (plain `requests`; the official Infobip
   Python SDK does not cover the Voice/Calls and Numbers APIs — ADR-036)
 - **Application**: No
-- **License**: Other proprietary
+- **License**: Business Source License 1.1
 
 ## Overview
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 from odoo import release
 from odoo.tests import TransactionCase, new_test_user
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 
 
 class TelnyxTestCommon(TransactionCase):

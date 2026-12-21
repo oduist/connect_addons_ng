@@ -16,8 +16,7 @@ dashboard.
     returned `agent_uid`, pushes the full config, and registers a **virtual SIP
     phone number** so ElevenLabs will accept inbound SIP INVITEs for the agent.
     On **write** it calls `conversational_ai.agents.update`; on **delete** it
-    removes the agent and its virtual number. Every create/write first checks the
-    `connect_elevenlabs` license.
+    removes the agent and its virtual number.
 
 ### Prompt tab
 

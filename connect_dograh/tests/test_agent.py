@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from odoo.tests import tagged
 
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 from .common import DograhTestCommon, TEST_TOKEN, make_response
 
 DIALPLAN_PARAMS = {

@@ -34,7 +34,6 @@
                                 <group string="API">
                                     <field name="api_url" readonly="1"/>
                                     <field name="web_base_url" readonly="1"/>
-                                    <field name="instance_uid" readonly="1"/>
                                     <field name="call_duration_limit" readonly="1"/>
                                 </group>
                             </group>

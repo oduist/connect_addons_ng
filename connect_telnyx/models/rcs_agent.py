@@ -103,7 +103,6 @@ class TelnyxRcsAgent(models.Model):
                 no fallback is requested when empty.
         """
         self.ensure_one()
-        self.env['oduist.license'].check_license('connect', silent=False)
         profile_id = self.profile_id or self.env['connect.settings'].sudo().get_param(
             'telnyx_messaging_profile_id')
         if not profile_id:

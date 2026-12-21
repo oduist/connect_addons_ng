@@ -7,10 +7,7 @@ from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 from twilio.rest import Client
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
-
-ODUIST_MODULES.append('connect_twilio')
 
 
 logger = logging.getLogger(__name__)
@@ -181,7 +178,6 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         number = strip_number(number)
         if len(number) > MAX_EXTEN_LEN:
             number = "+{}".format(number)

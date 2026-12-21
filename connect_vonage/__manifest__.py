@@ -1,11 +1,11 @@
 {
     'name': 'Oduist Connect Vonage',
-    'version': '20.0.1.1.1',
+    'version': '20.0.1.1.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Vonage integration for Oduist Connect',
     'depends': ['connect'],
-    'external_dependencies': {'python': ['vonage']},
+    'external_dependencies': {'python': ['vonage', 'PyJWT']},
     'data': [
         'security/access_rules.xml',
         'views/menu.xml',
@@ -31,7 +31,6 @@
             'connect_vonage/static/src/services/mail/*',
         ],
     },
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

@@ -37,10 +37,8 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             'from': {'phone_number': '+15550008884'},
             'to': [{'phone_number': self.callerid.number}],
         }}}
-        with patch.object(type(self.env['oduist.license']), 'check_license',
-                          return_value=True):
-            message._telnyx_receive(event)
-            message._telnyx_receive(event)
+        message._telnyx_receive(event)
+        message._telnyx_receive(event)
         saved = message.sudo().search([('message_sid', '=', 'telnyx-retry-message')])
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved.res_model, 'res.partner')
@@ -51,13 +49,11 @@ class TestTelnyxMessaging(TelnyxTestCommon):
             'message_sid': 'telnyx-failed-message', 'message_type': 'sms',
             'from_number': self.callerid.number, 'to_number': '+15550008888',
         })
-        with patch.object(type(self.env['oduist.license']), 'check_license',
-                          return_value=True):
-            message._telnyx_receive({'data': {
-                'event_type': 'message.finalized',
-                'payload': {'id': message.message_sid,
-                            'to': [{'status': 'delivery_failed'}]},
-            }})
+        message._telnyx_receive({'data': {
+            'event_type': 'message.finalized',
+            'payload': {'id': message.message_sid,
+                        'to': [{'status': 'delivery_failed'}]},
+        }})
         self.assertEqual(message.status, 'failed')
         self.assertTrue(message.has_error)
 

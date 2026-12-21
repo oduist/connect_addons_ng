@@ -120,7 +120,6 @@ class ConnectMessage(models.Model):
         send_bird_template().
         """
         self._check_bird_send(res_model, res_id)
-        self.env['oduist.license'].check_license('connect', silent=False)
         settings = self.env['connect.settings']
         number = self._get_bird_sender_number(outgoing_callerid)
         payload = {
@@ -152,7 +151,6 @@ class ConnectMessage(models.Model):
         (positional '1', '2', ... keys for WhatsApp).
         """
         self._check_bird_send(res_model, res_id)
-        self.env['oduist.license'].check_license('connect', silent=False)
         if not isinstance(template, models.BaseModel):
             template = self.env['connect.bird.message_template'].browse(template)
         template.ensure_one()
@@ -320,8 +318,6 @@ class ConnectMessage(models.Model):
     @api.model
     def _receive_bird(self, data, event_type):
         """Create a ledger record from an inbound Bird message event."""
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return True
         try:
             (bird_message_id, from_number, to_number, text,
              media_url, media_content_type, _error) = \
@@ -467,8 +463,6 @@ class ConnectMessage(models.Model):
         Unknown message ids are upserted (sent outside Odoo, or the
         webhook raced our send commit).
         """
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return True
         try:
             (bird_message_id, from_number, to_number, text,
              _media_url, _media_content_type, error) = \

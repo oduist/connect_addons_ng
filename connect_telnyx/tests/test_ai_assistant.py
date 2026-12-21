@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
-from odoo.addons.connect.models.license import set_system_param
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.addons.connect.models.settings import Settings as CoreSettings
 from odoo.addons.connect_telnyx.models.settings import Settings
 
