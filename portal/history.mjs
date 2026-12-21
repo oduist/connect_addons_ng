@@ -9,7 +9,7 @@ export function readHistory() {
   }
   const base = git('merge-base', 'HEAD', 'origin/19.0');
   const log = git('log', '--first-parent', '--diff-merges=first-parent', '--no-renames',
-    '--name-only', '-z', '--format=%x1e%H%x00%cs%x00%s%x00%b%x00', base);
+    '--name-only', '-z', '--format=%x1e%H%x00%cs%x00%s%x00', base);
   return log.split('\x1e').filter(Boolean).map(parseChange);
 }
 
@@ -24,14 +24,13 @@ const legacyPRs = {
 };
 
 export function parseChange(record) {
-  const [sha, date, subject, body, ...paths] = record.split('\0');
+  const [sha, date, subject, ...paths] = record.split('\0');
   if (!/^[a-f0-9]{40}$/.test(sha) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw Error('Invalid Git record');
   const pr = subject.match(/\(#(\d+)\)$/)?.[1] ?? subject.match(/^Merge pull request #(\d+) /)?.[1] ?? legacyPRs[sha];
   const title = subject.replace(/ \(#\d+\)$/, '');
   const files = paths.filter(Boolean);
   if (files.length) files[0] = files[0].replace(/^\n/, '');
-  return {sha, date, pr, title, body: body.replace(/^(Co-authored-by|Signed-off-by):.*$/gim, '').trim(),
-    files};
+  return {sha, date, pr, title, files};
 }
 
 export function moduleFiles(change, name) {
@@ -55,7 +54,7 @@ export function timeline(history, name) {
       lines.push('## ' + month);
     }
     lines.push('**' + plain(change.title) + '**',
-      '<Change sha="' + change.sha + '" name="' + (name || '') + '" />');
+      `<Change sha="${change.sha}" date="${change.date}" pr="${change.pr ?? ''}" />`);
   }
   return lines.join('\n\n') || 'No changes on the published branch yet.';
 }

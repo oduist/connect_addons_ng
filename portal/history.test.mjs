@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {parseChange, moduleFiles, timeline} from './history.mjs';
 
 const record = (subject, files = []) => parseChange([
-  'a'.repeat(40), '2026-12-21', subject, 'Body\nCo-authored-by: Person <test@example.com>',
+  'a'.repeat(40), '2026-12-21', subject,
   '', ...files, '',
 ].join('\0'));
 
@@ -12,7 +12,6 @@ test('link the PR, not the issue, and keep direct commits', () => {
   assert.equal(record('Merge pull request #2 from org/dev').pr, '2');
   const direct = record('Fix #42');
   assert.equal(direct.pr, undefined);
-  assert.equal(direct.body, 'Body');
   assert.deepEqual(direct.files, []);
 });
 
@@ -28,4 +27,13 @@ test('commit titles stay inert in MDX', () => {
   const md = timeline([record('Fix <Widget/> {expression} [x](url)')]);
   assert.doesNotMatch(md, /<Widget|\{expression|\[x\]/);
   assert.match(md, /## 2026-12/);
+});
+
+test('keep GitHub references and omit file paths from both timelines', () => {
+  const change = record('Fix (#255)', ['\nconnect/models/call.py']);
+  for (const name of [undefined, 'connect']) {
+    const md = timeline([change], name);
+    assert.match(md, /sha="a{40}" date="2026-12-21" pr="255"/);
+    assert.doesNotMatch(md, /call\.py|details/i);
+  }
 });

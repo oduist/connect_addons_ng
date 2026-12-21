@@ -56,6 +56,9 @@ html:not(.dark) .theme-switch button:first-child, .dark .theme-switch button:las
   #nd-subnav .theme-switch button { width:28px; height:28px; }
 }
 .change {
+  display:flex;
+  flex-wrap:wrap;
+  gap:.3rem 1rem;
   margin:-.5rem 0 1.5rem;
   padding-bottom:1rem;
   border-bottom:1px solid var(--color-fd-border);
@@ -63,8 +66,4 @@ html:not(.dark) .theme-switch button:first-child, .dark .theme-switch button:las
   overflow-wrap:anywhere;
   scroll-margin-top:8rem;
 }
-.change > div { display:flex; flex-wrap:wrap; gap:.3rem 1rem; }
 .change time { color:var(--color-fd-muted-foreground); }
-.change summary { cursor:pointer; margin-top:.5rem; }
-.change details p { white-space:pre-wrap; }
-.change li { font: .8rem/1.6 monospace; }
