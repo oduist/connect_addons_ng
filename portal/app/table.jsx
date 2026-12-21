@@ -100,6 +100,11 @@ function Inspector({mod, modules, cycle}) {
       <h2 aria-live="polite">{mod.label}</h2>
       <code>{mod.name}</code>
       <p>{mod.description}</p>
+      {mod.integrations.length > 0 && <div className="requires bridges">
+        <span>Integrations</span>
+        {mod.integrations.map(child =>
+          <a key={child.name} href={child.url} title={child.stats.lines + ' lines of code'}>{child.label}</a>)}
+      </div>}
       <div className="requires">
         <span>Connect dependencies</span>
         {dependencies.length ? dependencies.map(m =>
@@ -186,7 +191,7 @@ export function PeriodicTable({modules}) {
       <div className="intro">
         <div>
           <h1>Connect <span>Alchemy</span></h1>
-          <p>Explore {modules.length} Odoo modules. Select an element to open its guide.</p>
+          <p>{modules.length} modules · {modules.reduce((sum, mod) => sum + mod.integrations.length, 0)} integrations</p>
         </div>
         <nav aria-label="Start here">
           <a href="/core/user/getting-started/">Make your first call <Icon name="arrow"/></a>
@@ -215,7 +220,7 @@ export function PeriodicTable({modules}) {
             return <div key={mod.name} role="listitem" data-family={mod.family} inert={dim}
               data-current={mod === selected} data-required={selected.requires.includes(mod.name)}
               onPointerEnter={ev => {
-                if (ev.pointerType === 'mouse' && !ev.currentTarget.querySelector('.inspect').offsetWidth) {
+                if (ev.pointerType === 'mouse' && window.matchMedia('(hover: hover)').matches) {
                   timer.current = setTimeout(() => choose(mod.name), 140);
                 }
               }}
@@ -227,8 +232,8 @@ export function PeriodicTable({modules}) {
                 <b>{mod.symbol}</b>
                 <span className="module-name">{mod.label}</span>
               </a>
-              <button className="inspect" aria-label={'Preview ' + mod.label}
-                onClick={() => {choose(mod.name); dialog.current.showModal();}}><Icon name="info"/></button>
+              <button className={mod.integrations.length ? "inspect more" : "inspect"} aria-label={'Preview ' + mod.label}
+                onClick={() => {choose(mod.name); dialog.current.showModal();}}>{mod.integrations.length ? "+" + mod.integrations.length : <Icon name="info"/>}</button>
             </div>;
           })}
         </div>

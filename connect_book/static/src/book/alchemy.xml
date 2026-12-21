@@ -6,7 +6,7 @@
                 <header class="al_top">
                     <div>
                         <h1>Connect <span>Alchemy</span></h1>
-                        <p><t t-esc="elements.length"/> installed modules with documentation</p>
+                        <p><t t-esc="elements.length"/> modules · <t t-esc="integrationCount"/> integrations</p>
                     </div>
                     <div class="al_search" t-att-class="{searching: props.searching}">
                         <t t-slot="default"/>
@@ -32,7 +32,7 @@
                 <div t-else="" class="al_layout">
                     <div>
                         <div class="al_grid" t-ref="grid"
-                             t-att-class="{al_medium: elements.length >= 8 and elements.length &lt;= 12}">
+                             t-att-class="{al_medium: elements.length >= 4 and elements.length &lt;= 12, al_six: elements.length === 6}">
                             <div t-foreach="visible" t-as="mod" t-key="mod.id" t-att-data-family="mod.family"
                                  t-att-class="{chosen: mod.id === selected.id, required: selected.dependencies.includes(mod)}">
                                 <button class="al_tile" type="button" t-att-aria-label="mod.label"
@@ -43,8 +43,8 @@
                                         <i t-att-class="'fa fa-' + icons[mod.family]"/></span>
                                     <b t-esc="mod.symbol"/><span class="al_name" t-esc="mod.label"/>
                                 </button>
-                                <button class="al_info" type="button" t-on-click="() => this.preview(mod)"
-                                        t-att-aria-label="'Preview ' + mod.label"><i class="fa fa-info-circle"/></button>
+                                <button class="al_info" t-att-class="{al_more: mod.integrations.length}" type="button" t-on-click="() => this.preview(mod)"
+                                        t-att-aria-label="'Preview ' + mod.label"><span t-if="mod.integrations.length">+<t t-esc="mod.integrations.length"/></span><i t-else="" class="fa fa-info-circle"/></button>
                             </div>
                         </div>
                         <button t-if="props.saved" type="button" class="al_resume"
@@ -86,6 +86,13 @@
             <div class="al_details">
                 <h2 t-esc="item.label"/><code t-esc="item.id"/>
                 <p t-esc="item.description"/>
+                <div class="al_deps" t-if="item.integrations.length">
+                    <small>Integrations</small>
+                    <button t-foreach="item.integrations" t-as="child" t-key="child.id"
+                            type="button" t-on-click="() => props.openGuide(child.pages[0].id)"
+                            t-att-title="child.stats ? child.stats.lines + ' lines of code' : child.title"
+                            t-esc="child.label"/>
+                </div>
                 <div t-if="item.dependencies.length" class="al_deps">
                     <small>Connect dependencies</small>
                     <button t-foreach="item.dependencies" t-as="dep" t-key="dep.id" type="button"

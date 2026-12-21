@@ -16,8 +16,8 @@ content. See [build and release](../portal/README.md) and ADR-059.
   through visible modules without changing the preview. It respects reduced
   motion. The portal defaults to dark mode and shares a persistent theme
   switch and Oduist branding in the home and article headers.
-  The article layout is scoped to `[...slug]`. Each documented module,
-  including a bridge, gets its own tile linked to the first nav page.
+  The article layout is scoped to `[...slug]`. Each documented family gets one tile.
+  Its inspector links to the first permitted page of each integration.
   `elements.mjs` combines editorial labels
   with direct dependencies from addon manifests. The preview highlights
   those dependencies and links to their guides.

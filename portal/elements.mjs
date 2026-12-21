@@ -1,4 +1,4 @@
-import {families} from '../connect_book/static/src/book/catalog.js';
+import {installedElements} from '../connect_book/static/src/book/catalog.js';
 import {sourceStats} from './source-stats.mjs';
 import {execFileSync} from 'node:child_process';
 
@@ -15,23 +15,14 @@ for name in sys.argv[1:]:
     data[name] = {key: manifest.get(key) for key in ('depends', 'summary')}
 print(json.dumps(data))
 `, ...names], {encoding: 'utf8'}));
-  const pending = new Map(modules.map(m => [m.name, m]));
-  const result = [];
-  function add(name, family, symbol, label, description) {
-    const mod = pending.get(name);
-    if (!mod) return;
-    pending.delete(name);
-    const requires = (manifests[name].depends ?? []).filter(d => Object.hasOwn(manifests, d));
-    result.push({name, family, symbol, label, description, requires, stats: stats.get(name),
-      url: mod.pages[0].url});
-  }
-  for (const [family, entries] of Object.entries(families)) {
-    for (const [key, ...fields] of entries) {
-      add(key === 'connect' ? key : 'connect_' + key, family, ...fields);
-    }
-  }
-  for (const {name, title} of pending.values()) {
-    add(name, 'apps', 'M' + (result.length + 1), title, manifests[name].summary || title);
-  }
-  return result;
+  const cards = installedElements(modules.map(m => ({
+    ...m, id: m.name, requires: manifests[m.name].depends, stats: stats.get(m.name),
+  })));
+  return cards.map(({id, family, symbol, label, description, dependencies, pages, stats, integrations}) => ({
+    name: id, family, symbol, label, description: description || manifests[id].summary,
+    url: pages[0].url, stats, requires: dependencies.map(d => d.id),
+    integrations: integrations.map(child => ({
+      name: child.id, label: child.label, url: child.pages[0].url, stats: child.stats,
+    })),
+  }));
 }

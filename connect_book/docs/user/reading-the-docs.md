@@ -9,7 +9,9 @@ keep in sync by hand.
 ## Choose a module
 
 Open **Connect → Documentation**. Connect Alchemy shows one tile per
-installed module with a guide you can read. Choose a category to filter the
+module family with a guide you can read. Open **Integrations** in the preview
+to jump to an installed extension. The tile counts the main module only.
+Choose a category to filter the
 table. Hover or focus a tile to see the module description, local code and
 file counts, and related modules. On a phone, use the information button.
 

@@ -285,3 +285,13 @@ The read path is exercised against a temporary module directory, with
 Relative raster images up to 1 MiB are embedded in their authorized page.
 Heading links stay in the reader, including links between pages. External
 Markdown URLs remain external. JSON routes use the series-specific request type.
+
+### Family navigation (ADR-103)
+
+The shared catalog maps provider-first packages to parents and stable URL
+segments. The portal uses it when creating sections and the element list.
+Book applies it after combining authorized pages. A missing parent guide
+can contribute a label but no pages or counts. In this case the tile opens
+the first authorized child. Extensions stay searchable and have links in the
+inspector and module selector. Resolve legacy page IDs from the URL and local
+storage only against the current reader's page map.

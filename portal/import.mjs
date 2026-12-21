@@ -1,19 +1,13 @@
 import {readFileSync, readdirSync, mkdirSync, writeFileSync, copyFileSync, rmSync, existsSync} from 'node:fs';
 import {posix as path} from 'node:path';
 import {parse} from 'yaml';
+import {integrations} from '../connect_book/static/src/book/catalog.js';
 import {elements} from './elements.mjs';
 
 const read = file => readFileSync(file, 'utf8');
 const output = (file, value) => {
   mkdirSync(path.dirname(file), {recursive: true});
   writeFileSync(file, value);
-};
-const parents = {
-  calendar_telnyx: 'telnyx', crm_telnyx: 'telnyx', crm_telnyx_product: 'telnyx',
-  sale_telnyx: 'telnyx', sale_stock_telnyx: 'telnyx', crm_twilio: 'twilio',
-  freeswitch_website: 'freeswitch', memory_sale: 'memory', hr_recruitment: 'hr',
-  sale_subscription: 'sale', elevenlabs_helpdesk: 'elevenlabs',
-  elevenlabs_knowledge: 'elevenlabs', elevenlabs_sale: 'elevenlabs',
 };
 const modules = [];
 const routes = new Map();
@@ -22,9 +16,16 @@ for (const name of readdirSync('..').sort()) {
   if (!/^connect(_\w+)?$/.test(name) || !existsSync(config)) continue;
   const {site_name: title, nav} = parse(read(config));
   const key = name === 'connect' ? 'core' : name.slice(8);
-  const root = parents[key] ?? key;
-  const folder = parents[key] ? root + '/integrations/' + key.replaceAll('_', '-') : root;
+  const integration = integrations[name];
+  const root = integration ? integration.parent.slice(8) : key;
+  const stable = (integration?.legacy || name).slice(8).replaceAll('_', '-');
+  const folder = integration ? root + '/integrations/' + stable : root;
   const mod = {title, root, folder, name, pages: []};
+  // Keep the published article URLs after folding Knowledge into ElevenLabs.
+  const knowledge = name === 'connect_elevenlabs' && {
+    title: 'ElevenLabs Knowledge', root, name, folder: root + '/integrations/elevenlabs-knowledge',
+    pages: [], embedded: true,
+  };
   function scan(entries, audience) {
     for (const entry of entries) {
       const [[label, file]] = Object.entries(entry);
@@ -36,16 +37,18 @@ for (const name of readdirSync('..').sort()) {
       if (!/^[\w-]+(\/[\w-]+)*\.md$/.test(file)) throw Error(config + ': ' + file);
       const role = audience ?? (file.startsWith('user/') ? 'user' : 'admin');
       const slug = path.basename(file, '.md');
-      const route = [folder, role, slug].join('/');
+      const section = knowledge && file.startsWith('knowledge/') ? knowledge : mod;
+      const route = [section.folder, role, slug].join('/');
       const url = '/' + route.replace(/\/index$/, '') + '/';
       const source = title + '/' + file;
       if (routes.has(source)) throw Error('Duplicate document ' + source);
       routes.set(source, url);
-      mod.pages.push({label, file, role, route, url, source, slug});
+      section.pages.push({label, file, role, route, url, source, slug});
     }
   }
   scan(nav);
   modules.push(mod);
+  if (knowledge && knowledge.pages.length) modules.push(knowledge);
 }
 
 // Translate indented MkDocs blocks, leaving fenced examples alone.
@@ -161,7 +164,7 @@ for (const mod of modules) {
   meta(mod.folder, {title: mod.title, root: isRoot, pages: order});
 
 }
-output('generated/elements.json', json(elements(modules)));
+output('generated/elements.json', json(elements(modules.filter(m => !m.embedded))));
 output('generated/source.js', imports.join('\n') +
   '\nexport const source = loader({baseUrl:"/",source:{files:[' + files.join(',\n') + ']}});\n');
 output('generated/routes.json', json([...routes.values()]));

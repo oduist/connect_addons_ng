@@ -22,11 +22,11 @@ Once the full application loads, the usual company and call permissions apply.
 
 | Existing apps | Integration to check |
 | --- | --- |
-| Calendar | `connect_calendar_telnyx` |
-| Connect CRM | `connect_crm_telnyx` |
-| Connect CRM with Product | `connect_crm_telnyx_product` |
-| Sales | `connect_sale_telnyx` |
-| Sales with Inventory and `sale_stock` | `connect_sale_stock_telnyx` |
+| Calendar | `connect_telnyx_calendar` |
+| Connect CRM | `connect_telnyx_crm` |
+| Connect CRM with Product | `connect_telnyx_crm_product` |
+| Sales | `connect_telnyx_sale` |
+| Sales with Inventory and `sale_stock` | `connect_telnyx_sale_stock` |
 
 4. Check an existing number, its schedule, a published flow and its draft,
    an employee's devices and a sample of call and message history. Verify
@@ -84,3 +84,22 @@ SMS or MMS capability, an unverified product, or an incomplete messaging
 inventory keep their current profile. A change in capability invalidates
 the preview. **Create on sync** marks applications without a matching
 remote resource. Review these separately from changes to existing webhooks.
+
+## Migrating provider extensions
+
+Keep the compatibility folders on the add-ons path. Upgrade the installed
+provider and extensions together. Do not uninstall the original packages.
+Update any custom manifests and XML references using this list.
+
+| Previous name | Current name |
+| --- | --- |
+| `connect_calendar_telnyx` | `connect_telnyx_calendar` |
+| `connect_crm_telnyx` | `connect_telnyx_crm` |
+| `connect_crm_telnyx_product` | `connect_telnyx_crm_product` |
+| `connect_sale_telnyx` | `connect_telnyx_sale` |
+| `connect_sale_stock_telnyx` | `connect_telnyx_sale_stock` |
+
+Check that there is one appointment reminder job with its original interval
+and active status. Verify a booking and its calendar event, one CRM intake,
+the approved catalog and the warehouse settings. A compatibility module
+can remain installed if another installed add-on still depends on it.

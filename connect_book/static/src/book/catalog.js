@@ -21,38 +21,63 @@ export const families = {
   ],
   memory: [
     ['memory', 'Me', 'Customer Memory', 'Bring context from earlier conversations into each customer record.'],
-    ['memory_sale', 'Ms', 'Sales Memory', 'Add sales, invoices and payment history to customer memory.'],
   ],
   agents: [
     ['elevenlabs', 'El', 'ElevenLabs', 'Answer calls with a voice agent, use Odoo tools and transfer callers to staff.'],
-    ['elevenlabs_helpdesk', 'Eh', 'ElevenLabs Helpdesk', 'Let voice agents find, create and update support tickets during a call.'],
-    ['elevenlabs_knowledge', 'Ek', 'ElevenLabs Knowledge', 'Sync documents from ElevenLabs and choose which ones each agent can use.'],
-    ['elevenlabs_sale', 'Es', 'ElevenLabs Sales', 'Let an ElevenLabs agent look up products, create orders and check order status.'],
     ['dograh', 'Dg', 'Dograh', 'Route FreeSWITCH calls to Dograh voice agents.'],
     ['pipecat', 'Pc', 'Pipecat', 'Choose speech and language models for a self-hosted FreeSWITCH voice agent.'],
   ],
   apps: [
     ['crm', 'Cr', 'CRM', 'Match calls to open opportunities and create leads from conversations.'],
-    ['crm_twilio', 'Ct', 'Twilio CRM', 'Route incoming Twilio messages to CRM leads.'],
-    ['crm_telnyx', 'Cx', 'Telnyx CRM', 'Save confirmed details from Telnyx conversations to the right lead.'],
-    ['crm_telnyx_product', 'Rc', 'RCS Products', 'Share product offers from CRM and capture customer replies.'],
-    ['calendar_telnyx', 'Ca', 'Telnyx Calendar', 'Let a Telnyx assistant book confirmed appointments on staff calendars.'],
     ['helpdesk', 'Hd', 'Helpdesk', 'Find tickets for incoming callers and open new ones from calls.'],
     ['sale', 'Sa', 'Sales', 'See the sales orders associated with a caller.'],
-    ['sale_telnyx', 'St', 'Telnyx Sales', 'Let callers check a product price or an authorized order status by phone.'],
-    ['sale_stock_telnyx', 'Iv', 'Telnyx Inventory', 'Check warehouse availability and delivery progress during a call.'],
-    ['sale_subscription', 'Su', 'Subscriptions', 'View recurring orders and create subscriptions from the phone panel.'],
     ['project', 'Pr', 'Project', 'Find related tasks and projects when a customer calls.'],
     ['hr', 'Hr', 'HR', 'Identify employee calls using phone numbers in Odoo HR.'],
-    ['hr_recruitment', 'Re', 'Recruitment', 'Find a candidate’s applications from the phone interface.'],
     ['account', 'Ac', 'Accounting', 'Find open customer invoices while speaking with a caller.'],
-    ['freeswitch_website', 'Wb', 'Phone Widgets', 'Show FreeSWITCH phone availability and opening hours on your website.'],
   ],
 };
 
-// Always start with the guides the server authorized for this reader.
+// Published folder names and saved page IDs survive package renames.
+export const integrations = {
+    connect_telnyx_calendar: {parent: "connect_telnyx", label: "Calendar", legacy: "connect_calendar_telnyx"},
+    connect_telnyx_crm: {parent: "connect_telnyx", label: "CRM", legacy: "connect_crm_telnyx"},
+    connect_telnyx_crm_product: {parent: "connect_telnyx", label: "RCS Products", legacy: "connect_crm_telnyx_product"},
+    connect_telnyx_sale: {parent: "connect_telnyx", label: "Sales", legacy: "connect_sale_telnyx"},
+    connect_telnyx_sale_stock: {parent: "connect_telnyx", label: "Inventory", legacy: "connect_sale_stock_telnyx"},
+    connect_twilio_crm: {parent: "connect_twilio", label: "CRM", legacy: "connect_crm_twilio"},
+    connect_freeswitch_website: {parent: "connect_freeswitch", label: "Phone Widgets"},
+    connect_memory_sale: {parent: "connect_memory", label: "Sales"},
+    connect_hr_recruitment: {parent: "connect_hr", label: "Recruitment"},
+    connect_sale_subscription: {parent: "connect_sale", label: "Subscriptions"},
+    connect_elevenlabs_helpdesk: {parent: "connect_elevenlabs", label: "Helpdesk"},
+    connect_elevenlabs_sale: {parent: "connect_elevenlabs", label: "Sales"},
+};
+
+const aliases = new Map(Object.entries(integrations)
+    .filter(([, info]) => info.legacy).map(([id, info]) => [info.legacy, id]));
+
+export function currentPage(id) {
+    if (typeof id !== "string") return;
+    const [module, ...path] = id.split("/");
+    if (module === "connect_elevenlabs_knowledge") {
+        return ["connect_elevenlabs", "knowledge", ...path].join("/");
+    }
+    return [aliases.get(module) || module, ...path].join("/");
+}
+
+// Group only the documents the reader can already open.
 export function installedElements(modules) {
-    const pending = new Map(modules.map(mod => [mod.id, mod]));
+    const pending = new Map(modules.map(mod => [mod.id, {...mod, integrations: []}]));
+    for (const [id, {parent, label}] of Object.entries(integrations)) {
+        const child = pending.get(id);
+        if (!child) continue;
+        pending.delete(id);
+        // A visible integration can have an admin-only parent.
+        if (!pending.has(parent)) {
+            pending.set(parent, {id: parent, pages: child.pages, integrations: [], childOnly: true});
+        }
+        pending.get(parent).integrations.push({...child, label});
+    }
     const ordered = [];
     for (const [family, entries] of Object.entries(families)) {
         for (const [key, symbol, label, description] of entries) {

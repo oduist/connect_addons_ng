@@ -26,6 +26,11 @@ for (const key of ['name', 'symbol', 'url']) {
 }
 for (const [i, mod] of modules.entries()) {
   const tile = tiles.eq(i);
+  for (const child of mod.integrations) {
+    if (!routes.includes(child.url) || modules.some(m => m.name === child.name)) {
+      errors.add('Incorrect integration ' + child.name);
+    }
+  }
   if (!Number.isInteger(mod.stats.lines) || mod.stats.lines <= 0 ||
       tile.find('.loc').text() !== String(mod.stats.lines) ||
       !['python', 'xml', 'js'].every(key => Number.isInteger(mod.stats[key]) && mod.stats[key] >= 0)) {

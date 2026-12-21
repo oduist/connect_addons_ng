@@ -112,12 +112,19 @@ agent / tool / params.
 Agent Templates (admin), Voices, Tools, and a `Configuration` child (admin) →
 Settings (via `open_elevenlabs_form`).
 
+## Knowledge documents
+
+The provider owns `connect.elevenlabs_knowledge`, attachments, agent_knowledge_rel
+and the existing access rules (Connect User read, Connect Admin full).
+The document API uses ElevenLabs. No Odoo Knowledge application is required.
+An agent without local links omits the knowledge list on unrelated updates.
+Explicitly clearing the links sends an empty list. Upgrade the parent first
+to adopt the records of the former optional package (ADR-103).
+
 ## Sub-modules
 
 - `connect_elevenlabs_helpdesk` — helpdesk ticket tools (depends Enterprise
   `helpdesk` via `connect_helpdesk`).
-- `connect_elevenlabs_knowledge` — `connect.elevenlabs_knowledge` documents synced
-  to `conversational_ai.knowledge_base`, injected into the agent prompt config.
 - `connect_elevenlabs_sale` — sale/product/partner agent tools; depends on
   `sale_management` and `website_sale` because the product listing exposes only
   published website products. `get_products` returns `product.product` variant

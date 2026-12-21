@@ -162,3 +162,12 @@ Rendered pages are cached per worker, keyed by file path and modification time,
 as are the parsed `mkdocs.yml` files. Editing a file invalidates its entry on
 the next read, so a redeploy needs no cache flush and no server restart to show
 new documentation — only an Odoo module upgrade if the module itself is new.
+
+## Upgrading integration guides
+
+Upgrade the installed providers and Connect Book together. Update any custom
+add-on dependencies to use the provider-first names in the provider guides.
+The old packages are upgrade helpers. Leave them on disk during the transition
+and do not install them on fresh databases. The table groups readable guides
+under the provider or app. A saved article opens only when the current user
+can still read it.

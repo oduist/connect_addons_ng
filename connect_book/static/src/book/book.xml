@@ -36,7 +36,7 @@
     </t>
     <t t-name="connect_book.BookApp">
         <t t-if="!activePage">
-            <Alchemy modules="modules" saved="saved" openGuide.bind="openGuide"
+            <Alchemy modules="catalog" saved="saved" openGuide.bind="openGuide"
                      searching="!!state.search.trim()">
                 <t t-call="connect_book.Search"/>
             </Alchemy>
@@ -48,8 +48,15 @@
                             title="All modules" t-on-click="showCatalog"><i class="fa fa-th"/></button>
                     <select class="form-select fw-bold" aria-label="Documentation module"
                             t-if="activePage" t-on-change="changeModule">
-                        <option t-foreach="modules" t-as="mod" t-key="mod.id" t-att-value="mod.id"
-                                t-att-selected="mod.id === activePage.module.id" t-esc="mod.title"/>
+                        <t t-foreach="catalog" t-as="mod" t-key="mod.id">
+                            <option t-if="!mod.childOnly" t-att-value="mod.id"
+                                    t-att-selected="mod.id === activePage.module.id" t-esc="mod.label"/>
+                            <optgroup t-if="mod.integrations.length" t-att-label="mod.label + ' · Integrations'">
+                                <option t-foreach="mod.integrations" t-as="child" t-key="child.id"
+                                        t-att-value="child.id" t-att-selected="child.id === activePage.module.id"
+                                        t-esc="child.label"/>
+                            </optgroup>
+                        </t>
                     </select>
                     <button class="btn btn-secondary btn-sm d-md-none" type="button"
                             t-att-aria-expanded="state.browsing ? 'true' : 'false'"

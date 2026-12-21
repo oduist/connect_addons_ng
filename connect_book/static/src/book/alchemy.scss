@@ -125,7 +125,18 @@
         &:first-child { flex:1; background:var(--text); color:var(--surface); font-weight:600; font-size:14px; }
         &:hover { border-color:var(--primary); }
     }
+    .al_grid .al_more {
+        display:block; position:absolute; right:4px; top:4px; width:38px; height:36px;
+        font-size:13px; font-weight:700; color:var(--accent); border-radius:8px;
+        &:hover, &:focus-visible { background:var(--edge); }
+    }
+    .al_grid .chosen .al_more { color:white; }
+    .al_grid > div:has(.al_more) .al_number i { visibility:hidden; }
     @media (min-width:951px) {
+        .al_grid.al_medium.al_six {
+            grid-template-columns:repeat(3,minmax(0,1fr));
+            .al_tile { min-height:clamp(160px,24vh,240px); }
+        }
         .al_grid.al_medium {
             grid-template-columns:repeat(4,minmax(0,1fr));
             .al_tile { min-height:clamp(128px,18vh,172px); padding:14px; }

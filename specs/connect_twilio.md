@@ -493,7 +493,7 @@ Incoming-message routing, formerly core `connect.message_configuration`:
 (`res.partner`), `default_values` (Text holding a **Python dict literal**,
 validated by a constraint via `ast.literal_eval` — not JSON). The CRM
 extension of this model lives in the auto-installed bridge module
-`connect_crm_twilio` (depends on `connect_crm` + `connect_twilio`).
+`connect_twilio_crm` (depends on `connect_crm` + `connect_twilio`).
 
 ---
 

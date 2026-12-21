@@ -3,14 +3,15 @@
 import { Component, useEffect, useRef, useState } from "@odoo/owl";
 import { browser } from "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
-import { installedElements } from "./catalog";
 
 export class Alchemy extends Component {
     static template = "connect_book.Alchemy";
     static props = ["modules", "openGuide", "saved?", "searching", "slots"];
 
     setup() {
-        this.elements = installedElements(this.props.modules);
+        this.elements = this.props.modules;
+        this.integrationCount = this.elements.reduce((n, m) => n + m.integrations.length, 0);
+        const saved = this.props.saved?.module.id;
         this.icons = {core: "cubes", providers: "signal", agents: "magic", apps: "th-large", memory: "database"};
         const labels = {
             core: _t("Core"), providers: _t("Providers"), agents: _t("AI agents"),
@@ -24,7 +25,7 @@ export class Alchemy extends Component {
         this.dialog = useRef("dialog");
         this.state = useState({
             category: "", paused: false, light: browser.localStorage.getItem("connect.book.light") === "1",
-            current: this.props.saved?.module.id || this.elements.find(m => m.id === "connect_telnyx")?.id,
+            current: this.elements.find(m => m.id === saved || m.integrations.some(i => i.id === saved))?.id || this.elements.find(m => m.id === "connect_telnyx")?.id,
         });
         useEffect(() => {
             if (!this.grid.el || this.state.paused || this.props.searching ||

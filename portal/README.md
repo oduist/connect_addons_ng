@@ -20,8 +20,9 @@ Run `npm run build` for the static export and verification. Serve `out/`
 at the origin root, for example with `python3 -m http.server -d out 8000`.
 
 Each module is discovered independently of the old MkDocs index. Add a
-mapping in `parents` for a new integration that belongs under another
-provider. The map only affects website navigation. Other modules are roots.
+mapping in `integrations` in the shared catalog for each provider extension.
+Book and the website use it to group guides. Use `legacy` to preserve the
+published folder after a package rename. Other modules are roots.
 Keep page filenames unique within each module and audience. Markdown titles
 in navigation are used as page titles. Use relative Markdown links and local
 raster images. The adapter handles the repository's admonitions and tabs.
@@ -32,7 +33,7 @@ MDX is compiled as code. Only build trusted changes with deployment access.
 Edit `app/page.jsx`, `app/table.jsx` and `app/table.css` to change the landing
 page independently of the Fumadocs article layout. The table links each
 module to the first page in its nav. Hover or focus a tile to see its
-description and direct Connect dependencies. On small screens and touch
+description, integrations and direct Connect dependencies. On small screens and touch
 devices use the info button. Select a category again to clear its filter.
 The shimmer moves between visible modules every 2.4 seconds. Pause it next
 to the filters or enable reduced motion in the operating system.

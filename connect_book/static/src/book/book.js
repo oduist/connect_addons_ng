@@ -8,6 +8,7 @@ import { browser } from "@web/core/browser/browser";
 import { router } from "@web/core/browser/router";
 import { Component, useState, useRef, onWillStart, useEffect, markup } from "@odoo/owl";
 import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
+import { currentPage, installedElements } from "./catalog";
 import { Alchemy } from "./alchemy";
 import { combineGuides, outline } from "./navigation";
 
@@ -36,9 +37,11 @@ export class BookApp extends Component {
                     this.pages.set(page.id, {...page, module: mod});
                 }
             }
-            this.saved = this.pages.get(browser.localStorage.getItem(this.storageKey));
-            if (this.pages.has(router.current.book_page)) {
-                this.state.activeId = router.current.book_page;
+            this.catalog = installedElements(this.modules);
+            this.saved = this.pages.get(currentPage(browser.localStorage.getItem(this.storageKey)));
+            const initialPage = currentPage(router.current.book_page);
+            if (this.pages.has(initialPage)) {
+                this.state.activeId = initialPage;
                 this.heading = router.current.book_section;
             }
         });

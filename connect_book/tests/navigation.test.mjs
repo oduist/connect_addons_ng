@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {installedElements} from "../static/src/book/catalog.js";
+import {currentPage, installedElements} from "../static/src/book/catalog.js";
 import {combineGuides, outline} from "../static/src/book/navigation.js";
 
 const telnyx = {id: "connect_telnyx", title: "Telnyx", pages: [{id: "user"}]};
@@ -38,4 +38,25 @@ test("the table is an intersection of installed, authorized guides and their dep
     const custom = installedElements([{...phone, id: "connect_custom", title: "Custom"}]);
     assert.equal(custom[0].label, "Custom");
     assert.equal(custom[0].pages[0].id, "user");
+});
+
+test("an integration never creates an extra tile or reveals a restricted parent", () => {
+    const sale = {id: "connect_telnyx_sale", title: "Sales", pages: [{id: "quote"}]};
+    const [only] = installedElements([sale]);
+    assert.equal(only.id, telnyx.id);
+    assert.equal(only.childOnly, true);
+    assert.equal(only.pages[0].id, "quote");
+    assert.equal(only.stats, undefined);
+    const cards = installedElements([sale, telnyx]);
+    assert.equal(cards.length, 1);
+    assert.deepEqual(cards[0].integrations.map(m => m.id), [sale.id]);
+    assert.deepEqual(cards[0].pages, telnyx.pages);
+    assert.deepEqual(installedElements([telnyx])[0].integrations, []);
+});
+
+test("old page links map to current modules without guessing by suffix", () => {
+    assert.equal(currentPage("connect_sale_telnyx/user/a.md"), "connect_telnyx_sale/user/a.md");
+    assert.equal(currentPage("connect_elevenlabs_knowledge/index.md"), "connect_elevenlabs/knowledge/index.md");
+    assert.equal(currentPage("connect_custom/index.md"), "connect_custom/index.md");
+    assert.equal(currentPage(null), undefined);
 });
