@@ -182,7 +182,7 @@ policy separately.
 
 For an English voice alternative, enable **Allow a spoken reply on the
 private line** and save. This local option defaults to off. The employee
-waits for the prompt to finish, then says **accept** followed by the
+waits for the prompt to finish, then says **connect line** followed by the
 announced digit, or **decline**. The keypad remains available. Use a single
 method per invitation. A wrong code, unclear speech or simultaneous speech
 and keypad input leaves the caller with AI. Clear the spoken option before

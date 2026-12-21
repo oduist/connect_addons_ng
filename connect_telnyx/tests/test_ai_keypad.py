@@ -112,7 +112,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertEqual(gather.get('language'), 'en-US')
         self.assertIsNone(gather.get('partialResultCallback'))
         self.assertNotIn(self.call.caller, str(payload))
-        params = dict(SpeechResult='Accept %s.' % SPOKEN_CODES[code], Confidence='0.95')
+        params = dict(SpeechResult='Connect line %s.' % SPOKEN_CODES[code], Confidence='0.95')
         self.assertFalse(self.callback('decision', CallSid='v3:caller', **params))
         self.assertFalse(self.callback('decision', AccountSid='other', **params))
         self.assertEqual(self.call.telnyx_keypad_state, 'inviting')
@@ -124,19 +124,20 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assertIn('Conference', answer)
 
     def test_spoken_reply_parser_rejects_mixed_incomplete_and_uncertain_input(self):
-        valid = dict(SpeechResult='Accept 7.', Confidence='0.96')
+        valid = dict(SpeechResult='Connect line 7.', Confidence='0.96')
         self.assertEqual(invitation_reply(valid, '7'), '1')
         self.assertEqual(invitation_reply(dict(Digits='1'), '7'), '1')
         self.assertEqual(invitation_reply(dict(Digits='2'), '7'), '2')
         self.assertFalse(invitation_reply(valid, None))
-        for value in ('yes', 'accept', 'accept eight', 'accept 7?', 'accept 7 and decline', 'do not accept 7',
-                      'accept ７', 'seven', 'call me', 7, ['accept 7'], None):
+        for value in ('yes', 'accept', 'except for', 'connect line eight', 'connect line 7?',
+                      'connect line 7 and decline', 'do not connect line 7',
+                      'connect line ７', 'seven', 'call me', 7, ['accept 7'], None):
             with self.subTest(value=value):
                 self.assertFalse(invitation_reply(dict(valid, SpeechResult=value), '7'))
         for value in (None, '', '0', '0.849', '1.1', '-1', 'NaN', 'Infinity', ['0.98']):
             with self.subTest(value=value):
                 self.assertFalse(invitation_reply(dict(valid, Confidence=value), '7'))
-        for extra in (dict(Digits='1'), dict(Digits='2'), dict(UnstableSpeechResult='accept seven'),
+        for extra in (dict(Digits='1'), dict(Digits='2'), dict(UnstableSpeechResult='connect line seven'),
                       dict(PartialResult='true')):
             self.assertFalse(invitation_reply(dict(valid, **extra), '7'))
 
@@ -152,7 +153,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
     def test_revoking_speech_during_invitation_rejects_even_the_right_code(self):
         code = self._voice_invitation()
         self.assistant.keypad_voice_reply = False
-        self.assertFalse(self.callback('decision', SpeechResult='accept ' + code, Confidence='1'))
+        self.assertFalse(self.callback('decision', SpeechResult='connect line ' + code, Confidence='1'))
         self.assertEqual(self.call.telnyx_keypad_state, 'unanswered')
 
     def test_keypad_only_cannot_be_upgraded_to_speech_after_the_offer(self):
@@ -161,7 +162,7 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         self.assistant.keypad_voice_reply = True
         self.invite()
         self.assertNotIn('speech', self.commands[0][1]['Texml'])
-        self.assertFalse(self.callback('decision', SpeechResult='accept four', Confidence='1'))
+        self.assertFalse(self.callback('decision', SpeechResult='connect line four', Confidence='1'))
         self.assertEqual(self.call.telnyx_keypad_state, 'unanswered')
         with self.assertRaises(ValidationError):
             self.assistant.keypad_acceptance = False

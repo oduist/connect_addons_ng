@@ -227,7 +227,7 @@ employee leg only, alongside the existing keys. The extra recognition
 can incur charges. Never enable it as a side effect of upgrading.
 
 Use the [TeXML Gather](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/gather)
-final result. Ask for the word “accept” followed by a fresh digit on
+final result. Ask for the words “connect line” followed by a fresh digit on
 this invitation. This is a deliberate response check, not authentication.
 Keep the prompt outside speech capture. A generic yes, a partial result,
 uncertain recognition, conflicting inputs or an incorrect code cannot

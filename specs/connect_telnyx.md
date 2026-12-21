@@ -198,7 +198,7 @@ authorizes one TeXML replacement, the customer's join confirms transfer.
 An administrator may set `keypad_voice_reply` locally. Require keypad
 confirmation and snapshot permission at offer time. Speak a fresh digit
 on the employee line before starting a combined DTMF and en-US speech
-Gather. `invitation_reply` accepts only the word "accept" plus that digit
+Gather. `invitation_reply` accepts only the words "connect line" plus that digit
 (numeral or English word), or "decline". Reject partial and mixed results
 and require a [final speech confidence](https://developers.telnyx.com/api-reference/callbacks/texml-gather)
 of at least 0.85. Only the decision enters the existing bridge state

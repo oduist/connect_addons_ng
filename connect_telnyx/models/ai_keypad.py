@@ -25,8 +25,8 @@ DIGIT_SECONDS = 10
 PROMPT = 'An AI receptionist has a caller. Press 1 to take the call, or 2 to decline.'
 SPOKEN_CODES = dict(zip('3456789', ('three', 'four', 'five', 'six', 'seven', 'eight', 'nine')))
 VOICE_PROMPT = (
-    'An AI receptionist has a caller. Press one to accept or two to decline. '
-    'You can also say decline, or say accept followed by your code. Your code is %s.'
+    'AI call. Press one to accept or two to decline. '
+    'Or say decline, or connect line followed by your code. Your code is %s.'
 )
 RETURN_MESSAGE = (
     'Final result of request_employee: unavailable. The check is over. This replaces the earlier '
@@ -58,7 +58,7 @@ def invitation_reply(params, code):
     phrase = speech.strip().lower().removesuffix('.')
     if phrase == 'decline':
         return '2'
-    if phrase in ('accept ' + code, 'accept ' + SPOKEN_CODES[code]):
+    if phrase in ('connect line ' + code, 'connect line ' + SPOKEN_CODES[code]):
         return '1'
     return None
 
@@ -73,7 +73,7 @@ class Assistant(models.Model):
              'Press 1 to connect. Incoming calls on company numbers only.')
     keypad_voice_reply = fields.Boolean(
         groups='connect.group_admin', copy=False, string='Allow a spoken reply on the private line',
-        help='Also let the employee say accept followed by the invitation code, or decline, in English. '
+        help='Also let the employee say connect line followed by the invitation code, or decline, in English. '
              'Telnyx processes the employee reply and may charge for speech recognition.')
 
     @api.constrains('keypad_acceptance', 'keypad_voice_reply')
