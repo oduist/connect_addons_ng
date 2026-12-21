@@ -15,6 +15,8 @@ class TestTelnyxWebhookSignature(HttpCase):
         super().setUpClass()
         from nacl.signing import SigningKey
         cls.signing_key = SigningKey.generate()
+        cls.env['ir.config_parameter'].sudo().set_param(
+            'connect.api_url', 'https://odoo.example.test/')
         settings = cls.env['connect.settings'].sudo()
         settings.set_param('telnyx_auto_sync', False)
         settings.set_param('telnyx_verify_requests', True)
@@ -33,10 +35,11 @@ class TestTelnyxWebhookSignature(HttpCase):
                 'user': odoo_user.id,
             })
 
-    def _post_body(self, path, body, sign=True):
+    def _post_body(self, path, body, sign=True,
+                   content_type='application/x-www-form-urlencoded'):
         body = body.encode() if isinstance(body, str) else body
         timestamp = str(int(time.time()))
-        headers = {'Content-Type': 'application/x-www-form-urlencoded'}
+        headers = {'Content-Type': content_type}
         if sign:
             signature = self.signing_key.sign(
                 timestamp.encode() + b'|' + body).signature
@@ -56,6 +59,13 @@ class TestTelnyxWebhookSignature(HttpCase):
             ('CallSid', 'signed-call'), ('CallStatus', 'initiated')])
         self.assertEqual(response.status_code, 200)
         self.assertIn('<Reject', response.text)
+
+    def test_signed_json_callback_returns_plain_http_json(self):
+        response = self._post_body(
+            '/telnyx/webhook/assistant/insights', b'{"data": {}}',
+            content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {'ok': False, 'deferred': True})
 
     def test_unsigned_form_webhook_is_rejected(self):
         response = self._post([('To', '+15550001111')], sign=False)

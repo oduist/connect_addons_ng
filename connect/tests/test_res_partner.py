@@ -1,3 +1,4 @@
+from odoo.addons.connect.models.compat import invalidate_records
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -36,7 +37,7 @@ class TestResPartner(ConnectTestCommon):
     def test_connect_calls_count_with_calls(self):
         """Test connect_calls_count increments with calls."""
         self._create_call(partner=self.partner.id)
-        self.partner.invalidate_recordset()
+        invalidate_records(self.partner)
         self.assertEqual(self.partner.connect_calls_count, 1)
 
     def test_connect_messages_count_no_messages(self):
@@ -51,7 +52,7 @@ class TestResPartner(ConnectTestCommon):
             'partner': self.partner.id,
             'status': 'received',
         })
-        self.partner.invalidate_recordset()
+        invalidate_records(self.partner)
         self.assertEqual(self.partner.connect_messages_count, 1)
 
     def test_connect_calls_count_company(self):
@@ -65,13 +66,13 @@ class TestResPartner(ConnectTestCommon):
             'parent_id': company.id,
         })
         self._create_call(partner=child.id)
-        company.invalidate_recordset()
+        invalidate_records(company)
         self.assertEqual(company.connect_calls_count, 1)
 
     def test_connect_user_compute(self):
         """Test connect_user computed from linked res.users."""
         connect_user = self._create_connect_user('partneruser', self.admin_user)
-        self.admin_user.partner_id.invalidate_recordset()
+        invalidate_records(self.admin_user.partner_id)
         self.assertEqual(self.admin_user.partner_id.connect_user.id, connect_user.id)
 
     def test_create_partner_links_to_call(self):
@@ -83,7 +84,7 @@ class TestResPartner(ConnectTestCommon):
             'name': 'New Partner',
             'phone': '+15558887777',
         })
-        call.invalidate_recordset()
+        invalidate_records(call)
         self.assertEqual(call.partner.id, partner.id)
 
     def test_create_record_from_message(self):

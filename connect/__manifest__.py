@@ -32,9 +32,17 @@
         'wizard/transfer_views.xml',
     ],
     'assets': {
+        # Odoo 15: owl templates must go to web.assets_qweb (ADR-062).
         'web.assets_backend': [
-            '/connect/static/src/components/calls/*',
-            '/connect/static/src/services/active_calls/*',
+            '/connect/static/src/utils/event_bus.js',
+            '/connect/static/src/components/calls/*.js',
+            '/connect/static/src/components/calls/*.scss',
+            '/connect/static/src/services/active_calls/*.js',
+            '/connect/static/src/services/active_calls/*.scss',
+        ],
+        'web.assets_qweb': [
+            '/connect/static/src/components/calls/*.xml',
+            '/connect/static/src/services/active_calls/*.xml',
         ],
     },
     'images': ['static/description/icon.png'],

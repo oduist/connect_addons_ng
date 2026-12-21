@@ -1,3 +1,4 @@
+from odoo.addons.connect.models.compat import invalidate_records
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -48,7 +49,7 @@ class TestCall(ConnectTestCommon):
     def test_ref_with_partner(self):
         """Test ref points to partner when set."""
         self.call.partner = self.partner
-        self.call.invalidate_recordset()
+        invalidate_records(self.call)
         ref = self.call.ref
         self.assertTrue(ref)
         self.assertEqual(ref._name, 'res.partner')
@@ -61,7 +62,7 @@ class TestCall(ConnectTestCommon):
     def test_voicemail_icon_with_url(self):
         """Test voicemail icon shows when URL exists."""
         self.call.voicemail_url = 'https://example.com/vm.mp3'
-        self.call.invalidate_recordset()
+        invalidate_records(self.call)
         self.assertIn('fa-envelope-o', self.call.voicemail_icon)
 
     def test_voicemail_widget_uses_internal_attachment_url_directly(self):
@@ -70,7 +71,7 @@ class TestCall(ConnectTestCommon):
         self.call.voicemail_url = (
             '/web/content?model=connect.recording&id=1'
             '&field=recording_attachment')
-        self.call.invalidate_recordset()
+        invalidate_records(self.call)
         self.assertIn('/web/content?model=connect.recording', self.call.voicemail_widget)
         self.assertNotIn('/connect/voicemail/', self.call.voicemail_widget)
 

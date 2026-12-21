@@ -3,7 +3,7 @@ import json
 import logging
 import hmac
 
-from odoo.http import request, Controller, route
+from odoo.http import request, Controller, Response, route
 from telnyx.lib.webhook_verification import (
     verify_webhook_signature,
     WebhookVerificationError,
@@ -15,6 +15,10 @@ MAX_AI_WEBHOOK_BYTES = 64 * 1024
 
 
 class ConnectTelnyxController(Controller):
+
+    @staticmethod
+    def _json_response(payload, status=200):
+        return Response(json.dumps(payload), status=status, content_type='application/json')
 
     @staticmethod
     def _texml_response(content):
@@ -167,23 +171,23 @@ class ConnectTelnyxController(Controller):
     )
     def assistant_variables_webhook(self, assistant_id, **kw):
         if not self.check_signature():
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'invalid_signature'}, status=403)
         event = self._ai_json_body()
         if event is None:
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'invalid_json'}, status=400)
         assistant = request.env[
             'connect.telnyx.ai_assistant'
         ].with_user(request.env.ref('connect.user_connect_webhook')).browse(
             assistant_id)
         if not assistant.exists():
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'assistant_not_found'}, status=404)
         payload = (event.get('data') or {}).get('payload') or event.get(
             'payload') or {}
         if payload.get('assistant_id') not in (None, assistant.sid):
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'assistant_mismatch'}, status=403)
         call = request.env['connect.call'].with_user(
             request.env.ref('connect.user_connect_webhook')
@@ -218,7 +222,7 @@ class ConnectTelnyxController(Controller):
                     '&order=last_message_at.desc'.format(phone)
                 )
             }
-        return request.make_json_response(result)
+        return self._json_response(result)
 
     @route(
         '/telnyx/webhook/assistant/<int:assistant_id>/tool/<string:tool_name>',
@@ -231,11 +235,11 @@ class ConnectTelnyxController(Controller):
             'X-Odoo-Telnyx-Token', '')
         expected = assistant.tool_token or '' if assistant.exists() else ''
         if not expected or not hmac.compare_digest(supplied, expected):
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'unauthorized'}, status=403)
         payload = self._ai_json_body()
         if payload is None:
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'invalid_json'}, status=400)
         try:
             result = assistant.execute_tool(
@@ -245,9 +249,9 @@ class ConnectTelnyxController(Controller):
             )
         except Exception as exc:
             logger.warning('Telnyx AI tool %s failed: %s', tool_name, exc)
-            return request.make_json_response(
+            return self._json_response(
                 {'ok': False, 'error': str(exc)}, status=400)
-        return request.make_json_response(result)
+        return self._json_response(result)
 
     @route(
         '/telnyx/webhook/assistant/insights',
@@ -255,16 +259,16 @@ class ConnectTelnyxController(Controller):
     )
     def assistant_insights_webhook(self, **kw):
         if not self.check_signature():
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'invalid_signature'}, status=403)
         payload = self._ai_json_body()
         if payload is None:
-            return request.make_json_response(
+            return self._json_response(
                 {'error': 'invalid_json'}, status=400)
         recording = request.env['connect.call'].with_user(
             request.env.ref('connect.user_connect_webhook')
         ).telnyx_apply_ai_insights(payload)
-        return request.make_json_response({
+        return self._json_response({
             'ok': bool(recording),
             'deferred': not bool(recording),
         })

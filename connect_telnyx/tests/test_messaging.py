@@ -2,6 +2,7 @@
 from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
+from odoo import release
 from odoo.tests import tagged
 
 from odoo.addons.connect_telnyx.models.settings import Settings
@@ -21,7 +22,7 @@ class TestTelnyxMessaging(TelnyxTestCommon):
         # even when another provider module is installed alongside.
         cls.sender = cls._create_connect_user(
             'telnyx_messaging', message_provider='telnyx')
-        cls.sender.user.group_ids |= cls.env.ref('connect.group_admin')
+        cls.sender.user['group_ids' if release.version_info[0] >= 19 else 'groups_id'] |= cls.env.ref('connect.group_admin')
         cls.env = cls.env(user=cls.sender.user)
         cls.callerid = cls.env['connect.telnyx.outgoing_callerid'].create({
             'number': '+15550005555',
