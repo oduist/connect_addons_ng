@@ -36,8 +36,9 @@ is occupied.
 Parked calls can be retrieved from the same three places:
 
 - **Verto widget → Parking tab:** click the occupied slot (yellow) — your
-  phone rings and, when you answer, you're connected to the parked
-  party.
+  devices with **Originate Ring** enabled receive a callback. The web
+  phone answers automatically and switches to **Dialer**. On a desk
+  phone, answer the callback to resume the conversation.
 - **Hardware SIP phone:** press the DSS button for the occupied slot.
   Your phone is called back and bridged to the parked party.
 - **Admin form (debug):** open the slot record under
