@@ -27,7 +27,7 @@ for (const key of ['name', 'symbol', 'url']) {
 for (const [i, mod] of modules.entries()) {
   const tile = tiles.eq(i);
   if (!Number.isInteger(mod.stats.lines) || mod.stats.lines <= 0 ||
-      tile.find('.loc').text() !== mod.stats.lines.toLocaleString('en-US') ||
+      tile.find('.loc').text() !== String(mod.stats.lines) ||
       !['python', 'xml', 'js'].every(key => Number.isInteger(mod.stats[key]) && mod.stats[key] >= 0)) {
     errors.add('Incorrect source counts for ' + mod.name);
   }

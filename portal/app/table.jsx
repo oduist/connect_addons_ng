@@ -4,10 +4,8 @@ import {useEffect, useId, useRef, useState} from 'react';
 import {Brand, ThemeSwitch} from './branding';
 import {useSearchContext} from 'fumadocs-ui/contexts/search';
 
-const formatLines = new Intl.NumberFormat('en-US').format;
-
 function describeSource({lines, python, xml, js}) {
-  return `${formatLines(lines)} lines of code · Files by language · Python ${python} · XML ${xml} · JS ${js}`;
+  return `${lines} lines of code · Files by language · Python ${python} · XML ${xml} · JS ${js}`;
 }
 
 const labels = {
@@ -89,7 +87,7 @@ function Inspector({mod, modules, cycle}) {
   return <aside className="specimen" data-family={mod.family} aria-label="Module preview">
     <div className="sky">
       <div className="marker"><Icon name={mod.family}/>{labels[mod.family]}</div>
-      <span className="loc">{formatLines(lines)} lines of code</span>
+      <span className="loc">{lines} lines of code</span>
       <Atom symbol={mod.symbol} position={modules.indexOf(mod) + 1} />
       <div className="file-counts">
         <span>Files</span>
@@ -224,7 +222,7 @@ export function PeriodicTable({modules}) {
               onPointerLeave={() => clearTimeout(timer.current)}>
               <a className="element" href={mod.url} aria-label={mod.label} aria-description={describeSource(mod.stats)}
                 onFocus={() => choose(mod.name)}>
-                <span className="loc" title={describeSource(mod.stats)}>{formatLines(mod.stats.lines)}</span>
+                <span className="loc" title={describeSource(mod.stats)}>{mod.stats.lines}</span>
                 <Icon name={mod.family}/>
                 <b>{mod.symbol}</b>
                 <span className="module-name">{mod.label}</span>
