@@ -466,12 +466,17 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             for send in (reader.send_whatsapp, self.rcs.with_user(user).send_rcs):
                 with self.assertRaises(AccessError):
                     send(customer, 'Restricted', res_model=private._name, res_id=private.id)
+            contact = self.env['res.partner'].create({'name': 'Read-only contact'})
+            self.assertTrue(contact.with_user(user).has_access('read'))
+            with self.assertRaises(AccessError):
+                reader.send_whatsapp(customer, 'Restricted', res_model='res.partner', res_id=contact.id)
             with self.assertRaises(AccessError):
                 reader.send_whatsapp(customer, 'Missing', res_model='res.partner', res_id=2147483647)
             get_client.assert_not_called()
 
     def test_manual_whatsapp_uses_the_operator_and_plain_text(self):
-        operator = new_test_user(self.env, login='wa-operator', groups='base.group_user,connect.group_user')
+        operator = new_test_user(self.env, login='wa-operator',
+                                 groups='base.group_user,base.group_partner_manager,connect.group_user')
         customer = self.env['res.partner'].create({'name': 'Manual contact', 'phone': '+12025550149'})
         self.env['connect.message']._create_telnyx_inbound({
             'message_type': 'WhatsApp', 'from_number': customer.phone, 'status': 'received',

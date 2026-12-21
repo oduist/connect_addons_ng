@@ -140,9 +140,8 @@ class ConnectMessage(models.Model):
         if (not isinstance(model, str) or model not in self.env or self.env[model]._abstract
                 or type(record_id) is not int or record_id <= 0):
             raise AccessError('Select an accessible document for this message.')
-        document = self.env[model].browse(record_id)
-        document.check_access('read')
-        if not document.exists():
+        document = self.env[model].browse(record_id).exists()
+        if not document or not document.has_access('read'):
             raise AccessError('Select an accessible document for this message.')
         if require_write or (post and hasattr(document, 'message_post')):
             document.check_access('write' if require_write else getattr(document, '_mail_post_access', 'write'))
