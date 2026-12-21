@@ -65,18 +65,18 @@ class OutgoingCallerID(models.Model):
 
     @api.model
     def sync(self):
-        client = self.env['connect.settings'].get_telnyx_client()
-        numbers = list(client.phone_numbers.list())
-        for number in numbers:
-            existing_number = self.env[self._name].search([
-                ('sid', '=', number.id)])
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        numbers = settings._telnyx_number_inventory()
+        for sid, number in numbers.items():
+            phone = number['phone_number']
+            existing_number = self.search([('sid', '=', sid)])
             if not existing_number:
-                existing_number = self.env[self._name].search([
-                    ('number', '=', number.phone_number)])
+                existing_number = self.search([('number', '=', phone)])
             data = {
-                'sid': number.id,
-                'number': number.phone_number,
-                'friendly_name': number.customer_reference or number.phone_number,
+                'sid': sid,
+                'number': phone,
+                'friendly_name': number.get('customer_reference') or phone,
             }
             callerid_count = self.search_count([])
             if callerid_count == 0:
@@ -84,11 +84,10 @@ class OutgoingCallerID(models.Model):
             if not existing_number:
                 self.create(data)
                 debug(self, 'CallerID {} ({}) created in Odoo.'.format(
-                    number.phone_number, data['friendly_name']))
+                    phone, data['friendly_name']))
             else:
                 existing_number.write(data)
-        recs_to_remove = self.env[self._name].search(
-            [('sid', 'not in', [k.id for k in numbers])])
+        recs_to_remove = self.search([('sid', 'not in', list(numbers))])
         if recs_to_remove:
             debug(self, 'Removing CallerIds: {}'.format(
                 [k.number for k in recs_to_remove]))

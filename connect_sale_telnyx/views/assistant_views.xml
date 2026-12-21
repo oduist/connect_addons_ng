@@ -1,0 +1,31 @@
+<odoo>
+    <record id="view_telnyx_sales_assistant_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai_assistant.form.sales</field>
+        <field name="model">connect.telnyx.ai_assistant</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_ai_assistant_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='odoo_tools']" position="after">
+                <page name="sales_tools" string="Sales" groups="connect.group_admin">
+                    <group name="sales_scope">
+                        <field name="sales_company_id" required="catalog_enabled or order_status_enabled" options="{'no_create': True}"/>
+                        <field name="catalog_enabled"/>
+                        <field name="catalog_product_ids" widget="many2many_tags" invisible="not catalog_enabled"
+                               required="catalog_enabled" options="{'no_create': True}"
+                               domain="[('sale_ok', '=', True), ('default_code', '!=', False), ('company_id', 'in', [False, sales_company_id])]"/>
+                    </group>
+                    <p class="text-muted" invisible="not catalog_enabled">
+                        Approve only public names, references and list prices. Each verified inbound call must
+                        belong to the selected company. Price checks include variant extras.
+                    </p>
+                    <group name="order_scope">
+                        <field name="order_status_enabled"/>
+                    </group>
+                    <p class="text-muted" invisible="not order_status_enabled">
+                        A signed-in customer enters six digits on the selected order to approve one spoken
+                        status. The code expires in three minutes. The assistant never asks for a password.
+                    </p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

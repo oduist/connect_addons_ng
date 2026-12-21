@@ -76,6 +76,20 @@ Two further departures from the source module:
   `docs/changelog.md`. The client action, its endpoint and the per-day
   collector are left out rather than shipped reading nothing.
 
+### Find features within long pages
+
+The Telnyx guide covers dozens of features on one page. A title match
+misses features such as AI Call Quality. Build a text index in the open
+reader from the page bodies it has already received. Keep it in memory
+for that book only. A shared server index or a persistent browser cache
+would need extra invalidation and audience checks when companies, roles,
+languages or installed modules change.
+
+Use the position of a rendered text block to jump to a match. This also
+distinguishes repeated heading names on the same page. Keep existing
+heading IDs for links between pages. Do not query another book or index
+HTML attributes, link targets or inline image bytes.
+
 ## Consequences
 
 - Editing a documentation page updates the site and the Book at once. There is

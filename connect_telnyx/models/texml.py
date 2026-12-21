@@ -65,8 +65,10 @@ class TeXMLApp(models.Model):
                 return app
         return None
 
+    @api.private
     def create_telnyx_app(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         try:
             application = client.texml_applications.create(
                 **self._texml_app_params())
@@ -123,8 +125,10 @@ class TeXMLApp(models.Model):
                 rec.update_telnyx_app(client)
         return res
 
+    @api.private
     def update_telnyx_app(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         if self.sid:
             try:
                 application = client.texml_applications.update(
@@ -145,6 +149,7 @@ class TeXMLApp(models.Model):
     def unlink(self):
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
+        self.env['connect.settings']._telnyx_check_binding()
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self:
             if rec.sid:
@@ -159,6 +164,7 @@ class TeXMLApp(models.Model):
 
     @api.model
     def sync(self):
+        self.env['connect.settings']._telnyx_require_admin()
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self.search([]):
             rec.update_telnyx_app(client)
@@ -180,6 +186,7 @@ class TeXMLApp(models.Model):
             if rec.code_type == 'texpy' and rec.texpy:
                 rec.render()
 
+    @api.private
     def render(self, request=None, params=None):
         # Copy into fresh dicts so shared defaults are never mutated
         # across requests.
@@ -210,6 +217,7 @@ class TeXMLApp(models.Model):
         debug(self, 'TeXML render result: %s' % pretty_xml(res))
         return res
 
+    @api.private
     def render_texml(self, request=None, params=None):
         environment = SandboxedEnvironment()
         template = environment.from_string(self.texml)

@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 18.0.1.0.0
+- **Version:** 18.0.1.0.1
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
@@ -192,12 +192,21 @@ caller, not just these routes.
 |------|------|
 | `book/book.js` | `BookApp` — the two-pane viewer, registered as the `connect_book.book` client action |
 | `book/book.xml` | Its OWL template |
+| `book/search.js` | Reader-local index and literal section search |
 | `book/book.scss` | Styles for the shell, the rendered documentation, admonitions and tabs |
 | `admin/adminbook.js` | `AdminBookApp extends BookApp` — same component, `static endpoint = "/connect_book/admin"`, registered as `connect_book.admin` |
 
-`BookApp` holds `{modules, activeId, search, loaded}`. It opens the first page
-of the first module, filters the contents by module name (keeping all its
-pages) or by page title, and switches page on a click. `selectPage` ignores an
+`BookApp` opens the first available page. The first search builds a
+component-local text index from the current book using an inert template.
+Keep module and page title matches. From two characters onward, search
+other pages by normalized literal text and return one escaped excerpt per
+matching section. Rank names first, then whole headings, partial headings
+and body mentions, preserving navigation order for ties. The target is
+a block position, independent of repeated
+heading IDs. Enter opens the first result and Escape clears the query.
+On narrow screens the Contents control toggles the list, which collapses
+after a selection. The index never crosses books, issues network requests
+or enters browser storage. `selectPage` ignores an
 unknown id, so a cross-reference to a page this book does not hold leaves the
 reader where they are rather than blanking the pane. `onContentClick` is
 delegated on the content pane and acts only on `[data-book-page]`.

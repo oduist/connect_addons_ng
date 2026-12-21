@@ -51,8 +51,11 @@ webhooks and reconciliation runs update the same row without downloading an
 already attached file again.
 
 Every create and media update in this path uses the existing
-`skip_transcription` contract. A Telnyx AI transcript must never enter the
-OpenAI transcription queue, even when global call transcription is enabled.
+`skip_transcription` contract. A Telnyx AI recording bypasses speech-to-text.
+If Telnyx provides a transcript without an Insight summary, the normal
+recording cron can summarize the saved text using the configured OpenAI model.
+That path applies only to completed calls with automatic processing enabled
+and keeps the attached audio available for playback.
 
 The five-minute batch remains a repair mechanism for missed or delayed
 webhooks. It synchronizes both text and media and is safe to run repeatedly.

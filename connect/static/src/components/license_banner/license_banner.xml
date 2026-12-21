@@ -2,12 +2,14 @@
 <templates xml:space="preserve">
 
     <t t-name="oduist.LicenseBanner">
-        <div t-if="state.visible" t-att-class="bannerClass" t-on-click="openSettings">
-            <i t-if="state.type === 'info'" class="fa fa-info-circle me-2"/>
-            <i t-if="state.type === 'warning'" class="fa fa-exclamation-triangle me-2"/>
-            <i t-if="state.type === 'danger'" class="fa fa-exclamation-circle me-2"/>
-            <span t-esc="state.message"/>
-        </div>
+        <button t-if="state.visible" type="button" t-att-class="bannerClass" t-on-click="openSettings"
+                t-att-title="state.message" t-att-aria-label="state.message">
+            <i t-if="state.type === 'info'" class="fa fa-info-circle" aria-hidden="true"/>
+            <i t-if="state.type === 'warning'" class="fa fa-exclamation-triangle" aria-hidden="true"/>
+            <i t-if="state.type === 'danger'" class="fa fa-exclamation-circle" aria-hidden="true"/>
+            <span class="d-none d-lg-inline" t-esc="state.message"/>
+            <span class="d-lg-none" t-esc="state.compact"/>
+        </button>
     </t>
 
 </templates>

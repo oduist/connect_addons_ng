@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Sale',
-    'version': '18.0.1.0.2',
+    'version': '18.0.1.0.3',
     'category': 'Phone',
     'summary': 'Sale integration for Oduist Connect',
     'author': 'Oduist',

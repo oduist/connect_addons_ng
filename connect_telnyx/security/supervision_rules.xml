@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rule_telnyx_supervision_company" model="ir.rule">
+        <field name="name">Supervision requests in active companies</field>
+        <field name="model_id" ref="model_connect_telnyx_supervision"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_telnyx_supervision_own" model="ir.rule">
+        <field name="name">Only my supervision requests</field>
+        <field name="model_id" ref="model_connect_telnyx_supervision"/>
+        <field name="domain_force">[('supervisor_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_reporting'))]"/>
+    </record>
+    <record id="rule_telnyx_supervision_admin" model="ir.rule">
+        <field name="name">Review all supervision requests</field>
+        <field name="model_id" ref="model_connect_telnyx_supervision"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+</odoo>

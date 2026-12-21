@@ -1,0 +1,6 @@
+site_name: CRM RCS Product Offers
+nav:
+  - User Guide:
+      - Share products from CRM: user/product.md
+  - Admin Guide:
+      - Prepare product offers: admin/setup.md

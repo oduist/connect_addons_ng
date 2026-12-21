@@ -54,3 +54,9 @@ From `__manifest__.py`:
     This bridge adds **no menu of its own**. Linked calls surface on the existing
     **Connect** call views and through the **Calls** smart button on each sale
     order. Configuration lives on the shared Connect settings.
+
+## Sales in the phone
+
+A compatible Connect phone shows Sales under **Number details** for
+the exact customer. The count includes readable records
+in selected companies and shared records. Allow creation in Odoo to enable **New quotation**. The optional Connect Subscriptions extension moves recurring orders to their own counter.

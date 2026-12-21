@@ -108,3 +108,138 @@ transfer with custom Call Control or conference orchestration that parks the
 caller, starts playback, calls and briefs the recipient, stops playback and
 bridges the legs — a separate feature with its own failure recovery, recording,
 webhook and bridge-state design.
+
+## Amendment 2026-12-17 — shared personal receptionists
+
+Sharing is an Odoo assignment permission. The assistant's Manager still
+handles direct transfers. Changing that field during a handoff would let two
+simultaneous calls overwrite each other's recipient. Both user and salesperson
+routing therefore bind the recipient and company to the original call before
+returning TeXML. The signed variables callback uses that binding and offers no
+transfer on a missed call. A missing or conflicting binding must never cause a
+shared assistant to speak for its Manager.
+
+Phone numbers identify neither a recipient nor a conversation. Suppress
+caller history on shared assistants and keep their conversations out of
+other assistants' memory queries. Tie requests and media to verified call
+and conversation identifiers, preserving company and contact access rules.
+
+## Explicit acceptance of a human transfer
+
+A private briefing alone cannot establish consent. An administrator may request
+[Telnyx warm transfer acceptance](https://developers.telnyx.com/docs/inference/ai-assistants/warm-transfer-acceptance)
+on an assistant's managed Transfer tool. Always send both `enabled` and
+`require_acceptance` in this mode and keep the consult private. An unsupported
+consult must return the caller to the assistant. The documented launch path is
+a single-party `ai_assistant_start` call. TeXML deployments must verify this
+capability with their provider. Keep existing receptionists on briefing only.
+
+Before disclosing dynamic destinations for a strict transfer, read the current
+assistant (including the shared Transfer tool) within the existing registration
+budget. Omit destinations on timeout, a mismatched release, missing settings,
+or any ambiguous configuration. This also covers a locally saved change before
+the next manual push and a provider-side edit after a push. Retain the normal
+SIP lookup fallback only after this check. Do not retry a refused transfer or
+create a callback without caller confirmation.
+
+Use the same read-only verification from the administrator's Calling tab
+and from the signed variables request. A deployed tool named
+`complete_transfer` can disable Telnyx's built-in acceptance tool. Withhold
+targets when that name is already in use, or a dynamic target, briefing,
+caller identity or voicemail handling no longer matches. The administrator
+gets a reason without webhook configuration or credentials. A passed check
+is evidence about the deployed configuration only. It cannot certify
+audio routing or acceptance on a particular TeXML call.
+
+Assistant publication, tool token rotation, extension creation and
+assistant-originated calls require Connect Admin at the server boundary.
+Keep the existing read ACL for employees selecting a configured assistant.
+Only the webhook adapter may attach assistant initialization data to a
+call. Conversation reconciliation runs as an administrator or system job.
+
+## Shared tools when disabling transfers or deleting an assistant
+
+The [Telnyx Tools Library](https://developers.telnyx.com/docs/inference/ai-assistants/tools-library)
+manages shared tools independently of an assistant's inline tools.
+Deleting a shared tool while an assistant still references it fails.
+The same constraint applies to assistants in Recently Deleted. We saw a
+successful assistant deletion followed by a rejected tool deletion on
+the test account. Rolling back Odoo could not undo that first request.
+
+On a push with no configured transfer, omit the managed Transfer ID from
+the explicit `tool_ids` list. Keep the ID locally so the assistant can
+reuse its tool after reactivation. Other integrations can still contribute
+their own library IDs. Never patch the detached tool during this push.
+
+With automatic synchronization, deleting an assistant uses the normal
+recoverable Telnyx deletion. Leave its tools intact for restoration and
+other references. Do not force a permanent delete or make restoring a
+deleted assistant part of normal synchronization. An administrator may
+remove an unused tool separately after checking its references.
+
+## Optional keypad acceptance on managed inbound calls
+
+On the Odoo 19 pilot, a private native consult could succeed and bridge
+both directions. After a refusal or a timeout, the assistant heard the
+caller and generated replies in the transcript, but the caller received
+no audio. The problem also occurred on a direct TeXML call with an inline
+Transfer tool. Changing the codec, voice, playback delay, voicemail detection
+or background sound did not restore speech. A live single-party assistant
+did deliver a system update with `trigger_response` and an in-call TeXML
+replacement. Keep the two transfer strategies separate.
+
+Offer keypad acceptance by explicit administrator choice. Keep the customer
+with the current assistant until acceptance. Publish a constrained Odoo
+webhook tool in place of the shared native Transfer tool. Only a signed
+inbound call on a company-owned number may offer an employee. The model
+selects from the actual call's choices and cannot supply a dial string,
+caller ID, conference name, announcement or callback URL. Recheck access,
+the company, the published assistant and live browser registration. Exclude
+outbound, missed-call, protected and messaging sessions. Allow one invitation
+per caller leg. A second attempt needs a new call.
+
+Use the existing call for private state and a dedicated signed TeXML
+callback for the invitation. A separate, unrecorded browser call asks
+for a single digit without disclosing any caller details. By default only
+1 on that leg within its deadline permits a handoff. A rejection, silence or failure
+leaves the conversation in place. Inject a fixed system update into that
+same live assistant, never employee speech or a fabricated customer turn.
+See [Add Messages](https://developers.telnyx.com/docs/inference/ai-assistants/async-tools).
+
+Follow ADR-070's two-person conference sequence. Wait for the accepted
+employee's signed join before replacing the customer leg, and for the
+customer's join before reporting success. Bind callbacks to this installation,
+call, room and participant. Use idempotent commands and bounded cleanup.
+An uncertain redirect must not start a second call or terminate a potentially
+connected pair. No recording or live assistant briefing on the private leg.
+The invitation and conference can incur additional carrier charges.
+Keep the assistant's write authority suspended from the redirect through
+confirmation even when the customer line itself stays active. TeXML may
+replace the assistant without a conversation end event. Retain the minimum
+charge references described in ADR-073 after clearing the active offer.
+
+### Optional spoken reply on the private leg
+
+The second live pilot reproduced the loss of caller audio after both a
+native refusal and a native timeout. Keep the two-party invitation with
+its signed decision callback. Administrators may opt into speech on the
+employee leg only, alongside the existing keys. The extra recognition
+can incur charges. Never enable it as a side effect of upgrading.
+
+Use the [TeXML Gather](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/gather)
+final result. Ask for the words “connect line” followed by a fresh digit on
+this invitation. This is a deliberate response check, not authentication.
+Keep the prompt outside speech capture. A generic yes, a partial result,
+uncertain recognition, conflicting inputs or an incorrect code cannot
+authorize the bridge. Do not retain employee speech or pass it to the
+assistant. Existing signed account, call, live employee, deadline, and
+participant checks remain in force. No new webhook or access group.
+
+The employee phone leg has no independent ledger row. Attribute the
+original call to the employee only after the signed customer join or
+an exact two-participant check. Recheck the bound employee, user, browser
+identity, assistant and company at that point. Use the existing answered
+and called user fields and their record rules. Ringing, keypad consent,
+refusal and unconfirmed joins alone must not grant access to caller data.
+Leave the root channel attributed to its original endpoint. Rewriting
+it as an operator channel could confer unrelated live call controls.

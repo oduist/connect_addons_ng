@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 18.0.1.0.3
+- **Version:** 18.0.1.0.5
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Other proprietary
@@ -51,6 +51,11 @@ Registers `'connect_crm'` in `ODUIST_MODULES` for license tracking.
 ### 2. call.py — `_inherit = 'connect.call'`
 
 Links calls to CRM leads and UTM sources.
+
+Matching and lead creation propagate transaction rollback errors to
+Odoo's request retry loop. Two hangup events may flush the same call
+as the CRM savepoint opens. Continuing in that transaction masks the
+conflict and can leave one line unfinished.
 
 **Additional Fields:**
 
@@ -225,3 +230,19 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
+
+## Contact document bridge (ADR-076)
+
+`res.partner._connect_document_types()` adds `crm` for `crm.lead.partner_id`.
+Native creation uses the contact as the default customer and requires create permission.
+The shared resolver applies entitlement, field permissions, record rules
+and active companies before counting or opening.
+
+### Calls with a routing company
+
+Use `_routed_business_model` for call lookup and auto-creation. A scoped
+lookup requires an exact company match and a shared or local customer.
+Assign the routing company explicitly even for an unassigned new lead.
+`_routed_assignee` excludes an ineligible default salesperson. Manual
+creation passes the company in the form context. A company constraint
+checks the link itself. Existing unscoped phone lookups are unchanged.

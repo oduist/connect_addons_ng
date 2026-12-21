@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect',
-    'version': '18.0.4.6.0',
+    'version': '18.0.4.6.1',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Communication platform for Odoo',
@@ -38,6 +38,7 @@
         'web.assets_backend': [
             '/connect/static/src/components/license_banner/*',
             '/connect/static/src/components/calls/*',
+            '/connect/static/src/components/dashboard/*',
             '/connect/static/src/services/active_calls/*',
         ],
     },
