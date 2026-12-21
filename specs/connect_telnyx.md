@@ -14,7 +14,9 @@
 
 Odoo 18 and 19 use identical Python source. Personal receptionist history
 intersects the ordinary call and recording rules with the current employee's
-contact and company scope. The ORM uses SQL subqueries in both series.
+contact and company scope. Odoo 18 uses a related record predicate for
+both direct access checks and searches. Odoo 19 uses a query constructed
+with the current user's rights.
 A detached AI recording stays hidden even when it still names the employee.
 
 The `connect_telnyx` module extends the core `connect` module with
