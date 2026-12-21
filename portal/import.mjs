@@ -1,6 +1,7 @@
 import {readFileSync, readdirSync, mkdirSync, writeFileSync, copyFileSync, rmSync, existsSync} from 'node:fs';
 import {posix as path} from 'node:path';
 import {parse} from 'yaml';
+import {elements} from './elements.mjs';
 
 const read = file => readFileSync(file, 'utf8');
 const output = (file, value) => {
@@ -160,30 +161,7 @@ for (const mod of modules) {
   meta(mod.folder, {title: mod.title, root: isRoot, pages: order});
 
 }
-const directory = [
-  'Choose a guide for your role or go straight to your phone provider.',
-  '',
-  '<Cards>',
-  '<Card title="Make your first call" href="/core/user/getting-started/" description="Set up your phone, answer calls and dial from a contact." />',
-  '<Card title="Install Connect" href="/core/admin/installation/" description="Check requirements, choose modules and configure Odoo." />',
-  '</Cards>',
-];
-const groups = {
-  'Telephony providers': ['telnyx', 'twilio', 'freeswitch', 'asterisk', '3cx', '8x8', 'bird', 'infobip', 'livekit', 'vonage'],
-  'AI and memory': ['elevenlabs', 'dograh', 'pipecat', 'memory'],
-};
-const other = roots.filter(m => !Object.values(groups).flat().includes(m.root));
-groups['Odoo applications'] = other.map(m => m.root);
-for (const [heading, keys] of Object.entries(groups)) {
-  directory.push('', '## ' + heading, '', '<div className="directory">');
-  for (const key of keys) {
-    const mod = roots.find(m => m.root === key);
-    if (!mod) continue;
-    directory.push('<a href="' + mod.pages[0].url + '">' + mod.title + '</a>');
-  }
-  directory.push('</div>');
-}
-page('index', 'Connect for Odoo 19', directory.join('\n'));
+output('generated/elements.json', json(elements(modules)));
 output('generated/source.js', imports.join('\n') +
   '\nexport const source = loader({baseUrl:"/",source:{files:[' + files.join(',\n') + ']}});\n');
 output('generated/routes.json', json([...routes.values()]));

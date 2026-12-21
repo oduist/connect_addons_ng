@@ -7,7 +7,7 @@ including in Admin Guide. No Odoo database or credentials are used.
 
 ## Local development
 
-Use Node 24 and npm inside this directory.
+Use Node 24, npm and Python 3 (standard library only) inside this directory.
 
 ```sh
 npm ci
@@ -25,6 +25,19 @@ Keep page filenames unique within each module and audience. Markdown titles
 in navigation are used as page titles. Use relative Markdown links and local
 raster images. The adapter handles the repository's admonitions and tabs.
 MDX is compiled as code. Only build trusted changes with deployment access.
+
+## Home page
+
+Edit `app/page.jsx`, `app/table.jsx` and `app/table.css` to change the landing
+page independently of the Fumadocs article layout. The table links each
+module to the first page in its nav. Hover or focus a tile to see its
+description and direct Connect dependencies. On small screens and touch
+devices use the info button. Select a category again to clear its filter.
+
+Set the family, symbol, label and introduction in `elements.mjs`. Unlisted
+modules with docs appear under Odoo apps with a generated symbol, the site
+title and the manifest summary. The build reads manifests with Python's
+`ast.literal_eval` and only includes dependencies with published guides.
 
 ## Release
 

@@ -10,6 +10,20 @@ for (const url of ['/', ...routes]) {
   if (!$('h1').length) errors.add(url + ' missing heading');
   documents.set(url, $);
 }
+const modules = JSON.parse(readFileSync('generated/elements.json'));
+const home = documents.get('/');
+const tiles = home('.grid-elements a.element');
+if (!modules.length || tiles.length !== modules.length) errors.add('Incorrect module count');
+for (const key of ['name', 'symbol', 'url']) {
+  if (new Set(modules.map(m => m[key])).size !== modules.length) errors.add('Duplicate module ' + key);
+}
+for (const [i, mod] of modules.entries()) {
+  const tile = tiles.eq(i);
+  if (tile.attr('href') !== mod.url || tile.find('b').text() !== mod.symbol ||
+      tile.find('.module-name').text() !== mod.label || !routes.includes(mod.url)) {
+    errors.add('Incorrect module link for ' + mod.name);
+  }
+}
 for (const [url, $] of documents) {
   for (const el of $('a[href],img[src]')) {
     const href = $(el).attr('href') ?? $(el).attr('src');
@@ -25,4 +39,4 @@ for (const [url, $] of documents) {
 }
 JSON.parse(readFileSync('out/search.json', 'utf8'));
 if (errors.size) throw Error([...errors].join('\n'));
-console.log('Verified pages, links, anchors, images and search export:', documents.size);
+console.log('Verified module table, pages, links, anchors, images and search export:', documents.size);

@@ -5,6 +5,7 @@ on:
     paths: &inputs
       - "connect*/docs/**"
       - "connect*/mkdocs.yml"
+      - "connect*/__manifest__.py"
       - "connect_book/static/src/**"
       - "connect_book/tests/*.mjs"
       - "portal/**"

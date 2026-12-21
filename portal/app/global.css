@@ -26,25 +26,3 @@
   box-shadow: .48rem 0 0 -.26rem var(--color-fd-background), .48rem 0 var(--color-fd-primary);
   margin-right: .4rem;
 }
-.directory {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  column-gap: 1.5rem;
-}
-.directory a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: .65rem 0;
-  border-bottom: 1px solid var(--color-fd-border);
-  text-decoration: none;
-  font-size: .94rem;
-}
-.directory a::after {
-  content: '→';
-  color: var(--color-fd-primary);
-}
-.directory a:hover {
-  color: var(--color-fd-primary);
-  border-color: currentColor;
-}
