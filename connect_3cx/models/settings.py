@@ -11,10 +11,8 @@ from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools.misc import file_open
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
-ODUIST_MODULES.append('connect_3cx')
 
 # Mask the webhook API key the same way the core module masks openai_api_key.
 if "display_threecx_api_key" not in PROTECTED_FIELDS:
@@ -331,7 +329,6 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != '3cx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         if not isinstance(number, str) or not number.strip():
             raise ValidationError("No number to dial!")
         # Keep a leading + (URL-encoded below); drop formatting chars.

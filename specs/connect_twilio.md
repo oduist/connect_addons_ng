@@ -19,7 +19,7 @@
   folds a `connect_s3` module, if one was ever installed, into
   `connect_twilio`
 - **Application:** False
-- **License:** LGPL-3
+- **License:** Business Source License 1.1
 
 ## Overview
 

@@ -4,10 +4,8 @@ import httpx
 
 from odoo import fields, models
 from odoo.exceptions import UserError
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
-ODUIST_MODULES.append('connect_pipecat')
 
 for _field in (
     'display_pipecat_service_token',

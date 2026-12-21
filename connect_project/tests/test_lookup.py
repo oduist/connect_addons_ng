@@ -27,7 +27,7 @@ class TestLookup(ConnectProjectTestCommon):
             'project-pce1', caller=self.partner.phone, called='+380670000001',
             partner=self.partner.id,
         )
-        with self.mock_license_check(True), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             call_id = self.Call.process_call_event(channel)
         self.assertTrue(call_id)
         self.assertEqual(channel.call.partner, self.partner)
@@ -52,7 +52,7 @@ class TestLookup(ConnectProjectTestCommon):
             'project-pce2', caller=self.partner.phone, called='+380670000001',
             partner=self.partner.id,
         )
-        with self.mock_license_check(True), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             call_id = self.Call.process_call_event(channel)
         self.assertTrue(call_id)
         self.assertEqual(channel.call.partner, self.partner)

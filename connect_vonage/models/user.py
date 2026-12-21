@@ -377,8 +377,6 @@ class User(models.Model):
         number) and pre-creates the client leg channel so the call gets
         the outbound-api direction.
         """
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return [{'action': 'talk', 'text': 'Service unavailable.'}]
         user = self.sudo().search(
             [('username', '=', params.get('from_user'))], limit=1)
         if not user:

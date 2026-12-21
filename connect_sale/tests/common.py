@@ -51,14 +51,6 @@ class ConnectSaleTestCommon(TransactionCase):
         vals.update(kwargs)
         return cls.env['connect.channel'].with_context(tracking_disable=True).create(vals)
 
-    @contextmanager
-    def mock_license_check(self, result=True):
-        with patch.object(
-            type(self.env['oduist.license']),
-            'check_license',
-            return_value=result,
-        ):
-            yield
 
     @contextmanager
     def mock_connect_reload_view(self):

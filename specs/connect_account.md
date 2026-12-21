@@ -7,7 +7,7 @@
 - **Version:** 19.0.1.0.0
 - **Depends:** `connect`, `account`
 - **Application:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -40,11 +40,6 @@ a deliberate correction, not an oversight.
 
 ## Models (connect_account/models/) — all use `_inherit` unless noted
 
-### 1. settings.py — `_inherit = 'connect.settings'`
-
-Registers `'connect_account'` in `ODUIST_MODULES` (`models/license.py`) for license
-tracking. Adds no fields.
-
 ### 2. call.py — `_inherit = 'connect.call'`
 
 Links calls to invoices.
@@ -64,7 +59,7 @@ Links calls to invoices.
 | `_get_ref()` | Override: returns `account.move,<id>` if `invoice` is set, else falls through to `super()` |
 | `unlink_invoice()` | UI action: clear `invoice` on this call |
 | `get_widget_fields()` | Override: adds `'invoice'` to the active-calls widget field list |
-| `_get_registration_targets()` | Adds the linked invoice to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked invoice to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **`process_call_event()` behavior:**
 
@@ -75,7 +70,7 @@ if not call.invoice and call.partner:
         call.invoice = invoice
 ```
 
-The lookup is gated by `check_license('connect_account', silent=True)` and wrapped
+The lookup is wrapped
 in a broad `try/except` so a lookup failure never breaks call ingestion. There is no
 `create_invoice_button` — the "Invoice" notebook page on the call form only ever
 shows an `field name="invoice"` picker plus an Unlink button, no create-from-call
@@ -159,7 +154,6 @@ read access is the full requirement.
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post the summary to the invoice |
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
 | `connect.group_webhook` | Security group granted read-only access to `account.move` |
-| `ODUIST_MODULES` / `check_license('connect_account')` | License tracking registration; every hook checks the license (`silent=True`) before acting |
 
 ---
 

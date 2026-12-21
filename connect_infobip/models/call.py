@@ -198,9 +198,6 @@ class Call(models.Model):
         if dialed and not channel.called:
             channel.called = dialed
         self.process_call_event(channel)
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            channel.infobip_answer_say_hangup('Service unavailable.')
-            return
         if not dialed:
             channel.infobip_answer_say_hangup('Unknown destination. Goodbye!')
             return

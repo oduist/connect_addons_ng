@@ -1,7 +1,6 @@
 import logging
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -28,10 +27,6 @@ class HelpdeskCall(models.Model):
         call_id = super().process_call_event(channel, error_data=error_data)
         if not call_id:
             return call_id
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            return call_id
         call = self.browse(call_id)
         try:
             if not call.ticket:
@@ -54,10 +49,6 @@ class HelpdeskCall(models.Model):
 
     def register_call(self, channel, params):
         res = super().register_call(channel, params)
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            return res
         try:
             channel.call.sudo()._auto_create_ticket()
         except Exception:
@@ -144,10 +135,6 @@ class HelpdeskCall(models.Model):
 
     def create_ticket_button(self):
         self.ensure_one()
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            raise ValidationError('Connect Helpdesk license is not activated!')
         name_number = self.caller if self.direction == 'incoming' else self.called
         context = {
             'connect_call_id': self.id,
@@ -179,8 +166,6 @@ class HelpdeskCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_helpdesk', silent=True):
-            return targets
         record = self.ticket
         if record:
             targets.append(record)

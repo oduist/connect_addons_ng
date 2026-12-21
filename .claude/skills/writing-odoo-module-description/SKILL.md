@@ -43,9 +43,6 @@ element carries its own inline `style=""`.
    the provider / role label, e.g. `TWILIO INTEGRATION`), the **title** (benefit
    slogan, ends `!`), a **sub** line, the shared `icon.png` in a glass badge,
    and a decorative **signal-rings** `<div>` (`aria-hidden`).
-2. **Trial note** — one slim amber strip: "30-day free trial …". Keep it for
-   every standalone, purchasable module; **delete** it only for an
-   `auto_install` bridge (e.g. `connect_crm_twilio`).
 3. **Features** — a dark "What's inside" eyebrow + a heading + a
    `repeat(auto-fit,minmax(280px,1fr))` grid of cards. Each card is an icon
    chip (a `fa-*` icon) + a bold title + a one-line description. The **last**
@@ -112,7 +109,6 @@ block with `{{PLACEHOLDER}}`s.
   ships FA **4.7**; stick to 4.7 names.
 - Listing model/technical names instead of user benefits.
 - Forgetting the `ocx-card--cta` modifier on the last (call-to-action) card.
-- Keeping the `.ocx-note` trial strip on an `auto_install` bridge module.
 - Regenerating `doc/index.rst` (that's the changelog) when asked for the
   description.
 - Using a per-module or fabricated `icon.png` — always copy the canonical

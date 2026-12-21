@@ -100,8 +100,6 @@ class ConnectMessage(models.Model):
     def infobip_receive(self, event):
         """Process the inbound SMS webhook ({"results": [...]} envelope,
         Numbers API forward-to-HTTP)."""
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return ''
         try:
             for result in event.get('results') or []:
                 logger.info('Received Infobip SMS webhook data:\n%s', result)
@@ -115,8 +113,6 @@ class ConnectMessage(models.Model):
     def infobip_receive_whatsapp(self, event):
         """Process the inbound WhatsApp webhook (same results envelope,
         typed message payloads)."""
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return ''
         try:
             for result in event.get('results') or []:
                 logger.info(
@@ -341,7 +337,6 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
         message_data = {
             'message_type': 'sms',

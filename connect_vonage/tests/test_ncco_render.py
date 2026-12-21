@@ -55,9 +55,8 @@ class TestNccoRender(VonageTestCommon):
         self.assertEqual(result[0]['text'], 'Ext')
 
     def test_route_call_unknown_number(self):
-        with self.mock_license_check():
-            result = self.env['connect.number'].route_call(
-                make_channel_event())
+        result = self.env['connect.number'].route_call(
+            make_channel_event())
         self.assertIn('Number not found', result[0]['text'])
 
     def test_route_call_to_user(self):
@@ -67,9 +66,8 @@ class TestNccoRender(VonageTestCommon):
             'destination': 'user',
             'user': connect_user.id,
         })
-        with self.mock_license_check():
-            result = self.env['connect.number'].route_call(
-                make_channel_event())
+        result = self.env['connect.number'].route_call(
+            make_channel_event())
         connect_actions = [a for a in result if a['action'] == 'connect']
         self.assertTrue(connect_actions, result)
         self.assertEqual(
@@ -89,19 +87,18 @@ class TestNccoRender(VonageTestCommon):
             'destination': 'user',
             'user': connect_user.id,
         })
-        with self.mock_license_check():
-            first = self.env['connect.number'].route_call(
-                make_channel_event())
-            self.assertEqual(
-                [a['action'] for a in first if a['action'] == 'connect'],
-                ['connect'])
-            # Synchronous connect event: client leg timed out.
-            next_ncco = self.env['connect.user'].on_call_action(
-                connect_user.id,
-                make_channel_event(
-                    uuid='leg-client', conversation_uuid='conv-1',
-                    from_='15550001111', to=connect_user.username,
-                    status='timeout', direction='outbound'))
+        first = self.env['connect.number'].route_call(
+            make_channel_event())
+        self.assertEqual(
+            [a['action'] for a in first if a['action'] == 'connect'],
+            ['connect'])
+        # Synchronous connect event: client leg timed out.
+        next_ncco = self.env['connect.user'].on_call_action(
+            connect_user.id,
+            make_channel_event(
+                uuid='leg-client', conversation_uuid='conv-1',
+                from_='15550001111', to=connect_user.username,
+                status='timeout', direction='outbound'))
         actions = [a['action'] for a in next_ncco]
         self.assertIn('talk', actions)
         self.assertIn('record', actions)
@@ -110,11 +107,10 @@ class TestNccoRender(VonageTestCommon):
 
     def test_on_call_action_continue_on_progress(self):
         connect_user = self._create_connect_user('vonage_cont_user')
-        with self.mock_license_check():
-            result = self.env['connect.user'].on_call_action(
-                connect_user.id,
-                make_channel_event(
-                    uuid='leg-x', status='answered', direction='outbound'))
+        result = self.env['connect.user'].on_call_action(
+            connect_user.id,
+            make_channel_event(
+                uuid='leg-x', status='answered', direction='outbound'))
         self.assertIsNone(result)
 
     def test_callflow_gather_render(self):
@@ -123,8 +119,7 @@ class TestNccoRender(VonageTestCommon):
             'gather_input': True,
             'gather_digits': 1,
         })
-        with self.mock_license_check():
-            result = callflow.render(make_channel_event())
+        result = callflow.render(make_channel_event())
         self.assertEqual(result[0]['action'], 'talk')
         self.assertTrue(result[0]['bargeIn'])
         input_action = result[1]
@@ -142,8 +137,7 @@ class TestNccoRender(VonageTestCommon):
             'name': 'Ring group',
             'ring_users': [(6, 0, [user1.id, user2.id])],
         })
-        with self.mock_license_check():
-            result = callflow.render(make_channel_event())
+        result = callflow.render(make_channel_event())
         connects = [a for a in result if a['action'] == 'connect']
         self.assertEqual(len(connects), 2)
         users = [a['endpoint'][0]['user'] for a in connects]
@@ -161,9 +155,8 @@ class TestNccoRender(VonageTestCommon):
             'gather_input': True,
             'choices': [(0, 0, {'choice_digits': '1', 'exten': exten.id})],
         })
-        with self.mock_license_check():
-            result = self.env['connect.callflow'].gather_action(
-                callflow.id, {'dtmf': {'digits': '1'}, 'uuid': 'leg-1'})
+        result = self.env['connect.callflow'].gather_action(
+            callflow.id, {'dtmf': {'digits': '1'}, 'uuid': 'leg-1'})
         self.assertEqual(result[0]['text'], 'Sales')
 
     def test_callflow_gather_action_invalid(self):
@@ -171,8 +164,7 @@ class TestNccoRender(VonageTestCommon):
             'name': 'IVR3',
             'gather_input': True,
         })
-        with self.mock_license_check():
-            result = self.env['connect.callflow'].gather_action(
-                callflow.id, {'dtmf': {'digits': '9'}, 'uuid': 'leg-1'})
+        result = self.env['connect.callflow'].gather_action(
+            callflow.id, {'dtmf': {'digits': '9'}, 'uuid': 'leg-1'})
         # Invalid input message followed by the prompt+input again.
         self.assertIn('wrong input', result[0]['text'])

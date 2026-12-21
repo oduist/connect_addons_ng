@@ -2,17 +2,24 @@ from . import models
 from . import controllers
 from . import wizard
 
-import logging
-from odoo import fields
 
-_logger = logging.getLogger(__name__)
+def post_load():
+    from functools import wraps
+    from odoo import http, release
 
+    if release.version_info[0] != 15:
+        return
 
-def post_init_hook(env):
-    try:
-        module = env['ir.module.module'].search([('name', '=', 'connect_telnyx')], limit=1)
-        if module:
-            module.write({'create_date': fields.Datetime.now()})
-        env['oduist.license'].update_license_status(raise_exc=False)
-    except Exception as e:
-        _logger.error('Error in post_init_hook: %s', str(e))
+    # Odoo 15 consumes form data in HttpRequest.__init__, before ir.http
+    # dispatch. Telnyx sends ordinary HTTP callbacks for both forms and JSON.
+    original = http.Root.get_request
+
+    @wraps(original)
+    def get_request(root, httprequest):
+        if (httprequest.method == 'POST' and
+                httprequest.path.startswith('/telnyx/webhook/')):
+            httprequest.environ['connect_telnyx.raw_body'] = httprequest.get_data(cache=True)
+            return http.HttpRequest(httprequest)
+        return original(root, httprequest)
+
+    http.Root.get_request = get_request

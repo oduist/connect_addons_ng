@@ -10,14 +10,12 @@ from babel.core import Locale, UnknownLocaleError
 
 from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tools.sql import column_exists
 from telnyx import Telnyx
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
 from .texml_response import pretty_xml
-
-ODUIST_MODULES.append('connect_telnyx')
 
 
 logger = logging.getLogger(__name__)
@@ -204,6 +202,10 @@ class Settings(models.Model):
 
     @api.model
     def _get_telnyx_voice_language_selection(self):
+        # Odoo 15 validates the default while creating these columns.
+        if not self.env.registry.ready and not column_exists(
+                self.env.cr, self._table, "telnyx_tts_voices"):
+            return [("en-US", self._get_telnyx_language_label("en-US"))]
         languages = {
             voice["language"] for voice in self._get_cached_telnyx_voices()
             if voice["language"]
@@ -220,6 +222,10 @@ class Settings(models.Model):
 
     @api.model
     def _get_telnyx_voice_provider_selection(self):
+        # Odoo 15 validates the default while creating these columns.
+        if not self.env.registry.ready and not column_exists(
+                self.env.cr, self._table, "telnyx_tts_voices"):
+            return [("aws", self._get_telnyx_provider_label("aws"))]
         providers = {
             voice["provider"] for voice in self._get_cached_telnyx_voices()
             if voice["provider"]
@@ -802,7 +808,6 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'telnyx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         account_sid = self._ensure_telnyx_account_sid()
         if not account_sid:
             raise ValidationError(

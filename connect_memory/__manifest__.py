@@ -1,6 +1,6 @@
 {
     'name': 'Connect Memory',
-    'version': '19.0.1.0.1',
+    'version': '15.0.1.0.5',
     'category': 'Phone',
     'summary': 'External AI memory for Odoo (provider-neutral: Hindsight, Cognee). '
                'Base module: connect.memory.outbox/inbox contract + customer '
@@ -44,7 +44,6 @@ their own data.
         'views/memory_menus.xml',
         'views/memory_backfill_views.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'installable': True,
     'application': True,
     'auto_install': False,

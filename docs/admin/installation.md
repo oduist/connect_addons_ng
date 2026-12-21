@@ -1,6 +1,19 @@
 # Installation
 
-## Requirements
+## Odoo 15
+
+Use the `15.0` branch to install `connect` and `connect_telnyx`. Install
+the Python dependencies into Odoo's environment before updating the apps list:
+
+```bash
+pip install phonenumbers jinja2 httpx openai 'telnyx==4.195.0' PyNaCl
+```
+
+In Odoo system parameters, set `connect.api_url` to your public HTTPS
+base URL for callbacks. Configure the Telnyx credentials and webhook public
+key in **Telnyx Settings**.
+
+## Requirements for later Odoo series
 
 - Odoo 17.0, 18.0, or 19.0
 - Python packages: `phonenumbers`, `jinja2`, `openai`

@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Asterisk',
-    'version': '19.0.2.1.0',
+    'version': '15.0.2.1.3',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Asterisk integration for Oduist Connect',

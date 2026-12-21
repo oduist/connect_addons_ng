@@ -479,7 +479,6 @@ connect/                              # Core (technology-agnostic ledger)
     res_users.py                      # User extensions
     mail.py                           # Mail extensions
     favorite.py                       # Favorites
-    license.py                        # License
   controllers/
     __init__.py
     main.py                           # Recording proxy, health check
@@ -500,7 +499,6 @@ connect/                              # Core (technology-agnostic ledger)
   migrations/19.0.4.0.0/
     pre-migration.py                  # archive moved PBX tables as _*_legacy
   static/src/
-    components/license_banner/        # License banner systray
     components/calls/                 # Shared Calls history widget (Calls tab,
                                       # imported by every provider phone panel)
     services/active_calls/            # Shared active-calls systray widget
@@ -640,5 +638,5 @@ Connect
   +-- Bird:        Numbers, Messages {Messages}, Configuration {Settings,
   |                Message Templates, Message Configuration, Webhook
   |                Endpoints}
-  +-- Configuration {Settings, Debug Log (admin), License}
+  +-- Configuration {Settings, Debug Log (admin)}
 ```

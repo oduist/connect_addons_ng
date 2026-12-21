@@ -13,10 +13,8 @@ from odoo.exceptions import ValidationError
 
 from livekit import api as lk_api
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
-ODUIST_MODULES.append('connect_livekit')
 
 logger = logging.getLogger(__name__)
 
@@ -184,7 +182,6 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         if not user:
             user = self.env.user
         connect_user = user.connect_user

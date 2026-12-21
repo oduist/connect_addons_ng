@@ -2,11 +2,11 @@
 
 {
     'name': 'Connect Elevenlabs Sale',
-    'version': '19.0.1.0.0',
+    'version': '15.0.1.0.1',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'live_test_url': 'https://connect-demo-18.oduist.com/',
-    'price': 999,
+    'price': 0,
     'currency': 'EUR',
     'support': 'support@oduist.com',
     'license': 'Other proprietary',
@@ -23,5 +23,4 @@
     'application': False,
     'auto_install': False,
     'images': ['static/description/icon.png'],
-    'post_init_hook': 'post_init_hook',
 }

@@ -14,8 +14,6 @@ class Recording(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         recs = super().create(vals_list)
-        if not self.env['oduist.license'].check_license('connect_project', silent=True):
-            return recs
         try:
             for rec in recs:
                 if rec.call.task:

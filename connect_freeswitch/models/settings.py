@@ -8,12 +8,10 @@ import xml.etree.ElementTree as ET
 import xmlrpc.client
 
 from odoo import api, fields, models
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
 from ..constants import FREESWITCH_XMLRPC_PUBLIC_PORT, FREESWITCH_XMLRPC_USER
 
-ODUIST_MODULES.append('connect_freeswitch')
 
 # Mask the firewall service token the same way the core module masks openai_api_key.
 if "display_firewall_service_token" not in PROTECTED_FIELDS:

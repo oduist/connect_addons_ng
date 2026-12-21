@@ -2,6 +2,7 @@
 import json
 from unittest.mock import patch
 
+from odoo.addons.connect.models.compat import invalidate_records
 from odoo.exceptions import AccessError
 from odoo.tests import new_test_user, tagged
 
@@ -240,7 +241,7 @@ class TestTelnyxAssistantVoice(TelnyxTestCommon):
         self.env.cr.execute(
             "UPDATE connect_telnyx_ai_assistant SET language_boost = %s "
             "WHERE id = %s", ('polish', assistant.id))
-        assistant.invalidate_recordset(['language_boost'])
+        invalidate_records(assistant, ['language_boost'])
 
         payload = assistant._remote_payload()
 

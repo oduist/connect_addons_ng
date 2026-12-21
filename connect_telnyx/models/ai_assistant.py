@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 
 from markupsafe import escape
 
-from odoo import api, fields, models, release
+from odoo import _, api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.res_partner import format_number
 if release.version_info[0] >= 19:
@@ -1263,11 +1263,11 @@ class TelnyxAIAssistant(models.Model):
     def _initial_greeting(self, partner=None, language_code=None):
         self.ensure_one()
         language_code = language_code or self.env.user.lang or "en_US"
-        localized_env = self.with_context(lang=language_code).env
+        self = self.with_context(lang=language_code)
         language_base = language_code.replace("-", "_").split("_", 1)[0]
         if partner:
             # Keep translatable strings literal so Odoo's extractor catalogs them.
-            localized = localized_env._(
+            localized = _(
                 "Hello, %(customer_name)s. Am I speaking with "
                 "%(customer_name)s? I can register your request or connect "
                 "you with a colleague. Before I do, could you briefly tell "
@@ -1280,7 +1280,7 @@ class TelnyxAIAssistant(models.Model):
             if language_base != "en" and localized == source:
                 return self.greeting or DEFAULT_GREETING
             return localized
-        localized = localized_env._(
+        localized = _(
             "Hello! I can register your request or connect you with a "
             "colleague. Before I do, could you briefly tell me what you are "
             "calling about?"

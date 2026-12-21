@@ -26,8 +26,6 @@ class CrmCall(models.Model):
         call_id = super().process_call_event(channel, error_data=error_data)
         if not call_id:
             return call_id
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return call_id
         call = self.browse(call_id)
         try:
             if call.direction == 'incoming' and not call.source:
@@ -48,8 +46,6 @@ class CrmCall(models.Model):
 
     def register_call(self, channel, params):
         res = super().register_call(channel, params)
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return res
         try:
             channel.call.sudo()._auto_create_lead()
         except Exception:
@@ -134,7 +130,6 @@ class CrmCall(models.Model):
             return True
 
     def create_lead_button(self):
-        self.env['oduist.license'].check_license('connect_crm', silent=False)
         self.ensure_one()
         name_number = self.caller if self.direction == 'incoming' else self.called
         context = {
@@ -167,8 +162,6 @@ class CrmCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return targets
         record = self.lead
         if record:
             targets.append(record)

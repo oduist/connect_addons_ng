@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.connect.models.compat import invalidate_records
 from odoo.exceptions import ValidationError
 from odoo.tests import HttpCase, tagged
 
@@ -189,10 +190,10 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
         with self._patch_api(side_effect=AssertionError('API called')) as api:
             for proxy_recordings in (False, True):
                 self.settings.set_param('proxy_recordings', proxy_recordings)
-                recording.invalidate_recordset(['recording_widget'])
+                invalidate_records(recording, ['recording_widget'])
                 self.assertIn(proxy_url, recording.recording_widget)
                 self.assertNotIn('X-Amz-Signature', recording.recording_widget)
-            self.call.invalidate_recordset(['recording_widget'])
+            invalidate_records(self.call, ['recording_widget'])
             recording.call = self.call
             self.assertIn(proxy_url, self.call.recording_widget)
         api.assert_not_called()
@@ -247,7 +248,7 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
             self.call.telnyx_voicemail_recording_id, 'vm-recording-1')
         self.settings.set_param('proxy_recordings', False)
         with self._patch_api(side_effect=AssertionError('API called')):
-            self.call.invalidate_recordset(['voicemail_widget'])
+            invalidate_records(self.call, ['voicemail_widget'])
             self.assertIn(
                 '/connect/voicemail/{}'.format(self.call.id),
                 self.call.voicemail_widget)

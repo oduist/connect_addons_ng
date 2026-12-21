@@ -8,7 +8,7 @@
 - **Depends:** `connect`
 - **Python deps:** none (raw HTTP via `httpx`, already required by core)
 - **Application:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 

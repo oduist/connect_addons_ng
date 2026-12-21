@@ -7,7 +7,7 @@
 - **Version:** 19.0.1.0.0
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -30,7 +30,6 @@ auto-create; this port implements it, mirroring the `connect_crm` pattern.
 
 ### 1. settings.py — `_inherit = 'connect.settings'`
 
-Registers `'connect_helpdesk'` in `ODUIST_MODULES` for license tracking.
 
 **Additional Fields:**
 
@@ -70,7 +69,7 @@ Links calls to helpdesk tickets.
 | `create_ticket_button()` | UI action: create/link a ticket from the call form |
 | `unlink_ticket()` | UI action: unlink the ticket from this call |
 | `get_widget_fields()` | Override: adds `'ticket'` to widget field list |
-| `_get_registration_targets()` | Adds the linked ticket to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked ticket to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **Semantic note on auto-create timing:**
 Phone→ticket *matching* (attaching an existing ticket to an active call) runs

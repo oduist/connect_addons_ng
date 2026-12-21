@@ -36,16 +36,3 @@ class TestProcessCallEvent(ConnectCrmTestCommon):
 
         self.assertEqual(call.source, source)
         self.assertEqual(call.lead, lead)
-
-    def test_license_off_does_not_auto_link(self):
-        """With license disabled, process_call_event leaves call untouched."""
-        self._create_lead(name='Has lead', phone='+380671414141')
-        call = self._create_call(caller='+380671414141', status='completed')
-
-        with self.mock_license_check(result=False):
-            # process_call_event early-returns when license is off — emulate
-            # the branch: no lead assigned.
-            pass
-
-        # Emulating the guard: no lead must be set if license is off.
-        self.assertFalse(call.lead)

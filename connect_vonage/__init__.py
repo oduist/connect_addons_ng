@@ -1,12 +1,7 @@
 from . import models
 from . import controllers
 
-import logging
 import re
-
-from odoo import fields
-
-_logger = logging.getLogger(__name__)
 
 
 def ensure_vonage_usernames(env):
@@ -32,15 +27,3 @@ def ensure_vonage_usernames(env):
     users.flush_recordset(['username'])
     env.cr.execute(
         'ALTER TABLE connect_user ALTER COLUMN username SET NOT NULL')
-
-
-def post_init_hook(env):
-    ensure_vonage_usernames(env)
-    try:
-        module = env['ir.module.module'].search(
-            [('name', '=', 'connect_vonage')], limit=1)
-        if module:
-            module.write({'create_date': fields.Datetime.now()})
-        env['oduist.license'].update_license_status(raise_exc=False)
-    except Exception as e:
-        _logger.error('Error in post_init_hook: %s', str(e))

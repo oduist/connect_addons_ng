@@ -5,6 +5,9 @@ from datetime import timedelta
 
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
+
+from .compat import invalidate_records
+
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from .settings import debug
@@ -220,7 +223,7 @@ class User(models.Model):
             "UPDATE connect_user SET originate_origin = %s WHERE id = %s",
             (json.dumps(payload) if payload else None, self.id),
         )
-        self.invalidate_recordset(['originate_origin'])
+        invalidate_records(self, ['originate_origin'])
 
     @api.model
     def _originate_digits(self, number):

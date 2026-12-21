@@ -75,8 +75,6 @@ class ConnectMessage(models.Model):
 
     @api.model
     def receive(self, params):
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return True
         message_uuid = params.get('message_uuid')
         if not message_uuid:
             logger.error('Inbound Vonage message has no message_uuid.')
@@ -222,7 +220,6 @@ class ConnectMessage(models.Model):
 
     def send(self, recipient, body, res_id=None, res_model=None,
              outgoing_callerid=None):
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
         if outgoing_callerid:
             sender = outgoing_callerid

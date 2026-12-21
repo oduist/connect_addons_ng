@@ -2,11 +2,11 @@
 
 {
     'name': 'Connect Elevenlabs Helpdesk',
-    'version': '19.0.1.0.0',
+    'version': '15.0.1.0.2',
     'author': 'Oduist',
     'maintainer': 'Oduist',
     'live_test_url': 'https://connect-demo-18.oduist.com/',
-    'price': 999,
+    'price': 0,
     'currency': 'EUR',
     'support': 'support@oduist.com',
     'license': 'Other proprietary',

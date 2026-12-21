@@ -239,7 +239,6 @@ class ElevenlabsAgent(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        self.env['oduist.license'].check_license('connect_elevenlabs', silent=False)
         res = super().create(vals_list)
         if not self.env.context.get("skip_elevenlabs"):
             for rec in res:
@@ -247,7 +246,6 @@ class ElevenlabsAgent(models.Model):
         return res
 
     def write(self, vals):
-        self.env['oduist.license'].check_license('connect_elevenlabs', silent=False)
         if vals.get('exten'):
             # Skip all syncing.
             return super().write(vals)
@@ -349,8 +347,6 @@ class ElevenlabsAgent(models.Model):
         """
         self.ensure_one()
         request = request or {}
-        if not self.env["oduist.license"].check_license('connect_elevenlabs'):
-            return "<Response><Pause length='1'/><Say>This is Oduist Connect. Your trial period is over. Please buy a license to continue.</Say><Pause length='1'/></Response>"
         # Tag the existing connect.call so the agent shows up immediately on form.
         call_ref = ""
         call_sid = request.get("CallSid")

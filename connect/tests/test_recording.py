@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
+from odoo.addons.connect.models.compat import invalidate_records
 from odoo.tests import tagged
 from odoo.exceptions import ValidationError
 
@@ -76,7 +77,7 @@ class TestRecording(ConnectTestCommon):
     def test_list_view_summary(self):
         """Test list_view_summary mirrors summary."""
         self.recording.summary = '<p>Test Summary</p>'
-        self.recording.invalidate_recordset()
+        invalidate_records(self.recording)
         self.assertEqual(self.recording.list_view_summary, self.recording.summary)
 
     def test_sync_summary_to_call(self):

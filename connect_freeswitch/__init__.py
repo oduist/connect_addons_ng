@@ -1,12 +1,9 @@
 from . import controllers
 from . import models
 
-import logging
 import secrets
 
-from odoo import fields
-
-_logger = logging.getLogger(__name__)
+from odoo.addons.connect.hooks import install_environment
 
 
 def backfill_endpoint_passwords(env):
@@ -55,12 +52,5 @@ def ensure_deployment_tokens(env):
     ensure_webhook_token(env)
 
 
-def post_init_hook(env):
-    try:
-        ensure_deployment_tokens(env)
-        module = env['ir.module.module'].search([('name', '=', 'connect_freeswitch')], limit=1)
-        if module:
-            module.write({'create_date': fields.Datetime.now()})
-        env['oduist.license'].update_license_status(raise_exc=False)
-    except Exception as e:
-        _logger.error('Error in post_init_hook: %s', str(e))
+def post_init_hook(env_or_cr, registry=None):
+    ensure_deployment_tokens(install_environment(env_or_cr, registry))

@@ -7,7 +7,7 @@
 - **Version:** 19.0.1.0.0
 - **Depends:** `connect`, `connect_freeswitch`
 - **Application:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Purpose and architecture
 

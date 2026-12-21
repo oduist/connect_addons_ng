@@ -35,9 +35,8 @@ class TestLivekitLedger(LivekitTestCommon):
         self.assertFalse(result)
 
     def test_inbound_did_creates_channel_and_call(self):
-        with self.mock_license_check(True):
-            self._dispatch(_participant_event(
-                'participant_joined', 'did-1-abcd', 'CALL_1'))
+        self._dispatch(_participant_event(
+            'participant_joined', 'did-1-abcd', 'CALL_1'))
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_1')])
         self.assertTrue(channel)
@@ -47,11 +46,10 @@ class TestLivekitLedger(LivekitTestCommon):
         self.assertEqual(channel.call.livekit_room_name, 'did-1-abcd')
 
     def test_participant_left_completes(self):
-        with self.mock_license_check(True):
-            self._dispatch(_participant_event(
-                'participant_joined', 'did-1-ef01', 'CALL_2'))
-            self._dispatch(_participant_event(
-                'participant_left', 'did-1-ef01', 'CALL_2'))
+        self._dispatch(_participant_event(
+            'participant_joined', 'did-1-ef01', 'CALL_2'))
+        self._dispatch(_participant_event(
+            'participant_left', 'did-1-ef01', 'CALL_2'))
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_2')])
         self.assertEqual(channel.status, 'completed')

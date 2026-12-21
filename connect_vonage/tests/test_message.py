@@ -30,7 +30,7 @@ class TestVonageMessage(VonageTestCommon):
     def test_send_sms(self):
         response = MagicMock()
         response.message_uuid = 'msg-out-1'
-        with self.mock_license_check(), self.mock_vonage_client() as client:
+        with self.mock_vonage_client() as client:
             client.messages.send.return_value = response
             self.env['connect.message'].send(
                 '+15550002222', 'Test body',
@@ -47,8 +47,7 @@ class TestVonageMessage(VonageTestCommon):
         self.assertEqual(message.partner, self.partner)
 
     def test_receive_sms(self):
-        with self.mock_license_check():
-            self.env['connect.message'].receive(inbound_message())
+        self.env['connect.message'].receive(inbound_message())
         message = self.env['connect.message'].search(
             [('message_sid', '=', 'msg-in-1')])
         self.assertTrue(message)
@@ -61,9 +60,8 @@ class TestVonageMessage(VonageTestCommon):
 
     def test_receive_sms_retry_is_idempotent(self):
         params = inbound_message(message_uuid='msg-retry-1')
-        with self.mock_license_check():
-            self.env['connect.message'].receive(params)
-            self.env['connect.message'].receive(params)
+        self.env['connect.message'].receive(params)
+        self.env['connect.message'].receive(params)
         messages = self.env['connect.message'].search(
             [('message_sid', '=', 'msg-retry-1')])
         self.assertEqual(len(messages), 1)
@@ -74,8 +72,7 @@ class TestVonageMessage(VonageTestCommon):
             message_type='image', text=False,
             image={'url': 'https://api.example.com/img.jpg',
                    'caption': 'Look at this'})
-        with self.mock_license_check():
-            self.env['connect.message'].receive(params)
+        self.env['connect.message'].receive(params)
         message = self.env['connect.message'].search(
             [('message_sid', '=', 'msg-in-2')])
         self.assertEqual(message.message_type, 'WhatsApp')

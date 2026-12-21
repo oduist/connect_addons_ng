@@ -1,5 +1,4 @@
-from unittest.mock import patch
-
+from odoo.addons.connect.models.compat import invalidate_records
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -50,7 +49,7 @@ class TestCall(ConnectTestCommon):
     def test_ref_with_partner(self):
         """Test ref points to partner when set."""
         self.call.partner = self.partner
-        self.call.invalidate_recordset()
+        invalidate_records(self.call)
         ref = self.call.ref
         self.assertTrue(ref)
         self.assertEqual(ref._name, 'res.partner')
@@ -63,7 +62,7 @@ class TestCall(ConnectTestCommon):
     def test_voicemail_icon_with_url(self):
         """Test voicemail icon shows when URL exists."""
         self.call.voicemail_url = 'https://example.com/vm.mp3'
-        self.call.invalidate_recordset()
+        invalidate_records(self.call)
         self.assertIn('fa-envelope-o', self.call.voicemail_icon)
 
     def test_voicemail_widget_uses_internal_attachment_url_directly(self):
@@ -72,7 +71,7 @@ class TestCall(ConnectTestCommon):
         self.call.voicemail_url = (
             '/web/content?model=connect.recording&id=1'
             '&field=recording_attachment')
-        self.call.invalidate_recordset()
+        invalidate_records(self.call)
         self.assertIn('/web/content?model=connect.recording', self.call.voicemail_widget)
         self.assertNotIn('/connect/voicemail/', self.call.voicemail_widget)
 
@@ -117,7 +116,7 @@ class TestCall(ConnectTestCommon):
             technical_direction='inbound',
             status='ringing',
         )
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             call_id = self.env['connect.call'].process_call_event(channel)
         self.assertTrue(call_id)
         self.assertTrue(channel.call)
@@ -125,8 +124,7 @@ class TestCall(ConnectTestCommon):
 
     def test_process_call_event_no_channel(self):
         """Test process_call_event returns False with no channel."""
-        with self.mock_license_check():
-            result = self.env['connect.call'].process_call_event(None)
+        result = self.env['connect.call'].process_call_event(None)
         self.assertFalse(result)
 
     def test_process_call_event_links_parent(self):
@@ -136,7 +134,7 @@ class TestCall(ConnectTestCommon):
             technical_direction='inbound',
             status='ringing',
         )
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(parent)
 
         child = self._create_channel(
@@ -146,7 +144,7 @@ class TestCall(ConnectTestCommon):
             parent_channel=parent.id,
         )
         child.parent_channel = parent
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(child)
         self.assertEqual(child.call.id, parent.call.id)
 
@@ -154,7 +152,7 @@ class TestCall(ConnectTestCommon):
         """Test error data is stored on the call."""
         channel = self._create_channel('err1', technical_direction='inbound', status='failed')
         error = {'error_code': '404', 'error_message': 'Not found'}
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(channel, error_data=error)
         self.assertTrue(channel.call.has_error)
         self.assertEqual(channel.call.error_code, '404')

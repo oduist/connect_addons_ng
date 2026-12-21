@@ -7,7 +7,7 @@
 - **Version:** 19.0.1.0.0
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -29,7 +29,6 @@ Responsibilities:
 
 ### 1. settings.py — `_inherit = 'connect.settings'`
 
-Registers `'connect_crm'` in `ODUIST_MODULES` for license tracking.
 
 **Additional Fields:**
 
@@ -70,7 +69,7 @@ Links calls to CRM leads and UTM sources.
 | `create_lead_button()` | UI action: create/link a lead from the call form |
 | `unlink_crm_lead()` | UI action: unlink the lead from this call |
 | `get_widget_fields()` | Override: adds `'lead'` to widget field list |
-| `_get_registration_targets()` | Adds the linked lead to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked lead to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **Semantic note on auto-create timing:**
 The old module hooked `on_call_status()` which fired on every status change. The new
@@ -180,8 +179,8 @@ Record rule: `connect.group_webhook` can access all leads `[(1,'=',1)]`.
 
 **Deferred.** The old module patched a `ConnectActiveCallsPopup` OWL component at
 `@connect/services/active_calls/active_calls_popup`. That component does not yet
-exist in the new core `connect` module (`static/src/components/` contains only
-`license_banner`). Adding the Lead column to the active-calls widget is blocked
+exist in the new core `connect` module (the call components live under
+`static/src/components/calls`). Adding the Lead column to the active-calls widget is blocked
 until the widget itself is ported to core.
 
 When it is ported, this module will add:
@@ -201,7 +200,6 @@ When it is ported, this module will add:
 | `connect.settings.get_param()` | Read CRM auto-create config values |
 | `connect.twilio.message_configuration` | `crm.lead` routing destination added by the `connect_crm_twilio` bridge (auto-installed with connect_twilio) |
 | `connect.group_webhook` | Security group for webhook-triggered lead creation |
-| `ODUIST_MODULES` / `check_license('connect_crm')` | License tracking registration |
 
 ## Prerequisites in Core `connect`
 

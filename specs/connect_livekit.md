@@ -8,7 +8,7 @@
 - **Depends:** `connect`
 - **Python deps:** `livekit-api`
 - **Application:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 
