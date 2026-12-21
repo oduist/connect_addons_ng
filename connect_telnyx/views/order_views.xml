@@ -130,7 +130,7 @@
                     <button name="action_collect_special" type="object" string="Check linked orders"
                             invisible="mode != 'special' or carrier_status != 'ordered' or not child_refs or state not in ('submitted','partial','requirements','review')"/>
                     <button name="action_confirm" type="object" string="Confirm purchase" class="btn-primary"
-                            invisible="mode != 'purchase' or state != 'quoted' or not operations_enabled"
+                            invisible="mode != 'purchase' or state != 'quoted' or not operations_enabled or (reservation_ref and reservation_state != 'active')"
                             confirm="Submit this order to Telnyx? One-time and recurring charges apply."/>
                     <button name="action_confirm" type="object" string="Submit special request" class="btn-primary"
                             invisible="mode != 'special' or state != 'quoted' or not operations_enabled"
@@ -149,6 +149,8 @@
                         <field name="mode" widget="badge"/>
                     </div>
                     <field name="checks_paused" invisible="1"/>
+                    <field name="reservation_enabled" invisible="1"/>
+                    <field name="reservation_token" invisible="1"/>
                     <div class="alert alert-warning" role="alert" invisible="not checks_paused">
                         Scheduled checks have paused after 72 attempts. Check the carrier status manually or resume checks.
                         Neither action submits the order again.
@@ -166,6 +168,40 @@
                     <div class="alert alert-warning" role="alert" invisible="state not in ('sending','review')">
                         Submission may already have reached Telnyx. Check carrier status using this reference before taking further action.
                     </div>
+                    <group string="Temporary reservation" invisible="mode != 'purchase' or (not reservation_ref and (not reservation_enabled or state != 'quoted'))">
+                        <group>
+                            <field name="reservation_ref" invisible="not reservation_ref"/>
+                            <field name="reservation_sid" invisible="not reservation_sid"/>
+                            <field name="reservation_state" invisible="not reservation_ref" widget="badge"
+                                   decoration-success="reservation_state == 'active'"
+                                   decoration-warning="reservation_state in ('review', 'pending', 'partial')"
+                                   decoration-danger="reservation_state in ('expired', 'failed')"/>
+                            <field name="reservation_until" invisible="not reservation_until"/>
+                            <field name="reservation_checked" invisible="not reservation_checked"/>
+                            <field name="reservation_requested" invisible="not reservation_requested"/>
+                        </group>
+                        <group>
+                            <div colspan="2" class="mb-2">
+                                A reservation holds inventory for about 30 minutes. Prices expire separately.
+                                Canceling the quote leaves any accepted hold to expire at Telnyx.
+                            </div>
+                            <button name="action_reserve_numbers" type="object" string="Reserve numbers"
+                                    class="btn-secondary" colspan="2" context="{'reservation_token': reservation_token}"
+                                    invisible="reservation_ref or not reservation_enabled or state != 'quoted'"
+                                    confirm="Request a temporary hold on all numbers in this quote? No purchase will be submitted."/>
+                            <button name="action_check_reservation" type="object" string="Check reservation"
+                                    class="btn-secondary" invisible="not reservation_ref"/>
+                            <button name="action_extend_reservation" type="object" string="Extend reservation"
+                                    class="btn-secondary" context="{'reservation_token': reservation_token}"
+                                    invisible="reservation_state != 'active' or not reservation_enabled or state not in ('quoted','changed')"
+                                    confirm="Ask Telnyx for another 30 minutes? This does not extend the quoted price."/>
+                        </group>
+                        <div class="alert alert-warning" role="alert" colspan="2"
+                             invisible="reservation_state not in ('review','pending','partial','expired','failed') or state not in ('quoted','changed')">
+                            Purchase requires a confirmed hold on every number. Use Check reservation to read the
+                            latest result without resubmitting. For expired or failed holds, start a new quote.
+                        </div>
+                    </group>
                     <field name="child_refs" invisible="1"/>
                     <div class="alert alert-info" role="status" invisible="mode != 'special' or carrier_status != 'hold'">
                         Telnyx is waiting for more numbers. Odoo will check again. Keep this request open.
@@ -211,6 +247,8 @@
                             <field name="line_ids">
                                 <list create="0" delete="0" edit="0">
                                     <field name="phone"/>
+                                    <field name="reservation_status" column_invisible="not parent.reservation_ref"/>
+                                    <field name="reserved_until" column_invisible="not parent.reservation_ref"/>
                                     <field name="features" column_invisible="parent.mode != 'purchase'"/>
                                     <field name="upfront" column_invisible="parent.mode != 'purchase'"/>
                                     <field name="monthly" column_invisible="parent.mode != 'purchase'"/>

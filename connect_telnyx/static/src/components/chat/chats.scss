@@ -1,0 +1,96 @@
+.o_tnx_chat_action {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    > .o_control_panel { flex: 0 0 auto; }
+    @media (max-width: 767.98px) {
+        .o_control_panel_breadcrumbs { min-width: 0; max-width: 100%; }
+        .o_control_panel_breadcrumbs .o_breadcrumb { max-width: 100%; overflow: hidden; }
+    }
+}
+.o_tnx_chat_action .o_telnyx_chats {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: auto;
+    .o_tnx_chat_desk {
+        margin: 0 auto;
+        max-width: 1280px;
+        min-height: 430px;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+    }
+    .o_tnx_chat_panel {
+        display: grid;
+        grid-template-columns: minmax(265px, 30%) 1fr;
+        flex: 1;
+        min-height: 0;
+        border: 1px solid var(--border-color, #d8dadd);
+        border-radius: .6rem;
+        overflow: hidden;
+        background: var(--o-view-background-color, var(--body-bg, #fff));
+        aside {
+            overflow-y: auto;
+            border-inline-end: 1px solid var(--border-color, #d8dadd);
+        }
+    }
+    .o_tnx_chat_card {
+        width: 100%;
+        display: block;
+        border: 0;
+        border-inline-start: 3px solid transparent;
+        background: transparent;
+        color: inherit;
+        padding: 1rem;
+        &:hover { background: rgba(100, 110, 125, .07); }
+        &.selected {
+            border-color: var(--o-brand-primary, #71639e);
+            background: rgba(113, 99, 158, .1);
+        }
+    }
+    .o_tnx_chat_empty { align-self: center; }
+    .o_tnx_chat_body {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    .o_tnx_thread {
+        min-height: 64px;
+        flex: 1;
+        overflow: auto;
+        background: rgba(105, 117, 129, .034);
+    }
+    .o_tnx_turn {
+        width: fit-content;
+        max-width: 80%;
+        margin-inline-start: auto;
+        p {
+            background: rgba(113, 99, 158, .12);
+            white-space: pre-wrap;
+            padding: .8rem 1rem;
+            border-radius: .8rem .1rem .8rem .8rem;
+        }
+        &.operator p { background: rgba(0, 149, 139, .12); }
+        &.user {
+            margin-inline-start: 0;
+            p {
+                background: rgba(105, 117, 129, .09);
+                border-radius: .1rem .8rem .8rem .8rem;
+            }
+        }
+    }
+    @media (max-height: 680px) {
+        .o_tnx_chat_desk { padding: .6rem !important; }
+        .o_tnx_chat_body textarea { height: 3.6rem; }
+    }
+    @media (max-width: 767.98px) {
+        .o_tnx_chat_panel {
+            grid-template-columns: 1fr;
+            .o_tnx_chat_empty, &.is_open aside { display: none; }
+            aside { border: 0; }
+        }
+    }
+}

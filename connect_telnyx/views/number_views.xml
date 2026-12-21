@@ -69,6 +69,32 @@
                                    required="destination == 'ai_assistant'"/>
                         </group>
                     </group>
+                    <group string="Live captions" groups="connect.group_admin" invisible="destination != 'user'">
+                        <group>
+                            <field name="live_captions"/>
+                            <field name="caption_language" invisible="not live_captions" required="live_captions"/>
+                        </group>
+                        <group invisible="not live_captions">
+                            <field name="caption_prompt" required="live_captions" rows="3"/>
+                            <div colspan="2" class="text-muted">
+                                Use key 1 to request consent. Applies to a direct web phone call only.
+                                Telnyx charges may apply.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Call audio" groups="connect.group_admin"
+                           invisible="destination not in ['user', 'queue', 'ring_group', 'callflow']">
+                        <group>
+                            <field name="noise_filter"/>
+                            <field name="noise_engine" invisible="noise_filter == 'off'"/>
+                        </group>
+                        <group invisible="noise_filter == 'off'">
+                            <div colspan="2" class="text-muted">
+                                Applies to this incoming line until hangup. Select the inbound company.
+                                Telnyx charges may apply.
+                            </div>
+                        </group>
+                    </group>
                     <group string="Working Hours">
                         <group>
                             <field name="schedule_id" placeholder="Always open"/>

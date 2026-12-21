@@ -8,6 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 ADMIN = 'connect.group_admin'
 SOURCE_FIELDS = {
+    'connect.telnyx.callback': None,
     'res.partner': 'partner', 'crm.lead': 'lead', 'project.task': 'task',
     'project.project': 'project', 'sale.order': 'sale_order', 'helpdesk.ticket': 'ticket',
     'hr.employee': 'employee', 'hr.applicant': 'applicant', 'account.move': 'invoice',

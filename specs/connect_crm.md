@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 19.0.1.0.4
+- **Version:** 19.0.1.0.5
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Other proprietary
@@ -51,6 +51,11 @@ Registers `'connect_crm'` in `ODUIST_MODULES` for license tracking.
 ### 2. call.py — `_inherit = 'connect.call'`
 
 Links calls to CRM leads and UTM sources.
+
+Matching and lead creation propagate transaction rollback errors to
+Odoo's request retry loop. Two hangup events may flush the same call
+as the CRM savepoint opens. Continuing in that transaction masks the
+conflict and can leave one line unfinished.
 
 **Additional Fields:**
 

@@ -60,3 +60,18 @@ class TelnyxTestCommon(TransactionCase):
         }
         vals.update(kwargs)
         return cls._create_connect_user(login, **vals)
+
+
+def subscription(keyword='STOP', sid='sms-stop', recipient='+12025550137', sender='+12025550129',
+                 time='2026-03-04T10:01:02.455Z', profile='sms-default'):
+    return {'event_type': 'message.received', 'occurred_at': time, 'payload': {
+        'id': sid, 'from': {'phone_number': recipient}, 'to': [{'phone_number': sender}],
+        'type': 'SMS', 'text': keyword, 'messaging_profile_id': profile,
+    }}
+
+
+def receive_subscription(env, **kwargs):
+    from ..models.queue_agent import SIGNED_DOMAIN
+
+    return env['connect.telnyx.sms.consent'].with_user(env.ref('connect.user_connect_webhook')).with_context(
+        telnyx_signed_domain=SIGNED_DOMAIN)._receive(subscription(**kwargs))

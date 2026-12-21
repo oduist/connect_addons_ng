@@ -1,13 +1,13 @@
 """Telnyx TeXML controls for one answered WebRTC channel (ADR-077)."""
 import logging
 import re
+from datetime import timedelta
 from urllib.parse import quote, urljoin
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
-from .queue_agent import SIGNED_DOMAIN
 
 ADMIN = 'connect.group_admin'
 UUID = re.compile(r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', re.I)
@@ -21,6 +21,7 @@ class RecordingChannel(models.Model):
     telnyx_browser_callback = fields.Boolean(groups=ADMIN, readonly=True, copy=False)
     telnyx_rtc_uuid = fields.Char(groups=ADMIN, readonly=True, copy=False, index=True)
     telnyx_capture_verified = fields.Boolean(groups=ADMIN, readonly=True, copy=False)
+    telnyx_media_closed_at = fields.Datetime(groups=ADMIN, readonly=True, copy=False)
     telnyx_capture_revision = fields.Integer(groups=ADMIN, readonly=True, copy=False)
     telnyx_capture_sid = fields.Char(groups=ADMIN, readonly=True, copy=False)
 
@@ -28,13 +29,16 @@ class RecordingChannel(models.Model):
         if not self:
             return
         vals = {}
+        if not self.telnyx_redaction_scope:
+            scope = self.parent_channel.telnyx_redaction_scope or self.env['connect.settings']._redaction()
+            if scope:
+                vals['telnyx_redaction_scope'] = scope
         if not self.telnyx_capture_policy:
             vals['telnyx_capture_policy'] = (
                 self.parent_channel.telnyx_capture_policy
                 or self.env['connect.settings'].get_param('telnyx_recording_policy') or 'legacy')
-        if (self.env.context.get('telnyx_signed_domain') is SIGNED_DOMAIN
-                and self.env.uid == self.env.ref('connect.user_connect_webhook').id
-                and params.get('CallStatus') == 'in-progress' and self.status == 'in-progress'):
+        signed = self.env['connect.call']._telnyx_signed_event()
+        if signed and params.get('CallStatus') == 'in-progress' and self.status == 'in-progress':
             vals['telnyx_capture_verified'] = True
             rtc_id = params.get('SipHeader_X-RTC-CALLID') or ''
             actor = self.caller_pbx_user
@@ -46,6 +50,9 @@ class RecordingChannel(models.Model):
                     and re.fullmatch(r'\+?\d{1,15}', target[0])
                     and actor.telnyx_domain.domain_name == target[2] and UUID.fullmatch(rtc_id)):
                 vals['telnyx_rtc_uuid'] = rtc_id.lower()
+        if (self.status in CALL_END_STATUSES and self.telnyx_capture_verified
+                and not self.telnyx_media_closed_at and signed and params.get('CallStatus') in CALL_END_STATUSES):
+            vals['telnyx_media_closed_at'] = fields.Datetime.now()
         if self.status in CALL_END_STATUSES and self.recording_state in ('starting', 'on', 'stopping'):
             vals['recording_state'] = 'off'
         if vals:
@@ -53,6 +60,10 @@ class RecordingChannel(models.Model):
 
     @api.model
     def _telnyx_recording_leg(self, payload, lock=False):
+        return self._telnyx_browser_leg(payload, lock=lock)
+
+    @api.model
+    def _telnyx_browser_leg(self, payload, *, lock=False, report=False):
         user = self.env.user
         sid, rtc_id = payload.get('channel_sid'), payload.get('rtc_id')
         if (not (user.has_group('connect.group_user') or user.has_group(ADMIN))
@@ -72,8 +83,11 @@ class RecordingChannel(models.Model):
         if lock:
             channel._consult_lock()
         call = channel.call
+        just_ended = (report and channel.status == 'completed' and channel.telnyx_media_closed_at
+                      and channel.telnyx_media_closed_at >= fields.Datetime.now() - timedelta(minutes=2))
         if (not call or not call.telnyx_logged or not call.with_user(user).has_access('read')
-                or call.status in CALL_END_STATUSES or channel.status != 'in-progress'
+                or (not just_ended and call.status in CALL_END_STATUSES)
+                or (channel.status != 'in-progress' and not just_ended)
                 or not channel.telnyx_capture_verified or channel.telnyx_forward_status
                 or call.telnyx_ai_conversation_id or call.telnyx_mailbox_sid):
             return self.browse()
@@ -87,7 +101,8 @@ class RecordingChannel(models.Model):
             parent = channel.parent_channel
             login = (channel.called or '').removeprefix('sip:').partition('@')[0]
             if (channel.called_user != user or not parent or parent.call != call
-                    or parent.status != 'in-progress' or channel.technical_direction != 'inbound'
+                    or (parent.status != 'in-progress' and not (just_ended and parent.status == 'completed'))
+                    or channel.technical_direction != 'inbound'
                     or login != employee.telnyx_client_username):
                 return self.browse()
         if (not employee or not employee.active or employee.user != user
@@ -156,6 +171,10 @@ class RecordingChannel(models.Model):
                 raise UserError('The active recording is unknown.')
             channel.write({'recording_state': pending, 'telnyx_capture_revision': revision,
                            'telnyx_capture_sid': False if start else previous})
+            scope = (channel.telnyx_redaction_scope or channel.parent_channel.telnyx_redaction_scope
+                     or settings._redaction())
+            if start and scope and not channel.telnyx_redaction_scope:
+                channel.telnyx_redaction_scope = scope
             callback = urljoin(settings.get_param('api_url'), 'telnyx/webhook/recordingstatus')
 
         # Another tab or a retried RPC now sees the committed transition.
@@ -164,6 +183,8 @@ class RecordingChannel(models.Model):
             data = {'PlayBeep': 'true', 'RecordingChannels': 'dual', 'RecordingTrack': 'both',
                     'RecordingStatusCallback': callback, 'RecordingStatusCallbackEvent': 'completed',
                     'RecordingStatusCallbackMethod': 'POST'}
+            if scope:
+                data['RecordingRedaction'] = scope
         else:
             path += '/' + quote(previous, safe='')
             data = {'Status': 'stopped'}

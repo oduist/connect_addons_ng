@@ -29,6 +29,8 @@
                                     <field name="telnyx_auto_sync" string="Sync carrier changes on save"
                                            readonly="telnyx_installation_state != 'ready'"/>
                                     <field name="telnyx_allow_orders" readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_allow_reservations" readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_allow_ports" readonly="telnyx_installation_state != 'ready' or not telnyx_allow_orders"/>
                                     <button colspan="2" name="action_telnyx_review_sync" type="object"
                                             string="Review and sync account" class="btn btn-primary"/>
                                     <separator string="Number orders" colspan="2"/>
@@ -62,6 +64,10 @@
                                     <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_account"
                                             type="object" string="Check balance and routes"
                                             invisible="telnyx_installation_state != 'ready'"/>
+                                    <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_pay_connectors"
+                                            type="object" string="Check Pay connectors" groups="connect.group_admin"
+                                            invisible="telnyx_installation_state != 'ready'"
+                                            help="Check for test and live connectors. No payment or processor test is started."/>
                                     <small class="text-muted" colspan="2">
                                         Checks are read-only. Alerts appear in Odoo for Connect administrators.
                                         The threshold uses the account currency.
@@ -80,6 +86,13 @@
                                 <group string="Calls">
                                     <field name="telnyx_device_limit"/>
                                     <field name="telnyx_recording_policy"/>
+                                    <field name="telnyx_recording_redaction"/>
+                                    <div colspan="2" class="alert alert-warning" role="alert"
+                                         invisible="not telnyx_recording_redaction or telnyx_recording_redaction == 'off'">
+                                        English speech only. Extra transcription charges apply. Telnyx may miss
+                                        details. Protected phone recordings skip captions, summaries and archive
+                                        copies. Configure each AI assistant separately.
+                                    </div>
                                     <field name="telnyx_fetch_call_prices"/>
                                     <field name="telnyx_outbound_destinations"
                                            placeholder="PL, DE, US — empty allows every destination"/>
@@ -89,6 +102,53 @@
                                 </group>
                                 <group string="Messaging" colspan="2">
                                     <field name="telnyx_messaging_profile_id" readonly="1"/>
+                                    <field name="display_telnyx_meta_access_token" password="1"
+                                           groups="base.group_system"
+                                           help="Optional Meta Graph token used only to verify the WhatsApp business number and permission to call. Never enter the Telnyx API key here."/>
+                                    <field name="telnyx_meta_version" groups="base.group_system"
+                                           invisible="not display_telnyx_meta_access_token"/>
+                                </group>
+                                <group string="Scheduled calls and SMS" colspan="2" groups="connect.group_admin">
+                                    <field name="telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_limit" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_voice" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_sms" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_reserved" invisible="not telnyx_outreach_budget"/>
+                                    <div class="text-muted" colspan="2">
+                                        Plan new assistant events for this company. Count every allowed voice attempt
+                                        in the first scheduled UTC month. Set a channel to zero to pause it.
+                                        Telnyx bills actual usage separately. Existing schedules keep running.
+                                    </div>
+                                </group>
+                                <group string="Number lookup" colspan="2">
+                                    <field name="telnyx_lookup_access"
+                                           readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_lookup_cnam" invisible="telnyx_lookup_access not in ['admin', 'user']"
+                                           readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_lookup_limit" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
+                                    <field name="telnyx_lookup_usage" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
+                                    <div class="text-muted" colspan="2">
+                                        Each check shares a saved number with Telnyx and may incur a charge.
+                                        Carrier results are shared until midnight UTC. A separate caller name
+                                        check uses one more attempt and shows the name only to the requester.
+                                    </div>
+                                </group>
+                                <group string="Caller verification" colspan="2">
+                                    <field name="telnyx_verify_profile" placeholder="Existing Verify profile ID"/>
+                                    <field name="telnyx_verify_documents"/>
+                                    <field name="telnyx_verify_channels" invisible="not telnyx_verify_documents"
+                                           required="telnyx_verify_documents"/>
+                                    <field name="telnyx_verify_page" invisible="not telnyx_verify_documents"/>
+                                    <div class="alert alert-warning" role="alert" colspan="2"
+                                         invisible="not telnyx_verify_documents or telnyx_verify_profile">
+                                        Opening related records in the phone is blocked until a Verify profile is set.
+                                    </div>
+                                    <div colspan="2" class="text-muted">
+                                        Only the answering employee may request a paid code with the caller's consent.
+                                        Use an approved country list and at least six digits for each method, plus a
+                                        daily budget. Voice requires a separate private call. The caller enters the
+                                        code on the page above. Other Odoo entry points keep their usual access rules.
+                                    </div>
                                 </group>
                                 <group string="AI Assistants" colspan="2">
                                     <label for="telnyx_ai_summary_instructions"/>

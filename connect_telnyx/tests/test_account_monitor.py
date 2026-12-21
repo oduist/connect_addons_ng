@@ -8,6 +8,8 @@ from odoo.tests import tagged
 
 from ..models.account_monitor import route_changes
 from ..models.inventory import BINDING, deployment_id
+from ..models.texml_response import pretty_xml
+from ..models.utils import format_telnyx_debug_payload
 from .common import TelnyxTestCommon
 
 
@@ -39,6 +41,59 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
     def alerts(self):
         return [call.args for call in self.notify.call_args_list if call.args[1] == 'simple_notification']
 
+    def test_pay_inventory_is_read_only_filtered_and_private(self):
+        requests = []
+        present = {'test'}
+
+        def api(method, path, *, params, timeout):
+            mode = params['filter[mode]']
+            requests.append((method, path, mode, params['page[size]']))
+            item = {'id': '2609fbee-de51-4007-8513-01618a30a7ea', 'record_type': 'pay_connector',
+                    'mode': mode, 'name': 'private processor', 'config': {'secret': 'private value'}}
+            return {'data': [item] if mode in present else [], 'meta': {'end_cursor': None}}
+
+        settings = self.settings.with_user(self.admin)
+        with patch.object(type(settings), '_telnyx_api_request', side_effect=api):
+            with self.assertRaises(AccessError):
+                settings.with_user(self.member).action_telnyx_check_pay_connectors()
+            self.assertFalse(requests)
+            result = settings.action_telnyx_check_pay_connectors()
+            self.assertEqual(requests, [('GET', 'pay_connectors', 'test', 1), ('GET', 'pay_connectors', 'live', 1)])
+            self.assertEqual(result['params']['type'], 'info')
+            self.assertIn('Test connector found', result['params']['message'])
+            self.assertNotIn('private', str(result))
+            self.assertNotIn('2609fbee', str(result))
+            present.add('live')
+            self.assertEqual(settings.action_telnyx_check_pay_connectors()['params']['type'], 'warning')
+            present.clear()
+            self.assertIn('No test connector', settings.action_telnyx_check_pay_connectors()['params']['message'])
+            self.env['ir.config_parameter'].sudo().set_param(BINDING, 'other-installation')
+            with self.assertRaises(UserError):
+                settings.action_telnyx_check_pay_connectors()
+            self.assertEqual(len(requests), 6)
+
+    def test_pay_inventory_never_reports_an_unconfirmed_empty_account(self):
+        for result in [None, {}, {'data': [], 'meta': {}}, {'data': [], 'meta': {'end_cursor': 'more'}},
+                       {'data': [{'mode': 'live'}], 'meta': {}}, {'data': ['bad response'], 'meta': {}}]:
+            with patch.object(type(self.settings), '_telnyx_api_request', return_value=result):
+                with self.assertRaisesRegex(UserError, 'Could not confirm'):
+                    self.settings.action_telnyx_check_pay_connectors()
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=UserError('private processor')):
+            with self.assertRaises(UserError) as caught:
+                self.settings.action_telnyx_check_pay_connectors()
+            self.assertNotIn('private', str(caught.exception))
+
+    def test_payment_debug_omits_whole_event_and_template(self):
+        for key in ('PaymentConnector', 'pay_result', 'BankAccountNumber', 'paymentCardNumber',
+                    'token-id', 'SecurityCode', 'PaymentError', 'BankRoutingNumber', 'ExpirationDate'):
+            event = {'ErrorMessage': 'private failure', key: 'private value', 'TransactionId': 'private ID'}
+            self.assertNotIn('private', format_telnyx_debug_payload({'events': [event]}))
+        for xml in ('<Response><Pay paymentConnector="private name"/></Response>',
+                    '<Response><Pay><Parameter name="private value"/>', '<t:Pay>private</t:Pay>'):
+            self.assertNotIn('private', pretty_xml(xml))
+        self.assertIn('<Hangup', pretty_xml('<Response><Hangup/></Response>'))
+        self.assertIn('CallStatus', format_telnyx_debug_payload({'CallStatus': 'ringing'}))
+
     def test_order_notification_check_requires_exact_enabled_webhook(self):
         manager = self.settings.with_user(self.admin)
         endpoint = 'https://odoo.example.test/telnyx/webhook/number_order'
@@ -60,7 +115,7 @@ class TestTelnyxAccountMonitor(TelnyxTestCommon):
         def read(method, path, **kwargs):
             self.assertEqual(method, 'GET')
             data = routes[path]
-            return {'data': data, 'meta': {'total_pages': 1, 'total_results': len(data)}}
+            return {'data': data, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(data)}}
 
         with patch.object(type(manager), '_telnyx_identity', return_value='org'), \
                 patch.object(type(manager), '_telnyx_api_request', side_effect=read) as carrier:

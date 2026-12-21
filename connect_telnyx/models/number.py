@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+from xml.etree import ElementTree as ET
 
 from odoo import fields, models, api
 from odoo.exceptions import AccessError, ValidationError
@@ -10,6 +11,7 @@ from .settings import format_connect_response
 from .utils import format_telnyx_debug_payload
 
 logger = logging.getLogger(__name__)
+SUPPRESSION_ROUTES = ('user', 'queue', 'ring_group', 'callflow')
 
 
 class Number(models.Model):
@@ -21,6 +23,14 @@ class Number(models.Model):
     phone_number = fields.Char(required=True)
     active = fields.Boolean(default=True)
     friendly_name = fields.Char()
+    noise_filter = fields.Selection([
+        ('off', 'Off'), ('inbound', 'From the caller'), ('outbound', 'To the caller'),
+        ('both', 'Both directions'),
+    ], string='Telnyx noise suppression', default='off', required=True, copy=False,
+        groups='connect.group_admin')
+    noise_engine = fields.Selection([(name, name) for name in (
+        'Denoiser', 'DeepFilterNet', 'Krisp', 'AiCoustics')],
+        string='Noise filter', default='Denoiser', required=True, groups='connect.group_admin')
     routing_company_id = fields.Many2one(
         'res.company', string='Inbound company', ondelete='restrict', index=True,
         groups='connect.group_admin',
@@ -95,7 +105,7 @@ class Number(models.Model):
                 raise ValidationError('Choose employees with access to the inbound company.')
 
     @api.model
-    def get_number_app(self):
+    def get_number_app(self, *, create_if_missing=True):
         """The TeXML application inbound calls to numbers are routed to.
 
         Telnyx numbers carry no per-number webhook URL, so every number
@@ -111,7 +121,8 @@ class Number(models.Model):
             ],
             limit=1,
         )
-        if not app:
+        if not app and create_if_missing:
+            self.env['connect.settings']._telnyx_require_admin()
             app = self.env['connect.telnyx.texml'].create(
                 {
                     'model': 'connect.telnyx.number',
@@ -123,6 +134,7 @@ class Number(models.Model):
             )
         return app
 
+    @api.private
     def update_telnyx_number(self, client):
         """Attach the number to the number-routing TeXML app (voice) and
         to the Odoo messaging profile (SMS). Telnyx numbers carry no
@@ -157,6 +169,8 @@ class Number(models.Model):
         reviewed = self.env.context.get('telnyx_reviewed_messaging')
         if reviewed is not None and self.sid not in reviewed:
             return
+        if self.phone_number in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
+            return
         # The carrier may reject a product between review and assignment.
         profile_id = self.env['connect.settings'].sudo().get_param(
             'telnyx_messaging_profile_id')
@@ -173,11 +187,24 @@ class Number(models.Model):
                 level='warning',
             )
 
+    @api.constrains('noise_filter', 'routing_company_id', 'destination')
+    def _check_noise_filter(self):
+        for number in self.sudo():
+            if number.noise_filter != 'off' and (
+                    not number.routing_company_id or number.destination not in SUPPRESSION_ROUTES):
+                raise ValidationError('Select an inbound company and a user, queue, group or call flow '
+                                      'before enabling noise suppression.')
+
     def write(self, vals):
         if ('routing_company_id' in vals and not self.env.su
                 and self.sudo().routing_company_id - self.env.companies):
             raise AccessError('Activate the current inbound company before changing its assignment.')
         if 'destination' in vals:
+            if vals['destination'] not in SUPPRESSION_ROUTES and any(
+                    mode != 'off' for mode in self.sudo().mapped('noise_filter')):
+                vals = dict(vals, noise_filter='off')
+            if vals['destination'] != 'user' and self.sudo().filtered('live_captions'):
+                vals = dict(vals, live_captions=False)
             for field in ['user', 'callflow', 'texml', 'ai_assistant', 'ring_group', 'queue', 'mailbox']:
                 if field != vals['destination']:
                     vals.update({field: None})
@@ -200,41 +227,37 @@ class Number(models.Model):
         if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
             return settings.action_telnyx_review_sync()
         settings._telnyx_check_binding()
-        client = self.env['connect.settings'].get_telnyx_client()
-        numbers = list(client.phone_numbers.list())
-        reviewed = self.env.context.get('telnyx_reviewed_numbers')
-        if reviewed is not None and set(reviewed) != {(n.id, n.phone_number) for n in numbers}:
-            raise ValidationError('The Telnyx inventory changed during sync. Review the numbers again.')
+        numbers = settings._telnyx_number_inventory()
+        client = settings.get_telnyx_client()
         local = self.with_context(active_test=False, skip_telnyx_sync=True)
-        for number in numbers:
-            rec = local.search([('sid', '=', number.id)], limit=1)
+        for sid, number in numbers.items():
+            phone = number['phone_number']
+            rec = local.search([('sid', '=', sid)], limit=1)
             if not rec:
-                rec = local.search([('phone_number', '=', number.phone_number), ('released_at', '=', False)], limit=1)
+                rec = local.search([('phone_number', '=', phone), ('released_at', '=', False)], limit=1)
             if rec and (rec.is_ignored or rec.released_at or rec._release_pending()):
                 continue
-            if rec and (not rec.active or rec.sid != number.id):
-                rec.write({'active': True, 'sid': number.id})
+            if rec and (not rec.active or rec.sid != sid):
+                rec.write({'active': True, 'sid': sid})
             if not rec:
                 rec = self.with_context(skip_telnyx_sync=True).create(
                     {
-                        'phone_number': number.phone_number,
-                        'sid': number.id,
-                        'friendly_name': number.customer_reference or '',
+                        'phone_number': phone,
+                        'sid': sid,
+                        'friendly_name': number.get('customer_reference') or '',
                     }
                 )
                 rec.update_telnyx_number(client)
                 self.env['connect.settings'].connect_notify(
                     title="Telnyx Sync",
-                    message='Number {} added'.format(
-                        number.phone_number
-                    ),
+                    message='Number {} added'.format(phone),
                 )
             else:
                 rec.update_telnyx_number(client)
         # Retain routing history for released DIDs and leave ignored rows alone.
         numbers_to_remove = self.search(
             [
-                ('sid', 'not in', [k.id for k in numbers]),
+                ('sid', 'not in', list(numbers)),
                 ('sid', '!=', False),
                 ('is_ignored', '=', False),
             ]
@@ -254,6 +277,7 @@ class Number(models.Model):
                 message=user_message,
             )
 
+    @api.private
     def render(self, request={}, params={}):
         self.ensure_one()
         if self.inbound_paused or self.released_at or not self.active:
@@ -266,12 +290,43 @@ class Number(models.Model):
         closed = render_closed(self, request, params)
         if closed is not None:
             return closed
+        response = self._render_open(request, params)
+        if self.sudo().noise_filter != 'off':
+            return self.sudo()._filter_inbound_audio(request, response)
+        return response
+
+    def _filter_inbound_audio(self, request, response):
+        """Only the signed application response starts the parent filter (ADR-092)."""
+        calls = self.env['connect.call']
+        if (self.destination not in SUPPRESSION_ROUTES or not self.routing_company_id
+                or not calls._telnyx_signed_event() or request.get('ParentCallSid')
+                or request.get('Direction') != 'inbound' or not request.get('CallSid')):
+            return response
+        call = calls._telnyx_call_for_sid(request['CallSid'])
+        if (not call or not call.telnyx_logged or call.direction != 'incoming'
+                or call.telnyx_call_sid != request['CallSid'] or call.called != self.phone_number
+                or call._telnyx_route_company() != self.routing_company_id
+                or self.env['connect.settings']._telnyx_binding_state() != 'ready'):
+            return response
+        try:
+            root = ET.fromstring(str(response))
+        except ET.ParseError:
+            return response
+        if (root.tag != 'Response' or root.find('.//Suppression') is not None
+                or not any(verb.tag in ('Dial', 'Gather', 'Redirect', 'Enqueue') for verb in root)):
+            return response
+        start = ET.Element('Start')
+        ET.SubElement(start, 'Suppression', direction=self.noise_filter, noiseSuppressionEngine=self.noise_engine)
+        root.insert(0, start)
+        return ET.tostring(root, encoding='unicode')
+
+    def _render_open(self, request, params):
         if not self.destination:
             return self._render_matching_extension(self.phone_number, request, params)
         if self.destination == 'texml' and self.texml:
             return self.texml.render(request)
         elif self.destination == 'user' and self.user:
-            return self.user.telnyx_render(request)
+            return self._offer_captions(request, self.user.telnyx_render(request))
         elif self.destination == 'mailbox' and self.mailbox:
             return self.mailbox.render(request)
         elif self.destination == 'queue' and self.queue:
@@ -286,7 +341,10 @@ class Number(models.Model):
             return '<Response><Say>Number not configured. Goodbye!</Say></Response>'
 
     @api.model
+    @api.private
     def route_call(self, request, params={}):
+        if self.env['connect.telnyx.supervision']._supervisor_application(request):
+            return '<Response/>'
         debug(
             self,
             'Route number call: %s'
@@ -297,6 +355,7 @@ class Number(models.Model):
         return self.sudo().render_inbound(request, params=params)
 
     @api.model
+    @api.private
     def render_inbound(self, request, params={}):
         """Render the dialplan for a call arriving on one of our numbers.
 
@@ -306,7 +365,10 @@ class Number(models.Model):
         domain application. The call ledger is updated by the caller.
         """
         dialed = request.get('Called') or request.get('To') or ''
-        number = self.sudo().search([('phone_number', '=', dialed)], limit=1)
+        number = self.sudo().with_context(active_test=True).search([('phone_number', '=', dialed)], limit=2)
+        if len(number) > 1:
+            logger.warning('Ambiguous Telnyx route. Review active number records %s.', number.ids)
+            return '<Response><Reject reason="rejected"/></Response>'
         if number:
             if number.routing_company_id:
                 number = number.with_context(allowed_company_ids=[number.routing_company_id.id])

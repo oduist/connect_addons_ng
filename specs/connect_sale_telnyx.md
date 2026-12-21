@@ -1,0 +1,77 @@
+# Telnyx Sales bridge
+
+[ADR-102](decisions/102-telnyx-live-sales.md) defines the optional integration.
+`connect_sale_telnyx` auto-installs with `sale` and `connect_telnyx`.
+It extends existing records without new model permissions. Only
+`connect.group_admin` can set `sales_company_id`, `catalog_enabled` and
+`catalog_product_ids` on `connect.telnyx.ai_assistant`.
+
+## Voice route
+
+The [assistant endpoint](connect_telnyx.md) authenticates the per-assistant
+tool token and supplies the Telnyx call control header. `_sales_leg` requires
+a bound installation, signature verification, one live signed inbound parent
+channel, a live Telnyx call, the expected assistant, an explicit matching
+route company and consistent caller. Protected, forwarded and employee calls
+are excluded. No caller-supplied company or language is accepted.
+
+## Public price lookup
+
+`lookup_catalog_product` takes only `reference`. Normalize ASCII case and
+outer whitespace, limit length to 40 and match exactly one of at most 200
+approved variants. Check active company, variant, template and sale flags
+at configuration and lookup. Fresh context restricts allowed companies,
+disables internal reference display and resolves the assistant's initial
+language. Return only product display name, sales unit, currency-rounded
+positive `lst_price`, ISO currency and language. This includes variant
+price extras. `_catalog_stock` is an empty extension point. Unknown products
+and unavailable data share a single negative response. No pricelist,
+order, partner or cost data enter the result. No calls to Telnyx are
+needed to obtain the price.
+
+## Customer-selected order
+
+`order_status_enabled` adds `check_order_status` without parameters.
+Require one live call and an unambiguous exact contact in the routed
+company. The first request returns six pairing digits and seconds left.
+Repetition cannot extend the 180-second lifetime. Derive the digits from
+a random nonce and an installation-bound HMAC. Protect channel fields
+`telnyx_order_check` and `telnyx_order_until` from RPC defaults and writes.
+
+The sale portal page resolves its panel under the actual visitor. The
+CSRF-protected POST `/my/orders/<int:order_id>/voice-status` accepts
+approval with a checked consent box and six digits or withdrawal. Require
+authenticated portal membership, the exact buyer, current record access,
+company membership, order state sale or cancel and a matching live call.
+Reject public links and other contacts in a commercial hierarchy. Three
+mistakes lock the request. No approval data appear in a URL.
+
+Acquire the channel lock for each transition. Consume once after
+revalidating the call and portal identity, order ACL, record rule and
+company in a fresh non-sudo user environment. The assistant only receives
+`order_status` (confirmed or cancelled). Account or call changes invalidate
+the binding. Used, withdrawn and blocked entries keep a terminal marker.
+Expiration applies synchronously, with vacuum cleanup for old entries.
+Completing either the channel or call clears the fields. No order mutation,
+outbound messaging or new customer record is involved.
+Competing reads that lose a PostgreSQL channel lock roll back their
+savepoint and return the same `order_unavailable` response as a used grant.
+
+## Inventory extension
+
+`connect_sale_stock_telnyx` auto-installs with this bridge and `sale_stock`.
+No additional model or API route is needed. Connect administrators can
+choose an active company warehouse (`sales_warehouse_id`) and independently
+enable `share_delivery_status`. Both default to empty or disabled.
+
+For approved tracked variants `_catalog_stock` refreshes Odoo's warehouse-scoped
+`free_qty` even after direct quant adjustments in the same transaction.
+Check for one complete sales unit. Return only `availability` as
+`available` or `unavailable`. Omit unknown availability. A customer
+cannot override the location, owner, lot, date or warehouse.
+
+Include the delivery disclosure in the portal consent and binding. On an
+authorized read, map Sales Inventory's `delivery_status` values
+`pending`, `started`, `partial`, `full` and `cancel` to `not_delivered`,
+`in_progress`, `partially_delivered`, `delivered` and `cancelled`. Omit an
+unknown state. No transfer or delivery address is exposed.

@@ -1,16 +1,67 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
+    <t t-name="connect_telnyx.supervision_notice" owl="1">
+        <t t-set="help" t-value="state.assistance"/>
+        <div t-if="help" class="o_tnx_waiting" role="status">
+            <div class="d-flex align-items-center gap-2">
+                <i class="fa fa-headphones text-primary" aria-hidden="true"/>
+                <strong class="text-truncate" t-out="help.host ? help.employee : help.supervisor"/>
+                <span t-if="help.mode === 'monitor'">Listen</span>
+                <span t-elif="help.mode === 'whisper'">Coach</span>
+                <span t-else="">Join</span>
+            </div>
+            <span t-if="help.stale">Checking supervision status…</span>
+            <t t-elif="help.state === 'asking'">
+                <span t-if="help.mode === 'monitor'">Allow this supervisor to listen?</span>
+                <span t-elif="help.mode === 'whisper'">Allow listening and private coaching?</span>
+                <span t-else="">Allow this supervisor to speak to both people?</span>
+            </t>
+            <span t-elif="help.state === 'joining'">Calling supervisor…</span>
+            <span t-elif="help.state === 'active'">Supervision active</span>
+            <span t-elif="help.state === 'ending'">Stop requested. Awaiting confirmation.</span>
+            <span t-else="">Connection not confirmed. Check the supervisor phone.</span>
+            <div t-if="help.state === 'asking' and !help.host" class="d-flex gap-2 mt-1">
+                <button class="btn btn-secondary btn-sm" t-att-disabled="help.busy or help.stale or state.isHeld"
+                        t-on-click="() => this._respondToSupervisor('decline')">Decline</button>
+                <button class="btn btn-primary btn-sm" t-att-disabled="help.busy or help.stale or state.isHeld"
+                        t-on-click="() => this._respondToSupervisor('allow')">Allow</button>
+            </div>
+            <button t-elif="help.state !== 'ending'" class="btn btn-outline-danger btn-sm mt-1 w-100"
+                    t-att-disabled="help.busy" t-on-click="() => this._respondToSupervisor('stop')">Stop supervision</button>
+        </div>
+    </t>
+
+    <t t-name="connect_telnyx.live_captions" owl="1">
+        <div class="o_tnx_briefing px-3">
+            <button type="button" class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
+                    t-att-aria-expanded="state.briefing ? 'true' : 'false'">
+                <i class="fa fa-cc me-1" aria-hidden="true"/>
+                <t t-if="state.briefing">Back to caller</t>
+                <t t-else="">Captions</t>
+            </button>
+            <section t-if="state.briefing?.live" aria-label="Live captions" aria-live="polite">
+                <p t-if="state.briefing.unavailable">Captions are unavailable for this line.</p>
+                <p t-elif="!state.briefing.lines.length">Waiting for speech…</p>
+                <t t-else="">
+                    <small class="text-muted">Both sides · Newest first</small>
+                    <p t-foreach="state.briefing.lines" t-as="text" t-key="text_index"
+                       t-attf-class="mb-2 {{ text_first ? 'fw-bold' : '' }}" dir="auto" t-out="text"/>
+                </t>
+            </section>
+        </div>
+    </t>
+
     <t t-name="connect_telnyx.phone" owl="1">
         <!-- TelnyxRTC attaches the remote audio stream to this element. -->
         <audio id="connect-telnyx-remote-audio" autoplay="autoplay"/>
         <audio id="connect-telnyx-remote-audio-second" autoplay="autoplay"/>
-        <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone {{state.remote ? 'o_tnx_remote_active' : ''}}"
+        <div t-attf-class="{{state.isDisplay ? '' : 'o_hide'}} o_root_connect_phone o_tnx_phone {{state.remote ? 'o_tnx_remote_active' : ''}}"
              t-att-data-role="state.health.role" t-ref="phone-root">
             <!--Header-->
             <div class="o_header_phone" t-ref="phone-header">
                 <div class="o_header_content">
-                    <i class="fa fa-phone" role="img"/>
+                    <i class="fa fa-phone" aria-hidden="true"/>
                     <div class="o_header_title">
                         <b t-if="state.health.role === 'window'">Phone window</b>
                         <b t-else="" t-out="title"/>
@@ -19,13 +70,16 @@
                     <button class="o_tnx_health" title="Phone checks" aria-label="Phone checks"
                             t-att-data-status="state.health.status" t-on-click="_checks">
                         <i class="fa fa-circle" aria-hidden="true"/>
-                        <span t-esc="state.health.label"/>
+                        <span t-if="state.health.audio?.mos and state.health.status === 'ready' and !state.isHeld">
+                            MOS <t t-out="state.health.audio.mos"/>
+                        </span>
+                        <span t-else="" t-esc="state.health.label"/>
                     </button>
                     <button t-if="state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">
                         <i class="fa fa-window-restore" aria-hidden="true"/>
                     </button>
-                    <div aria-label="Hide" class="fa fa-window-minimize o_header_close" title="Hide" t-on-click="_onClickClose"/>
+                    <button aria-label="Hide" class="fa fa-minus o_header_close" title="Hide" t-on-click="_onClickClose"/>
                 </div>
             </div>
             <section t-if="state.remote" class="o_tnx_remote">
@@ -82,22 +136,37 @@
                 <button class="btn btn-sm btn-link" t-on-click="() => this.state.controlledBy = ''">Take back</button>
             </div>
             <div t-attf-class="o_dial_panel o_phone_tabs flex-container">
-                <button aria-label="Keypad" t-attf-class="flex-item{{state.activeTab === tabs.phone ? ' active' : ''}}" title="Keypad" t-on-click="_onClickPhone">
-                    <i class="fa fa-mobile"/>
+                <button t-att-aria-pressed="state.activeTab === tabs.phone ? 'true' : 'false'" t-attf-class="flex-item{{state.activeTab === tabs.phone ? ' active' : ''}}" t-on-click="_onClickPhone">
+                    <t t-if="state.inCall">
+                        <i class="fa fa-phone" aria-hidden="true"/><span>Call</span>
+                    </t>
+                    <t t-else="">
+                        <i class="fa icon-dialpad" aria-hidden="true"/><span>Keypad</span>
+                    </t>
                 </button>
-                <button aria-label="Contacts" t-attf-class="flex-item{{state.activeTab === tabs.contacts ? ' active' : ''}}"
+                <button aria-label="Contacts" t-att-aria-pressed="state.activeTab === tabs.contacts ? 'true' : 'false'" t-attf-class="flex-item{{state.activeTab === tabs.contacts ? ' active' : ''}}"
                         title="Contacts" t-on-click="_onClickContacts">
-                    <i class="fa fa-address-book"/>
+                    <i class="fa fa-address-book" aria-hidden="true"/><span>Contacts</span>
                 </button>
                 <button t-if="!state.inCall" aria-label="Call agenda" class="flex-item" title="Call agenda" t-on-click="_openAgenda">
-                    <i class="fa fa-calendar-check-o"/>
+                    <i class="fa fa-calendar-check-o" aria-hidden="true"/><span>Agenda</span>
                 </button>
-                <button aria-label="Favorites" t-attf-class="flex-item{{state.activeTab === tabs.favorites ? ' active' : ''}}" title="Favorites" t-on-click="_onClickFavorites">
-                    <i class="fa fa-star"/>
+                <button aria-label="Favorites" t-att-aria-pressed="state.activeTab === tabs.favorites ? 'true' : 'false'" t-attf-class="flex-item{{state.activeTab === tabs.favorites ? ' active' : ''}}" title="Favorites" t-on-click="_onClickFavorites">
+                    <i class="fa fa-star" aria-hidden="true"/><span>Favorites</span>
                 </button>
-                <button aria-label="History" t-attf-class="flex-item{{state.activeTab === tabs.calls ? ' active' : ''}}" title="History" t-on-click="_onClickHistory">
-                    <i class="fa fa-history"/>
+                <button aria-label="History" t-att-aria-pressed="state.activeTab === tabs.calls ? 'true' : 'false'" t-attf-class="flex-item{{state.activeTab === tabs.calls ? ' active' : ''}}" title="History" t-on-click="_onClickHistory">
+                    <i class="fa fa-history" aria-hidden="true"/><span>History</span>
                 </button>
+            </div>
+            <t t-if="state.assistance" t-call="connect_telnyx.supervision_notice"/>
+            <div t-if="state.roomStage" class="o_tnx_waiting d-flex flex-wrap gap-2 align-items-center" role="status">
+                <span t-if="state.roomStage === 'waiting'"><i class="fa fa-spinner fa-spin me-1"/>Joining conference…</span>
+                <span t-elif="state.roomStage === 'connected'">You are hosting</span>
+                <span t-elif="state.roomStage === 'uncertain'">Check who joined</span>
+                <span t-else="">Conference ended. Check your original line.</span>
+                <button t-if="['connected','uncertain'].includes(state.roomStage)"
+                        t-att-disabled="state.isHeld or state.phone_status !== status.accepted"
+                        class="btn btn-primary btn-sm ms-auto" t-on-click="_participants">Participants</button>
             </div>
             <div t-if="state.otherLine" class="o_tnx_waiting">
                 <div class="d-flex align-items-center gap-2">
@@ -109,7 +178,7 @@
                 </div>
                 <div class="d-flex gap-2 mt-2">
                     <button class="btn btn-primary btn-sm flex-grow-1" t-on-click="_switchLine"
-                            t-att-disabled="state.handoff or state.switchPending or state.holdPending or state.phone_status !== status.accepted">
+                            t-att-disabled="state.handoff or state.switchPending or state.holdPending or state.roomStage === 'waiting' or state.phone_status !== status.accepted">
                         <t t-if="state.otherLine.waiting">Hold and answer</t>
                         <t t-else="">Switch calls</t>
                     </button>
@@ -131,6 +200,9 @@
                         t-att-disabled="state.switchPending" title="Cancel consultation">Cancel</button>
             </div>
             <div t-if="state.showSecondDial" class="o_tnx_waiting">
+                <button t-if="props.token_data.hostConference and state.canForward" type="button"
+                        class="btn btn-outline-primary btn-sm mb-2 w-100" t-att-disabled="state.switchPending"
+                        t-on-click="_confirmConference"><i class="fa fa-users me-1"/>Start conference</button>
                 <label for="tnx_second_number" class="fw-bold mb-1">Call a second person</label>
                 <div class="d-flex gap-1">
                     <input id="tnx_second_number" type="text" class="form-control" autocomplete="off"
@@ -159,20 +231,22 @@
                             <t t-esc="c.code"/> +<t t-esc="c.prefix"/> · <t t-esc="c.name"/>
                         </option>
                     </select>
-                    <input class="o_phone_number_input" type="tel" t-ref="connect-phone-input" t-on-keyup="_onEnterPhoneNumber"
-                           t-on-input="_updateQuery" placeholder="Enter name or number" autocomplete="off" maxlength="60"/>
+                    <input class="o_phone_number_input" type="tel" t-att-aria-label="state.inCall ? 'DTMF' : 'Name or number'" t-ref="connect-phone-input" t-on-keyup="_onEnterPhoneNumber"
+                           t-on-input="_updateQuery" t-att-placeholder="state.inCall ? 'Enter DTMF digits' : 'Enter name or number'" autocomplete="off" maxlength="60"/>
                     <button class="btn btn-link px-1" title="Number details" aria-label="Number details"
                             t-if="!state.inCall and state.phoneNumber and showDigits and !state.phoneNumber.startsWith('*')"
                             t-on-click="() => this._showNumberCard(state.phoneNumber, false, state.country)">
                         <i class="fa fa-info-circle"/>
                     </button>
-                    <button aria-label="Backspace" class="btn btn-link px-1" title="Backspace" t-on-click="_onClickBackSpace">
-                        <i class="fa fa-long-arrow-left"/>
+                    <button t-if="!state.inCall" aria-label="Backspace" class="btn btn-link px-1" title="Backspace" t-on-click="_onClickBackSpace">
+                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                            <path d="M9 5h12v14H9l-7-7zM12 9l6 6m0-6-6 6"/>
+                        </svg>
                     </button>
                 </div>
                 <small class="text-muted px-2" t-if="!state.inCall and state.country and state.normalized and state.normalized !== state.phoneNumber"
                        t-esc="state.normalized"/>
-                <div t-attf-class="o_keypad {{ state.isContactList and !state.inCall ? 'o_tnx_small_keys' : '' }}" t-if="showDigits">
+                <div t-attf-class="o_keypad {{ state.inCall ? 'o_tnx_dtmf' : '' }} {{ state.isContactList and !state.inCall ? 'o_tnx_small_keys' : '' }}" t-if="showDigits">
                     <button class="o_keypad_button" data-key="1" aria-label="1" t-on-click="_onClickKeypadButton">
                         <span>1</span><small></small>
                     </button>
@@ -212,21 +286,43 @@
                 </div>
             </div>
             <!--Dial panel-->
-            <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone">
-                <div t-attf-class="o_phone_call_details flex-column {{ state.otherLine or state.showSecondDial ? 'o_tnx_compact' : '' }}">
+            <div t-attf-class="{{ state.isDialingPanel ? '' : 'o_hide' }} o_body_phone o_tnx_conversation">
+                <t t-if="!practice and !state.isHeld and state.capture and state.capture.voice and state.phone_status === status.accepted"
+                   t-call="connect_telnyx.voice_advisory"/>
+                <t t-if="canShowCaptions" t-call="connect_telnyx.live_captions"/>
+                <div t-elif="canShowBriefing" class="o_tnx_briefing px-3">
+                    <button class="btn btn-link btn-sm w-100" t-on-click="_toggleBriefing"
+                            t-att-aria-expanded="state.briefing ? 'true' : 'false'">
+                        <i class="fa fa-comments-o me-1" aria-hidden="true"/>
+                        <t t-if="state.briefing">Back to caller</t>
+                        <t t-elif="practice">Sample AI briefing</t>
+                        <t t-else="">AI briefing</t>
+                    </button>
+                    <section t-if="state.briefing" aria-label="Recent assistant conversation" aria-live="polite">
+                        <small class="text-muted" t-if="practice">Practice conversation</small>
+                        <p t-if="state.briefing.loading">Loading recent dialogue…</p>
+                        <p t-elif="!state.briefing.lines.length">No recent dialogue is available.</p>
+                        <div t-foreach="state.briefing.lines" t-as="turn" t-key="turn_index" class="mb-2">
+                            <strong class="small text-primary" t-if="turn.role === 'user'">Caller</strong>
+                            <strong class="small text-muted" t-else="">Assistant</strong>
+                            <div t-out="turn.text" dir="auto"/>
+                        </div>
+                    </section>
+                </div>
+                <div t-if="!state.briefing" t-attf-class="o_phone_call_details flex-column {{ state.otherLine or state.showSecondDial ? 'o_tnx_compact' : '' }}">
                     <t t-if="state.isPartner">
                         <div class="o_partner_link" t-on-click="() => this._openPartner(state.callerId.partnerId)">
                             <img alt="Avatar" class="o_partner_avatar" t-if="state.callerId.partnerId" t-att-src="state.callerId.partnerIconUrl"/>
-                            <span class="o_partner_name"><t t-out="state.callerId.partnerName"/></span>
+                            <span class="o_partner_name o_tnx_caller"><t t-out="state.callerId.partnerName"/></span>
                             <span class="o_partner_name"><i t-if="state.isWhatsapp" class="fa fa-whatsapp custom-whatsapp"/><t t-out="state.callerId.phoneNumber"/></span>
-                            <span class="o_partner_name"><t t-out="state.callDurationTime"/></span>
+                            <span class="o_tnx_timer"><t t-out="state.callDurationTime"/></span>
                         </div>
                     </t>
                     <t t-else="">
                         <img t-if="state.callerId.partnerId" alt="Avatar" class="o_partner_avatar" t-att-src="state.callerId.partnerIconUrl"/>
-                        <span t-if="state.callerId.partnerId" class="o_partner_name"><t t-out="state.callerId.partnerName"/></span>
+                        <span t-if="state.callerId.partnerId" class="o_partner_name o_tnx_caller"><t t-out="state.callerId.partnerName"/></span>
                         <span class="o_partner_name"><t t-out="state.callerId.phoneNumber"/></span>
-                        <span class="o_partner_name"><t t-out="state.callDurationTime"/></span>
+                        <span class="o_tnx_timer"><t t-out="state.callDurationTime"/></span>
                         <div class="text-center" title="Customer">
                             <button class="btn p-3 border rounded-circle" t-on-click="_createPartner">
                                 <i aria-label="Customer" class="fa fa-fw fa-lg fa-user-plus"/>
@@ -264,35 +360,34 @@
             </div>
 
 
-            <div class="mt-auto">
+            <div class="mt-auto o_tnx_footer">
                 <!--Optional call buttons-->
                 <div t-attf-class="{{ state.isKeypad or state.inCall or state.inIncoming ? '' : 'o_hide' }} o_dial_panel o_optional_dial_panel_position flex-container">
                     <button t-if="state.phone_status === status.accepted" aria-label="Call" t-attf-class="flex-item {{ state.isDialingPanel ? 'active' : '' }}" title="Call" t-on-click="_onClickDialingPanel">
-                        <i class="icon-phone_in_talk fa"/>
+                        <i class="icon-phone_in_talk fa"/><span>Call</span>
                     </button>
                     <button t-if="state.phone_status === status.accepted" aria-label="DTMF" t-att-disabled="state.isHeld or state.holdPending" t-attf-class="flex-item {{ state.isKeypad ? 'active' : '' }}" title="DTMF" t-on-click="_onClickKeypad">
-                        <i class="icon-dialpad fa"/>
+                        <i class="icon-dialpad fa"/><span>DTMF</span>
                     </button>
                     <button t-if="state.phone_status === status.accepted" t-on-click="_onClickHold"
                             t-att-disabled="state.holdPending or state.forwardPending or state.switchPending" t-att-aria-pressed="state.isHeld ? 'true' : 'false'"
                             t-att-aria-label="state.isHeld ? 'Resume' : 'Hold'" t-att-title="state.isHeld ? 'Resume' : 'Hold'"
                             t-attf-class="flex-item {{ state.isHeld ? 'active' : '' }}">
                         <i t-attf-class="fa {{ state.holdPending ? 'fa-spinner fa-spin' : state.isHeld ? 'fa-play' : 'fa-pause' }}"/>
+                        <span t-if="state.isHeld">Resume</span><span t-else="">Hold</span>
                     </button>
-                    <button t-if="state.phone_status === status.accepted and !state.otherLine and !state.handoff"
+                    <button t-if="state.phone_status === status.accepted and !state.otherLine and !state.handoff and !state.roomStage and !state.assistance"
                             aria-label="Second call" title="Second call" t-on-click="_showSecondDial"
                             t-att-disabled="state.holdPending or state.forwardPending or state.switchPending"
                             t-attf-class="flex-item {{ state.showSecondDial ? 'active' : '' }}">
-                        <i class="fa fa-plus"/>
+                        <i class="fa fa-plus"/><span>Add</span>
                     </button>
-                    <button t-if="state.phone_status === status.accepted and state.canForward" aria-label="Forward" t-att-disabled="state.isHeld or state.holdPending or state.forwardPending" t-attf-class="flex-item {{ state.isForward ? 'active' : '' }}" title="Forward" t-on-click="_onClickForward">
-                        <i class="fa icon-redo2"/>
+                    <button t-if="state.phone_status === status.accepted and state.canForward and !state.assistance" aria-label="Forward" t-att-disabled="state.isHeld or state.holdPending or state.forwardPending" t-attf-class="flex-item {{ state.isForward ? 'active' : '' }}" title="Forward" t-on-click="_onClickForward">
+                        <i class="fa icon-redo2"/><span>Forward</span>
                     </button>
-                    <button t-if="state.phone_status !== status.accepted" aria-label="Mute Sound" class="flex-item" t-attf-title="{{ state.isSoundMute ? 'Unmute Sound' : 'Mute Sound' }}" t-on-click="_onClickSoundMute">
-                        <i t-attf-class="fa {{ state.isSoundMute ? 'icon-volume_off' : 'icon-volume_up'}}"/>
-                    </button>
-                    <button t-if="state.phone_status === status.accepted" aria-label="Mute Microphone" t-att-disabled="state.isHeld or state.holdPending" t-attf-class="flex-item" t-attf-title="{{ state.isMicrophoneMute ? 'Unmute Microphone' : 'Mute Microphone' }}" t-on-click="_onClickMicrophoneMute">
+                    <button t-if="state.phone_status === status.accepted" aria-label="Mute Microphone" t-att-aria-pressed="state.isMicrophoneMute ? 'true' : 'false'" t-att-disabled="state.isHeld or state.holdPending" t-attf-class="flex-item" t-attf-title="{{ state.isMicrophoneMute ? 'Unmute Microphone' : 'Mute Microphone' }}" t-on-click="_onClickMicrophoneMute">
                         <i t-attf-class="fa {{ state.isMicrophoneMute ? 'icon-mic_off' : 'icon-mic' }}"/>
+                        <span t-if="state.isMicrophoneMute">Unmute</span><span t-else="">Mute</span>
                     </button>
                 </div>
 
@@ -300,23 +395,45 @@
                 <div t-attf-class="{{ state.isKeypad or state.inCall or state.inIncoming ? '' : 'o_hide' }} o_dial_panel o_dial_panel_position flex-container">
                     <button t-if="!state.inCall and !practice" aria-label="Call using" class="flex-item" title="Call using"
                             t-on-click="_choosePhone">
-                        <i class="fa fa-mobile fa-lg me-1"/><i class="fa fa-angle-down"/>
+                        <i class="fa fa-mobile me-1"/><i class="fa fa-angle-down"/>
                     </button>
-                    <button aria-label="Call" t-attf-class="{{ state.inCall ? 'o_hide' : '' }} flex-item" title="Call" t-on-click="_onClickMakeCall">
-                        <i class="icon-call call"/>
+                    <button t-if="!state.inCall and canCheckVoice" aria-label="Call with a voice check"
+                            class="flex-item" title="Call with a voice check" t-on-click="_callWithVoiceCheck"
+                            t-att-disabled="!state.phoneNumber or state.pendingNumber">
+                        <i class="fa fa-shield" aria-hidden="true"/>
                     </button>
-                    <button aria-label="End Call" t-attf-class="{{ state.inCall and !state.inIncoming ? '' : 'o_hide' }} flex-item" title="End Call" t-on-click="_onClickEndCall">
-                        <i class="icon-call_end reject-call"/>
+                    <button aria-label="Call" t-attf-class="{{ state.inCall ? 'o_hide' : '' }} o_tnx_action o_tnx_call flex-item" title="Call" t-on-click="_onClickMakeCall">
+                        <i class="icon-call call"/><span>Call</span>
                     </button>
-                    <button aria-label="Take call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Accept" t-on-click="_onClickAcceptIncoming">
-                        <i class="icon-call call"/>
+                    <button aria-label="End Call" t-attf-class="{{ state.inCall and !state.inIncoming ? '' : 'o_hide' }} o_tnx_action o_tnx_end flex-item" title="End Call" t-on-click="_onClickEndCall">
+                        <i class="icon-call_end reject-call"/><span>End call</span>
                     </button>
-                    <button aria-label="Reject call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} flex-item" title="Reject" t-on-click="_onClickRejectIncoming">
-                        <i class="icon-call_end reject-call"/>
+                    <button aria-label="Take call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} o_tnx_action o_tnx_call flex-item" title="Accept" t-on-click="_onClickAcceptIncoming">
+                        <i class="icon-call call"/><span>Answer</span>
+                    </button>
+                    <button aria-label="Reject call" t-attf-class="{{ state.inIncoming ? '' : 'o_hide' }} o_tnx_action o_tnx_end flex-item" title="Reject" t-on-click="_onClickRejectIncoming">
+                        <i class="icon-call_end reject-call"/><span>Decline</span>
+                    </button>
+                    <button t-if="state.phone_status !== status.accepted" aria-label="Mute Sound" t-att-aria-pressed="state.isSoundMute ? 'true' : 'false'" class="flex-item" t-attf-title="{{ state.isSoundMute ? 'Unmute Sound' : 'Mute Sound' }}" t-on-click="_onClickSoundMute">
+                        <i t-attf-class="fa {{ state.isSoundMute ? 'icon-volume_off' : 'icon-volume_up'}}"/>
                     </button>
                 </div>
             </div>
       </div>
+    </t>
+
+    <t t-name="connect_telnyx.voice_advisory" owl="1">
+        <t t-set="signal" t-value="state.capture.voice"/>
+        <div t-if="signal == 'fake'" role="alert" class="alert alert-warning mx-2 mt-1 mb-0 py-2 small">
+            <strong><i class="fa fa-shield me-1"/>Possible synthetic voice</strong>
+            <div>Verify sensitive requests independently. This result can be wrong.</div>
+        </div>
+        <div t-else="" role="status" class="text-muted text-center small px-2 pt-1">
+            <t t-if="signal == 'pending'">Checking remote speech…</t>
+            <t t-elif="signal == 'real'">No alert. Identity is unverified.</t>
+            <t t-elif="signal == 'silence_timeout'">Not enough speech for a check.</t>
+            <t t-else="">Voice check unavailable.</t>
+        </div>
     </t>
 
     <t t-name="connect_telnyx.capture" owl="1">

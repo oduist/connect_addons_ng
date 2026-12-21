@@ -26,19 +26,23 @@
                 <header>
                     <button name="action_call_with_assistant" type="object"
                             string="Call with Assistant" class="btn-primary"
-                            invisible="not sid"/>
+                            groups="connect.group_admin" invisible="not sid"/>
+                    <button name="%(action_telnyx_scheduled_call)d" type="action" string="Schedule"
+                            context="{'default_assistant_id': id}" groups="connect.group_admin" invisible="not sid"/>
+                    <button name="action_refresh_versions" type="object" string="Versions"
+                            groups="connect.group_admin" invisible="not sid"/>
                     <button name="action_push_to_telnyx" type="object"
-                            string="Push to Telnyx"/>
+                            groups="connect.group_admin" string="Push to Telnyx"/>
                     <button name="create_extension" type="object"
-                            string="Create Extension"/>
+                            groups="connect.group_admin" string="Create Extension"/>
                     <button name="action_rotate_tool_token" type="object"
-                            string="Rotate Tool Token"/>
+                            groups="connect.group_admin" string="Rotate Tool Token"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
                         <h1><field name="name" placeholder="Assistant name..."/></h1>
                     </div>
-                    <group>
+                    <group groups="connect.group_admin">
                         <group string="Telnyx">
                             <field name="sid"/>
                             <field name="version_id"/>
@@ -65,7 +69,7 @@
                             <field name="transcription_language"/>
                         </group>
                     </group>
-                    <notebook>
+                    <notebook groups="connect.group_admin">
                         <page string="Agent" name="agent">
                             <group>
                                 <field name="description"/>
@@ -92,11 +96,36 @@
                                            invisible="receptionist_mode != 'company'"
                                            required="transfer_enabled and receptionist_mode == 'company'"/>
                                     <field name="check_registration_before_transfer"
-                                           invisible="not transfer_enabled"/>
+                                           invisible="not transfer_enabled or keypad_acceptance"/>
                                     <field name="warm_transfer_instructions"
-                                           invisible="not transfer_enabled"/>
+                                           invisible="not transfer_enabled or keypad_acceptance"/>
                                     <field name="warm_transfer_message_delay_ms"
+                                           invisible="not transfer_enabled or keypad_acceptance"/>
+                                    <field name="require_transfer_acceptance" readonly="keypad_acceptance"
                                            invisible="not transfer_enabled"/>
+                                    <field name="keypad_acceptance"
+                                           invisible="not transfer_enabled or not require_transfer_acceptance"/>
+                                    <div class="text-muted" colspan="2"
+                                         invisible="not transfer_enabled or not keypad_acceptance">
+                                        On incoming calls, the assistant stays with the caller.
+                                        A registered web phone rings for up to 15 seconds.
+                                        Press 1 to accept or 2 to decline. The invitation and
+                                        two-person conference may incur extra charges.
+                                    </div>
+                                    <field name="transfer_acceptance_timeout"
+                                           invisible="not transfer_enabled or not require_transfer_acceptance or keypad_acceptance"/>
+                                    <button name="action_check_transfer_acceptance" type="object"
+                                            string="Check deployed acceptance" class="btn-secondary" colspan="2"
+                                            groups="connect.group_admin"
+                                            invisible="not transfer_enabled or not require_transfer_acceptance"/>
+                                    <div class="alert alert-warning mb-0" role="alert" colspan="2"
+                                         groups="connect.group_admin"
+                                         invisible="not transfer_enabled or not require_transfer_acceptance or keypad_acceptance">
+                                        <strong>Test caller audio before going live.</strong>
+                                        A transcript can show an AI reply while the caller hears silence.
+                                        Check both directions after acceptance. After refusal or timeout,
+                                        confirm the caller hears the assistant again.
+                                    </div>
                                 </group>
                                 <group string="SIP / WebRTC Extension">
                                     <field name="domain"/>
@@ -111,6 +140,17 @@
                                 <field name="time_limit_secs"/>
                                 <field name="user_idle_timeout_secs"/>
                                 <field name="record_calls"/>
+                                <field name="recording_redaction" invisible="not record_calls and recording_redaction in [False, 'off']"/>
+                                <div colspan="2" class="alert alert-warning" role="alert"
+                                     invisible="not recording_redaction or recording_redaction == 'off'">
+                                    Paid English-only filtering. Choose fixed English and English speech recognition.
+                                    Use a dedicated voice assistant. Clear the workflow, remove specialists and disable
+                                    delegation, intake, memory and live briefings.
+                                    Odoo skips conversation content, audio copies, briefings and tools that write notes.
+                                    Publish and test the assistant before routing calls.
+                                </div>
+                                <field name="live_briefing" groups="connect.group_admin"
+                                       invisible="not transfer_enabled or not record_calls"/>
                                 <field name="memory_enabled"
                                        invisible="receptionist_mode == 'personal' and share_for_unanswered_calls"/>
                             </group>
@@ -125,7 +165,15 @@
                         </page>
                         <page string="Odoo Tools" name="odoo_tools">
                             <group>
+                                <field name="structured_intake" groups="connect.group_admin"/>
+                                <field name="collect_quality" groups="connect.group_admin"/>
                                 <field name="enable_contact_tools"/>
+                                <field name="callback_employee" groups="connect.group_admin"
+                                       options="{'no_create': True}"/>
+                                <div colspan="2" class="text-muted" groups="connect.group_admin">
+                                    Choose an operator to assign confirmed callbacks. For missed calls,
+                                    the original recipient gets the task. This never dials automatically.
+                                </div>
                                 <field name="enable_crm_tools"
                                        help="Published only when Connect CRM is installed."/>
                                 <field name="enable_helpdesk_tools"

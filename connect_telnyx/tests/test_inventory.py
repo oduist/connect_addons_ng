@@ -42,7 +42,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
         if path == 'whoami':
             return {'data': {'organization_id': 'org-inventory'}}
         rows = self.remote[path]
-        return {'data': rows, 'meta': {'total_pages': 1, 'total_results': len(rows)}}
+        return {'data': rows, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(rows)}}
 
     def test_upgrade_clears_only_the_unreviewed_sync_default(self):
         for binding, expected in ((False, False), (self.settings._telnyx_installation_key(), True)):
@@ -58,6 +58,10 @@ class TestTelnyxInventory(TelnyxTestCommon):
 
     def test_preview_authorize_and_sync_are_distinct(self):
         self.config.set_param(BINDING, False)
+        self.settings.set_param('telnyx_verify_channels', 'sms_whatsapp_call')
+        self.settings.set_param('telnyx_lookup_access', 'admin')
+        self.settings.set_param('telnyx_lookup_cnam', True)
+        self.settings.set_param('telnyx_allow_reservations', True)
         self.settings.set_param('telnyx_allow_orders', True)
         self.settings.set_param('telnyx_auto_sync', True)
         self.settings.set_param('telnyx_monitor_account', True)
@@ -70,8 +74,12 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.assertEqual(row['before'], row['after'])
             self.assertEqual(row['action'], 'Ignored')
             self.settings.telnyx_confirm_sync(review['when'], review['signature'], 'authorize')
+            self.assertEqual(self.settings.get_param('telnyx_verify_channels'), 'sms')
             sync.assert_not_called()
             self.assertFalse(self.settings.get_param('telnyx_allow_orders'))
+            self.assertFalse(self.settings.get_param('telnyx_allow_reservations'))
+            self.assertEqual(self.settings.get_param('telnyx_lookup_access'), 'off')
+            self.assertFalse(self.settings.get_param('telnyx_lookup_cnam'))
             self.assertFalse(self.settings.get_param('telnyx_auto_sync'))
             self.assertFalse(self.settings.get_param('telnyx_monitor_account'))
             review = self.settings.telnyx_review_sync()
@@ -92,7 +100,7 @@ class TestTelnyxInventory(TelnyxTestCommon):
 
     def test_incomplete_inventory_never_applied(self):
         with patch.object(type(self.settings), '_telnyx_api_request',
-                          return_value={'data': [], 'meta': {'total_pages': 1, 'total_results': 10}}):
+                          return_value={'data': [], 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': 10}}):
             with self.assertRaises(UserError):
                 self.settings._telnyx_inventory('phone_numbers')
         with patch.object(type(self.settings), '_telnyx_api_request',
@@ -131,26 +139,93 @@ class TestTelnyxInventory(TelnyxTestCommon):
             self.numbers.with_user(self.employee.user).sync()
         self.settings.set_param('telnyx_auto_sync', True)
         with patch.object(type(self.settings), 'get_telnyx_client') as client:
+            with self.assertRaises(AccessError):
+                reader.env['connect.telnyx.outgoing_callerid'].sync()
             self.number.write({'destination': 'user', 'user': self.employee.id})
             self.number.write({'closed_message': 'Closed'})
             client.assert_not_called()
 
+    def test_routing_is_unavailable_through_rpc(self):
+        from odoo import release
+        if release.version_info[0] >= 19:
+            from odoo.service.model import get_public_method
+
+        targets = {
+            'connect.settings': ['get_telnyx_client', 'get_telnyx_external_call_route'],
+            'connect.telnyx.texml': ['render', 'render_texml', 'create_telnyx_app'],
+            'connect.telnyx.ai_assistant': ['render'],
+            'connect.telnyx.domain': ['route_call', 'originate_external_call'],
+            'connect.telnyx.number': ['route_call', 'render_inbound', 'render'],
+            'connect.telnyx.callflow': ['gather_action', 'on_call_action', 'render'],
+            'connect.telnyx.exten': ['render'],
+            'connect.telnyx.mailbox': ['render'],
+            'connect.telnyx.queue': ['render', 'on_call_action'],
+            'connect.telnyx.ring_group': ['render', 'on_call_action'],
+            'connect.user': ['telnyx_render', 'telnyx_on_call_action', 'get_user_by_telnyx_uri'],
+            'connect.call': ['telnyx_on_call_action', 'on_telnyx_vm_recording_status'],
+            'connect.channel': ['telnyx_connect_notify'],
+            'connect.recording': ['telnyx_attach_ai_audio'],
+            'connect.message': ['telnyx_client_send'],
+            'connect.telnyx.whatsapp_sender': ['chatter_post'],
+            'connect.telnyx.rcs_agent': ['chatter_post'],
+        }
+        for model, names in targets.items():
+            record = self.env[model].with_user(self.employee.user)
+            for method in names:
+                with self.subTest(model=model, method=method):
+                    if release.version_info[0] >= 19:
+                        with self.assertRaises(AccessError):
+                            get_public_method(record, method)
+                    else:
+                        self.assertTrue(getattr(getattr(record, method), '_api_private', False))
+
     def test_archival_preserves_ignored_and_reactivation(self):
-        client = Mock()
-        item = SimpleNamespace(id='first', phone_number=self.number.phone_number, customer_reference='First')
-        with patch.object(type(self.settings), 'get_telnyx_client', return_value=client), \
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier), \
+                patch.object(type(self.settings), 'get_telnyx_client'), \
                 patch.object(type(self.numbers), 'update_telnyx_number') as update:
-            client.phone_numbers.list.return_value = []
+            self.remote['phone_numbers'] = []
             self.numbers.sudo().sync()
             self.assertFalse(self.number.active)
             self.assertTrue(self.ignored.active)
             self.assertTrue(self.number.exists())
-            client.phone_numbers.list.return_value = [item]
+            self.remote['phone_numbers'] = [{'id': 'first', 'phone_number': self.number.phone_number}]
             with self.assertRaises(ValidationError):
                 self.numbers.sudo().with_context(telnyx_reviewed_numbers=()).sync()
             self.numbers.sudo().sync()
             self.assertTrue(self.number.active)
             update.assert_called_once()
+
+    def test_incomplete_or_changed_numbers_keep_routes_and_caller_ids(self):
+        callers = self.env['connect.telnyx.outgoing_callerid'].sudo()
+        caller = callers.create({'number': self.number.phone_number, 'sid': 'first', 'friendly_name': 'Saved'})
+        reviewed = (('first', caller.number), ('ignored', self.ignored.phone_number))
+        first = {'id': 'first', 'phone_number': caller.number, 'customer_reference': 'Changed'}
+        for rows, total in (([], 1), ([first], 2), ([first], 1),
+                            ([first, dict(first, id='second')], 2),
+                            ([first, {'id': 'ignored', 'phone_number': None}], 2)):
+            response = {'data': rows, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': total}}
+            with self.subTest(rows=rows, total=total), patch.object(
+                    type(self.settings), '_telnyx_api_request', return_value=response), patch.object(
+                    type(self.numbers), 'update_telnyx_number') as update:
+                for model in (self.numbers.sudo(), callers):
+                    with self.assertRaises(UserError):
+                        model.with_context(telnyx_reviewed_numbers=reviewed).sync()
+                update.assert_not_called()
+                self.assertTrue(self.number.active)
+                self.assertTrue(caller.exists())
+                self.assertEqual(caller.friendly_name, 'Saved')
+
+    def test_caller_id_sync_checks_every_page_before_removing_stale_numbers(self):
+        callers = self.env['connect.telnyx.outgoing_callerid'].sudo()
+        stale = callers.create({'number': '+12025550006', 'sid': 'gone', 'friendly_name': 'Stale'})
+        rows = self.remote['phone_numbers']
+        reviewed = tuple((item['id'], item['phone_number']) for item in rows)
+        pages = [{'data': [row], 'meta': {'page_number': i, 'page_size': 1, 'total_pages': 2, 'total_results': 2}}
+                 for i, row in enumerate(rows, 1)]
+        with patch.object(type(self.settings), '_telnyx_api_request', side_effect=pages):
+            callers.with_context(telnyx_reviewed_numbers=reviewed).sync()
+        self.assertFalse(stale.exists())
+        self.assertEqual(set(callers.search([]).mapped('number')), {phone for sid, phone in reviewed})
 
     def test_profile_changes_follow_the_reviewed_messaging_capabilities(self):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier):

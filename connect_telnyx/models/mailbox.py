@@ -108,6 +108,7 @@ class Mailbox(models.Model):
         action['display_name'] = self.name
         return action
 
+    @api.private
     def render(self, request=None, params=None):
         """Freeze the destination before asking the provider to start recording."""
         self.ensure_one()
@@ -136,6 +137,7 @@ class Mailbox(models.Model):
         base = self.env['connect.settings'].sudo().get_param('api_url')
         response.record(maxLength=self.max_seconds, finishOnKey='#', playBeep=True,
                         action=urljoin(base, 'telnyx/webhook/callaction'), method='POST',
+                        **self.env['connect.settings']._record_attributes(),
                         recordingStatusCallback=urljoin(base, 'telnyx/webhook/vm_recordingstatus'),
                         recordingStatusCallbackMethod='POST')
         response.hangup()

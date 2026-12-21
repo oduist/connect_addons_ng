@@ -513,9 +513,9 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         for call, channel in [(other_call, other_channel), (self.call, self.channel)]:
             payload = {'call_control_id': channel.sid, 'assistant_id': self.assistant.sid,
                        'conversation_id': 'conversation-' + channel.sid}
-            self.assertEqual(call.telnyx_link_ai_conversation(payload), call)
-            self.assertEqual(call.telnyx_link_ai_conversation(payload), call)
-        self.assertFalse(other_call.telnyx_link_ai_conversation(dict(
+            self.assertEqual(call._telnyx_link_ai_conversation(payload), call)
+            self.assertEqual(call._telnyx_link_ai_conversation(payload), call)
+        self.assertFalse(other_call._telnyx_link_ai_conversation(dict(
             payload, call_control_id=other_channel.sid)))
         self.assertFalse(other_call._telnyx_find_ai_call({
             'id': self.call.telnyx_ai_conversation_id, 'metadata': {'call_control_id': other_channel.sid},
@@ -692,6 +692,12 @@ class TestTelnyxRouting(TelnyxTestCommon):
             'friendly_name': 'Default',
             'is_default': True,
         })
+        personal = self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550004444', 'friendly_name': 'Personal',
+        })
+        self.user.with_context(skip_telnyx_sync=True).write({
+            'telnyx_outgoing_callerid': personal.id, 'record_calls': True,
+        })
         request = self._request(
             To='+15550009999', Called=False, Caller=False,
             From='{}@sip.telnyx.eu'.format(
@@ -701,6 +707,7 @@ class TestTelnyxRouting(TelnyxTestCommon):
         with patch.object(type(self.env['connect.call']),
                           '_on_telnyx_call_status', autospec=True):
             result = str(self.env['connect.telnyx.domain'].route_call(request))
+        self.assertIn('callerId="{}"'.format(personal.number), result)
         self.assertIn('record="record-from-answer"', result)
         self.assertIn('recordingStatusCallback=', result)
 

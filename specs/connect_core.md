@@ -37,6 +37,11 @@ module can implement the abstract `connect.message.send()` contract.
 
 ## Models (connect/models/)
 
+`shared_defaults.install_column_defaults(model, names)` mirrors an
+explicit provider list of literal ORM defaults on the shared user and
+settings tables. It runs from provider initializers to support inserts
+with a partially loaded registry (ADR-031). It never rewrites data.
+
 ### 1. settings.py - `connect.settings` (singleton)
 
 Singleton settings model for the Connect module. Uses `get_param()`/`set_param()` pattern
@@ -289,7 +294,7 @@ Order: `create_date DESC`
 | Method | Description |
 |--------|-------------|
 | `_compute_name()` | Display name from numbers |
-| `_compute_direction()` | Abstract - determines direction by checking sender_user/status. Integration modules override to check provider-specific number ownership. |
+| `_compute_direction()` | Check sender and received status first, then consult `_owned_message_addresses()` once per batch. Adapters chain the address sets. Recompute on sender, status or source number changes. |
 | `_compute_direction_display()` | Arrow icon based on direction |
 | `_compute_status_display()` | Status badge icon |
 | `_compute_ref()` | Reference to linked business record |
@@ -298,7 +303,13 @@ Order: `create_date DESC`
 | `_reference_models()` | Dynamic selection of reference models |
 | `get_receive_message_values()` | Parse incoming webhook params into field values |
 | `send(recipient, body, res_id=None, res_model=None, outgoing_callerid=None, **kwargs)` | Messaging dispatcher terminal (mirror of `originate_call()`). Provider modules override: each handles the message when `connect.settings._get_message_provider()` returns its key, otherwise falls through to `super()`. The core base raises a `UserError` when no provider can handle the message. |
-| `action_retry()` | Retry failed message - calls `self.env['connect.message'].send()` |
+| `action_retry()` | Provider dispatch for failed messages. Selected adapters call the chained `_check_retry_provider(provider)` on the batch before sending. Core enforces ledger read access. |
+
+`composer_numbers` resolves the selected provider and reads its numbers
+through the caller's ORM permissions. `composer_recipient` formats the
+editable number in the source record's country and does not restore a
+cleared single recipient. `_check_composer_provider` validates the chosen
+sender again at submission. The form and delivery remain in each adapter.
 
 **Important:** The core `send()` only dispatches — the actual transport is
 implemented by messaging provider modules (`connect_twilio`, `connect_bird`).
@@ -663,7 +674,7 @@ validated RS256 against a public key stored in
 | `update_license_status(raise_exc=True)` | Call the license server `/license/v1/check`, store token/registration number and per-module prices/versions |
 | `action_update_license_status()` | Button wrapper reporting the outcome as a notification |
 | `buy_all_licenses()` / `buy_licenses(module_list)` | `/license/v1/buy` — returns an `act_url` to the payment link |
-| `get_oduist_license_banner()` | Banner payload for the frontend systray item (trial_expired > trial_active > demo) |
+| `get_oduist_license_banner()` | Banner payload for the frontend systray item (trial_expired > trial_active > demo). The compact label uses the same winning module, remaining days and severity as the full message. |
 
 ### 14. ir_module_module.py - inherits `ir.module.module`
 
@@ -873,7 +884,7 @@ Core owns the provider-agnostic phone-widget pieces that read the shared
 ledger, so they are defined once instead of being copy-pasted per provider
 (`web.assets_backend`):
 
-- `components/license_banner/` — license banner systray item.
+- `components/license_banner/` — keyboard-accessible license button. Uses `compact_message` below 992 px and the full `message` for the title and accessible name.
 - `components/calls/` — shared **Calls history tab** (`Calls` / `CallDetail`,
   templates `connect.calls` / `connect.call_detail`). Provider phone panels
   import it (`import {Calls} from "@connect/components/calls/calls"`) and mount

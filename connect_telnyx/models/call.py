@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
 import re
 
@@ -9,6 +8,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
+from .ai_results import split_insights
 from .texml_response import VoiceResponse
 from .schedule import HOURS, ROUTES
 from .utils import DIAL_OUTCOMES, find_partner_matches, format_telnyx_debug_payload
@@ -32,6 +32,9 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     telnyx_logged = fields.Boolean(copy=False, readonly=True)
+    telnyx_attempt_at = fields.Datetime(
+        'Attempted at', copy=False, readonly=True,
+        help='Start time reported by Telnyx for a scheduled assistant call.')
     telnyx_hours_state = fields.Selection(
         HOURS, string='Working hours decision', readonly=True, copy=False, index=True,
         help='First closed branch or, if all were open, the last schedule checked.')
@@ -62,12 +65,12 @@ class Call(models.Model):
 
     @api.depends('status', 'answered_user', 'telnyx_logged', 'telnyx_call_sid',
                  'telnyx_ai_conversation_id', 'telnyx_voicemail_recording_id', 'telnyx_mailbox_received',
-                 'channels.sid', 'channels.telnyx_forward_status', 'telnyx_route_reason',
-                 'telnyx_attempt_ids.outcome', 'telnyx_delivery_state')
+                 'channels.sid', 'channels.telnyx_forward_status', 'channels.telnyx_hosted', 'telnyx_route_reason',
+                 'telnyx_attempt_ids.outcome', 'telnyx_delivery_state', 'telnyx_keypad_state')
     def _compute_telnyx_result(self):
         for call in self:
             # Older TeXML calls can predate the adapter flag and price collection.
-            transfers = call.channels.filtered('telnyx_forward_status').sorted('id')
+            transfers = call.channels.filtered(lambda ch: ch.telnyx_forward_status and not ch.telnyx_hosted).sorted('id')
             if not (call.telnyx_logged or call.telnyx_call_sid or transfers
                     or call.telnyx_ai_conversation_id or call.telnyx_voicemail_recording_id
                     or call.telnyx_mailbox_received or call.telnyx_route_reason or call.telnyx_attempt_ids
@@ -75,6 +78,8 @@ class Call(models.Model):
                 result = False
             elif call.status not in CALL_END_STATUSES:
                 result = 'active'
+            elif call.telnyx_keypad_state in ('connected', 'ended'):
+                result = 'transferred'
             elif transfers and transfers[-1].telnyx_forward_status in ('answered', 'returned'):
                 result = ('transferred' if transfers[-1].telnyx_forward_status == 'answered'
                           else 'returned')
@@ -111,6 +116,15 @@ class Call(models.Model):
     )
     telnyx_ai_fallback_user = fields.Many2one('connect.user', readonly=True, copy=False)
     telnyx_ai_fallback_company = fields.Many2one('res.company', readonly=True, copy=False)
+
+    @api.depends_context('tz')
+    @api.depends('status', 'direction', 'create_date', 'telnyx_attempt_at')
+    def _get_name(self):
+        super()._get_name()
+        for call in self.filtered('telnyx_attempt_at'):
+            when = fields.Datetime.context_timestamp(call, call.telnyx_attempt_at)
+            call.name = '%s outbound AI call at %s' % (
+                (call.status or '').capitalize(), fields.Datetime.to_string(when))
 
     @api.model
     def _telnyx_call_for_sid(self, sid):
@@ -153,6 +167,7 @@ class Call(models.Model):
         return self.partner.filtered(lambda rec: rec.company_id == self.telnyx_ai_fallback_company)
 
     @api.model
+    @api.private
     def telnyx_on_call_action(self, params):
         debug(
             self,
@@ -238,18 +253,22 @@ class Call(models.Model):
         return matches if len(matches) == 1 else partners.browse()
 
     @api.model
-    def _telnyx_company_event(self, channel):
+    def _telnyx_company_event(self, channel, *, byon_company=None):
         """Snapshot DID, device or document ownership once, at call creation."""
         existing = channel.call or channel.parent_channel.call
         company = existing._telnyx_route_company()
         if not existing and not channel.parent_sid:
             if channel.caller_pbx_user:
                 company = channel.telnyx_origin_company_id
+            elif byon_company and channel.technical_direction == 'inbound' and self._telnyx_signed_event():
+                company = byon_company
             elif channel.called and (channel.technical_direction == 'inbound' or (
                     not channel.technical_direction and channel.status in CALL_END_STATUSES
                     and not channel.called_pbx_user and self._telnyx_signed_event())):
-                number = self.env['connect.telnyx.number'].sudo().search([
-                    ('phone_number', '=', channel.called)], limit=1)
+                number = self.env['connect.telnyx.number'].sudo().with_context(active_test=True).search([
+                    ('phone_number', '=', channel.called)], limit=2)
+                if len(number) > 1:
+                    return self, channel
                 if channel.technical_direction == 'inbound':
                     company = number.routing_company_id
                 elif number.routing_company_id:
@@ -283,11 +302,21 @@ class Call(models.Model):
         return scoped, channel
 
     @api.model
-    def _on_telnyx_call_status(self, params):
+    def _on_telnyx_call_status(self, params, *, byon_company=None):
         """Telnyx TeXML webhook adapter: map params, delegate to core."""
         self = self.sudo()
+        error_data = None
+        if params.get('ErrorCode'):
+            error_data = {
+                'error_code': params.get('ErrorCode'),
+                'error_message': params.get('ErrorMessage'),
+            }
+        if params.get('CallStatus') in ('conversation_created', 'conversation_ended'):
+            return self._on_telnyx_ai_lifecycle(
+                params, error_data or self._telnyx_ai_conversation_error(params))
+
         # Channel processing via Telnyx adapter → core
-        channel = self.env['connect.channel']._on_telnyx_call_status(params)
+        channel = self.env['connect.channel']._on_telnyx_call_status(params, byon=bool(byon_company))
         if not channel:
             logger.error('No channel returned from _on_telnyx_call_status!')
             return False
@@ -298,22 +327,14 @@ class Call(models.Model):
             # Attach the child once the parent appears. Do not invent a second call.
             return False
 
-        # Extract Telnyx-specific error data
-        error_data = None
-        if params.get('ErrorCode'):
-            error_data = {
-                'error_code': params.get('ErrorCode'),
-                'error_message': params.get('ErrorMessage'),
-            }
-        else:
-            error_data = self._telnyx_ai_conversation_error(params)
-
         # Core call processing
-        self, channel = self._telnyx_company_event(channel)
+        self, channel = self._telnyx_company_event(channel, byon_company=byon_company)
         call_id = self.process_call_event(channel, error_data)
         if channel.call and not channel.call.telnyx_logged:
             channel.call.telnyx_logged = True
         if channel.call and not channel.parent_channel:
+            if not channel.parent_sid:
+                channel._wa_mark_inbound_line()
             if channel.call.telnyx_call_sid != channel.sid:
                 channel.call.telnyx_call_sid = channel.sid
             waiting = self.env['connect.channel'].search([
@@ -330,6 +351,15 @@ class Call(models.Model):
 
         if channel.call and channel.call.telnyx_queue_id:
             channel.call._queue_channel_update(channel)
+
+        if (channel.parent_channel and params.get('CallStatus') in ('in-progress', 'completed')
+                and self._telnyx_signed_event()):
+            channel._confirm_telnyx_employee_transfer()
+
+        if (params.get('CallStatus') == 'in-progress' and channel.parent_channel
+                and channel.parent_channel.telnyx_voice_session and self._telnyx_signed_event()):
+            channel.parent_channel._consult_lock()
+            channel.parent_channel._voice_answered(channel)
 
         conversation_id = params.get('ConversationId')
         if channel.call and conversation_id and channel.call._telnyx_accepts_conversation(conversation_id):
@@ -357,16 +387,20 @@ class Call(models.Model):
 
         # Error notification to caller
         if error_data and channel.call:
-            user = channel.caller_user or channel.call.caller_user
-            if channel.call.direction == 'outgoing' and user:
-                self.env['connect.settings'].connect_notify(
-                    notify_uid=user.id,
-                    title="Call Error",
-                    message=error_data.get('error_message') or '',
-                    warning=True,
-                )
+            self._notify_telnyx_error(channel, error_data)
 
         return call_id
+
+    @api.model
+    def _notify_telnyx_error(self, channel, error_data):
+        user = channel.caller_user or channel.call.caller_user
+        if channel.call.direction == 'outgoing' and user:
+            self.env['connect.settings'].connect_notify(
+                notify_uid=user.id,
+                title="Call Error",
+                message=error_data.get('error_message') or '',
+                warning=True,
+            )
 
     @api.model
     def _telnyx_ai_conversation_error(self, params):
@@ -402,6 +436,7 @@ class Call(models.Model):
         return {'error_code': reason, 'error_message': message}
 
     @api.model
+    @api.private
     def on_telnyx_vm_recording_status(self, params):
         if not (self.env.su or self.env.uid == self.env.ref('connect.user_connect_webhook').id
                 or self.env.user.has_group('connect.group_admin')):
@@ -413,6 +448,9 @@ class Call(models.Model):
         channel = self.env['connect.channel'].sudo().search(
             [('sid', '=', params.get('CallSid'))], limit=1) if params.get('CallSid') else None
         if channel and channel.call:
+            if ((channel.call._redaction_scope() or self.env['connect.settings']._redaction())
+                    and not channel.call._telnyx_signed_event()):
+                return True
             if channel.call.telnyx_mailbox_id:
                 channel.call._handle_mailbox_callback(params)
                 return True
@@ -461,7 +499,7 @@ class Call(models.Model):
         ], limit=1)
 
     @api.model
-    def telnyx_link_ai_conversation(self, payload):
+    def _telnyx_link_ai_conversation(self, payload):
         """Link the assistant initialization event to the TeXML call ledger."""
         self = self.sudo()
         assistant_sid = payload.get('assistant_id')
@@ -474,7 +512,8 @@ class Call(models.Model):
             [('sid', '=', assistant_sid)], limit=1)
         call = self._telnyx_call_for_sid(call_control_id)
         if call:
-            if (not assistant or (call.telnyx_ai_assistant and assistant != call.telnyx_ai_assistant)
+            if (not assistant or call._telnyx_ai_closed()
+                    or (call.telnyx_ai_assistant and assistant != call.telnyx_ai_assistant)
                     or (call.telnyx_ai_fallback_company and (
                         not call.telnyx_ai_fallback_user or not call.telnyx_ai_assistant))
                     or (conversation_id and not call._telnyx_accepts_conversation(conversation_id))):
@@ -502,14 +541,10 @@ class Call(models.Model):
         return '\n'.join(lines)
 
     @api.model
-    def _telnyx_ai_summary(self, insights):
-        for batch in reversed(insights or []):
-            for insight in batch.get('conversation_insights') or []:
-                result = insight.get('result')
-                if result:
-                    return result if isinstance(result, str) else json.dumps(
-                        result, ensure_ascii=False)
-        return ''
+    def _telnyx_ai_results(self, items):
+        settings = self.env['connect.settings'].sudo()
+        return split_insights(items, settings.get_param('telnyx_ai_summary_insight_id'),
+                              settings.get_param('telnyx_intake_insight_id'))
 
     @api.model
     def _telnyx_find_ai_call(self, conversation):
@@ -534,7 +569,7 @@ class Call(models.Model):
         return self.browse()
 
     @api.model
-    def _telnyx_sync_ai_conversation(self, conversation, summary=None):
+    def _telnyx_sync_ai_conversation(self, conversation, summary=None, intake=None):
         settings = self.env['connect.settings']
         conversation_id = conversation.get('id')
         if not conversation_id:
@@ -550,6 +585,10 @@ class Call(models.Model):
                     and metadata['assistant_id'] != call.telnyx_ai_assistant.sid):
                 return False
             assistant = call.telnyx_ai_assistant
+        protected = call._redaction_scope() or (assistant and assistant._redaction())
+        if protected:
+            channel = call.channels.filtered(lambda row: row.sid == metadata.get('call_control_id'))[:1]
+            return call._restricted_ai_result(assistant, conversation_id, channel, protected)
         messages_response = settings._telnyx_api_request(
             'GET', 'ai/conversations/{}/messages'.format(conversation_id)
         )
@@ -566,7 +605,11 @@ class Call(models.Model):
                 logger.warning('Could not fetch Telnyx insights for conversation %s', conversation_id)
             else:
                 insights = insights_response.get('data', insights_response)
-                summary = self._telnyx_ai_summary(insights if isinstance(insights, list) else [])
+                if isinstance(insights, list):
+                    items = (item for batch in reversed(insights) if isinstance(batch, dict)
+                             for item in (batch.get('conversation_insights') or []))
+                    summary, extracted = self._telnyx_ai_results(items)
+                    intake = intake or extracted
         transcript = self._telnyx_ai_transcript(messages)
         channel = call.channels.filtered(
             lambda rec: rec.sid == metadata.get('call_control_id'))[:1]
@@ -612,7 +655,7 @@ class Call(models.Model):
                 skip_transcription=True
             ).create(vals)
         if (
-            call.status in (*CALL_END_STATUSES, 'conversation_ended')
+            (call.telnyx_ai_ended_at or call.status in (*CALL_END_STATUSES, 'conversation_ended'))
             and not recording.summary
             and not recording.transcription_pending
             and not recording.transcription_error
@@ -633,6 +676,8 @@ class Call(models.Model):
             'telnyx_ai_conversation_id': conversation_id,
             'telnyx_ai_last_sync_at': fields.Datetime.now(),
         })
+        if intake and assistant.structured_intake and metadata.get('assistant_id') == assistant.sid:
+            recording._apply_telnyx_intake(intake)
         return recording
 
     @api.model
@@ -662,27 +707,30 @@ class Call(models.Model):
             or payload.get('insights')
             or []
         )
-        summary = ''
-        for item in insight_items:
-            if item.get('result'):
-                result = item['result']
-                summary = result if isinstance(result, str) else json.dumps(
-                    result, ensure_ascii=False)
-                break
+        summary, intake = self._telnyx_ai_results(insight_items)
         conversation_response = self.env[
             'connect.settings'
         ]._telnyx_api_request(
             'GET', 'ai/conversations/{}'.format(conversation_id)
         )
         conversation = conversation_response.get('data', conversation_response)
+        if conversation.get('id') != conversation_id:
+            return False
+        if call_control_id:
+            call = self._telnyx_find_ai_call(conversation)
+            if not call or call_control_id not in call.channels.mapped('sid'):
+                return False
         return self._telnyx_sync_ai_conversation(
-            conversation, summary=summary or None)
+            conversation, summary=summary or None, intake=intake)
 
     @api.model
     def telnyx_sync_ai_conversations_batch(self, limit=50):
+        if not (self.env.su or self.env.user.has_group('connect.group_admin')):
+            raise AccessError('Only Connect administrators can synchronize assistant conversations.')
         settings = self.env['connect.settings'].sudo()
         if not settings.get_param('telnyx_api_key') or settings._telnyx_binding_state() != 'ready':
             return False
+        self.env['connect.telnyx.scheduled_call']._sync_due()
         response = settings._telnyx_api_request(
             'GET', 'ai/conversations', params={
                 'metadata->telnyx_conversation_channel': 'eq.phone_call',
@@ -694,7 +742,11 @@ class Call(models.Model):
             return False
         for conversation in conversations:
             try:
-                self._telnyx_sync_ai_conversation(conversation)
+                with self.env.cr.savepoint():
+                    recording = self._telnyx_sync_ai_conversation(conversation)
+                if recording and recording.call.telnyx_ai_assistant.collect_quality:
+                    with self.env.cr.savepoint():
+                        recording.call._telnyx_read_quality()
             except Exception:
                 logger.exception(
                     'Cannot sync Telnyx AI conversation %s',

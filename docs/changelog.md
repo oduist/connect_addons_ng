@@ -22,6 +22,50 @@ from the changes themselves rather than from commit subjects. Work nobody
 outside the repository would notice — refactoring, formatting, tests, CI,
 version bumps, repository moves — is deliberately left out.
 
+## Unreleased
+
+### Added
+
+- **connect_telnyx** — Use AI Gather in a call flow to collect typed
+  answers and choose the next step. A confirmed human callback creates an
+  assigned phone activity. Scheduled assistant calls and SMS have their own
+  approval, retry and cancellation controls.
+- **connect_telnyx** — Review structured intake and call quality, test
+  a pinned assistant version in web chat and choose whether to send a
+  fraction of live traffic to a passing version.
+- **connect_telnyx** — Give voice assistants approved answers and route
+  callers to a specialist or a person. Staff can take over assigned
+  WhatsApp and RCS conversations, reply and hand them back to the assistant.
+- **connect_telnyx** — Use optional live captions on eligible calls and
+  check web phone quality. Assigned supervisors can request to listen,
+  coach or join. The employee must approve each request.
+- **connect_telnyx** — Review number transfers, sender profiles, SMS
+  opt-outs and account alerts in Odoo. Administrators can check which
+  assignments a sync would change before applying it.
+- **connect_crm_telnyx** — Review what the caller requested, including the
+  quantity and requested date, on the linked opportunity. Private calls
+  stay out of the panel.
+- **connect_calendar_telnyx** — Offer appointments over the phone using
+  Connect working hours and the employee's actual calendar. A confirmed
+  visit creates a private meeting. Employees can move their own appointments.
+- **connect_crm_telnyx_product** — Preview product cards or a carousel
+  before sending by RCS. Review the customer's choice on the opportunity.
+- **connect_sale_telnyx** and **connect_sale_stock_telnyx** — Answer
+  questions about public list prices and availability during a call.
+  A signed-in buyer can approve one order or delivery status check
+  from the customer portal.
+
+### Fixed
+
+- **connect_telnyx** — A missing Number Calls application can be restored
+  during an authorized click-to-call. Incomplete carrier lists no longer
+  remove local senders, templates or caller IDs.
+- **connect_telnyx** — Assistant settings stay private to administrators.
+  Manual messages respect access to the linked document. WhatsApp
+  free-form replies require a recent inbound message on the same line.
+- **connect_twilio** — When several providers are installed, the SMS
+  composer respects the selected provider and sender.
+
 ## 2026-10
 
 ### Changed

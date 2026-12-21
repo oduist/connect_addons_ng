@@ -30,6 +30,10 @@
                             <field name="timeout"/>
                             <field name="my_timeout" invisible="strategy != 'ordered' or not my_timeout"/>
                             <field name="record_calls"/>
+                            <field name="supervisors" widget="many2many_tags" groups="connect.group_admin"
+                                   options="{'no_create':True,'no_open':True}"
+                                   domain="[('telnyx_client_enabled','=',True), ('telnyx_practice','=',False)]"
+                                   placeholder="No supervision"/>
                             <field name="fallback_exten" placeholder="Hang up"/>
                         </group>
                         <group string="Working Hours">

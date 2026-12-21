@@ -193,6 +193,8 @@ class Directory(models.Model):
     @api.model
     def telnyx_number_card(self, number, partner_id=None, country=None):
         practice = self._telnyx_operator().telnyx_practice
+        settings = self.env['connect.settings'].sudo()
+        verify = bool(settings.get_param('telnyx_verify_documents'))
         number = self._telnyx_normal_number(number, country)
         if number.startswith('*'):
             raise ValidationError('Enter a phone number to see its history.')
@@ -212,6 +214,8 @@ class Directory(models.Model):
             'partner': {'id': partner.id, 'name': partner.display_name} if partner else False,
             'create': not partner and partners.has_access('create'),
             'practice': practice,
+            'verifyDocuments': verify,
+            'verifyChannels': settings._verification_channels() if verify else [],
             'mail': bool(not practice and partner and partner.email
                          and self.env['mail.compose.message'].has_access('create')),
             'sms': bool(not practice and partner and self.env['sms.composer'].has_access('create')),
@@ -229,6 +233,8 @@ class Directory(models.Model):
         unavailable = self.env._('This action is no longer available for the selected contact.')
         if type(partner_id) is not int or not isinstance(key, str) or type(create) is not bool:
             raise AccessError(unavailable)
+        if not create and self.env['connect.settings'].sudo().get_param('telnyx_verify_documents'):
+            raise AccessError('Ask the caller to confirm their phone before opening this record.')
         partner = self.env['res.partner'].search([('id', '=', partner_id)], limit=1)
         docs = partner._connect_contact_documents(key, create_only=create) if partner else []
         if len(docs) != 1:

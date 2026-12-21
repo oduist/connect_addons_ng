@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onWillStart, useExternalListener, useRef, useState } from "@odoo/owl"
+import { Component, onMounted, onWillStart, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
@@ -10,6 +10,7 @@ import { SelectCreateDialog } from "@web/views/view_dialogs/select_create_dialog
 import { useSetupAction } from "@web/search/action_hook"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { arrange, connector, HEAD, newNode, ports, removeNode, ROW, WIDTH } from "./layout"
+import { previewInputs, sampleKey } from "./preview"
 
 const clone = value => JSON.parse(JSON.stringify(value))
 const clamp = (n, min, max) => Math.min(Math.max(min, n), max)
@@ -24,17 +25,20 @@ export class FlowDesigner extends Component {
         this.dialog = useService("dialog")
         this.notify = useService("notification")
         this.canvas = useRef("canvas")
+        this.trace = useRef("trace")
+        this.examples = useRef("examples")
         this.flowId = this.props.action.params.flow_id
         this.state = useState({
             graph: [], layout: {}, labels: {}, versions: [], models: {}, issues: [], path: [],
             selectedId: "start", zoom: 1, pending: false, dirty: false, history: false,
-            link: null, preview: false, inputs: {}, at: "", checked: false, serial: 0,
+            link: null, preview: false, inputs: {}, samples: {}, raw: {}, at: "", checked: false, serial: 0,
             back: 0, forward: 0, palette: false, inspector: false, filter: "", notice: "",
         })
         this.types = {
             start: [_t("Start"), "play", "green"],
             schedule: [_t("Schedule"), "calendar", "blue"],
             sound: [_t("Sound"), "volume-up", "teal"],
+            ai_gather: [_t("AI Gather"), "comments", "ochre"],
             menu: [_t("IVR menu"), "th", "blue"],
             employee: [_t("Employee"), "user", "purple"],
             contact: [_t("Contact"), "address-book", "purple"],
@@ -49,16 +53,20 @@ export class FlowDesigner extends Component {
             hangup: [_t("Hang up"), "stop", "red"],
         }
         this.sections = [
-            [_t("Routing"), ["schedule", "sound", "menu"]],
+            [_t("Routing"), ["schedule", "sound", "menu", "ai_gather"]],
             [_t("Destinations"), ["employee", "contact", "extension", "group", "queue", "number", "mailbox"]],
             [_t("Other"), ["texml", "ai", "form", "hangup"]],
         ]
         this.text = {
             next: _t("Next"), open: _t("Open"), closed: _t("Closed"), invalid: _t("Invalid input"),
+            matched: _t("Match"), collected: _t("Collected"), incomplete: _t("Incomplete"),
             silence: _t("Silence"), timeout: _t("Timeout"), overflow: _t("Overflow"),
         }
         onWillStart(() => this.reload())
         onMounted(() => this.fit(false))
+        useEffect(() => {
+            if (this.state.path.length) this.trace.el?.scrollIntoView({block: "start"})
+        }, () => [this.state.path])
         useExternalListener(window, "pointermove", e => this.move(e))
         useExternalListener(window, "pointerup", () => this.finishDrag())
         useExternalListener(window, "pointercancel", () => this.finishDrag())
@@ -124,7 +132,7 @@ export class FlowDesigner extends Component {
     title(node) { return this.types[node.type][0] }
     subtitle(node) {
         if (this.state.labels[node.id]) return this.state.labels[node.id]
-        if (node.type === "menu" && node.prompt) return node.prompt
+        if (["menu", "ai_gather"].includes(node.type) && node.prompt) return node.prompt
         if (node.type === "number" && node.number) return node.number
         if (node.type === "start") return this.state.name
         if (node.type === "form") return _t("Run existing settings")
@@ -132,9 +140,25 @@ export class FlowDesigner extends Component {
         if (!this.state.editable) return _t("Published")
         return _t("Choose a destination")
     }
-    display(node) {
+    stepLabel(node) {
         const order = this.state.graph.findIndex(n => n.id === node.id) + 1
-        return order + ". " + this.title(node) + (this.state.labels[node.id] ? " · " + this.state.labels[node.id] : "")
+        return order + ". " + this.title(node)
+    }
+    display(node) {
+        const description = this.state.labels[node.id] || (this.state.editable && node.prompt)
+        const brief = description && description.length > 52 ? description.slice(0, 51) + "…" : description
+        return this.stepLabel(node) + (brief ? " · " + brief : "")
+    }
+    sampleKey(node, field) { return sampleKey(node, field) }
+    clearTrace() {
+        if (this.state.path.length) this.state.path = []
+    }
+    editSamples() {
+        this.examples.el?.scrollIntoView({block: "start"})
+    }
+    resetPreview() {
+        const inputs = Object.fromEntries(this.state.graph.filter(n => n.type === "queue").map(n => [n.id, "timeout"]))
+        Object.assign(this.state, {inputs, samples: {}, raw: {}, at: "", path: []})
     }
     versionLabel(v) {
         return "v" + v.number + " · " + formatDateTime(deserializeDateTime(v.date)) +
@@ -181,8 +205,8 @@ export class FlowDesigner extends Component {
         Object.assign(this.state, {
             ...data, history, labels: data.labels || {}, layout: {...arrange(data.graph), ...data.layout},
             back: 0, forward: 0, dirty: false, issues: [], path: [], link: null, preview: false, checked: false, notice: "",
-            inputs: Object.fromEntries(data.graph.filter(n => n.type === "queue").map(n => [n.id, "timeout"])),
         })
+        this.resetPreview()
         this.state.selectedId = this.node(old) ? old : "start"
         this.undoStack = []
         this.redoStack = []
@@ -230,7 +254,7 @@ export class FlowDesigner extends Component {
     async check(preview = false) {
         const s = this.state
         const at = s.at ? new Date(s.at).toISOString().slice(0, 19).replace("T", " ") : false
-        const result = await this.rpc("designer_preview", s.graph, s.layout, s.inputs, at)
+        const result = await this.rpc("designer_preview", s.graph, s.layout, preview ? previewInputs(s) : {}, at)
         Object.assign(s, {issues: result.issues, path: preview ? result.path : [], checked: true, notice: ""})
         if (s.issues.length) {
             s.preview = false
@@ -330,6 +354,28 @@ export class FlowDesigner extends Component {
         if (!this.editing || value === this.current[field]) return
         this.change()
         this.current[field] = value
+    }
+    gatherMatch(value) {
+        this.change()
+        this.current.match = value
+        if (!value) {
+            this.current.equals = ""
+            delete this.current.exits.matched
+        }
+    }
+    gatherAnswer(index, key, value) {
+        this.change()
+        const node = this.current, item = node.answers[index]
+        const selected = node.match && item.name === node.match
+        if (key) item[key] = value
+        else node.answers.splice(index, 1)
+        if (selected) {
+            node.match = key && item.type === "string" ? item.name : ""
+            if (!node.match) {
+                node.equals = ""
+                delete node.exits.matched
+            }
+        }
     }
     choice(index, field, value) {
         this.change()

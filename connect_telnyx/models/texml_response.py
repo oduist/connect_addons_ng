@@ -129,6 +129,10 @@ class Connect(TeXML):
 
 
 def pretty_xml(content):
+    # Keep custom connector parameters out of Connect debug, even on a
+    # malformed template where the pretty printer would echo the input.
+    if re.search(r'<\s*(?:[\w.-]+:)?Pay(?:[\s/>]|$)', str(content), re.IGNORECASE):
+        return '[payment instructions omitted]'
     content = re.sub(r'media_sig=[a-f0-9]{64}', 'media_sig=REDACTED', str(content))
     try:
         dom = parseString(str(content))

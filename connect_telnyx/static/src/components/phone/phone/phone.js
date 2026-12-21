@@ -1,10 +1,16 @@
 /** @odoo-module **/
 "use strict"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
-import {PhoneLines} from "./lines"
+import {microphoneConstraints, PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
+import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
+import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
 import {PracticePhone} from "./practice"
 import {PhoneChecks} from "./checks"
+import {Participants} from "./participants"
+import {forgetRoom, runRoomCommand, watchRoom} from "./hosted"
+import {answerWithApproval, checkSupervision, isCoachInvite, forgetSupervision, respondToSupervision} from "./supervision"
+import {ConfirmationDialog} from "@web/core/confirmation_dialog/confirmation_dialog"
 import {MiniPhone} from "./mini"
 import {startPhoneTabs} from "./tab_controls"
 import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
@@ -84,8 +90,10 @@ export class Phone extends Component {
         }
         this.title = 'Connect Phone'
         this.state = useState({
+            briefing: null,
             remote: null, remoteElapsed: "", controlledBy: "",
             health: {
+                audio: null,
                 role: "connecting",
                 online: navigator.onLine, busy: false, retrying: false, status: "connecting",
                 label: _t("Connecting"), detail: "",
@@ -114,6 +122,8 @@ export class Phone extends Component {
             secondNumber: '',
             choices: [],
             hasConsultation: false,
+            roomStage: null,
+            assistance: null,
             canComplete: false,
             handoff: false,
             isDialingPanel: false,
@@ -183,6 +193,15 @@ export class Phone extends Component {
         this.choosingDevice = false
         this.action = useService('action')
         this.notification = useService("notification")
+        const notices = useService("bus_service")
+        const refreshAssistance = () => {
+            for (const line of this.lines.lines.values()) checkSupervision(this, line)
+        }
+        notices.subscribe("connect_telnyx.supervision", refreshAssistance)
+        useExternalListener(document, "visibilitychange", () => {
+            if (!document.hidden) refreshAssistance()
+        })
+        onWillUnmount(() => notices.unsubscribe("connect_telnyx.supervision", refreshAssistance))
 
         this.notify = (message, {title = 'Connect', sticky = null, type = 'info'}) => {
             if (sticky === null) {
@@ -218,10 +237,16 @@ export class Phone extends Component {
 
         useExternalListener(window, "online", () => this._onBrowserOnline())
         useExternalListener(window, "offline", () => {
+            if (this.state.briefing?.live) closeBriefing(this)
             this.state.health.online = false
             if (!this.practice) this._health("offline")
         })
+        useExternalListener(document, "visibilitychange", () => {
+            if (document.hidden && this.state.briefing?.live) closeBriefing(this)
+        })
         onPatched(() => {
+            if (this.state.briefing?.live && (!this.canShowCaptions ||
+                    !this.state.isDisplay || !this.state.isDialingPanel)) closeBriefing(this)
             this.mini.sync()
             this.peers?.publish()
         })
@@ -241,7 +266,7 @@ export class Phone extends Component {
         onWillStart(async () => {
             if (!this.practice) {
                 try {
-                    await loadJS('/connect_telnyx/static/src/lib/telnyx-webrtc.js')
+                    await loadJS('/connect_telnyx/static/src/lib/telnyx-webrtc.js?v=2.29.0')
                 } catch {
                     this._health("error", _t("Unable to load the phone software. Check the network and reload."))
                 }
@@ -308,7 +333,27 @@ export class Phone extends Component {
         })
     }
 
+    get canShowCaptions() {
+        return !this.practice && !this.state.isHeld && Boolean(captionKey(this.session))
+    }
+
+    get canShowBriefing() {
+        const line = this.session
+        return this.practice ? line?.accepted && line.incoming && !line.ended : Boolean(briefingKey(line))
+    }
+
+    _toggleBriefing() {
+        if (this.state.briefing) return closeBriefing(this)
+        if (this.canShowCaptions) return showCaptions(this)
+        return showBriefing(this, [
+            {role: "user", text: _t("I need a repair appointment for my bike.")},
+            {role: "assistant", text: _t("What needs fixing?")},
+            {role: "user", text: _t("The front brake. Could I bring it in on Friday?")},
+        ])
+    }
+
     _leavePhone() {
+        closeBriefing(this)
         clearTimeout(this.registrationTimer)
         clearTimeout(this.recoveryTimer)
         clearInterval(this.peerClock)
@@ -417,6 +462,9 @@ export class Phone extends Component {
         this.state.isDisplay = false
         this.dialog.add(PhoneChecks, {
             health: this.state.health, practice: this.practice,
+            network: () => networkCheck(this),
+            saveQuality: Boolean(this.props.token_data.saveQuality),
+            micFilter: this.props.token_data.micFilter,
             incoming: () => {
                 if (!this.practice || this.session) return
                 if (this.peers.owner) this.userAgent.incoming()
@@ -664,7 +712,9 @@ export class Phone extends Component {
                     clearTimeout(line.answerTimeout)
                     line.accepted = true
                     line.started = Date.now()
-                    watchRecording(this, line)
+                    startQuality(this, line)
+                    if (!isCoachInvite(line)) watchRecording(this, line)
+                    checkSupervision(this, line)
                     if (line === this.session) {
                         this.state.inIncoming = false
                         this.state.phone_status = this.status.accepted
@@ -683,19 +733,35 @@ export class Phone extends Component {
         }
     }
 
+    _respondToSupervisor(action) {
+        return respondToSupervision(this, action)
+    }
+
+    supervisionUnconfirmed() {
+        this.notification.add(_t("Could not confirm the change. Check the supervision notice."), {type: "warning"})
+    }
+
+    supervisorAnswerUnavailable() {
+        this.notification.add(_t("Could not confirm employee approval. The call was not answered."), {type: "warning"})
+    }
+
     _showLines() {
         const second = this.lines.other
+        this.state.roomStage = this.session?.room?.stage || null
+        this.state.assistance = this.session?.assistance || null
         this.state.otherLine = second ? {
             number: second.number, waiting: !second.accepted, elapsed: second.elapsed,
             recording: second.capture?.state === "on",
         } : null
         this.state.hasConsultation = Boolean(second && this.consultation)
         this.state.canForward = Boolean(this.session?.accepted && this.session.incoming &&
-                                        this.session.sid && !second)
+                                        this.session.sid && !isCoachInvite(this.session) && !second)
     }
 
     _activate(line) {
         if (!this.lines.select(line)) return false
+        showLineQuality(this, line)
+        closeBriefing(this)
         this.destroyCallCounter()
         Object.assign(this.state, {
             isContactList: false, isForward: false, isTransfer: false,
@@ -715,6 +781,10 @@ export class Phone extends Component {
     _finishLine(line) {
         const active = this.session === line
         if (!this.lines.remove(line)) return
+        forgetSupervision(this, line)
+        forgetRoom(line)
+        if (active) showLineQuality(this, null)
+        void finishQuality(this, line)
         this.desktopAlert?.close()
         if (!this.state.handoff) this._forgetConsultation()
         if (!active) {
@@ -740,13 +810,15 @@ export class Phone extends Component {
         const next = this.lines.other
         if (!next || this.state.handoff) return
         return withHeldLine(this, async () => {
-            if (next !== this.lines.other || !this._activate(next)) return
-            if (next.accepted) {
-                if (next.held) await toggleHold(this)
-                else syncHold(this, next, false)
-            } else {
-                this._onClickAcceptIncoming()
+            if (next !== this.lines.other) return
+            if (!next.accepted) {
+                return answerWithApproval(this, next, () => {
+                    if (next === this.lines.other && this._activate(next)) this._answerLine(next)
+                })
             }
+            if (!this._activate(next)) return
+            if (next.held) await toggleHold(this)
+            else syncHold(this, next, false)
         })
     }
 
@@ -772,6 +844,47 @@ export class Phone extends Component {
                 id: 'p' + c.id, name: c.name, exten_number: c.phone_sanitized,
             }))).slice(0, 3)
         }
+    }
+
+    _confirmConference() {
+        const first = this.session
+        if (!this.props.token_data.hostConference || !first?.incoming || !first.sid ||
+            first.ended || this.practice || this.lines.other || this.state.switchPending) return
+        this.dialog.add(ConfirmationDialog, {
+            title: _t("Start conference"),
+            body: _t("Move the caller into a conference? Let them know first. Recording rules still apply. Telnyx may charge for the room and invitations."),
+            confirmLabel: _t("Start conference"),
+            confirm: () => {
+                if (first === this.session && !first.ended && !this.lines.other) return this._startConference(first)
+            },
+        })
+    }
+
+    _startConference(first) {
+        return withHeldLine(this, async () => {
+            try {
+                const code = await this.orm.call("connect.channel", "telnyx_prepare_conference", [first.sid])
+                if (first !== this.session || !first.held || first.ended || this.lines.other) return
+                if (!/^\*97\*[0-9]{15}$/.test(code || "")) {
+                    this.notifyError(_t("This line is no longer available for a conference."))
+                    return
+                }
+                const room = {payload: {channel_sid: first.sid, code}, stage: "waiting", deadline: Date.now() + 48000}
+                this.makeCall({phone: _t("Conference"), code, room})
+                if (this.session?.room === room) watchRoom(this, this.session)
+            } catch (error) {
+                this.notifyError(error.data?.message || _t("Could not start the conference."))
+            }
+        })
+    }
+
+    _participants() {
+        const line = this.session
+        const room = line?.room
+        if (!room || line.ended || line.held || room.close) return
+        room.close = this.dialog.add(Participants, {
+            perform: (...args) => runRoomCommand(this, line, room, ...args),
+        }, {onClose: () => { room.close = null }})
     }
 
     _dialSecond(number) {
@@ -908,8 +1021,9 @@ export class Phone extends Component {
         } else {
             this.state.isDisplayLastState = this.state.isDisplay
             this._activate(line)
-            if (line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
+            if (!isCoachInvite(line) && line.headers.get('autoAnswer') === 'yes') this._onClickAcceptIncoming()
         }
+        if (isCoachInvite(line)) checkSupervision(this, line)
         // A webhook may see contacts hidden from this employee.
         if (!this.practice) this._resolveCaller(line)
     }
@@ -960,16 +1074,19 @@ export class Phone extends Component {
             ? 'sip:' + route + '@' + this.sipDomain : route
         try {
             const call = this.userAgent.newCall({
-                destinationNumber: destination, audio: true, video: false,
+                destinationNumber: destination, audio: microphoneConstraints(this.props.token_data.micFilter), video: false,
                 remoteElement: this.lines.nextAudioId(),
+                ...(props.voiceTicket && {customHeaders: [{name: "X-Connect-Voice", value: props.voiceTicket}]}),
             })
             const line = this.lines.attach(call, phone)
+            if (line && props.room) line.room = props.room
+            if (line && props.voiceTicket) line.voiceRequested = true
             if (!line || !this._activate(line)) {
                 if (line) this.lines.remove(line)
                 call.hangup()
                 return
             }
-            this._resolveCaller(line)
+            if (!line.room) this._resolveCaller(line)
         } catch (error) {
             this.notifyError(this.getTelnyxErrorMessage(error))
             if (!this.session) this.endCall()
@@ -989,6 +1106,7 @@ export class Phone extends Component {
     }
 
     async endCall() {
+        closeBriefing(this)
         this.state.health.busy = false
         this.state.controlledBy = ""
         this.state.capture = null
@@ -996,6 +1114,8 @@ export class Phone extends Component {
         this.state.holdPending = false
         this.state.forwardPending = false
         this.state.canForward = false
+        this.state.roomStage = null
+        this.state.assistance = null
         this.state.inCall = false
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
@@ -1155,6 +1275,55 @@ export class Phone extends Component {
 
     _onClickMakeCall() {
         return this._dialInput(false)
+    }
+
+    get canCheckVoice() {
+        return Boolean(this.props.token_data.voiceCheck && this.peers.owner && !this.practice &&
+            !this.session && !this.state.remote && !this.state.switchPending && !this.state.handoff &&
+            !this.choosingDevice && !this.state.inIncoming && this.sipRegistered)
+    }
+
+    async _callWithVoiceCheck() {
+        const input = this.state.phoneNumber
+        if (!this.canCheckVoice || !input || this.state.pendingNumber) return
+        this.state.pendingNumber = true
+        try {
+            const number = await this.orm.call("connect.user", "telnyx_normal_number", [input, this.state.country])
+            if (!this.canCheckVoice || input !== this.state.phoneNumber) return
+            if (!/^\+[1-9]\d{6,14}$/.test(number)) {
+                this.notification.add(_t("Use an external number with a country code."), {type: "warning"})
+                return
+            }
+            this.dialog.add(ConfirmationDialog, {
+                title: _t("Call %s with a voice check?", number),
+                body: _t("Confirm you have permission for Telnyx to analyze the other person's speech. Charges may apply. The call continues even if the check is unavailable. The result cannot confirm identity."),
+                confirmLabel: _t("I have permission, call"),
+                confirm: () => this._confirmVoiceCheck(input, number),
+            })
+        } catch (error) {
+            this.notification.add(error.data?.message || _t("Check the number and try again."), {type: "warning"})
+        } finally {
+            this.state.pendingNumber = false
+        }
+    }
+
+    async _confirmVoiceCheck(input, number) {
+        if (!this.canCheckVoice || input !== this.state.phoneNumber || this.state.pendingNumber) return
+        this.state.pendingNumber = true
+        try {
+            const voiceTicket = await this.orm.call("connect.user", "telnyx_request_voice_check", [number, true])
+            if (!voiceTicket || !this.canCheckVoice || input !== this.state.phoneNumber) return
+            this.state.isContactList = false
+            this.state.isDisplayLastState = this.state.isDisplay
+            this.state.callPhoneNumber = number
+            this.makeCall({phone: number, voiceTicket})
+            if (this.session && input === this.state.phoneNumber) {
+                this.state.phoneNumber = ""
+                this.phoneInput.el.value = ""
+            }
+        } finally {
+            this.state.pendingNumber = false
+        }
     }
 
     async _dialInput(choose) {
@@ -1334,6 +1503,11 @@ export class Phone extends Component {
     _onClickAcceptIncoming() {
         if (!this.session || !this.state.inIncoming) return
         const line = this.session
+        return answerWithApproval(this, line, () => this._answerLine(line))
+    }
+
+    _answerLine(line) {
+        if (this.session !== line || !this.state.inIncoming || line.ended || line.accepted) return
         this.state.inIncoming = false
         this.state.phone_status = this.status.connecting
         const failed = () => {
@@ -1342,7 +1516,7 @@ export class Phone extends Component {
             this._disconnect(line)
         }
         line.answerTimeout = setTimeout(failed, 10000)
-        line.accept(this.lines.other).catch(failed)
+        line.accept(this.lines.other, this.props.token_data.micFilter).catch(failed)
     }
 
     _onClickRejectIncoming() {

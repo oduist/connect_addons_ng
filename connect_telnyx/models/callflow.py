@@ -180,6 +180,7 @@ class CallFlow(models.Model):
                 'telnyx/webhook/callflow/{}/gather'.format(rec.id))
 
     @api.model
+    @api.private
     def gather_action(self, flow_id, request):
         flow = self.sudo().browse(flow_id).exists()
         response = VoiceResponse()
@@ -279,6 +280,7 @@ class CallFlow(models.Model):
                     selected_flows.append(callflow.id)
         return uris
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         version = self.sudo().published_version_id
@@ -397,6 +399,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
+                    **self.env['connect.settings']._record_attributes(),
                     recordingStatusCallback=urljoin(api_url, 'telnyx/webhook/vm_recordingstatus'))
             else:
                 response.say('This callflow has no actions! Goodbye!')
@@ -450,6 +453,7 @@ class CallFlow(models.Model):
             'telnyx_system_voice', TELNYX_SYSTEM_VOICE_DEFAULT)
 
     @api.model
+    @api.private
     def on_call_action(self, flow_id, request):
         response = VoiceResponse()
         if dial_outcome(request):
@@ -466,6 +470,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
+                    **self.env['connect.settings']._record_attributes(),
                     recordingStatusCallback=record_status_url)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')

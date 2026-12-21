@@ -27,8 +27,51 @@
                 <p t-elif="health.role === 'window'" class="text-muted">Keep this window open while on a call.</p>
                 <p t-elif="health.role === 'single'" class="text-muted">This browser cannot share phone controls across tabs. Use one tab.</p>
                 <hr/>
+                <t t-if="!props.practice and ['owner', 'window', 'single'].includes(health.role)">
+                    <h5>Network</h5>
+                    <t t-if="health.busy">
+                        <div t-if="health.audio" class="row g-2">
+                            <div class="col-6"><small class="d-block text-muted">Estimated MOS</small>
+                                <b t-out="health.audio.mos || '—'"/>
+                            </div>
+                            <div class="col-6"><small class="d-block text-muted">Packet loss</small>
+                                <b><t t-out="health.audio.loss"/>%</b>
+                            </div>
+                            <div class="col-6"><small class="d-block text-muted">Mean jitter</small>
+                                <b t-out="health.audio.jitter === null ? '—' : health.audio.jitter + ' ms'"/>
+                            </div>
+                            <div class="col-6"><small class="d-block text-muted">Mean round trip</small>
+                                <b t-out="health.audio.rtt === null ? '—' : health.audio.rtt + ' ms'"/>
+                            </div>
+                        </div>
+                        <p t-else="" class="text-muted">Waiting for audio statistics on this line.</p>
+                        <small class="d-block mt-2" t-if="props.saveQuality">Numeric reports are enabled for verified calls.</small>
+                        <small class="d-block mt-2" t-else="">These figures stay in this tab.</small>
+                    </t>
+                    <t t-else="">
+                        <p class="mb-2">Measure the connection to Telnyx without making a call. Audio may use a different route.</p>
+                        <button class="btn btn-outline-primary" t-on-click="testNetwork"
+                                t-att-disabled="state.testing or health.retrying or !health.online or health.status !== 'ready'">
+                            <t t-if="state.testing">Testing…</t><t t-else="">Test network</t>
+                        </button>
+                        <p class="mt-2 mb-0" role="status" t-if="state.speed">
+                            Upload <b t-out="state.speed.up"/> kbps · Download <b t-out="state.speed.down"/> kbps
+                        </p>
+                        <p class="text-muted mt-2 mb-0" role="status" t-if="state.testFailed">
+                            No result. Check the phone connection and retry in ten seconds.
+                        </p>
+                    </t>
+                    <hr/>
+                </t>
                 <h5>Audio</h5>
                 <p>The check measures input locally. No audio is stored or sent.</p>
+                <p class="mb-2">
+                    Microphone noise suppression ·
+                    <t t-if="props.micFilter === 'on'">Prefer on</t>
+                    <t t-elif="props.micFilter === 'off'">Prefer off</t>
+                    <t t-else="">Browser default</t>
+                    <small t-if="state.noise" class="d-block text-muted">Measured setting · <t t-esc="state.noise"/></small>
+                </p>
                 <div class="d-flex flex-wrap gap-2">
                     <button class="btn btn-primary" t-att-disabled="state.checking or health.busy"
                             t-on-click="testMicrophone">Test microphone</button>

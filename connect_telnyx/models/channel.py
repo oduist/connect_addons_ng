@@ -37,6 +37,7 @@ class Channel(models.Model):
         """Replace the caller's TeXML while the operator still owns the bridge."""
         channel = self._telnyx_operator_leg(payload)
         channel._consult_lock()
+        self.env['connect.telnyx.supervision']._check_transfer(channel)
         parent = channel.parent_channel
         number = str(payload.get('number') or '').strip()
         target = channel._transfer_employee(number)
@@ -107,14 +108,35 @@ class Channel(models.Model):
             'answered' if params.get('DialCallStatus') == 'completed' else 'ended')
         return response
 
+    def _confirm_telnyx_employee_transfer(self):
+        """A caller-first hangup can omit the final Dial action entirely."""
+        self.ensure_one()
+        parent = self.parent_channel
+        if (not parent or parent.parent_channel or self.parent_sid != parent.sid
+                or not self.call or self.call != parent.call or self.call.direction != 'incoming'
+                or self.status not in ('in-progress', 'completed') or not self.called_pbx_user
+                or not self.telnyx_capture_verified or not parent.telnyx_capture_verified):
+            return
+        pending = self.call.channels.filtered(lambda leg: (
+            leg.parent_channel == parent and leg.id < self.id and leg.telnyx_capture_verified
+            and leg.telnyx_forward_status == 'requested' and leg.telnyx_forward_to
+            and not leg.telnyx_hosted and leg.telnyx_consult_stage not in ('waiting', 'joining', 'uncertain')))
+        if len(pending) != 1 or pending._transfer_employee(pending.telnyx_forward_to) != self.called_pbx_user:
+            return
+        pending._consult_lock()
+        if pending.telnyx_forward_status == 'requested':
+            pending.telnyx_forward_status = 'answered'
+
     @api.model
-    def _on_telnyx_call_status(self, params):
+    def _on_telnyx_call_status(self, params, *, byon=False):
         """Telnyx TeXML webhook adapter: map params and delegate to core."""
         debug(
             self,
             'On channel status: %s' % format_telnyx_debug_payload(params),
         )
         generic = self._map_telnyx_params(params)
+        if byon and self.env['connect.call']._telnyx_signed_event():
+            generic['call_type'] = 'whatsapp'
         current = self.sudo().search([('sid', '=', generic['sid'])], limit=1)
         status = generic['status']
         progress = {'queued': 0, 'initiated': 1, 'ringing': 2, 'in-progress': 3}
@@ -182,6 +204,7 @@ class Channel(models.Model):
             'parent_sid': params.get('ParentCallSid') or existing.parent_sid,
         }
 
+    @api.private
     def telnyx_connect_notify(
         self, title='Connect', sticky=False, warning=False
     ):

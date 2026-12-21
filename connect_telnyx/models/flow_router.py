@@ -3,9 +3,12 @@ import logging
 import secrets
 from urllib.parse import urljoin
 
-from odoo import api, fields, models
+from markupsafe import Markup
+
+from odoo import api, fields, models, tools
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .ai_gather import answer_card, gather_port, gather_texml, gather_values
 from .flow_graph import RESOURCES
 from .flow_version import ADMIN, VERSION
 from .queue_agent import SIGNED_DOMAIN
@@ -14,6 +17,23 @@ from .schedule import check_schedule
 from .texml_response import Dial, Gather, VoiceResponse
 
 _logger = logging.getLogger(__name__)
+
+
+def _origin_stamp(parent, request, keys):
+    values = tuple((name, request.get(name)) for name in keys)
+    return tools.hmac(parent.sudo().env, 'connect.telnyx.flow.origin', (parent.id, values))
+
+
+def _gather_origin_matches(parent, request, cursor):
+    # SIP callers may be mapped to an extension on the ledger. Compare
+    # against the signed form that entered the graph, never a display name.
+    origin = cursor.get('origin')
+    if not origin or request.get('ParentCallSid'):
+        return False
+    if any(alias in request and request[alias] != request.get(name)
+           for alias, name in (('Caller', 'From'), ('Called', 'To'))):
+        return False
+    return secrets.compare_digest(origin['stamp'], _origin_stamp(parent, request, origin['keys']))
 
 
 def menu_port(node, request):
@@ -36,6 +56,24 @@ class RoutedCall(models.Model):
     telnyx_flow_version = fields.Many2one(VERSION, readonly=True, copy=False,
                                           ondelete='set null', groups=ADMIN, index=True)
     telnyx_flow_cursor = fields.Json(groups=ADMIN, readonly=True, copy=False)
+
+    telnyx_gather_data = fields.Json(groups=ADMIN, readonly=True, copy=False)
+    telnyx_gather_summary = fields.Html('AI Gather answers', groups=ADMIN, compute='_gather_summary')
+
+    @api.depends('telnyx_gather_data', 'telnyx_flow_version')
+    @api.depends_context('uid', 'allowed_company_ids', 'lang')
+    def _gather_summary(self):
+        for call in self:
+            answers = call.telnyx_gather_data
+            if not isinstance(answers, dict) or not answers:
+                call.telnyx_gather_summary = False
+                continue
+            version = call.telnyx_flow_version._filtered_access('read')
+            nodes = {n['id']: n for n in version.graph or [] if n['type'] == 'ai_gather'}
+            positions = {n['id']: i for i, n in enumerate(version.graph or [], 1)}
+            call.telnyx_gather_summary = Markup('').join(
+                answer_card(key, values, nodes.get(key), version, positions)
+                for key, values in answers.items() if isinstance(values, dict) and values)
 
     def _flow_lock(self):
         self.ensure_one()
@@ -73,10 +111,18 @@ class RoutedCall(models.Model):
             return hangup()
         nodes = {n['id']: n for n in version.graph}
         node = nodes.get(cursor['node'])
-        if not node or node['type'] not in ('menu', 'sound'):
+        if not node or node['type'] not in ('menu', 'sound', 'ai_gather'):
             return hangup()
         attempt = cursor['attempt']
-        if node['type'] == 'menu':
+        if node['type'] == 'ai_gather':
+            if not _gather_origin_matches(parent, request, cursor):
+                return hangup()
+            values = (gather_values(node, request.get('Base64Result'), encoded=True)
+                      if request.get('Status') == 'valid' else {})
+            port = gather_port(node, values)
+            if values and node.get('retain'):
+                call.telnyx_gather_data = {**(call.telnyx_gather_data or {}), node['id']: values}
+        elif node['type'] == 'menu':
             port = menu_port(node, request)
             if port in ('silence', 'invalid') and attempt < node.get('attempts', 1):
                 return version._run(parent, request, node['id'], attempt=attempt + 1, retry=port)
@@ -124,9 +170,18 @@ class FlowRouting(models.Model):
                 or call._telnyx_dial_ended(parent.sid)):
             return hangup()
         clean = {k: v for k, v in request.items() if not k.startswith('Dial')
-                 and k not in ('Digits', 'SpeechResult', 'step', 'attempt', 'silence')}
+                 and k not in ('Digits', 'SpeechResult', 'step', 'attempt', 'silence',
+                               'Base64Result', 'Base64MessageHistory', 'Status')}
         clean.setdefault('From', parent.caller)
-        path = list((call.telnyx_flow_cursor or {}).get('path', []))
+        previous = call.telnyx_flow_cursor or {}
+        path = list(previous.get('path', []))
+        origin = previous.get('origin')
+        if not previous and any(node['type'] == 'ai_gather' for node in self.graph):
+            entry = dict(From=request.get('From') or request.get('Caller') or parent.caller,
+                         To=request.get('To') or request.get('Called') or parent.called,
+                         AccountSid=request.get('AccountSid'), ConnectionId=request.get('ConnectionId'))
+            keys = [name for name, value in entry.items() if value]
+            origin = {'keys': keys, 'stamp': _origin_stamp(parent, entry, keys)}
         for _ in range(len(nodes)):
             node = nodes.get(key)
             if not node or len(path) >= 800:
@@ -147,13 +202,15 @@ class FlowRouting(models.Model):
                 continue
 
             cursor = {'node': key, 'parent': parent.id, 'attempt': attempt, 'path': path}
-            if kind in ('menu', 'sound'):
+            if origin and kind in ('menu', 'sound', 'ai_gather', 'queue'):
+                cursor['origin'] = origin
+            if kind in ('menu', 'sound', 'ai_gather'):
                 cursor['token'] = secrets.token_urlsafe(20)
             elif kind == 'queue':
                 cursor['queue'] = target.id
             call.telnyx_flow_cursor = cursor
 
-            if kind in ('menu', 'sound'):
+            if kind in ('menu', 'sound', 'ai_gather'):
                 return self._prompt(node, target, cursor['token'], retry)
             if kind == 'form':
                 return flow._render_form(clean)
@@ -171,6 +228,8 @@ class FlowRouting(models.Model):
         flow = self.flow_id
         base = self.env['connect.settings'].get_param('api_url')
         url = urljoin(base, 'telnyx/webhook/flow/' + token)
+        if node['type'] == 'ai_gather':
+            return gather_texml(node, url)
         voice = flow._get_say_voice()
         response = VoiceResponse()
         if retry:
@@ -235,6 +294,8 @@ class DesignerPreview(models.Model):
                 target = self.env[VERSION]._resolve(node, self)
                 opened, _prompt = check_schedule(target, node, now)
                 port = 'open' if opened else 'closed'
+            elif kind == 'ai_gather':
+                port = gather_port(node, gather_values(node, inputs.get(key)))
             elif kind == 'menu':
                 value = str(inputs.get(key) or '')
                 port = menu_port(node, {'Digits': value, 'SpeechResult': value})

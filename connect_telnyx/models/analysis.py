@@ -4,7 +4,7 @@ from odoo.exceptions import AccessError, UserError
 
 ADMIN = 'connect.group_admin'
 INTERNAL = object()
-PROTECTED = {'telnyx_analysis_restricted', 'telnyx_analysis_requested', 'telnyx_media_purged'}
+PROTECTED = {'telnyx_redaction_scope', 'telnyx_intake', 'telnyx_analysis_restricted', 'telnyx_analysis_requested', 'telnyx_media_purged'}
 
 
 class AnalysisSettings(models.Model):
@@ -39,6 +39,8 @@ class RecordingAnalysis(models.Model):
 
     def _telnyx_analysis_mode(self):
         self.ensure_one()
+        if self.telnyx_redaction_scope:
+            return 'off'
         settings = self.env['connect.settings'].sudo().with_company(self.company_id or self.env.company)
         if settings._telnyx_binding_state() in ('disabled', 'moved'):
             return 'off'
@@ -62,7 +64,15 @@ class RecordingAnalysis(models.Model):
                             break
                 private = self.env['connect.settings'].sudo().with_company(company).get_param(
                     'telnyx_private_analysis')
-                vals = dict(vals, telnyx_analysis_restricted=bool(private),
+                call = self.env['connect.call'].sudo().browse(vals.get('call') or [])
+                scope = call._redaction_scope()
+                if not scope and vals.get('source') != 'telnyx-ai':
+                    scope = self.env['connect.settings']._redaction()
+                if scope:
+                    vals = dict(vals, transcript=False, summary=False, transcription_pending=False,
+                                transcription_error=False, recording_attachment=False, recording_filename=False,
+                                media_url=False)
+                vals = dict(vals, telnyx_analysis_restricted=bool(private or scope), telnyx_redaction_scope=scope,
                             telnyx_analysis_requested=False, telnyx_media_purged=False)
             prepared.append(vals)
         return super().create(prepared)
@@ -70,6 +80,10 @@ class RecordingAnalysis(models.Model):
     def write(self, vals):
         if PROTECTED.intersection(vals) and self.env.context.get('telnyx_analysis_internal') is not INTERNAL:
             raise AccessError('Analysis controls are set by the recording service.')
+        if (any(vals.get(key) for key in ('transcript', 'summary', 'transcription_pending', 'telnyx_intake',
+                                          'recording_attachment', 'transcription_error'))
+                and self.filtered('telnyx_redaction_scope')):
+            raise AccessError('Protected recordings cannot store original audio, transcripts or summaries.')
         if 'transcription_pending' in vals and not vals['transcription_pending']:
             # Consume a manual authorization even when execution was cancelled.
             if any(self.sudo().mapped('telnyx_analysis_requested')):

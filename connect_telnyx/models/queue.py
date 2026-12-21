@@ -4,13 +4,14 @@ import random
 from time import monotonic
 from urllib.parse import urljoin
 
-from odoo import api, fields, models
+from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
+from .flow_graph import E164
 from .ring_group import hangup
 from .schedule import check_ranges, render_closed
-from .texml_response import VoiceResponse
+from .texml_response import Gather, VoiceResponse
 from .utils import REGISTRATION_BUDGET, dial_outcome
 
 ADMIN = 'connect.group_admin'
@@ -46,6 +47,7 @@ class QueueCall(models.Model):
     telnyx_queue_state = fields.Selection([
         ('waiting', 'Waiting'), ('ringing', 'Ringing'), ('answered', 'Answered'),
         ('timeout', 'Timed out'), ('overflow', 'Overflow'), ('ended', 'Ended before answer'),
+        ('callback', 'Callback requested'),
     ], groups=ADMIN, copy=False, readonly=True, string='Queue outcome')
     telnyx_queue_start = fields.Datetime(groups=ADMIN, copy=False, readonly=True)
     telnyx_queue_deadline = fields.Datetime(groups=ADMIN, copy=False, readonly=True, index=True)
@@ -138,6 +140,15 @@ class Queue(models.Model):
     ring_time = fields.Integer(string='Ring time (seconds)', required=True, default=12)
     retry = fields.Integer(string='Retry interval (seconds)', required=True, default=5)
     playlist = fields.Many2one('connect.telnyx.playlist', ondelete='restrict', groups=ADMIN)
+    callback_employee = fields.Many2one(
+        'connect.user', string='Callback owner', groups=ADMIN, ondelete='restrict',
+        help='Choose a queue member to offer callers a return call on the first waiting turn.')
+    callback_candidates = fields.Many2many('connect.user', compute='_compute_callback_candidates', groups=ADMIN)
+    callback_minutes = fields.Integer('Call back within (minutes)', groups=ADMIN, default=30)
+    callback_prompt = fields.Text(
+        groups=ADMIN, default='For a callback within {minutes} minutes, press 1. Otherwise please hold.',
+        help='Offer key 1. Use {minutes} for the configured deadline.')
+    callback_confirmation = fields.Text(groups=ADMIN, default='Your callback has been requested. Goodbye.')
     overflow_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
     timeout_exten = fields.Many2one('connect.telnyx.exten', ondelete='restrict', groups=ADMIN)
     schedule_id = fields.Many2one('connect.schedule', string='Working Schedule', ondelete='restrict')
@@ -160,6 +171,57 @@ class Queue(models.Model):
         self.ensure_one()
         groups = self.ring_group | self.extra_groups
         return groups.mapped('members.employee') | self.direct_agents
+
+    @api.depends('ring_group.members.employee', 'extra_groups.members.employee', 'direct_agents')
+    def _compute_callback_candidates(self):
+        for queue in self:
+            queue.callback_candidates = queue._roster().filtered(
+                lambda agent: agent.active and agent.user.active and not agent.user.share
+                and (agent.user.sudo().has_group('connect.group_user') or agent.user.sudo().has_group(ADMIN)))
+
+    @api.constrains('callback_employee', 'callback_minutes', 'callback_prompt', 'callback_confirmation',
+                    'ring_group', 'extra_groups', 'direct_agents')
+    def _check_callback(self):
+        for queue in self.filtered('callback_employee'):
+            if queue.callback_employee not in queue.callback_candidates:
+                raise ValidationError('Choose an active Connect user from this queue.')
+            if not 1 <= queue.callback_minutes <= 1440:
+                raise ValidationError('Choose a callback window between 1 and 1440 minutes.')
+            if any(not 1 <= len((text or '').strip()) <= 160
+                   for text in (queue.callback_prompt, queue.callback_confirmation)):
+                raise ValidationError('Use a short prompt and confirmation, each up to 160 characters.')
+
+    def action_open_callbacks(self):
+        self._check_dispatch_access()
+        action = self.env['ir.actions.actions']._for_xml_id('connect_telnyx.action_telnyx_callbacks')
+        return dict(action, domain=[('queue_id', '=', self.id)])
+
+    def _callback_offer(self, call):
+        """Bind the spoken terms and intended recipient to this signed incoming call."""
+        owner = self.callback_employee
+        if (not owner or not call._telnyx_signed_event() or call.direction != 'incoming'
+                or not E164.fullmatch(call.caller or '') or not call._telnyx_route_company()
+                or owner not in self._roster() or not owner._telnyx_eligible_for_call(call)
+                or not (owner.user.has_group('connect.group_user') or owner.user.has_group(ADMIN))):
+            return False
+        return tools.hmac(self.sudo().env, 'connect.telnyx.queue.callback', (
+            self.id, owner.id, owner.user.id, call.id, call.caller, call._telnyx_route_company().id,
+            self.callback_minutes, self.callback_prompt, self.callback_confirmation))
+
+    def _accept_callback(self, call, step):
+        if (not step.get('callback') or call.telnyx_queue_state != 'waiting'
+                or call.telnyx_queue_deadline <= fields.Datetime.now()
+                or step['callback'] != self._callback_offer(call)):
+            return False
+        # A previous commitment must never generate a second promise.
+        _, created = self.env['connect.telnyx.callback']._from_queue(self, call)
+        if not created:
+            return False
+        call._finish_queue('callback')
+        response = VoiceResponse()
+        response.say(self.callback_confirmation)
+        response.hangup()
+        return response
 
     @api.constrains('capacity', 'timeout', 'ring_time', 'retry', 'month_from', 'month_to',
                     'day_from', 'day_to', 'overflow_exten', 'timeout_exten', 'closed_exten', 'exten')
@@ -318,6 +380,15 @@ class Queue(models.Model):
                 return response
             return hangup()
         seconds = step['seconds']
+        if step.get('callback') and step['callback'] == self._callback_offer(call):
+            # A silent Gather falls through to Redirect. Both paths use the
+            # same cursor, so a replay cannot submit an earlier choice.
+            url = urljoin(base, path)
+            gather = response.append(Gather(input='dtmf', numDigits=1, timeout=min(5, seconds),
+                                            action=url, method='POST'))
+            gather.say(self.callback_prompt.replace('{minutes}', str(self.callback_minutes)))
+            response.redirect(url, method='POST')
+            return response
         if self.playlist.lines:
             lines = self.playlist.lines
             sound = lines[step['track'] % len(lines)].sound
@@ -335,6 +406,7 @@ class Queue(models.Model):
         if remaining <= 0:
             return self._route_exit(call, 'timeout', request)
         step = dict(call.telnyx_queue_step)
+        step.pop('callback', None)
         requested = step.pop('offer', None)
         target = self.env['connect.user']
         if requested:
@@ -373,10 +445,15 @@ class Queue(models.Model):
                                 tried=([] if agents[0].id in tried else tried) + agents.ids)
         if not step['agents']:
             step['track'] += 1
+            if remaining >= 10 and not step.get('callback_offered'):
+                token = self._callback_offer(call)
+                if token:
+                    step.update(callback=token, callback_offered=True)
         call.write({'telnyx_queue_step': step,
                     'telnyx_queue_state': 'ringing' if step['agents'] else 'waiting'})
         return self._response(call)
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         self.check_access('write')
@@ -414,6 +491,7 @@ class Queue(models.Model):
         return self._dispatch(call, request)
 
     @api.model
+    @api.private
     def on_call_action(self, record_id, request):
         if not (self.env.su or self.env.user.has_group('connect.group_webhook')
                 or self.env.user.has_group(ADMIN)):
@@ -459,4 +537,8 @@ class Queue(models.Model):
         queue._advance_revision()
         if ringing:
             call._release_queue_agents()
+        elif request.get('Digits') == '1' and not request.get('DialCallStatus'):
+            response = queue._accept_callback(call, step)
+            if response:
+                return response
         return queue._dispatch(call, request, wait=ringing)

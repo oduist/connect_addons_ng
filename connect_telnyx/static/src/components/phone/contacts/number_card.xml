@@ -29,10 +29,30 @@
                 </div>
                 <section t-if="card.documents.length" class="o_tnx_documents">
                     <h5 class="mt-4">Related records</h5>
-                    <div class="d-flex flex-wrap gap-2">
+                    <label class="d-flex flex-wrap gap-2 align-items-center mb-3"
+                           t-if="card.verifyDocuments and !state.check and card.verifyChannels?.length">
+                        <span>Verification code by</span>
+                        <select t-model="state.channel" class="form-select w-auto" t-att-disabled="state.working or card.verifyChannels.length === 1">
+                            <option t-foreach="card.verifyChannels" t-as="channel" t-key="channel"
+                                    t-att-value="channel" t-esc="channelNames[channel]"/>
+                        </select>
+                    </label>
+                    <div t-if="state.check" class="border rounded p-3" role="status">
+                        <strong><i class="fa fa-lock me-1"/>Waiting for the caller · <t t-esc="state.check.label"/> · <t t-esc="state.check.method"/></strong>
+                        <p class="my-2">Ask the caller to visit <b class="text-break" t-esc="state.check.page"/>
+                            and enter the reference below. Never ask for the code.</p>
+                        <div class="text-center rounded bg-light p-2 mb-2 fs-4 font-monospace" t-esc="state.check.reference"/>
+                        <p class="text-muted" t-if="state.notice" t-esc="state.notice"/>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-primary" t-on-click="() => this.finishCheck()" t-att-disabled="state.working">Check and open</button>
+                            <button class="btn btn-secondary" t-on-click="() => this.finishCheck(true)" t-att-disabled="state.working">Cancel check</button>
+                        </div>
+                    </div>
+                    <div t-else="" class="d-flex flex-wrap gap-2">
                         <div t-foreach="card.documents" t-as="doc" t-key="doc.key" class="btn-group">
                             <button t-if="doc.count" t-att-data-open="doc.key" class="btn btn-outline-secondary"
                                     t-on-click="() => this.documentAction(doc)">
+                                <i t-if="card.verifyDocuments" class="fa fa-lock me-1" title="Caller verification required"/>
                                 <span t-esc="doc.label"/>
                                 <span class="badge rounded-pill bg-primary ms-2" t-esc="doc.count"/>
                             </button>

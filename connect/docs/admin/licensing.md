@@ -85,6 +85,11 @@ Oduist modules, with priority *trial expired → trial active → demo*:
 - **Trial expired** — a call to buy a license to continue.
 - **Demo** — shown for demo/evaluation license tokens.
 
+The banner uses a compact label on phones and tablets. For example,
+**Trial · 7 d** means seven days remain. Its full text is available as
+the button's accessible name. Pressing the button opens the same license
+configuration as on desktop.
+
 ## Optional subscriptions
 
 The *License Configuration* form also offers opt-in subscriptions (critical

@@ -58,6 +58,7 @@
                                     <td t-att-class="{'text-warning':r.after !== r.before || r.profile !== r.next_profile}">
                                         <t t-out="r.after || '—'"/><small class="text-muted d-block" t-out="r.next_profile || '—'"/>
                                         <small t-if="r.messaging === 'unavailable'" class="d-block text-muted">No SMS or MMS listed · profile unchanged</small>
+                                        <small t-if="r.messaging === 'assistant'" class="d-block text-muted">Dedicated assistant profile · unchanged</small>
                                         <small t-if="r.messaging === 'unknown'" class="d-block text-muted">Messaging unverified · profile unchanged</small>
                                     </td>
                                 </tr>

@@ -69,6 +69,13 @@ decided up front:
    co-installation with connect_twilio (which owns the unprefixed names)
    keeps working.
 
+   During a registry rebuild, core can create users or settings while the
+   database already has the provider's required columns. Telnyx mirrors
+   the static ORM defaults of those columns in PostgreSQL at install and
+   upgrade. This preserves the constraints and lets core load on its own.
+   The list excludes credentials, dynamic choices and company overrides.
+   Existing rows keep their values.
+
 5. **Webhook authentication: Ed25519.** All `/telnyx/webhook/*` routes
    (`readonly=False` — they write call history) validate
    `telnyx-signature-ed25519`/`telnyx-timestamp` over the raw request
@@ -101,11 +108,23 @@ decided up front:
    v2 JSON envelopes (`data.event_type` = `message.received` /
    `message.sent` / `message.finalized`), parsed natively (not
    Twilio-form-shaped). Sending uses `client.messages.send()`.
-   **Known limitation:** like connect_twilio, the module implements the
-   core abstract `connect.message.send()` and inherits `sms.composer`;
-   co-installing connect_twilio and connect_telnyx leaves the last-loaded
-   module owning SMS sending. Fixing this needs a core dispatcher hook
-   (mirroring `originate_call`) — deferred, tracked for a core follow-up.
+   The SMS composer, sender list, retry and `connect.message.send()`
+   delegate by the user's selected transport (ADR-031). This includes
+   the co-installed Twilio adapter. Reject a provider change for an MMS
+   or pool draft, and prohibit plain retries of masked or media receipts.
+   Both adapters contribute owned addresses to the direction fallback.
+
+   **Concurrent inbound retries.** Keep a unique, nullable Telnyx receipt
+   key on the existing ledger row. A search alone is insufficient when
+   multiple HTTP transactions receive the same provider message before
+   the first commit. Claim the key inside the same savepoint as ORM
+   creation, ahead of any contact, CRM or chatter changes. Contend on
+   a narrow key-only update so a duplicate cannot put the message body,
+   phone numbers or media URLs in a failed SQL statement. The loser
+   rolls back its copy. A rollback of the first request frees the key.
+   Leave historical and other providers' rows alone. Their existing
+   message IDs still participate in the lookup before creation. Do not
+   impose global uniqueness on their shared column.
 
 10. **v1 scope exclusions** (deliberate, to keep the port reviewable):
     WhatsApp (senders/templates/composer — Telnyx WhatsApp is a separate
@@ -168,3 +187,24 @@ to the original channel and parent. A failed transfer rings the transferring
 web phone once. A successful answer or caller hangup ends routing. Retain
 the original channel and its transfer destination for history. Outbound
 and attended transfer require separate leg and consultation handling.
+
+## Recovering the Number Calls application
+
+The TeXML originate request requires the account's Number Calls SID even
+when the dial plan is inline. After an upgrade, an authorized employee can
+be the first person to place a call. Resolve the fixed number routing
+application and persist a missing SID with system privileges inside the
+private originate path, after checking the caller, destination and company.
+Discard caller-supplied defaults during recovery and retain the deployment
+binding check. Keep general TeXML configuration and account sync restricted
+to administrators. WhatsApp voice requires a provisioned application before
+the call starts.
+
+## Server-side routing methods
+
+Rendering a route can advance a call and run the configured provider logic.
+Only trusted Python paths should do that, including authenticated webhooks
+and authorized click-to-call. Keep the method names used by existing TeXML
+records, and mark routing, callback, media import and client helpers private
+at the Odoo RPC dispatcher. This preserves existing database references
+without exposing a second way to enter the dial plan.

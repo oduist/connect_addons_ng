@@ -69,6 +69,7 @@ class RingGroup(models.Model):
         if call:
             call.telnyx_group_steps = {**(call.telnyx_group_steps or {}), str(self.id): step}
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         self.check_access('write')
@@ -132,6 +133,7 @@ class RingGroup(models.Model):
         return hangup()
 
     @api.model
+    @api.private
     def on_call_action(self, record_id, request):
         if not (self.env.su or self.env.user.has_group('connect.group_webhook')
                 or self.env.user.has_group('connect.group_admin')):

@@ -281,7 +281,7 @@ class OduistLicense(models.Model):
         """
         Get license banner info for installed Oduist modules.
         Priority: trial_expired > trial_active > demo
-        Returns: dict with module_name, status, message, type
+        Returns: dict with module_name, status, message, compact_message, type
         """
         installed_oduist_modules = (
             self.env["ir.module.module"]
@@ -306,15 +306,18 @@ class OduistLicense(models.Model):
         if trial_expired_module:
             selected_module = trial_expired_module
             message_type = "danger"
+            compact = self.env._("Trial expired")
             message = f"Oduist {selected_module[0].replace('_', ' ').title()}: Buy a license to continue"
         elif trial_active_module:
             selected_module = trial_active_module
             days_left = selected_module[1].get("days_left", 0)
             message_type = "warning" if days_left <= 7 else "info"
+            compact = self.env._("Trial · %(days)s d", days=days_left)
             message = f"Oduist {selected_module[0].replace('_', ' ').title()} Trial: {days_left} days remaining"
         elif demo_module:
             selected_module = demo_module
             message_type = "warning"
+            compact = self.env._("Demo")
             message = f"Oduist {selected_module[0].replace('_', ' ').title()}: Demo License"
         if not selected_module:
             return None
@@ -322,6 +325,7 @@ class OduistLicense(models.Model):
             "module_name": selected_module[0],
             "status": selected_module[1]["status"],
             "message": message,
+            "compact_message": compact,
             "type": message_type,
         }
 

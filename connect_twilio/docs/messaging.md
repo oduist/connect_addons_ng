@@ -9,9 +9,15 @@ Messaging screens live under **Connect ▸ Twilio ▸ Messages**.
 
 ## Sending SMS
 
-Use the **SMS composer** (`sms.composer`, shipped by this module since ADR-031).
-It lists the available outgoing numbers and sends through
-`connect.message.send()` (the Twilio implementation). Incoming SMS arrive on the
+Use the **SMS composer** and check **To** and **From** before sending.
+Changing a single recipient's number in the composer applies to this
+message only. Clearing it stops the send. When Telnyx is also installed,
+the sender list follows the messaging provider selected on your Connect
+user. Leave **From** empty to use your caller ID. If you change providers,
+review the sender again. A receipt linked
+to a Twilio account cannot be retried through Telnyx.
+
+Incoming SMS arrive on the
 `/twilio/webhook/message` route and are turned into `connect.message` records by
 `receive()`; delivery-status callbacks arrive on `/twilio/webhook/message_status`.
 

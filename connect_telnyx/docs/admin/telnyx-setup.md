@@ -1,7 +1,44 @@
 # Telnyx Integration Setup
 
+When updating an existing database, upgrade `connect_telnyx` before running
+core-only tests or a separate Connect upgrade. This installs the default
+values for new employees and settings even while Odoo is loading the core
+module. Existing phone settings and routing choices are preserved.
+Private message receipts stay hidden during a core-only registry rebuild.
+Once the full application loads, the usual company and call permissions apply.
+
+## Upgrade an existing Odoo 19 database
+
+1. Back up the database and filestore together. Rehearse on an isolated
+   copy with outgoing requests and scheduled jobs disabled. Keep the
+   production webhooks and the deployment identity on the original system.
+2. Deploy the matching Connect modules together. Update the Apps list and
+   upgrade `connect_telnyx` with `connect` and the installed Connect modules
+   that changed, including `connect_book`, `connect_crm` and `connect_twilio`
+   where applicable.
+3. Check the following modules in Apps. An upgrade from `19.0.1.5.0`
+   can leave new integrations uninstalled even when all dependencies
+   are present. Install the applicable modules in the order shown.
+
+| Existing apps | Integration to check |
+| --- | --- |
+| Calendar | `connect_calendar_telnyx` |
+| Connect CRM | `connect_crm_telnyx` |
+| Connect CRM with Product | `connect_crm_telnyx_product` |
+| Sales | `connect_sale_telnyx` |
+| Sales with Inventory and `sale_stock` | `connect_sale_stock_telnyx` |
+
+4. Check an existing number, its schedule, a published flow and its draft,
+   an employee's devices and a sample of call and message history. Verify
+   the employee's view of queues and mailboxes before enabling traffic.
+   The upgrade itself requires no account sync.
+5. If validation fails, restore the previous code, database and filestore
+   together before resuming calls.
+
 ## Prerequisites
 
+- Install the `telnyx` and `PyNaCl` Python packages in Odoo's environment.
+  The webhook verifier imports `nacl` from PyNaCl.
 - A Telnyx account ([telnyx.com](https://telnyx.com))
 - An API key — Telnyx Portal ([portal.telnyx.com](https://portal.telnyx.com/)) → **Account → API Keys**
 - The account **Public Key** (same page) — used to verify webhook signatures
@@ -32,6 +69,16 @@ Clear the checkbox to use the standard flow for every caller.
 
 ## AI Voice Assistants
 
+Connect administrators configure assistants. Employees and supervisors can
+see the assistant's name and extension in their work and reports. The
+assistant's instructions, configuration, transfer destinations and provider
+identifiers are hidden from these roles. The dedicated webhook account can
+read the settings needed to route calls.
+
+Custom Odoo integrations should use the authorized click-to-call action or
+the configured Telnyx webhooks. Dial plan rendering, inbound call actions
+and recording import are internal server methods.
+
 After the credentials and public HTTPS API URL are configured, open
 **Connect > Telnyx > AI Assistants**. Creating a record creates the Telnyx AI
 Assistant and configures its dynamic-variable and tool webhooks. Odoo is the
@@ -48,6 +95,11 @@ owned caller ID. When a tool needs a contact and no phone number is supplied,
 Odoo looks up the customer being called. CRM tools require **Connect CRM**,
 and ticket tools require **Connect Helpdesk**. Enable the corresponding
 option on the assistant and push it again after installing the bridge.
+
+Keep the TeXML application status callback enabled. Odoo links the assistant
+conversation to the original call and keeps tools available on the live line.
+Ending the conversation closes tool access even if the caller continues with
+an employee. Check the call's error details if an assistant stopped early.
 
 ### Receptionist routing
 
@@ -73,6 +125,128 @@ performs a warm transfer. Before bridging the caller, the assistant briefs the
 recipient with the confirmed caller name, reason, relevant context, and agreed
 next step. If no recipient is registered, the assistant offers to register the
 request instead.
+
+**Require the recipient to accept** asks the employee privately whether to
+take the call. Under **Calling**, choose 10 to 600 seconds (default 60) from
+the start of the consult. Save and push the assistant. Only an explicit yes
+should connect the caller. If the recipient declines, stays silent or the
+consult cannot start, the assistant is instructed to resume the conversation,
+offer to take a message and ask before requesting a callback. Turning the
+option off and pushing again restores briefing only and removes the
+requirement for consent.
+
+On the saved assistant, click **Check deployed acceptance**. Odoo reads
+the current tool, version and traffic split without placing a call.
+The same checks run before Odoo supplies any SIP destination. A warning
+identifies what to review. Reserve the tool name `complete_transfer` for
+Telnyx. A custom tool with that name disables the built-in acceptance step.
+If you change the caller ID, voicemail handling, briefing or delay, publish
+the reviewed settings again. Only Connect administrators can run this
+check, publish assistants, rotate tool tokens, create extensions or start
+outbound calls from **Call with Assistant**.
+
+Telnyx documents [acceptance](https://developers.telnyx.com/docs/inference/ai-assistants/warm-transfer-acceptance)
+for a single caller with `ai_assistant_start`. Odoo withholds destinations
+while it cannot confirm the strict tool and active version, including during
+a traffic split. If transfers stop, finish any rollout and check the deployed
+assistant version and tool.
+
+#### Keypad confirmation for incoming calls
+
+For a managed incoming number you can keep the caller with the assistant
+while an employee decides. Under **Calling** enable **Require the recipient
+to accept**, then **Confirm on the web phone keypad**. Turn off **Live
+briefing** first. Save, **Push to Telnyx** and **Check deployed acceptance**.
+The new tool replaces the native Transfer tool on this assistant. Clearing
+keypad confirmation and pushing again returns to spoken acceptance.
+
+Use an Odoo-managed assistant, signed callbacks, the verified account,
+a public HTTPS URL and a number assigned to the routing company. Employees
+must have an active Connect account in that company and a registered web
+phone. Do Not Disturb, an unconfirmed registration or a changed assignment
+prevents the invitation. Outbound calls, shared missed-call reception,
+protected conversations and messaging cannot use this route.
+
+Choose a model that can speak as soon as the employee becomes unavailable.
+GPT Live cannot start a turn on this system message. Odoo blocks that
+combination on save and checks the published model before offering anyone.
+See [Telnyx deferred context and message roles](https://developers.telnyx.com/docs/inference/ai-assistants/async-tools).
+
+The employee sees the business number. The separate invitation rings for
+up to 15 seconds. After the private English prompt the employee has 10
+seconds to press **1** to accept or **2** to decline. One invitation is
+allowed per call. Odoo starts a private two-person conference only after
+acceptance. The invitation and conference can add Telnyx charges. Odoo
+requests no recording of either. Review the assistant's own recording
+policy separately.
+
+On refusal, no answer or silence, the caller stays on the original AI line.
+Odoo sends a fixed instruction to offer a message without disclosing the
+employee's decision. For diagnostics, open the call's **Telnyx** tab and
+check **Keypad confirmation** and **Invited employee**. If the connection
+is unconfirmed, check participant activity in Telnyx before taking action.
+An explicit busy response shows **Busy**, a failed line shows
+**Unavailable**, and a ring timeout shows **No response**. **Declined**
+means the employee pressed 2. The caller hears the same offer to leave
+a message without the reason.
+After both parties join, the original call shows the confirmed employee
+under **Answered by**. An invitation or keypad decision alone grants no
+access. If the employee or browser assignment changed during connection,
+review the historical invitation before attributing the call.
+Odoo suspends assistant tools while connecting the caller. A confirmed
+connection ends the assistant's access even if Telnyx sends no conversation
+end event. Clear keypad confirmation first to change the consent policy.
+
+#### Test the audio on your TeXML route before using it with customers
+
+The deployment check reads settings only. In the [Odoo 19 pilot](voice-acceptance.md),
+spoken acceptance left the caller in silence after refusal or timeout.
+Keypad confirmation kept the assistant audible in both cases. Test the
+selected mode with two phones and make three separate calls.
+
+1. Accept. Check that the consultation stays private and that both people
+   can hear each other once connected.
+2. Decline. The employee's phone should disconnect. The caller must hear
+   the assistant offer the next step and respond to another question.
+3. Answer and remain silent. After the deadline, check the same two things
+   on the caller's phone. Verify that nobody was connected by default.
+
+If any check fails, keep the number on a tested route. To leave the AI
+answering without human handoff, clear **Transfer Enabled**, push the
+assistant and verify it on the test line. Keep recipient approval enabled
+wherever it is required.
+
+Disabling transfers detaches the shared Transfer tool on the next push.
+Odoo keeps **Telnyx Transfer Tool ID** so you can enable transfers again
+without creating a duplicate. The ID can remain visible while no employee
+is available for transfer. Check the published tool list to confirm the
+change.
+
+With automatic synchronization, deleting an assistant moves it to
+**Recently Deleted** in Telnyx. Its shared tools remain in the
+[Tools Library](https://developers.telnyx.com/docs/inference/ai-assistants/tools-library).
+To retire a tool, first detach it from every assistant that still uses
+it, including any you intend to restore. Remove the unused tool in
+Telnyx only after checking those references.
+
+### Give the answering web phone a short briefing
+
+In **Calling**, configure a transfer destination, enable **Record Calls** and
+select **Show recent dialogue in the web phone**. Save and push the assistant.
+Use a verified webhook configuration and a bound installation. Keep this
+disabled for private conversations. **Keep results on the recording only**
+blocks the feature. Set it in the company that owns the route. Obtain the
+necessary permission to share the conversation before enabling it.
+
+The assistant sends full history updates to the signed TeXML endpoint. Odoo
+keeps only the six latest spoken turns (320 characters each) for the active
+call. The receiving web phone must preserve the transfer SIP header and
+Telnyx session ID. Test both on the actual route. No matching session means
+no text. The temporary copy expires when the call ends or at the assistant
+time limit, capped at an hour. A five-minute cleanup handles missing end
+events. The separate post-call recording follows the normal retention policy.
+
+### Tune the spoken introduction
 
 **Warm Transfer Message Delay** defaults to `2000` ms. It gives a newly
 answered WebRTC call time to establish its media path before Telnyx plays the
@@ -248,9 +422,24 @@ for delayed or missed callbacks. Sanitized development databases commonly have
 scheduled actions disabled; run that action manually when testing historical
 calls in such an environment.
 
-Telnyx signs context and insight callbacks with the account Ed25519 public
-key. Odoo tools use a separate random token per assistant; rotate it from the
-assistant form if it may have been exposed.
+Telnyx [signs context and tool requests](https://developers.telnyx.com/docs/edge-compute/guides/ai-assistant-backend)
+and insight callbacks. Keep request verification on. Forward the original
+body, signature, timestamp, `x-telnyx-call-control-id` and the separate
+`X-Odoo-Telnyx-Token` header without logging their values. Rotate the
+assistant token from the assistant form if it may have been exposed.
+An invalid tool request
+can return `invalid_tool_request`. For `tool_unavailable`, check the Odoo
+log for the assistant ID and error class. Check the outcome before
+repeating any request that can send a message.
+
+When upgrading, refresh the assistant's published tools to remove optional
+phone arguments. Older definitions may echo the current number. The live
+call determines which customer to use. `voice_call_required` means Connect
+could not verify the active call and assistant. `caller_mismatch` prevents
+access to another phone. Repeated deliveries of the same note on a call
+post once to the same record. Corrections can add a new note.
+In the activity log, **Connect Webhook** is the technical author of
+new assistant requests. The assigned employee is responsible for follow-up.
 
 ### Credentials
 
@@ -309,6 +498,10 @@ proposed voice and messaging assignments, application URLs and the target
 database. Check shared webhooks before continuing. **Authorize database**
 only saves the local binding. **Apply sync** is a separate confirmation.
 The review expires after five minutes and is checked again on submission.
+Connect checks the full list of numbers again when importing routes and
+outgoing caller IDs. Missing pages, duplicate numbers or changes since
+review stop the import. Check the current assignments and open a fresh
+review before retrying.
 
 Repeat authorization after a move, a database rename, an API key rotation
 or a public Connect URL change. Verify the configured account SID before
@@ -329,6 +522,11 @@ The confirmed sync imports and configures the following resources.
   number supports SMS, to the messaging profile)
 - Outgoing caller IDs (numbers owned in the account)
 
+If **Number Calls** or its identifier is missing on an authorized deployment,
+the next regular click-to-call can recreate the application and save its ID.
+The employee keeps read-only TeXML access. Provision **Number Calls** before
+enabling WhatsApp voice.
+
 A number without SMS capability cannot join the messaging profile; the sync
 logs that and continues, since the number still works for voice.
 
@@ -338,6 +536,16 @@ webhook URL pointing at your Odoo instance.
 If an optional WhatsApp/RCS resource or an Odoo AI Assistant cannot be
 synchronized, Odoo shows a persistent warning. The warning remains visible
 until it is dismissed so the API error can be reviewed and corrected.
+
+Only a Connect administrator can sync messaging catalogs or submit WhatsApp
+templates for approval. Connect checks all pages of each catalog before
+changing local entries. If a page is missing or inconsistent, that catalog
+keeps its previous data. A confirmed empty catalog can remove old mirrors.
+**Do not sync** protects a sender from updates and removal. Profile edits
+on that sender stay in Odoo even when automatic sync is enabled. A partial
+profile response leaves omitted fields unchanged. Local template drafts
+remain available. Review the warning and retry the affected
+catalog once Telnyx returns the complete list.
 
 ## Voice Routing
 
@@ -396,7 +604,8 @@ does not establish that the employee is offline.
 
 Choose **Use default**, **Voicemail**, **AI Assistant**, **Extension**, **Backup phone** or
 **Hang up** for each rule. For **Extension**, select a different configured
-Telnyx extension in **Forward to**. Avoid forwarding back to the same user.
+Telnyx extension in **Busy destination**, **No answer destination** or
+**Unreachable destination**. Avoid forwarding back to the same user.
 
 **Use default** preserves existing settings. Direct calls follow **Telnyx
 Default Action** (formerly **When Unavailable**). A blank default ends
@@ -481,12 +690,105 @@ does not replace the final call outcome.
 
 ### Using the web phone
 
+After updating Connect, reload open Odoo tabs when calls have ended.
+The bundled Telnyx web phone 2.29.0 ignores late connection offers from
+a call that already ended. On the previous version, declining an AI
+invitation could make the same browser ring a second time.
+
+On the employee's **Telnyx** tab, enable **Save web phone quality** and
+reload the web phone to keep a numeric report with each verified browser
+leg. This option starts off. It requires signed webhooks and a matching
+WebRTC identity in the employee's current company. A report may be absent
+for a short call, an unverified leg, or a tab closed during hangup.
+No microphone audio, addresses, device identifiers or SDK logs are saved
+by this feature. Reports follow the lifetime of the channel. The call
+summary only includes lines in the selected companies. A supervisor sees
+their own measurements. Administrators can see all accessible lines.
+The provider's
+own [SDK reports](https://developers.telnyx.com/docs/voice/webrtc/guides/call-quality)
+are managed separately.
+
+**Test network** sends a 64 KiB speed probe over the registered signalling
+connection. It runs only on demand in the idle audio tab. In-call figures
+use browser audio counters and do not require SDK debug logging. A network
+test never creates a call or a stored report.
+
 Search contacts by name or phone number. Press **Enter** to dial the number
 currently in the input. During a call, each number key sends its own tone,
 including when you enter several digits quickly to navigate a phone menu.
 
 Hold and resume use the existing browser session. They need no conference
 or additional phone number. See the [web phone guide](../user/web-phone.md).
+
+### Reduce background noise
+
+Keep one active record per incoming number. If two rows share a number,
+Odoo rejects incoming calls to avoid sending speech to the wrong employee.
+Check the company and routing settings, then archive the extra row.
+
+For an employee in a noisy room, set **Microphone noise suppression** on
+the Connect user's **Web Phone** and reload Odoo. **Browser default**
+keeps device settings unchanged. **Prefer on** and **Prefer off** request
+a setting on incoming and outgoing web calls. Check the actual setting in
+**Phone checks**. Some browsers or headsets apply their own processing.
+
+For noise coming from the caller, open the number, set **Inbound company**
+and choose **From the caller** under **Call audio**. **To the caller**
+filters the return audio. **Both directions** processes both. Start with
+one side to avoid filtering the same speech twice. Telnyx applies the
+[selected engine](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/suppression)
+with its default options and may charge for processing. The filter starts
+for new calls on a signed, bound installation. It follows the incoming line
+through the queue and transfers until hangup. **Off** is the default.
+
+The [Telnyx Voice API rate card](https://telnyx.com/pricing/voice-api)
+listed these processing prices on 20 December 2026. A leg is one call
+connection. Check your account terms and the billed legs before rollout.
+
+| Published tier | USD per leg per minute | Five minutes on one leg |
+| --- | ---: | ---: |
+| Standard | 0.002 | 0.010 |
+| AICoustics | 0.003 | 0.015 |
+| Krisp | 0.005 | 0.025 |
+
+These are processing charges only. The public table does not give a
+separate rate for every engine name in TeXML. Confirm the tier for
+Denoiser and DeepFilterNet before estimating their cost. Compare against
+the [browser microphone test](voice-acceptance.md#browser-noise-suppression)
+before combining filters.
+
+Use a direct employee, group, queue or call flow on an open line.
+Switching to a mailbox, custom TeXML, assistant or implicit extension
+resets the line filter. To evaluate speech, compare the same short phrase
+and background sound with each filter separately. Listen for clipped
+syllables, especially at the beginning of a sentence. See the
+[browser comparison and test conditions](voice-acceptance.md#browser-noise-suppression).
+
+### Offer live captions on an incoming number
+
+Choose an inbound company and a direct employee with a web phone on the
+number. Enable **Offer live captions** and choose a speech language such as
+`en`. Explain what the caller is agreeing to in the consent prompt. Include
+the key **1**. Staying silent or pressing another key continues the call
+without captions. Changing to a different destination disables this option.
+
+This option is off by default. It requires verified webhooks, a bound
+installation, an eligible employee and one web phone on the first attempt.
+Practice calls, parallel devices, queues, private analysis and a recording
+policy of **Off** skip the prompt. Caption consent is separate from permission
+to record the call. Review both policies before enabling it.
+
+Transcription can incur Telnyx charges. Test that the route forwards the
+`X-Connect-Captions` SIP header and delivers signed updates for
+[real-time transcription](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/transcription).
+Check for `IsFinal=true`, `Transcript` and an inbound or outbound
+`TranscriptionTrack` while the call is in progress. Do not copy speech,
+the callback URL or the signed request into support logs.
+A route that only delivers a transcript after hangup cannot show live text.
+The phone only reads the last 12 final fragments. Odoo clears this buffer
+when the employee disconnects and sweeps abandoned buffers after an hour.
+Disabling transcription during the prompt still lets the caller reach
+the same employee without captions.
 
 ### Managing SIP domains and routing applications
 
@@ -625,12 +927,18 @@ Sync button on the list views):
 - **WhatsApp Templates** are synced with their Meta approval status.
   New templates (body text with `{{1}}`-style variables) can be created
   in Odoo and submitted for approval with one click.
+  Match the template's **Business Account ID** to the sender before use.
 - Sending: the WhatsApp **Message** button on phone fields, the
   *WhatsApp Reply* action on chatter messages, or the composer wizard.
-  Freeform messages are allowed only within the 24-hour customer
-  window; outside of it an approved template must be selected.
+  Freeform messages require an inbound receipt on the same WhatsApp sender
+  within 24 hours. An entry created by an employee cannot open a window.
+  Outside the window, select an approved template for that sender's account.
 - Incoming WhatsApp messages and delivery reports arrive on the same
   `/telnyx/webhook/message` route (`payload.type = whatsapp`).
+
+For manual messages linked to a document, check the operator's access
+to the document and its chatter. RCS requires edit access. A message
+that would post to an inaccessible document is stopped before submission.
 
 ## RCS
 
@@ -643,8 +951,10 @@ configurable sender number. Incoming RCS messages arrive as
 
 ## Scope and requirements
 
-- WhatsApp voice calling is not integrated (messaging only); rich RCS
-  cards/carousels are not composed from Odoo (text + SMS fallback only).
+- [WhatsApp voice](#whatsapp-voice-pilot) needs a pilot sender and separate calling permissions.
+- With the CRM product bridge, sellers can send a single RCS product card
+  or a carousel of up to ten variants. [Check device support](#rcs-device-support)
+  before sending. The standard RCS composer sends text.
 - For an incoming web phone call, an operator can speak privately to a
   colleague before completing the transfer. See [Consultation and external
   transfer](#consultation-and-external-transfer) for SIP setup, permissions
@@ -727,6 +1037,25 @@ calculated across currencies. Historical calls without identifiable Telnyx
 data are excluded. Fallback reasons are captured on new personal routes.
 
 ### Queues
+
+To let callers leave a signed inbound queue, set **Callback owner** to a
+queue member and choose a window of 1–1440 minutes. The picker includes
+active Connect users from all the queue's groups and direct assignments.
+Leaving the owner blank
+disables the offer. Keep the prompt short, include key 1 and use
+`{minutes}` for the window. Check both spoken messages with the system voice.
+The window runs continuously, including outside office hours.
+
+The first eligible waiting turn with at least ten seconds remaining offers
+the choice once. A ringing agent is never interrupted. The offer requires a
+signed request, a routed company, an active owner in that company and an
+incoming number in E.164 format. A caller who stays silent or presses another
+key keeps the original queue deadline. Pressing 1 releases the queue slot and
+creates a phone activity. No outbound call is placed automatically.
+
+Use **Callback requests** on the queue to see its open commitments. Filter
+by **Overdue queue callbacks** to triage missed deadlines. The queue report
+counts a callback separately from abandoned and answered calls.
 
 Create a **Ring Group** with the employees in the desired order. Open
 **Telnyx → Queues**, select the group, set the strategy and limits and save.
@@ -850,6 +1179,76 @@ on the same Telnyx client. Both calls use the configured SIP domain.
 The second line requires simultaneous calls on the connection and consumes
 a separate call leg. Normal outbound routing rules and charges apply.
 
+## Supervise a queue or ring group
+
+1. Give the supervisor the existing Connect **Supervisor** role. Set up a
+   live Telnyx web phone and an individual outgoing caller ID for that
+   employee.
+2. On the specific queue or ring group, choose the employee under
+   **Supervisors**. A queue needs its own assignment even if it uses
+   a supervised ring group. Administrator access alone does not grant
+   access to live audio.
+3. Set the inbound company on the number, authorize the installation and
+   configure the TeXML account, number application and signed callbacks.
+   Both employees need access to the same company.
+4. Review the customer notification and staff approval process before use.
+   Pilot all modes with three informed test participants. Confirm who hears
+   speech in each direction, especially **Coach**, before using customer
+   calls. Telnyx charges may apply.
+
+The board checks the signed inbound call and its one connected browser
+line. It hides calls with multiple connected lines or a conflicting answer.
+Only the employee on that line can accept a request. Changing mode needs
+another approval. Calls to a personal extension, consultations, assistant
+and mailbox calls are excluded.
+The pilot limits each supervisory call to 120 seconds. Check **Telnyx →
+Supervision log** for requests, decisions, mode and connection status.
+The supervisor's pickup appears in this journal. It does not create a
+second customer call. If the end is uncertain, Connect checks the same
+line with Telnyx before trying to close it again.
+The supervisor board shows employee and route names only. A pending
+request or active connection blocks transfers until supervision ends.
+Supervisors see their own requests and administrators see their active
+companies. The journal cannot be edited from the UI.
+
+The supervisor phone checks approval again at pickup, including a waiting
+second call. Preserve the single `X-Connect-Coach` SIP header on that leg.
+Test revocation while it rings. The phone must withhold audio if approval
+has ended, the reference is malformed or the server cannot confirm access.
+Pilot with a direct browser credential and verify the header reaches the
+browser. A stripped header makes the invitation indistinguishable from an
+ordinary incoming call.
+
+Telnyx omits normal progress callbacks on a
+[supervised call](https://developers.telnyx.com/api-reference/texml-rest-commands/initiate-an-outbound-call).
+Odoo checks its separate call ID when available. A missing ID or an
+inconclusive stop leaves the end unverified. Hang up on the supervisor's
+web phone and check Telnyx before trying again. Do not rely on a timeout
+as proof that a session ended.
+
+## Hosted conferences
+
+On the employee's **Telnyx Phone**, enable **Host conferences** for an
+operator who should remain in the conversation. Refresh the web phone.
+The application requires a verified incoming web phone call, an explicit
+company, a configured TeXML account, a bound database and signed callbacks.
+Additional Telnyx charges may apply. The conference inherits the recording
+policy. Review notices and the recording settings before enabling it.
+
+The host first opens a second browser line. Odoo waits for Telnyx to
+confirm that the host joined a fresh private room before moving the caller.
+The conference supports six people, including both original participants.
+Each entry or exit is audible. When the host or original caller leaves,
+the room ends. Their conversation counts as an answered employee call.
+
+To invite telephone guests, also enable **Allow external transfers** and
+select an outgoing caller ID. The operator can send up to four invitations
+during one room. Each confirmed action can incur a charge. Local Telnyx
+numbers, the caller, the line being called and the caller ID cannot be
+invited back into the room. If the carrier response is missing, Odoo
+reserves that seat and checks its label on refresh. Further invitations
+remain blocked while the request is unresolved.
+
 ## Consultation and external transfer
 
 Use a verified SIP domain with access restricted to your Telnyx connections.
@@ -871,6 +1270,43 @@ channels and recordings. This list is available to administrators.
 When a conference join notification is missing, Odoo checks the participant
 list before ending a waiting leg. An uncertain transfer stays available for
 a late confirmation. Check the original line before retrying.
+
+## Collect answers with AI Gather
+
+In **Flow Designer → Routing**, add **AI Gather**. Write a greeting,
+then define one to eight required fields. Each field needs a unique
+lowercase name and a description that tells the assistant what to ask.
+Use text for order numbers to keep leading zeros, integers for quantities
+and yes/no for confirmations. Telnyx processes the conversation and may
+charge for AI. Avoid secrets and payment information.
+
+For example, define a text field called `reason` and describe the allowed
+topics as repair, delivery or sales. Choose **Route by answer → reason**,
+enter `repair` and connect **Match** to the workshop. Connect **Collected**
+to reception and **Incomplete** to a regular menu. Comparison ignores
+case and surrounding whitespace.
+
+In **Preview**, type `repair` in **reason** and choose **Trace path**.
+Check the highlighted branch, then try `sales` and an empty answer.
+Fill every required field for a complete result. **No** is an explicit
+answer and **No answer** exercises the incomplete path. Use the optional
+**JSON** switch to try a raw sample such as `{"reason":"repair"}`.
+The trace uses the same step numbers as the diagram. Choose **Samples**
+to return to the inputs without losing the highlighted route. **Clear samples**
+removes the answers and test time. Samples never become part of a draft
+or a publication. Preview never contacts Telnyx. Publish only after all
+exits are wired.
+
+By default Odoo discards the answers after routing. Enable **Save answers
+on the call for administrators** to keep validated answers on the call's
+**Telnyx** tab for as long as that call exists. The card shows the answers in
+field order with the original version and the branch selected. Republishing
+the flow leaves that history intact. Message history is never
+copied by this node. Treat answers as caller input, not proof of identity.
+Use signed POST callbacks, as for a regular visual menu.
+If the form contains more than one status or result, the call follows
+**Incomplete** without storing any answers. A conflicting caller, destination,
+account or application stops that request without advancing the call.
 
 ## Call flow versions
 
@@ -915,6 +1351,27 @@ Use an international destination outside this account's DID list.
    change. Select a past version from the version list and choose
    **Restore version** to use it for new calls.
 
+## Read spam labels for US caller IDs
+
+Open **Telnyx → Outgoing Caller IDs**, select a saved US number and choose
+**Read reputation**. Connect administrators can see the risk level, category,
+available scores and when Telnyx collected them. **Checked in Odoo** is the
+time of your last read. A missing label or a pending first score is not
+proof that a number is safe. These labels never change how a call is routed.
+
+[Number Reputation](https://developers.telnyx.com/docs/number-reputation/overview)
+requires separate enrollment, approval and monitoring in Telnyx. It currently
+covers US numbers only, including the US restriction within the +1 numbering
+plan. The Odoo button reads the existing list. It does not enroll numbers,
+accept terms or trigger a [live query](https://developers.telnyx.com/docs/number-reputation/phone-numbers).
+
+To follow an existing [remediation request](https://developers.telnyx.com/docs/number-reputation/remediation),
+paste its ID into **Track an existing review** and choose **Read reputation**.
+The status and review dates refer to the whole request. The result appears
+only when Telnyx lists the exact phone number. A successful review cannot
+guarantee that every network will remove a spam label. Submit new requests
+in Mission Control after reviewing [provider charges](https://developers.telnyx.com/docs/number-reputation/pricing).
+
 ## Number catalog and purchases
 
 Only Connect administrators can open **Telnyx → Configuration → Number
@@ -928,6 +1385,28 @@ the numbers. One-time and recurring totals are separate. Missing prices
 and mixed currencies block a purchase. If the catalog is empty, **Special
 request** saves an advanced order for review. Avoid personal information
 in the description. Telnyx does not guarantee a price for a special request.
+
+### Hold numbers while a purchase is reviewed
+
+In the authorized database, enable **Allow temporary number reservations**
+under **Telnyx API** if administrators may hold inventory. This setting
+is independent of paid purchases. Search with **Reservable only**, add the
+numbers, review the quote, then select **Reserve numbers** and confirm.
+
+[Telnyx reservations](https://developers.telnyx.com/docs/numbers/phone-numbers/number-reservations)
+normally last 30 minutes. Use **Check reservation** to read the current
+result. Check each line and the earliest expiry. With an active hold,
+**Extend reservation** requests another 30 minutes. **Refresh quote**
+updates prices separately and creates a new purchase confirmation.
+
+If a response is lost, check the existing reservation. The refresh button
+never repeats the request. For a partial result, inspect each row. Odoo
+blocks a purchase unless the entire reservation is confirmed with more
+than 45 seconds left. For expired or failed holds, cancel the draft and
+start a new quote. Canceling a draft leaves an accepted hold to expire
+at Telnyx. It does not release a number you own.
+
+### Confirm a purchase
 
 Paid operations default to off. Only enable them in **Telnyx Settings**
 after reviewing the account, spending permissions and terms. For each
@@ -1102,11 +1581,36 @@ Telnyx settings. A scheduled job reconciles short batches and backs off
 when records are missing. Repeated refreshes prioritize incomplete legs
 on long transfers.
 
-Transport includes the SIP record for a WebRTC call. The Voice API and
-private transfer participant fees are separate. Conference fees for both
-parties appear on the consulted recipient's line. **Billed seconds** can
-exceed call duration. See **Carrier events** in the optional columns to
-investigate out-of-order status delivery.
+**Transport** covers SIP. **WebRTC** shows the separate browser fee, even
+when its detail ID and price match SIP. **Voice API** and **Conference**
+show control and participant fees. Refresh an older browser call to
+include its WebRTC fee. See [Telnyx browser billing](https://telnyx.com/release-notes/webrtc-billing-and-reporting).
+
+For an ordinary consultation, both conference fees appear on the consulted
+recipient's line. For keypad confirmation the incoming line also includes
+the private call, its browser connection and any confirmed conference.
+Declining can still incur an invitation fee. A failed local registration
+check incurs none. An older invitation without a verified call reference
+cannot be reconciled by guessing from the phone number and time.
+If the employee never answered, the browser record can be absent.
+Odoo checks both the outbound transport and the control record for zero
+connected and billed seconds before accepting that result.
+**Billed (s)** refers to the original line on each row and can exceed
+**Call (s)**. Use **Carrier events** to investigate late events.
+
+For a hosted room, open the original incoming call. **Conference breakdown**
+lists the host, original caller and each guest in invitation order. Compare
+the connected and billed seconds for the phone line with the time and
+billed seconds inside the room. On a phone, scroll across the table to see
+the room charges beside the participant names. Charges in the breakdown are already
+included in **Known voice charges**. Guest transport, WebRTC and Voice API fees
+appear in the breakdown without creating extra calls in CRM.
+
+An exempt participant has no room fee. A dash means no verified value.
+If an invitation has no confirmed participant, two records disagree or
+an unknown participant appears, the total stays **Incomplete**. Refresh
+after the [Telnyx detail records](https://developers.telnyx.com/api-reference/detail-records/search-detail-records)
+arrive. Do not redial a guest to obtain a cost.
 
 A zero amount requires an explicit carrier value. An empty field means
 no corresponding charge has been verified. Incomplete amounts can change.
@@ -1215,6 +1719,91 @@ Check the document's customer or work contact, employee access and selected
 companies if records are missing. A matching telephone number alone never
 adds a business record to the list.
 
+### Require phone confirmation for related records
+
+The optional **Caller verification** policy applies across this installation
+to existing records opened from **Number details** in the Telnyx web phone.
+It leaves standard Odoo permissions, other entry points and the creation
+of new records unchanged. Confirmation is an additional check of possession.
+Calls and messages can be forwarded. A code cannot establish identity
+or approve a payment, account change or document release.
+
+1. Configure a dedicated [Telnyx Verify profile](https://developers.telnyx.com/docs/identity/verify).
+   Set an enforced positive daily spend limit, allow only the countries you
+   serve and configure 6–10 digits for each allowed method. Each delivery
+   may be billed. For messages, use a
+   [branded template](https://developers.telnyx.com/docs/identity/verify/custom-templates)
+   with the company's fixed HTTPS verification address and a warning to
+   keep the code private. Do not put codes or references in a URL.
+2. Authorize this Odoo installation. Enable signed Telnyx callbacks and
+   set the Connect API URL to the public HTTPS origin. Confirm that the
+   reverse proxy serves **/telnyx/verify** without logging request bodies.
+   In **Telnyx → Settings → Telnyx API → Caller verification**, enter the
+   existing profile ID and enable the policy. **Code delivery** defaults
+   to SMS only. Choose the combination of SMS, WhatsApp and voice calls
+   supported by this profile and approved for your team. A voice check
+   requires a second incoming call that the customer can answer privately
+   while keeping the original call connected. Keep the displayed address
+   available to employees. The form becomes available when configured.
+3. Use a test contact with one unique number and an assigned inbound company.
+   Answer in the employee's web phone. Check that the employee can already
+   read the chosen document. Have the caller confirm a test request on their
+   own device. Test expiry, cancellation and an unrelated contact.
+
+The web phone blocks access through this path when it cannot match the
+employee, phone, current company, signed active call, contact or record.
+The same applies after reauthorization clears the Verify profile. Configure
+the new profile explicitly and review **Code delivery**, which resets to
+SMS only. The employee must confirm consent for each selected method.
+Odoo sends one request with no automatic fallback. Removing a method
+invalidates pending checks for that method.
+A STOP on any messaging profile blocks all three methods until the caller opts
+back in on every affected profile. Wait a minute before resending. Limits
+are three requests per number and twelve per employee in a rolling hour,
+shared by all methods.
+The code expires within five minutes and allows three attempts. A successful
+check is valid for one open within the remaining time, for at most 60 seconds.
+
+## Pilot a synthetic voice check
+
+The [Telnyx voice detector](https://developers.telnyx.com/docs/voice/programmable-voice/deepfake-detection)
+processes the remote party's speech. Reviews must cover permission, privacy,
+account availability and costs before a test. Keep it **Off** by default.
+Telnyx can charge for both calling and detection. Odoo does not start a
+recording for a check. Existing recording policies still apply.
+
+1. Use an authorized HTTPS installation with signed webhooks. Allow POST to
+   **/telnyx/webhook/voice-check**. Test the Telnyx web phone on a dedicated
+   employee account. Incoming, hardware, practice, conference, internal,
+   automatic and ordinary keypad calls do not request detection.
+2. In **Connect → Users → Telnyx Phone**, set **Synthetic voice check** to
+   **One test destination**. Enter one consented number with country code,
+   a language label such as `pl`, `en-US`, `ro` or `ru`, and the independently
+   known source, **Human speech** or **Synthetic speech**. Save before each
+   change of sample. The labels describe the test. They do not configure
+   a Telnyx language model or influence the detector.
+3. Refresh the phone, enter the number and select the shield. Confirm
+   permission before dialing. The remote party should speak after answering.
+   Refresh the employee form to see **Labeled test calls** for their main
+   company. A missing SIP header can leave the phone without a check. Keep an
+   independent count of attempted calls and compare it with the report.
+4. Repeat with separately labeled speakers and synthetic voices in each
+   working language, under representative codecs and background noise.
+   Keep both types of samples. Test silence and bad connections separately.
+   For each language compare the classified fraction of all enrolled calls,
+   false alerts among classified human samples and missed alerts among
+   classified synthetic samples. No result includes unanswered calls. A
+   small or unrepresentative sample cannot establish accuracy.
+5. After reviewing the results, return to **Off** or authorize **On request,
+   outgoing only**. In the latter mode only the explicit keypad action
+   analyzes a call. It does not update labeled test counts. Reauthorizing
+   the installation resets these settings and counters.
+
+The [TeXML Number](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/dial)
+callback describes the person dialed. Applying the same check to an
+incoming call routed to an employee would check the employee's speech.
+The current integration therefore covers direct outgoing calls only.
+
 ## Set up a practice phone
 
 Create a separate Connect employee for training. In the Telnyx page keep
@@ -1268,6 +1857,34 @@ policy requests capture and cannot guarantee that the carrier will deliver
 a file. Test delivery and arrange appropriate caller notices before use.
 The manual start requests a beep. If confirmation is lost, check the
 current call and recordings in Telnyx before taking further action.
+
+### Filter English recordings
+
+Leave **English recording redaction** disabled until you have tested your routes
+with fictional data. [Telnyx](https://developers.telnyx.com/docs/voice/programmable-voice/recording-redaction)
+can silence detected card details, personal information and health information in
+English audio. It can miss words. Check the [Deepgram transcription rate](https://telnyx.com/pricing/speech-to-text)
+and your contract before enabling this paid service.
+
+1. Enable signed requests and select one or more categories in **Calls**.
+   The choice applies to newly generated Dial, Conference, voicemail,
+   server callback and manual recording commands. It does not turn recording on.
+2. Configure voice assistants separately. Use a dedicated voice assistant, enable
+   recording, select a fixed English language and set recognition to English.
+   Clear the remote workflow, remove specialists, disable delegation, intake,
+   memory and briefings, then choose the categories and publish. Review any
+   previous Telnyx retention, post-call analysis and tool configuration in the
+   provider portal before sending calls. Audio filtering does not erase provider text.
+3. Use a controlled call with made-up examples. Check playback for each route.
+   The Odoo label shows the requested protection. A completion callback does
+   not certify that every sensitive word was suppressed.
+
+Connect skips live captions, analysis and archive copies for protected calls.
+An assistant receipt retains the conversation ID without fetching its audio,
+messages, notes or intake. A protected phone leg also suppresses Odoo processing
+after a transfer. Enable filtering on each assistant that can receive the call.
+Changing the setting leaves existing recordings and earlier archive copies alone.
+Review custom TeXML and externally configured recording routes separately.
 
 ## Keep a private Google Cloud Storage copy
 
@@ -1340,6 +1957,29 @@ After successful processing, **Delete Recording After Transcription**
 can remove the Odoo audio and preserve private text on the recording.
 An archived copy requires the additional archive cleanup setting. Keep
 the retention policy for the original at Telnyx configured separately.
+
+## Check payment connector availability
+
+In **Telnyx → Settings → Telnyx API**, select **Check Pay connectors**.
+The check is available to Connect administrators on an authorized installation.
+It reads [Telnyx Pay connector inventory](https://developers.telnyx.com/api-reference/pay-connectors/list-pay-connectors)
+and reports whether a test connector or a live connector exists. It does
+not save names, settings, credentials or payment identifiers. An incomplete
+response means the check is inconclusive. An entry in the list does not
+demonstrate that the processor works.
+
+Connect does not initiate phone payments. Do not collect card data in
+ordinary IVR prompts, conversations, AI instructions, messages or notes.
+Do not point a custom [Pay](https://developers.telnyx.com/docs/voice/programmable-voice/texml-verbs/pay)
+action or status callback at Connect's call webhooks. Those endpoints
+discard recognized payment forms, including signed ones. Keep request
+bodies and sensitive query parameters out of reverse proxy logs.
+
+An actual payment flow needs its own approved design and test processor.
+Before any pilot, isolate it from employee audio, recording, transcription,
+supervision, AI and media exports. Confirm with synthetic test fixtures
+that neither audio nor payment metadata appears in logs, backups or call
+history. Do not use a successful inventory lookup as authorization to bill.
 
 ## Account checks and recovery
 
@@ -1422,3 +2062,699 @@ is unknown. If the configured Helpdesk team cannot take the call, Connect
 can use a single active team of that company. Where several teams qualify,
 select the right team manually. The same restriction applies to assistant
 tools. An assistant cannot choose between several unconfigured teams.
+
+## Assign human callbacks
+
+In **AI Assistants → Odoo Tools**, choose a **Callback operator** and
+synchronize the assistant. Leave this blank to keep note-only handling.
+For a missed call answered by a personal assistant, Odoo uses the original
+employee instead. Both routes require an active Connect user in the call's
+company and an international caller number. Calls without a confirmed
+company, assistant or number cannot be promised a callback.
+
+The assistant must confirm the caller wants a human to call this same
+number. Only then can it set `callback_requested` on the request. An
+optional agreed time must include a UTC offset and be within the next
+year. The initial phone activity falls on that date in the operator's
+time zone, or today if no time was agreed. The activity does not dial.
+Retries reuse the same request, including after closure. Use **Telnyx →
+Callback Requests** to reassign work or inspect the original call.
+
+## Structured intake and AI call quality
+
+Both controls are optional in **AI Assistants → Odoo Tools**.
+**Structured intake** publishes a separate Telnyx insight group with
+the normal summary and a second template for confirmed facts. Push the
+assistant to Telnyx after changing this setting if automatic sync is off.
+Additional Telnyx charges may apply. Existing summary-only assistants
+continue to use the original group. Inspect **AI intake** on the
+recording. Omitted values remain blank. Private results stay there.
+
+### AI Call Quality
+
+**Collect voice AI quality** requests Telnyx metrics during the normal
+conversation sync, after the provider has generated a report. A missing
+report is retried at most once per 15 minutes while the conversation
+remains in the sync window. Only Telnyx voice conversations with a matching
+assistant and conversation ID qualify. Check **Telnyx → AI Call Quality**.
+A version identifies the assistant used during the call, even after edits.
+
+To retrieve one missing historical report, open a completed call and
+select **Telnyx → Fetch AI quality**. Confirm that the metrics can be
+shown to the call's existing readers. The action can recover a call from
+a removed test assistant. If the assistant still exists, **Collect voice
+AI quality** must be enabled. Odoo checks the conversation, call channel,
+assistant and version against the [Telnyx quality report](https://developers.telnyx.com/docs/inference/ai-insights/call-quality).
+Incomplete or conflicting identifiers leave the call unchanged. This
+action never recreates an assistant or downloads audio or messages.
+
+**AI Call Quality** compares the Telnyx task assessment with current
+callback and, when Calendar is installed, appointment states. Each link
+requires access to the report and to the underlying record in the same
+route company. The employee who receives a reassigned callback needs
+separate access to the original call to see it in this report. Assignment
+alone never grants access to the call. A closed callback or a canceled
+visit does not change the provider's assessment.
+
+## Test a specific assistant version
+
+1. Open **Telnyx → AI Assistants** and click **Versions** on a synced assistant.
+   The catalog keeps Telnyx's newest-first order. Check **Main version**
+   to see which version currently receives ordinary traffic. Unavailable
+   versions disappear from active choices and stay linked to historical tests.
+2. Select **New Test** on a version. Give the simulated customer a fictional
+   request, state what counts as success and set a limit of 1–600 seconds.
+3. **Run Web Chat Test** creates a Telnyx test and runs it against that exact
+   version. Telnyx may charge for the run. The assistant can invoke its tools
+   and change real data. Use a test assistant with isolated integrations.
+4. Under **Telnyx → Assistant Tests**, use **Refresh Result** to check progress.
+   Odoo keeps the verdict and rubric statuses. Review the conversation in
+   Telnyx. Duplicate the test for another attempt or a different target.
+
+Select **Call Quality** on the test or version to compare actual calls
+for this assistant. The report groups the selected version and the most
+recently refreshed main version by ID. Refresh **Versions** first after
+changing the main version. The report includes only existing quality data.
+It excludes unlinked calls and never starts another test.
+
+### Recover an interrupted test
+
+Odoo saves the request before contacting Telnyx and confirms the test ID
+before starting a paid chat. If **Check in Telnyx** remains after a refresh,
+avoid duplicating the test. If the ID is missing, look for the displayed
+reference in the test description in Telnyx. Odoo cannot start a chat
+without first saving the test ID.
+
+With a confirmed ID use **Check Run History**. It only reads data and
+requires the original test settings and one matching run. If the history
+is missing or ambiguous, verify the outcome in Telnyx. **Close Review**
+closes the local check without canceling a remote test or recording a pass.
+History can restore a verdict. It cannot prove which version was used.
+The history warning remains visible even if the run later passes.
+
+### Try a candidate on a share of live traffic
+
+A passed test with a direct execution receipt and an unchanged version
+can unlock **Start Limited Rollout**. Results recovered from history and
+older results without a version check require a new test. Odoo rechecks
+the current main version and the candidate's configuration before
+changing traffic. Review the percentage
+(1–99%, default 5%) before confirming. This affects real traffic. The main
+version receives the rest. Odoo refuses to replace existing rules. **End
+Rollout** checks that the rule and provider revision still match before
+returning all traffic to the main version. Avoid editing the deployment
+concurrently in the portal. If a request times out or Odoo reports unexpected
+rules, inspect Telnyx before retrying. Remote changes can survive an Odoo
+transaction failure. Deleting a local test does not delete the provider test.
+Only Connect administrators can access versions, tests and rollouts.
+
+Use a single version for prepared or connected AI messaging, mandatory
+transfer acceptance and protected recordings. Odoo checks the deployed
+assistant and candidate before allowing a traffic split. These checks do
+not prevent ending a previously confirmed rollout.
+
+## Schedule an assistant call or SMS
+
+Open **Telnyx → Scheduled Calls & SMS → New**, or click **Schedule**
+on a synced assistant. Choose the company, responsible Connect user,
+assistant and caller ID. The sender must support the requested channel
+in Telnyx. Enter the recipient's full international number, their agreed
+contact time, and the SMS body if applicable. Confirm the recipient's
+permission. A saved draft does not contact anyone.
+
+For voice calls choose up to ten additional attempts with 60–86400
+seconds between attempts. The default is zero retries. Telnyx applies
+this policy to busy, unanswered, failed and canceled attempts and counts
+the delay from the latest outcome. Each attempt may incur charges.
+SMS events do not support these retries. Confirm the sender's messaging
+profile first so Odoo can match any incoming STOP to the scheduled SMS.
+
+### Monthly planning budget
+
+Select the company, then open **Telnyx → Configuration → Settings →
+Scheduled calls and SMS**. Enable **Limit scheduled outreach** to check
+new submissions against a monthly USD amount. It is off by default. Allow
+for the entire call including voice, assistant use and possible add-ons.
+For SMS choose an allowance for the full text including multiple segments.
+Zero pauses new submissions for that channel. A zero monthly budget
+pauses both channels when the limit is enabled.
+
+For example, with a 10 USD budget and 0.40 USD per call attempt, a call
+with two retries reserves 1.20 USD. A second such call needs at least
+1.20 USD remaining. Odoo counts the full amount in the first scheduled
+UTC month even if a retry crosses into another month. Check **Outreach
+budget** on the draft for that month. When a draft exceeds the allowance,
+the administrator sees a warning above the title and no submit button.
+Refresh the draft after changing the budget. The server checks every
+submission, including those by assigned staff. **Reserved this UTC month** in
+settings always shows the current month.
+
+Odoo reserves before submission. A confirmed cancellation before the
+first attempt releases the amount. Rescheduling applies a fresh check.
+Failed or completed events, retry conflicts and uncertain outcomes keep
+the reservation, even after a later cancellation of a disputed event.
+Existing reservations retain their original amounts when rates change.
+Keep those rows until the budget month has passed.
+
+This limit uses your estimates. It cannot cap the Telnyx invoice or stop
+an event already submitted. It excludes unpriced schedules from before
+activation, portal changes, appointment reminders and other communications.
+Review existing schedules when enabling it. Check actual billing separately.
+
+### Submit and reconcile
+
+**Schedule with Telnyx** saves the submission in Odoo before sending it.
+If permission or the sender changes before dispatch, review the draft and
+confirm permission again. The provider runs the
+schedule independently of Odoo. The AI conversation sync checks due events
+and imports terminal phone attempts with call control IDs. Use **Refresh
+Status** for a current result, including after a change in the portal.
+An attempt without an identifier stays in the event history. Only a
+confirmed conversation can be matched to the recording pipeline. Refresh
+completed or failed events to import missing attempt IDs, durations or a
+late conversation ID. A conflicting identity stops the import. The call
+keeps any recording restrictions that applied at submission. **Linked calls**
+lists each identified attempt in your Odoo time zone. Open a row for its
+call record. The attempt time comes from Telnyx and can precede import.
+
+Enable the optional **Check retry policy** column to find calls where
+Telnyx reported a different retry count or interval. The event also
+shows a warning. A reported difference can change costs or the time of
+contact. Check the event in Telnyx and use **Cancel Event** to stop
+pending attempts. Odoo blocks moving a disputed event. It preserves
+the original allowance and withholds an excessive attempt list from the
+call history. A later partial response does not clear the warning.
+
+If the status is **Check in Telnyx**, leave **Event ID to check** blank
+and click **Check Provider Event**. Odoo searches up to five pages by the
+exact request key and verifies the event before linking it. If there are
+too many results or no unique match, find the event in the provider portal
+whose conversation metadata contains the displayed key under
+`connect_event`. Enter its event ID and click **Check Provider Event**.
+An uncertain cancellation is checked by its existing ID. An absent
+event after cancellation is recorded as canceled. If you cannot confirm
+the outcome, keep the event on hold. Never duplicate a request to retry
+an ambiguous submission.
+
+## Book appointments during a call
+
+With Calendar installed, **AI Assistants → Appointments** lets an
+administrator choose a staff calendar, availability schedule and visit
+length. Booking tools start disabled. See the **Telnyx Calendar** admin
+guide for setup and caller verification.
+
+## Give an assistant approved answers
+
+On **AI Assistants → Knowledge**, enable **Search approved Odoo answers**
+and choose one to five results. Push the assistant when automatic sync is
+off. Set the company on its incoming route and choose the initial language
+on the assistant. Under **Telnyx → Assistant Knowledge**, write a short
+customer-facing answer. Choose the assistant, company and language and
+add words callers use for the topic. You can also set an expiry time.
+Select **Publish** after reviewing the text.
+
+The tool returns matching published answers for the routed company and
+initial conversation language. A call without an explicit company cannot
+search. Each answer sent to the assistant is shared with Telnyx and may be
+spoken to a caller. Keep individual account details, live prices and
+inventory out of articles. Editing or withdrawing an answer removes it
+from new searches immediately. Information already given to a conversation
+can remain in its context.
+
+### Public Telnyx storage
+
+For documents safe for every caller in every company and language, enter
+existing embedded bucket names separated by commas. **Check Embedded
+Buckets** checks their presence in the Telnyx account. Review each
+document separately. Confirm **Safe for all callers and companies**, then
+push the assistant. All approved buckets share one retrieval tool.
+Changing the list clears approval. Clear approval and push again to remove
+access. Telnyx manages indexing and may charge for storage and retrieval.
+These controls upload no files and start no embedding jobs.
+
+## Route conversations to AI specialists
+
+A company receptionist can pass a conversation to a specialist without
+dialing an employee. The specialist receives the conversation context.
+Review its instructions and public sources for every caller the
+receptionist serves before enabling this feature.
+
+1. In Telnyx, prepare a separate informational assistant, for example
+   **Repairs and warranty**. It can use hangup and public retrieval.
+   Leave recording, integrations, workflows, further handoffs and traffic
+   experiments off. Keep Odoo tools on the original assistant.
+2. Go to **Telnyx → AI Specialists**, enter a clear area of expertise and
+   the Telnyx assistant ID, then **Verify Specialist**. Odoo stores the
+   reviewed version and checks it again before publishing the receptionist.
+   The warning lists incompatible settings together. Use a dedicated
+   specialist without message history callbacks, external tracing, external
+   fallback models or automatic transfer destinations. Keep any existing
+   assistant that needs these features separate.
+3. Choose **Company Receptionist** on the **Calling** tab of the main
+   assistant. Under **Conversation**, select the specialists. Keep the
+   original voice for continuity or let each specialist use its own voice.
+   Push the main assistant if automatic sync is off.
+
+A changed specialist version blocks the next push until you review it
+again. Telnyx routes by assistant ID. Editing a specialist in the portal
+can affect live calls immediately. Disconnect the route first when you
+need to test a change in isolation.
+
+### Script a conversation workflow
+
+The default **Keep the Telnyx workflow** leaves the provider graph
+untouched. **Use Odoo steps** replaces the whole graph. **Clear the
+Telnyx workflow** removes it on the next push, including automatic sync.
+
+For a workshop, add these steps under **Conversation**.
+
+| Step key | From step | Kind | When to enter | Instructions or destination |
+| --- | --- | --- | --- | --- |
+| welcome | | Say exactly | | Welcome to Northwind Bikes. |
+| intent | welcome | Prompt | | Ask what service the caller needs. |
+| sales | intent | Prompt | The caller wants a quote. | Confirm the model and quantity. |
+| repair | intent | Specialist | The caller agrees to speak with a repair specialist. | Repairs and warranty |
+
+A prompt adds to the global receptionist instructions. Each branch
+requires a different condition. A scripted message has one unconditional
+next step. A specialist ends a branch. When using Odoo steps, only
+specialist steps can hand off the conversation. The general specialist
+list is ignored. Human transfer targets stay on the Calling tab.
+
+### Delegate work to a background model
+
+Choose **Delegate to a model**, enter a supported Telnyx model ID and
+describe the work. Enable **Speak results to caller** for spoken results,
+or leave it off for silent context. The foreground assistant continues to
+represent the same service. This option can add provider charges.
+**Keep provider settings** omits the option from future pushes.
+**Disable delegation** turns it off explicitly.
+
+## Connect messaging to a voice assistant
+
+1. Create a dedicated Telnyx messaging profile. Attach only your chosen
+   WhatsApp number, RCS agent and, for photos during a call, a two-way MMS
+   number. The same number may handle WhatsApp and MMS. Keep the general
+   Connect SMS profile separate. Sync the senders and record the profile ID.
+2. Select **Messaging** on a synchronized AI assistant or open **Telnyx →
+   Messages → Assistant Messaging**. Choose the routing company, profile,
+   senders and the idle time after which a new chat starts. Sync retains
+   linked senders if Telnyx omits them and disables missing RCS agents.
+   Review checks that your WhatsApp business account still owns the number. For MMS choose a
+   number routed to this company and verify image support on your model.
+3. **Review profile** reads Telnyx. Check the version and every sender. The
+   assistant must allow conversation history without PII redaction. If your
+   policy requires redaction, keep messaging disabled. Complete any active
+   version rollout first.
+4. **Prepare assistant** enables messaging alongside voice and sets its
+   default profile. **Connect profile** starts Telnyx replies for all the
+   selected senders. These actions change your Telnyx configuration. Messages
+   and AI usage may incur charges. A review expires after 15 minutes.
+5. For WhatsApp outreach, attach an approved template tool in Telnyx.
+   Prefer a shared tool with a visible library ID so Connect can preserve it
+   during later voice updates. Review again after portal changes.
+6. **Disconnect** removes this assistant from the profile. Sender and
+   webhook assignments stay in place. The assistant retains its messaging
+   settings. Delete the disconnected configuration to release the numbers
+   for ordinary SMS synchronization.
+
+For an image during a call, have the customer send a photo to the configured
+MMS number from the calling phone. Telnyx supplies the image to the voice
+model. Confirm the issue verbally before recording it in the request. Text
+chat alone does not grant access to caller records or Odoo voice tools.
+
+### Service photos and public instructions
+
+Native voice vision does not require saving files in Odoo. For a service
+case, select **Save confirmed service photos** on the dedicated profile.
+Set the profile's inbound messaging webhook to your Odoo base URL followed
+by `/telnyx/webhook/message` and enable signature checks. Push the assistant
+after changing its image tools. Verify your provider delivers both the
+in-call image and the signed MMS event before using this workflow.
+
+The caller agrees to storage, then sends one MMS from the calling phone
+to the number they called. Put only the eight-digit request code in the
+text. Send up to ten JPEG, PNG or WebP images within ten minutes during
+the call. The total limit is 5 MiB. Keep sensitive documents out of photos.
+On this dedicated endpoint, Odoo skips unmatched MMS and private results.
+A background job validates and stores the complete set on the original call.
+Links must come from `media.telnyx.com`. An unsupported or unavailable image
+rejects the set. The stored copies follow Odoo attachment access on the
+call. Include these files and any copies on tickets in your retention plan.
+
+To offer diagrams, set **Image set description** and **Approved public image
+URLs**. Use direct HTTPS links, one per line, to up to ten public JPEG, PNG
+or WebP files totaling at most 5 MiB. Telnyx retrieves these files. Test them
+before activation. The assistant can send this set once per call after the
+customer agrees. Carrier MMS charges apply.
+
+### Start WhatsApp with the assistant
+
+From a connected profile choose **Start WhatsApp**. Enter the customer's
+international phone number and a short instruction containing the values
+the approved template needs. Confirm the customer's permission. **Send
+approved template** asks Telnyx to select and send a template from this
+sender's WhatsApp Business Account. The instruction is private. The template
+is chosen by the provider. Use the regular WhatsApp composer when you need
+to select a particular template yourself.
+
+The customer’s reply continues the same assistant conversation. The
+**Messages** receipt shows both the provider message ID and conversation ID.
+If delivery is unconfirmed, check Telnyx before trying again. Repeating the
+action in that same window is blocked.
+
+### Dedicated senders
+
+While connected, a WhatsApp or RCS sender belongs to the assistant. The
+ordinary message composer refuses it, even for templates or SMS fallback.
+Incoming chats on that profile stay in Telnyx. Connect does not create a
+contact or add the conversation to unrelated customer records. Other RCS
+agents still receive their messages in Connect, including the agent address
+and the text from the RCS message body.
+
+### Human replies in WhatsApp and RCS
+
+Open **Active chats** on a connected messaging profile and choose a customer.
+Use **Refresh** for new messages. **Take over chat** pauses AI for this
+customer. When **AI paused** appears, write the reply and choose **Send reply**.
+After checking the history, clear any unsent draft and select **Return to AI**.
+The screen shows up to 30 recent text messages. Closing the page does not
+resume the assistant.
+
+Select **Assign chat** and choose an active Connect user in the profile’s
+company. The list includes supervisors who inherit Connect User access.
+The employee’s name appears above the conversation. Use **Reassign** to
+change the employee or **Remove assignment** to withdraw access. The
+employee opens **Telnyx → Messages → My Chats**.
+Assignment leaves AI in control until that
+employee takes over. The employee can read, take, reply and return the
+assigned conversation to AI. Access does not extend to other conversations
+with the same number, configuration or delivery receipts.
+
+Return the conversation to AI before changing employees. Removing the
+assignment revokes the employee's access and leaves the current AI mode
+unchanged. If an assigned employee paused the assistant, an administrator
+can explicitly return the conversation to AI even after revocation.
+Disconnecting a profile removes its assignments and preserves Telnyx
+history. If a chat was paused outside Connect, check it in Telnyx. Chats with an uncertain address,
+multiple current conversations for the same pair or an expired inactivity
+window are unavailable. History is read from Telnyx and excludes tool data.
+
+An operator reply uses the original sender and customer. WhatsApp requires
+an open customer service window. RCS never falls back to SMS. Messages can
+incur provider charges. Check **Messages** for the receipt. An unconfirmed
+status means the provider may have accepted the reply. If only history is
+unconfirmed, the message was accepted but the assistant may lack context.
+Check both delivery and history in Telnyx before resending or resuming AI.
+
+After changing the deployed assistant version, choose **Review profile**
+again before starting or taking over chats. Treat an error alongside a
+message ID as unconfirmed delivery. When copying photos to Helpdesk, Connect
+checks that the originals still belong to the call and are private. Only
+the ticket returned by Odoo for this caller can receive the copies.
+
+A receipt for the current turn replaces the reply box, including when you
+return from another tab. Refresh after the next message arrives. If Telnyx
+reports an error alongside WhatsApp template IDs, the receipt stays unconfirmed.
+Odoo saves the receipt before submitting a template or operator reply. A
+lost browser connection can leave it unconfirmed even if Telnyx accepted
+the message. Verify the provider log first. A conflicting sender, recipient
+or delivery status also leaves it unconfirmed. When the receipt has a
+provider ID but **Added to assistant history** is off, check the conversation
+in Telnyx before resuming AI. Do not send the text again to repair history.
+
+## Check a contact's carrier
+
+Select the company, then open **Telnyx → Settings → Telnyx API → Number lookup**.
+After binding the account to this installation, choose **Connect administrators**
+or **Connect users**. Leave it disabled if the company has not approved sharing
+numbers with the provider. Set a limit from 1 to 100 attempts per company per
+UTC day. The initial limit is 20. Check **Attempts today (UTC)** for usage.
+
+The [Telnyx lookup](https://developers.telnyx.com/docs/identity/number-lookup)
+uses the [paid carrier option](https://telnyx.com/pricing/number-lookup).
+Only a button on a saved contact initiates it. Imports, edits and opening the
+contact make no requests. The same number reuses its result throughout the day,
+even on another contact. Timeouts and unmatched replies count against the limit.
+Review them in Telnyx. A new check is possible on the next UTC day.
+
+Connect stores the time, status, carrier and line type in a limited daily cache.
+The next day's first check replaces this cache. No caller name or raw provider
+response is saved. The contact remains unchanged. Authorizing a new installation
+clears these results and disables checks for all companies. Review the limit
+and access separately in each company before enabling checks again.
+
+Enable **Allow US caller name checks** only if the same staff may request
+[standard US CNAM](https://developers.telnyx.com/docs/identity/number-lookup).
+It starts disabled. A caller name query has its [own price](https://telnyx.com/pricing/number-lookup)
+and uses one more attempt from the shared limit. It does not activate a
+subscription for incoming calls. The result appears once to the requester.
+The daily log keeps the time and outcome without the label. Each number is
+eligible once per check type per UTC day. The carrier and caller name buttons
+work independently. Enhanced names and caller identity are never requested.
+
+On a bound database, the default profile's current opt-out remains visible
+to Connect staff with access to the saved number, even with paid checks off.
+Operators cannot browse the subscription log. The single-contact composer
+shows the same block for SMS and MMS. Carrier guidance is limited to the
+configured users. Opening the composer makes no lookup request.
+
+## SMS opt-outs
+
+When Twilio is also installed, upgrade both providers and Connect, then
+choose the messaging provider on each Connect user. Verify **From** and
+the visible recipient on a test contact. An account change cannot bypass
+Telnyx restrictions on retrying masked messages or pool and MMS receipts.
+Users must start a new message for those receipts.
+
+Keep request verification enabled and direct the messaging profile's inbound
+webhook to `/telnyx/webhook/message`. **Telnyx → Messages → SMS Subscription
+History** shows verified changes, newest first. Filter by recipient and
+messaging profile. A STOP also applies when another sender from that profile
+is selected. A separate assistant profile has its own history.
+
+Telnyx handles replies. The [provider's STOP and START rules](https://developers.telnyx.com/docs/messaging/messages/advanced-opt-in-out)
+include custom keywords identified by the provider. A usable event needs
+the original recipient and sender, profile, timestamp and message ID.
+Unsigned requests cannot update this history. A masked inbound number prevents
+local matching. A carrier can still reject a send.
+
+After connecting an existing profile or repairing a webhook, open **Telnyx
+→ Messages → SMS Profile** and choose **Recover opt-outs**. On a connected
+assistant profile with an MMS number use **Recover MMS opt-outs**. Odoo reads
+the [current list of Telnyx blocks](https://developers.telnyx.com/api-reference/opt-out-management/list-opt-outs).
+It sends no messages and makes no changes at Telnyx. Recovery needs an
+unmasked profile. The action checks up to 20 pages of 250 entries. A masked,
+incomplete or inconsistent list leaves the previous report intact.
+
+**Source** in **SMS Subscription History** identifies blocks recovered from
+the list. Repeating the check skips matching events. A missing entry cannot
+grant permission to send. If the report shows newer opt-ins, check the
+latest signed START and the carrier block before contacting the customer.
+Only a signed subscription message can opt a recipient back in.
+
+A STOP withdraws authorization from matching drafts and flags pending
+assistant SMS for cancellation during the next AI synchronization. Check
+**Scheduled Outreach** for uncertain results. A message already in transit
+may still arrive. A later START does not re-submit a canceled message.
+
+## SMS profile and sender pool
+
+Open **Telnyx → Messages → SMS Profile**. The first visit reads the
+ordinary messaging profile. **Refresh from Telnyx** reloads numbers and
+settings and resets proposed carrier changes. Account numbers, eligible
+numbers and numbers actually assigned to this profile can differ. If none
+are eligible, review the product offered for each number before using Sync.
+
+1. For a pool, assign each attached SMS number to the same company in
+   Odoo. Clear ignored, duplicated or assistant-only senders from the pool.
+2. Select **Keep the same sender for a recipient** and use **Apply to Telnyx**
+   within 15 minutes of the review. The change affects the whole profile.
+   Existing pool weights and health rules are preserved. For a new pool
+   the two weights are equal and unhealthy senders are skipped.
+3. After verification, enable **Offer sticky sender in the composer**.
+   Direct sending remains available. [Telnyx sticky sender](https://developers.telnyx.com/docs/messaging/messages/sticky-sender)
+   can change after eight days of inactivity, a sender change or a health
+   check. Disabling it clears existing mappings.
+
+Incoming message retries use the original Telnyx message ID. Concurrent
+copies create one history entry and at most one chatter post, even when
+the delivery event IDs differ. An event without a usable message ID is
+ignored. Existing history is preserved on upgrade.
+
+Simultaneous retries of a signed STOP or START also leave just one
+subscription event. The duplicate check keeps both phone numbers out
+of a conflicting database statement. A control word in an outbound
+message cannot change the customer's subscription.
+
+For both SMS and MMS, an accepted message can initially have an unknown
+sender. A signed [delivery event](https://developers.telnyx.com/docs/messaging/messages/receiving-webhooks)
+can supply a sender on the reviewed profile. Refresh the profile before
+using changed pool members. Once a number is confirmed it stays on that
+receipt. Check the Telnyx message ID if the carrier reports a different
+address, profile or channel. Odoo ignores the conflicting update.
+
+**Delivery unconfirmed** means that the carrier could not establish
+delivery. An earlier dispatch notification cannot change that outcome.
+A later definitive report can resolve it. Check the provider log before
+any manual follow-up.
+
+### Decide which message records to mask
+
+**Mask new messages in Odoo** affects ordinary SMS and MMS history going
+forward. It removes the content, media and contact link, masks the last
+four digits of the external number and skips contact and chatter creation.
+The subscription history keeps the full number for processing opt-outs.
+The original customer record, calendar appointment, assistant and provider
+records are separate. Masking does not erase older records.
+
+[Telnyx redaction](https://developers.telnyx.com/docs/messaging/messages/message-redaction)
+requires account activation. Reports-only redaction leaves inbound customer
+matching available. Masked incoming webhooks also prevent local subscription
+matching, contact routing and scheduling new SMS. Resolve pending reminders
+and scheduled texts before switching. Telnyx can accept a request without
+applying it. Check the verified setting after saving. An uncertain update
+temporarily enables local masking and pauses pool sending pending refresh.
+
+## Multiple MMS files
+
+Review **SMS Profile**. The outgoing number must have both messaging and
+MMS support and belong to the current company. Every number in a sender
+pool must support MMS for a pooled send. Enable signed requests and keep
+the Connect HTTPS URL reachable from Telnyx. A final slash is optional.
+Omit credentials, query parameters and fragments. The carrier fetches individual
+files from temporary links valid for 15 minutes. Keep signed query strings
+out of proxy analytics and logs.
+
+Use **Retrieve and expire Telnyx MMS files** to process incoming files and
+remove temporary copies from masked outgoing messages. It runs once a
+minute and uses the configured account to fetch validated Telnyx media
+without redirects. Incomplete or unsupported batches show **Files
+unavailable**. No incoming files are fetched for masked messages.
+
+Odoo commits the receipt before the outbound request. A lost provider
+response leaves the record unconfirmed. Verify the message log before
+trying again. [Telnyx MMS limits](https://developers.telnyx.com/docs/messaging/messages/mms-transcoding)
+and carrier-specific size and media restrictions apply. Verify delivery
+with a suitable test number before offering this channel.
+
+## US business texting with 10DLC
+
+Open **SMS Profile → Check US 10DLC**. The report reads the account's
+[brands](https://developers.telnyx.com/api-reference/brands/list-brands),
+[campaigns](https://developers.telnyx.com/api-reference/campaign/list-campaigns)
+and [number assignments](https://developers.telnyx.com/api-reference/phone-number-campaigns/list-phone-number-campaigns).
+It makes no registration, number or billing changes.
+
+Check brand identity, campaign lifecycle and carrier provisioning separately.
+An active campaign may still be awaiting provisioning. For US local senders
+also check the assigned campaign, messaging profile and carrier mappings.
+Resolve a suspension, rejected submission or shared campaign with its owner
+in Telnyx. Re-run the check after changes. A failed refresh retains the last
+complete report and timestamp. Delivery still depends on the destination
+and carrier.
+
+## RCS device support
+
+Use **Check Device** in the RCS composer with an enabled, manually operated
+RCS agent. A capability check sends the destination to Telnyx. The result
+applies to that agent and recipient. An indeterminate response does not imply
+SMS permission. To offer SMS fallback, review the ordinary SMS profile,
+use a sender belonging to the current company and keep the messaging profile
+aligned with the agent. Masked profiles cannot attach a fallback to an RCS
+conversation. Existing subscription blocks apply.
+
+When CRM product offers are installed, check the selected message format.
+A multi-product offer needs carousel support. A phone that only accepts
+individual cards receives the reviewed text selection in one message.
+
+## WhatsApp voice pilot
+
+This optional pilot uses a Telnyx-owned WhatsApp number on the existing TeXML number application.
+Review [Telnyx calling prerequisites, markets and permissions](https://developers.telnyx.com/docs/messaging/whatsapp/business-calling).
+Enable calling on the business account in Telnyx. Do not use this workflow for a BYON SIP connection.
+
+1. Authorize the database, enable signed callbacks and assign the active number to its inbound company
+   and destination. Test its opening hours, after-hours route and recording policy.
+2. Sync **WhatsApp Senders**. Verify the linked number and numeric Meta phone ID. **Check calling**
+   reads the live Telnyx setting. Enable **WhatsApp voice pilot** locally for a reviewed sender.
+3. An Odoo system administrator with Connect administration rights can supply the separate Meta Graph
+   token and API version under **Telnyx settings → Messaging**. Grant only the rights required for the
+   business phone identity and call permission checks. If your provider manages these permissions
+   exclusively or the ID cannot be verified, keep outgoing WhatsApp calling disabled.
+4. Assign this exact sender and outgoing caller ID on the employee's Connect user. Configure the
+   Telnyx web phone and click-to-call provider. Use a manual sender, separate from an AI conversation
+   profile. Confirm the destination country is permitted.
+5. Pilot with a consenting customer and verify both directions, costs, recordings, SIP routing, decline
+   and revocation. Check actual app delivery. The incoming TeXML route can also carry telephone calls.
+
+The token is hidden from Connect users. A separate Meta call permission check includes the contact
+number. The application never sends an invitation on its own. An ambiguous originate result needs
+manual reconciliation in Telnyx. The ordinary phone button still places a telephone call.
+
+### External WhatsApp numbers
+
+For an external number with WhatsApp calling through Telnyx and ordinary
+phone service elsewhere, use a separate inbound pilot. No number purchase,
+porting, outgoing caller ID or Meta call permission is implied.
+
+1. Enable signed requests and authorize this installation. Publish an inbound
+   Call Flow in the correct company. Include a schedule node if you need opening hours.
+2. Sync **WhatsApp Senders**, open the external number and choose **Check calling**.
+   The sender must be enabled for calling and have no ordinary Telnyx number in Odoo.
+3. Use a dedicated [TeXML application](https://developers.telnyx.com/api-reference/texml-applications/retrieve-a-texml-application).
+   Copy the **Voice URL** and **Status URL** shown on the sender. Configure both
+   in Telnyx with POST. Leave the fallback URL and SIP subdomain empty. Never put
+   ordinary numbers on this application. Assign the external WhatsApp route in Telnyx.
+4. Choose the published flow and select **Check and enable inbound**. Odoo
+   [reads the connection](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-connection-id-for-a-whatsapp-calling-byon-number).
+   Wait for changes to propagate before rechecking. If checks fail the route stays
+   paused. No Telnyx settings are changed. **Pause inbound** blocks new calls locally.
+5. After a portal change or webhook key rotation, recheck the application and
+   pilot with a consenting caller. Switch to the company that owns the flow
+   before changing or clearing the selection. Confirm the flow, company,
+   **WhatsApp** call type, **WhatsApp inbound** filter and completed duration.
+   An unexpected or missing connection ID on a new call blocks routing. Confirm the
+   signed request fields on your account before moving customer traffic.
+
+This pilot has been checked with simulated carrier responses and signed
+test requests. The test account had no eligible WhatsApp number.
+
+## Bring a number to Telnyx
+
+In **Telnyx → Configuration → Number Porting** select the correct company and create a case
+for one full international phone number. Only Connect administrators in that company can work
+on it. **Check portability** asks Telnyx whether it can accept the number. A FastPort indication
+does not guarantee a date. Keep the existing service active until the transfer is complete.
+
+For an existing transfer, enter the Telnyx order ID or use **Find existing order** by number.
+The order must contain only that number. Manage split or multi-number orders in Mission Control.
+Choose **Refresh** for current status, document references, outstanding requirements and corrections.
+The requested and confirmed cutover times are separate. Odoo displays them in your timezone.
+
+After **Ported**, select **Check voice route**. It compares active Telnyx inventory, the connected
+TeXML application and the active company destination in Odoo. Nothing is reconfigured. Review any
+mismatch in the inventory preview and verify calls in and out, hours, emergency settings and messaging
+separately. See [Telnyx porting](https://developers.telnyx.com/docs/numbers/porting/getting-started).
+
+### Prepare a port order
+
+For a reviewed deployment, turn on **Allow paid number operations** and **Allow porting changes**
+only for the period when an authorized administrator needs to make changes. Portability and reading
+existing orders remain available separately. Procedures and costs depend on the losing carrier.
+
+1. With a positive check less than 24 hours old, choose **Create carrier draft**. Confirm that there is
+   no existing transfer. A draft does not transfer the number.
+2. Enter the subscriber, authorized representative, billing phone and address as shown on the current
+   service record. Handle PINs, tax IDs and any country-specific steps directly in Mission Control.
+3. Upload the signed authorization and recent invoice separately. Use PDF, PNG or JPEG up to 8 MB.
+   Review the returned IDs, then **Link uploaded documents**. Replacing an existing document is explicit.
+4. Choose a future cutover within one of the displayed windows. Odoo rechecks availability when sending.
+   Use **Carrier comments** to review corrections and respond. Do not include sensitive account data.
+5. Refresh, review the complete order in Mission Control, and confirm **Submit transfer** only after
+   checking requirements, ownership, charges and possible interruption. Keep the existing service active.
+
+A pending request can mean the operator accepted the action without returning an acknowledgement.
+Reconcile in Mission Control and refresh in Odoo. For customer or date edits, compare the actual
+values and acknowledge only when the change is no longer processing. Never send a second request
+to resolve uncertainty. A transfer never triggers automatic activation, release or cancellation.

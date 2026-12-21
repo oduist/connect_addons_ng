@@ -11,6 +11,7 @@ from odoo import Command, fields, models, api, tools
 from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import TELNYX_SYSTEM_VOICE_DEFAULT, format_connect_response
 from .texml_response import Dial, VoiceResponse, pretty_xml
 from .utils import DIAL_OUTCOMES, dial_outcome
@@ -42,6 +43,15 @@ class User(models.Model):
     """
     _inherit = 'connect.user'
 
+    def init(self):
+        super().init()
+        install_column_defaults(self, (
+            'telnyx_sip_ring_timeout', 'telnyx_client_ring_timeout', 'telnyx_parallel_timeout',
+            'telnyx_backup_timeout', 'telnyx_sip_priority', 'telnyx_client_priority',
+            'telnyx_ring_strategy', 'telnyx_busy_action', 'telnyx_no_answer_action',
+            'telnyx_unreachable_action', 'telnyx_mic_filter', 'telnyx_voice_mode',
+        ))
+
     originate_provider = fields.Selection(
         selection_add=[('telnyx', 'Telnyx')],
         ondelete={'telnyx': 'set null'},
@@ -71,6 +81,15 @@ class User(models.Model):
         default=lambda self: self._default_telnyx_domain(),
     )
     telnyx_sip_enabled = fields.Boolean('Telnyx SIP Phone Enabled')
+    telnyx_mic_filter = fields.Selection([
+        ('default', 'Browser default'), ('on', 'Prefer on'), ('off', 'Prefer off'),
+    ], string='Microphone noise suppression', groups='connect.group_admin', required=True,
+        default='default', copy=False, help='Refresh the web phone to apply the microphone preference. '
+        'The browser can override it. This setting does not affect the caller’s microphone.')
+    telnyx_save_network_quality = fields.Boolean(
+        'Save web phone quality', groups='connect.group_admin', copy=False,
+        help='Keep numeric audio statistics on this user’s verified WebRTC channels. '
+             'Refresh the phone after changing this setting.')
     telnyx_practice = fields.Boolean(
         'Practice phone', copy=False,
         help='Simulate calls locally in this browser without a carrier connection. '
@@ -129,15 +148,15 @@ class User(models.Model):
     telnyx_busy_action = fields.Selection(
         FALLBACK_ACTIONS, string='When Busy', required=True, default='default')
     telnyx_busy_exten = fields.Many2one(
-        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+        'connect.telnyx.exten', string='Busy destination', ondelete='set null')
     telnyx_no_answer_action = fields.Selection(
         FALLBACK_ACTIONS, string='On No Answer', required=True, default='default')
     telnyx_no_answer_exten = fields.Many2one(
-        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+        'connect.telnyx.exten', string='No answer destination', ondelete='set null')
     telnyx_unreachable_action = fields.Selection(
         FALLBACK_ACTIONS, string='When Unreachable', required=True, default='default')
     telnyx_unreachable_exten = fields.Many2one(
-        'connect.telnyx.exten', string='Forward to', ondelete='set null')
+        'connect.telnyx.exten', string='Unreachable destination', ondelete='set null')
     telnyx_fallback_assistant = fields.Many2one(
         'connect.telnyx.ai_assistant', string='Personal AI Assistant', ondelete='set null',
     )
@@ -290,6 +309,7 @@ class User(models.Model):
                 or super().get_user_by_uri(userinfo))
 
     @api.model
+    @api.private
     def get_user_by_telnyx_uri(self, userinfo):
         # Only enabled Telnyx phones may use the Telnyx outbound route.
         match = re.match(r'^(?:sip:)?([^@\s]+)@', userinfo or '')
@@ -535,9 +555,11 @@ class User(models.Model):
                          statusCallback=urljoin(api_url, 'telnyx/webhook/callstatus'))
         response.append(dial)
 
+    @api.private
     def telnyx_render_client(self, response, request, params):
         self._telnyx_dial_phones(response, request, params, ['client'], self.telnyx_client_ring_timeout)
 
+    @api.private
     def telnyx_render_sip(self, response, request, params):
         self._telnyx_dial_phones(response, request, params, ['sip'], self.telnyx_sip_ring_timeout)
 
@@ -560,6 +582,7 @@ class User(models.Model):
         response.append(dial)
         response.hangup()
 
+    @api.private
     def telnyx_render_voicemail_prompt(self):
         self.ensure_one()
         environment = jinja2.Environment()
@@ -587,6 +610,7 @@ class User(models.Model):
             voice=voice,
         )
 
+    @api.private
     def telnyx_render_voicemail(self, response, request, params):
         self.ensure_one()
         if self.user:
@@ -608,6 +632,7 @@ class User(models.Model):
             maxLength=120,
             finishOnKey='#',
             playBeep=True,
+            **self.env['connect.settings']._record_attributes(),
             recordingStatusCallback=voicemail_record_status_url,
         )
 
@@ -649,6 +674,7 @@ class User(models.Model):
             response.hangup()
         return response.to_xml()
 
+    @api.private
     def telnyx_render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
@@ -746,6 +772,15 @@ class User(models.Model):
             return {}
         return {
             'practice': employee.telnyx_practice,
+            **({'hostConference': True} if not employee.telnyx_practice
+               and employee.sudo().telnyx_host_conference else {}),
+            **({'micFilter': employee.sudo().telnyx_mic_filter} if not employee.telnyx_practice
+               and employee.sudo().telnyx_mic_filter in ('on', 'off') else {}),
+            **({'saveQuality': True} if not employee.telnyx_practice
+               and employee.sudo().telnyx_save_network_quality else {}),
+            **({'voiceCheck': True} if not employee.telnyx_practice
+               and employee.sudo().telnyx_voice_mode in ('pilot', 'request')
+               and self.env.company == employee.user.company_id else {}),
             'scope': tools.hmac(self.sudo().env, 'connect.telnyx.browser', (
                 self.env.cr.dbname, self.env.uid, employee.id, employee.telnyx_practice)),
         }
@@ -988,6 +1023,7 @@ class User(models.Model):
             )
 
     @api.model
+    @api.private
     def telnyx_on_call_action(self, record_id, request):
         # Called by the public Dial action webhook, whose user has no
         # read access on connect.user.

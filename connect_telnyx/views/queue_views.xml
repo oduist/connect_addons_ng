@@ -24,6 +24,8 @@
                             class="btn-primary" groups="connect.group_admin" invisible="not id"/>
                     <button name="create_extension" type="object" string="Extension"
                             groups="connect.group_admin"/>
+                    <button name="action_open_callbacks" type="object" string="Callback requests"
+                            groups="connect.group_admin" invisible="not id"/>
                 </header>
                 <sheet>
                     <group>
@@ -36,6 +38,10 @@
                             <field name="require_login"/>
                             <field name="agent_codes"/>
                             <field name="record_calls"/>
+                            <field name="supervisors" widget="many2many_tags" groups="connect.group_admin"
+                                   options="{'no_create':True,'no_open':True}"
+                                   domain="[('telnyx_client_enabled','=',True), ('telnyx_practice','=',False)]"
+                                   placeholder="No supervision"/>
                             <field name="strategy"/>
                             <field name="paused" widget="many2many_tags" options="{'no_create':True}"/>
                             <field name="playlist"/>
@@ -47,6 +53,22 @@
                             <field name="retry"/>
                             <field name="overflow_exten" placeholder="Hang up"/>
                             <field name="timeout_exten" placeholder="Hang up"/>
+                        </group>
+                    </group>
+                    <group string="Leave the queue for a callback" groups="connect.group_admin">
+                        <group>
+                            <field name="callback_candidates" invisible="1"/>
+                            <field name="callback_employee" options="{'no_create':True}" domain="[('id', 'in', callback_candidates)]"
+                                   placeholder="Disabled"/>
+                            <field name="callback_minutes" invisible="not callback_employee" required="callback_employee"/>
+                        </group>
+                        <group invisible="not callback_employee">
+                            <field name="callback_prompt" required="callback_employee" rows="2"/>
+                            <field name="callback_confirmation" required="callback_employee" rows="2"/>
+                            <div colspan="2" class="text-muted">
+                                Ask callers to press 1. Use {minutes} for the callback window.
+                                Silence keeps the caller in the queue.
+                            </div>
                         </group>
                     </group>
                     <group string="Working Hours">

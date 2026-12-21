@@ -20,9 +20,22 @@
                         confirm="Retry the failed OpenAI step? If a transcript exists, only the summary will be requested. Usage charges may apply."/>
             </button>
             <xpath expr="//group[@name='summary']" position="before">
+                <group invisible="not telnyx_redaction_scope" string="Protected recording">
+                    <field name="telnyx_redaction_scope"/>
+                    <div colspan="2">This policy requests filtering from Telnyx. Audio can still contain
+                        sensitive speech. There is no transcription, summary or archive copy in Odoo.</div>
+                </group>
+                <group string="AI intake" invisible="not telnyx_topic">
+                    <field name="telnyx_topic"/>
+                    <field name="telnyx_product" invisible="not telnyx_product"/>
+                    <field name="telnyx_quantity" invisible="not telnyx_quantity"/>
+                    <field name="telnyx_requested_date" invisible="not telnyx_requested_date"/>
+                    <field name="telnyx_outcome" invisible="not telnyx_outcome"/>
+                    <field name="telnyx_next_step" invisible="not telnyx_next_step"/>
+                </group>
                 <field name="telnyx_analysis_restricted" invisible="1"/>
                 <field name="telnyx_media_purged" invisible="1"/>
-                <div class="alert alert-info" role="status" invisible="not telnyx_analysis_restricted">
+                <div class="alert alert-info" role="status" invisible="not telnyx_analysis_restricted or telnyx_redaction_scope">
                     Private results. The transcript and summary stay on this recording.
                     <span invisible="not telnyx_media_purged">The audio was removed from Odoo after processing.</span>
                 </div>

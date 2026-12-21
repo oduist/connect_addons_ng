@@ -53,6 +53,7 @@
                                 <div class="d-flex align-items-center gap-3 mt-4 flex-wrap">
                                     <label class="form-check"><input class="form-check-input" type="checkbox" t-model="state.voice"/>Voice</label>
                                     <label class="form-check"><input class="form-check-input" type="checkbox" t-model="state.sms"/>SMS</label>
+                                    <label class="form-check"><input class="form-check-input" type="checkbox" t-model="state.reservable"/>Reservable only</label>
                                     <span class="text-muted small" t-if="caps.length">Coverage · <t t-out="caps.join(', ')"/></span>
                                     <span t-else="" class="text-muted small">No published coverage for this type</span>
                                     <button type="submit" class="btn btn-primary ms-auto px-4">
@@ -72,7 +73,11 @@
                                     <thead><tr><th>Number</th><th>Features</th><th>One-time</th><th>Monthly</th><th/></tr></thead>
                                     <tbody>
                                         <tr t-foreach="state.offers" t-as="r" t-key="r.phone">
-                                            <td><strong t-out="r.phone"/><small class="d-block text-muted" t-out="r.region"/></td>
+                                            <td>
+                                                <strong t-out="r.phone"/>
+                                                <span t-if="r.reservable" class="badge text-bg-light ms-2">Reservable</span>
+                                                <small class="d-block text-muted" t-out="r.region"/>
+                                            </td>
                                             <td><span t-foreach="r.features" t-as="item" t-key="item" class="badge text-bg-light me-1" t-out="item"/></td>
                                             <td t-out="cost(r.upfront, r.currency)"/><td t-out="cost(r.monthly, r.currency)"/>
                                             <td class="text-end">

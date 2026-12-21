@@ -92,3 +92,55 @@ test("early SIP answer does not allow recording until the remote phone answers",
     await watchRecording(p, p.session, 6)
     assert.equal(p.state.capture.supported, true)
 })
+
+test("voice checks wait on their own WebRTC line and never start a recording", async () => {
+    const p = phone(false), line = p.session
+    line.voiceRequested = true
+    let response = "pending"
+    p.orm.call = async (model, method, [payload]) => {
+        assert.equal(method, "get_softphone_recording_state")
+        assert.equal(payload.rtc_id, "uuid-a")
+        return {state: "off", supported: true, voice: response}
+    }
+    await watchRecording(p, line, 7)
+    assert.equal(p.state.capture.voice, "pending")
+    clearTimeout(line.captureTimer)
+    p.session = {accepted: true, incoming: true}
+    p.state.capture = {state: "off"}
+    response = "fake"
+    await watchRecording(p, line, 8)
+    assert.equal(line.capture.voice, "fake")
+    assert.equal(p.state.capture.voice, undefined)
+    assert.equal(p.state.capture.state, "off")
+})
+
+test("normal calls stay quiet and missing voice markers are inconclusive", async () => {
+    const p = phone(false), line = p.session
+    p.orm.call = async () => ({state: "off", supported: true})
+    await watchRecording(p, line, 7)
+    assert.equal(p.state.capture.voice, undefined)
+    line.voiceRequested = true
+    await watchRecording(p, line, 7)
+    assert.equal(p.state.capture.voice, "missing")
+    line.ended = true
+    p.orm.call = async () => assert.fail("no events for an ended call")
+    await watchRecording(p, line, 8)
+})
+
+test("pending analysis survives a manual stop and becomes inconclusive on status failure", async () => {
+    const p = phone(false), line = p.session
+    line.voiceRequested = true
+    line.capture.state = "on"
+    line.capture.voice = "pending"
+    p.orm.call = async () => ({state: "off", supported: true, revision: 4, voice: "pending"})
+    await setRecording(p, false)
+    assert.ok(line.captureTimer)
+    clearTimeout(line.captureTimer)
+    p.orm.call = async () => { throw Error("offline") }
+    await watchRecording(p, line, 7)
+    assert.equal(p.state.capture.voice, "missing")
+    assert.equal(p.state.capture.state, "off")
+    p.orm.call = async () => ({state: "off", supported: true, revision: 4, voice: "pending"})
+    await watchRecording(p, line, 75)
+    assert.equal(p.state.capture.voice, "missing")
+})

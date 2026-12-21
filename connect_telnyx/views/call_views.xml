@@ -9,6 +9,7 @@
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>
+                        <field name="telnyx_wa_kind" invisible="not telnyx_wa_kind"/>
                         <field name="telnyx_hours_state" invisible="not telnyx_hours_state"/>
                         <field name="telnyx_hours_point" invisible="not telnyx_hours_state"/>
                         <field name="telnyx_hours_at" invisible="not telnyx_hours_state"/>
@@ -22,6 +23,10 @@
                         <field name="telnyx_queue_seconds" invisible="not telnyx_queue_id"/>
                         <field name="telnyx_route_reason"/>
                         <field name="telnyx_call_sid"/>
+                    </group>
+                    <group string="Web phone quality" invisible="not telnyx_network_summary"
+                           groups="connect.group_user,connect.group_admin">
+                        <field name="telnyx_network_summary" nolabel="1" colspan="2"/>
                     </group>
                     <group string="Call instructions" groups="connect.group_admin"
                            invisible="not telnyx_result or telnyx_result == 'active' or telnyx_manual or not telnyx_call_sid">
@@ -49,10 +54,11 @@
                         </group>
                         <group>
                             <button name="action_refresh_voice_charges" string="Refresh voice charges"
-                                    icon="fa-refresh" type="object" class="btn-secondary"/>
+                                    icon="fa-refresh" type="object" class="btn-secondary text-nowrap" colspan="2"/>
                             <div colspan="2" class="text-muted">
-                                Includes consultation attempts. Excludes recording, storage and AI fees.
+                                Includes consultation attempts and web phone invitations. Excludes recording, storage and AI fees.
                                 Incomplete totals include only the amounts Telnyx reported.
+                                Billed seconds refer to the original line on each row.
                             </div>
                         </group>
                         <field name="telnyx_charge_lines" nolabel="1" colspan="2" readonly="1">
@@ -60,15 +66,18 @@
                                 <field name="call"/>
                                 <field name="status"/>
                                 <field name="telnyx_progress" optional="hide"/>
-                                <field name="duration"/>
-                                <field name="telnyx_fee_billed"/>
-                                <field name="telnyx_fee_transport"/>
-                                <field name="telnyx_fee_control"/>
-                                <field name="telnyx_fee_conference"/>
-                                <field name="telnyx_fee_complete" string="Complete"/>
+                                <field name="duration" string="Call (s)" width="60px"/>
+                                <field name="telnyx_fee_billed" string="Billed (s)" width="73px"/>
+                                <field name="telnyx_fee_transport" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_browser" width="102px" class="text-wrap" optional="show"/>
+                                <field name="telnyx_fee_control" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_conference" width="102px" class="text-wrap"/>
+                                <field name="telnyx_fee_complete" string="Complete" width="79px"/>
                                 <field name="telnyx_fee_checked" optional="hide"/>
                             </list>
                         </field>
+                        <field name="telnyx_conference_breakdown" nolabel="1" colspan="2"
+                               invisible="not telnyx_conference_breakdown"/>
                     </group>
                     <group string="Consultation attempts" groups="connect.group_admin" invisible="not telnyx_consultation_ids">
                         <field name="telnyx_consultation_ids" nolabel="1" colspan="2">
@@ -80,10 +89,24 @@
                             </list>
                         </field>
                     </group>
-                    <group string="AI Assistant" invisible="not telnyx_ai_assistant">
-                        <field name="telnyx_ai_assistant"/>
+                    <group string="Service images" invisible="not telnyx_photo_status">
+                        <field name="telnyx_photo_status" widget="badge"/>
+                        <field name="telnyx_service_photos" widget="many2many_binary"
+                               invisible="telnyx_photo_status != 'saved'" readonly="1"/>
+                    </group>
+                    <field name="telnyx_diagrams_sid" invisible="not telnyx_diagrams_sid" groups="connect.group_admin"/>
+                    <group string="AI Gather" groups="connect.group_admin" invisible="not telnyx_gather_summary">
+                        <field name="telnyx_gather_summary" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="AI Assistant" invisible="not telnyx_ai_assistant and not telnyx_ai_conversation_id">
+                        <field name="telnyx_ai_assistant" invisible="not telnyx_ai_assistant"/>
+                        <field name="telnyx_attempt_at" invisible="not telnyx_attempt_at"/>
                         <field name="telnyx_ai_conversation_id"/>
                         <field name="telnyx_ai_last_sync_at"/>
+                        <field name="telnyx_keypad_state" groups="connect.group_admin"
+                               invisible="not telnyx_keypad_state"/>
+                        <field name="telnyx_keypad_employee_id" groups="connect.group_admin"
+                               invisible="not telnyx_keypad_employee_id"/>
                     </group>
                     <group string="AI Transcript" invisible="not telnyx_ai_conversation_id or not transcript">
                         <field name="transcript" nolabel="1" colspan="2"/>
@@ -100,6 +123,9 @@
             <filter name="recorded" position="after">
                 <separator/>
                 <filter name="telnyx" string="Telnyx" domain="[('telnyx_result','!=',False)]"/>
+                <filter name="telnyx_whatsapp" string="WhatsApp outbound" domain="[('telnyx_wa_kind','=','outbound')]"/>
+                <filter name="telnyx_whatsapp_inbound" string="WhatsApp inbound" domain="[('telnyx_wa_kind','=','inbound')]"/>
+                <filter name="telnyx_wa_shared" string="Shared WhatsApp line" domain="[('telnyx_wa_kind','=','shared')]"/>
                 <separator/>
                 <filter name="telnyx_closed" string="Closed by schedule"
                         domain="[('telnyx_hours_state','in',['closed','holiday','special_closed','range'])]"/>

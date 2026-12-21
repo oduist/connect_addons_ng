@@ -1,5 +1,11 @@
 /** @odoo-module **/
 
+export function microphoneConstraints(mode, audio = true) {
+    if (audio === false || !["on", "off"].includes(mode)) return audio
+    // Keep an explicit device selection. A preference must never block audio.
+    return {...(typeof audio === "object" ? audio : {}), noiseSuppression: {ideal: mode === "on"}}
+}
+
 // Mutable RTC objects never enter Owl state. Each call keeps its own audio
 // element for its entire life, including a switch back from a consultation.
 export class TelnyxLine {
@@ -11,8 +17,11 @@ export class TelnyxLine {
         this.held = false
         this.micMuted = false
         this.started = null
-        this.headers = new Map((call.options.customHeaders || []).map(header =>
-            [(header.name || '').replace(/^[xX]-/, ''), header.value]))
+        const headers = (call.options.customHeaders || []).map(header =>
+            [(header.name || '').replace(/^[xX]-/, ''), header.value])
+        this.headers = new Map(headers)
+        // A Map would silently keep the last of two identical SIP headers.
+        this.coachHeaders = headers.filter(([name]) => name.toLowerCase() === 'connect-coach')
         this.number = number || this.headers.get('From') || call.options.remoteCallerNumber || ''
         this.callerId = {phoneNumber: this.number}
         this.isPartner = false
@@ -45,8 +54,11 @@ export class TelnyxLine {
         }
     }
 
-    async accept(other) {
+    async accept(other, micFilter) {
         const call = this.call
+        // The bundled SDK takes inbound media constraints from the call
+        // options. Its answer() argument only applies custom headers.
+        if (micFilter) call.options.audio = microphoneConstraints(micFilter, call.options.audio)
         if (!other?.incoming || other.ended) return call.answer()
         const previous = other.call
         const remote = call.telnyxIDs?.telnyxSessionId

@@ -12,6 +12,8 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.sql import column_exists
 
+from .flow_graph import E164
+
 BINDING = 'connect_telnyx.provisioning_binding'
 CONFIRMED_SYNC = object()
 ADMIN = 'connect.group_admin'
@@ -139,7 +141,10 @@ class InventorySettings(models.Model):
 
     @api.model
     def _telnyx_identity(self):
-        profile = self._telnyx_api_request('GET', 'whoami', timeout=8).get('data') or {}
+        result = self._telnyx_api_request('GET', 'whoami', timeout=8)
+        profile = result.get('data') if isinstance(result, dict) and not result.get('errors') else None
+        if not isinstance(profile, dict):
+            raise UserError('Telnyx could not confirm the configured account.')
         account = str(profile.get('organization_id') or profile.get('user_id') or '')
         expected = self.sudo().get_param('telnyx_account_sid')
         if not account or (expected and account != expected):
@@ -147,24 +152,62 @@ class InventorySettings(models.Model):
         return account
 
     @api.model
-    def _telnyx_inventory(self, path):
+    def _telnyx_inventory(self, path, key="id"):
         """Refuse incomplete pages. They must never trigger archival or reassignment."""
         result = {}
+        expected = None
         for page in range(1, 101):
             response = self._telnyx_api_request(
                 'GET', path, params={'page[number]': page, 'page[size]': 100}, timeout=12)
-            rows, meta = response.get('data'), response.get('meta') or {}
-            if not isinstance(rows, list) or not isinstance(meta.get('total_pages'), int):
+            if not isinstance(response, dict) or response.get('errors'):
+                break
+            rows, meta = response.get('data'), response.get('meta')
+            if not isinstance(rows, list) or not isinstance(meta, dict):
+                break
+            current, pages, total = (meta.get(k) for k in ('page_number', 'total_pages', 'total_results'))
+            size = meta.get('page_size', 100)
+            if (any(type(n) is not int for n in (current, pages, total, size))
+                    or current != page or not 1 <= size <= 100 or len(rows) > size
+                    or not 0 <= pages <= 100 or not 0 <= total <= pages * size):
+                break
+            if page == 1:
+                expected = (pages, total, size)
+            if (pages, total, size) != expected:
+                break
+            if not rows:
+                if page == 1 and total == 0 and pages in (0, 1):
+                    return {}
+                break
+            if not page <= pages <= total:
                 break
             for row in rows:
-                if not row.get('id') or row['id'] in result:
+                identity = row.get(key) if isinstance(row, dict) else None
+                if (not isinstance(identity, str) or not identity or identity.strip() != identity
+                        or identity in result):
                     raise UserError('Inconsistent Telnyx inventory. Refresh and retry.')
-                result[row['id']] = row
-            if page >= meta['total_pages']:
-                if meta.get('total_results', len(result)) == len(result):
+                result[identity] = row
+            if page == pages:
+                if len(result) == total:
                     return result
                 break
+            if len(result) >= total:
+                break
         raise UserError('Telnyx returned an incomplete inventory. No changes were made.')
+
+    @api.model
+    def _telnyx_number_inventory(self):
+        """Check each number list before using it to archive DIDs or remove caller IDs."""
+        inventory = self._telnyx_inventory('phone_numbers')
+        phones = set()
+        for item in inventory.values():
+            phone = item.get('phone_number')
+            if not isinstance(phone, str) or not E164.fullmatch(phone) or phone in phones:
+                raise ValidationError('Invalid or duplicate phone number in the Telnyx inventory.')
+            phones.add(phone)
+        reviewed = self.env.context.get('telnyx_reviewed_numbers')
+        if reviewed is not None and set(reviewed) != {(sid, row['phone_number']) for sid, row in inventory.items()}:
+            raise ValidationError('The Telnyx inventory changed during sync. Review the numbers again.')
+        return inventory
 
     @api.model
     def _telnyx_sync_snapshot(self):
@@ -176,7 +219,7 @@ class InventorySettings(models.Model):
         if self._telnyx_binding_state() == 'disabled':
             raise UserError('This database is neutralized.')
         account = self._telnyx_identity()
-        inventory = self._telnyx_inventory('phone_numbers')
+        inventory = self._telnyx_number_inventory()
         try:
             capabilities = self._telnyx_inventory('phone_numbers/messaging') if inventory else {}
         except UserError:
@@ -207,6 +250,7 @@ class InventorySettings(models.Model):
                          'before': _location(profiles.get(profile, {}).get('webhook_url')),
                          'after': _location(urljoin(url, 'telnyx/webhook/message'))})
         rows = []
+        dedicated = self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
         for sid, remote in sorted(inventory.items()):
             phone = remote['phone_number']
             current = by_id.get(sid) or by_phone.get(phone)
@@ -214,6 +258,8 @@ class InventorySettings(models.Model):
             connection = remote.get('connection_id') or ''
             messaging = remote.get('messaging_profile_id') or ''
             capability = _messaging_capability(capabilities.get(sid), phone)
+            if phone in dedicated:
+                capability = 'assistant'
             update_profile = not skip and capability == 'available'
             rows.append({'id': sid, 'phone': phone, 'ignored': skip,
                          'before': connection, 'after': connection if skip else (voice or 'Create Number Calls'),
@@ -258,11 +304,15 @@ class InventorySettings(models.Model):
                 return False
             self.env['ir.config_parameter'].sudo().set_param(BINDING, self._telnyx_installation_key())
             self.sudo().search([], limit=1).write({
-                'telnyx_allow_orders': False, 'telnyx_auto_sync': False,
+                'telnyx_allow_orders': False, 'telnyx_allow_ports': False, 'telnyx_auto_sync': False,
+                'telnyx_allow_reservations': False,
+                'telnyx_verify_profile': False, 'telnyx_verify_channels': 'sms',
                 'telnyx_monitor_account': False, 'telnyx_balance': False,
                 'telnyx_available_credit': False, 'telnyx_checked_at': False,
                 'telnyx_issues': False, 'telnyx_issue_types': False,
             })
+            self.sudo()._reset_contact_checks()
+            self.env['connect.settings']._reset_voice_checks()
             if not self.sudo().get_param('telnyx_account_sid'):
                 self.sudo().set_param('telnyx_account_sid', plan['account'])
             return True

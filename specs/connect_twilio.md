@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.5.0
+- **Version:** 19.0.2.5.2
 - **Depends:** `connect`
 - **Python deps:** `twilio`; optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
@@ -40,6 +40,12 @@ models** as independent `connect.twilio.*` models: `connect.twilio.exten`,
 The exten dst-Reference mechanics, the callflow language list and the E.164
 caller-ID constraint are deliberate copies of the FreeSWITCH counterparts —
 **no shared mixin**; fixes must be applied in both modules (ADR-031).
+
+On install or upgrade, the `connect.user` initializer mirrors the two
+priorities, ring timeouts and edge as SQL defaults. The settings initializer
+does the same for region, edge and S3 region. Both call their parent and
+use the core helper for partial registries. No device activation or
+credential is derived from these defaults.
 
 This module handles: Twilio REST API client, webhook handlers for calls/messages/recordings,
 TwiML generation, SIP domain management, WhatsApp integration, Twilio Voice SDK (frontend),
@@ -162,8 +168,8 @@ Extends core message with Twilio message handling - implements the abstract `sen
 | `receive()` | Twilio webhook: process incoming SMS/WhatsApp messages. Runs as the webhook user, so the `connect.twilio.message_configuration` lookup is `sudo()`d — that model is admin-only by design, and reading it unprivileged raised an `AccessError` the handler's own `except` swallowed, silently discarding the message while still answering 200 (so Twilio never retried) |
 | `send()` | **Implements abstract:** Send message via Twilio API. Dispatch guard: when `connect.settings._get_message_provider()` is not `'twilio'`, falls through to `super()` (co-installation with other messaging providers, e.g. `connect_bird`). |
 | `client_send()` | Low-level: `client.messages.create()` wrapper |
-| `action_retry()` | Re-send `failed` messages through `send()` (same recipient/body/target, original `from_number` as caller ID); non-`failed` records are skipped |
-| `_compute_direction()` | Override: check against Twilio-owned numbers to determine direction |
+| `action_retry()` | Delegate unless Twilio is selected. Run all receipt checks before retrying failed rows with the original caller ID. Account or service identifiers prevent a retry through another participating provider. |
+| `_owned_message_addresses()` | Add Twilio numbers and WhatsApp senders to the common direction fallback. |
 
 ---
 
@@ -667,14 +673,15 @@ twice and no URL carrying one can validate (ADR-059).
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `outgoing_callerid` | Selection | List of available outgoing numbers (raw SQL over the `connect_twilio_number` table) |
+| `outgoing_callerid` | Selection | Readable numbers for the current messaging provider, checked again before sending |
+| `twilio_can_send_sms` | Boolean | Computed per user to show the labeled From group only for the chosen transport |
 
 **Methods:**
 
 | Method | Description |
 |--------|-------------|
 | `_list_all_numbers()` | Return available outgoing numbers for selection |
-| `_action_send_sms()` | Override: send SMS via `connect.message.send()` (Twilio implementation) |
+| `_action_send_sms()` | Delegate unless Twilio is selected. Format the visible single-recipient number with the source record's country. Reject a cleared destination. |
 
 ### whatsapp_composer.py - `connect.whatsapp_composer` (TransientModel)
 

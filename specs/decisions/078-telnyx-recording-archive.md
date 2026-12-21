@@ -37,3 +37,9 @@ bucket nor require shipping a cloud SDK with every Connect database.
 See [Google authentication](https://cloud.google.com/storage/docs/authentication),
 [request preconditions](https://cloud.google.com/storage/docs/request-preconditions)
 and [checksum validation](https://cloud.google.com/storage/docs/data-validation).
+
+Recordings subject to the English redaction policy (ADR-077) are excluded
+from automatic archiving. A completed callback is not independent proof
+that every selected detail has been removed. Keep access to ordinary audio
+at the existing authenticated playback boundary. Do not queue a cloud copy
+or fetch AI audio locally for protected receipts.

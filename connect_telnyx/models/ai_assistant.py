@@ -8,16 +8,21 @@ from urllib.parse import urljoin
 from markupsafe import escape
 
 from odoo import api, fields, models, release
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
+from .ai_results import IDENTIFIER
 from .settings import (
     DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_PROVIDER_LABELS)
 from .texml_response import Connect, VoiceResponse
 from .utils import find_partner_matches
 
 logger = logging.getLogger(__name__)
+
+# Reports and the directory need the name and extension, while only
+# administrators and the routing identity can inspect the configuration.
+ASSISTANT_CONFIG = "connect.group_admin,connect.group_webhook"
 
 # Telnyx validates the voice id against the account; this one ships with
 # every account and is used when the configured voice is unavailable.
@@ -142,10 +147,11 @@ REMOTE_FIELDS = {
     "record_calls",
     "language_mode", "default_lang",
     "memory_enabled", "enable_contact_tools", "enable_crm_tools",
-    "enable_helpdesk_tools", "active", "receptionist_mode",
+    "structured_intake", "callback_employee", "enable_helpdesk_tools", "active", "receptionist_mode",
     "transfer_enabled", "manager", "transfer_callflows",
     "check_registration_before_transfer", "warm_transfer_instructions",
-    "warm_transfer_message_delay_ms",
+    "warm_transfer_message_delay_ms", "require_transfer_acceptance",
+    "transfer_acceptance_timeout", "keypad_acceptance",
 }
 
 
@@ -154,42 +160,49 @@ class TelnyxAIAssistant(models.Model):
     _description = "Telnyx AI Assistant"
     _order = "name"
 
-    sid = fields.Char(string="Telnyx ID", readonly=True, copy=False, index=True)
-    version_id = fields.Char(readonly=True, copy=False)
+    sid = fields.Char(string="Telnyx ID", readonly=True, copy=False, index=True, groups=ASSISTANT_CONFIG)
+    version_id = fields.Char(readonly=True, copy=False, groups=ASSISTANT_CONFIG)
     name = fields.Char(required=True)
-    description = fields.Text()
+    description = fields.Text(groups=ASSISTANT_CONFIG)
     instructions = fields.Text(
+        groups=ASSISTANT_CONFIG,
         required=True,
         default=DEFAULT_INSTRUCTIONS,
     )
-    greeting = fields.Text(default=DEFAULT_GREETING)
-    model = fields.Char(help="Leave empty to use the Telnyx default model.")
+    greeting = fields.Text(default=DEFAULT_GREETING, groups=ASSISTANT_CONFIG)
+    model = fields.Char(help="Leave empty to use the Telnyx default model.", groups=ASSISTANT_CONFIG)
     voice_language = fields.Selection(
+        groups=ASSISTANT_CONFIG,
         selection="_get_voice_language_selection",
         compute="_compute_voice_language", store=True, readonly=False,
         string="Voice Language",
         help="Language filter for the voice catalog. It narrows the voice "
              "list only and is never published to Telnyx.")
     voice_provider = fields.Selection(
+        groups=ASSISTANT_CONFIG,
         selection="_get_voice_provider_selection",
         compute="_compute_voice_provider", store=True, readonly=False,
         string="Voice Provider",
         help="Provider filter for the voice catalog. It narrows the voice "
              "list only and is never published to Telnyx.")
     voice = fields.Char(
+        groups=ASSISTANT_CONFIG,
         default=DEFAULT_VOICE,
         help="Telnyx voice used by the assistant, selected from the voices "
              "available to the account. Choose a multilingual voice such as "
              "Telnyx Ultra, Azure Multilingual, MiniMax, or Inworld when one "
              "assistant must speak several languages.")
     voice_label = fields.Char(
+        groups=ASSISTANT_CONFIG,
         compute="_compute_voice_label", string="Voice Name",
         help="Catalog name of the selected voice.")
     voice_is_expressive = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         compute="_compute_voice_is_expressive",
         string="Voice Supports Expression",
         help="Technical flag driving the visibility of Expressive Mode.")
     voice_speed = fields.Float(
+        groups=ASSISTANT_CONFIG,
         default=1.0,
         help="Speech rate multiplier between 0.5 and 1.5. Telnyx rejects a "
              "speed the selected voice does not support, and such a call "
@@ -197,22 +210,26 @@ class TelnyxAIAssistant(models.Model):
              "at least 0.8; keep 1.0 when unsure.")
     language_boost = fields.Selection(
         LANGUAGE_BOOST_SELECTION,
+        groups=ASSISTANT_CONFIG,
         string="Voice Language Boost",
         help="Optional Telnyx TTS language hint. Use Automatic for supported "
              "multilingual voices, an explicit provider-supported language, "
              "or leave empty to keep the provider default.",
     )
     expressive_mode = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Expressive Mode",
         help="Allow supported voices such as Telnyx Ultra to add contextual "
              "expression. Leave disabled for voices that do not support it.",
     )
     transcription_model = fields.Char(
+        groups=ASSISTANT_CONFIG,
         default="deepgram/nova-3",
         help="Speech recognition model. Telnyx recommends deepgram/nova-3 "
              "for multilingual assistants."
     )
     transcription_language = fields.Char(
+        groups=ASSISTANT_CONFIG,
         default="auto",
         help="Speech recognition language. Use auto for multilingual "
              "detection, or a supported language code to constrain it."
@@ -223,6 +240,7 @@ class TelnyxAIAssistant(models.Model):
             ("fixed", "Fixed Agent Language"),
             ("automatic", "Automatic Detection"),
         ],
+        groups=ASSISTANT_CONFIG,
         default="contact", required=True,
         help="Contact mode uses the language of the single contact matched "
              "by phone, then follows an explicit caller language change. "
@@ -232,6 +250,7 @@ class TelnyxAIAssistant(models.Model):
     )
     default_lang = fields.Many2one(
         "res.lang", string="Agent Language", ondelete="restrict",
+        groups=ASSISTANT_CONFIG,
         default=lambda self: self.env["res.lang"].search([
             ("code", "=", self.env.user.lang or "en_US")
         ], limit=1),
@@ -239,8 +258,9 @@ class TelnyxAIAssistant(models.Model):
              "contact language is available. Activate additional Odoo "
              "languages before assigning them to contacts."
     )
-    time_limit_secs = fields.Integer(default=1800, required=True)
+    time_limit_secs = fields.Integer(default=1800, required=True, groups=ASSISTANT_CONFIG)
     user_idle_timeout_secs = fields.Integer(
+        groups=ASSISTANT_CONFIG,
         string="Caller Silence Timeout (s)",
         default=DEFAULT_USER_IDLE_TIMEOUT_SECS,
         help="Stop the assistant after this much caller silence. Telnyx "
@@ -248,25 +268,30 @@ class TelnyxAIAssistant(models.Model):
              "keep answering silence for the whole call time limit, which "
              "leaves an abandoned call running until the time limit expires.")
     allow_interruptions = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Caller Can Interrupt",
         default=True,
         help="Let the caller cut the assistant off mid-sentence. Disable "
              "only for scripted announcements.")
     protect_greeting = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Protect Greeting",
         default=False,
         help="Ignore the caller until the greeting has finished playing.")
     start_speaking_wait_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Wait Before Speaking (s)",
         default=DEFAULT_START_SPEAKING_WAIT_SECS,
         help="Silence the assistant waits through before it starts its "
              "answer. Lower values make it jump into the caller's pauses.")
     endpointing_punctuation_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Pause After Punctuation (s)",
         default=DEFAULT_ENDPOINTING_PUNCTUATION_SECS,
         help="Silence that ends the caller's turn when the transcript "
              "already looks like a finished sentence.")
     endpointing_no_punctuation_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Pause Without Punctuation (s)",
         default=DEFAULT_ENDPOINTING_NO_PUNCTUATION_SECS,
         help="Silence that ends the caller's turn when the transcript has "
@@ -274,40 +299,54 @@ class TelnyxAIAssistant(models.Model):
              "assistant from answering a pause taken in the middle of a "
              "thought, so keep it the longest of the three.")
     endpointing_number_secs = fields.Float(
+        groups=ASSISTANT_CONFIG,
         string="Pause After Numbers (s)",
         default=DEFAULT_ENDPOINTING_NUMBER_SECS,
         help="Silence that ends the caller's turn while they are dictating "
              "digits, such as a phone number or an order reference.")
-    record_calls = fields.Boolean(default=False)
+    record_calls = fields.Boolean(default=False, groups=ASSISTANT_CONFIG)
     memory_enabled = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=False,
         help="Let Telnyx retrieve recent conversations for the same caller. "
              "This is Telnyx conversation memory, not Odoo Connect Memory.",
     )
     enable_contact_tools = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=True,
         help="Allow the assistant to find one unambiguous Odoo contact and "
              "add internal notes to it.",
     )
+    callback_employee = fields.Many2one(
+        "connect.user", string="Callback operator", ondelete="set null", copy=False,
+        groups="connect.group_admin",
+        help="Assign a phone activity when the caller explicitly requests a callback. "
+             "For missed calls the original recipient takes priority. Leave empty to disable.",
+    )
     enable_crm_tools = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=False,
         help="Allow the assistant to create or update an Odoo CRM lead.",
     )
     enable_helpdesk_tools = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=False,
         help="Allow the assistant to create or update an Odoo Helpdesk ticket.",
     )
     receptionist_mode = fields.Selection(
         [("personal", "Personal Receptionist"),
          ("company", "Company Receptionist")],
+        groups=ASSISTANT_CONFIG,
         required=True, default="personal",
     )
-    transfer_enabled = fields.Boolean(default=True)
+    transfer_enabled = fields.Boolean(default=True, groups=ASSISTANT_CONFIG)
     manager = fields.Many2one(
         "connect.user", ondelete="set null",
+        groups=ASSISTANT_CONFIG,
         help="The transfer destination when someone calls the receptionist directly.",
     )
     share_for_unanswered_calls = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         string="Allow All Users to Choose This Assistant", default=False, copy=False,
         help="Any Connect user can select this assistant in Call Settings. "
              "It answers missed calls on behalf of the person the caller tried to reach. "
@@ -317,19 +356,34 @@ class TelnyxAIAssistant(models.Model):
         "connect.telnyx.callflow",
         "connect_telnyx_ai_assistant_callflow_rel",
         "assistant_id", "callflow_id",
+        groups=ASSISTANT_CONFIG,
         string="Department Call Flows",
         help="Company departments the assistant may transfer to. Their ring "
              "users become the available human recipients.",
     )
     check_registration_before_transfer = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
         default=True,
         help="Use Telnyx live SIP registration status to omit definitely "
              "offline SIP and WebRTC devices. API errors remain advisory.",
     )
     warm_transfer_instructions = fields.Text(
+        groups=ASSISTANT_CONFIG,
         required=True, default=DEFAULT_WARM_TRANSFER_INSTRUCTIONS,
     )
+    require_transfer_acceptance = fields.Boolean(
+        groups=ASSISTANT_CONFIG,
+        string="Require the recipient to accept",
+        help="Only connect the caller after a private, explicit acceptance. "
+             "Test that the caller can hear the assistant again after a "
+             "refusal or timeout before using this route.",
+    )
+    transfer_acceptance_timeout = fields.Integer(
+        groups=ASSISTANT_CONFIG,
+        string="Time to accept (seconds)", default=60, required=True,
+    )
     warm_transfer_message_delay_ms = fields.Integer(
+        groups=ASSISTANT_CONFIG,
         string="Warm Transfer Message Delay (ms)",
         default=2000,
         help="Wait after the recipient answers before playing the private "
@@ -338,6 +392,7 @@ class TelnyxAIAssistant(models.Model):
     )
     domain = fields.Many2one(
         "connect.telnyx.domain", ondelete="set null",
+        groups=ASSISTANT_CONFIG,
         default=lambda self: self.env["connect.telnyx.domain"].search(
             [], limit=1),
         help="SIP domain used to call this assistant by extension.",
@@ -349,13 +404,16 @@ class TelnyxAIAssistant(models.Model):
     exten_number = fields.Char(
         related="exten.number", store=True, string="Extension Number",
     )
-    sip_uri = fields.Char(compute="_compute_sip_uri", string="SIP URI")
+    sip_uri = fields.Char(compute="_compute_sip_uri", string="SIP URI", groups=ASSISTANT_CONFIG)
     transfer_tool_sid = fields.Char(
+        groups=ASSISTANT_CONFIG,
         string="Telnyx Transfer Tool ID", readonly=True, copy=False,
+        help="Odoo keeps this library ID when transfers are disabled. The next "
+             "push detaches the tool and a later push can reuse it.",
     )
     active = fields.Boolean(default=True)
-    imported = fields.Boolean(readonly=True, copy=False)
-    last_sync_at = fields.Datetime(readonly=True, copy=False)
+    imported = fields.Boolean(readonly=True, copy=False, groups=ASSISTANT_CONFIG)
+    last_sync_at = fields.Datetime(readonly=True, copy=False, groups=ASSISTANT_CONFIG)
     tool_token = fields.Char(
         readonly=True, copy=False,
         groups="connect.group_admin,base.group_erp_manager",
@@ -445,6 +503,12 @@ class TelnyxAIAssistant(models.Model):
                         "'{}' must be between 0 and {} seconds.".format(
                             rec._fields[name].string, MAX_TURN_TAKING_SECS)
                     )
+
+    @api.constrains("transfer_acceptance_timeout")
+    def _check_transfer_acceptance_timeout(self):
+        for rec in self:
+            if not 10 <= rec.transfer_acceptance_timeout <= 600:
+                raise ValidationError("Allow 10 to 600 seconds for transfer acceptance.")
 
     @api.constrains("warm_transfer_message_delay_ms")
     def _check_warm_transfer_message_delay(self):
@@ -678,6 +742,17 @@ class TelnyxAIAssistant(models.Model):
                         "Factual summary of the reason, context, and outcome."
                     ),
                 },
+                **({
+                    "callback_requested": {
+                        "type": "boolean",
+                        "description": "True only after the caller agrees to a human callback on this number.",
+                    },
+                    "callback_at": {
+                        "type": "string",
+                        "description": "Optional agreed future local time in ISO 8601 with UTC offset. "
+                                       "Omit if no exact time was agreed.",
+                    },
+                } if self.sudo().callback_employee else {}),
                 "requested_action": {
                     "type": "string",
                     "description": "Agreed next step or requested follow-up.",
@@ -689,19 +764,13 @@ class TelnyxAIAssistant(models.Model):
             tools.extend([
                 self._webhook_tool(
                     "lookup_contact",
-                    "Find the Odoo contact for the caller or a supplied phone.",
-                    {
-                        "phone": {
-                            "type": "string",
-                            "description": "Phone number; omit for current caller.",
-                        }
-                    },
+                    "Find the Odoo contact for the person on this call.",
+                    {},
                 ),
                 self._webhook_tool(
                     "add_contact_note",
                     "Add an internal note to the current Odoo contact.",
                     {
-                        "phone": {"type": "string"},
                         "note": {
                             "type": "string",
                             "description": "Short factual note from the call.",
@@ -715,7 +784,6 @@ class TelnyxAIAssistant(models.Model):
                 "upsert_crm_lead",
                 "Create or update the open CRM lead for this caller.",
                 {
-                    "phone": {"type": "string"},
                     "title": {"type": "string"},
                     "note": {"type": "string"},
                 },
@@ -726,7 +794,6 @@ class TelnyxAIAssistant(models.Model):
                 "upsert_helpdesk_ticket",
                 "Create or update the open Helpdesk ticket for this caller.",
                 {
-                    "phone": {"type": "string"},
                     "title": {"type": "string"},
                     "note": {"type": "string"},
                 },
@@ -770,16 +837,12 @@ class TelnyxAIAssistant(models.Model):
             "follow-up questions to clarify the request, urgency when relevant, "
             "and the requested next step for the person you represent. "
             "Take a message without trying to transfer the call.\n"
-            "- Use the Transfer tool only for a target it currently offers. "
-            "If no target is available, offer to register the request instead.\n"
+            "{}"
             "- Use register_call_request after the caller agrees that the "
             "qualified request should be saved.\n"
-            "- During a warm transfer, brief the recipient before bridging the "
-            "caller.\n"
             "- If a transfer does not connect, for any reason, say so to the "
             "caller, never wait in silence, and continue the conversation by "
-            "offering to register the request instead. Retry a transfer only "
-            "if the caller asks for one.\n"
+            "offering to register the request instead. {}\n"
             "\n"
             "How to speak:\n"
             "- Answer in at most two short sentences. Say the one thing that "
@@ -797,8 +860,35 @@ class TelnyxAIAssistant(models.Model):
             "- If the caller does not answer after two attempts, say goodbye "
             "once and end the call with the hangup tool instead of waiting or "
             "repeating yourself."
-        ).format(mode_text)
+        ).format(mode_text, self._transfer_instructions(),
+                 "Never retry a transfer." if self.keypad_acceptance else
+                 "Retry a transfer only if the caller asks for one.")
+        if self.transfer_enabled and self.require_transfer_acceptance:
+            policy += (
+                "\n- Never bridge before the recipient explicitly accepts. "
+                "On refusal, timeout or failed consultation, return to the caller. "
+                "Keep the consultation private and offer to take a message or "
+                "request a callback. Wait for the caller's consent."
+            )
+        if self.sudo().callback_employee:
+            policy += (
+                "\n- For a human callback, confirm the caller wants a call on this same number. "
+                "Then use register_call_request with callback_requested true. The current UTC time is "
+                "{{odoo_now_utc}}. Ask about the timezone before including an exact callback_at. "
+                "If no time is agreed, omit callback_at. Never invent a date or time. "
+                "Only say the request was assigned if the tool returns callback_assigned true. "
+                "Do not guarantee a specific response time."
+            )
         return "{}\n\n{}".format((self.instructions or "").strip(), policy)
+
+    def _transfer_instructions(self):
+        if self.keypad_acceptance and self.transfer_enabled:
+            return self._keypad_instructions()
+        return (
+            "- Use the Transfer tool only for a target it currently offers. "
+            "If no target is available, offer to register the request instead.\n"
+            "- During a warm transfer, brief the recipient before bridging the caller.\n"
+        )
 
     def _has_transfer_configuration(self):
         self.ensure_one()
@@ -808,18 +898,120 @@ class TelnyxAIAssistant(models.Model):
             return bool(self.manager)
         return bool(self.transfer_callflows)
 
+    def _transfer_acceptance(self):
+        self.ensure_one()
+        return {
+            "enabled": self.require_transfer_acceptance,
+            "require_acceptance": self.require_transfer_acceptance,
+            "end_user_target_context_mode": "private",
+            "timeout_secs": self.transfer_acceptance_timeout,
+        }
+
+    def _require_ai_admin(self):
+        if not (self.env.su or self.env.user.has_group("connect.group_admin")):
+            raise AccessError("Only Connect administrators can manage AI assistants.")
+        self.check_access("write")
+
+    @staticmethod
+    def _acceptance_collision(tool):
+        # Telnyx disables native acceptance on a name collision, including shared tools.
+        if not isinstance(tool, dict) or not isinstance(tool.get("type"), str):
+            return True
+        definition = tool.get(tool["type"])
+        names = [tool.get("name"), tool.get("type")]
+        if isinstance(definition, dict):
+            names.append(definition.get("name"))
+        return any(isinstance(name, str) and name.strip().lower() == "complete_transfer" for name in names)
+
+    def _transfer_check_problem(self):
+        """Return a local explanation. Do not copy any provider message or tool data."""
+        self.ensure_one()
+        if not self.require_transfer_acceptance or not self._has_transfer_configuration():
+            return "Enable recipient acceptance and choose a manager or department first."
+        if not (IDENTIFIER.fullmatch(self.sid or "") and self.version_id
+                and (self.keypad_acceptance or self.transfer_tool_sid)):
+            return "Publish this assistant and its transfer settings before checking the deployed version."
+        path = "ai/assistants/{}".format(self.sid)
+        api_request = self.env["connect.settings"]._telnyx_api_request
+        try:
+            remote = self._unwrap(api_request(
+                "GET", path, params={"fetch_dynamic_variables_from_webhook": "false"}, timeout=1))
+            if (not isinstance(remote, dict) or remote.get("id") != self.sid
+                    or remote.get("version_id") != self.version_id
+                    or not isinstance(remote.get("tools"), list)):
+                return "Check the live assistant version and publish the reviewed configuration again."
+            if self.keypad_acceptance:
+                problem = self._keypad_configuration_problem(remote)
+                if problem:
+                    return problem
+                if api_request("GET", path + "/canary-deploys", timeout=1, allow_missing=True) is not None:
+                    return "Finish the traffic split before enabling strict transfers."
+                return False
+            if any(self._acceptance_collision(tool) for tool in remote["tools"]):
+                return "Review the tool list. Telnyx reserves complete_transfer for recipient acceptance."
+            transfers = [t for t in remote["tools"]
+                         if isinstance(t, dict) and t.get("type") == "transfer"]
+            if len(transfers) != 1 or transfers[0].get("shared") is not True:
+                return "Attach exactly one shared Transfer tool to the live assistant."
+            transfer = transfers[0].get("transfer")
+            expected = self._transfer_tool_payload()["transfer"]
+            if (not isinstance(transfer, dict)
+                    or any(transfer.get(name) != expected[name] for name in
+                           ("targets", "from", "warm_transfer_instructions"))
+                    or (transfer.get("warm_message_delay_ms") or 0) != (expected["warm_message_delay_ms"] or 0)):
+                return "Publish the current dynamic destinations, caller ID, briefing and delay from Odoo."
+            detection = transfer.get("voicemail_detection")
+            action = detection.get("on_voicemail_detected") if isinstance(detection, dict) else None
+            if (not isinstance(action, dict) or action.get("action") != "stop_transfer"
+                    or detection.get("detection_mode") != "premium"):
+                return "Restore premium voicemail detection with stop-transfer handling."
+            option = transfer.get("warm_transfer_acceptance")
+            if (not isinstance(option, dict) or option.get("enabled") is not True
+                    or option.get("require_acceptance") is not True
+                    or option.get("end_user_target_context_mode", "private") != "private"
+                    or option.get("timeout_secs", 60) != self.transfer_acceptance_timeout):
+                return "Check mandatory acceptance, private context and the configured timeout in the live tool."
+            # A traffic split may select another revision with different tools.
+            if api_request("GET", path + "/canary-deploys", timeout=1, allow_missing=True) is not None:
+                return "Finish the traffic split before enabling strict transfers."
+        except (UserError, ValueError, TypeError):
+            return "Telnyx did not confirm the active settings. Check the connection and try again."
+        return False
+
+    def _strict_transfer_ready(self):
+        return not self._transfer_check_problem()
+
+    def action_check_transfer_acceptance(self):
+        self.ensure_one()
+        self._require_ai_admin()
+        self.env["connect.settings"]._telnyx_check_binding()
+        problem = self._transfer_check_problem()
+        return {
+            "type": "ir.actions.client", "tag": "display_notification", "params": {
+                "type": "warning" if problem else "success", "sticky": True,
+                "title": "Transfer destinations withheld" if problem else "Published acceptance settings match",
+                "message": problem or (
+                    "No call was made. Test two-way audio after acceptance. On separate calls, "
+                    "verify that the caller hears the assistant again after refusal and after timeout."),
+            },
+        }
+
     def _transfer_tool_payload(self):
         self.ensure_one()
+        briefing = (self.warm_transfer_instructions or "").strip() or DEFAULT_WARM_TRANSFER_INSTRUCTIONS
+        if self.require_transfer_acceptance:
+            briefing += (
+                " Ask if the recipient accepts the call. Wait for an explicit yes "
+                "before completing the transfer. Never treat silence as agreement."
+            )
         return {
             "type": "transfer",
             "display_name": "Odoo warm transfer - {}".format(self.name),
             "transfer": {
                 "targets": "{{transfer_targets}}",
                 "from": "{{telnyx_agent_target}}",
-                "warm_transfer_instructions": (
-                    self.warm_transfer_instructions
-                    or DEFAULT_WARM_TRANSFER_INSTRUCTIONS
-                ),
+                "warm_transfer_instructions": briefing,
+                "warm_transfer_acceptance": self._transfer_acceptance(),
                 "warm_message_delay_ms": (
                     self.warm_transfer_message_delay_ms or None
                 ),
@@ -831,22 +1023,11 @@ class TelnyxAIAssistant(models.Model):
             "timeout_ms": 5000,
         }
 
-    def _delete_transfer_tool(self):
-        self.ensure_one()
-        if not self.transfer_tool_sid:
-            return
-        try:
-            self.env["connect.settings"]._telnyx_api_request(
-                "DELETE", "ai/tools/{}".format(self.transfer_tool_sid))
-        except ValidationError as exc:
-            if "HTTP 404" not in str(exc):
-                raise
-        self.with_context(skip_telnyx_ai_sync=True).transfer_tool_sid = False
-
     def _sync_transfer_tool(self):
         self.ensure_one()
-        if not self._has_transfer_configuration():
-            self._delete_transfer_tool()
+        if self.keypad_acceptance or not self._has_transfer_configuration():
+            # The assistant update detaches the tool. A shared library entry
+            # can still be referenced by a different or restorable assistant.
             return False
         settings = self.env["connect.settings"]
         payload = self._transfer_tool_payload()
@@ -885,9 +1066,8 @@ class TelnyxAIAssistant(models.Model):
             "dynamic_variables_webhook_url": self._variables_url(),
             "dynamic_variables_webhook_timeout_ms": 5000,
             "tools": self._tool_payload(),
-            "tool_ids": (
-                [self.transfer_tool_sid] if self.transfer_tool_sid else []
-            ),
+            "tool_ids": [self.transfer_tool_sid] if (
+                not self.keypad_acceptance and self.transfer_tool_sid and self._has_transfer_configuration()) else [],
             "telephony_settings": {
                 "time_limit_secs": self.time_limit_secs,
                 # Telnyx treats null as "never stop", which is what let an
@@ -943,6 +1123,10 @@ class TelnyxAIAssistant(models.Model):
         group_id = self.env["connect.settings"].sudo().get_param(
             "telnyx_ai_summary_group_id"
         )
+        if self.sudo().structured_intake:
+            group_id = self.env["connect.settings"].sudo().get_param("telnyx_intake_group_id")
+            if not group_id:
+                raise ValidationError("Synchronize the structured intake group before publishing.")
         if group_id:
             payload["insight_settings"] = {"insight_group_id": group_id}
         return payload
@@ -1036,6 +1220,8 @@ class TelnyxAIAssistant(models.Model):
         """
         self.ensure_one()
         settings = self.env["connect.settings"]
+        if self.sudo().structured_intake:
+            self._ensure_intake_group()
         payload = self._remote_payload()
         try:
             return self._unwrap(
@@ -1068,8 +1254,13 @@ class TelnyxAIAssistant(models.Model):
                 title="AI Assistant Voice", warning=True, sticky=True)
             return data
 
+    def _before_assistant_sync(self):
+        """Check optional remote dependencies before updating transfer tools."""
+        self.ensure_one()
+
     def _create_remote(self):
         self.ensure_one()
+        self._before_assistant_sync()
         self._ensure_summary_group()
         self._sync_transfer_tool()
         self._apply_remote_data(self._push_remote("ai/assistants"))
@@ -1078,6 +1269,7 @@ class TelnyxAIAssistant(models.Model):
         self.ensure_one()
         if not self.sid:
             return self._create_remote()
+        self._before_assistant_sync()
         self._sync_transfer_tool()
         self._apply_remote_data(
             self._push_remote("ai/assistants/{}".format(self.sid)))
@@ -1098,10 +1290,14 @@ class TelnyxAIAssistant(models.Model):
             rec._create_remote()
         return records
 
+    @api.model
+    def _telnyx_remote_fields(self):
+        return REMOTE_FIELDS
+
     def write(self, vals):
         res = super().write(vals)
         if (self.env.context.get("skip_telnyx_ai_sync")
-                or not REMOTE_FIELDS.intersection(vals)
+                or not self._telnyx_remote_fields().intersection(vals)
                 or not self.env["connect.settings"].sudo().get_param(
                     "telnyx_auto_sync"
                 )):
@@ -1111,16 +1307,19 @@ class TelnyxAIAssistant(models.Model):
         return res
 
     def unlink(self):
+        if self.env['connect.telnyx.scheduled_call'].sudo().search_count(
+                [('assistant_id', 'in', self.ids)], limit=1):
+            raise UserError('Resolve and remove linked scheduled events before deleting the assistant.')
         if (not self.env.context.get("skip_telnyx_ai_sync")
                 and self.env["connect.settings"].sudo().get_param(
                     "telnyx_auto_sync"
                 )):
             for rec in self:
                 if rec.sid:
+                    # Recently Deleted assistants keep their shared tool links.
                     self.env["connect.settings"]._telnyx_api_request(
                         "DELETE", "ai/assistants/{}".format(rec.sid)
                     )
-                rec._delete_transfer_tool()
         return super().unlink()
 
     @api.model
@@ -1164,10 +1363,15 @@ class TelnyxAIAssistant(models.Model):
                 group_id, insight_id
             ),
         )
+        intake_group = settings.get_param('telnyx_intake_group_id')
+        if intake_group:
+            settings._telnyx_api_request(
+                'POST', 'ai/conversations/insight-groups/%s/insights/%s/assign' % (intake_group, insight_id))
         return group_id
 
     @api.model
     def sync(self):
+        self._require_ai_admin()
         for rec in self.search([]):
             try:
                 with self.env.cr.savepoint():
@@ -1186,11 +1390,13 @@ class TelnyxAIAssistant(models.Model):
         return True
 
     def action_push_to_telnyx(self):
+        self._require_ai_admin()
         for rec in self:
             rec._update_remote()
         return True
 
     def action_rotate_tool_token(self):
+        self._require_ai_admin()
         for rec in self:
             rec.sudo().with_context(skip_telnyx_ai_sync=True).tool_token = (
                 secrets.token_urlsafe(32)
@@ -1200,6 +1406,7 @@ class TelnyxAIAssistant(models.Model):
 
     def action_call_with_assistant(self):
         self.ensure_one()
+        self._require_ai_admin()
         return {
             "type": "ir.actions.act_window",
             "name": "Call with Assistant",
@@ -1211,9 +1418,11 @@ class TelnyxAIAssistant(models.Model):
 
     def create_extension(self):
         self.ensure_one()
+        self._require_ai_admin()
         return self.env["connect.telnyx.exten"].create_extension(
             self, self._name)
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         if not self.sid:
@@ -1235,7 +1444,7 @@ class TelnyxAIAssistant(models.Model):
         if not self.sid:
             return
         connect = Connect()
-        connect.ai_assistant(self.sid)
+        connect.ai_assistant(self.sid, **self._briefing_attributes())
         response.append(connect)
 
     def _transfer_users(self):
@@ -1254,13 +1463,15 @@ class TelnyxAIAssistant(models.Model):
 
     def _transfer_targets(self, call=None):
         self.ensure_one()
-        if not self._has_transfer_configuration():
+        if self.keypad_acceptance or not self._has_transfer_configuration():
             return [], []
         targets = []
         unavailable = []
         seen = set()
         # Reserve part of the five-second variables webhook for Odoo work.
         deadline = monotonic() + 3
+        if self.require_transfer_acceptance and not self._strict_transfer_ready():
+            return [], []
         for label, user in self._transfer_users():
             if call and not user._telnyx_eligible_for_call(call):
                 continue
@@ -1357,6 +1568,10 @@ class TelnyxAIAssistant(models.Model):
     def _partner_values(self, partner, match_count=None, fallback_user=None):
         self.ensure_one()
         language_values = self._language_values(partner)
+        if self.keypad_acceptance:
+            language_values["odoo_keypad_choices"] = "none"
+        if self.sudo().callback_employee:
+            language_values["odoo_now_utc"] = fields.Datetime.now().isoformat() + "Z"
         language_code = language_values["conversation_language"].replace(
             "-", "_"
         )
@@ -1433,17 +1648,25 @@ class TelnyxAIAssistant(models.Model):
             if call.telnyx_ai_assistant != self:
                 return {"ok": False, "error": "call_not_found"}
             self = self.sudo().with_context(allowed_company_ids=[company.id], connect_scoped_call=True)
+        callback = tool_name == "register_call_request" and payload.get("callback_requested") is True
+        if callback and not self.sudo().callback_employee:
+            return {"ok": False, "error": "callbacks_disabled"}
         if call.telnyx_ai_fallback_company:
             if call.telnyx_ai_assistant != self or not call.telnyx_ai_fallback_user:
                 return {"ok": False, "error": "call_not_found"}
             # The caller and recipient come from the handoff, never the model's arguments.
             phone = call.caller
         else:
-            phone = self._tool_phone(payload, call_control_id)
+            phone = self._tool_phone({} if callback else payload, call_control_id)
         partner, match_count = self._strict_partner_match(phone, company)
         if tool_name == "register_call_request":
             if not call:
                 return {"ok": False, "error": "call_not_found"}
+            if (any(not isinstance(payload.get(key, ""), str)
+                    for key in ("title", "summary", "requested_action", "callback_at"))
+                    or type(payload.get("callback_requested", False)) is not bool
+                    or (payload.get("callback_at") and not callback)):
+                raise ValidationError("Invalid callback or request details.")
             title = (payload.get("title") or "").strip()[:255]
             summary = (payload.get("summary") or "").strip()
             requested_action = (
@@ -1452,15 +1675,26 @@ class TelnyxAIAssistant(models.Model):
                 raise ValidationError("A request title and summary are required.")
             if len(summary) + len(requested_action) > 8000:
                 raise ValidationError("The registered request is too long.")
+            result = {"ok": True, "call_id": call.id}
+            if callback:
+                if not company or call.telnyx_ai_assistant != self:
+                    return {"ok": False, "error": "call_not_found"}
+                with self.env.cr.savepoint():
+                    assigned, created = self.env["connect.telnyx.callback"]._from_assistant(
+                        self.sudo(), call, title, "\n".join(filter(None, [summary, requested_action])),
+                        payload.get("callback_at"))
+                result.update(callback_assigned=bool(assigned.deadline), callback_requested=True)
+                if not created:
+                    return result
             body = "<strong>{}</strong><br/>{}".format(
                 escape(title), escape(summary))
             if requested_action:
                 body += "<br/><strong>Requested action:</strong> {}".format(
                     escape(requested_action))
-            call.sudo().message_post(body=body, subtype_xmlid="mail.mt_note")
+            call._post_voice_note(tool_name, call, body)
             if partner and not call.partner:
                 call.sudo().partner = partner
-            return {"ok": True, "call_id": call.id}
+            return result
         if tool_name == "lookup_contact":
             return self._partner_values(
                 partner, match_count=match_count, fallback_user=call.telnyx_ai_fallback_user)
@@ -1470,9 +1704,7 @@ class TelnyxAIAssistant(models.Model):
         if tool_name == "add_contact_note":
             if not partner or (company and partner.company_id != company):
                 return {"ok": False, "error": "contact_not_found"}
-            partner.sudo().message_post(
-                body=escape(note), subtype_xmlid="mail.mt_note"
-            )
+            call._post_voice_note(tool_name, partner, escape(note))
             return {"ok": True, "partner_id": partner.id}
         title = (payload.get("title") or "").strip()[:255]
         if not title:
@@ -1492,7 +1724,7 @@ class TelnyxAIAssistant(models.Model):
                     **({"company_id": company.id, "user_id": False} if company else {}),
                 })
             if note:
-                lead.message_post(body=escape(note), subtype_xmlid="mail.mt_note")
+                call._post_voice_note(tool_name, lead, escape(note))
             return {"ok": True, "lead_id": lead.id}
         if not self._helpdesk_tool_available():
             return {"ok": False, "error": "helpdesk_not_available"}
@@ -1514,5 +1746,5 @@ class TelnyxAIAssistant(models.Model):
                 "partner_phone": phone,
             })
         if note:
-            ticket.message_post(body=escape(note), subtype_xmlid="mail.mt_note")
+            call._post_voice_note(tool_name, ticket, escape(note))
         return {"ok": True, "ticket_id": ticket.id}

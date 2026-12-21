@@ -1,4 +1,22 @@
-# Hold and resume a call
+# Telnyx web phone
+
+Use **Keypad** to enter a name or number. Choose the calling device to
+the left of **Call** or mute the ringer on the right. **Contacts** searches
+the directory. Star a number in **History** to keep it in **Favorites**.
+**Agenda** opens scheduled calls.
+
+You can use click-to-call with your regular Connect access. If the first
+call after an upgrade reports a setup error, ask a Connect administrator
+to check **Number Calls** and the account connection.
+
+Your call reports show the assistant's name. Contact a Connect administrator
+to change its greeting, instructions or transfer rules.
+
+During a call, select **DTMF** to enter digits for a voice menu and **Call**
+to return to the caller. **Mute** controls your microphone. **Add** starts
+a second call and **Forward** opens the transfer directory when available.
+
+## Hold and resume a call
 
 In the Telnyx web phone, answer the call and select **Hold** (pause icon).
 Wait for **On hold** in the header. Your microphone is muted and the
@@ -11,6 +29,45 @@ button to unmute it. **End Call** also works while on hold.
 
 If the phone reports a failed request, check the **On hold** indicator
 before speaking or trying again.
+
+## Accept a call from an assistant
+
+If you hear an invitation to press a key, open the web phone keypad.
+Press **1** to take the call or **2** to decline. You have 10 seconds
+after the prompt. Answering the phone alone keeps the caller with the
+assistant. A single press is enough. After acceptance, listen for the
+connection tone, then say hello.
+If you decline or do nothing, the caller can continue speaking with AI.
+The private line closes after a refusal. The assistant can invite one
+employee per call. If the caller leaves while the phone rings, the
+invitation closes automatically. The caller does not hear your decision
+or the reason your line was unavailable.
+Rejecting a ringing web phone can show as **Busy** to the administrator.
+To explicitly decline after answering, press **2**.
+
+After you and the caller connect, look for the original incoming call in
+**Calls**. It shows you as the answering employee. An invitation alone
+does not give you access to the caller's history.
+
+If the assistant asks whether you can take the call, wait for the question
+and answer clearly. Say yes to take the call. Check that you and the caller
+can hear each other. Declining or staying silent until the deadline ends
+your private call without connecting you to the caller.
+
+During a test, ask the person on the calling line to check that they hear
+the assistant again after a refusal or timeout. If they hear silence, tell
+your Connect administrator the time of the call and which outcome you tried.
+
+If a transfer never reaches you, ask a Connect administrator to check the
+published acceptance settings. Odoo withholds your extension while it
+cannot confirm the private handoff. You can still select a configured
+assistant in your personal call settings.
+
+When you answer a transfer in the web phone, select **AI briefing** to read
+the last few turns if your administrator enabled sharing. Choose **Back to
+caller** to return. The panel closes automatically after 90 seconds, when
+switching lines or when the call ends. Reopen it for a fresh snapshot.
+You can try **Sample AI briefing** on a simulated incoming practice call.
 
 ## Missed calls with a shared receptionist
 
@@ -54,6 +111,49 @@ the call is still connected before retrying. For external transfers, your admini
 You can then search accessible contacts with an international phone number
 or enter a full number starting with +. External calls can incur charges.
 
+### Ask for help during a call
+
+A supervisor assigned to your queue or group can request access to a
+live conversation. Check their name and requested mode on your web phone.
+**Listen** is for monitoring, **Coach** is for private advice to the
+employee and **Join** is for speaking to both parties. Follow your team's
+notice process. Allow or decline within 30 seconds. Silence does not
+grant access. Use **Stop supervision** to leave the call with the original
+two people. End supervision before transferring or starting a conference.
+
+Supervisors use **Telnyx → Live supervision** to select an eligible
+employee and a mode. Wait until one employee answers on their web phone.
+Calls with multiple connected lines stay off the list.
+After approval, answer the separate incoming call on
+your own web phone. Connect checks the employee's approval again when you
+press **Answer** or **Hold and answer**. If the check fails, the phone
+leaves the conversation private. Decline any remaining invitation and
+check the supervision board. Hang up that line to leave. If a stop is unconfirmed,
+hang up on the supervisor phone and check the connection status. The
+supervisor's connection is logged separately from the customer call.
+
+### Stay on a conference
+
+With hosting enabled, open **Second call** on an answered incoming line
+and choose **Start conference**. Let the caller know before moving them
+and explain whether the conference will be recorded. Wait for the caller
+and your own line to appear. If the second line fails before the move,
+resume the original line. Hanging up as the host ends the conference for
+everyone. Use **Complete transfer** only when you intend to leave a normal
+consultation.
+
+Select **Participants** on the host line to check who is connected.
+**Mute** and **Unmute** change the selected person's conference audio.
+Use your regular microphone button for yourself. If **Invite** is available,
+enter an international number with the country code and confirm the call.
+Guests appear by their last four digits. Each number can be invited once.
+A missing reply may mean the phone is already ringing. Use **Refresh**
+to check, and avoid redialing. If the phone shows **Check who joined**,
+open **Participants** to verify both original lines before inviting a guest.
+Closing the participant list leaves the call connected.
+Each guest call and time in the conference can incur separate charges.
+An administrator can review the breakdown on the original incoming call.
+
 ### Consult before transferring
 
 On an incoming customer call, use **Second call** and dial the colleague.
@@ -72,6 +172,8 @@ to menus and service numbers have no transfer confirmation.
 
 Open **Telnyx → Call Analysis** for counts and durations by direction and
 Telnyx outcome. A transfer with an answer counts once under **Transferred**.
+For a direct transfer, a confirmed answer from the selected employee can
+establish that outcome even when the caller hangs up first.
 **Return attempted** means the operator was called back. It does not confirm
 that the operator answered. **Completed without employee attribution** can
 include a menu, announcement or an outgoing call.
@@ -80,6 +182,10 @@ Group by **Telnyx fallback reason** to see why the last personal rule ran.
 Do Not Disturb uses Busy. A later answer can change the outcome while the
 original reason remains in the call form. Older calls may have no stored
 reason. The history's original call status stays visible.
+
+When an assistant hands a caller to an employee, the call can continue
+after the AI conversation ends. The call status and duration follow the
+phone line. A failure during the AI conversation appears in the call details.
 
 ## My queues
 
@@ -114,6 +220,14 @@ contact details, private resources and draft changes stay hidden.
 Open **Telnyx → Call Flows**, choose a flow and click **Flow Designer**.
 Use the version list to switch between publications. Select a card to
 inspect its connections. Use **Fit to view** to see all branches.
+
+**AI Gather** asks callers for information before the next step. **Match**
+means a text answer matched the routing condition. **Collected** means
+the assistant obtained all required answers without a match.
+**Incomplete** handles missing or invalid data. Only administrators
+can see the prompts and any answers saved on the call. If saving was enabled,
+the administrator can check the selected branch on the call's **Telnyx** tab.
+The step numbers refer to the diagram version used for that call.
 
 ### Your conversation statistics
 
@@ -219,9 +333,95 @@ another available action to open a form for that contact. Save or discard
 it to return to the phone. Employee records are available for viewing
 through HR. The counters refresh after you close a form.
 
+### When a related record shows a lock
+
+1. Answer the incoming call in your web phone. Ask how the caller wants
+   to receive the one-time code. In **Verification code by**, choose an
+   available method and select the related record they asked to discuss.
+   For voice, first check they can answer another call privately without
+   disconnecting you. Avoid speakerphone, call merging and shared lines.
+2. Confirm **Send verification text**, **Send WhatsApp code** or
+   **Request verification call** only after the caller agrees. Read the
+   **reference** on your screen to the caller. Ask them to open your
+   company's verification page themselves. They enter that reference and
+   the code privately. Never ask them to read or forward the code.
+3. When they confirm completion, use **Check and open** within one minute.
+   Your usual document permissions still apply. The customer does not
+   receive a file or a link to the record.
+
+Choose **Cancel** to decline delivery. After requesting the code, use
+**Cancel check** or close **Number details** to withdraw the request.
+Cancellation cannot recall a message or call already sent. The code expires
+within five minutes. After three incorrect attempts, a transfer or the
+end of the call, the old check cannot open the record. If the number is
+shared, the person cannot receive a private code or the check fails, use your
+company's approved identity procedure.
+
+## Handle a payment request
+
+The Connect phone does not collect card or bank details. Follow your
+organization's approved payment procedure. Ask callers to avoid reading
+account numbers or security codes aloud. Do not enter them in the keypad,
+chat, call notes or an AI conversation. A voice check or an SMS confirmation
+cannot approve a payment.
+
+## Request a voice check
+
+When an administrator authorizes this feature, the keypad on the registered
+web phone has a shield button, **Call with a voice check**. Use it only when
+you already have permission to let Telnyx analyze the other person's speech.
+Enter an external number including the country code, press the shield and
+confirm the number and permission. Charges may apply. In a pilot you can
+only check the approved test number. **Call** still dials normally.
+
+**Possible synthetic voice** is a prompt to verify a sensitive request by
+an independent method, such as calling a previously verified business
+number. A human voice can trigger an alert. A lack of alerts cannot
+confirm identity. If the check is unavailable or the person does not speak
+enough, the phone cannot draw a conclusion. An early result remains hidden
+until the other line answers. Continue the conversation and
+follow your usual verification procedure. Odoo does not block or end the
+call, open records, change recording rules or mark the contact as suspicious.
+
+## Read captions during a call
+
+When a caller agrees to live transcription on a direct line, the answering
+employee can select **Captions** to read the latest 12 phrases. The newest
+phrase appears first. Select **Back to caller** to hide the text. Placing the
+line on hold, switching lines or hiding the phone closes this panel.
+Closing the panel stops reading updates on your device. Both sides of the
+conversation appear without speaker labels. Wait for a pause in speech.
+Only finished phrases appear. Repeated words from the same person within
+one second may appear once.
+Confirm names and numbers with the caller. Captions are temporary and do
+not create a transcript in the contact history.
+
 ## Check the phone and practise
 
 Select the connection label in the phone header to open **Phone checks**.
+
+Select **Test microphone** to check the microphone level and the browser's
+noise suppression setting. A preference is a request. The measured setting
+comes from the audio track, and some browsers do not report it. The check
+uses sound locally and stops when a call starts. This test cannot measure
+the filter applied by the carrier.
+
+On the registered phone, select **Test network** before placing a call.
+The upload and download rates measure the connection to Telnyx without using
+the microphone or dialing anyone. Audio can travel over another route.
+During a call, open the same dialog for the current line's audio statistics.
+If available, the estimated MOS replaces **Ready** in the phone header.
+Held calls retain their last sample. Practice calls have no network data.
+
+If your administrator enabled quality history, open the call's **Telnyx**
+tab after hanging up. **Web phone quality** shows your line's estimated
+speech score (MOS), incoming packet loss, jitter and round-trip delay.
+Select the line's company to see the figures, even if the call itself
+is visible in more than one company.
+Higher scores and lower loss usually mean clearer speech. A dash means
+the browser could not measure that value. These figures describe the audio
+connection, independently of any AI conversation assessment.
+
 **Ready** indicates a registered web phone. **Offline** indicates a network
 problem. Wait for reconnection or select **Reconnect** when idle.
 Use **Test microphone** and speak for three seconds. The browser releases
@@ -261,6 +461,13 @@ leaves the name blank. Select the intended contact from search to see
 their related records.
 
 ## Record part of a conversation
+
+If a recording shows **Protected recording**, the listed categories were
+requested for filtering in English speech. Sensitive words may still be audible.
+Follow your team's procedure before taking confidential information. Never
+ask a caller to read out a card security code or paste private details into
+a note. You will not see a transcript, summary or archive copy for this recording.
+For protected AI conversations only the call details are available in Odoo.
 
 If your administrator lets you choose, wait for the other party to answer
 and select **Record**. For an outgoing call the button appears after
@@ -327,3 +534,267 @@ This update does not ring your phone again.
 A finished call can show **Failed** if the carrier could not obtain the
 routing instructions. The fallback reason still describes the local
 decision. An administrator can check delivery in the call's Telnyx tab.
+
+## Return a call requested in a queue or through the assistant
+
+In **Callback Requests**, use **From a queue** to see callers who pressed
+1 instead of waiting. **Queue callback due** shows the original deadline in
+your time zone. **Overdue queue callbacks** finds open requests past that
+time, even when the phone task has been moved. Refresh the list for current
+deadlines. You place the return call yourself.
+
+Open **Telnyx → Callback Requests** to see your open requests. Read the
+reason and check the requested time before calling. The form shows the
+time in your time zone and the original local time if one was agreed.
+You can receive a request even when the caller has no saved contact.
+If the assistant repeats its confirmation on the same call, process the
+single request. It keeps the original promised time. **Connect Webhook**
+identifies an automated entry in the history. Check **Assigned to** for
+the person handling the request.
+Change **Call by** to move the phone task. The customer's original
+request stays visible. Enter **Operator notes** and click **Close request**
+after calling. Remove the **Open** filter to review previous requests.
+
+You can also call, reschedule or finish the same item from **Call Agenda**.
+A request can exist without a matching contact. You cannot delete it,
+change its phone number or reassign it to another employee.
+
+## Review an AI conversation
+
+The **AI intake** section on a recording shows the topic and any confirmed
+product, quantity, date, outcome and next step. Verify the values before
+acting on them. A requested date does not reserve a calendar slot.
+
+### AI Call Quality
+
+Open **Telnyx → AI Call Quality** to review your calls. Choose a row to
+see **AI voice quality** and **Response times and turns** above the call
+details. For caller, destination, status and duration, open **Calls → Calls**.
+The standard call form keeps AI results on the **Telnyx** tab.
+In **AI Call Quality**, filter by loops, errors, timeouts, unlinked assistants or failed tasks.
+Group by version or enable **Version** in the list's column selector.
+
+**First** shows time to first speech. P50 (median) and P95
+measure response time in milliseconds within one call. A high P95 can
+reveal a slow reply even when most replies were fast. Open the call for
+additional timing, turn counts and provider failures. **Unknown** means
+Telnyx could not assess the task. This assessment does not close Odoo tasks.
+
+When you group the list, each timing column shows the arithmetic mean
+of the measurements for individual calls. A zero counts. Missing values
+are skipped. For example, the **P95** group value averages each call's
+P95. Use the individual call to investigate its slowest replies.
+
+Compare **Telnyx** with the **Callback** column. A **Succeeded** call can
+still have an **Open** callback if the assistant registered the request
+and a person still needs to call. Open the call and choose **View callback**
+under **AI voice quality** to check the request. **Closed** means the phone
+activity is no longer open. Check the notes for the outcome.
+
+With the Calendar bridge, **Appointment** shows the current booking status.
+Refresh after changes. A blank column can mean there is no linked record
+or you cannot access it. It does not indicate a failed task.
+
+An administrator can recover a missing report from an older call. You
+may see the recorded version even when the assistant has been removed.
+**Unlinked** means there is no accessible local assistant on the report.
+**Timeout** can indicate caller silence or a call duration limit. It does
+not by itself mean the provider reported an error.
+
+## Handle a scheduled assistant call or SMS
+
+**Telnyx → Scheduled Calls & SMS** lists events assigned to you in your
+selected companies. An AI assistant handles these contacts. For a call
+that a colleague has promised to make, use **Callback Requests**.
+
+- In a draft, check the destination, channel and time in your Odoo time
+  zone. **Schedule with Telnyx** authorizes a real call or message. Check
+  the retry count before confirming.
+- If scheduled outreach is paused or the company budget cannot cover the
+  event, the draft stays in Odoo. Contact an administrator. A new time
+  also requires a fresh budget check.
+- **Refresh Status** shows the next attempt and the history in UTC.
+  You can refresh a completed or failed event if an attempt or its
+  duration is missing. Refresh never calls or texts the recipient.
+  The event lists attempts in UTC. If you have access to a linked call,
+  **Telnyx → Attempted at** shows the time in your Odoo time zone.
+  Use **Operator notes** to record any follow-up.
+- **Reschedule** cancels an unattempted event and reopens its draft.
+  Choose the new time, save and schedule again. **Cancel Event** stops a
+  pending event or remaining retries.
+- A retry warning means Telnyx reported a different calling plan or
+  additional attempts. Contact an administrator. You can still cancel a
+  pending event. You cannot reschedule a disputed event.
+- If a draft needs new permission or the result is uncertain, contact
+  an administrator. A second event
+  could reach the same person twice.
+
+Only administrators create or delete events, change the recipient or
+assistant, choose the retry policy and confirm permission.
+
+## Find a caller’s service photos
+
+Open the call and select **Telnyx**. Check **Service photo status**.
+**Receiving photos** means the customer’s
+MMS matched the request and its files are being checked. **Photos saved**
+lets you open the attachments. When the request expires or validation fails,
+ask the customer to start a new photo request with the assistant. Never ask
+for identity documents or payment details.
+
+A customer can also ask the assistant for the public diagrams approved by
+your administrator. It sends the set to the calling number after confirmation.
+
+## When a sender belongs to an assistant
+
+If the WhatsApp or RCS composer says the sender is reserved, choose another
+sender or ask a Connect administrator to assign you the conversation.
+The assistant continues answering until you take over.
+
+## Your assigned WhatsApp and RCS chats
+
+Ask a Connect administrator to refresh the list of senders or agents and
+to submit new WhatsApp templates for approval.
+
+For a manual WhatsApp reply, select the number that received the customer's
+message in the last 24 hours. Otherwise choose an approved template for the
+same business account. When you send from a document, you need permission
+to post there. For RCS, you need permission to edit the document.
+
+1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
+   Use **Refresh** to see new messages.
+2. Choose **Take over chat**. Wait for **AI paused** before replying.
+3. Enter a reply and select **Send reply**. WhatsApp requires an open service
+   window. When a receipt replaces the reply box, wait for the next message.
+   Ask an administrator to check uncertain delivery before resending.
+   If your session disconnects while sending, reopen **My Chats** and
+   refresh. An unconfirmed reply may already have reached the customer.
+4. Clear any unsent draft and select **Return to AI** when finished.
+   Closing your browser leaves the assistant paused.
+
+You can read, take over, reply to and return only the conversations assigned
+to you in your selected companies. You cannot delete or reassign a chat,
+change the sender or manage the AI profile. An assignment covers one active
+conversation. A new conversation with the same customer needs its own
+assignment. If an administrator removes your access, stop using that chat
+and refresh your list.
+
+## Check the line before texting
+
+Open the saved contact and choose **Phone checks**. If your administrator
+has enabled it, choose **Check phone** or **Check mobile** and confirm the
+paid request. For local numbers, set the contact's country first. Each result
+belongs to that number and is reused until midnight UTC.
+
+Check the carrier and SMS guidance for **Phone** and **Mobile** separately.
+A mobile line can often receive texts.
+For a fixed line or an uncertain result, ask which channel the person prefers.
+An opt-out on the default profile takes priority. A carrier check does not
+give you permission to send or prove that someone owns a number. Your
+contact details and notes remain as entered.
+
+For eligible US numbers, **Check caller name** requests the registered
+caller ID label. This is a separate paid check. Confirm the number before
+proceeding. Only you see the result. After you dismiss it, the label cannot
+be retrieved again that UTC day, even from a second contact. It can be
+outdated or shared by several people. Never use it to identify a customer
+or authorize access to documents.
+
+When you compose an SMS or MMS from the saved contact, check **To**.
+The number you see is the one used for this message. Editing it leaves the
+contact unchanged. Clearing it hides **Send** until you enter a number.
+If both Telnyx and Twilio are installed, **From** shows numbers for your
+selected messaging provider. If that selection changes while you have
+files or a sender pool in the draft, sending stops. Check the provider
+and review the draft before sending it again.
+If the composer asks you to choose a provider, have your administrator
+set **Messaging Provider** on your Connect user before you reopen the form.
+A number outside the saved
+phone and mobile fields gets a reminder to verify the destination.
+For a saved number the composer reuses available line guidance without a
+new paid request. An uncertain line type is a warning. A current opt-out
+blocks sending.
+
+## When a customer opts out of text messages
+
+If a customer texts STOP, SMS and MMS from every number on that messaging
+profile are blocked. This includes retries and service images. Wait for
+the customer to opt back in. Changing the sender does not remove a block.
+You can see a default-profile block on **Phone checks** even if paid
+checks are disabled. The contact must be saved in the current company
+or shared across companies.
+An earlier opt-out can also be recovered by your administrator. The same
+restrictions apply even when there is no STOP in the conversation.
+Check the status of scheduled texts before following up. A withdrawn
+message cannot be rescheduled. Ask an administrator to review uncertain
+cancellations. Voice calls have separate permission requirements.
+
+## Select a consistent SMS sender
+
+If your administrator has enabled it, choose **Use sticky sender pool** in
+the SMS composer. Telnyx chooses the sender and tries to reuse it for that
+recipient. Check **From** in message history for the number actually used.
+**Awaiting Telnyx sender** means the carrier has not reported it yet.
+A customer can still opt out across the entire pool.
+
+Copies of the same inbound message appear once in the conversation.
+Odoo keeps the confirmed sender when older delivery updates arrive.
+A yellow question mark in the list means **Delivery unconfirmed**.
+The recipient may already have the SMS or MMS. Ask an administrator to
+check the original message before sending another one.
+
+With message masking enabled, only a partial customer number and delivery
+details appear. The message is absent from contact chatter. Use a new
+message to follow up after verifying the recipient and their permission.
+
+## Send and open several MMS files
+
+In the SMS window for one customer, choose an MMS-capable number, type
+a short note and upload up to ten JPEG, PNG, WebP or PDF files. Keep the
+combined size below 5 MiB. Smaller files are more likely to reach a phone.
+Odoo removes image metadata. Check PDFs for private details before sending.
+One MMS can carry several files. Carrier charges and limits apply.
+
+Open the message in Connect to download each file. A received message can
+show **Receiving files** while processing. **Files unavailable** means the
+complete set could not be verified. **Delivery unconfirmed** on an outgoing
+message requires checking the carrier log before you send again. When
+masking is enabled, message history does not offer a file download.
+
+Attaching a file switches the composer from SMS segments to a single MMS.
+Use **From** to select the sender. A warning replaces the send action if
+the selected number or pool cannot deliver the files.
+
+If a message fails with a registration or 10DLC warning, give the sender
+number and error code to your administrator. They can check the brand,
+campaign and number assignment. Repeated sends cannot resolve a registration
+problem.
+
+## Check RCS delivery
+
+Choose the agent and destination and use **Check Device**. The result
+distinguishes rich cards, text-only RCS, unavailable RCS and a check that
+could not be completed. Changing the agent or number clears the result.
+For several CRM products, review the carousel or the single text version
+shown for that phone. Some devices support only one card at a time.
+Enable SMS fallback only with the customer's permission and a verified SMS
+number on the same messaging profile. A STOP also applies to the fallback.
+
+## Call a contact through WhatsApp
+
+When your administrator assigns a WhatsApp voice line, open a contact and click **WhatsApp Call**.
+Review the business number and the customer number. Select **Check permission** to check with Meta.
+A conversation or an earlier phone call alone does not authorize an outbound WhatsApp call.
+
+Only **Permitted now** enables **Call via WhatsApp**. Confirm within two minutes. Your web phone
+rings first. If permission has changed the call is blocked. There is no automatic telephone fallback.
+If the result is uncertain, ask an administrator to check Telnyx before making another attempt.
+
+The call log shows **WhatsApp** as the call type for calls you start through
+WhatsApp and incoming calls on a dedicated WhatsApp route. A shared line keeps
+the default **Phone** type. On its Telnyx tab, **Shared phone and WhatsApp line**
+means the caller could have used either route. Normal redial and phone buttons
+use your usual telephone route.
+
+Use the **WhatsApp inbound** filter for calls through a dedicated external
+WhatsApp route. These calls use the published flow selected by your administrator.
+An incoming call alone never enables a return call through WhatsApp.

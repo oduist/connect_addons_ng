@@ -139,29 +139,108 @@
         </main>
     </t>
 
-    <t t-name="connect_telnyx.FlowPreview">
-        <h2 class="h4">Preview</h2>
-        <p class="text-muted">Trace a path without placing calls, sending messages or running custom code.</p>
-        <label class="form-label" for="tnxWhen">Time on this device</label>
-        <input id="tnxWhen" type="datetime-local" class="form-control" t-model="state.at"/>
-        <div t-foreach="state.graph.filter(n => ['menu', 'queue'].includes(n.type))" t-as="n" t-key="n.id" class="mt-3">
-            <label class="form-label" t-att-for="'test_' + n.id" t-out="display(n)"/>
-            <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-model="state.inputs[n.id]" placeholder="Key or phrase, blank for silence"/>
-            <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-model="state.inputs[n.id]">
-                <option value="timeout">Timeout</option>
-                <option value="overflow">Overflow</option>
-            </select>
+    <t t-name="connect_telnyx.FlowAIGather">
+        <label class="form-label mt-3" for="tnxAiGreeting">Greeting</label>
+        <textarea id="tnxAiGreeting" class="form-control" rows="3" maxlength="1000" t-att-value="n.prompt"
+                  placeholder="What can we help you with?" t-on-input="e => this.edit('prompt', e.target.value)"/>
+        <h3 class="tnx_caption">Required answers</h3>
+        <div t-foreach="n.answers" t-as="a" t-key="a_index" class="mb-2">
+            <div class="d-flex gap-1">
+                <input class="form-control" aria-label="Field name" maxlength="40" placeholder="order_id" t-att-value="a.name"
+                       t-on-input="e => this.gatherAnswer(a_index, 'name', e.target.value)"/>
+                <select class="form-select" aria-label="Answer type" t-on-change="e => this.gatherAnswer(a_index, 'type', e.target.value)">
+                    <option value="string" t-att-selected="a.type === 'string'">Text</option>
+                    <option value="integer" t-att-selected="a.type === 'integer'">Integer</option>
+                    <option value="boolean" t-att-selected="a.type === 'boolean'">Yes / No</option>
+                </select>
+                <button class="btn btn-link text-danger px-1" aria-label="Remove answer" t-on-click="() => this.gatherAnswer(a_index)">
+                    <i class="fa fa-trash-o"/>
+                </button>
+            </div>
+            <textarea class="form-control mt-1" maxlength="300" rows="2" t-att-value="a.description" aria-label="What to collect"
+                      placeholder="What should the assistant collect?" t-on-input="e => this.gatherAnswer(a_index, 'description', e.target.value)"/>
         </div>
-        <button class="btn btn-primary w-100 my-3" t-att-disabled="state.pending" t-on-click="() => this.task(() => this.check(true))">
-            <i class="fa fa-play me-1"/>Trace path
-        </button>
-        <ol class="tnx_path">
+        <button t-if="n.answers.length lt 8" class="btn btn-link px-0"
+                t-on-click="() => this.edit('answers', [...n.answers, {name: '', type: 'string', description: ''}])">+ Add field</button>
+        <label class="form-label d-block mt-2" for="tnxAiMatch">Route by answer</label>
+        <select id="tnxAiMatch" class="form-select" t-on-change="e => this.gatherMatch(e.target.value)">
+            <option value="" t-att-selected="!n.match">No condition</option>
+            <option t-foreach="n.answers.filter(item => item.type === 'string' and item.name)" t-as="field" t-key="field_index"
+                    t-att-value="field.name" t-att-selected="n.match === field.name" t-out="field.name"/>
+        </select>
+        <input t-if="n.match" class="form-control mt-1" aria-label="Expected value" maxlength="120" placeholder="Exact text, ignoring case"
+               t-att-value="n.equals" t-on-input="e => this.edit('equals', e.target.value)"/>
+        <label class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" t-att-checked="n.retain" t-on-change="e => this.edit('retain', e.target.checked)"/>
+            Save answers on the call for administrators
+        </label>
+        <small class="text-muted">Telnyx AI charges may apply. Never collect passwords or payment details.</small>
+    </t>
+
+    <t t-name="connect_telnyx.FlowPreview">
+        <div class="d-flex align-items-baseline gap-2" t-ref="examples">
+            <h2 class="h4">Preview</h2>
+            <button type="button" class="btn btn-link btn-sm ms-auto p-0" t-on-click="resetPreview" t-att-disabled="state.pending">Clear samples</button>
+        </div>
+        <p class="text-muted">Use sample data. This test makes no calls, sends no messages and runs no custom code.</p>
+        <fieldset t-att-disabled="state.pending" t-on-input="clearTrace" t-on-change="clearTrace">
+            <label class="form-label" for="tnxWhen">Time on this device</label>
+            <input id="tnxWhen" type="datetime-local" class="form-control" t-model="state.at"/>
+            <div t-foreach="state.graph.filter(n => ['menu', 'queue', 'ai_gather'].includes(n.type))" t-as="n" t-key="n.id" class="mt-3">
+                <div t-if="n.type === 'ai_gather'" class="border rounded p-2 text-break">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <strong t-out="stepLabel(n)"/>
+                        <label class="d-flex gap-1 align-items-center small ms-auto">
+                            <input type="checkbox" class="form-check-input m-0" t-model="state.raw[n.id]"/>JSON
+                        </label>
+                    </div>
+                    <div class="text-muted small" t-out="n.prompt"/>
+                    <textarea t-if="state.raw[n.id]" t-att-id="'test_' + n.id" class="form-control mt-2 font-monospace"
+                              aria-label="Sample JSON answers" rows="4" t-model="state.inputs[n.id]"
+                              placeholder="Sample JSON answers, blank for incomplete"/>
+                    <t t-else="">
+                        <div class="mt-2" t-foreach="n.answers || []" t-as="a" t-key="a_index">
+                            <t t-set="key" t-value="sampleKey(n, a)"/>
+                            <t t-set="fieldId" t-value="'test_' + n.id + '_' + a_index"/>
+                            <label class="form-label mb-1" t-att-for="fieldId" t-out="a.name || '…'"/>
+                            <select t-if="a.type === 'boolean'" t-att-id="fieldId" class="form-select"
+                                    t-model="state.samples[key]" t-att-aria-describedby="fieldId + '_help'">
+                                <option value="">No answer</option>
+                                <option value="true">Yes</option>
+                                <option value="false">No</option>
+                            </select>
+                            <input t-else="" type="text" class="form-control" t-att-id="fieldId" maxlength="1000"
+                                   autocomplete="off" t-att-inputmode="a.type === 'integer' ? 'numeric' : 'text'"
+                                   t-model="state.samples[key]" t-att-aria-describedby="fieldId + '_help'"/>
+                            <div t-att-id="fieldId + '_help'" class="text-muted small mt-1" t-out="a.description"/>
+                        </div>
+                        <div class="text-muted small mt-2">Leave a field empty to test Incomplete.</div>
+                    </t>
+                </div>
+                <t t-else="">
+                    <label class="form-label text-break" t-att-for="'test_' + n.id" t-out="display(n)"/>
+                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-model="state.inputs[n.id]" placeholder="Key or phrase, blank for silence"/>
+                    <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-model="state.inputs[n.id]">
+                        <option value="timeout">Timeout</option>
+                        <option value="overflow">Overflow</option>
+                    </select>
+                </t>
+            </div>
+        </fieldset>
+        <ol class="tnx_path list-unstyled text-break" aria-live="polite" t-ref="trace">
             <li t-foreach="state.path" t-as="step" t-key="step_index">
-                <strong t-out="title(node(step.node))"/>
-                <span class="text-muted ms-1" t-if="step.port" t-out="portLabel(step.port)"/>
-                <div class="text-muted text-truncate" t-if="state.labels[step.node]" t-out="state.labels[step.node]"/>
+                <strong t-out="display(node(step.node))"/>
+                <div class="text-muted" t-if="step.port"><i class="fa fa-level-down me-1"/><t t-out="portLabel(step.port)"/></div>
             </li>
         </ol>
+        <div class="tnx_trace d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-primary flex-grow-1" t-att-disabled="state.pending" t-on-click="() => this.task(() => this.check(true))">
+                <i class="fa fa-play me-1"/>Trace path
+            </button>
+            <button type="button" class="btn btn-secondary" t-if="state.path.length" t-on-click="editSamples">
+                <i class="fa fa-arrow-up me-1"/>Samples
+            </button>
+        </div>
     </t>
 
     <t t-name="connect_telnyx.FlowInspector">
@@ -208,6 +287,7 @@
                     <input class="form-check-input" type="checkbox" t-att-checked="n.skip" t-on-change="e => this.edit('skip', e.target.checked)"/>
                     Press any key to skip
                 </label>
+                <t t-elif="n.type === 'ai_gather' and state.editable" t-call="connect_telnyx.FlowAIGather"/>
                 <t t-elif="n.type === 'menu'" t-call="connect_telnyx.FlowMenu"/>
                 <div t-if="n.type === 'number'" class="mt-3">
                     <label class="form-label" for="tnxExternal">International number</label>

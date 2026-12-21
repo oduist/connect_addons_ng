@@ -131,3 +131,91 @@ order switch. Commit a claim before one send attempt. On ambiguous
 delivery require a manual check and acknowledgment before another send.
 Keep message bodies, author addresses and drafts out of the local
 journal and chatter. No background job sends messages.
+
+## Ambiguous incoming numbers
+
+A manually created row and a synchronized row can name the same DID.
+Choosing the oldest row can apply another company's consent, speech
+filter and destination. Treat two active rows as an unresolved assignment.
+Never infer the owning company from one of them or dial the first match.
+Reject the call until the administrator archives the duplicate. Leave
+archived inventory and release history intact. Recheck uniqueness before
+starting transcription or returning a fragment if a duplicate appears
+after the prompt.
+
+## Port-in cases
+
+Use separate administrator-only port cases and event history, scoped to
+the active company. Existing orders purchase or release inventory. A port
+has a losing carrier, authorization evidence, requirements, exceptions and
+two different dates (requested and carrier-confirmed). Do not treat a
+portability result or a confirmed date as an owned, routable number.
+
+A case covers one E.164 number. Look up an existing carrier order by the
+exact number or supplied order ID. Verify ownership against the bound
+Telnyx account and match the full number set before attaching the result.
+Do not infer company from returned subscriber data or import an account's
+entire order history. Keep only allowlisted status, evidence references,
+exception codes, carrier instructions and milestones. Multi-number orders
+remain in Mission Control so one company's changes cannot affect others.
+Keep sensitive losing-carrier inputs outside the permanent log.
+
+Separate non-ordering checks from paid operations. Require explicit
+enablement and an active-company administrator for changes. Persist a
+single submission intent before each irreversible request and reconcile
+uncertain results using a deterministic reference or the verified carrier
+order. Review a new carrier snapshot before confirmation. Do not retry
+an ambiguous POST, auto-activate a number, cancel a service or rewrite
+routing as part of a status refresh. Verify the number, connection and
+local destination after cutover, then direct the administrator to the
+existing inventory review for any routing repairs.
+
+See [Telnyx porting](https://developers.telnyx.com/docs/numbers/porting/getting-started),
+[requirements](https://developers.telnyx.com/docs/numbers/porting/port-in-requirements)
+and [activation windows](https://developers.telnyx.com/docs/numbers/porting/allowed-foc-dates).
+
+Use an administrator-only transient form for subscriber details, optional
+authorization and invoice uploads, carrier correspondence or a date request.
+Discard it when the operation is staged. Only the request in memory carries
+new material across commit. Never store PINs or tax identifiers. Let Mission
+Control handle country-specific secrets or multi-order work. Read comments
+on demand. A lost carrier acknowledgement leaves the permanent case pending.
+Only evidence from a follow-up read can reconcile an order or submission.
+No cron may replay a write. Keep the porting switch separate from paid orders.
+
+## Optional reservations before purchase
+
+A cart is a quote. A local duplicate-order lock cannot reserve inventory at
+Telnyx. Let a Connect administrator explicitly reserve an eligible cart in
+the bound account, including when buying is disabled. Control those rights
+independently. Keep both switches off by default. A reservation, extension
+or status refresh conveys no purchase authority and never extends a price.
+
+Store the reservation on the purchase order and display its outcome on
+each number. Commit the operation and unique local number locks before a
+single POST. Check using a distinct customer reference or verified provider
+ID. Never retry a write to resolve a lost acknowledgement. The earliest
+confirmed expiry governs a multi-line cart. Retain the local lock while a
+number may be held. Reuse it for purchase only on the same order. Check
+the whole hold before confirmation and again in the submission worker.
+A partial, expired, failed or uncertain hold cannot turn into an unreserved
+purchase. Start a fresh quote if needed. Canceling a local request does
+not release an already accepted reservation or a telephone number.
+
+[Telnyx reservation lifecycle](https://developers.telnyx.com/docs/numbers/phone-numbers/number-reservations)
+
+## Outbound number reputation
+
+Use administrative, read-only access on the existing caller ID. The
+[monitoring list](https://developers.telnyx.com/api-reference/reputation/list-reputation-monitored-phone-numbers-across-all-enterprises)
+can return a stored risk snapshot. A single-number query can trigger a paid
+first refresh even when the caller asks for cached results. Avoid that path,
+terms acceptance, enrollment, ownership decisions and paid submissions.
+Bind the snapshot to the number, company and authorized installation.
+
+[Remediation](https://developers.telnyx.com/docs/number-reputation/remediation)
+is asynchronous. An enterprise's pending request does not enumerate its
+numbers. Allow the administrator to track a known request ID. Distinguish
+request-level progress from an exact number in a result bucket. Never retain
+contact details or other numbers from that response. Risk labels do not
+change routing, block a call or select a different caller ID.

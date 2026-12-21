@@ -1,6 +1,5 @@
 from datetime import timedelta
-from types import SimpleNamespace
-from unittest.mock import patch, Mock
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError
@@ -50,7 +49,7 @@ class TestNumberLifecycle(TelnyxTestCommon):
             if path == 'phone_numbers/did-38':
                 return {'data': self.remote}
             if path == 'phone_numbers':
-                return {'data': self.inventory, 'meta': {'total_pages': 1, 'total_results': len(self.inventory)}}
+                return {'data': self.inventory, 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(self.inventory)}}
             if path in self.details:
                 self.reads.append(path)
                 return {'data': self.details[path]}
@@ -160,10 +159,8 @@ class TestNumberLifecycle(TelnyxTestCommon):
             self.number.write({'active': True})
         with self.assertRaises(UserError):
             self.number.unlink()
-        returned = SimpleNamespace(id='did-repurchased', phone_number=self.phone, customer_reference='New')
-        client = Mock()
-        client.phone_numbers.list.return_value = [returned]
-        with patch.object(type(self.s), 'get_telnyx_client', return_value=client), \
+        self.inventory = [{'id': 'did-repurchased', 'phone_number': self.phone, 'customer_reference': 'New'}]
+        with patch.object(type(self.s), 'get_telnyx_client'), \
                 patch.object(type(self.did), 'update_telnyx_number'):
             self.did.sudo().sync()
         replacement = self.did.search([('phone_number', '=', self.phone)])

@@ -89,3 +89,33 @@ control the call and close without disconnecting the other party. Guard
 the actual media window against closing while busy. A forced close of
 the media owner still ends the call. A surviving tab registers for the
 next call. Never redial a caller automatically after an unload.
+
+## Moderator stays on a second browser line
+
+An attended transfer intentionally releases the operator. A hosted
+conference must retain an authenticated operator leg throughout the room.
+Let the operator explicitly open a second line using the same single-use
+consultation code. Join that line as the host of a fresh private TeXML
+room. Only a signed host join carrying the room name and conference ID
+can move the caller. Keep the two-party transfer limit unchanged for
+ordinary consultations. In a hosted room enable entry and exit tones,
+apply the route recording policy, and end the room when either principal
+leaves. A guest departure must not end the conversation.
+
+Store room state on the original browser channel. The existing owner,
+company and enabled web phone are required even after the original browser
+leg ends. An administrator enables hosting per employee. Outside dialing
+also requires that employee's existing external transfer permission and
+a valid caller ID. The [participant dial endpoint](https://developers.telnyx.com/api-reference/texml-rest-commands/dial-a-new-conference-participant)
+documents telephone destinations. Do not send an extension as a PSTN
+number. Limit a room to four additional telephone invitations. Keep a
+masked suffix, an opaque action key and a keyed destination digest to
+avoid repeat dialing after an uncertain response. Never replay a
+chargeable invitation automatically.
+
+Verify the [carrier roster](https://developers.telnyx.com/api-reference/texml-rest-commands/list-conference-participants)
+before each action. Never accept a room name or remote participant ID from
+the browser. Permit [mute changes](https://developers.telnyx.com/api-reference/texml-rest-commands/update-a-conference-participant)
+only on a matched participant of the current conference. Host microphone
+control stays local. A missing, foreign or incomplete roster must not
+authorize a change. These controls belong to the media owner tab.

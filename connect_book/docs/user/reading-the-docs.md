@@ -27,16 +27,23 @@ loads. Click any other line to switch to it.
 
 On the right is the page itself.
 
-!!! tip "The search box filters the contents, not the text"
-    Type a few letters in the box above the table of contents and the list
-    narrows down. A module whose **name** matches keeps all of its pages;
-    otherwise only the **pages** whose title matches stay, and modules left
-    with nothing drop out of the list. The match is case-insensitive and can be
-    anywhere in the name.
+On a phone, use **Contents** to open the list. Choosing a result gives
+the whole width back to the page.
 
-    It does not search inside the text of the pages. To find a word on the page
-    you are reading, use your browser's own find — `Ctrl+F` (`Cmd+F` on a
-    Mac).
+## Find a feature
+
+Type the name of a button or a phrase in the search box. Matching module
+names keep their whole list. Matching page titles open from the top.
+From two characters onward the reader also looks inside other pages and
+shows the first match in each section. Matches in headings come before
+mentions in paragraphs. Case and extra spaces do not matter.
+
+Click an excerpt to jump to the highlighted passage. Press **Enter** for
+the first result or **Esc** to clear the search. Use your browser's find
+command to step through every occurrence on a single page.
+
+Search covers the guide you have open. Administrators looking for setup
+instructions should open the **Admin Guide**.
 
 ## Following a cross-reference
 

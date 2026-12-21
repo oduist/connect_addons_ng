@@ -81,6 +81,10 @@ class TestTelnyxSyncErrors(TransactionCase):
         self.assertEqual(str(cm.exception), 'WhatsApp not enabled')
 
     def test_optional_sync_error_notification_is_sticky(self):
+        def partial_import(senders):
+            senders.create({'number': '+12025550129'})
+            raise ValidationError('Not enabled')
+
         sync_models = [
             'connect.telnyx.texml',
             'connect.telnyx.ai_assistant',
@@ -103,7 +107,7 @@ class TestTelnyxSyncErrors(TransactionCase):
                 if model_name == 'connect.telnyx.whatsapp_sender':
                     kwargs = {
                         'autospec': True,
-                        'side_effect': ValidationError('Not enabled'),
+                        'side_effect': partial_import,
                     }
                 stack.enter_context(patch.object(
                     type(self.env[model_name]), 'sync', **kwargs))
@@ -112,6 +116,8 @@ class TestTelnyxSyncErrors(TransactionCase):
 
             self.Settings.telnyx_sync()
 
+        self.assertFalse(self.env['connect.telnyx.whatsapp_sender'].search(
+            [('number', '=', '+12025550129')]))
         warning_call = next(
             call for call in notify_mock.call_args_list
             if call.kwargs.get('title') == 'Sync Warning'

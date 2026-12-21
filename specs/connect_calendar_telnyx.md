@@ -1,0 +1,86 @@
+# Telnyx Calendar bridge
+
+See ADR-085. Auto-installs with Calendar and Telnyx. Adds administrator-only
+booking settings to the assistant and extends its remote fields, variables,
+instructions and authenticated tool handler. Disabled by default. There
+is no additional public route.
+
+Extend `_local_voice_writes` to serialize create, move and cancel on the
+matched call before any mutation (ADR-035). Searches do not take a write
+lock. Conflict checks on the booking still govern different calls.
+
+The bridge extends the AI quality list and form with non-stored
+`connect.call.telnyx_quality_booking` (ADR-079). Reuse the call report's
+reader and company checks for the protected inverse of `source_call_id`.
+The current booking state and `action_telnyx_quality_booking` require
+independent access to the report and appointment. No Calendar fields
+or model lookups are needed in the base Telnyx addon.
+
+Register the booking relation through `_telnyx_followup_relations`.
+When installed, the CRM bridge can resolve the same appointment from
+the visible intake call, independently of quality collection (ADR-082).
+
+- `find_booking_slots` evaluates effective Connect windows and subtracts busy
+  organizer and attendee events, including private and all-day events.
+  Times use the schedule's UTC offset, with arithmetic in UTC.
+  Merge adjacent windows across midnight and omit skipped wall times.
+  For repeated wall times only, `repeated_times` maps the offered ISO starts
+  to `before` or `after`, even if the other occurrence is busy. The booking's
+  computed `service_start` and `service_proposal` use the service calendar's
+  zone, numeric offset and occurrence without exposing its record to staff.
+  `clock_span` exposes the two profile offsets only for visits spanning a
+  local clock change. `service_occurrence` describes the proposal or the
+  current start. Under the normal booking lock, `_propose_occurrence`
+  resolves a repeated service time to one of the two UTC instants and writes
+  only `proposed_at`. Returning to the original instant clears the staff
+  proposal. A move to the same instant leaves the calendar and SMS alone.
+- `book_appointment` accepts the service and an explicitly confirmed time.
+  The source call must be incoming and associated with this assistant and
+  routed company. A repeated request for the same booking is idempotent.
+- `move_appointment` and `cancel_appointment` require explicit confirmation,
+  an eight-digit reference and matching call identity. An identical move
+  keeps the meeting, proposal and reminder intact. A canceled appointment
+  can be confirmed again only on its recorded `cancel_call_id`. Staff
+  cancellations leave this admin-only link empty.
+- `_lock_staff_time` serializes insert and move on the organizer's
+  unique Connect employee row without changing its values. For confirmed
+  voice requests, take this lock before dispatch so a concurrent write
+  can restart with a fresh snapshot before the customer details enter SQL.
+  Keep the interval exclusion constraint. A competing request returns
+  `booking_unavailable` if the chosen time is gone.
+- `connect.telnyx.booking` has company and assignment rules. Administrators
+  create bookings and manage settings. Employees can update staff notes,
+  propose a time and process only assigned records. Confirmed rows cannot
+  be deleted. A PostgreSQL exclusion constraint prevents overlapping
+  reservations per staff user. A private, organizer-only calendar event is
+  created atomically, guarded against direct schedule edits and archived
+  on cancellation. Independent meetings added after confirmation are not
+  covered by the exclusion constraint.
+
+### SMS reminders (ADRs 085 and 094)
+
+The assistant's optional company number and lead time enable an optional
+boolean `sms_confirmed` only on `book_appointment`. Only a new booking may
+use a literal true. The recipient comes from the call. Administrators may
+record permission once using `action_plan_sms`. Assigned users can stop
+a pending text. The booking stores permission source, sender, profile,
+lead time, due date, original appointment time, state and provider ID.
+These fields are protected against writes and RPC context defaults.
+
+A pending reminder moves or cancels in the booking transaction.
+A signed STOP withdraws it even between claim and dispatch. A one-minute
+job claims due rows using SKIP LOCKED, commits a review state and checks
+the claim under lock in a new transaction. A ten-minute grace period and
+configuration checks bound dispatch. An ambiguous send stays in review.
+Only a signed message.finalized for the matching ID updates a submitted
+reminder. No shared message or calendar invite is generated for the SMS.
+Use the common text receipt checks (ADR-095) at submission and delivery.
+A contradictory submission stays in review without a provider ID. A
+matching delivery report of `delivery_unconfirmed` sets `sms_state` to
+`unconfirmed`, visible under Check SMS. Only another matching signed
+final event can resolve it. A delivered or failed result cannot regress.
+The Check SMS filter intersects the selected appointment state filters.
+
+The calendar bridge extends the ordinary SMS profile's strict redaction
+preflight. Block the switch for scheduled or uncertain reminders on that
+profile. Refuse masked webhooks at setup and again before dispatch.

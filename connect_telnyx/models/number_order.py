@@ -56,6 +56,8 @@ EVENTS = [
     ('note', 'Case note'), ('reply', 'Carrier comment'),
     ('hold', 'Waiting for carrier inventory'), ('exception', 'Carrier needs attention'),
     ('ordered', 'Checking linked orders'),
+    ('reserve', 'Carrier reservation requested'), ('extend', 'Reservation extension requested'),
+    ('reserved', 'Reservation checked'), ('unclear_hold', 'Review the reservation in Telnyx'),
 ]
 
 
@@ -331,9 +333,17 @@ class NumberOrder(models.Model):
             raise UserError('Only an unconfirmed request can be refreshed.')
         values = {}
         if self.mode == 'purchase':
-            offers = self.env['connect.settings']._catalog_exact(self.country, self.kind, self.line_ids.mapped('phone'))
+            settings = self.env['connect.settings']
+            if self.reservation_ref:
+                self._reservation_settings()
+            if self.reservation_ref and not self._check_held(settings):
+                raise UserError('Verify the reservation first. For an expired hold start a new quote.')
+            offers = settings._catalog_exact(self.country, self.kind, self.line_ids.mapped('phone'),
+                                              reservation='held' if self.reservation_ref else None)
             values = self._quote_values(offers)
-            values['line_ids'] = [(5, 0, 0)] + values['line_ids']
+            # Keep each line and its local lock while refreshing prices.
+            ids = {line.phone: line.id for line in self.line_ids}
+            values['line_ids'] = [(1, ids[item['phone']], item) for _, _, item in values['line_ids']]
         self._change(**values, state='quoted', quoted_until=fields.Datetime.now() + timedelta(minutes=15),
                      challenge=('BUY ' if self.mode == 'purchase' else 'REQUEST ') + uuid4().hex[:8].upper(),
                      confirmation=False, confirmed_installation=False)
@@ -347,12 +357,11 @@ class NumberOrder(models.Model):
             return True
         if self.mode == 'release':
             return self._release_matches(settings)
-        offers = settings._catalog_exact(self.country, self.kind, self.line_ids.mapped('phone'))
-        expected = [(line.phone, line.currency, Decimal(line.upfront), Decimal(line.monthly), line.features or '')
-                    for line in self.line_ids.sorted('phone')]
-        current = [(item['phone'], item['currency'], Decimal(item['upfront']), Decimal(item['monthly']),
-                    ', '.join(item['features'])) for item in offers]
-        if expected != current:
+        if self.reservation_ref and not self._check_held(settings):
+            return False
+        offers = settings._catalog_exact(self.country, self.kind, self.line_ids.mapped('phone'),
+                                         reservation='held' if self.reservation_ref else None)
+        if not self._match_offers(offers):
             return False
         balance = settings._catalog_balance()
         available = balance['available'] if balance['available'] is not False else balance['amount']
@@ -361,7 +370,7 @@ class NumberOrder(models.Model):
 
     def _invalidate_quote(self):
         self._change(state='changed', confirmation=False, confirmed_installation=False, next_check=False)
-        self.line_ids.with_context(telnyx_order_internal=INTERNAL).write({'reserved_phone': False})
+        self._drop_available_locks()
         self._log('changed')
 
     def action_confirm(self):
@@ -373,11 +382,7 @@ class NumberOrder(models.Model):
         if not self._quote_matches(settings):
             self._invalidate_quote()
             return self._open()
-        for line in self.line_ids:
-            key = 'release:' + line.carrier_id if self.mode == 'release' else line.phone
-            if self.env[LINE].sudo().search_count([('reserved_phone', '=', key)], limit=1):
-                raise UserError('A selected number already has an outstanding order.')
-            line.with_context(telnyx_order_internal=INTERNAL).write({'reserved_phone': key})
+        self._claim_numbers()
         self._change(state='confirmed', confirmation=False, confirmed_by=self.env.uid, customer_account=account,
                      confirmed_installation=settings._telnyx_installation_key(), confirmed_at=fields.Datetime.now())
         self._log('confirmed', user=self.env.uid)
@@ -388,7 +393,7 @@ class NumberOrder(models.Model):
         if self.state not in ('quoted', 'changed', 'confirmed'):
             raise UserError('Only an order that has not been submitted can be canceled here.')
         self._change(state='canceled', confirmation=False)
-        self.line_ids.with_context(telnyx_order_internal=INTERNAL).write({'reserved_phone': False})
+        self._drop_available_locks()
         self._log('canceled', user=self.env.uid)
 
     def _claim(self):
@@ -438,7 +443,8 @@ class NumberOrder(models.Model):
         try:
             settings, _account = self._allow_paid()
             if (self.confirmed_installation != settings._telnyx_installation_key()
-                    or fields.Datetime.now() > self.quoted_until):
+                    or fields.Datetime.now() > self.quoted_until
+                    or (self.reservation_ref and not self._check_held(settings))):
                 self._invalidate_quote()
                 return
             if self.mode == 'release':

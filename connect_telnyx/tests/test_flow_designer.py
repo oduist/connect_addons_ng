@@ -1,4 +1,5 @@
 import base64
+import json
 from datetime import timedelta
 from unittest.mock import patch
 from xml.etree import ElementTree
@@ -276,3 +277,85 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         self.assertIn('<Hangup', self.enter('removed')[2])
         self.assertIn('international', str(self.flow.designer_validate(
             route({'id': 'dest', 'type': 'number', 'number': '555123', 'exits': {}}), {})))
+
+    def ai_node(self, **kw):
+        return dict({'id': 'intake', 'type': 'ai_gather', 'prompt': 'Order <number> & topic?',
+                     'answers': [{'name': 'order', 'type': 'string', 'description': 'Keep leading zeros ]]>'},
+                                 {'name': 'items', 'type': 'integer', 'description': 'Quantity'},
+                                 {'name': 'repair', 'type': 'boolean', 'description': 'Needs repair'}],
+                     'match': 'order', 'equals': 'AB01',
+                     'exits': {'matched': 'menu', 'collected': 'end', 'incomplete': 'end'}}, **kw)
+
+    def test_ai_gather_signed_action_cdata_private_results_and_replay(self):
+        node = self.ai_node(retain=True)
+        self.publish(route(node, self.menu(), self.box(), END))
+        public = self.flow.with_user(self.employee.user).designer_state()['graph']
+        self.assertNotIn('AB01', str(public))
+        self.assertNotIn('answers', str(public))
+        call, request, xml = self.enter()
+        token = call.telnyx_flow_cursor['token']
+        self.assertIn('<![CDATA[', xml)
+        gather = ElementTree.fromstring(xml).find('AIGather')
+        self.assertIn(token, gather.get('action'))
+        self.assertEqual(gather.findtext('Greeting'), node['prompt'])
+        schema = json.loads(gather.findtext('Parameters'))
+        self.assertEqual(schema['required'], ['order', 'items', 'repair'])
+        self.assertEqual(schema['properties']['order']['description'], 'Keep leading zeros ]]>')
+        answers = {'order': ' ab01 ', 'items': 2, 'repair': False}
+        encoded = base64.b64encode(json.dumps({'status': 'valid', 'result': answers}).encode()).decode()
+        request.update(Status='valid', Base64Result=encoded, Base64MessageHistory='PRIVATE')
+        self.assertIn('<Hangup', str(call._flow_step(token, request)))
+        self.assertFalse(call.telnyx_gather_data)
+        self.assertIn('<Gather', str(self.signed(call)._flow_step(token, request)))
+        self.assertEqual(call.telnyx_gather_data, {'intake': dict(answers, order='ab01')})
+        self.assertNotIn('PRIVATE', call.telnyx_gather_summary)
+        for label in ('Step 2', 'Version 1', 'Match → Step 3', 'Order', 'ab01', 'Items', 'Repair', 'No'):
+            self.assertIn(label, call.telnyx_gather_summary)
+        self.assertNotIn('telnyx_gather_summary', call.with_user(self.employee.user).fields_get())
+        self.assertIn('<Hangup', str(self.signed(call)._flow_step(token, request)))
+
+    def test_retained_answers_are_literal_and_stay_with_the_original_version(self):
+        self.publish(route(self.ai_node(retain=True), self.menu(), self.box(), END))
+        call, request, _xml = self.enter('retained-order')
+        self.publish(route(END))
+        result = {'status': 'valid', 'result': {'order': '0047 <b>test</b>', 'items': 0, 'repair': True}}
+        data = base64.b64encode(json.dumps(result).encode()).decode()
+        self.signed(call)._flow_step(call.telnyx_flow_cursor['token'], dict(
+            request, Status='valid', Base64Result=data))
+        summary = str(call.telnyx_gather_summary)
+        self.assertIn('Version 1', summary)
+        self.assertIn('Collected → Step 5', summary)
+        self.assertIn('0047 &lt;b&gt;test&lt;/b&gt;', summary)
+        self.assertNotIn('<b>', summary)
+        self.assertIn('>0<', summary)
+        self.assertIn('Yes', summary)
+
+    def test_ai_gather_no_retention_and_incomplete_result(self):
+        self.publish(route(self.ai_node(), self.menu(), self.box(), END))
+        data = {'order': 'AB01', 'items': 2, 'repair': False}
+        valid = base64.b64encode(json.dumps({'status': 'valid', 'result': data}).encode()).decode()
+        for i, (status, encoded, target) in enumerate([
+                ('valid', valid, 'menu'), ('invalid', valid, 'end'), ('valid', '!', 'end'),
+                ('valid', 'a' * 17000, 'end'), ('valid', 'e30=', 'end')]):
+            call, request, _xml = self.enter('input-%s' % i)
+            token = call.telnyx_flow_cursor['token']
+            self.signed(call)._flow_step(token, dict(request, Status=status, Base64Result=encoded))
+            self.assertEqual(call.telnyx_flow_cursor['node'], target)
+            self.assertFalse(call.telnyx_gather_data)
+
+    def test_ai_gather_sample_validation_and_preview(self):
+        node = self.ai_node()
+        graph = route(node, self.menu(), self.box(), END)
+        data = {'order': 'AB01', 'items': 2, 'repair': False}
+        for values, expected in [(data, 'matched'), (dict(data, order='002'), 'collected'),
+                                 (dict(data, items=True), 'incomplete'), (dict(data, x=1), 'incomplete'),
+                                 ({'order': 'AB01'}, 'incomplete'), (dict(data, repair='false'), 'incomplete'),
+                                 (dict(data, order='  '), 'incomplete'), ([], 'incomplete')]:
+            trace = self.flow.designer_preview(graph, {}, {'intake': json.dumps(values)})
+            self.assertEqual(trace['path'][1]['port'], expected)
+        for changes in [{'answers': []}, {'answers': node['answers'] * 2}, {'match': 'items'}, {'equals': ''}]:
+            self.assertTrue(self.flow.designer_validate(route(dict(node, **changes), *graph[2:]), {}))
+        for changes in [{'retain': 1}, {'answers': node['answers'] * 3}, {'prompt': 'X' * 1001},
+                        {'answers': [dict(node['answers'][0], type='object')]}, {'tools': []}]:
+            with self.assertRaises(ValidationError):
+                self.flow.designer_validate(route(dict(node, **changes), *graph[2:]), {})
