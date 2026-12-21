@@ -180,7 +180,6 @@ class InfobipWhatsappSender(models.Model):
             connect.message record or False on error when raise_on_error=False
         """
         self.ensure_one()
-        self.env['oduist.license'].check_license('connect', silent=False)
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
         if not template:

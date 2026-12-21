@@ -93,7 +93,6 @@ class Call(models.Model):
         target number via the matching outgoing route (b-leg).
         For internal extensions, bridges directly without a gateway.
         """
-        self.env['oduist.license'].check_license('connect', silent=False)
         settings = self.env['connect.settings']
 
         number = re.sub(r'[\s()\-]', '', number or '')

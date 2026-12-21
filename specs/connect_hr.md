@@ -7,7 +7,7 @@
 - **Version:** 19.0.1.0.0
 - **Depends:** `connect`, `hr`
 - **Application:** False
-- **License:** Other proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -32,11 +32,6 @@ must already belong to an existing employee.
 
 ## Models (connect_hr/models/) — all use `_inherit` unless noted
 
-### 1. settings.py — `_inherit = 'connect.settings'`
-
-Registers `'connect_hr'` in `ODUIST_MODULES` (`models/license.py`) for license
-tracking. Adds no fields — the module has no configurable behavior of its own.
-
 ### 2. call.py — `_inherit = 'connect.call'`
 
 Links calls to HR employees.
@@ -56,7 +51,7 @@ Links calls to HR employees.
 | `_get_ref()` | Override: returns `hr.employee,<id>` if `employee` is set, else falls through to `super()` |
 | `unlink_employee()` | UI action: clear `employee` on this call |
 | `get_widget_fields()` | Override: adds `'employee'` to the active-calls widget field list |
-| `_get_registration_targets()` | Adds the linked employee to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked employee to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **`process_call_event()` behavior:**
 
@@ -70,8 +65,7 @@ if not call.employee:
 
 The number picked depends on call direction — the *other party's* number is always
 what is matched (caller for inbound, called for outbound), mirroring the pattern
-used by `connect_crm`'s lead matching. The lookup is gated by
-`check_license('connect_hr', silent=True)` and wrapped in a broad
+used by `connect_crm`'s lead matching. The lookup is wrapped in a broad
 `try/except` so a lookup failure never breaks call ingestion.
 
 There is no `create_employee_button` — the "Employee" notebook page on the call
@@ -158,7 +152,6 @@ full requirement, so no broader grant is added.
 | `connect.settings.get_param('register_summary')` | Gate for posting call summaries |
 | `connect.debug` | Logs employee-by-number matches (`_search_employee_by_number`) |
 | `connect.group_webhook` | Security group granted read-only access to `hr.employee` |
-| `ODUIST_MODULES` / `check_license('connect_hr')` | License tracking registration; every hook checks the license (`silent=True`) before acting |
 
 ---
 

@@ -27,11 +27,10 @@ class TestLivekitOriginate(LivekitTestCommon):
             return MagicMock()
 
         sent = []
-        with self.mock_license_check(True):
-            with self.mock_api(side_effect=_api):
-                with self._capture_bus(sent):
-                    self.env['connect.settings'].originate_call(
-                        '+15559998877', user=self.admin_user)
+        with self.mock_api(side_effect=_api):
+            with self._capture_bus(sent):
+                self.env['connect.settings'].originate_call(
+                    '+15559998877', user=self.admin_user)
         channel = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_out')])
         self.assertTrue(channel)
@@ -64,10 +63,9 @@ class TestLivekitOriginate(LivekitTestCommon):
                 return MagicMock(sip_call_id='CALL_race')
             return MagicMock()
 
-        with self.mock_license_check(True):
-            with self.mock_api(side_effect=_api):
-                self.env['connect.settings'].originate_call(
-                    '+15559998877', user=self.admin_user)
+        with self.mock_api(side_effect=_api):
+            self.env['connect.settings'].originate_call(
+                '+15559998877', user=self.admin_user)
         channels = self.env['connect.channel'].search(
             [('sid', '=', 'CALL_race')])
         calls = self.env['connect.call'].search([

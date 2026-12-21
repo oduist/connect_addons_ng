@@ -60,10 +60,9 @@ class TestVonageSettings(VonageTestCommon):
 
     def test_originate_requires_connect_user(self):
         odoo_user = new_test_user(self.env, login='vonage_no_pbx')
-        with self.mock_license_check():
-            with self.assertRaises(ValidationError):
-                self.settings.originate_call(
-                    '+15559998888', user=odoo_user)
+        with self.assertRaises(ValidationError):
+            self.settings.originate_call(
+                '+15559998888', user=odoo_user)
 
     def test_originate_call(self):
         connect_user = self._create_connect_user('vonage_orig_user')
@@ -74,7 +73,7 @@ class TestVonageSettings(VonageTestCommon):
             'is_default': True,
         })
         connect_user.outgoing_callerid = callerid
-        with self.mock_license_check(), patch.object(
+        with patch.object(
             type(self.env['connect.settings']),
             'vonage_create_call',
             return_value={'uuid': 'leg-orig-1',
@@ -110,7 +109,7 @@ class TestVonageSettings(VonageTestCommon):
         caller.outgoing_callerid = callerid
         exten = self.env['connect.exten'].create({'number': '801'})
         exten.dst = callee
-        with self.mock_license_check(), patch.object(
+        with patch.object(
             type(self.env['connect.settings']),
             'vonage_create_call',
             return_value={'uuid': 'leg-internal-1'},
@@ -140,7 +139,6 @@ class TestVonageSettings(VonageTestCommon):
         self.assertTrue(self.env.cr.fetchone()[0])
 
     def test_originate_whatsapp_not_supported(self):
-        with self.mock_license_check():
-            with self.assertRaises(ValidationError):
-                self.settings.originate_call(
-                    '+15559998888', whatsapp_call=True)
+        with self.assertRaises(ValidationError):
+            self.settings.originate_call(
+                '+15559998888', whatsapp_call=True)

@@ -6,9 +6,9 @@
 - **Technical:** `connect`
 - **Version:** 19.0.4.2.2
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
-- **Python deps:** `phonenumbers`, `jinja2`, `openai` (for transcription - not Twilio-specific), `PyJWT`
+- **Python deps:** `phonenumbers`, `jinja2`, `openai` (for transcription - not Twilio-specific)
 - **Application:** True
-- **License:** LGPL-3
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -51,7 +51,6 @@ for easy access from other models.
 | `openai_summary_model` | Selection | `gpt-5.4-mini` (default) or `gpt-4o` |
 | `summary_prompt` | Text | GPT prompt for call summaries |
 | `register_summary` | Boolean | Default: True - post summary to chatter |
-| `instance_uid` | Char | Computed UUID |
 | `api_url` | Char | Computed |
 | `api_fallback_url` | Char | |
 | `web_base_url` | Char | Computed |
@@ -592,7 +591,6 @@ regeneration hooks.
 | `/connect/transcript/<id>` | POST | - | Receive transcript callback |
 | `/connect/recording/<id>` | GET | user | Serve proxied recording audio from `_get_media_download_url()`, fetched with `connect.settings.get_media_auth()` credentials |
 | `/connect/voicemail/<id>` | GET | user | Serve proxied voicemail audio from `_get_voicemail_download_url()`, fetched with `connect.settings.get_media_auth()` credentials |
-| `/connect/<uid>/` | GET | - | Health check endpoint |
 
 **Notes:**
 - `_serve_media()` is abstract. It needs authentication credentials from the integration
@@ -714,7 +712,6 @@ All models get list (tree) and form views. Key view details:
 | `settings.xml` | Core settings form (general, registration, transcription/OpenAI). Provider settings forms live in their own modules and open the same singleton via the parametrized `open_settings_form()`. |
 | `res_partner_views.xml` | Inherit partner form: add call/message count smart buttons |
 | `favorite_views.xml` | List + form |
-| `license.xml` | License form + menu |
 
 ### Menu Structure
 
@@ -739,7 +736,6 @@ Connect (root, seq 10)
       +-- Working Schedules (admin, seq 40)
       +-- Special Working Days (admin, seq 41)
       +-- Working Times (admin, seq 42, resource.calendar)
-      +-- License (admin)
 ```
 
 ---
@@ -750,7 +746,6 @@ Core owns the provider-agnostic phone-widget pieces that read the shared
 ledger, so they are defined once instead of being copy-pasted per provider
 (`web.assets_backend`):
 
-- `components/license_banner/` — license banner systray item.
 - `components/calls/` — shared **Calls history tab** (`Calls` / `CallDetail`,
   templates `connect.calls` / `connect.call_detail`). Provider phone panels
   import it (`import {Calls} from "@connect/components/calls/calls"`) and mount
@@ -775,5 +770,5 @@ sharing.
 ```
 connect (core)
   depends: ['base', 'mail', 'contacts', 'sms', 'resource']
-  python:  ['phonenumbers', 'jinja2', 'openai', 'PyJWT']
+  python:  ['phonenumbers', 'jinja2', 'openai']
 ```

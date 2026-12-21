@@ -83,14 +83,6 @@ class VonageTestCommon(TransactionCase):
         return cls.env['connect.user'].with_context(
             no_clear_cache=True, no_vonage_create=True).create(vals)
 
-    @contextmanager
-    def mock_license_check(self, result=True):
-        with patch.object(
-            type(self.env['oduist.license']),
-            'check_license',
-            return_value=result,
-        ):
-            yield
 
     @contextmanager
     def mock_vonage_client(self):

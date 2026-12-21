@@ -12,12 +12,9 @@ from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, ValidationError
 from telnyx import Telnyx
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
 from .texml_response import pretty_xml
-
-ODUIST_MODULES.append('connect_telnyx')
 
 
 logger = logging.getLogger(__name__)
@@ -802,7 +799,6 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'telnyx':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         account_sid = self._ensure_telnyx_account_sid()
         if not account_sid:
             raise ValidationError(

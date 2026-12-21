@@ -50,13 +50,6 @@ class LivekitTestCommon(TransactionCase):
         ):
             yield mock
 
-    @contextmanager
-    def mock_license_check(self, result=True):
-        with patch.object(
-            type(self.env['oduist.license']),
-            'check_license', return_value=result,
-        ):
-            yield
 
     def _create_agent(self, **kwargs):
         vals = {

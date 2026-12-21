@@ -7,7 +7,7 @@
 - **Version:** 19.0.1.0.0
 - **Depends:** `connect`, `web`
 - **Application:** False
-- **License:** Proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -116,8 +116,7 @@ Methods:
   ADR-031 pattern): returns an `ir.actions.act_url` opening the 3CX Web
   Client dial URL. Requires `threecx_enabled` + `threecx_pbx_url`.
 
-The module appends `connect_3cx` to `ODUIST_MODULES` and generates the
-API key in `post_init_hook` (`setup_threecx_api_key(env)`).
+The module generates the API key in `post_init_hook` (`setup_threecx_api_key(env)`).
 
 Deep-tier fields (ADR-035): `threecx_agent_enabled`,
 `threecx_agent_url`, `threecx_client_id`, `threecx_client_secret` +

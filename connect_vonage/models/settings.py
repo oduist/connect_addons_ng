@@ -21,10 +21,8 @@ from vonage_application import Messages as MessagesCapability
 from vonage_application import Voice as VoiceCapability
 from vonage_jwt import JwtClient
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
-ODUIST_MODULES.append('connect_vonage')
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +276,6 @@ class Settings(models.Model):
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None,
                        whatsapp_call=False):
-        self.env['oduist.license'].check_license('connect', silent=False)
         if whatsapp_call:
             raise ValidationError(
                 'WhatsApp calls are not supported by the Vonage module!')

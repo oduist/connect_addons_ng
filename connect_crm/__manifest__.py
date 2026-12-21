@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect CRM',
-    'version': '19.0.1.0.3',
+    'version': '15.0.1.0.6',
     'category': 'Phone',
     'summary': 'CRM integration for Oduist Connect',
     'depends': ['connect', 'crm', 'utm'],
@@ -11,7 +11,6 @@
         'views/utm_views.xml',
         'views/settings_views.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

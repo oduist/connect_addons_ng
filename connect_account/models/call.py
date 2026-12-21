@@ -25,8 +25,6 @@ class AccountCall(models.Model):
         call_id = super().process_call_event(channel, error_data=error_data)
         if not call_id:
             return call_id
-        if not self.env['oduist.license'].check_license('connect_account', silent=True):
-            return call_id
         call = self.browse(call_id)
         try:
             if not call.invoice and call.partner:
@@ -50,8 +48,6 @@ class AccountCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_account', silent=True):
-            return targets
         record = self.invoice
         if record:
             targets.append(record)

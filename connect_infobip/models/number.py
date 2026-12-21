@@ -203,9 +203,6 @@ class Number(models.Model):
         if not channel:
             return
         self.env['connect.call'].process_call_event(channel)
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            channel.infobip_answer_say_hangup('Service unavailable.')
-            return
         called = channel.to or channel.called or ''
         stripped = called.lstrip('+')
         number = self.sudo().search([
