@@ -35,7 +35,6 @@ function Masthead() {
   const {setOpenSearch, hotKey} = useSearchContext();
   return <header className="mast"><div className="wrap">
     <a href="/"><Brand/></a>
-    <span className="edition">Odoo 19</span>
     <button className="lookup" aria-label="Search documentation" onClick={() => setOpenSearch(true)}>
       <Icon name="search" /><span>Search documentation</span>
       <kbd>{hotKey.map((key, i) => <span key={i}>{key.display}</span>)}</kbd>
@@ -180,7 +179,7 @@ export function PeriodicTable({modules}) {
         </div>
         <nav aria-label="Start here">
           <a href="/core/user/getting-started/">Make your first call <Icon name="arrow"/></a>
-          <a href="/core/admin/installation/">Install Connect <Icon name="arrow"/></a>
+          <a href="/core/admin/installation/">Set up Connect <Icon name="arrow"/></a>
         </nav>
       </div>
       <div className="controls">

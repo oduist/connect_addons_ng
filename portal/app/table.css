@@ -46,7 +46,6 @@
   }
   .mast .wrap { min-height:68px; gap:22px; }
   .mast .brand { font:700 20px var(--display); }
-  .mast .edition { font-size:13px; padding-left:19px; border-left:1px solid var(--edge); color:var(--soft); }
   .mast .lookup {
     margin-left:auto;
     width: min(30vw, 315px);
@@ -280,7 +279,6 @@
     .mast .lookup { width:auto; background:none; border:none; font-size:17px; }
     .mast .lookup span, .mast .lookup kbd, .mast .repo { display:none; }
     .mast .wrap { gap:8px; }
-    .mast .edition { padding-left:8px; font-size:12px; }
     .wrap { width:92%; }
   }
   @media(max-width:600px) {
@@ -292,7 +290,6 @@
     .legend button { font-size:12px; padding:8px; gap:5px; justify-content:center; }
     .legend small { display:none; }
     .mast .brand { font-size:17px; }
-    .mast .edition { display:none; }
     .mast .wrap { min-height:56px; }
     .intro nav { font-size:13px; gap:14px; }
     .element { padding:10px; }
