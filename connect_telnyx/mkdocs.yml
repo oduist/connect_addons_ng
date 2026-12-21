@@ -1,9 +1,12 @@
 # Per-module docs config, aggregated by root mkdocs.yml via mkdocs-monorepo-plugin.
 site_name: Telnyx
 nav:
-  - Telnyx Integration: admin/telnyx-setup.md
-  - Voice acceptance on Odoo 19: admin/voice-acceptance.md
   - User Guide:
+      - Follow a call with Aria: user/aria-calls.md
       - Web phone and call handling: user/web-phone.md
       - Listen to sounds: user/sounds.md
       - Voicemail: user/voicemail.md
+  - Admin Guide:
+      - Telnyx Integration: admin/telnyx-setup.md
+      - Verify your installation: admin/verify-installation.md
+      - Voice acceptance on Odoo 19: admin/voice-acceptance.md

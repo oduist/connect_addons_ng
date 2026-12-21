@@ -543,6 +543,9 @@ decision. An administrator can check delivery in the call's Telnyx tab.
 
 ## Return a call requested in a queue or through the assistant
 
+[Follow a call with Aria](aria-calls.md) for two examples of what to
+confirm when a caller asks the workshop or sales team to call back.
+
 In **Callback Requests**, use **From a queue** to see callers who pressed
 1 instead of waiting. **Queue callback due** shows the original deadline in
 your time zone. **Overdue queue callbacks** finds open requests past that
