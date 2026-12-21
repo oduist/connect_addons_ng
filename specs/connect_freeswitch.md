@@ -342,6 +342,13 @@ prevents an invitation. The client gathers candidates until completion or
 timeout, treats early media as a provisional answer and preserves mute on
 recovery. The timer follows the active dialog's answer time.
 
+Parking retrieval and click-to-call share `connect.call._fs_callback_legs`.
+The callback rings only selected SIP and Verto devices. An auto-answered
+callback returns the panel to Dialer. The Verto BYE sends the rejection
+cause alongside `dialogParams`. When the caller's dialplan ends normally
+after an unanswered bridge, the CDR parser preserves a rejected or busy
+`originate_disposition` so the ledger can display Busy.
+
 ### Softphone recording controls
 
 The Verto phone widget exposes a recording toggle while a call is active. It

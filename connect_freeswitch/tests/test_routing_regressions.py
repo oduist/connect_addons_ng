@@ -38,6 +38,25 @@ class TestRoutingRegressions(FsTestCommon):
         self.assertFalse(user._resolve_verto_login('unrelated%d' % user.user.id))
         self.assertFalse(user._resolve_verto_login('12345678901234567890'))
 
+    def test_unpark_calls_back_selected_verto_user(self):
+        owner = new_test_user(
+            self.env, login='fs_pickup', groups='base.group_user,connect.group_user')
+        caller = self.env['connect.user'].create({
+            'user': owner.id, 'webrtc_enabled': True, 'originate_ring': True,
+        })
+        slot = self.env['connect.freeswitch.parking.slot'].create({
+            'name': 'Pickup', 'exten': '9849', 'parked_uuid': 'remote',
+            'parked_caller_number': '+123', 'parked_caller_name': 'Bob,[]',
+        })
+        self.api.reset_mock()
+        slot.with_user(owner).action_unpark()
+        self.api.assert_called_once()
+        command, args = self.api.call_args[0]
+        self.assertEqual(command, 'originate')
+        self.assertIn("origination_caller_id_name='Bob'", args)
+        self.assertIn("verto_h_auto_answer=true]user/%s@pbx.example" % caller._get_verto_login(), args)
+        self.assertTrue(args.endswith("'&valet_park(default 9849)'"))
+
     def test_internal_click_to_call_uses_selected_handset_and_xml(self):
         owner = new_test_user(
             self.env, login='fs_click_owner', groups='base.group_user,connect.group_user')

@@ -547,7 +547,8 @@ export class VertoClient {
             // One media session per softphone. Decline only the new dialog.
             await this._sendRpc('verto.bye', {
                 sessid: this.sessionId,
-                dialogParams: { callID: callId, cause: 'USER_BUSY', causeCode: 17 },
+                dialogParams: { callID: callId },
+                cause: 'USER_BUSY', causeCode: 17,
             }).catch(() => {});
             return;
         }
@@ -747,6 +748,7 @@ export class VertoClient {
     async hangup() {
         const call = this.currentCall;
         if (!call) return;
+        const declining = this.callState === 'incoming';
         // Cancel pending media acquisition immediately. No BYE is needed
         // when an outgoing invite has not yet been sent.
         this._cleanupCall();
@@ -755,6 +757,7 @@ export class VertoClient {
             await this._sendRpc('verto.bye', {
                 sessid: this.sessionId,
                 dialogParams: { callID: call.callId },
+                ...(declining ? { cause: 'CALL_REJECTED', causeCode: 21 } : {}),
             });
         } catch (error) {
             console.error('[Verto] Hangup error:', error);
