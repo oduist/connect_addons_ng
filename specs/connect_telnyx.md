@@ -4,13 +4,18 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.5.0
+- **Version:** 19.0.1.6.1
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
 - **License:** Other proprietary
 
 ## Overview
+
+Odoo 18 and 19 use identical Python source. Personal receptionist history
+intersects the ordinary call and recording rules with the current employee's
+contact and company scope. The ORM uses SQL subqueries in both series.
+A detached AI recording stays hidden even when it still names the employee.
 
 The `connect_telnyx` module extends the core `connect` module with
 Telnyx-specific functionality, structurally mirroring `connect_twilio`
