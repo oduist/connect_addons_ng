@@ -8,9 +8,17 @@ keep in sync by hand.
 
 ## Choose a module
 
-Open **Connect → Documentation**. Choose an installed module in the top
-left corner. Expand **User Guide** for everyday tasks. Connect administrators
-can also expand **Admin Guide** for setup and troubleshooting.
+Open **Connect → Documentation**. Connect Alchemy shows one tile per
+installed module with a guide you can read. Choose a category to filter the
+table. Hover or focus a tile to see the module description, local code and
+file counts, and related modules. On a phone, use the information button.
+
+Select a tile to open its guide. Use the grid button beside the module
+selector to return to the table. **Continue reading** reopens the last
+page you visited in this database. A shared article link opens directly.
+
+Expand **User Guide** for everyday tasks. Connect administrators can also
+expand **Admin Guide** for setup and troubleshooting.
 
 Select a page on the left. **On this page** lists its headings and highlights
 your current section as you scroll. Choose a heading to jump there, then

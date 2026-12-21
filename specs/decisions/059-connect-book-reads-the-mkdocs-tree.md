@@ -123,3 +123,16 @@ module. Keep the existing RPCs and server-side access checks, including
 the default admin audience for unclassified pages. A user's index must
 never include content from an unauthorized guide. The public builder
 has its own scope, independent of the installed modules in one database.
+
+## Installed module table
+
+The website and Book share the editorial catalog in Connect Book's static
+assets. It supplies labels and symbols only. The Book starts with the
+authorized guide responses, joins by technical name, and hides dependencies
+outside that same set. A valid deep link still opens the article directly.
+
+Keep the Book offline. Count local source files with Odoo's built-in Cloc
+parser and cache per file revision. Do not fetch a public catalog, send the
+installed module list to a remote service or run a build tool in Odoo.
+The portal keeps its pinned cloc build. Odoo counts Python syntax nodes by
+line, so its totals can differ from the portal even for the same revision.

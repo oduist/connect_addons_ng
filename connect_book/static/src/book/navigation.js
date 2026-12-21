@@ -4,12 +4,12 @@
 export function combineGuides(userModules, adminModules) {
     const byId = new Map();
     for (const [guide, modules] of [["user", userModules], ["admin", adminModules]]) {
-        for (const {id, title, pages} of modules) {
+        for (const {id, title, pages, stats, requires} of modules) {
             if (!pages.length) {
                 continue;
             }
             if (!byId.has(id)) {
-                byId.set(id, {id, title, pages: []});
+                byId.set(id, {id, title, stats, requires, pages: []});
             }
             byId.get(id).pages.push(...pages.map(page => ({...page, guide})));
         }

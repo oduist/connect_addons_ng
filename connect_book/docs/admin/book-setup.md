@@ -23,6 +23,15 @@ page order from the same per-module `mkdocs.yml`.
     state is `installed`. A module present on disk but not installed on this
     database contributes nothing.
 
+## Installed module table
+
+The table shows only modules with readable pages for the current user.
+Dependencies link to other visible modules. Installing Connect Book does not
+require access to the public site. The preview counts local Python, XML
+and JavaScript files, including tests and migrations. Odoo's line counter
+can give a different result from the public site for multiline statements.
+A dash means the source count could not be calculated.
+
 ## What a module must ship
 
 Two things, both of which it already needs for the documentation site:

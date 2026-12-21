@@ -8,6 +8,7 @@ from odoo.exceptions import AccessError
 from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
+from odoo.addons.connect_book.models.source_stats import source_stats
 from odoo.addons.connect_book.models.connect_book import (
     AUDIENCE_ADMIN,
     AUDIENCE_USER,
@@ -274,10 +275,31 @@ class TestConnectBook(TransactionCase):
             modules = self.book._collect_modules(AUDIENCE_USER, "en")
         self.assertTrue(modules)
         entry = modules[0]
-        self.assertEqual(sorted(entry), ["id", "pages", "title"])
+        self.assertEqual(sorted(entry), ["id", "pages", "requires", "stats", "title"])
         self.assertEqual(entry["title"], "Fake")
         self.assertEqual(sorted(entry["pages"][0]), ["html", "id", "title"])
         self.assertTrue(entry["pages"][0]["id"].endswith("/user/start.md"))
+
+    def test_installed_source_stats_follow_local_edits(self):
+        def write(name, body):
+            path = os.path.join(self.module_path, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(body)
+
+        write("models/example.py", "# comment\nx = 1\n")
+        write("views/example.xml", "<odoo/>\n")
+        write("tests/example.mjs", "const value = 1;\n")
+        for path in ("deploy/tool.py", "docs/demo.py", "static/src/lib/sdk.js",
+                     "static/lib/sdk.js", "vendor/lib.js", "static/sdk.min.js"):
+            write(path, "ignored = 1\n")
+        self.assertEqual(source_stats(self.module_path),
+                         dict(python=1, xml=1, js=1, lines=3))
+        write("models/example.py", "x = 1\ny = 2\n")
+        self.assertEqual(source_stats(self.module_path)["lines"], 4)
+        os.unlink(os.path.join(self.module_path, "tests/example.mjs"))
+        self.assertEqual(source_stats(self.module_path),
+                         dict(python=1, xml=1, js=0, lines=3))
 
     def test_collect_modules_skips_a_module_with_no_page_for_this_audience(self):
         self._write_mkdocs(

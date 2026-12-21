@@ -8,10 +8,12 @@ import { browser } from "@web/core/browser/browser";
 import { router } from "@web/core/browser/router";
 import { Component, useState, useRef, onWillStart, useEffect, markup } from "@odoo/owl";
 import { indexGuide, searchGuide, TEXT_BLOCKS } from "./search";
+import { Alchemy } from "./alchemy";
 import { combineGuides, outline } from "./navigation";
 
 export class BookApp extends Component {
     static template = "connect_book.BookApp";
+    static components = { Alchemy };
     static props = { "*": true };
 
     setup() {
@@ -34,13 +36,10 @@ export class BookApp extends Component {
                     this.pages.set(page.id, {...page, module: mod});
                 }
             }
-            const requested = router.current.book_page;
-            const saved = browser.localStorage.getItem(this.storageKey);
-            const first = this.pages.get(requested) || this.pages.get(saved) ||
-                this.pages.values().next().value;
-            if (first) {
-                this.state.activeId = first.id;
-                this.heading = first.id === requested ? router.current.book_section : "";
+            this.saved = this.pages.get(browser.localStorage.getItem(this.storageKey));
+            if (this.pages.has(router.current.book_page)) {
+                this.state.activeId = router.current.book_page;
+                this.heading = router.current.book_section;
             }
         });
         useEffect(() => this.moveToTarget(), () => [this.state.activeId]);
@@ -76,6 +75,19 @@ export class BookApp extends Component {
         })).filter(group => group.pages.length);
     }
 
+    showCatalog() {
+        this.saved = this.activePage;
+        this.state.activeId = null;
+        this.state.search = "";
+        this.state.browsing = false;
+        router.replaceState({book_page: undefined, book_section: undefined});
+    }
+
+    openGuide(id) {
+        this.state.search = "";
+        this.selectPage(id);
+    }
+
     changeModule(ev) {
         const mod = this.modules.find(mod => mod.id === ev.target.value);
         const page = mod.pages.find(page => page.guide === this.activePage.guide);
@@ -103,6 +115,10 @@ export class BookApp extends Component {
 
     moveToTarget() {
         const el = this.contentRef.el;
+        if (!el) {
+            this.headings = [];
+            return;
+        }
         el.scrollTop = 0;
         this.headings = [...el.querySelectorAll("h2,h3,h4")];
         if (Number.isInteger(this.position)) {

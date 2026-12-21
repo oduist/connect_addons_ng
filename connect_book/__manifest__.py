@@ -28,7 +28,11 @@ matches what you run. No separate wiki, nothing to keep in sync by hand.
         'web.assets_backend': [
             '/connect_book/static/src/book/book.scss',
             '/connect_book/static/src/book/search.js',
+            '/connect_book/static/src/book/catalog.js',
             '/connect_book/static/src/book/navigation.js',
+            '/connect_book/static/src/book/alchemy.js',
+            '/connect_book/static/src/book/alchemy.xml',
+            '/connect_book/static/src/book/alchemy.scss',
             '/connect_book/static/src/book/book.js',
             '/connect_book/static/src/book/book.xml',
         ],

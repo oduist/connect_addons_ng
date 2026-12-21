@@ -21,3 +21,21 @@ test("repeated and empty heading slugs get unique destinations in document order
     assert.deepEqual(nodes.map(n => n.id), links.map(h => h.id));
     assert.equal(links[0].level, 3);
 });
+
+import {installedElements} from "../static/src/book/catalog.js";
+
+test("the table is an intersection of installed, authorized guides and their dependencies", () => {
+    const phone = {...telnyx, stats: {lines: 42}, requires: ["connect", "connect_twilio"]};
+    const cards = installedElements(combineGuides([phone], [setup, core]));
+    assert.deepEqual(cards.map(card => card.symbol), ["Co", "Tx"]);
+    assert.equal(cards[1].stats.lines, 42);
+    assert.deepEqual(cards[1].dependencies.map(dep => dep.id), ["connect"]);
+    assert.deepEqual(cards[1].pages.map(page => page.guide), ["user", "admin"]);
+    const user = installedElements(combineGuides([phone], []));
+    assert.deepEqual(user.map(card => card.id), ["connect_telnyx"]);
+    assert.deepEqual(user[0].dependencies, []);
+    assert.deepEqual(installedElements([]), []);
+    const custom = installedElements([{...phone, id: "connect_custom", title: "Custom"}]);
+    assert.equal(custom[0].label, "Custom");
+    assert.equal(custom[0].pages[0].id, "user");
+});

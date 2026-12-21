@@ -28,7 +28,7 @@ Responsibilities:
 - Serve translated pages when a mirror exists, the source page otherwise
 - Enforce the reading group server-side on every call
 
-Non-responsibilities: it has **no settings**, stores only a last-page ID in browser storage and writes
+Non-responsibilities: it has **no settings**, stores a last-page ID and the table theme in browser storage and writes
 nothing to the database.
 
 **Connect Book is free.** It is deliberately absent from `ODUIST_MODULES`
@@ -195,11 +195,22 @@ caller, not just these routes.
 | `book/book.scss` | Styles for the shell, the rendered documentation, admonitions and tabs |
 | `book/navigation.js` | Merge permitted modules and assign unique heading destinations |
 
-The viewer requests the user guide and, only for Connect administrators,
-the admin guide. Core sorts first. A valid router `book_page` and optional
-`book_section` take priority over the last page in local storage (keyed by
-database and user). Missing or inaccessible pages fall back to the first
-readable page. The outline tracks h2–h4 in the article scroll container
+The viewer joins the user guide with the admin guide for Connect
+administrators only. A valid router `book_page` and optional `book_section`
+open directly. Otherwise show Connect Alchemy, including a resume action
+for a still-authorized last page in local storage keyed by database and
+user. The grid button clears the page and section from the router.
+
+`catalog.js` supplies shared editorial metadata for the portal and Book.
+Only modules in an authorized response produce tiles. Each module adds
+`stats` (lines, python, xml, js) and direct Connect dependency names in
+`requires`. Only dependencies with readable guides appear as links.
+`source_stats.py` uses Odoo Cloc on local files and caches by path, size
+and modification time. Tests and migrations count. Deployment services,
+vendored libraries, docs, symlinks and minified files are skipped.
+No source text is returned. Unavailable line counts are null.
+
+The outline tracks h2–h4 in the article scroll container
 with a compact select on narrow displays.
 
 The first search builds a

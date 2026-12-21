@@ -42,7 +42,8 @@ The first visit uses dark mode. The browser remembers explicit choices.
 The logo and favicon share `public/icon.png`, copied from
 [oduist.com](https://oduist.com/icon.png).
 
-Set the family, symbol, label and introduction in `elements.mjs`. Unlisted
+Set the family, symbol, label and introduction in the shared
+`connect_book/static/src/book/catalog.js`. Unlisted
 modules with docs appear under Odoo apps with a generated symbol, the site
 title and the manifest summary. The build reads manifests with Python's
 `ast.literal_eval` and only includes dependencies with published guides.
