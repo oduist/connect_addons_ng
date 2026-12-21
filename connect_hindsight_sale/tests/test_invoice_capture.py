@@ -16,7 +16,7 @@ class TestInvoiceCapture(TestSaleCommon):
         cls.env["connect.settings"].sudo().set_param("memory_enabled", True)
 
     def _account_payloads(self, partner, tag=None):
-        rows = self.env["connect.memory.outbox"].sudo().search([
+        rows = self.env["connect.hindsight.outbox"].sudo().search([
             ("commercial_partner_id", "=", partner.commercial_partner_id.id),
             ("domain", "=", "account"),
         ])

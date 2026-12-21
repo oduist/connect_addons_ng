@@ -9,8 +9,8 @@ payments into that memory.
 ## How it works
 
 Odoo never talks to the memory engine directly. It writes engine-neutral events
-into an **outbox** table (`connect.memory.outbox`) and questions into an
-**inbox** table (`connect.memory.inbox`). An external per-engine **gateway**
+into an **outbox** table (`connect.hindsight.outbox`) and questions into an
+**inbox** table (`connect.hindsight.inbox`). An external per-engine **gateway**
 (shipped in `connect_hindsight/deploy/`) *pulls* pending events over HTTP, loads
 them into the brain, acknowledges them, and writes answers back.
 

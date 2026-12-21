@@ -14,10 +14,10 @@
 
 `connect_hindsight` gives Odoo an **external, engine-neutral AI memory** (ADR-043).
 Odoo is strictly an **event emitter**: it never calls a memory engine. It writes
-neutral domain events into `connect.memory.outbox` (a JSON envelope per row); an
+neutral domain events into `connect.hindsight.outbox` (a JSON envelope per row); an
 external per-engine sidecar **pulls** pending rows over HTTP, loads them into its
 brain (Hindsight, Cognee, …) and **acks** them. Questions travel the other way:
-Odoo writes a `pending` request into `connect.memory.inbox`, the sidecar claims
+Odoo writes a `pending` request into `connect.hindsight.inbox`, the sidecar claims
 it, asks the engine and writes the answer back.
 
 This base module is the **communications layer**: it captures real external
@@ -42,7 +42,7 @@ Design invariants:
 
 ## Models
 
-### `connect.memory.outbox` — models/memory_outbox.py
+### `connect.hindsight.outbox` — models/memory_outbox.py
 
 Engine-neutral domain events emitted by Odoo, pulled/acked by the sidecar.
 `_order = "id asc"`.
@@ -78,7 +78,7 @@ Methods:
   disables. The memory lives in the engine — payload is only a transport buffer.
 - `_memory_content_hash(text)` — `sha256:` helper.
 
-### `connect.memory.inbox` — models/memory_inbox.py
+### `connect.hindsight.inbox` — models/memory_inbox.py
 
 Questions to the engine and their answers. `_order = "id desc"`.
 
@@ -101,7 +101,7 @@ Methods: `_submit(query, query_type, scope, res_model, res_id, engine)` (creates
 returns `{id, request}`); `_store_answer(inbox_id, answer, ok=True)` (writes
 `answer`/`answer_text`, sets `done`/`failed`).
 
-### `connect.memory.mixin` (AbstractModel) — models/memory_mixin.py
+### `connect.hindsight.mixin` (AbstractModel) — models/memory_mixin.py
 
 Reusable helpers shared by the base and every domain module:
 - `_memory_scope_for_partner(partner)` → `(scope, commercial)`; memory is keyed
@@ -125,10 +125,10 @@ author's company; external recipients → `out` to each recipient's company.
 (scope, actor, text `[record] subject\nbody`, rich `tags`, `sensitivity="personal"`,
 `dedup_key="mail.message-<id>-c<commercial>"`, `content_hash`).
 
-### `connect.memory.backfill` + `connect.memory.backfill.wizard` — models/memory_backfill.py
+### `connect.hindsight.backfill` + `connect.hindsight.backfill.wizard` — models/memory_backfill.py
 
 Historical replay of all partners' correspondence into the outbox.
-- `connect.memory.backfill` — a resumable job (`date_from`/`date_to`,
+- `connect.hindsight.backfill` — a resumable job (`date_from`/`date_to`,
   `batch_size` default 500, `last_message_id` cursor, `state`
   running/done/cancelled, counters `estimate`/`processed`/`enqueued`/`skipped`).
   `_process_batch` scans `mail.message` after the cursor, replays via each
@@ -136,7 +136,7 @@ Historical replay of all partners' correspondence into the outbox.
   `_memory_build_envelope`, then `_enqueue` (idempotent). `_cron_run` drains up to
   `batches_per_job=10` batches per running job, committing after each to stay
   resumable. Actions: `action_run_now`, `action_cancel`, `action_resume`.
-- `connect.memory.backfill.wizard` (TransientModel) — `date_from` (default −6
+- `connect.hindsight.backfill.wizard` (TransientModel) — `date_from` (default −6
   months), optional `date_to`, `batch_size`; `action_preview` counts candidates,
   `action_start` creates the job, runs the first batch synchronously and hands
   off to the cron.
@@ -184,10 +184,10 @@ they return `{"error": "unauthorized"}`.
 
 | Model | `connect.group_user` | `connect.group_admin` |
 |-------|----------------------|-----------------------|
-| `connect.memory.outbox` | read | full CRUD |
-| `connect.memory.inbox` | read + create | full CRUD |
-| `connect.memory.backfill` | — (none) | full CRUD |
-| `connect.memory.backfill.wizard` | — (none) | full CRUD |
+| `connect.hindsight.outbox` | read | full CRUD |
+| `connect.hindsight.inbox` | read + create | full CRUD |
+| `connect.hindsight.backfill` | — (none) | full CRUD |
+| `connect.hindsight.backfill.wizard` | — (none) | full CRUD |
 
 Backfill job + wizard are infrastructure → admin-only. The `res.partner` memory
 menu/smart-button are gated on `connect.group_user`; `memory_event_count`

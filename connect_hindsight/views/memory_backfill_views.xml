@@ -2,8 +2,8 @@
 <odoo>
     <!-- Wizard -->
     <record id="view_memory_backfill_wizard_form" model="ir.ui.view">
-        <field name="name">connect.memory.backfill.wizard.form</field>
-        <field name="model">connect.memory.backfill.wizard</field>
+        <field name="name">connect.hindsight.backfill.wizard.form</field>
+        <field name="model">connect.hindsight.backfill.wizard</field>
         <field name="arch" type="xml">
             <form string="Backfill all partners">
                 <p class="text-muted">
@@ -31,15 +31,15 @@
 
     <record id="action_memory_backfill_wizard" model="ir.actions.act_window">
         <field name="name">Backfill all partners</field>
-        <field name="res_model">connect.memory.backfill.wizard</field>
+        <field name="res_model">connect.hindsight.backfill.wizard</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
     </record>
 
     <!-- Job -->
     <record id="view_memory_backfill_tree" model="ir.ui.view">
-        <field name="name">connect.memory.backfill.tree</field>
-        <field name="model">connect.memory.backfill</field>
+        <field name="name">connect.hindsight.backfill.tree</field>
+        <field name="model">connect.hindsight.backfill</field>
         <field name="arch" type="xml">
             <list string="Backfill jobs">
                 <field name="create_date"/>
@@ -59,8 +59,8 @@
     </record>
 
     <record id="view_memory_backfill_form" model="ir.ui.view">
-        <field name="name">connect.memory.backfill.form</field>
-        <field name="model">connect.memory.backfill</field>
+        <field name="name">connect.hindsight.backfill.form</field>
+        <field name="model">connect.hindsight.backfill</field>
         <field name="arch" type="xml">
             <form string="Backfill job">
                 <header>
@@ -96,7 +96,7 @@
 
     <record id="action_memory_backfill_jobs" model="ir.actions.act_window">
         <field name="name">Backfill</field>
-        <field name="res_model">connect.memory.backfill</field>
+        <field name="res_model">connect.hindsight.backfill</field>
         <field name="view_mode">list,form</field>
     </record>
 

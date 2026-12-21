@@ -10,7 +10,7 @@ class AccountMove(models.Model):
 
     def _post(self, soft=True):
         res = super()._post(soft=soft)
-        if self.env["connect.memory.mixin"]._memory_enabled():
+        if self.env["connect.hindsight.mixin"]._memory_enabled():
             try:  # capture must never break posting (ADR-009)
                 res.filtered(lambda move: move.state == "posted")._memory_sale_capture_posted()
             except Exception:
@@ -18,7 +18,7 @@ class AccountMove(models.Model):
         return res
 
     def _memory_sale_capture_posted(self):
-        mixin = self.env["connect.memory.sale.mixin"]
+        mixin = self.env["connect.hindsight.sale.mixin"]
         for move in self:
             if move.move_type not in ("out_invoice", "out_refund", "in_invoice", "in_refund"):
                 continue
@@ -48,4 +48,4 @@ class AccountMove(models.Model):
                       "company_currency": move.company_id.currency_id.name,
                       "invoice_date_due": due,
                       "payment_state": move.payment_state})
-            self.env["connect.memory.mixin"]._memory_emit(envelope)
+            self.env["connect.hindsight.mixin"]._memory_emit(envelope)

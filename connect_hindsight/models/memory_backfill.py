@@ -17,11 +17,11 @@ BASE_DOMAIN = [
 
 class MemoryBackfill(models.Model):
     """Background job that enqueues historical correspondence of ALL partners
-    (mail.message on any document, from `date_from`) into connect.memory.outbox, in
+    (mail.message on any document, from `date_from`) into connect.hindsight.outbox, in
     batches driven by ir.cron. Idempotent (dedup_key + tombstones), resumable
     via a message-id cursor."""
 
-    _name = "connect.memory.backfill"
+    _name = "connect.hindsight.backfill"
     _description = "Memory Backfill Job"
     _order = "id desc"
 
@@ -47,7 +47,7 @@ class MemoryBackfill(models.Model):
 
     def _process_batch(self):
         self.ensure_one()
-        mixin = self.env["connect.memory.mixin"]
+        mixin = self.env["connect.hindsight.mixin"]
         if self.state != "running" or not mixin._memory_enabled():
             return 0
         messages = self.env["mail.message"].search(
@@ -56,7 +56,7 @@ class MemoryBackfill(models.Model):
         if not messages:
             self.state = "done"
             return 0
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         enq = skip = 0
         for message in messages:
             record = self.env[message.model].browse(message.res_id) \
@@ -106,7 +106,7 @@ class MemoryBackfill(models.Model):
 
 
 class MemoryBackfillWizard(models.TransientModel):
-    _name = "connect.memory.backfill.wizard"
+    _name = "connect.hindsight.backfill.wizard"
     _description = "Backfill all partners"
 
     date_from = fields.Date(
@@ -129,7 +129,7 @@ class MemoryBackfillWizard(models.TransientModel):
             self._message_domain())
         return {
             "type": "ir.actions.act_window",
-            "res_model": "connect.memory.backfill.wizard",
+            "res_model": "connect.hindsight.backfill.wizard",
             "res_id": self.id,
             "view_mode": "form",
             "target": "new",
@@ -137,7 +137,7 @@ class MemoryBackfillWizard(models.TransientModel):
 
     def action_start(self):
         self.ensure_one()
-        job = self.env["connect.memory.backfill"].create({
+        job = self.env["connect.hindsight.backfill"].create({
             "date_from": self.date_from,
             "date_to": self.date_to,
             "batch_size": self.batch_size,
@@ -149,7 +149,7 @@ class MemoryBackfillWizard(models.TransientModel):
         return {
             "type": "ir.actions.act_window",
             "name": _("Backfill job"),
-            "res_model": "connect.memory.backfill",
+            "res_model": "connect.hindsight.backfill",
             "res_id": job.id,
             "view_mode": "form",
             "target": "current",

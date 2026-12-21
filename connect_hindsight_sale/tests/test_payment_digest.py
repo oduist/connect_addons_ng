@@ -37,7 +37,7 @@ class TestPaymentDigest(TestSaleCommon):
             ).create({})._create_payments()
         partner.memory_payment_digest_date = False
         self.env["res.partner"]._memory_sale_payment_digest()
-        rows = self.env["connect.memory.outbox"].sudo().search([
+        rows = self.env["connect.hindsight.outbox"].sudo().search([
             ("commercial_partner_id", "=", partner.commercial_partner_id.id),
             ("domain", "=", "account"),
         ]).filtered(lambda r: "kind:digest" in (r.payload or ""))
@@ -45,7 +45,7 @@ class TestPaymentDigest(TestSaleCommon):
 
     def _digest_data(self, partner):
         self.env["res.partner"]._memory_sale_payment_digest()
-        rows = self.env["connect.memory.outbox"].sudo().search([
+        rows = self.env["connect.hindsight.outbox"].sudo().search([
             ("commercial_partner_id", "=", partner.commercial_partner_id.id),
             ("domain", "=", "account"),
         ]).filtered(lambda r: "kind:digest" in (r.payload or ""))

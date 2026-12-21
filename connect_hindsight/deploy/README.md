@@ -4,8 +4,8 @@ External per-engine service for **Oduist Memory** (engine: Hindsight). It PULLS
 engine-neutral events from the Odoo `connect_hindsight` module and projects them into
 Hindsight (see `../specs/`):
 
-- `connect.memory.outbox` events → Hindsight **retain** into bank `partner-<commercial_partner_id>`
-- `connect.memory.inbox` requests → Hindsight **reflect** → answer written back to Odoo
+- `connect.hindsight.outbox` events → Hindsight **retain** into bank `partner-<commercial_partner_id>`
+- `connect.hindsight.inbox` requests → Hindsight **reflect** → answer written back to Odoo
 
 It also **serves** one synchronous endpoint — `POST /recall` — for live voice
 calls (`connect_elevenlabs_memory`) that cannot wait for the pull-based inbox

@@ -38,9 +38,9 @@ this ADR records the design as they are ported into `connect_addons_ng`.
 
 Adopt **option B**. Concretely:
 
-1. **Two JSON tables own the contract.** `connect.memory.outbox` holds outgoing
+1. **Two JSON tables own the contract.** `connect.hindsight.outbox` holds outgoing
    engine-neutral events (a JSON `payload` envelope per row);
-   `connect.memory.inbox` holds reflect/recall requests and their answers. The
+   `connect.hindsight.inbox` holds reflect/recall requests and their answers. The
    envelope schema (event_id, source, domain, kind, scope, actor, text, tags,
    sensitivity, dedup_key, content_hash) is engine-agnostic — the sidecar
    decides how to load it.
@@ -92,6 +92,7 @@ questions. Replay obeys the same capture and license settings as live capture.
 
 The first release ships as `connect_hindsight` and `connect_hindsight_sale`.
 Neither development package has been installed by customers, so we ship no
-compatibility addons or upgrade scripts. The package name identifies the
-integration in Apps. The engine-neutral `connect.memory.*` models, gateway
-routes and published documentation paths remain independent of it.
+compatibility addons or upgrade scripts. Both addons use the
+`connect.hindsight.*` namespace so developers can find the models by the
+same name they see in Apps. The event format remains engine-neutral.
+Gateway HTTP routes and published documentation paths stay unchanged.

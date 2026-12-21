@@ -11,7 +11,7 @@ class AccountPartialReconcile(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
-        if self.env["connect.memory.mixin"]._memory_enabled():
+        if self.env["connect.hindsight.mixin"]._memory_enabled():
             try:  # capture must never break reconciliation (ADR-009)
                 records._memory_sale_emit_payment_events()
             except Exception:
@@ -19,7 +19,7 @@ class AccountPartialReconcile(models.Model):
         return records
 
     def _memory_sale_emit_payment_events(self):
-        mixin = self.env["connect.memory.sale.mixin"]
+        mixin = self.env["connect.hindsight.sale.mixin"]
         for partial in self:
             moves = (partial.debit_move_id.move_id | partial.credit_move_id.move_id)
             invoices = moves.filtered(
@@ -62,4 +62,4 @@ class AccountPartialReconcile(models.Model):
                       "days_late": days_late,
                       "invoice_ref": invoice.name,
                       "invoice_id": invoice.id})
-            self.env["connect.memory.mixin"]._memory_emit(envelope)
+            self.env["connect.hindsight.mixin"]._memory_emit(envelope)

@@ -36,7 +36,7 @@ class MemoryCommon(TransactionCase):
     # helpers
     # ------------------------------------------------------------------
     def _rows_for(self, commercial):
-        return self.env["connect.memory.outbox"].sudo().search(
+        return self.env["connect.hindsight.outbox"].sudo().search(
             [("commercial_partner_id", "=", commercial.id)], order="id")
 
     def _events_for(self, commercial):

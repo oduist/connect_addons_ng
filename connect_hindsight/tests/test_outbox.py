@@ -26,34 +26,38 @@ class TestOutbox(MemoryCommon):
         envelope.update(override)
         return envelope
 
+    def test_customer_events_open_hindsight_outbox(self):
+        action = self.customer.action_memory_events()
+        self.assertEqual(action["res_model"], "connect.hindsight.outbox")
+
     def test_enqueue_is_idempotent_on_dedup_and_hash(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         first = outbox._enqueue(self._envelope())
         second = outbox._enqueue(self._envelope())
         self.assertEqual(first.id, second.id,
                          "an identical event must not create a second row")
 
     def test_enqueue_content_edit_creates_new_row(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         first = outbox._enqueue(self._envelope())
         edited = outbox._enqueue(self._envelope(content_hash="sha256:bbb"))
         self.assertNotEqual(first.id, edited.id,
                             "a changed content_hash (edit) must create a new row")
 
     def test_enqueue_maps_scope_and_source(self):
-        row = self.env["connect.memory.outbox"]._enqueue(self._envelope())
+        row = self.env["connect.hindsight.outbox"]._enqueue(self._envelope())
         self.assertEqual(row.commercial_partner_id, self.customer)
         self.assertEqual(row.company_id, self.env.company)
         self.assertEqual(row.state, "pending")
 
     def test_content_hash_is_stable_and_prefixed(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         digest = outbox._memory_content_hash("x")
         self.assertTrue(digest.startswith("sha256:"))
         self.assertEqual(digest, outbox._memory_content_hash("x"))
 
     def test_fetch_batch_returns_only_pending_with_shape(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         row = outbox._enqueue(self._envelope())
         batch = outbox._fetch_batch(limit=100)
         item = next((r for r in batch if r["id"] == row.id), None)
@@ -62,7 +66,7 @@ class TestOutbox(MemoryCommon):
         self.assertIsInstance(item["payload"], dict)
 
     def test_fetch_batch_domain_filter(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         partner = outbox._enqueue(self._envelope(dedup_key="d-p", domain="partner"))
         sale = outbox._enqueue(self._envelope(dedup_key="d-s", domain="sale"))
         ids = [r["id"] for r in outbox._fetch_batch(domain="partner")]
@@ -70,7 +74,7 @@ class TestOutbox(MemoryCommon):
         self.assertNotIn(sale.id, ids)
 
     def test_fetch_batch_engine_filter(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         neutral = outbox._enqueue(self._envelope(dedup_key="e-none"))
         cognee = outbox._enqueue(self._envelope(dedup_key="e-c", engine="cognee"))
         hindsight_ids = [r["id"] for r in outbox._fetch_batch(engine="hindsight")]
@@ -81,14 +85,14 @@ class TestOutbox(MemoryCommon):
         self.assertIn(cognee.id, [r["id"] for r in outbox._fetch_batch(engine="cognee")])
 
     def test_ack_ok_marks_sent(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         row = outbox._enqueue(self._envelope())
         self.assertEqual(outbox._ack([row.id], ok=True), 1)
         self.assertEqual(row.state, "sent")
         self.assertTrue(row.sent_at)
 
     def test_ack_failure_records_error_and_attempts(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         row = outbox._enqueue(self._envelope())
         outbox._ack([row.id], ok=False, error="boom")
         self.assertEqual(row.state, "failed")
@@ -96,7 +100,7 @@ class TestOutbox(MemoryCommon):
         self.assertEqual(row.last_error, "boom")
 
     def test_retention_vacuum_drops_payload_keeps_tombstone(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         row = outbox._enqueue(self._envelope())
         row.write({"state": "sent",
                    "sent_at": fields.Datetime.now() - timedelta(days=999)})
@@ -107,7 +111,7 @@ class TestOutbox(MemoryCommon):
         self.assertEqual(row.state, "sent")
 
     def test_retention_keeps_recent_and_respects_disable(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         recent = outbox._enqueue(self._envelope())
         recent.write({"state": "sent", "sent_at": fields.Datetime.now()})
         self.assertEqual(outbox._cron_vacuum_sent(days=7), 0,
@@ -121,7 +125,7 @@ class TestOutbox(MemoryCommon):
         self.assertTrue(old.payload)
 
     def test_failed_attempt_releases_slot_and_delayed_ack_is_ignored(self):
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         first = outbox._enqueue(self._envelope())
         slot = first.dedup_slot
         self.assertTrue(slot)

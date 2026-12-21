@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Oduist Memory — Hindsight gateway service.
 
-Pulls engine-neutral events from the Odoo `connect_hindsight` module (table connect.memory.outbox),
-loads them into Hindsight (retain), and answers connect.memory.inbox requests via
+Pulls engine-neutral events from the Odoo `connect_hindsight` module (table connect.hindsight.outbox),
+loads them into Hindsight (retain), and answers connect.hindsight.inbox requests via
 Hindsight reflect. Odoo never calls out — this service PULLS over HTTP.
 
 Engine-specific projection (ADR-011): one neutral Odoo event ->

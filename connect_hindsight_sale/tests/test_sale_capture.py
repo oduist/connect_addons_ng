@@ -15,7 +15,7 @@ class TestSaleCapture(TestSaleCommon):
         cls.env["connect.settings"].sudo().set_param("memory_enabled", True)
 
     def _outbox_for(self, commercial_partner):
-        return self.env["connect.memory.outbox"].sudo().search([
+        return self.env["connect.hindsight.outbox"].sudo().search([
             ("commercial_partner_id", "=", commercial_partner.id),
         ])
 
@@ -79,7 +79,7 @@ class TestSaleCapture(TestSaleCommon):
         order = self._make_so()
         order.action_confirm()
         # clear outbox so only the edit shows
-        self.env["connect.memory.outbox"].sudo().search([("state", "=", "pending")]).unlink()
+        self.env["connect.hindsight.outbox"].sudo().search([("state", "=", "pending")]).unlink()
         line = order.order_line[0]
         order.write({"order_line": [Command.update(line.id, {"product_uom_qty": 99.0})]})
         events = self._payloads(self.partner)
@@ -89,7 +89,7 @@ class TestSaleCapture(TestSaleCommon):
     def test_state_change_records_real_old_line_value(self):
         order = self._make_so()  # qty 5.0
         order.action_confirm()
-        self.env["connect.memory.outbox"].sudo().search([("state", "=", "pending")]).unlink()
+        self.env["connect.hindsight.outbox"].sudo().search([("state", "=", "pending")]).unlink()
         line = order.order_line[0]
         order.write({"order_line": [Command.update(line.id, {"product_uom_qty": 99.0})]})
         change = [e for e in self._payloads(self.partner) if e.get("kind") == "state_change"]
@@ -116,7 +116,7 @@ class TestSaleCapture(TestSaleCommon):
     def test_should_capture_gate(self):
         """The shared gate: capture only for a real external party, and only
         while the master switch is on."""
-        Mix = self.env["connect.memory.sale.mixin"]
+        Mix = self.env["connect.hindsight.sale.mixin"]
         own = self.env.company.partner_id  # our own company -> not external
         self.assertTrue(Mix._memory_sale_should_capture(self.partner))
         self.assertFalse(Mix._memory_sale_should_capture(own), "own company excluded")

@@ -28,7 +28,7 @@ class MailThread(models.AbstractModel):
 
     @api.model
     def _memory_enabled(self):
-        return self.env["connect.memory.mixin"]._memory_enabled()
+        return self.env["connect.hindsight.mixin"]._memory_enabled()
 
     @api.model
     @tools.ormcache()
@@ -98,11 +98,11 @@ class MailThread(models.AbstractModel):
         for target in self._memory_targets(message):
             envelope = self._memory_build_envelope(message, target)
             if envelope:
-                self.env["connect.memory.mixin"]._memory_emit(envelope)
+                self.env["connect.hindsight.mixin"]._memory_emit(envelope)
 
     def _memory_build_envelope(self, message, target):
         self.ensure_one()
-        mixin = self.env["connect.memory.mixin"]
+        mixin = self.env["connect.hindsight.mixin"]
         commercial = target["commercial"]
         direction = target["direction"]
         contacts = target["contacts"]            # company-side external contacts
@@ -129,7 +129,7 @@ class MailThread(models.AbstractModel):
         text = ("[%s] %s" % (record_name, core)) if record_name else core
         lang = (contacts[:1].lang or commercial.lang) if contacts else commercial.lang
 
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         base_url = self.env["ir.config_parameter"].sudo().get_param(
             "web.base.url") or ""
         occurred = message.date.isoformat() + "Z" if message.date else False

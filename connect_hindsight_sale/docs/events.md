@@ -1,8 +1,8 @@
 # Captured Events
 
 Each capture path builds an event envelope with
-`connect.memory.sale.mixin._memory_sale_build(...)` and enqueues it via
-`connect.memory.mixin._memory_emit(envelope)`. The
+`connect.hindsight.sale.mixin._memory_sale_build(...)` and enqueues it via
+`connect.hindsight.mixin._memory_emit(envelope)`. The
 envelope schema (`event_version`, `occurred_at`, `actor`, `text`, `facts`,
 `data`, `tags`, `sensitivity`, `dedup_key`, `content_hash`) is defined by
 `connect_hindsight`. Every event here uses `sensitivity="financial"` and a `scope`

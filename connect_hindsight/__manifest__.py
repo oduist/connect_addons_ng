@@ -10,13 +10,13 @@ Connect Hindsight — base module
 External AI memory for Odoo, provider-neutral (engines: Hindsight, Cognee, …).
 
 Odoo **does not call** the memory engine directly. It emits neutral domain
-events into the ``connect.memory.outbox`` table (JSONB); a separate external
+events into the ``connect.hindsight.outbox`` table (JSONB); a separate external
 service pulls them on the engine side, loads them into the brain, and writes
-answers back into ``connect.memory.inbox``.
+answers back into ``connect.hindsight.inbox``.
 
 This base module provides:
 
-* **the contract** — ``connect.memory.outbox`` / ``connect.memory.inbox``
+* **the contract** — ``connect.hindsight.outbox`` / ``connect.hindsight.inbox``
   tables, the capture mixin, the pull/ack/inbox HTTP endpoints, the
   ``sensitivity`` policy, config;
 * **the partner layer** — customer correspondence capture (``mail.message`` on

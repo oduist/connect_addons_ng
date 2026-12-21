@@ -10,7 +10,7 @@ class ResPartner(models.Model):
         string="Memory events", compute="_compute_memory_event_count")
 
     def _compute_memory_event_count(self):
-        outbox = self.env["connect.memory.outbox"].sudo()
+        outbox = self.env["connect.hindsight.outbox"].sudo()
         for partner in self:
             commercial = partner.commercial_partner_id or partner
             partner.memory_event_count = outbox.search_count(
@@ -23,14 +23,14 @@ class ResPartner(models.Model):
         return {
             "type": "ir.actions.act_window",
             "name": _("Memory events"),
-            "res_model": "connect.memory.outbox",
+            "res_model": "connect.hindsight.outbox",
             "view_mode": "list,form",
             "domain": [("commercial_partner_id", "=", commercial.id)],
             "context": {"create": False},
         }
 
     def action_memory_backfill(self):
-        """Enqueue this customer's existing correspondence into connect.memory.outbox:
+        """Enqueue this customer's existing correspondence into connect.hindsight.outbox:
         mail.message on ANY document where the company (or its contacts) is the
         external author or a recipient. Synchronous, idempotent (dedup_key per
         message+bank). No cron — meant for a per-partner backfill from the form."""
@@ -38,7 +38,7 @@ class ResPartner(models.Model):
         commercial = self.commercial_partner_id or self
         family = self.env["res.partner"].search(
             [("commercial_partner_id", "=", commercial.id)])
-        mixin = self.env["connect.memory.mixin"]
+        mixin = self.env["connect.hindsight.mixin"]
         if not mixin._memory_enabled():
             raise UserError(_("Enable memory capture before running backfill."))
         limit = 5000
@@ -51,7 +51,7 @@ class ResPartner(models.Model):
              ("notification_ids.res_partner_id", "in", family.ids),
              ("partner_ids", "in", family.ids)],
             order="id", limit=limit)
-        outbox = self.env["connect.memory.outbox"]
+        outbox = self.env["connect.hindsight.outbox"]
         # already in the queue (or already shipped) -> not re-created (enqueue is
         # idempotent on dedup_key+content_hash); count them separately so a second
         # click reports "0 new" instead of misleading "all queued".
@@ -100,12 +100,12 @@ class ResPartner(models.Model):
 
     def action_memory_summary(self):
         """Queue a 'reflect' request about this customer. The external memory
-        service answers asynchronously into connect.memory.inbox."""
+        service answers asynchronously into connect.hindsight.inbox."""
         self.ensure_one()
         commercial = self.commercial_partner_id or self
         engine = self.env["connect.settings"].sudo().get_param(
             "memory_default_engine") or False
-        inbox = self.env["connect.memory.inbox"]._submit(
+        inbox = self.env["connect.hindsight.inbox"]._submit(
             query=_("Give a concise summary of what we know about %s.")
             % commercial.display_name,
             query_type="reflect",
@@ -119,7 +119,7 @@ class ResPartner(models.Model):
         )
         return {
             "type": "ir.actions.act_window",
-            "res_model": "connect.memory.inbox",
+            "res_model": "connect.hindsight.inbox",
             "res_id": inbox.id,
             "view_mode": "form",
             "target": "new",

@@ -34,7 +34,7 @@ class MemoryController(http.Controller):
     def outbox_fetch(self, **kw):
         if not self._check_token(kw):
             return {"error": "unauthorized"}
-        events = request.env["connect.memory.outbox"].sudo()._fetch_batch(
+        events = request.env["connect.hindsight.outbox"].sudo()._fetch_batch(
             limit=int(kw.get("limit", 100)),
             domain=kw.get("domain"),
             engine=kw.get("engine"))
@@ -45,7 +45,7 @@ class MemoryController(http.Controller):
     def outbox_ack(self, **kw):
         if not self._check_token(kw):
             return {"error": "unauthorized"}
-        acked = request.env["connect.memory.outbox"].sudo()._ack(
+        acked = request.env["connect.hindsight.outbox"].sudo()._ack(
             kw.get("ids") or [],
             ok=kw.get("ok", True),
             error=kw.get("error"))
@@ -59,7 +59,7 @@ class MemoryController(http.Controller):
     def inbox_fetch(self, **kw):
         if not self._check_token(kw):
             return {"error": "unauthorized"}
-        requests = request.env["connect.memory.inbox"].sudo()._claim_batch(
+        requests = request.env["connect.hindsight.inbox"].sudo()._claim_batch(
             limit=int(kw.get("limit", 20)),
             engine=kw.get("engine"))
         return {"requests": requests}
@@ -71,7 +71,7 @@ class MemoryController(http.Controller):
             return {"error": "unauthorized"}
         if not kw.get("id"):
             return {"error": "missing id"}
-        stored = request.env["connect.memory.inbox"].sudo()._store_answer(
+        stored = request.env["connect.hindsight.inbox"].sudo()._store_answer(
             kw.get("id"),
             kw.get("answer"),
             ok=kw.get("ok", True))

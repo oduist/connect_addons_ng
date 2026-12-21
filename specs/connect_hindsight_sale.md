@@ -18,7 +18,7 @@ contract. It captures sale-order lifecycle, posted invoices/refunds, customer
 payments, and an hourly per-customer payment-behavior digest. Like the base
 module, **capture never breaks the host operation** — every path snapshots
 before `super()` and wraps emission in `try/except` — and every emit goes through
-`connect.memory.mixin._memory_emit(...)`, so it is
+`connect.hindsight.mixin._memory_emit(...)`, so it is
 gated by the master switch.
 
 
@@ -28,7 +28,7 @@ All events use `sensitivity="financial"` and `domain` in (`sale`, `account`).
 
 ## Models
 
-### `connect.memory.sale.mixin` (AbstractModel) — models/memory_sale_mixin.py
+### `connect.hindsight.sale.mixin` (AbstractModel) — models/memory_sale_mixin.py
 
 Shared envelope builders for all sale paths:
 - `_memory_sale_should_capture(partner)` — single gate: master switch on **and**
@@ -86,7 +86,7 @@ amount, currency, payment date, days late, invoice ref.
 
 No new `ir.model.access` rows — the module only extends `sale.order`,
 `account.move`, `account.partial.reconcile` and `res.partner` (governed by their
-own access) and reuses `connect.memory.outbox`/`connect.memory.inbox` from the
+own access) and reuses `connect.hindsight.outbox`/`connect.hindsight.inbox` from the
 base module.
 
 ## Data / crons — data/memory_sale_data.xml

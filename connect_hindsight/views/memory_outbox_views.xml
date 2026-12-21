@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <record id="view_memory_outbox_tree" model="ir.ui.view">
-        <field name="name">connect.memory.outbox.tree</field>
-        <field name="model">connect.memory.outbox</field>
+        <field name="name">connect.hindsight.outbox.tree</field>
+        <field name="model">connect.hindsight.outbox</field>
         <field name="arch" type="xml">
             <list default_order="id desc" create="false">
                 <field name="id"/>
@@ -21,8 +21,8 @@
     </record>
 
     <record id="view_memory_outbox_form" model="ir.ui.view">
-        <field name="name">connect.memory.outbox.form</field>
-        <field name="model">connect.memory.outbox</field>
+        <field name="name">connect.hindsight.outbox.form</field>
+        <field name="model">connect.hindsight.outbox</field>
         <field name="arch" type="xml">
             <form string="Memory Outbox Event" create="false">
                 <sheet>
@@ -52,8 +52,8 @@
     </record>
 
     <record id="view_memory_outbox_search" model="ir.ui.view">
-        <field name="name">connect.memory.outbox.search</field>
-        <field name="model">connect.memory.outbox</field>
+        <field name="name">connect.hindsight.outbox.search</field>
+        <field name="model">connect.hindsight.outbox</field>
         <field name="arch" type="xml">
             <search>
                 <field name="commercial_partner_id"/>
@@ -78,7 +78,7 @@
 
     <record id="action_memory_outbox" model="ir.actions.act_window">
         <field name="name">Outbox</field>
-        <field name="res_model">connect.memory.outbox</field>
+        <field name="res_model">connect.hindsight.outbox</field>
         <field name="view_mode">list,form</field>
         <field name="search_view_id" ref="view_memory_outbox_search"/>
     </record>

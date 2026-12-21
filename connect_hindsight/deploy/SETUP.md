@@ -11,7 +11,7 @@ This guide is for reproducing it by hand on any other database/machine.
 Odoo **never calls** the memory engine. Everything works on a pull model:
 
 ```
-message_post / write  ──►  connect.memory.outbox (pending)        ── Odoo only writes cheap rows
+message_post / write  ──►  connect.hindsight.outbox (pending)        ── Odoo only writes cheap rows
                               ▲
    the Hindsight gateway pulls ┘   POST /connect_memory/outbox/fetch  (+ /ack)
         │
@@ -20,11 +20,11 @@ message_post / write  ──►  connect.memory.outbox (pending)        ── O
 
         │  reflect
         ▼
-   POST /connect_memory/inbox/answer  ──►  connect.memory.inbox (done)   ── the answer is stored in Odoo
+   POST /connect_memory/inbox/answer  ──►  connect.hindsight.inbox (done)   ── the answer is stored in Odoo
 ```
 
 Three components:
-1. **Odoo** with the `connect_hindsight` module installed (correspondence capture → `connect.memory.outbox`).
+1. **Odoo** with the `connect_hindsight` module installed (correspondence capture → `connect.hindsight.outbox`).
 2. **The gateway** `hindsight_gateway.py` (this directory) — a separate process that polls Odoo and loads events into Hindsight.
 3. **Hindsight** — the external memory engine (key `hsk_...`).
 
@@ -153,7 +153,7 @@ create `~/Library/LaunchAgents/com.oduist.memory-hindsight.plist` with `ProgramA
 ```python
 import hashlib
 text = "End-to-end setup connectivity check."
-env['connect.memory.outbox'].enqueue({
+env['connect.hindsight.outbox'].enqueue({
     'event_id': 'evt-setup-test-0001',
     'dedup_key': 'setup-test-0001',
     'content_hash': 'sha256:' + hashlib.sha256(text.encode()).hexdigest(),
@@ -165,7 +165,7 @@ env['connect.memory.outbox'].enqueue({
 env.cr.commit()
 ```
 
-3. **After `POLL_INTERVAL` seconds** the `connect.memory.outbox` row should go `pending → sent`, and the gateway log should show `retained event ... -> bank partner-2`.
+3. **After `POLL_INTERVAL` seconds** the `connect.hindsight.outbox` row should go `pending → sent`, and the gateway log should show `retained event ... -> bank partner-2`.
 
 4. **The fact reached Hindsight** — the `fact_count` of the bank `partner-2` grew:
 ```bash
@@ -173,7 +173,7 @@ curl -s "https://api.hindsight.vectorize.io/v1/default/banks" \
   -H "Authorization: Bearer hsk_..."
 ```
 
-Reflect check (inbox): create a `connect.memory.inbox` request (state=pending) with `request={'query':'...','scope':{'commercial_partner_id':2}}` — the gateway answers via Hindsight reflect and writes the `answer`.
+Reflect check (inbox): create a `connect.hindsight.inbox` request (state=pending) with `request={'query':'...','scope':{'commercial_partner_id':2}}` — the gateway answers via Hindsight reflect and writes the `answer`.
 
 ---
 
@@ -204,7 +204,7 @@ End-to-end verified: the created event `id=6` → `state=sent` (09:58:56 UTC),
 | `retain failed ... 401/403` | an invalid `HINDSIGHT_KEY` |
 | `retain failed ... no commercial_partner_id in scope` | an event without `scope.commercial_partner_id` — the gateway doesn't know which bank to put it in |
 | The gateway is running but the log is empty | stdout is block-buffered in a non-tty; run with `python -u` or via a terminal to see logs live |
-| `outbox` is duplicated | auto-capture of `message_post` is enabled in `connect.memory.outbox` — that's normal; dedup by `(dedup_key, content_hash)` in `enqueue` + by `document_id` in Hindsight |
+| `outbox` is duplicated | auto-capture of `message_post` is enabled in `connect.hindsight.outbox` — that's normal; dedup by `(dedup_key, content_hash)` in `enqueue` + by `document_id` in Hindsight |
 | GET `/v1/.../banks/<id>` → 405 | this endpoint doesn't support GET of a single bank; use GET `/v1/<tenant>/banks` (the list) |
 | The Hindsight / Settings menus aren't visible | Check Connect administrator rights (`connect.group_admin`) |
 
