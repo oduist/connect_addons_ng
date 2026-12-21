@@ -27,7 +27,7 @@ The `post_init_hook` refreshes the license status on install. If agents refuse
 to save or calls play the trial message, verify the `connect_elevenlabs` license
 in the core settings.
 
-## Recordings & transcription
+## Recordings and transcription
 
 When enabled and **Transcript Provider** is set to **ElevenLabs**, `connect.recording`'s
 `transcribe_recording` override downloads the recording media and transcribes it

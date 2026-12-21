@@ -11,11 +11,11 @@ Documentation lives in each module's own `docs/` folder. Two things read it:
 
 | Reader | What it produces |
 |--------|------------------|
-| MkDocs (root `mkdocs.yml`, `mkdocs-monorepo-plugin`) | the public documentation site |
+| Fumadocs (Connect NG portal) | the public documentation site |
 | `connect.book` (this module) | the User Guide and Admin Guide inside Odoo |
 
 There is no second copy of the documentation for the Book, and no export step.
-Both readers open the same Markdown files, and both take their page titles and
+The portal converts the same files at build time. Both take their page titles and
 page order from the same per-module `mkdocs.yml`.
 
 !!! info "Only installed modules"

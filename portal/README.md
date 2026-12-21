@@ -1,0 +1,38 @@
+# Connect NG documentation
+
+The static Fumadocs site at https://connect.docs.oduist.com uses the same
+Markdown files as Connect Book. Edit a module's docs and its mkdocs.yml nav.
+Never edit generated MDX. Only include material suitable for public release,
+including in Admin Guide. No Odoo database or credentials are used.
+
+## Local development
+
+Use Node 24 and npm inside this directory.
+
+```sh
+npm ci
+npm run dev
+```
+
+Restart dev after editing module sources. The importer runs before startup.
+Run `npm run build` for the static export and verification. Serve `out/`
+at the origin root, for example with `python3 -m http.server -d out 8000`.
+
+Each module is discovered independently of the old MkDocs index. Add a
+mapping in `parents` for a new integration that belongs under another
+provider. The map only affects website navigation. Other modules are roots.
+Keep page filenames unique within each module and audience. Markdown titles
+in navigation are used as page titles. Use relative Markdown links and local
+raster images. The adapter handles the repository's admonitions and tabs.
+MDX is compiled as code. Only build trusted changes with deployment access.
+
+## Release
+
+The workflow uploads a checked static artifact. Only 19.0 can publish it.
+To enable publishing set the repository variables `CONNECT_DOCS_DEPLOY=true`
+and `CLOUDFLARE_ACCOUNT_ID` for Oduist, plus a scoped
+`CLOUDFLARE_API_TOKEN` Actions secret. Never put credentials in the checkout.
+For a manual release run `npm run deploy -- --dry-run` and `npm run deploy`
+after a successful build, with the Oduist account selected.
+The Worker serves only out/ on connect.docs.oduist.com. GitHub Pages and
+docs.oduist.com are separate deployments.

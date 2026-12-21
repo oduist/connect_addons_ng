@@ -1,0 +1,28 @@
+{
+  "name": "connect-ng-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-docs": "node import.mjs",
+    "dev": "npm run prepare-docs && next dev",
+    "build": "npm run prepare-docs && next build --webpack && node check.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "cheerio": "^1.2.0",
+    "fumadocs-core": "17.0.3",
+    "fumadocs-mdx": "16.1.6",
+    "fumadocs-ui": "17.0.3",
+    "next": "16.5.3",
+    "postcss": "^8.5.35",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rolldown": "^1.5.1",
+    "tailwindcss": "^4.3.5",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "wrangler": "4.78.0"
+  }
+}

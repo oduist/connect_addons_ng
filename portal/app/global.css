@@ -1,0 +1,50 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+:root {
+  --color-fd-primary: #744668;
+  --color-fd-accent: #f3ebf2;
+}
+.dark {
+  --color-fd-primary: #e9b5d8;
+  --color-fd-accent: #372735;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+.brand::before {
+  content: '';
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  border: .26rem solid var(--color-fd-primary);
+  box-shadow: .48rem 0 0 -.26rem var(--color-fd-background), .48rem 0 var(--color-fd-primary);
+  margin-right: .4rem;
+}
+.directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  column-gap: 1.5rem;
+}
+.directory a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: .65rem 0;
+  border-bottom: 1px solid var(--color-fd-border);
+  text-decoration: none;
+  font-size: .94rem;
+}
+.directory a::after {
+  content: '→';
+  color: var(--color-fd-primary);
+}
+.directory a:hover {
+  color: var(--color-fd-primary);
+  border-color: currentColor;
+}

@@ -1,4 +1,23 @@
-# docs_site — Documentation Site Theme (Aurora on Tailwind)
+# Connect NG public documentation
+
+The Fumadocs portal lives in `portal/`. Its origin is
+`https://connect.docs.oduist.com`. It contains no legacy Mintlify or PBX
+content. See [build and release](../portal/README.md) and ADR-059.
+
+- `import.mjs` walks connect*/mkdocs.yml nav and resolves site-name-relative
+  links, local images, role defaults, tabs and callouts. A generated Fumadocs
+  source uses root folders for product selection. Bridge pages live under
+  Integrations inside their provider. Odoo still filters by installed addon.
+- Each article URL uses the module, optional integration, audience and page
+  basename. Next.js exports static pages with a section TOC and a local search
+  index. Both audiences are public on this site.
+- `check.mjs` checks the exported routes, links, images and search file.
+  The workflow builds from repository content on changes to module docs.
+  Credentials are confined to the separate 19.0 deployment job.
+
+## Existing GitHub Pages site
+
+### Documentation Site Theme (Aurora on Tailwind)
 
 ## Site Info
 

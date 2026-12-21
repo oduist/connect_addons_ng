@@ -1,0 +1,64 @@
+name: Connect NG documentation
+
+on:
+  pull_request:
+    paths: &inputs
+      - "connect*/docs/**"
+      - "connect*/mkdocs.yml"
+      - "connect_book/static/src/**"
+      - "connect_book/tests/*.mjs"
+      - "portal/**"
+      - ".github/workflows/connect-portal.yml"
+  push:
+    branches: ["19.0", "telnyx-refactoring"]
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: connect-portal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+      - run: node --test connect_book/tests/*.mjs
+      - run: npm ci
+        working-directory: portal
+      - run: npm run build
+        working-directory: portal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: connect-docs
+          path: portal/out/
+          retention-days: 7
+
+  publish:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/19.0' && vars.CONNECT_DOCS_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: connect-docs
+          path: portal/out/
+      - run: npm ci --ignore-scripts
+        working-directory: portal
+      - run: npm run deploy
+        working-directory: portal
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
