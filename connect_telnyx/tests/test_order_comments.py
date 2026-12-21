@@ -56,6 +56,7 @@ class TestNumberComments(TelnyxTestCommon):
 
     def send(self, thread, body='Request a status update'):
         args = thread['signature'], thread['when'], body
+        self.env.flush_all()
         if hasattr(self, 'enter_registry_test_mode'):
             with self.enter_registry_test_mode():
                 return self.order.send_carrier_reply(*args)
@@ -64,6 +65,8 @@ class TestNumberComments(TelnyxTestCommon):
             return self.order.send_carrier_reply(*args)
         finally:
             self.registry.leave_test_mode()
+            # Nested test cursors in 18 do not invalidate the outer cache.
+            self.order.invalidate_recordset()
 
     def test_company_admin_only_and_no_unrelated_comments(self):
         foreign = self.env['res.company'].create({'name': 'Different request company'})
