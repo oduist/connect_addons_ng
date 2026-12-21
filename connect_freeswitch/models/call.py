@@ -87,6 +87,54 @@ class Call(models.Model):
         return slot.action_park_channel_uuid(uuid)
 
     @api.model
+    def _fs_callback_legs(self, connect_user, domain, display_name, display_number):
+        """Build the user's callback for click-to-call and parking retrieval."""
+        a_leg_parts = []
+        # SIP endpoints with originate_ring enabled
+        endpoints = self.env['connect.freeswitch.endpoint'].search([
+            ('connect_user_id', '=', connect_user.id),
+            ('active', '=', True),
+            ('originate_ring', '=', True),
+            ('auth_user', '!=', False),
+        ])
+        for ep in endpoints:
+            leg_vars = [
+                'leg_timeout=30',
+                "origination_caller_id_name='{}'".format(
+                    display_name.replace("'", "")),
+                'origination_caller_id_number={}'.format(display_number),
+            ]
+            if ep.auto_answer_header:
+                # Parse header: "Alert-Info:answer-after=0" → sip_h_Alert-Info=answer-after=0
+                header_name, _, header_value = ep.auto_answer_header.partition(':')
+                if header_name and header_value:
+                    leg_vars.append('sip_h_{}={}'.format(
+                        header_name.strip(), header_value.strip()))
+            a_leg_parts.append(
+                '[{}]user/fs_ep+{}+@{}'.format(','.join(leg_vars), ep.id, domain))
+
+        # WebRTC (Verto) leg from user.
+        # The Verto contact is addressed by the user's Verto login
+        # (<login-local><res.users.id>), matching the FS XML directory. See
+        # specs/decisions/016-verto-login-uses-user-id.md.
+        if connect_user.webrtc_enabled and connect_user.originate_ring \
+                and connect_user.user:
+            verto_login = connect_user._get_verto_login()
+            a_leg_parts.append(
+                "[leg_timeout=30,origination_caller_id_name='{name}'"
+                ",origination_caller_id_number={num}"
+                ",verto_h_auto_answer=true]user/{login}@{domain}".format(
+                    name=display_name.replace("'", ""),
+                    num=display_number,
+                    login=verto_login,
+                    domain=domain))
+
+        if not a_leg_parts:
+            raise UserError("You don't have any ringable endpoints configured.")
+
+        return ','.join(a_leg_parts), endpoints
+
+    @api.model
     def originate_call(self, number, res_model=None, res_id=None):
         """Originate a call via FreeSWITCH.
 
@@ -136,56 +184,8 @@ class Call(models.Model):
         if not connect_user:
             raise UserError("You don't have a Connect user configured.")
 
-        # Build a-leg (user's ringable endpoints + WebRTC)
-        a_leg_parts = []
-
-        # Display target number/partner on user's phone (a-leg caller ID)
-        display_name = caller_name or number
-        display_number = number
-
-        # SIP endpoints with originate_ring enabled
-        endpoints = self.env['connect.freeswitch.endpoint'].search([
-            ('connect_user_id', '=', connect_user.id),
-            ('active', '=', True),
-            ('originate_ring', '=', True),
-            ('auth_user', '!=', False),
-        ])
-        for ep in endpoints:
-            leg_vars = [
-                'leg_timeout=30',
-                "origination_caller_id_name='{}'".format(
-                    display_name.replace("'", "")),
-                'origination_caller_id_number={}'.format(display_number),
-            ]
-            if ep.auto_answer_header:
-                # Parse header: "Alert-Info:answer-after=0" → sip_h_Alert-Info=answer-after=0
-                header_name, _, header_value = ep.auto_answer_header.partition(':')
-                if header_name and header_value:
-                    leg_vars.append('sip_h_{}={}'.format(
-                        header_name.strip(), header_value.strip()))
-            a_leg_parts.append(
-                '[{}]user/fs_ep+{}+@{}'.format(','.join(leg_vars), ep.id, domain))
-
-        # WebRTC (Verto) leg from user.
-        # The Verto contact is addressed by the user's Verto login
-        # (<login-local><res.users.id>), matching the FS XML directory. See
-        # specs/decisions/016-verto-login-uses-user-id.md.
-        if connect_user.webrtc_enabled and connect_user.originate_ring \
-                and connect_user.user:
-            verto_login = connect_user._get_verto_login()
-            a_leg_parts.append(
-                "[leg_timeout=30,origination_caller_id_name='{name}'"
-                ",origination_caller_id_number={num}"
-                ",verto_h_auto_answer=true]user/{login}@{domain}".format(
-                    name=display_name.replace("'", ""),
-                    num=display_number,
-                    login=verto_login,
-                    domain=domain))
-
-        if not a_leg_parts:
-            raise UserError("You don't have any ringable endpoints configured.")
-
-        a_leg = ','.join(a_leg_parts)
+        a_leg, endpoints = self._fs_callback_legs(
+            connect_user, domain, caller_name or number, number)
 
         # Check if target is an internal extension
         exten = self.env['connect.freeswitch.exten'].search(

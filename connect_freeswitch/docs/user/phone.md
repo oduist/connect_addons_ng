@@ -13,7 +13,8 @@ also works while the browser is waiting for microphone permission.
 
 An incoming call opens **Dialer** even if you were viewing **Parking**.
 Select **Answer** or **Decline**. The phone handles one conversation at
-a time. A second caller receives a busy signal.
+a time. A second caller receives a busy signal. If you decline a direct
+call and nobody else answers, the call history shows **Busy**.
 
 Once connected, the timer starts and the keys send tones for voice menus.
 Use **Mute** and **Unmute** to control your microphone. Each new call
