@@ -173,3 +173,16 @@ Apply each optional catalog in its own savepoint. This lets the account
 sync report a warning and continue without committing part of that
 catalog. Preserve excluded senders, local template drafts and the existing
 retention rules for AI profiles and inbound voice routes.
+
+## Manual messages linked to a document
+
+Check the operator's access to the document before contacting the carrier.
+Use Odoo's posting policy for threaded records and keep the existing write
+requirement for RCS. Never let an RPC caller pick a chatter author. The
+receipt and notification writers use a clean context to keep composer
+defaults out of service-owned records.
+
+The local WhatsApp reply window belongs to a particular sender and customer.
+Only inbound Telnyx receipts or existing receipts created by the webhook
+identity qualify. Protect their routing fields. Require an approved template
+outside that window and reject a template for a different business account.

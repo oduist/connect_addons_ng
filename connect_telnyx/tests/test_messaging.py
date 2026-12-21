@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
@@ -423,3 +423,68 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
             with self.assertRaises(AccessError):
                 self.draft.with_user(user).create_in_telnyx()
             request.assert_not_called()
+
+    def test_only_a_received_message_to_the_selected_sender_opens_the_window(self):
+        messages = self.env['connect.message']
+        person = new_test_user(self.env, login='wa-receipts', groups='base.group_user,connect.group_user')
+        phone = '+12025550146'
+        values = {'message_type': 'WhatsApp', 'from_number': phone, 'status': 'received',
+                  'to_number': self.wa.number, 'message_sid': 'manual-log'}
+        messages.create(values)
+        other = messages._create_telnyx_inbound(dict(
+            values, to_number='+12025550141', message_sid='other-line'))
+        with self.assertRaises(AccessError):
+            other.with_user(person).write({'to_number': self.wa.number})
+        with self.assertRaises(ValidationError):
+            self.wa._check_conversation_window(phone)
+        current = messages._create_telnyx_inbound(dict(values, message_sid='same-line'))
+        self.wa._check_conversation_window(phone)
+        self.env.cr.execute("UPDATE connect_message SET create_date = now() - interval '25 hours' WHERE id = %s",
+                            [current.id])
+        current.invalidate_recordset(['create_date'])
+        with self.assertRaises(ValidationError):
+            self.wa._check_conversation_window(phone)
+        messages.with_user(self.env.ref('connect.user_connect_webhook')).sudo().create(
+            dict(values, message_sid='before-upgrade'))
+        self.wa._check_conversation_window(phone)
+
+    def test_approval_business_account_and_record_access_precede_delivery(self):
+        user = new_test_user(self.env, login='wa-writer', groups='base.group_user,connect.group_user')
+        self.wa.waba_id = 'main-business'
+        self.template.waba_id = self.wa.waba_id
+        self.rcs.write({'enabled': True, 'profile_id': 'example'})
+        reader = self.wa.with_user(user)
+        customer = '+12025550147'
+        with patch.object(Settings, 'get_telnyx_client') as get_client:
+            with self.assertRaises(ValidationError):
+                reader.send_whatsapp(customer, 'A', template=self.template)
+            self.template.write({'status': 'APPROVED', 'waba_id': 'other-business'})
+            with self.assertRaises(ValidationError):
+                reader.send_whatsapp(customer, 'B', template=self.template)
+            self.template.waba_id = self.wa.waba_id
+            private = self.env['connect.settings'].search([], limit=1)
+            for send in (reader.send_whatsapp, self.rcs.with_user(user).send_rcs):
+                with self.assertRaises(AccessError):
+                    send(customer, 'Restricted', res_model=private._name, res_id=private.id)
+            with self.assertRaises(AccessError):
+                reader.send_whatsapp(customer, 'Missing', res_model='res.partner', res_id=2147483647)
+            get_client.assert_not_called()
+
+    def test_manual_whatsapp_uses_the_operator_and_plain_text(self):
+        operator = new_test_user(self.env, login='wa-operator', groups='base.group_user,connect.group_user')
+        customer = self.env['res.partner'].create({'name': 'Manual contact', 'phone': '+12025550149'})
+        self.env['connect.message']._create_telnyx_inbound({
+            'message_type': 'WhatsApp', 'from_number': customer.phone, 'status': 'received',
+            'to_number': self.wa.number, 'message_sid': 'agent-inbound'})
+        client = Mock()
+        client.messages.whatsapp.return_value.data = Mock(id='agent-outbound', errors=[])
+        sender = self.wa.with_user(operator).with_context(default_telnyx_received_id='ignored')
+        with patch.object(Settings, 'get_telnyx_client', return_value=client):
+            receipt = sender.send_whatsapp(
+                customer.phone, 'Size <b>large</b>', res_model='res.partner', res_id=customer.id)
+        client.messages.whatsapp.assert_called_once()
+        self.assertEqual(receipt.sender_user, operator)
+        self.assertFalse(receipt.telnyx_received_id)
+        post = customer.message_ids.filtered(lambda m: m.message_type == 'WhatsApp')
+        self.assertEqual(post.author_id, operator.partner_id)
+        self.assertIn('&lt;b&gt;large&lt;/b&gt;', str(post.body))

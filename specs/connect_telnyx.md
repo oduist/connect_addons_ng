@@ -733,9 +733,17 @@ WhatsApp-enabled phone numbers synced from
 `display_name`, `quality_rating`, `calling_enabled` (info only),
 editable `profile_*` (pushed via `profile.update`), `number_id`,
 `no_sync`, `is_default`. Methods: `sync()`, `get_default_sender(user)`
-(user pref → default flag → any), `send_whatsapp()` (freeform requires
-an inbound message within 24h — else a template; creates
-`connect.message` type `WhatsApp` + chatter), `chatter_post()`.
+(user pref → default flag → any), `send_whatsapp()`, `chatter_post()`.
+A freeform reply requires a matching sender, customer and inbound receipt
+within 24 hours. Legacy webhook receipts with a message SID remain valid.
+Templates require APPROVED status, a Telnyx ID and matching business
+accounts. The adapter protects receipt routing fields against manual edits.
+
+Manual SMS, MMS, WhatsApp and RCS check the target via
+`_telnyx_message_document` before dispatch. Posting uses the document's
+mail access policy and the operator identity. RCS requires write access.
+The low-level SMS transport and WhatsApp/RCS chatter helpers are private
+to Python callers. Chatter treats message text as plain text.
 
 ### whatsapp_template.py - `connect.telnyx.whatsapp_template` (ADR-033)
 

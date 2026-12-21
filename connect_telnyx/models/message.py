@@ -26,6 +26,8 @@ POOL_PENDING = 'Awaiting Telnyx sender'
 
 
 PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id'}
+RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
+                 'res_model', 'res_id'}
 REPEAT = 'This inbound Telnyx message is already in the ledger.'
 
 
@@ -121,7 +123,30 @@ class ConnectMessage(models.Model):
         if not self.env.su and (PROFILE_FIELDS.intersection(vals)
                                 or any(row.telnyx_masked or row.telnyx_pooled for row in self)):
             raise AccessError('Telnyx profile receipts are read-only.')
+        if not self.env.su and RECEIPT_ROUTE.intersection(vals):
+            self.check_access('write')
+            webhook = self.env.ref('connect.user_connect_webhook')
+            if any(row.telnyx_received_id or (
+                    row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
+                   for row in self.sudo()):
+                raise AccessError('The routing of a received message cannot be edited.')
         return super().write(vals)
+
+    @api.model
+    def _telnyx_message_document(self, model, record_id, *, post=True, require_write=False):
+        """Check the target as the operator before submitting any outbound message."""
+        if not record_id:
+            return False
+        if (not isinstance(model, str) or model not in self.env or self.env[model]._abstract
+                or type(record_id) is not int or record_id <= 0):
+            raise AccessError('Select an accessible document for this message.')
+        document = self.env[model].browse(record_id)
+        document.check_access('read')
+        if not document.exists():
+            raise AccessError('Select an accessible document for this message.')
+        if require_write or (post and hasattr(document, 'message_post')):
+            document.check_access('write' if require_write else getattr(document, '_mail_post_access', 'write'))
+        return document
 
     @api.depends('status', 'message_type')
     def _compute_status_display(self):
@@ -527,8 +552,7 @@ class ConnectMessage(models.Model):
         profile = self.env['connect.telnyx.sms.profile']._current()
         pooled = kwargs.get('telnyx_pool') is True
         private = profile._private()
-        if res_model and res_id:
-            self.env[res_model].browse(res_id).check_access('read')
+        document = self._telnyx_message_document(res_model, res_id, post=not private)
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
@@ -577,14 +601,9 @@ class ConnectMessage(models.Model):
         )
         message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         # Add message to chatter
-        if res_model and res_id and not private:
+        if document and not private:
             mt_note = self.env.ref('mail.mt_note').id
-            obj = (
-                self.env[res_model]
-                .with_user(SUPERUSER_ID)
-                .browse(res_id)
-            )
-            if hasattr(obj, 'message_post'):
+            if hasattr(document, 'message_post'):
                 link = Markup(
                     '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                     'Message</a></small>'.format(message.id)
@@ -598,7 +617,7 @@ class ConnectMessage(models.Model):
                 kwargs.update(
                     {'author_id': sender_user.partner_id.id}
                 )
-                chatter = obj.with_context(
+                chatter = document.with_context(
                     mail_create_nosubscribe=True
                 ).message_post(**kwargs)
                 mail_notification_values = [
@@ -612,13 +631,14 @@ class ConnectMessage(models.Model):
                         'notification_status': 'ready',
                     }
                 ]
-                self.env['mail.notification'].sudo().create(
+                self.env['mail.notification'].with_context({}).sudo().create(
                     mail_notification_values
                 )
                 self.env['connect.settings'].connect_reload_view(
                     res_model
                 )
 
+    @api.private
     def telnyx_client_send(self, recipient, sender, body):
         self.check_access('create')
         if not isinstance(sender, str) or not E164.fullmatch(sender):

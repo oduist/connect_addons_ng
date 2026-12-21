@@ -157,8 +157,7 @@ class TelnyxRcsAgent(models.Model):
         self.ensure_one()
         profile_id = (self._check_fallback(recipient, sms_fallback_from) if sms_fallback_from
                       else self._checked_route(recipient))
-        if res_id and res_model:
-            self.env[res_model].browse(res_id).check_access('write')
+        self.env['connect.message']._telnyx_message_document(res_model, res_id, require_write=True)
         client = self.env['connect.settings'].get_telnyx_client()
         kwargs = {
             'agent_id': self.agent_id,
@@ -205,7 +204,7 @@ class TelnyxRcsAgent(models.Model):
             'status': 'sent',
             'message_sid': message_sid,
         }
-        msg = self.env['connect.message'].sudo().create(msg_vals)
+        msg = self.env['connect.message'].with_context({}).sudo().create(msg_vals)
 
         if res_model and res_id:
             chatter_message = Markup("<div class='d-flex flex-row'>"
@@ -213,18 +212,19 @@ class TelnyxRcsAgent(models.Model):
             self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message)
         return msg
 
+    @api.private
     def chatter_post(self, res_model, res_id, author, body):
         try:
             mt_note = self.env.ref('mail.mt_note').id
             obj = self.env[res_model].browse(res_id)
             if hasattr(obj, 'message_post'):
-                chatter = obj.sudo().with_context(mail_create_nosubscribe=True).message_post(
+                chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body,
                     subtype_id=mt_note,
                     message_type='RCS',
                     author_id=author,
                 )
-                self.env['mail.notification'].sudo().create([{
+                self.env['mail.notification'].with_context({}).sudo().create([{
                     'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,

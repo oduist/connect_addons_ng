@@ -655,6 +655,11 @@ The assistant continues answering until you take over.
 Ask a Connect administrator to refresh the list of senders or agents and
 to submit new WhatsApp templates for approval.
 
+For a manual WhatsApp reply, select the number that received the customer's
+message in the last 24 hours. Otherwise choose an approved template for the
+same business account. When you send from a document, you need permission
+to post there. For RCS, you need permission to edit the document.
+
 1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
    Use **Refresh** to see new messages.
 2. Choose **Take over chat**. Wait for **AI paused** before replying.

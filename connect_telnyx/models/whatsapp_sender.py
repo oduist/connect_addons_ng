@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from markupsafe import Markup
 
@@ -199,26 +199,21 @@ class TelnyxWhatsappSender(models.Model):
         return self.search([], limit=1)
 
     def _check_conversation_window(self, recipient):
-        """Freeform sends need an inbound WhatsApp message from the
-        recipient within 24 hours (same local heuristic as
-        connect_twilio, ADR-033)."""
-        last_incoming = self.env['connect.message'].sudo().search([
+        """Only a customer's inbound message to this sender opens a reply window."""
+        self.ensure_one()
+        # Older installations have the webhook author but no receipt key.
+        if not self.env['connect.message'].sudo().search_count([
             ('message_type', '=', 'WhatsApp'),
             ('from_number', '=', recipient),
-            ('direction', '=', 'incoming')
-        ], order='create_date desc', limit=1)
-        if not last_incoming:
-            debug(self, 'No inbound WhatsApp message from {} found, a template is required.'.format(recipient))
+            ('to_number', '=', self.number),
+            ('direction', '=', 'incoming'),
+            ('message_sid', '!=', False),
+            ('create_date', '>', fields.Datetime.now() - timedelta(hours=24)),
+            '|', ('telnyx_received_id', '!=', False),
+                 ('create_uid', '=', self.env.ref('connect.user_connect_webhook').id),
+        ], limit=1):
             raise ValidationError(
-                '24 hours contact window has been expired. '
-                'Please select a message template to initiate a new contact window.'
-            )
-        if datetime.now() - last_incoming.create_date > timedelta(hours=24):
-            raise ValidationError(
-                '24 hours contact window has been expired. '
-                'Please select a message template to initiate a new contact window.'
-            )
-        debug(self, 'Inbound WhatsApp message within 24 hours found, freeform send allowed.')
+                'No open WhatsApp window for this sender and recipient. Select an approved template.')
 
     def send_whatsapp(self, recipient, body, res_model=None, res_id=None,
                       raise_on_error=True, template=None, template_variables=None):
@@ -237,11 +232,24 @@ class TelnyxWhatsappSender(models.Model):
             connect.message record or False on error when raise_on_error=False
         """
         self.ensure_one()
+        self.check_access('read')
+        messages = self.env['connect.message']
+        messages.check_access('create')
+        messages._telnyx_message_document(res_model, res_id)
         self.env['oduist.license'].check_license('connect', silent=False)
         self.env['connect.telnyx.ai.messaging']._check_manual_sender('whatsapp', self)
-        if not self.number:
-            raise ValidationError('WhatsApp sender has no number configured.')
-        if not template:
+        if not E164.fullmatch(self.number or '') or not isinstance(recipient, str) or not E164.fullmatch(recipient):
+            raise ValidationError('Enter full international WhatsApp numbers.')
+        if template:
+            if (not isinstance(template, models.BaseModel) or template._name != 'connect.telnyx.whatsapp_template'
+                    or len(template) != 1):
+                raise ValidationError('Select one approved WhatsApp template.')
+            template = self.env[template._name].browse(template.id)
+            template.check_access('read')
+            if (not template.exists() or template.status != 'APPROVED' or not template.telnyx_id
+                    or not self.waba_id or template.waba_id != self.waba_id):
+                raise ValidationError('Select an approved template for this WhatsApp Business Account.')
+        else:
             self._check_conversation_window(recipient)
         client = self.env['connect.settings'].get_telnyx_client()
         if template:
@@ -295,27 +303,28 @@ class TelnyxWhatsappSender(models.Model):
             'error_message': getattr(error, 'title', None) if error else False,
             'message_sid': message.id,
         }
-        msg = self.env['connect.message'].sudo().create(msg_vals)
+        msg = messages.with_context({}).sudo().create(msg_vals)
 
         # Post to chatter if relevant
         if res_model and res_id:
-            chatter_message = Markup(f"<div class='d-flex flex-row'>"
-                                     f"<p class='px-1'>{body}</p></div>")
+            chatter_message = Markup("<div class='d-flex flex-row'>"
+                                     "<p class='px-1'>{}</p></div>").format(body or '')
             self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message)
         return msg
 
+    @api.private
     def chatter_post(self, res_model, res_id, author, body):
         try:
             mt_note = self.env.ref('mail.mt_note').id
             obj = self.env[res_model].browse(res_id)
             if hasattr(obj, 'message_post'):
-                chatter = obj.sudo().with_context(mail_create_nosubscribe=True).message_post(
+                chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body,
                     subtype_id=mt_note,
                     message_type='WhatsApp',
                     author_id=author,
                 )
-                self.env['mail.notification'].sudo().create([{
+                self.env['mail.notification'].with_context({}).sudo().create([{
                     'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,

@@ -165,6 +165,9 @@ class TestTelnyxInventory(TelnyxTestCommon):
             'connect.call': ['telnyx_on_call_action', 'on_telnyx_vm_recording_status'],
             'connect.channel': ['telnyx_connect_notify'],
             'connect.recording': ['telnyx_attach_ai_audio'],
+            'connect.message': ['telnyx_client_send'],
+            'connect.telnyx.whatsapp_sender': ['chatter_post'],
+            'connect.telnyx.rcs_agent': ['chatter_post'],
         }
         for model, names in targets.items():
             record = self.env[model].with_user(self.employee.user)

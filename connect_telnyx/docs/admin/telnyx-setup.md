@@ -921,12 +921,18 @@ Sync button on the list views):
 - **WhatsApp Templates** are synced with their Meta approval status.
   New templates (body text with `{{1}}`-style variables) can be created
   in Odoo and submitted for approval with one click.
+  Match the template's **Business Account ID** to the sender before use.
 - Sending: the WhatsApp **Message** button on phone fields, the
   *WhatsApp Reply* action on chatter messages, or the composer wizard.
-  Freeform messages are allowed only within the 24-hour customer
-  window; outside of it an approved template must be selected.
+  Freeform messages require an inbound receipt on the same WhatsApp sender
+  within 24 hours. An entry created by an employee cannot open a window.
+  Outside the window, select an approved template for that sender's account.
 - Incoming WhatsApp messages and delivery reports arrive on the same
   `/telnyx/webhook/message` route (`payload.type = whatsapp`).
+
+For manual messages linked to a document, check the operator's access
+to the document and its chatter. RCS requires edit access. A message
+that would post to an inaccessible document is stopped before submission.
 
 ## RCS
 

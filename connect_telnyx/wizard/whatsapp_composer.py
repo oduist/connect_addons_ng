@@ -102,6 +102,7 @@ class TelnyxWhatsappComposer(models.TransientModel):
 
     def action_send_whatsapp(self):
         self.ensure_one()
+        self.check_access('write')
         if self.sudo().ai_profile_id:
             raise UserError('Use Start WhatsApp with AI for this request.')
         if not self.phone:

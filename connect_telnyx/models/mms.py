@@ -235,10 +235,9 @@ class Message(models.Model):
     @api.model
     def _queue_mms(self, recipient, sender, pooled, text, files, model, record_id):
         self.env['oduist.license'].check_license('connect', silent=False)
-        if model and record_id:
-            self.env[model].browse(record_id).check_access('read')
         profile, base = self._mms_route(recipient, sender, pooled)
         private = profile._private()
+        document = self._telnyx_message_document(model, record_id, post=not private)
         partner = False if private else self.env['res.partner'].get_partner_by_number(recipient).id
         row = self.with_context({}).sudo().create({
             'sender_user': self.env.uid, 'to_number': masked(recipient) if private else recipient,
@@ -250,8 +249,7 @@ class Message(models.Model):
             'telnyx_mms_data': pack(files), 'telnyx_mms_state': 'temporary' if private else 'saved',
             'telnyx_sms_profile_sid': profile.profile_sid, 'telnyx_masked': private, 'telnyx_pooled': pooled,
         })
-        if model and record_id and not private:
-            document = self.env[model].browse(record_id)
+        if document and not private:
             if hasattr(document, 'message_post'):
                 body = Markup('{}<br/><a href="/web#id={}&amp;model=connect.message&amp;view_type=form">'
                               'Open MMS ({} files)</a>').format(text or '', row.id, len(files))

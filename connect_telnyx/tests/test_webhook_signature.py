@@ -566,8 +566,11 @@ class TestTelnyxWebhookSignature(HttpCase):
         agent = self.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
             'name': 'Tool fixture', 'sid': 'tool-http-test', 'enable_contact_tools': True,
             'callback_employee': self.connect_user.id})
+        # A populated upgrade database can already contain our example caller.
+        phones = ('+120255501%02d' % suffix for suffix in range(29, 100))
+        caller = next(phone for phone in phones if not agent._strict_partner_match(phone, self.env.company)[1])
         call = self.env['connect.call'].create({
-            'caller': '+12025550129', 'called': '+12025550119', 'direction': 'incoming',
+            'caller': caller, 'called': '+12025550119', 'direction': 'incoming',
             'status': 'in-progress', 'routing_company_id': self.env.company.id,
             'telnyx_ai_assistant': agent.id})
         leg = self.env['connect.channel'].create({
@@ -649,6 +652,11 @@ class TestTelnyxWebhookSignature(HttpCase):
         self.assertEqual(submit(**{'x-telnyx-call-control-id': 'missing'}).json()['error'], 'voice_call_required')
         self.assertEqual(submit(dict(data, phone=other.phone)).json()['error'], 'caller_mismatch')
         self.assertFalse(leg.call.telnyx_ai_note_keys)
+        duplicate = self.env['res.partner'].create({
+            'name': 'Ambiguous customer', 'phone': party.phone, 'company_id': self.env.company.id})
+        self.assertEqual(submit().json()['error'], 'contact_not_found')
+        self.assertFalse((party | duplicate).mapped('message_ids').filtered(lambda m: data['note'] in (m.body or '')))
+        duplicate.active = False
         self.assertTrue(submit().json()['ok'])
         self.assertTrue(submit(dict(data, phone=party.phone)).json()['ok'])
         self.assertTrue(submit({'note': 'Correction to dimensions'}).json()['ok'])
