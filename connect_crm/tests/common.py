@@ -64,14 +64,6 @@ class ConnectCrmTestCommon(TransactionCase):
         self.Settings.set_param('auto_create_leads_sales_person', self.salesperson.id)
         self.env.flush_all()
 
-    @contextmanager
-    def mock_license_check(self, result=True):
-        with patch.object(
-            type(self.env['oduist.license']),
-            'check_license',
-            return_value=result,
-        ):
-            yield
 
     @contextmanager
     def mock_reload_view(self):

@@ -74,10 +74,3 @@ re-typing it.
 
 Summaries are only posted to records the call is actually linked to. See
 [Recordings & Transcriptions](recordings.md) for how summaries are produced.
-
-## Licensing
-
-Each of these modules is licensed separately from the Connect core. When a
-module's licence is missing or expired, its linking, buttons and summary
-posting stop quietly — calls are still recorded and the rest of Connect keeps
-working.

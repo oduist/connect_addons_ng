@@ -23,7 +23,7 @@ handles their messaging (`message_provider`).
 
 - **Author:** Oduist OÜ
 - **Odoo series:** 18.0 (this branch); the same product ships on 18.0 and 17.0
-- **License:** Business Source License 1.1 (`BUSL-1.1`) — see [`LICENSE`](LICENSE)
+- **License:** Business Source License 1.1 (`BUSL-1.1`) with unrestricted production use and a four-year transition to LGPL-3.0-or-later — see [`LICENSE`](connect/LICENSE)
 - **Documentation:** <https://oduist.github.io/connect_addons_ng/>
 
 ---
@@ -197,4 +197,4 @@ boundary rules, testing, image versioning, and the ADR workflow).
 ---
 
 © Oduist OÜ — licensed under the Business Source License 1.1 (`BUSL-1.1`). See
-[`LICENSE`](LICENSE) for the full terms.
+[`LICENSE`](connect/LICENSE) for the full terms.

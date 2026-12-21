@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect LiveKit',
-    'version': '18.0.1.0.1',
+    'version': '18.0.1.0.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'LiveKit integration for Oduist Connect',
@@ -34,7 +34,6 @@
         ],
     },
     'images': ['static/description/icon.png'],
-    'post_init_hook': 'post_init_hook',
     'installable': True,
     'application': False,
     'license': 'Other proprietary',

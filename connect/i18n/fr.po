@@ -83,11 +83,6 @@ msgid "All Day"
 msgstr "Journée entière"
 
 #. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__all_modules_purchased
-msgid "All Modules Purchased"
-msgstr "Tous les modules achetés"
-
-#. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_call__answered_pbx_user
 msgid "Answered PBX User"
 msgstr "Utilisateur PBX ayant répondu"
@@ -133,11 +128,6 @@ msgid "Avatar"
 msgstr "Avatar"
 
 #. module: connect
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
-msgid "BUY ALL MODULES"
-msgstr "ACHETER TOUS LES MODULES"
-
-#. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_channel__duration_billing
 msgid "Bill Minutes"
 msgstr "Minutes facturées"
@@ -146,11 +136,6 @@ msgstr "Minutes facturées"
 #: model_terms:ir.ui.view,arch_db:connect.view_connect_message_form
 msgid "Body"
 msgstr "Corps"
-
-#. module: connect
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
-msgid "Buy Module"
-msgstr "Acheter le module"
 
 #. module: connect
 #: model:ir.model,name:connect.model_connect_call
@@ -405,7 +390,6 @@ msgstr "Créer un partenaire"
 #: model:ir.model.fields,field_description:connect.field_connect_settings__create_uid
 #: model:ir.model.fields,field_description:connect.field_connect_transfer_wizard__create_uid
 #: model:ir.model.fields,field_description:connect.field_connect_user__create_uid
-#: model:ir.model.fields,field_description:connect.field_oduist_license__create_uid
 msgid "Created by"
 msgstr "Créé par"
 
@@ -422,7 +406,6 @@ msgstr "Créé par"
 #: model:ir.model.fields,field_description:connect.field_connect_settings__create_date
 #: model:ir.model.fields,field_description:connect.field_connect_transfer_wizard__create_date
 #: model:ir.model.fields,field_description:connect.field_connect_user__create_date
-#: model:ir.model.fields,field_description:connect.field_oduist_license__create_date
 msgid "Created on"
 msgstr "Créé le"
 
@@ -500,7 +483,6 @@ msgstr "Affichage de la direction"
 #: model:ir.model.fields,field_description:connect.field_connect_settings__display_name
 #: model:ir.model.fields,field_description:connect.field_connect_transfer_wizard__display_name
 #: model:ir.model.fields,field_description:connect.field_connect_user__display_name
-#: model:ir.model.fields,field_description:connect.field_oduist_license__display_name
 msgid "Display Name"
 msgstr "Nom d'affichage"
 
@@ -531,16 +513,6 @@ msgstr "Durée et utilisateurs"
 #: model:ir.model.fields,field_description:connect.field_connect_recording__duration_human
 msgid "Duration Human"
 msgstr "Durée lisible"
-
-#. module: connect
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
-msgid "Email for notifications"
-msgstr "E-mail pour les notifications"
-
-#. module: connect
-#: model:ir.model.fields,help:connect.field_oduist_license__subscribe_email
-msgid "Email for subscription notifications"
-msgstr "E-mail pour les notifications d'abonnement"
 
 #. module: connect
 #: model:ir.model.fields.selection,name:connect.selection__connect_settings__number_search_operation__=
@@ -674,7 +646,6 @@ msgstr "A un message"
 #: model:ir.model.fields,field_description:connect.field_connect_settings__id
 #: model:ir.model.fields,field_description:connect.field_connect_transfer_wizard__id
 #: model:ir.model.fields,field_description:connect.field_connect_user__id
-#: model:ir.model.fields,field_description:connect.field_oduist_license__id
 msgid "ID"
 msgstr "ID"
 
@@ -724,21 +695,9 @@ msgid "Incoming"
 msgstr "Entrant"
 
 #. module: connect
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
 #: model_terms:ir.ui.view,arch_db:connect.view_connect_recording_form
 msgid "Info"
 msgstr "Infos"
-
-#. module: connect
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
-msgid "Installed"
-msgstr "Installé"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_connect_settings__instance_uid
-#: model:ir.model.fields,field_description:connect.field_oduist_license__instance_uid
-msgid "Instance UID"
-msgstr "UID de l'instance"
 
 #. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_call__message_is_follower
@@ -753,11 +712,6 @@ msgid ""
 "JSON of the record the last click-to-call was started from (model, id, "
 "number, time), until the outgoing call claims it."
 msgstr "JSON de l'enregistrement depuis lequel le dernier clic-pour-appeler a été lancé (modèle, id, numéro, date), jusqu'à ce que l'appel sortant le prenne en charge."
-
-#. module: connect
-#: model:ir.model.fields,help:connect.field_oduist_license__license_token
-msgid "JWT license token from oduist.com. Leave empty to use 30-day trial."
-msgstr "Jeton de licence JWT de oduist.com. Laisser vide pour utiliser l'essai de 30 jours."
 
 #. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_user__language
@@ -777,7 +731,6 @@ msgstr "Langue"
 #: model:ir.model.fields,field_description:connect.field_connect_settings__write_uid
 #: model:ir.model.fields,field_description:connect.field_connect_transfer_wizard__write_uid
 #: model:ir.model.fields,field_description:connect.field_connect_user__write_uid
-#: model:ir.model.fields,field_description:connect.field_oduist_license__write_uid
 msgid "Last Updated by"
 msgstr "Mis à jour par"
 
@@ -794,36 +747,8 @@ msgstr "Mis à jour par"
 #: model:ir.model.fields,field_description:connect.field_connect_settings__write_date
 #: model:ir.model.fields,field_description:connect.field_connect_transfer_wizard__write_date
 #: model:ir.model.fields,field_description:connect.field_connect_user__write_date
-#: model:ir.model.fields,field_description:connect.field_oduist_license__write_date
 msgid "Last Updated on"
 msgstr "Mis à jour le"
-
-#. module: connect
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
-msgid "Latest"
-msgstr "Dernier"
-
-#. module: connect
-#: model:ir.actions.server,name:connect.oduist_license_action
-#: model:ir.ui.menu,name:connect.license_menu
-msgid "License"
-msgstr "Licence"
-
-#. module: connect
-#: model:ir.model,name:connect.model_oduist_license
-msgid "License Configuration"
-msgstr "Configuration de la licence"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_ir_module_module__oduist_license_status
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
-msgid "License Status"
-msgstr "Statut de la licence"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__license_token
-msgid "License Token"
-msgstr "Jeton de licence"
 
 #. module: connect
 #: model:ir.model.fields.selection,name:connect.selection__connect_settings__number_search_operation__like
@@ -931,19 +856,8 @@ msgstr "Modèle"
 
 #. module: connect
 #: model:ir.model,name:connect.model_ir_module_module
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
 msgid "Module"
 msgstr "Module"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_ir_module_module__oduist_module_price
-msgid "Module Price"
-msgstr "Prix du module"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_ir_module_module__oduist_module_purchased
-msgid "Module Purchased"
-msgstr "Module acheté"
 
 #. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_call__my_activity_date_deadline
@@ -960,7 +874,6 @@ msgstr "Échéance de mon activité"
 #: model:ir.model.fields,field_description:connect.field_connect_schedule_special_day__name
 #: model:ir.model.fields,field_description:connect.field_connect_settings__name
 #: model:ir.model.fields,field_description:connect.field_connect_user__name
-#: model:ir.model.fields,field_description:connect.field_oduist_license__name
 msgid "Name"
 msgstr "Nom"
 
@@ -1045,11 +958,6 @@ msgstr "URL d'Odoo"
 #: model:ir.model.fields,field_description:connect.field_connect_user__user
 msgid "Odoo User"
 msgstr "Utilisateur Odoo"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__oduist_modules
-msgid "Oduist Modules"
-msgstr "Modules Oduist"
 
 #. module: connect
 #: model:ir.model.fields.selection,name:connect.selection__connect_channel__recording_state__off
@@ -1177,7 +1085,6 @@ msgstr "Aperçu"
 
 #. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_recording__price
-#: model:ir.model.fields,field_description:connect.field_ir_module_module__oduist_module_show_price
 msgid "Price"
 msgstr "Prix"
 
@@ -1237,21 +1144,6 @@ msgstr "Rediffuser les enregistrements avec l'authentification de l'utilisateur 
 #: model_terms:ir.ui.view,arch_db:connect.view_connect_call_tree
 msgid "Rec"
 msgstr "Enr."
-
-#. module: connect
-#: model:ir.model.fields,help:connect.field_oduist_license__subscribe_to_security_alerts
-msgid ""
-"Receive immediate notifications regarding critical security vulnerabilities "
-"or urgent issues with your installed modules."
-msgstr "Recevez des notifications immédiates concernant les vulnérabilités de sécurité critiques ou les problèmes urgents liés à vos modules installés."
-
-#. module: connect
-#: model:ir.model.fields,help:connect.field_oduist_license__subscribe_to_onboarding
-msgid ""
-"Receive step-by-step guidance for system setup. Usage data is analyzed to "
-"provide relevant tips and streamline your configuration process based on "
-"active features."
-msgstr "Recevez des conseils pas à pas pour la configuration du système. Les données d'utilisation sont analysées afin de fournir des astuces pertinentes et de simplifier votre processus de configuration en fonction des fonctionnalités actives."
 
 #. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_user__record_calls
@@ -1332,16 +1224,6 @@ msgstr "Enregistrer le résumé"
 #: model:ir.model.fields,help:connect.field_connect_settings__register_summary
 msgid "Register summary at partner of reference chat."
 msgstr "Enregistrer le résumé sur le partenaire du chat de référence."
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__registration_number
-msgid "Registration Number"
-msgstr "Numéro d'enregistrement"
-
-#. module: connect
-#: model:ir.model.fields,help:connect.field_oduist_license__registration_number
-msgid "Registration number from license server"
-msgstr "Numéro d'enregistrement du serveur de licences"
 
 #. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_message__res_id
@@ -1479,13 +1361,6 @@ msgid ""
 msgstr "Statut basé sur les activités\nEn retard : la date d'échéance est déjà dépassée\nAujourd'hui : la date d'activité est aujourd'hui\nPlanifiée : activités futures"
 
 #. module: connect
-#: model:ir.model.fields,help:connect.field_oduist_license__subscribe_to_updates
-msgid ""
-"Stay updated on new features, product releases, and the latest AI "
-"advancements within the Odoo ecosystem."
-msgstr "Restez informé des nouvelles fonctionnalités, des sorties de produits et des dernières avancées en IA dans l'écosystème Odoo."
-
-#. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_schedule_slot__stop
 msgid "Stop"
 msgstr "Fin"
@@ -1494,26 +1369,6 @@ msgstr "Fin"
 #: model:ir.model.fields.selection,name:connect.selection__connect_channel__recording_state__stopping
 msgid "Stopping"
 msgstr "Arrêt"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__subscribe_email
-msgid "Subscribe Email"
-msgstr "E-mail d'abonnement"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__subscribe_to_security_alerts
-msgid "Subscribe to Critical Security Alerts"
-msgstr "S'abonner aux alertes de sécurité critiques"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__subscribe_to_onboarding
-msgid "Subscribe to Personalized Onboarding Support"
-msgstr "S'abonner à l'assistance d'intégration personnalisée"
-
-#. module: connect
-#: model:ir.model.fields,field_description:connect.field_oduist_license__subscribe_to_updates
-msgid "Subscribe to Product News & AI Tips and Tricks"
-msgstr "S'abonner aux actualités produit et aux astuces IA"
 
 #. module: connect
 #: model:ir.model.fields,field_description:connect.field_connect_call__summary
@@ -1671,16 +1526,6 @@ msgstr "Type"
 #: model:ir.model.fields,help:connect.field_connect_recording__activity_exception_decoration
 msgid "Type of the exception activity on record."
 msgstr "Type d'activité d'exception enregistrée."
-
-#. module: connect
-#: model_terms:ir.ui.view,arch_db:connect.oduist_license_form
-msgid "UPDATE LICENSE / PRICING"
-msgstr "METTRE À JOUR LA LICENCE / LES TARIFS"
-
-#. module: connect
-#: model:ir.model.fields,help:connect.field_oduist_license__instance_uid
-msgid "Unique identifier for this Odoo instance"
-msgstr "Identifiant unique de cette instance Odoo"
 
 #. module: connect
 #: model:ir.model.fields,help:connect.field_mail_mail__message_type

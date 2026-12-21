@@ -21,7 +21,7 @@ class TestProcessEvent(ConnectSaleTestCommon):
             partner=self.partner.id,
         )
         channel.status = 'completed'
-        with self.mock_license_check(True), self.mock_connect_reload_view(), \
+        with self.mock_connect_reload_view(), \
                 patch.object(type(self.Call), 'register_call_post_message') as post:
             call_id = self.Call.process_call_event(channel)
         self.assertTrue(call_id)

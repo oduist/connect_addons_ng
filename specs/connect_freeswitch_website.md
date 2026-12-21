@@ -8,7 +8,7 @@
 - **Depends:** `connect_freeswitch`, `website`
 - **Application:** False
 - **Auto-install:** False (explicit opt-in: it adds public endpoints)
-- **License:** Proprietary
+- **License:** Business Source License 1.1
 
 ## Overview
 

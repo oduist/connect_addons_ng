@@ -26,7 +26,7 @@ several at once.
 From `__manifest__.py`:
 
 - **`connect`** — the Oduist Connect telephony core (call ledger, settings,
-  OpenAI transcription/summary, licensing).
+  OpenAI transcription/summary).
 - **`helpdesk`** — Odoo Helpdesk (Enterprise). The module is not usable on
   Community, where the Helpdesk app is unavailable.
 
@@ -40,11 +40,6 @@ settings to existing apps rather than its own top-level menu.
   created.
 - The Odoo **Helpdesk** application installed, with at least one team and the
   stages you intend to use.
-- A valid Oduist Connect Helpdesk license. Every runtime hook
-  (phone matching, auto-create, summary posting, the **Ticket** button) is
-  gated on `oduist.license.check_license('connect_helpdesk')`; without an active
-  license these behaviours are skipped and the **Ticket** button raises
-  *"Connect Helpdesk license is not activated!"*.
 
 ## Guide contents
 

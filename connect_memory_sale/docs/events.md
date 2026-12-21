@@ -2,7 +2,7 @@
 
 Each capture path builds an event envelope with
 `connect.memory.sale.mixin._memory_sale_build(...)` and enqueues it via
-`connect.memory.mixin._memory_emit(envelope, module="connect_memory_sale")`. The
+`connect.memory.mixin._memory_emit(envelope)`. The
 envelope schema (`event_version`, `occurred_at`, `actor`, `text`, `facts`,
 `data`, `tags`, `sensitivity`, `dedup_key`, `content_hash`) is defined by
 `connect_memory`. Every event here uses `sensitivity="financial"` and a `scope`
@@ -95,6 +95,6 @@ Lateness is computed from the reconcile's `max_date` versus the invoice's
 !!! tip "Troubleshooting missing events"
     If an expected event never reaches the outbox, check, in order: the Memory
     master switch is on; the partner is **external** (not an internal user, not
-    one of your own companies); the `connect_memory_sale` license is valid; and
+    one of your own companies); and
     the module logger `connect_memory_sale` for a swallowed capture exception
     (e.g. `memory_sale: sale write capture failed`).

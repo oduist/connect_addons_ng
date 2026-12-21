@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -117,7 +115,7 @@ class TestCall(ConnectTestCommon):
             technical_direction='inbound',
             status='ringing',
         )
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             call_id = self.env['connect.call'].process_call_event(channel)
         self.assertTrue(call_id)
         self.assertTrue(channel.call)
@@ -125,8 +123,7 @@ class TestCall(ConnectTestCommon):
 
     def test_process_call_event_no_channel(self):
         """Test process_call_event returns False with no channel."""
-        with self.mock_license_check():
-            result = self.env['connect.call'].process_call_event(None)
+        result = self.env['connect.call'].process_call_event(None)
         self.assertFalse(result)
 
     def test_process_call_event_links_parent(self):
@@ -136,7 +133,7 @@ class TestCall(ConnectTestCommon):
             technical_direction='inbound',
             status='ringing',
         )
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(parent)
 
         child = self._create_channel(
@@ -146,7 +143,7 @@ class TestCall(ConnectTestCommon):
             parent_channel=parent.id,
         )
         child.parent_channel = parent
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(child)
         self.assertEqual(child.call.id, parent.call.id)
 
@@ -154,7 +151,7 @@ class TestCall(ConnectTestCommon):
         """Test error data is stored on the call."""
         channel = self._create_channel('err1', technical_direction='inbound', status='failed')
         error = {'error_code': '404', 'error_message': 'Not found'}
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             self.env['connect.call'].process_call_event(channel, error_data=error)
         self.assertTrue(channel.call.has_error)
         self.assertEqual(channel.call.error_code, '404')
@@ -191,7 +188,7 @@ class TestCall(ConnectTestCommon):
         child = self._create_channel('answered', status='completed',
                                      parent_channel=parent.id, called_pbx_user=agent.id)
         canceled = self._create_channel('canceled', status='canceled', parent_channel=parent.id)
-        with self.mock_license_check(), self.mock_connect_reload_view():
+        with self.mock_connect_reload_view():
             for leg in (parent, child, canceled):
                 self.env['connect.call'].process_call_event(leg)
         self.assertEqual(parent.call.status, 'completed')

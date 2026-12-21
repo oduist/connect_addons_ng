@@ -9,7 +9,6 @@ class Recording(models.Model):
 
     @api.depends('call.task', 'call.project')
     def _compute_project_links(self):
-        enabled = self.env['oduist.license'].check_license('connect_project', silent=True)
         for rec in self:
-            rec.task = rec.call.task if enabled else False
-            rec.project = rec.call.project if enabled and not rec.task else False
+            rec.task = rec.call.task
+            rec.project = rec.call.project if not rec.task else False

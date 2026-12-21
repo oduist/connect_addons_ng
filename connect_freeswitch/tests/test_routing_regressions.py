@@ -51,14 +51,13 @@ class TestRoutingRegressions(FsTestCommon):
             {'name': name, 'connect_user_id': caller.id, 'auth_user': name, 'originate_ring': ring}
             for name, ring in [('fs_desk', True), ('fs_spare', False)]
         ])
-        with patch.object(type(self.env['oduist.license']), 'check_license', return_value=True):
-            for number in ('9851', '9852'):
-                self.settings.with_user(owner).originate_call(number)
-                command, args = self.api.call_args[0]
-                self.assertEqual(command, 'originate')
-                self.assertIn('user/fs_ep+%d+@pbx.example' % selected.id, args)
-                self.assertNotIn('user/fs_ep+%d+' % excluded.id, args)
-                self.assertTrue(args.endswith(' %s XML default' % number))
+        for number in ('9851', '9852'):
+            self.settings.with_user(owner).originate_call(number)
+            command, args = self.api.call_args[0]
+            self.assertEqual(command, 'originate')
+            self.assertIn('user/fs_ep+%d+@pbx.example' % selected.id, args)
+            self.assertNotIn('user/fs_ep+%d+' % excluded.id, args)
+            self.assertTrue(args.endswith(' %s XML default' % number))
 
     def test_did_and_ivr_handles_with_escaped_values(self):
         target = self.extens.create({'number': '9853'})
