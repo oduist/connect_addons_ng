@@ -23,6 +23,7 @@ class TestElevenlabsCall(TransactionCase):
         })
 
         self.assertEqual(call.direction, 'incoming')
+        self.assertEqual(call.elevenlabs_call_sid, 'CAelevenlabsincoming')
 
     def _post_call_payload(self, conversation_id, dynamic_variables=None,
                            call_sid='CAelevenlabsincoming'):

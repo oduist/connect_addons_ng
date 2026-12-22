@@ -1,0 +1,20 @@
+<odoo>
+    <record id="action_reception_product" model="ir.actions.server">
+        <field name="name">Prepare ElevenLabs Reception listing</field>
+        <field name="model_id" ref="product.model_product_product"/>
+        <field name="binding_model_id" ref="product.model_product_product"/>
+        <field name="binding_view_types">form</field>
+        <field name="group_ids" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = record.action_elevenlabs_reception()</field>
+    </record>
+    <record id="action_reception_template" model="ir.actions.server">
+        <field name="name">Prepare ElevenLabs Reception listing</field>
+        <field name="model_id" ref="product.model_product_template"/>
+        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="binding_view_types">form</field>
+        <field name="group_ids" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = record.action_elevenlabs_reception()</field>
+    </record>
+</odoo>

@@ -1,11 +1,11 @@
-import base64
-import io
-import logging
+from urllib.parse import urlsplit
 
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 
-logger = logging.getLogger(__name__)
+from ..api.client import ProviderError
+from .conversation import display
+from .settings import ADMIN, notice
 
 
 class ElevenlabsKnowledge(models.Model):
@@ -13,8 +13,8 @@ class ElevenlabsKnowledge(models.Model):
     _description = 'ElevenLabs Knowledge Base Document'
 
     name = fields.Char(required=True)
-    knowledge_id = fields.Char(copy=False)
-    document_type = fields.Selection(selection=[('url', 'URL'), ('file', 'File'), ('text', 'Text')], required=True,
+    knowledge_id = fields.Char(copy=False, readonly=True, index=True)
+    document_type = fields.Selection(selection=[('url', 'URL'), ('file', 'File'), ('text', 'Text'), ('folder', 'Folder')], required=True,
                                      default='url')
     file_name = fields.Char()
     file = fields.Binary(attachment=True)
@@ -26,14 +26,26 @@ class ElevenlabsKnowledge(models.Model):
     created_at = fields.Datetime(readonly=True, copy=False)
     updated_at = fields.Datetime(readonly=True, copy=False)
     document_size = fields.Integer(readonly=True, copy=False, help="Size of the document in bytes")
-    force_delete = fields.Boolean(default=False, copy=False, help="Force delete even if used by agents")
-
+    parent_id = fields.Many2one('connect.elevenlabs_knowledge', string='Folder', ondelete='set null')
+    remote_name = fields.Char(readonly=True, copy=False)
+    dependencies = fields.Text(readonly=True, copy=False, groups=ADMIN)
+    rag_model = fields.Selection([
+        ('multilingual_e5_large_instruct', 'Multilingual E5 Large'),
+        ('e5_mistral_7b_instruct', 'E5 Mistral 7B'),
+    ], default='multilingual_e5_large_instruct', groups=ADMIN)
+    rag_info = fields.Text(readonly=True, copy=False, groups=ADMIN)
+    crawl_id = fields.Char(readonly=True, copy=False, groups=ADMIN)
+    crawl_info = fields.Text(readonly=True, copy=False, groups=ADMIN)
+    crawl_depth = fields.Integer(default=1, groups=ADMIN)
+    crawl_pages = fields.Integer(default=10, groups=ADMIN)
+    auto_sync = fields.Boolean(groups=ADMIN)
+    sync_days = fields.Integer(default=7, groups=ADMIN)
     # Status tracking
     state = fields.Selection([
         ('draft', 'Draft'),
         ('creating', 'Creating'),
         ('active', 'Active'),
-        ('error', 'Error')
+        ('error', 'Error'), ('unknown', 'Check remote outcome')
     ], default='draft', readonly=True, copy=False)
     error_message = fields.Text(readonly=True, copy=False)
 
@@ -58,193 +70,197 @@ class ElevenlabsKnowledge(models.Model):
         for knowledge in self:
             if not knowledge.file_name or isinstance(knowledge.file_name, bool):
                 continue
-            if not knowledge.file_name.endswith(allowed):
+            if not knowledge.file_name.lower().endswith(allowed):
                 raise ValidationError('Invalid file type. Allowed formats: .epub, .pdf, .docx, .txt, .html and .md')
 
-    @api.model_create_multi
-    def create(self, vals_list):
-        res = super().create(vals_list)
-        for rec in res:
-            if not self.env.context.get('skip_elevenlabs'):
-                rec._create_elevenlabs_knowledge_base()
-        return res
-
-    def _check_document_access(self, operation):
-        if release.version_info[0] >= 18:
-            self.check_access(operation)
-        else:
-            self.check_access_rights(operation)
-            self.check_access_rule(operation)
+    @api.constrains('parent_id')
+    def _check_folder(self):
+        for rec in self:
+            seen = set()
+            parent = rec
+            while parent:
+                if parent.id in seen:
+                    raise ValidationError('A folder cannot contain itself.')
+                seen.add(parent.id)
+                parent = parent.parent_id
+                if parent and parent.document_type != 'folder':
+                    raise ValidationError('Select a folder as parent.')
 
     def write(self, vals):
-        self._check_document_access('write')
-        if {'document_type', 'file', 'file_name', 'url', 'text'} & vals.keys():
-            if any(self.mapped('knowledge_id')):
-                raise ValidationError(
-                    'Create a new document to replace the content of a linked document.')
-        sync = not self.env.context.get('skip_elevenlabs')
-        previous = {doc.id: doc.agent_ids for doc in self} if sync and 'agent_ids' in vals else {}
-        result = super().write(vals)
-        affected = self.env['connect.elevenlabs_agent']
-        for doc in self:
-            if sync and 'name' in vals and doc.knowledge_id and doc.state == 'active':
-                doc._update_document_name(vals['name'])
-            if doc.id in previous:
-                affected |= (doc.agent_ids - previous[doc.id]) | (previous[doc.id] - doc.agent_ids)
-        for agent in affected:
-            agent.with_context(sync_knowledge_links=True).update_elevenlabs_agent()
-        return result
+        if {'document_type', 'file', 'file_name', 'url', 'text'} & vals.keys() and any(self.mapped('knowledge_id')):
+            raise ValidationError('Create a copy to replace linked content.')
+        return super().write(vals)
 
-    def unlink(self):
-        self._check_document_access('unlink')
-        for rec in self:
-            rec._delete_elevenlabs_knowledge_base()
-        return super().unlink()
-
-    def _create_elevenlabs_knowledge_base(self):
-        """Create knowledge base document with enhanced error handling"""
+    def _client(self, owned=False):
         self.ensure_one()
-        if self.knowledge_id:
-            raise ValidationError('This document already exists in ElevenLabs.')
-        self.write({'state': 'creating', 'error_message': False})
+        settings = self.env['connect.settings']
+        settings._check_elevenlabs_admin()
+        self.check_access('write')
+        if owned and not settings._elevenlabs_owned('document', self.knowledge_id):
+            raise ValidationError('Only locally created documents can be modified remotely.')
+        return settings._elevenlabs_api()
 
+    def _folder(self):
+        if self.parent_id and not self.parent_id.knowledge_id:
+            raise ValidationError('Upload the parent folder first.')
+        return self.parent_id.knowledge_id or None
+
+    def _public_url(self):
+        url = urlsplit(self.url or '')
+        if url.scheme not in ('http', 'https') or not url.hostname or url.username or url.password:
+            raise ValidationError('Use a public website URL without credentials.')
+        return self.url
+
+    def _sync_options(self):
+        return {'enable_auto_sync': self.auto_sync, 'minimum_frequency_days': self.sync_days if self.auto_sync else None}
+
+    def action_upload(self):
+        client = self._client()
+        if self.knowledge_id or self.state == 'unknown':
+            raise ValidationError('Check the existing resource before uploading another copy.')
+        body = {'name': self.name, 'parent_folder_id': self._folder()}
+        operation = 'create_%s_document_route' % self.document_type
+        if self.document_type == 'folder':
+            operation = 'create_folder_route'
+            body.update(self._sync_options())
+        elif self.document_type == 'url':
+            body.update(url=self._public_url(), **self._sync_options())
+        elif self.document_type == 'text':
+            if not self.text:
+                raise ValidationError('Enter the document text.')
+            body['text'] = self.text
+        else:
+            body['file'] = {'filename': self.file_name, 'data': self.with_context(bin_size=False).file}
         try:
-            client = self.env['connect.settings'].get_elevenlabs_client()
-            if self.document_type == 'url':
-                knowledge_base = client.conversational_ai.knowledge_base.documents.create_from_url(
-                    name=self.name,
-                    url=self.url,
-                )
-            elif self.document_type == 'text':
-                knowledge_base = client.conversational_ai.knowledge_base.documents.create_from_text(
-                    name=self.name,
-                    text=self.text
-                )
-            else:
-                file_bytes = base64.b64decode(self.file)
-                file = io.BytesIO(file_bytes)
-                file.name = self.file_name
-                knowledge_base = client.conversational_ai.knowledge_base.documents.create_from_file(
-                    name=self.name,
-                    file=file
-                )
+            result = client.request(operation, body=body)
+        except ProviderError as error:
+            self.write({'state': 'unknown' if error.uncertain else 'error', 'error_message': str(error)})
+            return notice(str(error), 'warning')
+        self.write({'state': 'active', 'knowledge_id': result['id'], 'error_message': False,
+                    'remote_name': self.name, 'created_at': fields.Datetime.now()})
+        self.env['connect.settings']._elevenlabs_owned('document', self.knowledge_id, add=True)
+        return notice('Document uploaded. Publish the agent to activate its links.')
 
-            if knowledge_base:
-                self.with_context(skip_elevenlabs=True).write({
-                    'knowledge_id': knowledge_base.id,
-                    'state': 'active',
-                    'created_at': fields.Datetime.now(),
-                    'updated_at': fields.Datetime.now()
-                })
-                logger.info('Created ElevenLabs knowledge document %s', knowledge_base.id)
-            else:
-                self.write({'state': 'error', 'error_message': 'Failed to create document - no response from API'})
-                return False
+    def action_update(self):
+        client = self._client(owned=True)
+        body = {'name': self.name}
+        if self.document_type in ('url', 'folder'):
+            body.update(self._sync_options())
+        client.request('update_document_route', {'documentation_id': self.knowledge_id}, body=body)
+        self.write({'remote_name': self.name, 'updated_at': fields.Datetime.now()})
+        return notice('Remote document updated.')
 
-        except Exception as e:
-            error_msg = f'Error creating knowledge base document: {str(e)}'
-            logger.error(error_msg)
-            self.write({'state': 'error', 'error_message': error_msg})
-            return False
+    def action_refresh_url(self):
+        self._client(owned=True).request('refresh_url_document_route', {'documentation_id': self.knowledge_id})
+        return notice('URL refresh requested.')
 
-        # Creation succeeded. An agent update failure must never send Retry
-        # Creation back to ElevenLabs for a duplicate document.
-        for agent in self.agent_ids:
-            try:
-                agent.update_elevenlabs_agent()
-            except Exception:
-                logger.warning('Could not link knowledge to agent %s', agent.id, exc_info=True)
-                self.error_message = 'Document uploaded. Sync the linked agents again.'
+    def action_move(self):
+        self._client(owned=True).request('post_knowledge_base_move_route', {'document_id': self.knowledge_id},
+                                         body={'move_to': self._folder()})
+        return notice('Remote folder updated.')
+
+    def action_crawl(self):
+        client = self._client()
+        if self.crawl_id or self.state == 'unknown':
+            raise ValidationError('Check the existing crawl first.')
+        try:
+            result = client.request('create_crawl_job_route', body={
+                'url': self._public_url(), 'max_depth': self.crawl_depth, 'max_pages': self.crawl_pages,
+                'parent_folder_id': self._folder(), **self._sync_options(),
+            })
+        except ProviderError as error:
+            if not error.uncertain:
+                raise
+            self.write({'state': 'unknown', 'error_message': str(error)})
+            return notice(str(error), 'warning')
+        self.write({'crawl_id': result['id'], 'crawl_info': display(result)})
+        self.env['connect.settings']._elevenlabs_owned('crawl', self.crawl_id, add=True)
+        return notice('Crawl submitted.')
+
+    def action_crawl_status(self):
+        result = self._client().request('get_crawl_job_route', {'crawl_job_id': self.crawl_id})
+        self.crawl_info = display(result)
         return True
 
-    def _delete_elevenlabs_knowledge_base(self):
-        """Delete knowledge base document with enhanced error handling and force option"""
-        if self.knowledge_id:
-            try:
-                client = self.env['connect.settings'].get_elevenlabs_client()
-                client.conversational_ai.knowledge_base.documents.delete(
-                    documentation_id=self.knowledge_id,
-                    force=self.force_delete
-                )
-                logger.info(f'Successfully deleted knowledge base document: {self.name} (ID: {self.knowledge_id})')
-            except Exception as e:
-                if getattr(e, 'status_code', None) == 404:
-                    return
-                raise ValidationError(f'Could not delete the ElevenLabs document: {e}') from e
+    def action_cancel_crawl(self):
+        if not self.env['connect.settings']._elevenlabs_owned('crawl', self.crawl_id):
+            raise ValidationError('Select a crawl started from this database.')
+        self._client().request('cancel_crawl_job_route', {'crawl_job_id': self.crawl_id})
+        return notice('Crawl cancellation requested.')
 
-    def _update_document_name(self, new_name):
-        """Update the document name using the latest API"""
-        if not self.knowledge_id:
-            raise ValidationError('Cannot update document: not yet created in ElevenLabs')
+    def action_index(self):
+        result = self._client().request('rag_index_status', {'documentation_id': self.knowledge_id},
+                                        body={'model': self.rag_model})
+        self.rag_info = display(result)
+        return True
 
-        try:
-            client = self.env['connect.settings'].get_elevenlabs_client()
-            client.conversational_ai.knowledge_base.documents.update(
-                documentation_id=self.knowledge_id,
-                name=new_name
-            )
-            self.with_context(skip_elevenlabs=True).write({
-                'updated_at': fields.Datetime.now()
-            })
-            logger.info(f'Successfully updated document name to: {new_name} (ID: {self.knowledge_id})')
-            return True
+    def action_indexes(self):
+        result = self._client().request('get_rag_indexes', {'documentation_id': self.knowledge_id})
+        self.rag_info = display(result['indexes'])
+        return True
 
-        except Exception as e:
-            error_msg = f'Error updating document name: {str(e)}'
-            logger.error(error_msg)
-            raise ValidationError(error_msg)
+    def _dependencies(self, client):
+        return list(client.pages('get_knowledge_base_dependent_agents', 'agents',
+                                 path={'documentation_id': self.knowledge_id}, query={'dependent_type': 'all'}))
+
+    def action_dependencies(self):
+        deps = self._dependencies(self._client())
+        self.dependencies = '\n'.join(row.get('name') or row.get('id') or 'Restricted agent' for row in deps)
+        if not deps:
+            self.dependencies = 'No dependent agents'
+        return True
+
+    def action_delete_remote(self):
+        client = self._client(owned=True)
+        if self.agent_ids or self._dependencies(client):
+            raise ValidationError('Remove local and remote dependencies before deleting this document.')
+        if self.document_type == 'folder':
+            children = client.request('get_knowledge_base_list_route', query={
+                'parent_folder_id': self.knowledge_id, 'page_size': 1})
+            if children['documents']:
+                raise ValidationError('Move the contents before deleting a folder.')
+        client.request('delete_knowledge_base_document', {'documentation_id': self.knowledge_id})
+        self.env['connect.settings']._elevenlabs_owned('document', self.knowledge_id, remove=True)
+        self.write({'state': 'draft', 'knowledge_id': False, 'remote_name': False, 'dependencies': False})
+        return notice('Remote document removed. Local draft retained.')
 
     @api.model
-    def sync_with_elevenlabs(self, page_size=30, search_term=None):
-        """Sync local records with ElevenLabs knowledge base using the list API"""
-        self._check_document_access('create')
-        self._check_document_access('write')
-        api = self.env['connect.settings'].get_elevenlabs_client().conversational_ai.knowledge_base
-        synced_count = total = 0
-        cursor = None
-        seen = set()
-        while True:
-            response = api.list(page_size=page_size, search=search_term,
-                                show_only_owned_documents=True, cursor=cursor)
-            for doc in response.documents:
-                if doc.type not in ('file', 'url', 'text'):
-                    continue
-                total += 1
-                existing = self.search([('knowledge_id', '=', doc.id)], limit=1)
-                vals = {
-                    'name': doc.name,
-                    'document_size': doc.metadata.size_bytes,
-                    'updated_at': fields.Datetime.now(),
-                    'state': 'active',
-                    'error_message': False,
-                }
-                if existing:
-                    # Repair the type of legacy imports without sending content.
-                    existing._check_document_access('write')
-                    super(ElevenlabsKnowledge, existing).write(dict(vals, document_type=doc.type))
-                else:
-                    self.with_context(skip_elevenlabs=True).create(dict(
-                        vals, knowledge_id=doc.id, document_type=doc.type,
-                        created_at=fields.Datetime.now(),
-                        url=getattr(doc, 'url', False),
-                    ))
-                    synced_count += 1
-            if not response.has_more:
-                break
-            cursor = response.next_cursor
-            if not cursor or cursor in seen:
-                raise ValidationError('ElevenLabs did not return a new page cursor.')
-            seen.add(cursor)
-        return {'synced_count': synced_count, 'total_found': total}
-
-    def action_retry_creation(self):
-        """Retry creating the knowledge base document"""
-        if self.state == 'error':
-            return self._create_elevenlabs_knowledge_base()
-        else:
-            raise ValidationError('Document is not in error state')
-
-
+    def sync_with_elevenlabs(self, page_size=100, search_term=None):
+        self.env['connect.settings']._check_elevenlabs_admin()
+        self.check_access('create')
+        self.check_access('write')
+        client = self.env['connect.settings']._elevenlabs_api()
+        known = {doc.knowledge_id: doc for doc in self.search([('knowledge_id', '!=', False)])}
+        query = {'page_size': page_size, 'show_only_owned_documents': False}
+        if search_term:
+            query['search'] = search_term
+        created = total = 0
+        parents = {}
+        for item in client.pages('get_knowledge_base_list_route', 'documents', query=query):
+            uid, kind = item['id'], item['type']
+            if kind not in ('text', 'url', 'file', 'folder'):
+                continue
+            total += 1
+            doc = known.get(uid)
+            vals = {
+                'remote_name': item['name'], 'document_type': kind,
+                'document_size': (item.get('metadata') or {}).get('size_bytes') or 0,
+                'updated_at': fields.Datetime.now(), 'state': 'active', 'error_message': False,
+            }
+            if not doc or not doc.remote_name or doc.name == doc.remote_name:
+                vals['name'] = item['name']
+            if doc:
+                super(ElevenlabsKnowledge, doc).write(vals)
+            else:
+                created += 1
+                known[uid] = self.create(dict(vals, knowledge_id=uid, created_at=fields.Datetime.now(),
+                                              url=item.get('url') or False))
+            if 'folder_parent_id' in item:
+                parents[uid] = item['folder_parent_id']
+        for uid, parent in parents.items():
+            if not parent or parent in known:
+                known[uid].parent_id = known[parent] if parent else False
+        return {'synced_count': created, 'total_found': total}
 
     def action_view_agents(self):
         """Action to view agents using this knowledge base document"""
@@ -274,10 +290,8 @@ class ElevenlabsKnowledge(models.Model):
 
         if self.id not in agent.knowledge_base.ids:
             agent.add_knowledge_documents(self.id)
-            logger.info(f'Added knowledge document "{self.name}" to agent "{agent.name}"')
             return True
 
-        logger.info(f'Knowledge document "{self.name}" already linked to agent "{agent.name}"')
         return False
 
     def remove_from_agent(self, agent_id):
@@ -289,10 +303,8 @@ class ElevenlabsKnowledge(models.Model):
 
         if self.id in agent.knowledge_base.ids:
             agent.remove_knowledge_documents(self.id)
-            logger.info(f'Removed knowledge document "{self.name}" from agent "{agent.name}"')
             return True
 
-        logger.info(f'Knowledge document "{self.name}" not linked to agent "{agent.name}"')
         return False
 
     def add_to_agents(self, agent_ids):

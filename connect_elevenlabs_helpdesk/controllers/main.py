@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 
-import json
-
-from werkzeug.exceptions import BadRequest, NotFound, Unauthorized
+from werkzeug.exceptions import BadRequest, NotFound
 
 from odoo import http
 from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsController
@@ -10,35 +8,29 @@ from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsCon
 
 class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
 
-    @staticmethod
-    def _record_id(value):
-        value = str(value)
-        if value.isascii() and value.isdigit() and len(value) <= 10:
-            number = int(value)
-            if 0 < number <= 2147483647:
-                return number
-        raise BadRequest('Invalid record ID')
+    def _record_id(self, value):
+        number = self._tool_id(value)
+        if not number:
+            raise BadRequest('Invalid record ID')
+        return number
 
     def _tool_request(self):
-        if not self.check_tool_token():
-            raise Unauthorized()
-        try:
-            data = json.loads(http.request.httprequest.get_data())
-        except (ValueError, UnicodeError) as exc:
-            raise BadRequest('Expected a JSON object') from exc
-        if not isinstance(data, dict):
-            raise BadRequest('Expected a JSON object')
+        data = self._tool_payload()
         call_id = self._record_id(data.get('call_id'))
-        call = http.request.env['connect.call'].sudo().browse(call_id).exists()
+        call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(dict(data, call_id=call_id))
         if not call:
             raise NotFound()
-        if data.get('partner_id') and self._record_id(data['partner_id']) != call.partner.id:
+        if ('partner_id' in data and data['partner_id'] != ''
+                and self._record_id(data['partner_id']) != call.partner.id):
             raise NotFound()
         return data, call
 
     def _ticket(self, data, call):
         ticket_id = self._record_id(data.get('ticket_id'))
-        ticket = http.request.env['helpdesk.ticket'].sudo().browse(ticket_id).exists()
+        ticket = http.request.env['helpdesk.ticket'].sudo().with_company(
+            call.elevenlabs_agent.company_id).browse(ticket_id).exists()
+        if ticket and ticket.company_id and ticket.company_id != call.elevenlabs_agent.company_id:
+            return ticket.browse()
         if ticket and call.partner and ticket.partner_id == call.partner:
             return ticket
         if ticket and not call.partner and not ticket.partner_id and call.ticket == ticket:
@@ -58,27 +50,30 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         data, call = self._tool_request()
         partner = call.partner
         phone = call.called if call.direction == 'outgoing' else call.caller
-        team_id = False
+        company = call.elevenlabs_agent.company_id
+        teams = http.request.env['helpdesk.team'].sudo().with_company(company)
+        domain = [('company_id', 'in', [False, company.id])]
         if data.get('team_name'):
-            team = http.request.env['helpdesk.team'].sudo().search([
-                ('name', '=', data['team_name']),
-                ('company_id', 'in', [False, http.request.env.company.id]),
-            ], limit=2)
+            team = teams.search(domain + [('name', '=', data['team_name'])], limit=2)
             if len(team) != 1:
                 return http.request.make_json_response({'error': 'Unknown or ambiguous team'})
-            team_id = team.id
+        else:
+            # The stock sudo default can choose a team in an unrelated company.
+            team = teams.search([('company_id', '=', company.id)], limit=1) or teams.search(domain, limit=1)
+        if not team:
+            return http.request.make_json_response({'error': 'No helpdesk team in this company'})
         ticket_vals = {
             'name': data.get('subject', 'Ticket from phone call'),
             'description': data.get('description', ''),
             'partner_id': partner.id if partner else False,
-            'partner_email': partner.email if partner else data.get('email'),
-            'partner_phone': partner.phone or phone or data.get('phone'),
+            'team_id': team.id,
+            # A supplied email could auto-link an anonymous ticket to another partner.
+            'partner_email': partner.email if partner else False,
+            'partner_phone': partner.phone or phone,
         }
         if data.get('priority') not in (None, ''):
             ticket_vals['priority'] = self._priority(data)
-        if team_id:
-            ticket_vals['team_id'] = team_id
-        ticket = http.request.env['helpdesk.ticket'].sudo().with_context(
+        ticket = http.request.env['helpdesk.ticket'].sudo().with_company(company).with_context(
             connect_call_id=call.id).create(ticket_vals)
         call.ticket = ticket.id
         return http.request.make_json_response({
@@ -94,7 +89,9 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         data, call = self._tool_request()
         if not call.partner:
             return http.request.make_json_response({'tickets': []})
-        domain = [('partner_id', '=', call.partner.id)]
+        domain = [('partner_id', '=', call.partner.id), ('company_id', 'in', [False, call.elevenlabs_agent.company_id.id])]
+        if 'only_open' in data and not isinstance(data['only_open'], bool):
+            raise BadRequest('Expected a boolean for only_open')
         if data.get('only_open'):
             domain += ['|', ('stage_id', '=', False), ('stage_id.fold', '=', False)]
         tickets = http.request.env['helpdesk.ticket'].sudo().search(domain, order='id desc', limit=10)
