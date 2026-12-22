@@ -273,7 +273,7 @@ class ConnectMessage(models.Model):
         account = self.env['connect.settings'].get_param('account_sid')
         if self.account_sid and account and self.account_sid != account:
             raise ValidationError('Select the original Twilio account before retrying.')
-        if self.direction != 'outgoing' or self.num_media:
+        if self.direction != 'outgoing' or (self.num_media and not self.twilio_content_sid):
             raise ValidationError('Only outgoing text and template messages can be retried here.')
         self.env['connect.message'].send(
             recipient=self.to_number, body=self.body or '', res_id=self.res_id or None,

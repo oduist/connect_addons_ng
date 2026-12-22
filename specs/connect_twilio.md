@@ -331,7 +331,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `render_sip()` | Generate TwiML `<Dial><Sip>` |
 | `render_voicemail()` | Generate TwiML `<Record>` for voicemail |
 | `get_greeting_message()` / `get_voicemail_prompt()` | `<Say>` the user prompts with `language`/`voice` from `connect.user` (fallbacks `en-US` / `Woman`, ADR-037) |
-| `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); returns `{'token': False}` for a user outside the Connect groups |
+| `get_client_token()` | Generate JWT for Twilio Voice SDK. Returns `record_calls` alongside the token so the widget can paint the expected recording state at answer with no extra round trip (see *Runtime recording control* below), plus `exten` (the user's own extension, shown in the softphone header) and `outgoing_callerid` (the number the far end sees, shown under the favourites grid); returns `{'token': False}` for a user outside the Connect groups or if the account SID or API key pair is missing |
 | `get_client_identity()` | Return SIP identity string |
 | `twilio_caller_id()` | Caller ID for calls this user places: the extension, else `twilio_outgoing_callerid`, else the default outgoing caller ID, else the client identity `client:<username>@<domain>` — an empty caller ID makes Twilio substitute an arbitrary number (ADR-058) |
 | `_get_sip_uri()` | Compute SIP URI |
@@ -753,6 +753,10 @@ Uses core `group_webhook` for webhook access to Twilio-created records.
 | `connect.twilio.user_callflow` | Read | Full | - |
 | `connect.twilio.user_callflow_call` | Read | Full | - |
 | `connect.twilio.message_configuration` | - | Full | - |
+| `connect.twilio.queue` | Read assigned | Full | Internal only |
+| `connect.twilio.queue.entry` | Read for assigned queues | Full | Internal only |
+| `connect.twilio.message.event` | - | Full | Internal only |
+| `connect.twilio.whatsapp.permission` | - | Full | Internal only |
 | `connect.twilio.twiml` | Read | Full | Read |
 | `connect.twilio.domain` | Read | Full | Read |
 | `connect.whatsapp_sender` | Read | Full | Read+Write+Create |
@@ -807,6 +811,7 @@ Default WhatsApp content template: `voice_call_request` - used for voice call co
 | `views/exten_views.xml` | List + form for `connect.twilio.exten` (destination reference) |
 | `views/callflow_views.xml` | Form for `connect.twilio.callflow` (choices, gather config, ring users) |
 | `views/outgoing_callerid_views.xml` | List + form for `connect.twilio.outgoing_callerid` (Validate button, validation_code) |
+| `views/queue_views.xml` | Call Queues list and form with queue history |
 | `views/message_configuration_views.xml` | List + form for `connect.twilio.message_configuration` |
 | `views/message_views.xml` | Menu entry for the core `connect.message` action under the Twilio app |
 | `views/twiml_views.xml` | List + form + search for TwiML apps (ACE code editor, extension, code_type) |

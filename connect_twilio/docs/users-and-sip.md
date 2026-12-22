@@ -199,7 +199,8 @@ the grid tells you which number your outgoing calls present to the other end.
 
 The browser softphone requests a JWT from `connect.user.get_client_token()`,
 which is signed with the **API Key SID / Secret** from settings. If web-phone
-users cannot register, verify those two credentials are set and correct.
+users cannot register, verify the Account SID and both key fields. During
+setup Odoo skips token generation until all three values are available.
 
 Alongside the token the call returns your extension and your outgoing caller
 ID, which is what the header and the favourites footer display.

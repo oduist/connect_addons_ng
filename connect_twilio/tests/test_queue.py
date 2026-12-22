@@ -31,6 +31,12 @@ class TestQueue(TwilioTestCommon):
         self.startPatcher(patch.object(type(self.env['connect.twilio.queue.entry']), '_after_commit',
                                       lambda rec, method, *args: method(rec, *args)))
 
+    def test_browser_agent_without_signing_key_during_setup(self):
+        self.env['connect.settings'].sudo().set_param('twilio_api_secret', False)
+        with patch('odoo.addons.connect_twilio.models.user.AccessToken') as token:
+            self.assertEqual(self.alice.with_user(self.alice.user).get_client_token(), {'token': False})
+            token.assert_not_called()
+
     def test_number_extension_and_fifo(self):
         number = self.env['connect.twilio.number'].create({
             'phone_number': '+12025550120', 'destination': 'queue', 'queue': self.queue.id})

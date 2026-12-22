@@ -740,6 +740,9 @@ class User(models.Model):
                 .sudo()
                 .get_param('twilio_api_secret')
             )
+            if not (account_sid and api_key and api_secret):
+                # The web client also asks during initial setup.
+                return {'token': False}
             identity = user.get_client_identity()
             token = AccessToken(
                 account_sid,
