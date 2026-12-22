@@ -91,6 +91,16 @@
               <button name="elevenlabs_recover_history" type="object" string="Recover history"
                       confirm="Queue matching conversations for local storage? Zero-retention agents are excluded."/>
             </page>
+            <page name="memory" string="User memory">
+              <p>These controls affect all agents in the ElevenLabs workspace. Configure individual agents on their Privacy tab.</p>
+              <group>
+                <field name="elevenlabs_memory_current"/>
+                <field name="elevenlabs_memory_days"/>
+              </group>
+              <button name="elevenlabs_read_memory_policy" type="object" string="Read policy"/>
+              <button name="elevenlabs_apply_memory_policy" type="object" string="Apply workspace retention"
+                      confirm="Change the memory retention period for every agent in this workspace?"/>
+            </page>
             <page name="webhook" string="Delivery">
               <group string="Signed webhooks">
                 <field name="elevenlabs_conversation_initiation_webhook_url" string="Initiation URL"/>

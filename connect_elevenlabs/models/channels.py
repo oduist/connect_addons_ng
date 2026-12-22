@@ -99,6 +99,8 @@ class AgentChannels(models.Model):
         body = {'agent': {'type': 'persisted', 'agent_id': self.agent_uid}}
         if self.branch_id:
             body['agent']['branch_id'] = self.branch_id
+        if uid := self._chat_user_id():
+            body['user_id'] = uid
         if self.session_environment:
             body['environment'] = self.session_environment
         result = client.request('create_agent_conversation_route', body=body)

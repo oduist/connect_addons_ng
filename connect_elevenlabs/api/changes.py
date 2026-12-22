@@ -59,7 +59,7 @@ def merge(base, changes):
 def _leaves(data, path=()):
     for key, value in data.items():
         child = path + (key,)
-        if isinstance(value, dict) and key not in ('workflow', 'backup_llm_config', 'dtmf_input_settings'):
+        if isinstance(value, dict) and key not in ('workflow', 'backup_llm_config', 'dtmf_input_settings', 'user_memory'):
             yield from _leaves(value, child)
         else:
             yield child, value
@@ -83,8 +83,17 @@ def _hashes(data):
     return {json.dumps(path): digest(value) for path, value in _leaves(data)}
 
 
-def snapshot(local, remote):
-    return {'local': local, 'remote': _hashes(remote)}
+def snapshot(local, remote, previous=None):
+    hashes = _hashes(remote)
+    if previous:
+        # A partial publication doesn't mean the administrator has adopted
+        # remote-only edits. Keep the prior ancestor until an explicit reload.
+        before = dict(_leaves(previous['local']))
+        for path, value in _leaves(local):
+            if path in before and value == before[path] and value != _get(remote, path):
+                key = json.dumps(path)
+                hashes[key] = previous['remote'].get(key, digest(None))
+    return {'local': local, 'remote': hashes}
 
 
 def _references(path, previous, local, remote):
@@ -108,6 +117,8 @@ def compare(baseline, local, remote):
         live = _get(remote, path)
         changed = baseline['remote'].get(json.dumps(path), digest(None)) != digest(live)
         label = '.'.join(path)
+        if path not in current and path[-1] == 'user_memory':
+            continue
         if path not in current and 'built_in_tools' in path:
             # Remove an entire optional system tool, never each of its child fields.
             tool_path = path[:path.index('built_in_tools') + 2]

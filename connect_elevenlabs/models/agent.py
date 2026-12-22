@@ -446,6 +446,9 @@ class ElevenlabsAgent(models.Model):
             "call_limits": {"agent_concurrency_limit": self.agent_concurrency_limit, "daily_limit": self.daily_limit},
             "privacy": {"zero_retention_mode": self.zero_retention},
         }
+        memory = self._memory_config()
+        if memory is not None:
+            result["privacy"]["user_memory"] = memory
         if self.use_context:
             result["overrides"] = {
                 "conversation_config_override": {"agent": {"language": True}},

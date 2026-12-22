@@ -50,6 +50,9 @@ class AgentSync(models.Model):
         for name in ('conversation_config', 'platform_settings', 'workflow'):
             if name in extra and not isinstance(extra[name], dict):
                 raise ValidationError('Use a JSON object for %s.' % name)
+        privacy = extra.get('platform_settings', {}).get('privacy', {})
+        if not isinstance(privacy, dict) or privacy.keys() & {'zero_retention_mode', 'user_memory'}:
+            raise ValidationError('Use the privacy and memory controls for retention and identity settings.')
         if 'workspace_overrides' in extra.get('platform_settings', {}) or redact(extra) != extra:
             raise ValidationError('Use workspace secret references and the separate delivery settings.')
         return merge(desired, extra)
@@ -60,10 +63,10 @@ class AgentSync(models.Model):
                 'backup_llm_config' in prompt and self.fallback_llm and (
                     self.fallback_llm.kind != 'llm' or self.fallback_llm.deprecated or not self.fallback_llm.available)):
             raise ValidationError('Choose an active language model from the catalog.')
-        if 'tool_ids' in prompt and any(
+        if any(
                 t.tool_type != 'system' and not t.tool_id for t in self.tools):
             raise ValidationError('Publish local tools before assigning them to the agent.')
-        if 'knowledge_base' in prompt and any(
+        if any(
                 not d.knowledge_id or d.state != 'active' for d in self.knowledge_base):
             raise ValidationError('Upload pending knowledge documents first.')
         tts = patch.get('conversation_config', {}).get('tts') or {}
@@ -86,7 +89,7 @@ class AgentSync(models.Model):
         return data
 
     def _remote_values(self, data):
-        values = {'name': data.get('name') or data['agent_id']}
+        values = {'name': data.get('name') or data['agent_id'], 'memory_mode': 'keep'}
         for path, names in MAPPING.items():
             item = data
             for part in path.split('.'):
@@ -142,9 +145,9 @@ class AgentSync(models.Model):
             values['zero_retention'] = privacy['zero_retention_mode']
         return values
 
-    def _save_baseline(self, local, data):
+    def _save_baseline(self, local, data, previous=None):
         self.write({
-            'baseline': snapshot(local, data), 'review': False, 'review_token': False,
+            'baseline': snapshot(local, data, previous), 'review': False, 'review_token': False,
             'remote_details': json.dumps(redact({key: data[key] for key in (
                 'conversation_config', 'platform_settings', 'workflow', 'procedures', 'tags'
             ) if key in data}), ensure_ascii=False, indent=2),
@@ -238,7 +241,7 @@ class AgentSync(models.Model):
                 # A successful write must not be repeated because a follow-up GET failed.
                 result = merge(remote, delta)
         self.include_delivery = False
-        self._save_baseline(local, result)
+        self._save_baseline(local, result, self.baseline)
         return notice('Agent published.')
 
     def action_detach_agent(self):

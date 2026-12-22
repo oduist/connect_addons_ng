@@ -109,3 +109,58 @@ class TestAgentSync(TransactionCase):
             entry.write({'name': 'Unsafe'})
         with self.assertRaises(AccessError):
             self._import().with_user(user).action_detach_agent()
+
+    def test_partial_publish_keeps_unseen_remote_edits_as_conflicts(self):
+        agent = self._import()
+        self.remote['conversation_config']['agent']['first_message'] = 'Remote edit'
+        agent.name = 'New title'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'name': 'New title'}])
+        agent.first_message = 'Conflicting local edit'
+        agent.action_review()
+        self.assertIn('Conflict', agent.review)
+        with self.assertRaises(ValidationError):
+            agent.update_elevenlabs_agent()
+        self.assertEqual(len(self.writes), 1)
+        agent.action_reload_agent()
+        self.assertEqual(agent.first_message, 'Remote edit')
+
+    def test_memory_is_opt_in_and_verified(self):
+        agent = self._import()
+        self.assertFalse(agent._chat_user_id())
+        agent.memory_mode = 'enable'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'platform_settings': {'privacy': {'user_memory': {
+            'enabled': True, 'scale': 'minimal',
+            'identity_policy': {'rules': [{'verification_method': 'workspace_asserted'}]},
+        }}}}])
+        uid = agent._chat_user_id()
+        self.assertTrue(uid)
+        self.assertEqual(uid, agent._chat_user_id())
+        agent.zero_retention = True
+        self.assertFalse(agent._chat_user_id())
+        with self.assertRaises(ValidationError):
+            agent.action_review()
+        agent.memory_mode = 'disable'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertFalse(self.writes[-1]['platform_settings']['privacy']['user_memory']['enabled'])
+        agent.advanced_config = '{"platform_settings":{"privacy":{"zero_retention_mode":false}}}'
+        with self.assertRaises(ValidationError):
+            agent.action_review()
+
+    def test_only_selected_workspace_memory_retention_changes(self):
+        rec = self.settings._elevenlabs_settings()
+        self.client.request.side_effect = None
+        self.client.request.return_value = {'user_memory': {'retention_days': 90}}
+        rec.elevenlabs_read_memory_policy()
+        self.assertEqual(rec.elevenlabs_memory_current, '90 days')
+        self.client.request.assert_called_once_with('get_settings_route')
+        rec.elevenlabs_memory_days = -1
+        with self.assertRaises(ValidationError):
+            rec.elevenlabs_apply_memory_policy()
+        rec.elevenlabs_memory_days = 60
+        rec.elevenlabs_apply_memory_policy()
+        self.client.request.assert_called_with('update_settings_route', body={'user_memory': {'retention_days': 60}})

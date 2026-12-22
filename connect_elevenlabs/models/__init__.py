@@ -16,3 +16,4 @@ from . import quality
 from . import campaign, channels
 from . import speech
 from . import api_catalog
+from . import memory

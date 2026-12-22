@@ -46,3 +46,9 @@ URL still match. Other external tools remain read-only.
 
 Open **Recent executions** to check the latest 25 invocations, their
 latency and failures without recording request bodies.
+
+## Returning users
+
+In **Privacy**, keep the remote policy by default. To enable provider-side memory, select the amount of context and at least one trusted identity source. The backend identity uses a pseudonymous Odoo user and company identifier in authenticated text chats. A caller number alone does not establish a backend identity. Reassigned accounts can disclose information to the wrong person. Choose provider-asserted identities only after reviewing that risk. Review and publish the policy. User memory is unavailable in zero retention mode.
+
+Read and apply the workspace-wide memory lifetime separately under **Settings → User memory**. Use **Configuration → API catalog** for authorized identity lookup, export, erasure, opt-out or individual fact removal. Confirm the customer before processing a request. Erasure requires a managed agent. The catalog does not cache customer memory. Deleting a conversation in Odoo does not erase the provider’s customer memory.

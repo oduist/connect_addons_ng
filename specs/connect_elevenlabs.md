@@ -276,3 +276,13 @@ independently and retained for seven days. A failed delivery never replays
 the operation automatically. Administrators can close an unknown outcome
 after reconciliation. No raw request, result, voice sample or API key is
 stored by the console.
+
+## User memory
+
+Agent-specific user memory uses the privacy configuration and the reviewed
+publication process. The default keeps the remote policy untouched. Zero
+retention precludes memory. Administrative review requires at least one
+identity source. Authenticated text chats can supply a pseudonymous
+company-scoped Odoo user ID. No telephone identity is elevated to backend
+verification. Provider memory retention is an explicit, independent
+workspace action. Lookup and exports use the administrator catalog.

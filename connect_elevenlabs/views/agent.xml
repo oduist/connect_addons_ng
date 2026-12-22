@@ -173,6 +173,24 @@
                                 <field name="review" nolabel="1" colspan="2" class="font-monospace"/>
                             </group>
                         </page>
+                        <page name="privacy" string="Privacy" groups="connect.group_admin">
+                            <p>Use memory only for authorized business interactions. Select the identity sources you trust.</p>
+                            <group>
+                                <group>
+                                    <field name="zero_retention"/>
+                                    <field name="memory_status"/>
+                                    <field name="memory_mode"/>
+                                    <field name="memory_scale" invisible="memory_mode != 'enable'"/>
+                                </group>
+                                <group string="Recognize customers by" invisible="memory_mode != 'enable'">
+                                    <field name="memory_workspace_identity"/>
+                                    <field name="memory_challenge_identity"/>
+                                    <field name="memory_provider_identity"/>
+                                    <p colspan="2" invisible="not memory_provider_identity">A reassigned account may disclose earlier customer information.</p>
+                                </group>
+                            </group>
+                            <p class="text-muted">Review and publish these settings like other agent changes. Workspace retention is configured separately.</p>
+                        </page>
                         <page name="advanced" string="Advanced" groups="connect.group_admin">
                             <p>Enter only the settings to manage here. Use secret references for credentials.</p>
                             <group string="Additional settings">
