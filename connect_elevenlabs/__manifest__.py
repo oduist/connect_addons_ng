@@ -20,6 +20,7 @@
     'data': [
         # Data
         'data/tools.xml',
+        'data/history.xml',
         'data/agent_templates.xml',
         # Security
         'security/admin.xml',
@@ -32,6 +33,7 @@
         'views/call.xml',
         'views/settings.xml',
         'views/voice.xml',
+        'views/history.xml',
         'views/agent.xml',
         'views/agent_prompt.xml',
         'views/agent_transfer.xml',

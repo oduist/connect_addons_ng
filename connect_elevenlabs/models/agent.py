@@ -12,6 +12,8 @@ class ElevenlabsAgent(models.Model):
     _description = "Elevenlabs Agent"
 
     name = fields.Char(required=True)
+    company_id = fields.Many2one("res.company", required=True, default=lambda self: self.env.company,
+                                 ondelete="restrict")
     voice = fields.Many2one("connect.elevenlabs_voice", ondelete="restrict")
     first_message = fields.Char(
         default="Hi there! How could I help you today?", translate=True
@@ -287,7 +289,8 @@ class ElevenlabsAgent(models.Model):
 
         partner = call.partner if call else self.env["res.partner"]
         if not partner and caller:
-            partner = self.env["res.partner"].sudo().get_partner_by_number(caller) or partner
+            partner = self.env["connect.call"]._elevenlabs_partner(
+                caller, agent.company_id if agent else self.env.company) or partner
         if not partner and call and call.direction in ("outgoing", "internal"):
             partner = call.caller_user.partner_id
 

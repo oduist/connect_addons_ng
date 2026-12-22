@@ -6,3 +6,4 @@ from . import test_calendar_tools
 from . import test_integration
 from . import test_knowledge
 from . import test_contract, test_sync
+from . import test_history

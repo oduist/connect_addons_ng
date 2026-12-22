@@ -52,6 +52,7 @@
                                 <field name="template" invisible="prompt"/>
                                 <field name="active_prompt_version" options="{'no_create': True, 'no_create_edit': True}"/>
                                 <field name="first_message"/>
+                                <field name="company_id" groups="connect.group_admin"/>
                                 <field name="use_context"/>
                                 <field name="zero_retention"/>
                                 <field name="prompt" widget="text"/>

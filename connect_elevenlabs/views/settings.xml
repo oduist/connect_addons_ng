@@ -57,6 +57,15 @@
                 <field name="elevenlabs_permissions" string="Read access" nolabel="1" colspan="2"/>
               </group>
             </page>
+            <page name="history" string="Conversation history">
+              <group>
+                <field name="elevenlabs_retention_days"/>
+                <field name="elevenlabs_history_agent" placeholder="All linked agents with retention"/>
+                <field name="elevenlabs_history_since"/>
+              </group>
+              <button name="elevenlabs_recover_history" type="object" string="Recover history"
+                      confirm="Queue matching conversations for local storage? Zero-retention agents are excluded."/>
+            </page>
             <page name="webhook" string="Delivery">
               <group string="Signed webhooks">
                 <field name="elevenlabs_conversation_initiation_webhook_url" string="Initiation URL"/>

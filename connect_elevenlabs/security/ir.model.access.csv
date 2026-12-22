@@ -1,3 +1,6 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_elevenlabs_model_admin,ElevenLabs catalog admin,model_connect_elevenlabs_model,connect.group_admin,1,1,1,1
 access_elevenlabs_model_user,ElevenLabs catalog user,model_connect_elevenlabs_model,connect.group_user,1,0,0,0
+access_el_conversation_admin,ElevenLabs conversation admin,model_connect_elevenlabs_conversation,connect.group_admin,1,1,1,1
+access_el_conversation_user,ElevenLabs conversation user,model_connect_elevenlabs_conversation,connect.group_user,1,0,0,0
+access_el_event_admin,ElevenLabs delivery admin,model_connect_elevenlabs_event,connect.group_admin,1,1,1,1

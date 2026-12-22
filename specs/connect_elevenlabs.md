@@ -166,3 +166,22 @@ Live inbound: DID/exten → `connect.twilio.number.render` → `agent.render()`
 `<Dial><Sip>` → ElevenLabs native SIP; EL calls the conversation-initiation
 webhook for dynamic variables, then the HMAC post-call webhook to log the call.
 Requires a real Twilio number + public URL.
+
+## Conversation ingestion and access
+
+The HTTP handler authenticates the raw body and rejects stale timestamps
+or a mismatched owner. The admin-only connect.elevenlabs_event inbox inserts
+with a unique digest and ON CONFLICT DO NOTHING in the request transaction.
+A scheduled action claims due rows with FOR UPDATE SKIP LOCKED, fetches lite
+details and private audio from the fixed API host and retries individual
+events in savepoints. Success removes the payload. Failures are retained
+for retry up to seven days. The provider may deliver audio before analysis.
+
+connect.elevenlabs_conversation identifies one provider conversation.
+Only phone metadata creates a call. Agent evaluation is separate from call
+transport. Voice and text sessions merge turns, summaries, cost, tags and
+private attachments. Post-call data completes a provider leg only with the
+expected agent and channel. For Connect User the ir.rule extension intersects
+selected companies with a current-user subquery over calls or messages.
+Unlinked sessions are private. Connect Admin can manage sessions for the
+selected companies. An expiry tombstone prevents redelivery restoring content.

@@ -5,9 +5,12 @@ import json
 import logging
 import time
 
-from werkzeug.exceptions import Unauthorized
+from werkzeug.exceptions import BadRequest, Forbidden, RequestEntityTooLarge, Unauthorized
 
 from odoo import fields, http
+from odoo.exceptions import AccessError, ValidationError
+
+from ..api.client import MAX_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -37,13 +40,15 @@ class ConnectElevenlabsController(http.Controller):
         message is ``"<t>.<raw_body>"`` and the key is the webhook secret we
         stored when creating the webhook entity.
         """
+        if not http.request.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
+            return False
         secret = http.request.env['connect.settings'].sudo().get_param(
             'elevenlabs_post_call_webhook_secret')
         if not secret:
             logger.warning('Post call: no webhook secret configured; run ElevenLabs sync')
             return False
         sig = http.request.httprequest.headers.get('ElevenLabs-Signature') or ''
-        parts = dict(p.split('=', 1) for p in sig.split(',') if '=' in p)
+        parts = dict(p.strip().split('=', 1) for p in sig.split(',') if '=' in p)
         ts, v0 = parts.get('t'), parts.get('v0')
         if not ts or not v0:
             logger.warning('Post call: missing ElevenLabs-Signature header')
@@ -55,8 +60,8 @@ class ConnectElevenlabsController(http.Controller):
         except ValueError:
             return False
         expected = hmac.new(
-            secret.encode(), f'{ts}.{raw_body}'.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, v0):
+            secret.encode(), ts.encode() + b'.' + raw_body, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected.encode(), v0.encode()):
             logger.warning('Post call: HMAC signature mismatch')
             return False
         return True
@@ -118,29 +123,20 @@ class ConnectElevenlabsController(http.Controller):
     @http.route('/connect_elevenlabs/post_call', methods=['POST'],
                 type='http', auth='public', csrf=False)
     def post_call_webhook(self):
-        """EL posts conversation metadata after a call ends.
-
-        Creates a connect.call record for calls that arrived via native EL SIP
-        attach (where no Twilio webhook fired and Odoo has no call record yet).
-        Already-logged calls are deduped by conversation_id so re-delivery is
-        safe. Returns an empty 200 on any internal error so EL does not retry.
-        """
-        logger.info('Incoming request: /connect_elevenlabs/post_call')
-        raw_body = http.request.httprequest.get_data(as_text=True) or '{}'
-        # EL authenticates post-call webhooks by HMAC signature, not by the tool
-        # token header, so verify ElevenLabs-Signature with our stored secret.
-        if not self._verify_post_call_signature(raw_body):
+        """Store before acknowledging. Let Odoo roll back and return 5xx on database errors."""
+        request = http.request
+        limit = MAX_BYTES * 4 // 3 + 1024 * 1024
+        if (request.httprequest.content_length or 0) > limit:
+            raise RequestEntityTooLarge()
+        raw = request.httprequest.get_data()
+        if len(raw) > limit:
+            raise RequestEntityTooLarge()
+        if not self._verify_post_call_signature(raw):
             raise Unauthorized()
         try:
-            body = json.loads(raw_body)
-            # EL wraps the payload under a 'data' key.
-            data = body.get('data', body)
-        except Exception as e:
-            logger.warning('Post call webhook: bad JSON body: %s', e)
-            return ''
-        try:
-            http.request.env['connect.call'].sudo().create_from_elevenlabs_inbound(data)
-        except Exception as e:
-            logger.exception('Post call webhook: create_from_elevenlabs_inbound failed: %s', e)
-        return ''
-
+            request.env['connect.elevenlabs_event'].sudo()._accept(json.loads(raw))
+        except AccessError:
+            raise Forbidden() from None
+        except (ValueError, RecursionError, ValidationError):
+            raise BadRequest() from None
+        return request.make_response('', status=200)
