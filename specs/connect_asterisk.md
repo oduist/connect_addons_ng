@@ -80,6 +80,8 @@ endpoint. External agents keep their existing contract.
    and less than 1 GB free on either data volume.
 5. The managed agent persists AMI batches in SQLite until acknowledged.
    VarSet PBX_DEST and PBX_QUEUE_RESULT track the route and queue outcome.
+   The managed agent also sends Pickup. TargetLinkedid connects the picking
+   employee to the original call, suppressing the standalone *8 attempt.
    The first answered child leg determines talk time after an IVR or queue.
    An IVR answer alone does not count as a conversation. A missed call can
    have a private message uploaded by PUT **/asterisk/webhook/voicemail/<owner>-<sid>.wav**.

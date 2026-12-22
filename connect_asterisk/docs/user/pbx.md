@@ -4,9 +4,11 @@ Open **Connect → Asterisk → Oduist PBX → Extensions** to find a listed
 number. Dial it from the web phone or your desk phone.
 
 - Dial **\*43** to check your microphone and speaker. Hang up to exit the echo test.
-- Dial **\*8** to pick up a ringing phone in your pickup group.
+- Dial **\*8** to pick up a ringing phone in your pickup group. Your
+  answer appears in the original call history.
 - Dial **##** and a number for a blind transfer. Use **\*7** and the
-  number to consult first. Hang up to finish or press **\*\*** to cancel.
+  number to consult first. End the number with **#** or wait for the
+  dial timeout. Hang up to finish or press **\*\*** to cancel.
 - Transfer a call to **7000** to park it. Dial its slot (7001–7020) to retrieve it.
 - Enter a conference number and its PIN if required.
 - For a voice menu, press the digit that selects your department.

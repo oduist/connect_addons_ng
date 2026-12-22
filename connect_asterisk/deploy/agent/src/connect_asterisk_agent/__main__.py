@@ -121,6 +121,8 @@ async def run(settings: AgentSettings) -> None:
     events = tuple(
         e.strip() for e in settings.events.split(",") if e.strip()
     ) or DEFAULT_EVENTS
+    if settings.managed_pbx:
+        events += ("Pickup",)
     handler = AMIHandler(
         odoo=odoo,
         call_state=call_state,

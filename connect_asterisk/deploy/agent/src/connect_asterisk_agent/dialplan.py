@@ -277,7 +277,8 @@ def generate(s, directory):
         if d.number in users:
             lines += [f'exten => {d.number},hint,{users[d.number]}']
         lines += [f'exten => {d.number},1,{start}', 'same => n,Set(PBX_TRANSFER=T)', 'same => n,' + jump(d.number)]
-    lines += ['exten => _[+0-9]!,1,' + start,
+    # Keep collecting transfer digits until the caller presses # or times out.
+    lines += ['exten => _[+0-9].,1,' + start,
               'same => n,Goto(outbound,${EXTEN},1)', '[pbx]',
               f'exten => pbx-revision,1,NoOp(revision-{s.revision})']
     queue = []

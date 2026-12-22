@@ -32,6 +32,7 @@ EVENT_HANDLERS = {
     'Hangup': '_on_ami_hangup',
     'OriginateResponse': '_on_ami_originate_response_failure',
     'VarSet': '_on_ami_var_set',
+    'Pickup': '_on_ami_pickup',
 }
 
 

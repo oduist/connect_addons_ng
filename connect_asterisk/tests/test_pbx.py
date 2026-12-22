@@ -145,3 +145,25 @@ class TestOduistPBX(AsteriskTestCommon):
         self.assertTrue(exported['windows'])
         self.assertEqual(exported['target'], '101')
         self.assertEqual(exported['closed'], '902')
+
+    def test_pickup_keeps_the_original_call(self):
+        self.settings.asterisk_managed = True
+        root = self._ami_event('Newchannel', 'incoming', channel='PJSIP/provider-3-001',
+                               caller='12025550123', exten='5551237')
+        self.Channel._on_ami_new_channel(root)
+        original = self.Channel._asterisk_get('incoming').call
+        phone = self._ami_event('Newchannel', 'picking', exten='*8')
+        self.assertFalse(self.Channel._on_ami_new_channel(phone))
+        self.Channel._on_ami_new_state(dict(phone, ChannelStateDesc='Up'))
+        pickup = dict(phone, Event='Pickup', TargetLinkedid='incoming')
+        for _ in range(2):
+            self.Channel._on_ami_pickup(pickup)
+        self.Channel._on_ami_new_state(dict(root, ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(phone, Cause='16', EventTime=phone['EventTime'] + 6))
+        self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=phone['EventTime'] + 6))
+        leg = self.Channel._asterisk_get('picking')
+        self.assertEqual(leg.call, original)
+        self.assertEqual(leg.called_pbx_user, self.connect_user)
+        self.assertEqual(original.status, 'completed')
+        self.assertEqual(original.duration, 6)
+        self.assertEqual(len(original.channels), 2)

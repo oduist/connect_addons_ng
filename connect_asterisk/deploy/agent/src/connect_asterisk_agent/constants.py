@@ -28,6 +28,7 @@ FORWARDED_FIELDS = (
     "Event",
     "Uniqueid",
     "Linkedid",
+    "TargetLinkedid",
     "Channel",
     "CallerIDNum",
     "CallerIDName",

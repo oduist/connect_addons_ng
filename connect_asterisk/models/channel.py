@@ -143,6 +143,10 @@ class Channel(models.Model):
         if not sid or channel_name.startswith('Local/'):
             return False
         linkedid = event.get('Linkedid')
+        if (event.get('Exten') == '*8' and linkedid == sid
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            # Pickup supplies the original root after the picking phone answers.
+            return False
         existing = self._asterisk_get(sid)
         if existing and (existing.status in CALL_END_STATUSES
                          or existing.status == 'in-progress'):
@@ -195,12 +199,30 @@ class Channel(models.Model):
         return channel.id
 
     @api.model
+    def _on_ami_pickup(self, event):
+        """Join the answering employee to the original caller's conversation."""
+        parent_sid = event.get('TargetLinkedid')
+        if (not parent_sid or not event.get('Uniqueid') or parent_sid == event['Uniqueid']
+                or not self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            return False
+        parent = self._asterisk_get(parent_sid)
+        if not parent:
+            return False
+        leg = dict(event, Linkedid=parent_sid, CallerIDNum=parent.caller,
+                   Exten='', ChannelStateDesc='Up')
+        if not self._on_ami_new_channel(leg):
+            return False
+        return self._on_ami_new_state(leg)
+
+    @api.model
     def _on_ami_new_state(self, event):
         """AMI Newstate: only the 'Up' state is forwarded — answer."""
         if event.get('ChannelStateDesc') != 'Up':
             return False
         channel = self._asterisk_get(event.get('Uniqueid'))
         if not channel:
+            if event.get('Exten') == '*8':
+                return False
             debug(self, 'Newstate: channel %s not found, discarding.'
                   % event.get('Uniqueid'), level='warning')
             return False
