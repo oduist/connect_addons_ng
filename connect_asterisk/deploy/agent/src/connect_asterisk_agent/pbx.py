@@ -223,6 +223,7 @@ class Publisher:
         registrations = await asyncio.to_thread(cli, 'registrations')
         queues = await queue_status.observe(ami)
         reply = await odoo.post('/asterisk/webhook/pbx', {
+            'capabilities': ['applications'],
             'queue_status': queues,
             'revision': self.revision, 'status': self.status,
             'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),

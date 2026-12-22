@@ -41,6 +41,35 @@ forwarding and queue escalation. Large maps mark where to continue
 tracing. The map shows possible routing decisions. Use **Live Calls**
 or a call's diagnostics to check actual availability and outcomes.
 
+## Build a call application
+
+Use **Extensions → New → Call application** for a short ordered
+scenario. Only Connect administrators can edit and inspect its steps.
+Choose whether to list the number in the directory. Drag steps to
+reorder them. The application runs on Asterisk even if Odoo is down.
+
+| Action | Behavior |
+|---|---|
+| If caller starts with | Route matching callers to the specified extension. Continue to the next step on a mismatch. A leading plus is significant. |
+| Play sound | Play an uploaded prompt. A playback failure ends the call. |
+| Say digits | Read 1–20 fixed digits, including leading zeros. |
+| Pause | Wait 1–60 seconds. |
+| Play hold music | Play the selected sound as hold music for 1–60 seconds. |
+| Route to extension | Finish at another internal destination. |
+| End call | Hang up. |
+
+Use 1–24 steps. Finish with exactly one **Route to extension** or
+**End call**. Pauses and hold music together can last up to 120 seconds.
+The first media or pause step answers the channel. The call log keeps
+this time separate from employee talk time. Caller ID can be spoofed.
+Never use a prefix match to grant access to restricted services.
+
+For example, route callers starting with a local office prefix to
+reception. For everyone else, play the opening hours, say the department
+number and route to a queue. Check both paths in **Routing Map → Saved
+draft**. Publish after the upgraded agent reports support. Test by
+dialing the application internally before assigning it to an inbound rule.
+
 ## Manage queues
 
 Select **Call queue** under **Extensions**. Set **Wrap-up** to the time an

@@ -23,6 +23,9 @@ Reload your web phone after a new set of codes goes live.
   extension if enabled. Press **#** to finish a short choice that also
   starts a longer number. Listen for another prompt after invalid input.
 
+A listed number can also play an announcement or connect you to a
+different extension. Stay on the line during a short pause or hold music.
+
 Open **My Forwarding** to select destinations for busy, unavailable and
 unanswered calls. A blank choice uses the administrator's default. Saved
 changes take effect after the administrator publishes the configuration.

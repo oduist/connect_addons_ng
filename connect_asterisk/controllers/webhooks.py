@@ -281,7 +281,10 @@ class AsteriskWebhooksController(http.Controller):
             health = settings._pbx_health(data)
         except (ValueError, KeyError, TypeError, OverflowError):
             return self._json({'error': 'bad_payload'}, status=400)
+        capabilities = data.get('capabilities')
         settings.write({**health, 'asterisk_pbx_applied': revision,
+                        'asterisk_pbx_capabilities': ['applications'] if isinstance(capabilities, list)
+                        and 'applications' in capabilities else [],
                         'asterisk_tls_ready': data.get('sip_tls') is True,
                         'asterisk_pbx_warning': ' '.join(warnings) or False,
                         'asterisk_pbx_status': str(data.get('status') or '')[:128],

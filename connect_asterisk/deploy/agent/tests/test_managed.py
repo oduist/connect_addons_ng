@@ -148,7 +148,7 @@ def test_offline_recording_and_retention(tmp_path):
     assert [p.exists() for p in files] == [True, False, True, True]
 
 
-def test_ivr_and_cascade(tmp_path):
+def sample_with_prompt():
     import base64
     import io
     import wave
@@ -159,6 +159,46 @@ def test_ivr_and_cascade(tmp_path):
         stream.writeframes(bytes(1600))
     spec = sample()
     spec['media'] = {'1': base64.b64encode(buf.getvalue()).decode()}
+    return spec
+
+
+def test_call_application(tmp_path):
+    spec = sample_with_prompt()
+    spec['destinations'].append(dict(number='650', kind='application', steps=[
+        dict(op='prefix', value='+1', target='101'), dict(op='play', sound=1),
+        dict(op='say', value='001'), dict(op='wait', seconds=1),
+        dict(op='music', seconds=2, sound=1), dict(op='goto', target='700')]))
+    generate(Snapshot(**spec), tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    body = plan.split('exten => 650,1,Set(PBX_DEST=application-650)')[1].split('same => n(done),Hangup()')[0]
+    parts = ['FILTER(0-9+', '?pbx,101,1)', 'Answer()', 'Playback(', 'PLAYBACKSTATUS', 'SayDigits(001)',
+             'Wait(1)', 'MusicOnHold(app-1,2)', 'Goto(pbx,700,1)']
+    assert sorted(parts, key=body.index) == parts
+    assert body.count('Answer()') == 1
+    assert '[app-1]' in (tmp_path / 'musiconhold.conf').read_text()
+
+
+@pytest.mark.parametrize('steps', [
+    [], [dict(op='wait', seconds=1)], [dict(op='hangup'), dict(op='hangup')],
+    [dict(op='goto', target='650')], [dict(op='goto', target='999')],
+    [dict(op='prefix', value='+1', target='650'), dict(op='hangup')],
+    [dict(op='prefix', value='12,34', target='101'), dict(op='hangup')],
+    [dict(op='play', sound=999), dict(op='hangup')],
+    [dict(op='music', seconds=0, sound=1), dict(op='hangup')],
+    [dict(op='say', value='1\n2'), dict(op='hangup')],
+    [dict(op='wait', seconds=60)] * 3 + [dict(op='hangup')],
+    [dict(op='wait', seconds=1)] * 24 + [dict(op='hangup')],
+    [dict(op='other')], [dict(op='hangup', command='other')],
+])
+def test_invalid_application_steps(steps):
+    spec = sample_with_prompt()
+    spec['destinations'].append(dict(number='650', kind='application', steps=steps))
+    with pytest.raises(ValidationError):
+        Snapshot(**spec)
+
+
+def test_ivr_and_cascade(tmp_path):
+    spec = sample_with_prompt()
     menu = dict(number='600', kind='ivr', sound=1, attempts=4, choices={'01': '101', '1': '700'})
     spec['destinations'].append(menu)
     spec['routes'] = [

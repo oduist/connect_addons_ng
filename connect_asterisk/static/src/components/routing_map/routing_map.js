@@ -8,7 +8,7 @@ import { _t } from "@web/core/l10n/translation"
 const icons = {
     user: "user", queue: "users", rule: "random", provider: "globe", dial: "phone",
     ivr: "th", mailbox: "envelope", conference: "microphone", mobile: "mobile",
-    feature: "asterisk", stop: "ban",
+    feature: "asterisk", stop: "ban", application: "list-ol",
 }
 
 function indexBranch(node, key = "0") {

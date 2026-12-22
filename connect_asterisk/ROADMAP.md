@@ -94,11 +94,12 @@ separate deployments.
 
 - [x] [Graphical routing map](docs/admin/oduist-pbx.md#trace-a-call-without-dialing)
   for applied and draft configurations with incoming and outgoing number tracing.
+- [x] [Constrained dialplan application editor](docs/admin/oduist-pbx.md#build-a-call-application)
+  with validated steps and internal destinations.
 
 ## Additional candidates (P2, unscheduled)
 
 - [ ] IAX2 interoperability if a deployment requires it.
-- [ ] A constrained dialplan application editor consistent with ADR-103.
 - [ ] Outbound announcement campaigns.
 
 The [reference add-on catalog](https://docs.mikopbx.com/mikopbx/modules/miko)

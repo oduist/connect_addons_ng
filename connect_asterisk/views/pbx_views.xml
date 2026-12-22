@@ -36,7 +36,7 @@
                             <field name="timeout" invisible="kind not in ('user','queue','ivr')"/>
                         </group>
                     </group>
-                    <group string="Routing" groups="connect.group_admin" invisible="kind in ('mailbox','conference')">
+                    <group string="Routing" groups="connect.group_admin" invisible="kind in ('mailbox','conference','application')">
                         <field name="fallback_id"/>
                         <field name="busy_id" invisible="kind != 'user'"/>
                         <field name="pickup_group" invisible="kind != 'user'"/>
@@ -74,6 +74,26 @@
                         <field name="ivr_attempts"/>
                         <field name="choice_ids" nolabel="1" colspan="2">
                             <list editable="bottom"><field name="digit"/><field name="target_id"/></list>
+                        </field>
+                    </group>
+                    <group groups="connect.group_admin" invisible="kind != 'application'" string="Application steps">
+                        <p colspan="2" class="text-muted">
+                            Drag steps to reorder them. End with a destination or End call.
+                            Caller prefixes help route calls and do not verify identity.
+                        </p>
+                        <field name="app_step_ids" colspan="2" nolabel="1">
+                            <list editable="bottom" default_order="sequence,id">
+                                <field name="sequence" widget="handle"/>
+                                <field name="operation"/>
+                                <field name="sound_id" invisible="operation not in ('play','music')"
+                                       required="operation in ('play','music')" options="{'no_quick_create':True}"/>
+                                <field name="seconds" invisible="operation not in ('music','wait')"
+                                       required="operation in ('music','wait')"/>
+                                <field name="value" invisible="operation not in ('say','prefix')"
+                                       required="operation in ('say','prefix')"/>
+                                <field name="target_id" invisible="operation not in ('goto','prefix')"
+                                       required="operation in ('goto','prefix')" options="{'no_create':True}"/>
+                            </list>
                         </field>
                     </group>
                 </sheet>

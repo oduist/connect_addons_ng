@@ -707,3 +707,24 @@ extensions, exact feature codes and parking precede the outbound
 wildcard. Show the number after stripping and prepending plus the
 conditional backup carrier. Branch expansion is capped to protect
 large nested menus. A user can start another trace at any extension.
+
+### Application extensions
+
+The managed status report accepts an optional `capabilities` list.
+Keep only supported values on the admin-only
+`connect.settings.asterisk_pbx_capabilities` field. Missing capabilities
+mean an older agent. Manual publication and restore of an application
+require `applications`. Older snapshots do not contain step lists.
+
+The `application` extension type owns 1–24 ordered
+`connect.asterisk.app.step` rows via `app_step_ids`. Only Connect Admin
+can access these rows and the relation. Serialize the operation and
+only its applicable arguments. Both Odoo and the agent validate
+`play(sound)`, `say(value)`, `wait(seconds)`, `music(sound, seconds)`,
+`prefix(value, target)`, `goto(target)` and `hangup`. Limit individual
+waits to 60 seconds and combined waits to 120 seconds. Check every
+branch for missing or cyclic references. Only the last step can be a
+terminal transfer or hangup. Prefix matching uses a literal numeric
+prefix with an optional leading plus. Media is revision-owned and
+the dialplan never accepts a supplied filename or application name.
+An application answer by itself does not count as an employee answer.

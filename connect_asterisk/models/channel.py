@@ -343,7 +343,7 @@ class Channel(models.Model):
                 channel.asterisk_wait = max(0, int((stop - channel.asterisk_queue_at).total_seconds()))
             last_step = route.split(' → ')[-1]
             if not legs and not last_step.startswith('conference-') and (
-                    click or any(x in route for x in ('queue-', 'ivr-', 'mailbox-', 'greeting-'))):
+                    click or any(x in route for x in ('queue-', 'ivr-', 'mailbox-', 'greeting-', 'application-'))):
                 # The first click-to-call answer is the employee picking up the phone.
                 unanswered_route = True
                 if channel.asterisk_queue_at and not channel.asterisk_queue_result:
@@ -361,7 +361,7 @@ class Channel(models.Model):
             status = ('failed' if channel.asterisk_answered and str(event.get('Cause')) == '21'
                       else UNANSWERED_CAUSE_MAP.get(str(event.get('Cause')), 'failed'))
         elif unanswered_route:
-            status = ('no-answer' if any(step in route for step in ('mailbox-', 'greeting-'))
+            status = ('no-answer' if any(step in route for step in ('mailbox-', 'greeting-', 'application-'))
                       or channel.asterisk_queue_result in ('TIMEOUT', 'JOINEMPTY', 'LEAVEEMPTY')
                       else 'canceled')
         else:

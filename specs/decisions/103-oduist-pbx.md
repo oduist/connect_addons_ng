@@ -270,3 +270,22 @@ PINs, personal mobile numbers, media and raw snapshot records.
 Use current directory names for orientation and keep routing decisions
 bound to the selected plan. Agent-side dialplan generation stays local
 to the image. Cover matching and forwarding semantics in regression tests.
+
+### Constrained dialplan applications
+
+Make a call application another extension type. Only Connect Admin can
+edit or read its ordered `connect.asterisk.app.step` rows. The directory
+continues to expose only a listed extension's number and name. Each
+step is a tagged value with typed arguments. Support a fixed prompt,
+digits, a pause, hold music, a caller-prefix branch and a final internal
+destination or hangup. Caller ID is an untrusted routing hint and
+never authorization. External calls still require existing routes.
+
+Apply the normal graph checks to every branch and bound both step
+count and waiting time. The PBX validates the instructions independently
+and emits only built-in dialplan templates. Do not accept custom
+application names, channel variables, scripts, file paths or AMI commands.
+Advertise support in the managed status report before publishing an
+application. Leave previous snapshots and unrelated deployments usable
+without the new field. Keep edits, activation and rollback on the same
+revision lifecycle as queues and menus.

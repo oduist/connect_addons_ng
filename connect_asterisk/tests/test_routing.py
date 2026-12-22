@@ -149,6 +149,66 @@ class TestManagedRouting(AsteriskTestCommon):
         with self.assertRaises(ValidationError):
             self.s._pbx_snapshot()
 
+    def test_application_editor_permissions_activation_and_restore(self):
+        operator = new_test_user(self.env, login='desk-app-user', groups='base.group_user,connect.group_user')
+        admin = new_test_user(self.env, login='desk-app-admin', groups='base.group_user,connect.group_admin')
+        app = self.E.with_user(admin).create(dict(kind='application', number='650', name='Greeting',
+            app_step_ids=[
+                (0, 0, dict(operation='play', sound_id=self.audio.id, sequence=2)),
+                (0, 0, dict(operation='prefix', value='+373', target_id=self.employee.id, sequence=1)),
+                (0, 0, dict(operation='say', value='001', sequence=3)),
+                (0, 0, dict(operation='wait', seconds=2, sequence=4)),
+                (0, 0, dict(operation='music', seconds=5, sound_id=self.audio.id, sequence=5)),
+                (0, 0, dict(operation='hangup', sequence=6)),
+            ]))
+        steps = app.app_step_ids.with_user(operator)
+        for action in (lambda: steps.search([]), lambda: steps.read(['operation']), steps.unlink,
+                       lambda: steps.create(dict(extension_id=app.id, operation='hangup')),
+                       lambda: steps.write(dict(operation='hangup')), lambda: app.with_user(operator).read(['app_step_ids'])):
+            with self.assertRaises(AccessError):
+                action()
+        self.assertEqual(app.with_user(operator).read(['number'])[0]['number'], '650')
+        with self.assertRaises(ValidationError):
+            self.s.action_pbx_apply()
+        self.s.asterisk_pbx_capabilities = ['applications']
+        self.s.action_pbx_apply()
+        revision = self.s.asterisk_pbx_revision_id
+        payload = json.loads(revision.snapshot)
+        self.assertIn(str(self.audio.id), payload['media'])
+        self.assertEqual([x['op'] for x in payload['destinations'][-1]['steps']],
+                         ['prefix', 'play', 'say', 'wait', 'music', 'hangup'])
+        tree = self.R.routing_map('draft', 'dial', digits='650')['root']
+        self.assertEqual([n['kind'] for n in tree['children']], ['user', 'stop'])
+        self.s.asterisk_pbx_capabilities = []
+        with self.assertRaises(ValidationError):
+            revision.action_restore()
+
+    def test_application_validation_and_graph(self):
+        app = self.E.create(dict(kind='application', number='655', name='Test'))
+        Step = self.env['connect.asterisk.app.step']
+        for bad in [dict(operation='play'), dict(operation='wait', seconds=61), dict(operation='say', value='+12'),
+                    dict(operation='prefix', value='12\n', target_id=self.employee.id),
+                    dict(operation='goto', target_id=app.id), dict(operation='goto')]:
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                Step.create(dict(bad, extension_id=app.id))
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+        waits = Step.create([dict(extension_id=app.id, operation='wait', seconds=60) for _ in range(3)])
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+        end = Step.create(dict(extension_id=app.id, operation='goto', target_id=self.employee.id, sequence=20))
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+        waits[0].unlink()
+        self.s._pbx_snapshot()
+        self.employee.busy_id = app
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+        self.employee.busy_id = False
+        end.sequence = 1
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+
     def test_menu_choices_and_directory(self):
         room = self.E.create(dict(name='Conference', kind='conference', number='303'))
         ivr = self.E.create(dict(name='Greeting', kind='ivr', sound_id=self.audio.id, number='600',
@@ -179,7 +239,6 @@ class TestManagedRouting(AsteriskTestCommon):
         self.assertEqual(channel.duration, 0)
 
     def test_mobile_requires_employee_authorization_and_an_allowed_route(self):
-
         user = new_test_user(self.env, login='mobile-owner', groups='connect.group_user')
         owner = self.env['connect.user'].create({'user': user.id})
         self.endpoint.connect_user_id = owner

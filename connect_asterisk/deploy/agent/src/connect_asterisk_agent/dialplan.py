@@ -73,9 +73,49 @@ class Mobile(Spec):
 Policy = Literal['inherit', 'always', 'never']
 
 
+class Play(Spec):
+    op: Literal['play']
+    sound: Id
+
+
+class Say(Spec):
+    op: Literal['say']
+    value: Annotated[str, Field(pattern=r'^[0-9]{1,20}$')]
+
+
+class Pause(Spec):
+    op: Literal['wait']
+    seconds: Annotated[int, Field(ge=1, le=60)]
+
+
+class Music(Spec):
+    op: Literal['music']
+    sound: Id
+    seconds: Annotated[int, Field(ge=1, le=60)]
+
+
+class CallerBranch(Spec):
+    op: Literal['prefix']
+    value: Annotated[str, Field(pattern=r'^[+]?[0-9]{1,20}$')]
+    target: Number
+
+
+class Transfer(Spec):
+    op: Literal['goto']
+    target: Number
+
+
+class End(Spec):
+    op: Literal['hangup']
+
+
+Step = Annotated[Play | Say | Pause | Music | CallerBranch | Transfer | End, Field(discriminator='op')]
+
+
 class Destination(Spec):
     number: Number
-    kind: Literal['user', 'queue', 'ivr', 'mailbox', 'conference']
+    kind: Literal['user', 'queue', 'ivr', 'mailbox', 'conference', 'application']
+    steps: list[Step] = Field(default_factory=list, max_length=24)
     peers: list[Peer] = []
     members: list[Number] = []
     choices: dict[Number, Number] = {}
@@ -186,6 +226,18 @@ class Snapshot(Spec):
                 raise ValueError('Incomplete IVR')
             if d.kind == 'queue' and not d.members:
                 raise ValueError('Empty queue')
+            if (d.kind == 'application') != bool(d.steps):
+                raise ValueError('Only applications can contain steps')
+            if d.steps:
+                if any((d.fallback, d.busy, d.unavailable, d.choices, d.escalation)):
+                    raise ValueError('Use explicit application branches')
+                if any(isinstance(step, (Transfer, End)) != (i == len(d.steps) - 1)
+                       for i, step in enumerate(d.steps)):
+                    raise ValueError('An application must end in a transfer or hangup')
+                if sum(step.seconds for step in d.steps if isinstance(step, (Music, Pause))) > 120:
+                    raise ValueError('Application exceeds maximum wait time')
+                if any(str(step.sound) not in self.media for step in d.steps if isinstance(step, (Play, Music))):
+                    raise ValueError('Missing application sound')
             if (bool(d.periodic) != bool(d.frequency) or bool(d.rounds) != bool(d.escalation)
                     or (d.estimate and not d.announce) or (d.callback and d.callback not in d.members)):
                 raise ValueError('Incomplete queue settings')
@@ -209,6 +261,9 @@ class Snapshot(Spec):
             d = plan[number]
             for ref in (d.fallback, d.busy, d.unavailable, d.escalation, *d.choices.values()):
                 walk(ref, path | {number})
+            for step in d.steps:
+                if isinstance(step, (Transfer, CallerBranch)):
+                    walk(step.target, path | {number})
             visited.add(number)
 
         for number in plan:
@@ -351,6 +406,37 @@ def mobile_attempt(d, snapshot):
         'Set(DIALSTATUS=${PBX_DESK_STATUS})']
 
 
+def application(steps):
+    body = []
+    answer = True
+    for step in steps:
+        if isinstance(step, CallerBranch):
+            # Compare a literal prefix only after removing non-numeric caller ID data.
+            body += ['Set(PBX_APP_CID=${FILTER(0-9+,${CALLERID(num)})})',
+                     'GotoIf($[${LEN(${CALLERID(num)})}=${LEN(${PBX_APP_CID})} & '
+                     '"x${PBX_APP_CID:0:' + str(len(step.value)) + '}"="x' + step.value
+                     + '"]?pbx,' + step.target + ',1)']
+            continue
+        if isinstance(step, Transfer):
+            body.append(jump(step.target))
+            continue
+        if isinstance(step, End):
+            body.append('Hangup()')
+            continue
+        if answer:
+            body.append('Answer()')
+            answer = False
+        if isinstance(step, Play):
+            body += [f'Playback({ROOT}/sound-{step.sound})', 'GotoIf($["${PLAYBACKSTATUS}"!="SUCCESS"]?done)']
+        elif isinstance(step, Say):
+            body.append(f'SayDigits({step.value})')
+        elif isinstance(step, Music):
+            body.append(f'MusicOnHold(app-{step.sound},{step.seconds})')
+        elif isinstance(step, Pause):
+            body.append(f'Wait({step.seconds})')
+    return body
+
+
 def destination(d, users, snapshot):
     n = d.number
     if d.kind in ('user', 'queue'):
@@ -378,6 +464,8 @@ def destination(d, users, snapshot):
         for digit, number in d.choices.items():
             body += ['GotoIf($["x${PBX_INPUT}"="x' + digit + f'"]?pbx,{number},1)']
         body += ['Set(TRIES=$[${TRIES}+1])', 'GotoIf($[${TRIES}<' + str(d.attempts) + ']?4)']
+    elif d.kind == 'application':
+        body += application(d.steps)
     elif d.kind == 'conference':
         body += ['Answer()']
         if d.pin:
@@ -472,6 +560,8 @@ def generate(s, directory):
 
     if s.music:
         add_music('default', s.music)
+    for key in sorted({step.sound for d in s.destinations for step in d.steps if isinstance(step, Music)}):
+        add_music(f'app-{key}', key)
     for d in s.destinations:
         lines += destination(d, users, s)
         if d.kind != 'queue':

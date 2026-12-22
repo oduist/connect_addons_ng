@@ -7,12 +7,13 @@ import time
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from .application import OPERATIONS
 from .features import DEFAULTS
 from .pbx import EXT, TRUNK, VERSION, require_admin
 
 
 KINDS = {'user': 'Employee', 'queue': 'Queue', 'ivr': 'Voice menu',
-         'conference': 'Conference', 'mailbox': 'Voicemail'}
+         'conference': 'Conference', 'mailbox': 'Voicemail', 'application': 'Application'}
 
 
 def node(kind, title, caption='', via='', **extra):
@@ -103,6 +104,21 @@ class RouteMap:
                 children.append(self.destination(target, 'Key ' + label, depth + 1))
         if kind == 'conference':
             details.append(('PIN required', 'Yes' if d.get('pin') else 'No'))
+        if kind == 'application':
+            for index, step in enumerate(d['steps'], start=1):
+                op = step['op']
+                label = dict(OPERATIONS)[op]
+                if op in ('music', 'wait'):
+                    label += f" · {step['seconds']} s"
+                if op == 'prefix':
+                    label += ' ' + step['value']
+                details.append((str(index), label))
+                if step.get('target'):
+                    via = 'Caller ' + step['value'] + '…' if op == 'prefix' else 'Continue'
+                    children.append(self.destination(step['target'], via, depth + 1))
+                if op == 'hangup':
+                    children.append(stop('Application finished', 'Continue'))
+            return result
         edges = [('busy', 'Busy'), ('unavailable', 'Empty' if kind == 'queue' else 'Unavailable'),
                  ('escalation', f"After {d.get('rounds')} rounds"),
                  ('fallback', {'queue': 'Timeout', 'ivr': 'No choice'}.get(kind, 'No answer'))]

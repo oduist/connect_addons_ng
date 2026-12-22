@@ -97,6 +97,7 @@ class Extension(models.Model):
     kind = fields.Selection([
         ('user', 'Employee'), ('ivr', 'Voice menu'), ('queue', 'Call queue'),
         ('mailbox', 'Voicemail'), ('conference', 'Conference'),
+        ('application', 'Call application'),
     ], required=True, default='user', groups=ADMIN)
     user_id = fields.Many2one('connect.user', ondelete='restrict', groups=ADMIN)
     member_ids = fields.Many2many(EXT, 'asterisk_queue_member_rel', 'queue_id', 'member_id',
@@ -104,6 +105,8 @@ class Extension(models.Model):
     ivr_extensions = fields.Boolean(string='Allow listed employee extensions', groups=ADMIN)
     ivr_attempts = fields.Integer(string='Menu attempts', groups=ADMIN, default=2, required=True)
     choice_ids = fields.One2many('connect.asterisk.choice', 'menu_id', groups=ADMIN)
+    app_step_ids = fields.One2many('connect.asterisk.app.step', 'extension_id', string='Steps',
+                                  groups=ADMIN, copy=True)
     timeout = fields.Integer(default=25, required=True, groups=ADMIN)
     ring = fields.Integer(default=15, required=True, groups=ADMIN, string='Agent ring time')
     wrap_time = fields.Integer(string='Wrap-up (s)', default=0, groups=ADMIN)
@@ -212,6 +215,12 @@ class Extension(models.Model):
                         'default_exten_number': self.number},
         }
 
+    @api.constrains('kind', 'app_step_ids')
+    def _check_application_kind(self):
+        for rec in self.sudo():
+            if rec.kind != 'application' and rec.app_step_ids:
+                raise ValidationError('Remove the application steps before changing the extension type.')
+
     def _export(self):
         self.ensure_one()
         d = self
@@ -278,6 +287,8 @@ class Extension(models.Model):
             data['owner'] = d.user_id.user.id
         if d.kind == 'conference':
             data['pin'] = d.pin or None
+        if d.kind == 'application':
+            data['steps'] = d.app_step_ids._export_steps()
         return data
 
 
@@ -450,8 +461,11 @@ class Revision(models.Model):
     def action_restore(self):
         require_admin(self.env)
         self.ensure_one()
-        self.env['connect.settings'].search([], limit=1)._check_managed()
-        self._publish(json.loads(self.snapshot), self.calendar_ids, f'Restore #{self.id}')
+        settings = self.env['connect.settings'].search([], limit=1)
+        settings._check_managed()
+        spec = json.loads(self.snapshot)
+        settings._check_capabilities(spec)
+        self._publish(spec, self.calendar_ids, f'Restore #{self.id}')
 
     @api.model
     def _cron_refresh(self):
@@ -477,6 +491,7 @@ class Settings(models.Model):
     asterisk_pbx_revision_id = fields.Many2one(VERSION, string='Published', groups=ADMIN,
                                                 readonly=True, ondelete='restrict')
     asterisk_pbx_applied = fields.Integer(string='Active revision', readonly=True, groups=ADMIN)
+    asterisk_pbx_capabilities = fields.Json(readonly=True, groups=ADMIN)
     asterisk_pbx_status = fields.Char(string='Publication status', readonly=True, groups=ADMIN)
     asterisk_pbx_warning = fields.Char(string='PBX warning', readonly=True, groups=ADMIN)
     asterisk_pbx_diagnostics = fields.Text(string='Live status', readonly=True, groups=ADMIN)
@@ -519,6 +534,8 @@ class Settings(models.Model):
             for ref in [dest.get(key) for key in ('fallback', 'busy', 'unavailable', 'escalation')] + list(
                     dest.get('choices', {}).values()):
                 validate(ref, path + [number])
+            for step in dest.get('steps', []):
+                validate(step.get('target'), path + [number])
             checked.add(number)
 
         for number in destinations:
@@ -535,6 +552,8 @@ class Settings(models.Model):
                 raise ValidationError(f'Add a later matching inbound rule after {route.name}.')
         audio = (extensions.sound_id | extensions.music_id | extensions.periodic_id
                  | self.asterisk_pbx_music_id | routes.greeting_id | routes.notice_id | routes.survey_id)
+        audio |= extensions.filtered(lambda d: d.kind == 'application').app_step_ids.filtered(
+            lambda step: step.operation in ('play', 'music')).sound_id
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
                     record_default=bool(self.asterisk_record_by_default),
                     features=self._pbx_features(extensions),
@@ -574,16 +593,25 @@ class Settings(models.Model):
                 lines.append(f"Out  {r['match'] or '*'}  strip {r['strip']}  "
                              f"prepend {r['prepend'] or '–'} → provider {r['trunk']}")
         for d in spec['destinations']:
+            if d.get('steps'):
+                lines.append(d['number'] + ' — ' + ' → '.join(
+                    step['op'] + (' ' + step['target'] if 'target' in step else '') for step in d['steps']))
             if d.get('mobile'):
                 r = spec['routes'][d['mobile']['route']]
                 lines.append(f"{d['number']} → mobile ending {d['mobile']['number'][-4:]} via provider {r['trunk']}")
         self.asterisk_pbx_preview = '\n'.join(lines)
 
-    def action_pbx_apply(self):
-        spec, calendars, users = self._pbx_snapshot()
-        if not self.asterisk_tls_ready and any(p['transport'] == 'tls' for p in spec['trunks'] +
+    def _check_capabilities(self, spec):
+        if not self.asterisk_tls_ready and any(p.get('transport') == 'tls' for p in spec['trunks'] +
                                               [p for d in spec['destinations'] for p in d.get('peers', [])]):
             raise ValidationError('Configure the SIP TLS listener and wait for a PBX report before publishing.')
+        if ('applications' not in (self.asterisk_pbx_capabilities or [])
+                and any(d['kind'] == 'application' for d in spec['destinations'])):
+            raise ValidationError('Upgrade Oduist PBX and wait for application support before publishing.')
+
+    def action_pbx_apply(self):
+        spec, calendars, users = self._pbx_snapshot()
+        self._check_capabilities(spec)
         for d in users:
             d.user_id.asterisk_exten_number = d.number
             Forward = self.env['connect.asterisk.forwarding']

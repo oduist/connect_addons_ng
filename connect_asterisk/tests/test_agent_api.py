@@ -129,7 +129,14 @@ class TestAgentAPI(HttpCase):
         report['peers'] = [dict(peer='201', state='registered', latency_ms=-10)]
         self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 400)
         report['peers'][0]['latency_ms'] = 0
+        report['capabilities'] = ['applications', 'unknown']
         self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
+        settings.invalidate_recordset(['asterisk_pbx_capabilities'])
+        self.assertEqual(settings.asterisk_pbx_capabilities, ['applications'])
+        report.pop('capabilities')
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
+        settings.invalidate_recordset(['asterisk_pbx_capabilities'])
+        self.assertFalse(settings.asterisk_pbx_capabilities)
         settings.asterisk_managed = False
         self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 401)
 
