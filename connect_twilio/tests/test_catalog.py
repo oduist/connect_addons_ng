@@ -3,25 +3,27 @@
 from datetime import timedelta
 from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
+from uuid import uuid4
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
 from ..models.twilio_api import TwilioTransport, validate_origin
-from .common import TwilioTestCommon, response
+from .common import TwilioTestCommon, fixture_number, response
 
 ACCOUNT = 'AC' + '1' * 32
 OTHER = 'AC' + '2' * 32
-NUMBER = '+12025550144'
+NUMBER = fixture_number(1)
 PREFIX = '/2010-04-01/Accounts/' + ACCOUNT
-CALLER = 'PN' + '9' * 32
-SID = 'PN' + '1' * 32
-SENDER = 'XE' + 'a' * 32
-CONTENT = 'HX' + '2' * 32
-DOMAIN = 'SD' + '3' * 32
-LIST = 'CL' + '4' * 32
-APP = 'AP' + '5' * 32
+CALLER = 'PN' + uuid4().hex
+SID = 'PN' + uuid4().hex
+SENDER = 'XE' + uuid4().hex
+CONTENT = 'HX' + uuid4().hex
+DOMAIN = 'SD' + uuid4().hex
+LIST = 'CL' + uuid4().hex
+APP = 'AP' + uuid4().hex
+SUBDOMAIN = 'catalog' + uuid4().hex[:12]
 
 
 class CatalogHTTP:
@@ -32,8 +34,8 @@ class CatalogHTTP:
         self.number = {'account_sid': ACCOUNT, 'sid': SID, 'phone_number': NUMBER, 'friendly_name': 'Head office',
                        'voice_url': 'https://token@other.example.org/secret?key=hidden', 'voice_method': 'GET',
                        'capabilities': {'voice': True, 'SMS': True}}
-        self.next = dict(self.number, sid='PN' + '2' * 32, phone_number='+12025550145')
-        self.caller = dict(self.number, sid=CALLER, phone_number='+12025550146', friendly_name='External')
+        self.next = dict(self.number, sid='PN' + uuid4().hex, phone_number=fixture_number(2))
+        self.caller = dict(self.number, sid=CALLER, phone_number=fixture_number(3), friendly_name='External')
         self.sender = {'sid': SENDER, 'sender_id': 'whatsapp:' + NUMBER, 'status': 'ONLINE',
                        'webhook': {'callback_url': 'https://previous.example.org/path?hidden'},
                        'configuration': {'voice_application_sid': APP, 'user_access_token': 'secret'},
@@ -42,7 +44,7 @@ class CatalogHTTP:
                         'types': {'twilio/text': {'body': 'private template body'}},
                         'date_created': '2025-01-21T11:53:22Z', 'variables': {'1': 'Alice'},
                         'approval_requests': {'whatsapp': {'status': 'approved', 'category': 'UTILITY'}}}
-        self.sip = {'account_sid': ACCOUNT, 'domain_name': 'catalogexample.sip.twilio.com', 'sid': DOMAIN}
+        self.sip = {'account_sid': ACCOUNT, 'domain_name': SUBDOMAIN + '.sip.twilio.com', 'sid': DOMAIN}
         self.mapping = {'account_sid': ACCOUNT, 'sid': LIST, 'friendly_name': DOMAIN}
         self.employees = [{'sid': 'CR' + '6' * 32, 'credential_list_sid': LIST,
                            'account_sid': ACCOUNT, 'username': 'connectcatalog'}]
@@ -189,7 +191,7 @@ class TestCatalog(TwilioTestCommon):
         self.assertFalse(self.api.changes)
 
     def test_import_reads_every_page_without_writing_to_twilio(self):
-        missing = self.numbers.create({'phone_number': '+12025550149', 'sid': 'PN' + '7' * 32})
+        missing = self.numbers.create({'phone_number': fixture_number(4), 'sid': 'PN' + uuid4().hex})
         draft = self.env.ref('connect_twilio.voice_call_request')
         self.settings.sync()
         self.assertIn('Keep local', self.settings.twilio_catalog_preview)
@@ -219,7 +221,7 @@ class TestCatalog(TwilioTestCommon):
             self._apply_catalog()
 
     def test_second_page_failure_rolls_back_no_import_or_deletion(self):
-        old = self.numbers.create({'phone_number': '+12025550149', 'sid': 'PN' + '7' * 32})
+        old = self.numbers.create({'phone_number': fixture_number(4), 'sid': 'PN' + uuid4().hex})
         self.settings.action_twilio_review_catalog()
         self.api.second_error = True
         with self.assertRaises(UserError) as raised:
@@ -461,7 +463,7 @@ class TestCatalog(TwilioTestCommon):
             self.settings.action_twilio_review_catalog()
 
     def _domain(self):
-        return self.domains.create({'subdomain': 'catalogexample', 'friendly_name': 'Test domain'})
+        return self.domains.create({'subdomain': SUBDOMAIN, 'friendly_name': 'Test domain'})
 
     def test_link_does_not_change_passwords_or_call_routes(self):
         domain = self._domain()

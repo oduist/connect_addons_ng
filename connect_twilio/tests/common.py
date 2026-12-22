@@ -1,8 +1,16 @@
 # -*- coding: utf-8 -*-
 import json
+from uuid import uuid4
 
 from odoo.tests import TransactionCase, new_test_user
 from twilio.http.response import Response
+
+_NUMBER_BLOCK = uuid4().int % 100000
+
+
+def fixture_number(slot):
+    # Keep one disjoint range per test process, away from saved demo contacts.
+    return '+1555%05d%02d' % (_NUMBER_BLOCK, slot)
 
 
 def response(payload=None, status=200):
@@ -10,6 +18,15 @@ def response(payload=None, status=200):
 
 
 class TwilioTestCommon(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # Isolate tests that turn verification off from an installed
+        # database's stricter shared-key policy. Rolled back by TransactionCase.
+        settings = cls.env['connect.settings'].sudo()
+        settings.set_param('twilio_signature_mode', 'token')
+        settings.set_param('twilio_auto_sync', False)
 
     @classmethod
     def _create_connect_user(cls, login, **kwargs):

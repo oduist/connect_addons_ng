@@ -13,11 +13,11 @@ from odoo.tests import HttpCase, new_test_user, tagged
 from twilio.request_validator import RequestValidator
 from twilio.rest import Client
 
-from .common import TwilioTestCommon, response
+from .common import TwilioTestCommon, fixture_number, response
 
 PDF = b'%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'
-BUSINESS = '+12025550193'
-CUSTOMER = '+12025550192'
+BUSINESS = fixture_number(10)
+CUSTOMER = fixture_number(11)
 
 
 def key(prefix):
@@ -503,7 +503,8 @@ class TestMediaHTTP(HttpCase):
         account, sid = key('AC'), key('MM')
         user = new_test_user(self.env, login='file-reader', password='local', groups='base.group_user,connect.group_user')
         settings = self.env['connect.settings'].sudo()
-        for field, value in {'account_sid': account, 'twilio_verify_requests': True, 'auth_token': 'fixture'}.items():
+        for field, value in {'twilio_signature_mode': 'token', 'account_sid': account,
+                             'twilio_verify_requests': True, 'auth_token': 'fixture'}.items():
             settings.set_param(field, value)
         data = inbound(account, sid, key('ME'), key('ME'))
         url = self.base_url() + '/twilio/webhook/message'

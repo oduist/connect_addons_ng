@@ -27,6 +27,7 @@ class TestWebhookSignature(HttpCase):
     def setUpClass(cls):
         super().setUpClass()
         settings = cls.env['connect.settings'].sudo()
+        settings.set_param('twilio_signature_mode', 'token')
         settings.set_param('auth_token', AUTH_TOKEN)
         settings.set_param('account_sid', 'ACtest')
         settings.set_param('twilio_verify_requests', True)

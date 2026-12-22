@@ -71,7 +71,8 @@ class TestMessageEvents(TwilioTestCommon):
 
     def test_scoped_permission_and_revocation(self):
         self.messages.receive(dict(self.inbound, SmsSid='SMunverified'))
-        self.assertFalse(self.permissions.search([]))
+        self.assertFalse(self.permissions.search([
+            ('account_sid', '=', 'ACtest'), ('sender', '=', self.sender.number), ('recipient', '=', self.number)]))
         for _ in range(2):
             self.messages._receive_twilio(self.inbound, verified=True)
         msg = self.messages.search([('message_sid', '=', 'SManswer')])

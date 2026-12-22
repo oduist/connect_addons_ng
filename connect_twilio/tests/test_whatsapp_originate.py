@@ -28,7 +28,7 @@ class TestWhatsappOriginate(TwilioTestCommon):
         cls.pbx_user = cls._create_connect_user(
             'wa_caller', originate_provider='twilio')
         cls.caller = cls.pbx_user.user
-        cls.env['connect.whatsapp_sender'].sudo().create({
+        cls.pbx_user.whatsapp_sender_id = cls.env['connect.whatsapp_sender'].sudo().create({
             'number': '+19990001111', 'status': 'ONLINE'})
         cls.voice_id = cls.env['connect.twilio.outgoing_callerid'].create({
             'friendly_name': 'Voice', 'number': '+12025550180', 'callerid_type': 'number',
