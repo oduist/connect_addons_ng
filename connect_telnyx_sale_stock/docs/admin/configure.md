@@ -19,7 +19,10 @@ Before creating test shipments, turn off delivery SMS and email in
 Inventory in the test company. Completing a transfer can trigger those
 standard Odoo notifications independently of Telnyx.
 Verify a pending, partially shipped and fully shipped order in a test
-company. A missing delivery status is left out. Odoo sends no warehouse
+company. Cancel every transfer on another order and verify that the
+assistant reports cancellation only with delivery consent. Test an order
+without transfers separately. Its reply omits delivery progress on both
+Odoo 18 and 19. Odoo sends no warehouse
 name, location, stock count, tracking reference, package detail or
 address to the assistant. It neither reserves inventory nor validates
 a transfer.

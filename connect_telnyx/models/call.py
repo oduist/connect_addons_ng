@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.call import CALL_END_STATUSES
 
-from .ai_results import split_insights
+from .ai_results import IDENTIFIER, ordered_turns, speech_text, split_insights
 from .texml_response import VoiceResponse
 from .schedule import HOURS, ROUTES
 from .utils import DIAL_OUTCOMES, find_partner_matches, format_telnyx_debug_payload
@@ -503,6 +503,8 @@ class Call(models.Model):
         """Link the assistant initialization event to the TeXML call ledger."""
         self = self.sudo()
         assistant_sid = payload.get('assistant_id')
+        if not isinstance(assistant_sid, str) or not assistant_sid:
+            return self.browse()
         call_control_id = payload.get('call_control_id')
         conversation_id = (
             payload.get('telnyx_conversation_id')
@@ -526,16 +528,48 @@ class Call(models.Model):
         return call
 
     @api.model
-    def _telnyx_ai_transcript(self, messages):
+    def _telnyx_ai_messages(self, conversation_id, *, handoff=False):
+        """Do not overwrite a conversation with a partial page or a changing result set."""
+        settings = self.env['connect.settings']
+        path = 'ai/conversations/{}/messages'.format(conversation_id)
+        messages = []
+        pages = count = None
+        for number in range(1, 11):
+            response = settings._telnyx_api_request(
+                'GET', path, params={'page[number]': number, 'page[size]': 100}, timeout=8)
+            rows = response.get('data') if isinstance(response, dict) else response
+            if not isinstance(rows, list) or len(rows) > 100 or not all(isinstance(m, dict) for m in rows):
+                return None
+            meta = response.get('meta') if isinstance(response, dict) else None
+            messages.extend(rows)
+            if not meta and number == 1 and not handoff:
+                break
+            if not isinstance(meta, dict) or meta.get('page_number') != number:
+                return None
+            if number == 1:
+                pages, count = meta.get('total_pages'), meta.get('total_results')
+                if (type(pages) is not int or not 0 <= pages <= 10
+                        or type(count) is not int or not 0 <= count <= 1000):
+                    return None
+            if pages != meta.get('total_pages') or count != meta.get('total_results'):
+                return None
+            if number >= pages:
+                if len(messages) != count:
+                    return None
+                break
+        return ordered_turns(messages, strict=handoff)
+
+    @api.model
+    def _telnyx_ai_transcript(self, messages, specialist_sid=None):
         lines = []
         for message in messages:
-            role = (message.get('role') or 'unknown').upper()
-            text = message.get('text') or message.get('content') or ''
-            if isinstance(text, list):
-                text = ' '.join(
-                    item.get('text', '') if isinstance(item, dict) else str(item)
-                    for item in text
-                )
+            if message.get('role') not in ('user', 'assistant') or message.get('tool_calls'):
+                continue
+            role = message['role'].upper()
+            if (specialist_sid and role == 'ASSISTANT'
+                    and message['metadata']['assistant_id'] == specialist_sid):
+                role = 'SPECIALIST'
+            text = speech_text(message)
             if text:
                 lines.append('{}: {}'.format(role, text))
         return '\n'.join(lines)
@@ -550,7 +584,8 @@ class Call(models.Model):
     def _telnyx_find_ai_call(self, conversation):
         metadata = conversation.get('metadata') or {}
         conversation_id = conversation.get('id')
-        if not conversation_id:
+        if (not isinstance(metadata, dict) or not isinstance(conversation_id, str)
+                or not IDENTIFIER.fullmatch(conversation_id)):
             return self.browse()
         call = self.sudo().search(
             [('telnyx_ai_conversation_id', '=', conversation_id)], limit=2)
@@ -559,7 +594,7 @@ class Call(models.Model):
             if len(call) != 1 or (call_control_id and call_control_id not in call.channels.mapped('sid')):
                 return self.browse()
             return call
-        if call_control_id:
+        if isinstance(call_control_id, str) and call_control_id:
             channel = self.env['connect.channel'].sudo().search(
                 [('sid', '=', call_control_id)], limit=1)
             if channel.call and not channel.call.telnyx_ai_conversation_id:
@@ -578,23 +613,30 @@ class Call(models.Model):
         if not call:
             return False
         metadata = conversation.get('metadata') or {}
-        assistant = self.env['connect.telnyx.ai_assistant'].sudo().search(
-            [('sid', '=', metadata.get('assistant_id'))], limit=1)
-        if call._telnyx_route_company() and call.telnyx_ai_assistant:
-            if (metadata.get('assistant_id')
-                    and metadata['assistant_id'] != call.telnyx_ai_assistant.sid):
+        agent = metadata.get('assistant_id')
+        target = False
+        if isinstance(agent, list):
+            target = call._telnyx_handoff_target(conversation)
+            if not target:
                 return False
             assistant = call.telnyx_ai_assistant
+        elif call.telnyx_ai_handoff or (agent is not None and not isinstance(agent, str)):
+            return False
+        elif call._telnyx_route_company() and call.telnyx_ai_assistant:
+            assistant = call.telnyx_ai_assistant
+            if agent and agent != assistant.sid:
+                return False
+        else:
+            assistant = self.env['connect.telnyx.ai_assistant'].sudo()
+            if agent:
+                assistant = assistant.search([('sid', '=', agent)], limit=1)
         protected = call._redaction_scope() or (assistant and assistant._redaction())
         if protected:
             channel = call.channels.filtered(lambda row: row.sid == metadata.get('call_control_id'))[:1]
             return call._restricted_ai_result(assistant, conversation_id, channel, protected)
-        messages_response = settings._telnyx_api_request(
-            'GET', 'ai/conversations/{}/messages'.format(conversation_id)
-        )
-        messages = messages_response.get('data', messages_response)
-        if not isinstance(messages, list):
-            messages = []
+        messages = self._telnyx_ai_messages(conversation_id, handoff=bool(target))
+        if messages is None or not call._telnyx_speakers_match(messages, assistant, target):
+            return False
         if summary is None:
             try:
                 insights_response = settings._telnyx_api_request(
@@ -610,7 +652,7 @@ class Call(models.Model):
                              for item in (batch.get('conversation_insights') or []))
                     summary, extracted = self._telnyx_ai_results(items)
                     intake = intake or extracted
-        transcript = self._telnyx_ai_transcript(messages)
+        transcript = self._telnyx_ai_transcript(messages, target and target.sid)
         channel = call.channels.filtered(
             lambda rec: rec.sid == metadata.get('call_control_id'))[:1]
         vals = {
@@ -674,6 +716,8 @@ class Call(models.Model):
         call.write({
             'telnyx_ai_assistant': assistant.id,
             'telnyx_ai_conversation_id': conversation_id,
+            'telnyx_ai_handoff': bool(target),
+            'telnyx_ai_handoff_key': call._telnyx_handoff_key(target) if target else False,
             'telnyx_ai_last_sync_at': fields.Datetime.now(),
         })
         if intake and assistant.structured_intake and metadata.get('assistant_id') == assistant.sid:
@@ -746,7 +790,7 @@ class Call(models.Model):
                     recording = self._telnyx_sync_ai_conversation(conversation)
                 if recording and recording.call.telnyx_ai_assistant.collect_quality:
                     with self.env.cr.savepoint():
-                        recording.call._telnyx_read_quality()
+                        recording.call._telnyx_read_quality(conversation)
             except Exception:
                 logger.exception(
                     'Cannot sync Telnyx AI conversation %s',

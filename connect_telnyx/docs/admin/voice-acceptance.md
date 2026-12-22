@@ -1,8 +1,8 @@
 # Voice acceptance on Odoo 19
 
 This page records the behavior of a dedicated Telnyx test account in
-December 2026. A call marked **live** went through Telnyx. The caller was a
-test line running TeXML. The endpoints were isolated browser profiles, a
+December 2026. A call marked **live** went through Telnyx. The caller used
+a test line running TeXML or an isolated web phone. The endpoints were isolated browser profiles, a
 SIP test client or liblinphone. No customer numbers or customer
 conversations were used. Results describe this account and these clients.
 
@@ -30,7 +30,7 @@ conversations were used. Results describe this account and these clients.
 | Published flow | Live | A calendar led to a menu. Digit 3 selected a queue. Its timeout recorded a message in an assigned shared mailbox. A failed draft did not change the active route. |
 | Mailbox | Live | Authorized member playback, byte ranges, folder changes, phone PIN and a denied nonmember. Notification delivery was tested without sending real email. |
 | Recording | Live | User-controlled start and stop on inbound and browser-originated calls. The browser waits for confirmation of the remote answer. Mandatory and disabled recording were checked separately. Two-channel audio and authorized replay were verified. |
-| AI receptionist | Live and simulated | Two demo calls have real Telnyx quality reports. An accepted private transfer to a web phone carried audio in both directions. The return audio after refusal and silence failed. Physical phones remain unverified. |
+| AI receptionist | Live and simulated | The native transfer failed to restore caller audio after refusal and silence. The separate employee invitation passed both cases, with keypad and spoken acceptance tested on a registered web phone. Physical phones remain unverified. |
 | Customer cloud storage and analysis | Isolated test | The Google Cloud Storage SDK uploaded to a local emulator and verified the downloaded digest. Speech recognition and summary responses used fixtures, including failure and retry. No customer bucket or paid model was used. |
 
 ## Additional checks on 20 December 2026
@@ -42,8 +42,8 @@ measurements and simulations on the Odoo 19 test environment.
 | --- | --- | --- |
 | AI Call Quality | Two historical calls of 53 and 56 seconds took 285 and 434 ms to first speech. One ended by assistant hangup and one by timeout. The timeout filter returned only the latter. | More calls and languages are needed to characterize typical latency. |
 | Scheduled outreach | An isolated carrier returned a lost submission receipt. Odoo recovered it by request key using GET. No answer, busy and a 34-second conversation generated three distinct entries after one submission. Two more reads filled a late ID and duration without duplication. | The provider account had no scheduled events to inspect. Verify actual dispatch timing and retries on a consenting test line. |
-| Specialist and human handoff | Four existing assistants failed the read-only specialist check for recording, insights and a variables webhook. A temporary assistant passed the deployed acceptance check and handled all three decisions on live calls. | Resolve the missing return audio after refusal and timeout. Test an isolated specialist separately. |
-| Queue callback and captions | Signed fixtures covered opt-in and replay. A live direct call produced both caption tracks after consent. Refusal and silence connected without captions. Transcription stopped on direct transfer. | Verify a queue callback and a consultation transfer. |
+| Specialist and human handoff | Four existing assistants failed specialist validation. A temporary specialist passed after review. See the 21 December results below. | Native transfer still loses caller audio after refusal and timeout. |
+| Queue callback and captions | A live direct call produced both caption tracks after consent. Refusal and silence connected without captions. Transcription stopped on direct transfer. The 21 December pilot covered queue callback. | Verify captions across a consultation transfer. |
 | Supervision | An out-of-group supervisor saw no calls or audit entries. Concurrent approvals produced one simulated join. Three live calls confirmed the audio directions and stopping for each mode. | Repeat with other endpoints and queues. |
 | Hosted rooms | The browser showed six simulated seats and a charge breakdown totaling USD 0.032. A separate read of a historical two-person transfer matched four actual charge records, including two participant fees billed for 60 seconds each. | Reconcile a new hosted room after the provider posts its complete bill. |
 | Business outcomes | One synthetic call generated one callback and one appointment after duplicate tool requests. The assignee closed the callback and cancelled the appointment in Odoo. Another employee with access to the call could see neither document. | Check customer wording and the final follow-up outcome in a pilot. |
@@ -86,7 +86,7 @@ answered. Neither employee could read the text after transfer. Two-way
 audio continued on the new connection. Repeat these checks on queues,
 physical phones and each customer's audio environment.
 
-#### Private transfer with spoken acceptance
+#### Native transfer with spoken acceptance
 
 A temporary assistant on a TeXML number offered one registered web phone.
 The employee heard a private question. A signal sent by the employee
@@ -106,7 +106,7 @@ zero briefing delay did not restore audio. A separate TeXML caller
 transcribed the greeting but no reply after refusal. The cause remains
 open. These observations apply to this route and account.
 
-Keep strict handoffs off customer routes until all three cases pass on
+Keep native transfers requiring acceptance off customer routes until all three cases pass on
 the actual calling line. Verify the sound at both ends even if **Check
 deployed acceptance** succeeds. Do not remove the consent requirement
 to work around missing audio.
@@ -181,6 +181,56 @@ voiced frames fell by about 0.5 dB. A single clip cannot establish speech
 intelligibility. Test a real room and a Telnyx filter separately before
 choosing a default for employees. The web phone's microphone check
 does not save audio.
+
+## Live checks on 21 December 2026
+
+The pilot used two isolated WebRTC clients, test numbers, generated
+speech and temporary assistants. Audio was checked at the receiving
+clients. A transcript alone cannot prove that a caller heard an answer.
+
+### Transfer between departments
+
+On two calls the receptionist obtained consent before sharing context
+with a shipping assistant. The specialist recalled the blue bicycle and
+recommended the green travel box. On a third call the caller declined.
+The receptionist stayed on the line. In Odoo, **AI handoffs** selected
+exactly the two transferred calls. Repeated synchronization left one
+transcript per call with three caller turns and four AI turns. Quality
+covered the whole call and showed the last assistant's version.
+
+### Callback from a queue
+
+One caller pressed 1, heard confirmation and generated one callback
+and one activity. Silence on a second call generated neither. Only
+the assigned employee could process the request. The employee returned
+the call to the original test number and closed the request. Separate
+tones confirmed audio in both directions.
+
+### Private invitation with an optional spoken code
+
+The native transfer still failed to restore speech on refusal and timeout.
+The following checks used **Confirm on the web phone keypad** and
+**Allow a spoken reply on the private line**. In the first trial, the
+recognizer heard “except for” for “accept four”. The invitation closed
+safely. The production prompt now uses “connect line” before the digit.
+
+| Employee action | Observed result |
+| --- | --- |
+| Say “connect line seven” for code 7 | Both clients received the other party's signal. Odoo credited the employee after the customer joined. |
+| Say “decline” | Odoo marked the invitation declined. The caller heard a callback offer and a correct reply about the blue bicycle. |
+| Answer and stay silent | Odoo marked no response. The caller heard the offer and the follow-up answer. |
+| Give a different digit | No connection or employee credit. The caller continued speaking to AI. |
+| Press 1 with speech enabled | The private test signal stayed private. Both directions worked after acceptance. |
+
+### Operator handover in messaging
+
+The account had no connected WhatsApp Business numbers or RCS agents.
+Temporary Telnyx conversations carried synthetic WhatsApp and RCS metadata.
+Odoo used the live conversation API to pause AI, append an operator turn,
+read it back and resume AI. A second employee could not open either chat.
+An outdated reply did not create a second message. Registration, delivery
+and the WhatsApp service window were simulated. Test actual inbound and
+outbound messages with approved senders and consenting devices before launch.
 
 ## How to read the ledger
 
