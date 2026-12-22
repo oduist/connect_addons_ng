@@ -85,9 +85,11 @@ class MessagingSettings(models.Model):
                 raise UserError('Only received messages with a valid timestamp can be recovered.')
             if row.to.startswith('whatsapp:'):
                 known = self.env['connect.whatsapp_sender'].search_count([
-                    ('number', '=', row.to.removeprefix('whatsapp:'))], limit=1)
+                    ('number', '=', row.to.removeprefix('whatsapp:')),
+                    ('twilio_account_sid', 'in', [False, account])], limit=1)
             else:
-                known = self.env['connect.twilio.number'].search_count([('phone_number', '=', row.to)], limit=1)
+                known = self.env['connect.twilio.number'].search_count([
+                    ('phone_number', '=', row.to), ('twilio_account_sid', 'in', [False, account])], limit=1)
             if not known:
                 raise ValidationError('The destination is not configured in Connect.')
             params = dict(AccountSid=account, MessageSid=sid, SmsStatus='received', Body=row.body or '',
@@ -122,6 +124,33 @@ class MessageApi(models.Model):
         enabled = self.env['connect.settings'].get_param('twilio_allow_message_removal')
         for msg in self:
             msg.twilio_can_remove = enabled and msg.status in ('received', 'sent', 'delivered', 'read', *TERMINAL)
+
+    twilio_current_account = fields.Boolean(compute='_compute_twilio_card_actions')
+    twilio_can_access = fields.Boolean(compute='_compute_twilio_card_actions')
+    twilio_can_reply = fields.Boolean(compute='_compute_twilio_card_actions')
+    twilio_can_match = fields.Boolean(compute='_compute_twilio_card_actions', groups=ADMIN)
+
+    @api.depends_context('uid', 'company')
+    @api.depends('account_sid', 'message_type', 'direction', 'to_number', 'from_number', 'res_model', 'res_id',
+                 'twilio_unmatched', 'twilio_deleted', 'status', 'message_sid', 'twilio_content_sid',
+                 'twilio_send_at', 'twilio_feedback', 'twilio_company_id')
+    def _compute_twilio_card_actions(self):
+        account = self.env['connect.settings'].get_param('account_sid')
+        for msg in self:
+            current = bool(account and msg.account_sid == account)
+            msg.twilio_current_account = current
+            msg.twilio_can_access = current and not msg.twilio_deleted and msg._twilio_can_read_files()
+            msg.twilio_can_reply = False
+            if msg.twilio_can_access and msg.message_type == 'WhatsApp' and msg.direction == 'incoming':
+                try:
+                    msg.twilio_can_reply = bool(msg._twilio_reply_sender())
+                except (AccessError, ValidationError):
+                    pass
+            msg.twilio_can_match = msg.twilio_can_access and msg._twilio_matchable()
+
+    def _twilio_matchable(self):
+        return (self.status == 'unconfirmed' and not self.message_sid and self.direction == 'outgoing'
+                and not self.twilio_content_sid and not self.twilio_send_at and not self.twilio_feedback)
 
     twilio_own_send = fields.Boolean(compute='_compute_twilio_own_send')
 
@@ -180,10 +209,10 @@ class MessageApi(models.Model):
         self._twilio_lock()
         sid = self.twilio_candidate_sid
         account = account_sid(self.env)
-        if (self.status != 'unconfirmed' or self.message_sid or self.direction != 'outgoing'
-                or not self.twilio_media_ids.filtered('upload') or not self._twilio_can_read_files()
-                or account != self.account_sid or not valid_sid(sid, MESSAGE)):
-            raise ValidationError('Enter the SID of an unconfirmed file send from this account.')
+        if (not self._twilio_matchable() or self.twilio_deleted or not self._twilio_can_read_files()
+                or account != self.account_sid or not valid_sid(sid, MESSAGE)
+                or self.num_media and not self.twilio_media_ids.filtered('upload')):
+            raise ValidationError('Enter the SID of an unconfirmed immediate text or file send from this account.')
         if self.sudo().search_count([('message_sid', '=', sid), ('account_sid', 'in', [False, account])], limit=1):
             raise UserError('This SID already has an Odoo receipt.')
         ref = self.env['connect.settings'].get_client().messages(sid)
@@ -195,7 +224,14 @@ class MessageApi(models.Model):
                 or int(row.num_media or 0) != self.num_media or (row.body or '') != (self.body or '')):
             raise UserError('Check the time, text and attachment count of the selected Twilio message.')
         self._twilio_checked(row)
-        self.write({'message_sid': sid, 'twilio_candidate_sid': False})
+        # Two different unconfirmed receipts can be reviewed concurrently.
+        # Claim this provider SID only after all matching checks have passed.
+        claim = self.env['connect.twilio.message.event'].sudo()._claim(account, sid, 'matched')
+        if not claim:
+            raise UserError('This SID has already been matched to a receipt.')
+        claim.processed = True
+        self.write({'message_sid': sid, 'twilio_candidate_sid': False, 'has_error': False,
+                    'error_code': False, 'error_message': False})
         self._twilio_snapshot(row)
         self._twilio_post()
         self.env['connect.twilio.message.event'].sudo().search([

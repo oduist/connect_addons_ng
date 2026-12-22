@@ -120,7 +120,8 @@ class ConnectMessage(models.Model):
 
     def _twilio_route_inbound(self):
         config = self.env['connect.twilio.message_configuration'].search(
-            [('number.phone_number', '=', self.to_number)], limit=2)
+            [('number.phone_number', '=', self.to_number),
+             ('number.twilio_account_sid', 'in', [False, self.account_sid])], limit=2)
         if len(config) > 1:
             self.twilio_unmatched = True
             return
@@ -215,7 +216,7 @@ class ConnectMessage(models.Model):
             raise AccessError('Check access to the message and its linked document before replying.')
         if not (is_phone(self.from_number) or is_bsuid(self.from_number)):
             raise ValidationError('The WhatsApp address is invalid.')
-        if (self.message_type != 'WhatsApp' or self.direction != 'incoming' or not self.account_sid
+        if (self.twilio_deleted or self.message_type != 'WhatsApp' or self.direction != 'incoming' or not self.account_sid
                 or self.account_sid != self.env['connect.settings'].get_param('account_sid')):
             raise ValidationError('Open an incoming WhatsApp message from the current Twilio account.')
         sender = self.env['connect.whatsapp_sender'].search([
@@ -302,7 +303,7 @@ class ConnectMessage(models.Model):
             return super().action_retry()
         self._check_retry_provider('twilio')
         account = self.env['connect.settings'].get_param('account_sid')
-        if self.account_sid and account and self.account_sid != account:
+        if self.account_sid and self.account_sid != account:
             raise ValidationError('Select the original Twilio account before retrying.')
         if self.twilio_deleted or (self.account_sid and not self._twilio_can_read_files()):
             raise ValidationError('Check the message and its linked document before retrying.')

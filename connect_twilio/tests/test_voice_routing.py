@@ -34,9 +34,18 @@ class TestVoiceRouting(TwilioTestCommon):
         cls.data = {'Caller': '+12025550128', 'Called': '+12025550129', 'Direction': 'inbound',
                     'CallStatus': 'in-progress'}
 
+    def test_unrelated_call_response_cannot_create_a_channel(self):
+        client = MagicMock()
+        client.calls.create.return_value.sid = 'CA' + 'c' * 32
+        client.calls.create.return_value.account_sid = 'AC' + 'd' * 32
+        with patch.object(type(self.settings), 'get_client', return_value=client), self.assertRaises(ValidationError):
+            self.settings.with_user(self.agent.user).originate_call(self.data['Caller'])
+        self.assertFalse(self.env['connect.channel'].search_count([('sid', '=', client.calls.create.return_value.sid)]))
+
     def test_customer_only_detection_and_agent_only_auto_answer(self):
         client = MagicMock()
         client.calls.create.return_value.sid = 'CA' + 'b' * 32
+        client.calls.create.return_value.account_sid = self.settings.get_param('account_sid')
         self.assertNotIn('X-AUTOANSWER', self.settings.compute_sip_uri(self.agent.user))
         self.assertNotIn('machineDetection', self.settings.get_external_call_route(
             self.data['Caller'], self.data['Called'], 'https://pbx.example.com/'))

@@ -1,7 +1,9 @@
 # Managing a Twilio call
 
 Open **Connect → Calls** and select the call. For a click-to-call you can
-open the record as soon as Twilio accepts the request.
+open the record as soon as Twilio accepts the request. If Connect cannot
+confirm a call, check the call history before dialing again. A new click
+can start a separate call.
 
 - **Cancel Call** stops a pending call. In a click-to-call this first rings
   your device. Once you answer, the call is active even while the customer

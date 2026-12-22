@@ -129,6 +129,44 @@ def revision(*parts):
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def _paid_attempts(cr):
+    """Rewind on full rollback, forget on commit, never share across cursors."""
+    key = 'connect_twilio.paid_attempts'
+    if key not in cr.postcommit.data:
+        results = []
+
+        def begin():
+            cr.postcommit.data[key] = {'results': results, 'index': 0}
+            # Odoo clears postcommit.data before prerollback runs. Arm the
+            # next attempt after rollback, even if a retry fails before its
+            # first paid operation. A commit clears both rollback hooks.
+            cr.prerollback.add(lambda: cr.postrollback.add(begin))
+
+        begin()
+    return cr.postcommit.data[key]
+
+
+def paid_request(env, operation, scope, payload, submit):
+    """Keep synchronous receipts while Odoo retries the same SQL transaction."""
+    settings = env['connect.settings']
+    signature = revision(operation, env.uid, env.company.id, settings.get_param('account_sid'),
+                         settings.get_param('twilio_region'), scope, payload)
+    state = _paid_attempts(env.cr)
+    slots, index = state['results'], state['index']
+    state['index'] += 1
+    if index < len(slots):
+        previous, result = slots[index]
+        if signature != previous or result is None:
+            raise ValidationError('A previous Twilio request may have been accepted. Check Twilio before retrying.')
+        return dict(result)
+    # Reserve the position even if the SDK times out or returns invalid data.
+    # Only callers returning normalized, scalar receipt fields may use this.
+    slots.append((signature, None))
+    result = submit()
+    slots[index] = (signature, dict(result))
+    return result
+
+
 def read_pages(resource, label, *, deadline=None, **filters):
     """Rebuild each page with the original SDK resource and filters, never a remote URL."""
     deadline = deadline or time.monotonic() + 30

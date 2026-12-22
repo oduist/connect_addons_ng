@@ -54,3 +54,11 @@ paths check the original business identity and the customer's exact E.164
 grant before ringing. The TwiML noun contains the E.164 number. Only its
 caller ID carries the WhatsApp prefix. Require a deliberate send for every
 contact or permission request, including from the message card.
+
+## Historical cards
+
+Preserve the local ledger and permitted files after an account switch.
+An old receipt does not authorize actions in the new account. Include
+the account when looking up inbound routing and recovery targets. Hide
+unavailable remote and WhatsApp actions on the form and keep independent
+server-side checks for direct RPC calls.

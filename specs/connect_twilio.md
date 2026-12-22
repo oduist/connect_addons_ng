@@ -268,6 +268,12 @@ channel, address pair and quoted SID or a single unambiguous linked target.
 The CRM bridge rejects competing open leads. Recovered messages use
 twilio_received_at for the WhatsApp window and cannot grant calls.
 
+The non-stored twilio_current_account, twilio_can_access, twilio_can_reply
+and admin-only twilio_can_match fields govern receipt controls. RPC actions
+recheck account, document and sender eligibility. Authorized historical
+files remain readable after an account switch. Check account ownership of
+recovery destinations and inbound routing configurations.
+
 `message_api.py` provides bounded search, single inbound recovery, delivery
 refresh, cancellation, explicit recipient Feedback and remote redaction or
 deletion. Check account, SID, channel, addresses and service before remote
@@ -278,7 +284,22 @@ composer. It commits the receipt with status unconfirmed before the paid
 POST. The normal receipt inbox reconciles an early callback. Never retry
 an unconfirmed send automatically. Admin-only action_twilio_match_send can
 bind a previously unused SID after checking the account, direction, time,
-addresses, text and file count. Reconcile early receipts in that transaction.
+addresses, text and file count. Reserve a matched SID in the event table
+and reconcile early receipts in that transaction. Immediate plain text and
+file sends are eligible. Templates, schedules and Feedback enrollment
+cannot be established from a fetched message body.
+
+`twilio_api.paid_request` preserves normalized receipts for synchronous
+CreateMessage and direct CreateCall across full transaction rollbacks on
+the same cursor. The cursor callbacks reset the attempt index on rollback
+and forget results on commit. Distinguish intentional identical operations
+by position. Recheck permissions and compare a digest of operation, user,
+company, account, region, document and parameters before reuse. No replay
+after a mismatch or missing acknowledgment. Timeouts and unrecognized
+message responses leave an unconfirmed receipt and a sender warning.
+A concurrent call status may win the unique leg constraint. In that case
+merge business context after commit into the existing leg, keeping its
+status. Separate requests and process failures require manual reconciliation.
 
 `connect.twilio.message.media` is admin-only. Unique slots and remote SIDs
 are scoped by message. A signed inbound webhook or explicit inventory check

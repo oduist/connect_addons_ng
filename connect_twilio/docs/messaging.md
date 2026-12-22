@@ -187,11 +187,22 @@ A repeated recovery opens the existing receipt. Review messages marked
 **Needs routing review** before sharing them. An ambiguous reply does not
 create a chatter post or select a document automatically.
 
-If a file send is **unconfirmed**, look up the receipt in Twilio before
-resending. Compare the recipient, sender, creation time, file count and
-text. Enter the matching **Candidate Message SID** on the Odoo receipt
-and choose **Match existing send**. This links the existing entry and
-applies any pending delivery events without sending a second message.
+If a send is **unconfirmed**, look up the receipt in Twilio before
+resending. For immediate text or files, compare the recipient, sender,
+creation time, file count and text. If there is a single matching send,
+enter its **Candidate Message SID** on the Odoo receipt and choose
+**Match existing send**. This links the existing entry and applies
+pending delivery events. It sends nothing. Check scheduled sends, templates
+and Feedback enrollment separately in Twilio. A fetched message alone
+cannot establish those options.
+
+During an automatic database retry, Connect reuses the acknowledgment
+of a matching synchronous request. A changed request stops for review.
+This protection ends when the transaction commits or the cursor closes.
+A second manual send or a new HTTP request can still incur another charge.
+After switching accounts, old cards retain their history and local files
+but do not offer remote actions. Recovery requires a destination in the
+current account or a locally configured number with no account binding.
 
 **Refresh from Twilio** updates the existing status. **Check media** reads
 the provider inventory without replacing local files. The minute job

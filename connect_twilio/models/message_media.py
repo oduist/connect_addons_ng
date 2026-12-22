@@ -231,7 +231,8 @@ class TwilioMessageMedia(models.Model):
     def action_retry_download(self):
         self.ensure_one()
         require_admin(self)
-        if self.state not in ('blocked', 'error') or not self.sid or self.removed or self.message_id.twilio_deleted:
+        if (self.state not in ('blocked', 'error') or not self.sid or self.removed or self.message_id.twilio_deleted
+                or self.message_id.account_sid != account_sid(self.env)):
             raise UserError('Review the media list before retrying.')
         self.write({'state': 'pending', 'attempts': 0, 'retry_at': False, 'mimetype': False})
         return reload_form()

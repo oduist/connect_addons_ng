@@ -7,7 +7,9 @@ from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 from twilio.rest import Client
 from twilio.twiml.voice_response import VoiceResponse
-from .twilio_api import TwilioTransport, messaging_client, require_admin, verified_callbacks
+from .twilio_api import (
+    TwilioTransport, account_sid, messaging_client, paid_request, request, require_admin, valid_sid, verified_callbacks,
+)
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
@@ -371,8 +373,8 @@ class Settings(models.Model):
                 self.env['connect.twilio.outgoing_callerid']._active(user.connect_user.twilio_outgoing_callerid).number
                 or user.connect_user.twilio_caller_id()
             )
-        debug(self, 'Originate destination TwiML: {}'.format(twiml))
-        channel = client.calls.create(
+        account = account_sid(self.env)
+        payload = dict(
             twiml=twiml,
             to=to,
             from_=client_leg_caller_id,
@@ -383,8 +385,17 @@ class Settings(models.Model):
             recording_status_callback_event=["completed"],
             status_callback_event=["initiated", "ringing", "answered", "completed"],
         )
+
+        def create_call():
+            call = request('call creation', client.calls.create, **payload)
+            if not valid_sid(call.sid, 'CA') or call.account_sid != account:
+                raise ValidationError('Twilio did not confirm the call. Check the call log before retrying.')
+            return {'sid': call.sid}
+
+        receipt = paid_request(self.env, 'CreateCall', (user.id, res_model, res_id, partner_id),
+                               payload, create_call)
         self.env['connect.channel'].sudo()._twilio_originated(
-            channel.sid, {
+            receipt['sid'], {
                 "to": to.split('?', 1)[0],
                 "technical_direction": "outbound-api",
                 # Only this leg knows the call is WhatsApp: its From is a

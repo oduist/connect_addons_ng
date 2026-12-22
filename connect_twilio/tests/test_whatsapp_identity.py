@@ -48,8 +48,9 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         super().setUp()
         self.client = MagicMock()
         self.client.messages.create.side_effect = [
-            SimpleNamespace(sid='SM%s' % i, account_sid=self.account, status='queued') for i in range(6)]
+            SimpleNamespace(sid='SM%032x' % i, account_sid=self.account, status='queued') for i in range(6)]
         self.client.calls.create.return_value.sid = 'CA' + '3' * 32
+        self.client.calls.create.return_value.account_sid = self.account
         self.startPatcher(patch.object(type(self.settings), 'get_client', return_value=self.client))
 
     def receive(self, sid, source=None, sender=None, trusted=True, **extra):
@@ -183,6 +184,21 @@ class TestWhatsAppIdentity(TwilioTestCommon):
             draft.action_approve()
             create.assert_called_once()
             approve.assert_not_called()
+
+    def test_old_and_deleted_cards_do_not_offer_sending_or_voice(self):
+        msg = self.receive('SMold', Body='VOICE_CALL_REQUEST', ButtonPayload='ACCEPTED')
+        card = msg.with_user(self.user)
+        self.assertTrue(card.twilio_current_account and card.twilio_can_reply)
+        msg.twilio_deleted = True
+        self.assertFalse(card.twilio_can_reply)
+        with self.assertRaises(ValidationError):
+            card.action_twilio_reply()
+        msg.twilio_deleted = False
+        self.settings.set_param('account_sid', 'AC' + '2' * 32)
+        self.assertFalse(card.twilio_can_reply or card.twilio_current_account)
+        with self.assertRaises(ValidationError):
+            card.action_twilio_whatsapp_call()
+        self.client.calls.create.assert_not_called()
 
     def test_voice_card_uses_original_business_and_rechecks_consent(self):
         self.voice.sid = 'HXvoice'

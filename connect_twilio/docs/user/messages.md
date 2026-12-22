@@ -6,8 +6,14 @@ its linked document in an active company. Each file has its own status.
 A pending download does not change delivery. A blocked or failed file may
 need administrator review.
 
-Select an online sender from the active account. If an administrator
-changes accounts, check the sender again before retrying an older message.
+Select an online sender from the active account. After a change of account,
+older messages remain in the history. You can still open permitted local
+files. Switch back to the original account before using its Twilio actions.
+
+If a message stays **unconfirmed**, check with an administrator before
+sending again. An acknowledgment can be lost even after Twilio accepts the
+message. A warning means the outcome still needs checking. A fresh click
+on Send is a new request.
 
 ## Replying and calling on WhatsApp
 

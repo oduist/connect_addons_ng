@@ -8,8 +8,8 @@ from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import ValidationError
 from twilio.base.exceptions import TwilioRestException
 
-from .message_event import ERRORS
-from .twilio_api import account_sid, callback_url, valid_sid, verified_callbacks
+from .message_event import ERRORS, ORDER, TERMINAL
+from .twilio_api import account_sid, callback_url, paid_request, valid_sid, verified_callbacks
 
 _logger = logging.getLogger(__name__)
 
@@ -95,32 +95,49 @@ class MessageDelivery(models.Model):
             payload['media_url'] = media.sudo().with_context({})._reserve_uploads(message, files)
             message._twilio_after_commit(payload)
         else:
-            result = self._twilio_submit(client, payload, account)
+            result = paid_request(
+                self.env, 'CreateMessage', (company.id, res_model, res_id), payload,
+                lambda: self._twilio_submit(client, payload, account))
             message = ledger.create(dict(values, **result))
-            message._twilio_post()
+            if message.status == 'unconfirmed':
+                settings.connect_notify(message.error_message, title='Twilio', notify_uid=self.env.uid,
+                                        warning=True, sticky=True)
+            else:
+                message._twilio_post()
         return message.with_env(self.env)
 
     @api.model
     def _twilio_submit(self, client, payload, account):
+        unknown = {'status': 'unconfirmed', 'has_error': True,
+                   'messaging_service_sid': payload.get('messaging_service_sid'),
+                   'error_message': 'Send unconfirmed. Check Twilio before sending again.'}
         try:
             sent = client.messages.create(**payload)
+        except TwilioRestException as exc:
+            code = str(exc.code or exc.status)
+            if 400 <= (exc.status or 0) < 500 and exc.status != 408:
+                if payload.get('media_url'):
+                    return {'status': 'failed', 'has_error': True, 'error_code': code if code.isdecimal() else False,
+                            'error_message': 'Twilio rejected the media message. Review the files and destination.'}
+                raise ValidationError('Twilio rejected the message (%s). Check the destination and sender.'
+                                      % (code if code.isdecimal() else 'API error')) from None
+            return unknown
         except Exception as exc:
-            code = getattr(exc, 'code', None) or type(exc).__name__
-            if isinstance(exc, TwilioRestException) and 400 <= (exc.status or 0) < 500 and payload.get('media_url'):
-                return {'status': 'failed', 'has_error': True, 'error_code': str(code),
-                        'error_message': 'Twilio rejected the media message. Review the files and destination.'}
-            raise ValidationError('Twilio did not confirm the send (%s). Check Twilio before retrying.'
-                                  % code) from None
-        if not sent or not sent.sid or sent.account_sid != account:
-            raise ValidationError('No matching Twilio message SID. Check Twilio before retrying.')
+            _logger.warning('Unconfirmed Twilio send (%s)', type(exc).__name__)
+            return unknown
+        if not sent or not valid_sid(sent.sid, '(?:SM|MM)') or sent.account_sid != account:
+            return unknown
         status = getattr(sent, 'status', None) or 'queued'
+        if status not in ORDER and status not in TERMINAL:
+            status = 'queued'
         return {
             'message_sid': sent.sid, 'status': status,
             'messaging_service_sid': (getattr(sent, 'messaging_service_sid', False)
                                       or payload.get('messaging_service_sid')),
             'num_media': len(payload.get('media_url', [])) or getattr(sent, 'num_media', 0) or 0,
             'has_error': status in ERRORS or bool(getattr(sent, 'error_code', False)),
-            'error_code': getattr(sent, 'error_code', False), 'error_message': getattr(sent, 'error_message', False),
+            'error_code': getattr(sent, 'error_code', False),
+            'error_message': 'Twilio reported a delivery error.' if getattr(sent, 'error_message', False) else False,
         }
 
     def _twilio_after_commit(self, payload):
@@ -158,5 +175,9 @@ class MessageDelivery(models.Model):
             self.write(values)
             if self.status == 'failed':
                 self.twilio_media_ids.write({'fetch_digest': False})
-            self._twilio_post()
+            if self.status != 'unconfirmed':
+                self._twilio_post()
+        if self.status == 'unconfirmed':
+            settings.connect_notify(self.error_message, title='Twilio', notify_uid=self.sender_user.id,
+                                    warning=True, sticky=True)
         settings.connect_reload_view('connect.message')
