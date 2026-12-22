@@ -1,0 +1,71 @@
+operation_id,method,path,preflight,client_http,response_schema,observation,openapi_sha256_prefix
+get_agent_knowledge_base_size,GET,/v1/convai/agent/{agent_id}/knowledge-base/size,Not run,200,Match,,755e051bb08e527fe7ef
+get_agent_knowledge_base_summaries_route,GET,/v1/convai/knowledge-base/summaries,Not run,200,Match,,f25592563ecd6fc5bd08
+get_agent_llm_expected_cost_calculation,POST,/v1/convai/agent/{agent_id}/llm-usage/calculate,Not run,200,Difference,Two llm_prices entries fell outside the published enum,594a2710dedad70ce755
+get_agent_llm_expected_cost_calculation_scoped,POST,/v1/convai/scoped/agent/{agent_id}/llm-usage/calculate,Not run,200,Difference,Two llm_prices entries fell outside the published enum,6f7b1fd89861779233f6
+get_agent_response_tests_summaries_route,POST,/v1/convai/agent-testing/summaries,Not run,200,Match,Empty test ID list,c184de1679279582687f
+get_agent_route,GET,/v1/convai/agents/{agent_id},Not run,200,Match,,a3c28d412e5427e1d5a2
+get_agent_scoped_route,GET,/v1/convai/scoped/agents/{agent_id},Not run,200,Difference,platform_settings.ban was null and analysis_llm_billed was boolean,f8f84e1219f4f1171500
+get_agent_subagent_dependents_route,GET,/v1/convai/agents/{agent_id}/subagent-dependents,Not run,200,Match,,19f5be72f31c53ffadd1
+get_agent_summaries_route,GET,/v1/convai/agents/summaries,Not run,200,Match,,11adace2f323555b7b9b
+get_agent_topics_route,GET,/v1/convai/agents/{agent_id}/topics,Not run,200,Match,,686ebdb256cacc3caed2
+get_agent_widget_route,GET,/v1/convai/agents/{agent_id}/widget,Not run,200,Match,,3a81480c9e5fbfd431be
+get_agents_route,GET,/v1/convai/agents,HTTP 200,200,Match,,e63c9c47a7b08f9910fa
+get_audio_effects_catalog,GET,/v1/audio-effects/catalog,Not run,200,Match,,835c54cd659294307a16
+get_branch_route,GET,/v1/convai/agents/{agent_id}/branches/{branch_id},Not run,200,Match,,2709de67a80a46ffb2ae
+get_branches_route,GET,/v1/convai/agents/{agent_id}/branches,Not run,200,Match,,2be876c7ab7556d03044
+get_chunking_override_route,GET,/v1/convai/knowledge-base/{documentation_id}/chunking-override,Not run,200,Match,,f348eeaa3b28d0dca497
+get_dashboard_settings_route,GET,/v1/convai/settings/dashboard,Not run,200,Match,,bbd6acc89a5ffe8b97e0
+get_documentation_from_knowledge_base,GET,/v1/convai/knowledge-base/{documentation_id},Not run,200,Match,,d91ab12a0ae791bb89d4
+get_knowledge_base_bulk_dependent_agents_route,POST,/v1/convai/knowledge-base/dependent-agents,Not run,200,Match,,f829043cfae84e184b25
+get_knowledge_base_dependent_agents,GET,/v1/convai/knowledge-base/{documentation_id}/dependent-agents,Not run,200,Match,,d5c8681dffe2e21d214a
+get_knowledge_base_list_route,GET,/v1/convai/knowledge-base,HTTP 200,200,Match,,f360871103c0ecdfac0a
+get_library_voices,GET,/v1/shared-voices,Not run,200,Match,,75e5d83706cb6cf62079
+get_live_count,GET,/v1/convai/analytics/live-count,HTTP 200,200,Match,,1dc87687d9311da42ed0
+get_models,GET,/v1/models,HTTP 200,200,Match,,9d1d2008927e905e845e
+get_pronunciation_dictionaries_metadata,GET,/v1/pronunciation-dictionaries,HTTP 200,200,Match,,17733ce2402fba064b7a
+get_public_llm_expected_cost_calculation,POST,/v1/convai/llm-usage/calculate,Not run,200,Difference,Two llm_prices entries fell outside the published enum,8a0491f45320520d1ac0
+get_rag_index_overview,GET,/v1/convai/knowledge-base/rag-index,Not run,200,Match,,4962a0b4cfee2c7a19e6
+get_rag_indexes,GET,/v1/convai/knowledge-base/{documentation_id}/rag-index,Not run,200,Match,,dd4cf78f90fc07476016
+get_settings_route,GET,/v1/convai/settings,HTTP 200,200,Match,,9bf9295d21197dd91b00
+get_tool_dependent_agents_route,GET,/v1/convai/tools/{tool_id}/dependent-agents,Not run,200,Match,,250f8eba18b6348c29ce
+get_tool_route,GET,/v1/convai/tools/{tool_id},Not run,200,Match,,d3b2cce49f30ba7dc9c1
+get_tools_route,GET,/v1/convai/tools,HTTP 200,200,Match,,61d56ff3606c690366c9
+get_user_info,GET,/v1/user,Not run,200,Match,,b9b86f7007c06d2207c1
+get_user_subscription_info,GET,/v1/user/subscription,HTTP 200,200,Match,,239933564216a5e693c6
+get_user_voice_collections,GET,/v1/voices/collections,Not run,200,Match,,6c3c14e039362af08c19
+get_user_voices_v2,GET,/v2/voices,HTTP 200,200,Match,Second page verified with next_page_token,336a4b796a1d546dc385
+get_version_metadata_route,GET,/v1/convai/agents/{agent_id}/versions/{version_id},Not run,200,Match,,88ec2a43cb0e46bb519a
+get_voice_accents,GET,/v1/voices/accents,Not run,200,Match,,ec5345811171fbe60ac6
+get_voice_by_id,GET,/v1/voices/{voice_id},Not run,200,Match,,8fc57bee0a788f7ba019
+get_voice_settings,GET,/v1/voices/{voice_id}/settings,Not run,200,Match,,a21f11fc1b336daa7792
+get_voice_settings_default,GET,/v1/voices/settings/default,Not run,200,Match,,09de35857efae03d1c87
+get_voices,GET,/v1/voices,Not run,200,Match,,154b0f8598c2ed417133
+get_workspace_batch_calls,GET,/v1/convai/batch-calling/workspace,HTTP 200,200,Match,,833cc3b2a33b6127b132
+get_workspace_config,GET,/v1/convai/outbound-campaigns/config,Not run,404,Error response,outbound_campaign_config_not_found,c35269417ebded9cff09
+get_workspace_webhooks_route,GET,/v1/workspace/webhooks,HTTP 200,200,Match,,c0fce31649034a169b6a
+list_agent_deployments_route,GET,/v1/convai/agents/{agent_id}/deployments,Not run,200,Match,,1b75ba062f209197ceb3
+list_agent_issues_route,GET,/v1/convai/agents/{agent_id}/issues,Not run,200,Match,,42f9cb65dc829a9ec8e2
+list_analysis_items_route,GET,/v1/convai/analysis-items,HTTP 200,200,Match,,2284781641fb56b9a4f7
+list_attention,GET,/v1/convai/outbound-campaigns/attention,Not run,200,Match,,0cfd9c2131253f8963aa
+list_available_llms,GET,/v1/convai/llm/list,HTTP 200,200,Match,,7d52e1a69a92bd4bf755
+list_campaigns,GET,/v1/convai/outbound-campaigns/campaigns,HTTP 200,200,Match,,0a40bc5a23907b65e636
+list_chat_response_tests_route,GET,/v1/convai/agent-testing,HTTP 200,200,Match,,5b3eb89f5ef016501c28
+list_conversation_groups_route,GET,/v1/convai/realtime/conversation-groups,Not run,200,Match,,a999f208f6d9d22b12a9
+list_conversation_tags_route,GET,/v1/convai/tags,Not run,200,Match,,c3f48f55d4a2afb8750a
+list_crawl_jobs_route,GET,/v1/convai/knowledge-base/crawl,Not run,200,Match,,fd90acbb76788ca601a7
+list_environments,GET,/v1/convai/environments,HTTP 200,200,Match,,5359b3400a31b466ea39
+list_mcp_servers_route,GET,/v1/convai/mcp-servers,HTTP 200,200,Match,,9537017c987159463ecb
+list_merge_proposals_route,GET,/v1/convai/agents/{agent_id}/merge-proposals,Not run,200,Match,,cd07b550d2a05a544790
+list_phone_numbers_page_route,GET,/v1/convai/v2/phone-numbers,HTTP 200,200,Match,,cf0c88f59a9437ebdc13
+list_phone_numbers_route,GET,/v1/convai/phone-numbers,Not run,200,Match,,06776641bf42140f655d
+list_procedures_route,GET,/v1/convai/agents/{agent_id}/branches/{branch_id}/procedures,Not run,200,Match,,df99bba7351d3af9d878
+list_speech_engines,GET,/v1/speech-engine,Not run,200,Match,,30871ff329ae49c79f3b
+list_test_invocations_route,GET,/v1/convai/test-invocations,Not run,200,Match,,886a3d114e18a2573052
+list_test_invocations_route_scoped,GET,/v1/convai/scoped/test-invocations,Not run,200,Match,,abd155fab52a44d070b6
+list_whatsapp_accounts,GET,/v1/convai/whatsapp-accounts,HTTP 200,200,Match,,51e547d87dd3f4b6f5bd
+list_workspace_agent_issues_route,GET,/v1/convai/issues,HTTP 200,200,Match,,1c1cd7d1b58f2347e5b3
+requests_list,POST,/v1/workspace/analytics/requests,Not run,200,Match,Filtered with a random marker,89ea30820c4ff7da8a85
+search_knowledge_base_content_route,GET,/v1/convai/knowledge-base/search,Not run,200,Match,Searched for a random marker,81ed2b5b2c4b45a4c7cd
+usage_by_product_over_time,POST,/v1/workspace/analytics/query/usage-by-product-over-time,Not run,200,Match,,4833e9a15d71c969c13e
+workspace_usage,POST,/v1/workspace/analytics/usage,Not run,200,Match,,a54965a13161d3883869

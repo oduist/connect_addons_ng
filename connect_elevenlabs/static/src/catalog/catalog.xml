@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_elevenlabs.ApiCatalog">
+        <main class="o_el_catalog" t-if="state.op">
+            <aside class="o_el_nav d-flex flex-column">
+                <div class="p-3 border-bottom">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <i class="fa fa-sliders fs-4 text-primary" aria-hidden="true"/>
+                        <h3 class="m-0">ElevenLabs API</h3>
+                        <span class="ms-auto text-muted" t-esc="filtered.length"/>
+                    </div>
+                    <input type="search" class="form-control mb-2" placeholder="Find an operation or path"
+                           aria-label="Search API catalog" t-model="state.search"/>
+                    <div class="d-flex gap-2">
+                        <select t-model="state.area" class="form-select" aria-label="Area">
+                            <option t-foreach="areas" t-as="area" t-key="area[0]" t-att-value="area[0]" t-esc="area[1]"/>
+                        </select>
+                        <select t-model="state.mode" class="form-select" aria-label="Access">
+                            <option value="">All access</option>
+                            <option value="catalog">Run here</option>
+                            <option value="form">Odoo form</option>
+                            <option value="server">Server only</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="o_el_items overflow-auto flex-grow-1 p-2" role="navigation" aria-label="Operations">
+                    <p class="p-3 text-muted" t-if="!filtered.length">No matches. Change the search or filters.</p>
+                    <button t-foreach="filtered" t-as="item" t-key="item.name" type="button"
+                            t-att-disabled="state.busy" t-on-click="() => this.select(item)"
+                            t-att-class="{ 'o_el_selected': item.name === state.op.name }"
+                            class="o_el_item d-flex w-100 align-items-center gap-2 text-start"
+                            t-att-title="item.path">
+                        <span class="o_el_method" t-att-data-method="item.method" t-esc="item.method"/>
+                        <span class="flex-grow-1" t-esc="item.title"/>
+                        <i t-if="item.mode !== 'catalog'" t-att-class="item.mode === 'form' ? 'fa fa-external-link' : 'fa fa-lock'"
+                           aria-hidden="true"/>
+                    </button>
+                </div>
+            </aside>
+            <section class="o_el_workspace overflow-auto" t-ref="workspace">
+                <t t-set="op" t-value="state.op"/>
+                <div class="o_el_sheet mx-auto">
+                    <div class="d-flex gap-2 align-items-start mb-2">
+                        <h2 class="flex-grow-1" t-esc="op.title"/>
+                        <button class="btn btn-link" t-att-disabled="state.busy" t-on-click="() => this.select(op)">
+                            Clear
+                        </button>
+                    </div>
+                    <div class="o_el_path d-flex align-items-center gap-2 mb-4">
+                        <span class="o_el_method" t-att-data-method="op.method" t-esc="op.method"/>
+                        <code t-esc="op.path"/>
+                    </div>
+                    <nav t-if="shortcuts.length" class="d-flex flex-wrap gap-2 mb-3" aria-label="Related operations">
+                        <button t-foreach="shortcuts" t-as="choice" t-key="choice.name"
+                                class="btn btn-outline-secondary btn-sm" type="button" t-att-disabled="state.busy"
+                                t-on-click="() => this.follow({ operation: choice.name })" t-esc="choice.title"/>
+                    </nav>
+                    <p class="alert alert-warning" t-if="op.blocked" t-esc="op.blocked"/>
+                    <t t-if="op.area === 'reception'">
+                        <p t-if="op.target" class="text-muted">Customer workspace <strong t-esc="op.target"/></p>
+                        <p t-else="" class="alert alert-info">
+                            Ask a Settings administrator to select the Reception customer workspace for this company
+                            under ElevenLabs → Configuration → Settings → Reception.
+                        </p>
+                    </t>
+                    <p t-if="op.name === 'generate'" class="alert alert-info">
+                        Generate an instrumental MP3 for callers on hold. Listen or download first.
+                        Replacing the audio of an ElevenLabs agent is a separate action.
+                    </p>
+                    <p t-if="op.name === 'post_agent_hold_audio_route'" class="alert alert-warning">
+                        Uploading replaces this agent’s current queue audio. Check the agent ID before confirming.
+                    </p>
+                    <p t-if="op.name === 'smb_create_product'" class="alert alert-info">
+                        Check the list price and order settings. Reception inventory is separate from Odoo inventory.
+                    </p>
+                    <p t-if="op.name === 'create_ticket_message'" class="alert alert-info">
+                        Internal notes stay with the team. A public reply can notify the requester.
+                    </p>
+                    <div t-if="op.mode === 'form'" class="o_el_card">
+                        <h4>Managed in Odoo</h4>
+                        <p>Open the linked form to use the configured access checks and review steps.</p>
+                        <button t-on-click="() => this.actions.doAction(op.action)" type="button" class="btn btn-primary">
+                            Open in Odoo <i class="fa fa-arrow-right ms-1" aria-hidden="true"/>
+                        </button>
+                    </div>
+                    <div t-elif="op.mode === 'server'" class="o_el_card">
+                        <h4>Server only</h4>
+                        <p class="mb-0" t-esc="op.reason"/>
+                    </div>
+                    <form t-else="" t-on-submit.prevent="() => this.submit()" class="o_el_card">
+                        <fieldset t-att-disabled="state.busy" t-key="state.version">
+                            <div class="mb-4" t-if="op.body and op.body.length > 1">
+                                <label for="el-variant" class="form-label fw-bold">Request format</label>
+                                <select id="el-variant" class="form-select"
+                                        t-on-change="(ev) => this.select(op, +ev.target.value)">
+                                    <option t-foreach="op.body" t-as="choice" t-key="choice_index" t-att-value="choice_index"
+                                            t-att-selected="choice_index === state.variant"
+                                            t-esc="choice.provider?.const || choice.type?.const || choice.kind?.const || choice.model_id?.const || choice_index + 1"/>
+                                </select>
+                            </div>
+                            <p t-if="!groups.length" class="text-muted">This operation takes no parameters.</p>
+                            <section t-foreach="groups" t-as="section" t-key="section.group" class="mb-3">
+                                <h5 class="o_el_section" t-esc="section.label"/>
+                                <div t-foreach="section.fields" t-as="field" t-key="field.key" class="o_el_parameter">
+                                    <div>
+                                        <label class="form-label mb-0" t-att-for="field.key">
+                                            <span t-if="field.seconds">Duration in seconds</span>
+                                            <span t-elif="field.name === 'prompt' and op.name === 'generate'">Musical style</span>
+                                            <span t-elif="field.requester">Requester</span>
+                                            <span t-else="" t-esc="field.name.replaceAll('_', ' ')"/><span t-if="field.required and !field.fixed" class="text-danger"> *</span>
+                                        </label>
+                                        <div t-if="!field.fixed and (field.nullable or field.json)" class="d-flex flex-wrap gap-2 mt-1">
+                                            <button type="button" class="btn btn-link btn-sm p-0" t-if="field.json and !field.secret and !state.values[field.key] and !state.nulls[field.key]"
+                                                    t-on-click="() => this.fillExample(field)">Insert JSON example</button>
+                                            <button type="button" class="btn btn-link btn-sm p-0" t-if="field.nullable"
+                                                    t-on-click="() => this.toggleNull(field.key)">
+                                                <t t-if="state.nulls[field.key]">Set value</t>
+                                                <t t-else="">Send null</t>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <code t-if="state.nulls[field.key]">null</code>
+                                    <span t-elif="field.fixed" class="text-muted"
+                                          t-esc="field.name === 'author' ? 'Human agent' : state.values[field.key]"/>
+                                    <div t-elif="field.requester" class="d-grid gap-2">
+                                        <t t-set="requester" t-value="state.values[field.key]"/>
+                                        <select class="form-select" t-att-id="field.key"
+                                                t-on-change="(ev) => this.editRequester(field.key, 'type', ev.target.value)">
+                                            <option value="email" t-att-selected="requester.type === 'email'">Email</option>
+                                            <option value="user_id" t-att-selected="requester.type === 'user_id'">ElevenLabs user ID</option>
+                                            <option value="slack" t-att-selected="requester.type === 'slack'">Slack</option>
+                                        </select>
+                                        <t t-if="requester.type === 'slack'">
+                                            <input required="required" class="form-control" aria-label="Slack team ID" placeholder="Slack team ID"
+                                                   t-att-value="requester.team_id || ''"
+                                                   t-on-input="(ev) => this.editRequester(field.key, 'team_id', ev.target.value)"/>
+                                            <input required="required" class="form-control" aria-label="Slack user ID" placeholder="Slack user ID"
+                                                   t-att-value="requester.user_id || ''"
+                                                   t-on-input="(ev) => this.editRequester(field.key, 'user_id', ev.target.value)"/>
+                                        </t>
+                                        <input t-else="" class="form-control" required="required" autocomplete="off"
+                                               t-att-type="requester.type === 'email' ? 'email' : 'text'"
+                                               t-att-aria-label="requester.type === 'email' ? 'Requester email' : 'ElevenLabs user ID'"
+                                               t-att-placeholder="requester.type === 'email' ? 'Requester email' : 'ElevenLabs user ID'"
+                                               t-att-value="requester.value || ''"
+                                               t-on-input="(ev) => this.editRequester(field.key, 'value', ev.target.value)"/>
+                                        <input t-if="requester.type !== 'user_id'" class="form-control" autocomplete="off"
+                                               aria-label="Requester name" placeholder="Full name (optional)"
+                                               t-att-value="requester.full_name || ''"
+                                               t-on-input="(ev) => this.editRequester(field.key, 'full_name', ev.target.value)"/>
+                                    </div>
+                                    <input t-elif="field.seconds" type="number" min="3" max="180" step="1"
+                                           class="form-control" t-att-id="field.key" t-att-value="state.values[field.key]"
+                                           t-on-input="(ev) => this.change(field.key, ev.target.value)"/>
+                                    <div t-elif="field.file">
+                                        <div t-if="state.values[field.key]?.filename" class="d-flex gap-2 align-items-center flex-wrap">
+                                            <span class="fw-semibold text-break" t-esc="state.values[field.key].filename"/>
+                                            <button type="button" class="btn btn-link p-0" t-att-id="field.key"
+                                                    t-on-click="() => this.change(field.key, undefined)">Change file</button>
+                                        </div>
+                                        <input t-else="" type="file" class="form-control" t-att-id="field.key"
+                                               t-att-multiple="field.multiple" t-on-change="(ev) => this.upload(field, ev)"/>
+                                    </div>
+                                    <select t-elif="field.options" class="form-select" t-att-id="field.key"
+                                            t-on-change="(ev) => this.change(field.key, ev.target.value)">
+                                        <option value="" t-att-selected="!state.values[field.key]">Default</option>
+                                        <option t-foreach="field.options" t-as="opt" t-key="opt_index" t-att-value="opt"
+                                                t-att-selected="state.values[field.key] === '' + opt" t-esc="opt"/>
+                                    </select>
+                                    <textarea t-elif="field.multiline" rows="3" class="form-control font-monospace"
+                                              t-att-id="field.key" t-att-value="state.values[field.key] || ''" t-att-placeholder="field.example"
+                                              t-on-input="(ev) => this.change(field.key, ev.target.value)" spellcheck="false"/>
+                                    <input t-else="" t-att-type="field.secret ? 'password' : 'text'" t-att-id="field.key"
+                                           t-att-value="state.values[field.key] || ''" t-att-placeholder="field.example"
+                                           class="form-control" t-att-readonly="field.const !== undefined"
+                                           autocomplete="off" t-on-input="(ev) => this.change(field.key, ev.target.value)"/>
+                                </div>
+                            </section>
+                            <p class="text-muted" t-if="op.mcp">Requires MCP access in this workspace. Approve tools individually.</p>
+                            <p class="text-muted" t-if="op.managed">Requires a resource managed by this database.</p>
+                            <label t-if="op.voice" class="form-check mb-3">
+                                <input type="checkbox" class="form-check-input" t-model="state.consent.voice" t-on-change="clearResult"/>
+                                I have permission to use these voices and samples for this purpose.
+                            </label>
+                            <label t-if="op.memory" class="form-check mb-3">
+                                <input type="checkbox" class="form-check-input" t-model="state.consent.memory" t-on-change="clearResult"/>
+                                I verified the identity and my authorization to process this customer’s data.
+                            </label>
+                            <label t-if="op.media_rights" class="form-check mb-3">
+                                <input type="checkbox" class="form-check-input" t-model="state.consent.media_rights" t-on-change="clearResult"/>
+                                I have permission to use and share this material.
+                            </label>
+                            <label t-if="op.contact" class="form-check mb-3">
+                                <input type="checkbox" class="form-check-input" t-model="state.consent.contact" t-on-change="clearResult"/>
+                                I checked the recipients and have permission to contact them.
+                            </label>
+                            <label t-if="op.impact" class="form-check mb-3">
+                                <input type="checkbox" class="form-check-input" t-model="state.consent.impact" t-on-change="clearResult"/>
+                                I authorize the impact on service, permissions and charges.
+                            </label>
+                        </fieldset>
+                        <div t-ref="output" aria-live="polite">
+                            <div class="alert alert-danger" t-if="state.error" t-esc="state.error"/>
+                            <t t-if="state.review">
+                                <h5 class="o_el_section">Review request</h5>
+                                <pre t-esc="state.review.text"/>
+                                <p class="text-warning">This action may change live data or consume credits. Confirm only after checking the workspace and inputs.</p>
+                            </t>
+                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                <button t-if="state.review" type="button" class="btn btn-warning"
+                                        t-on-click="() => this.submit(true)" t-att-disabled="state.busy or !allowed">Confirm and run</button>
+                                <button t-else="" type="submit" class="btn btn-primary" t-att-disabled="state.busy or !allowed">
+                                    <t t-if="state.busy">Working…</t>
+                                    <t t-elif="op.review">Review request</t>
+                                    <t t-else="">Run request</t>
+                                </button>
+                                <button type="button" t-if="state.review" class="btn btn-secondary" t-on-click="clearResult">Cancel</button>
+                                <button type="button" t-if="state.result?.next" class="btn btn-secondary" t-on-click="nextPage">Next page</button>
+                                <a t-if="state.result?.file" class="btn btn-secondary" t-att-href="state.result.url" t-att-download="state.result.file">
+                                    Download <span t-esc="state.result.file"/>
+                                </a>
+                            </div>
+                            <div class="mt-4" t-if="state.result">
+                                <h5 class="o_el_section text-success">Response received</h5>
+                                <div t-foreach="state.result.previews" t-as="sample" t-key="sample_index" class="mb-3">
+                                    <code t-esc="sample.id"/>
+                                    <audio controls="controls" t-att-src="sample.url" class="w-100"/>
+                                </div>
+                                <audio t-if="state.result.audio" controls="controls" t-att-src="state.result.url" class="w-100 mb-2"/>
+                                <div t-if="state.result.hold" class="d-flex flex-wrap gap-2 mb-3">
+                                    <button type="button" class="btn btn-primary" t-att-disabled="state.busy"
+                                            t-on-click="useHold">Prepare upload to agent</button>
+                                    <button type="button" class="btn btn-secondary" t-att-disabled="state.busy"
+                                            t-on-click="downloadWav">Download FreeSWITCH WAV (8 kHz)</button>
+                                </div>
+                                <button t-if="state.result.localAction" type="button" class="btn btn-secondary mb-3"
+                                        t-on-click="() => this.actions.doAction(state.result.localAction)"
+                                        t-esc="state.result.localAction.name"/>
+                                <div t-if="state.result.followups.length" class="list-group mb-3">
+                                    <button t-foreach="state.result.followups" t-as="item" t-key="item_index" type="button"
+                                            class="list-group-item list-group-item-action d-flex align-items-center gap-2"
+                                            t-on-click="() => this.follow(item)">
+                                        <strong class="text-break me-auto" t-esc="item.title"/>
+                                        <small class="text-muted text-break" t-esc="item.detail"/>
+                                        <i class="fa fa-angle-right" aria-hidden="true"/>
+                                    </button>
+                                </div>
+                                <img t-if="state.result.image" t-att-src="state.result.url" alt="Verification" class="img-fluid mb-2"/>
+                                <details t-if="state.result.text and state.result.followups.length">
+                                    <summary class="mb-2">Full API response</summary>
+                                    <pre t-esc="state.result.text"/>
+                                </details>
+                                <pre t-elif="state.result.text" t-esc="state.result.text"/>
+                                <small class="text-muted">Clear this form when finished. Responses can contain customer data.</small>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </section>
+        </main>
+    </t>
+</templates>

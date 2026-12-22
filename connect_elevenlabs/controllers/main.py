@@ -5,9 +5,12 @@ import json
 import logging
 import time
 
-from werkzeug.exceptions import Unauthorized
+from werkzeug.exceptions import BadRequest, Forbidden, RequestEntityTooLarge, Unauthorized
 
-from odoo import http
+from odoo import fields, http
+from odoo.exceptions import AccessError, ValidationError
+
+from ..api.client import MAX_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -21,17 +24,33 @@ class ConnectElevenlabsController(http.Controller):
     def check_tool_token():
         token = http.request.httprequest.headers.get('x-elevenlabs-agent-token')
         if not token:
-            logger.warning('Tool token check failed: no x-elevenlabs-agent-token header in request')
             return False
-        expected_token = http.request.env['connect.settings'].sudo().get_param('elevenlabs_agent_token')
-        if not expected_token:
-            logger.warning('Tool token check failed: elevenlabs_agent_token is not configured in settings')
+        settings = http.request.env['connect.settings'].sudo()
+        if not settings.get_param('elevenlabs_enabled'):
             return False
-        if not hmac.compare_digest(token.encode(), expected_token.encode()):
-            logger.warning('Tool token check failed: token mismatch')
-            return False
-        logger.info('Tool token check passed')
-        return True
+        current = settings.get_param('elevenlabs_agent_token')
+        until = settings.get_param('elevenlabs_previous_until')
+        previous = until and until > fields.Datetime.now() and settings.get_param('elevenlabs_previous_token')
+        return any(hmac.compare_digest(token.encode(), key.encode()) for key in (current, previous) if key)
+
+    @staticmethod
+    def _tool_payload():
+        if not ConnectElevenlabsController.check_tool_token():
+            raise Unauthorized()
+        try:
+            data = json.loads(http.request.httprequest.get_data())
+        except (ValueError, RecursionError) as exc:
+            raise BadRequest('Expected a JSON object.') from exc
+        if not isinstance(data, dict):
+            raise BadRequest('Expected a JSON object.')
+        return data
+
+    @staticmethod
+    def _tool_id(value):
+        key = str(value)
+        if key.isascii() and key.isdigit() and len(key) <= 10 and 0 < int(key) <= 2147483647:
+            return int(key)
+        return False
 
     def _verify_post_call_signature(self, raw_body):
         """Verify EL's ElevenLabs-Signature HMAC over the post-call body.
@@ -40,13 +59,15 @@ class ConnectElevenlabsController(http.Controller):
         message is ``"<t>.<raw_body>"`` and the key is the webhook secret we
         stored when creating the webhook entity.
         """
+        if not http.request.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
+            return False
         secret = http.request.env['connect.settings'].sudo().get_param(
             'elevenlabs_post_call_webhook_secret')
         if not secret:
-            logger.warning('Post call: no webhook secret configured; run ElevenLabs sync')
+            logger.warning('Post call: configure an ElevenLabs post-call webhook secret')
             return False
         sig = http.request.httprequest.headers.get('ElevenLabs-Signature') or ''
-        parts = dict(p.split('=', 1) for p in sig.split(',') if '=' in p)
+        parts = dict(p.strip().split('=', 1) for p in sig.split(',') if '=' in p)
         ts, v0 = parts.get('t'), parts.get('v0')
         if not ts or not v0:
             logger.warning('Post call: missing ElevenLabs-Signature header')
@@ -58,8 +79,8 @@ class ConnectElevenlabsController(http.Controller):
         except ValueError:
             return False
         expected = hmac.new(
-            secret.encode(), f'{ts}.{raw_body}'.encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expected, v0):
+            secret.encode(), ts.encode() + b'.' + raw_body, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected.encode(), v0.encode()):
             logger.warning('Post call: HMAC signature mismatch')
             return False
         return True
@@ -68,38 +89,27 @@ class ConnectElevenlabsController(http.Controller):
                 auth='public', csrf=False)
     def create_partner(self):
         logger.info('Incoming request: /connect_elevenlabs/create_partner')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        data = json.loads(http.request.httprequest.get_data(as_text=True))
-        logger.info('Agent data: %s', data)
-        call = http.request.env['connect.call'].sudo().browse(int(data['call_id']))
+        data = self._tool_payload()
+        call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
+        name = data.get('name')
+        if not call or call.partner or not isinstance(name, str) or not name.strip():
+            raise BadRequest('An unassigned agent call and a contact name are required.')
         if call.direction == 'outgoing':
             data['partner_phone'] = call.called
         else:
             data['partner_phone'] = call.caller
-        partner = http.request.env['res.partner'].sudo().with_context(
-            connect_call_id=int(data['call_id'])).create({
-                'name': data['name'],
+        partner = http.request.env['res.partner'].sudo().with_company(call.elevenlabs_agent.company_id).with_context(
+            connect_call_id=call.id).create({
+                'company_id': call.elevenlabs_agent.company_id.id,
+                'name': name.strip(),
                 'phone': data.get('partner_phone')
             })
-        logger.info('Partner %s (%s) has been created: ', partner.name, partner.id)
         # Now assign partner to the call.
         call.partner = partner.id
         return http.request.make_json_response({
             'partner_id': partner.id,
             'message': 'Partner created'
         })
-
-    @http.route('/connect_elevenlabs/transfer', methods=['POST'], type='http', auth='public', csrf=False)
-    def transfer_webhook(self):
-        logger.info('Incoming request: /connect_elevenlabs/transfer')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        data = json.loads(http.request.httprequest.get_data(as_text=True))
-        agent = http.request.env['connect.elevenlabs_agent'].with_user(
-            http.request.env.ref("connect.user_connect_webhook")).sudo()
-        res = agent.transfer(**data)
-        return res
 
     @http.route('/connect_elevenlabs/conversation_initiation', methods=['POST'],
                 type='http', auth='public', csrf=False)
@@ -114,10 +124,12 @@ class ConnectElevenlabsController(http.Controller):
             raise Unauthorized()
         try:
             data = json.loads(http.request.httprequest.get_data(as_text=True) or '{}')
-        except Exception as e:
-            logger.warning('Conversation initiation: bad JSON body: %s', e)
+        except ValueError:
             data = {}
         try:
+            if not data.get('agent_id'):
+                return http.request.make_json_response({
+                    'type': 'conversation_initiation_client_data', 'dynamic_variables': {}})
             sip_headers = data.get('sip_headers') or {}
             payload = http.request.env['connect.elevenlabs_agent'].sudo().build_initiation_payload(
                 caller=data.get('caller_id') or '',
@@ -125,9 +137,10 @@ class ConnectElevenlabsController(http.Controller):
                 agent_uid=data.get('agent_id') or '',
                 call_sid=data.get('call_sid') or '',
                 call_ref=sip_headers.get('X-Connect-Call-Ref') or '',
+                parent_sid=sip_headers.get('X-Connect-Channel-Sid') or '',
             )
-        except Exception as e:
-            logger.exception('Conversation initiation payload build failed: %s', e)
+        except Exception:
+            logger.warning('Conversation initiation context unavailable')
             payload = {"type": "conversation_initiation_client_data",
                        "dynamic_variables": {}}
         return json.dumps(payload)
@@ -135,29 +148,20 @@ class ConnectElevenlabsController(http.Controller):
     @http.route('/connect_elevenlabs/post_call', methods=['POST'],
                 type='http', auth='public', csrf=False)
     def post_call_webhook(self):
-        """EL posts conversation metadata after a call ends.
-
-        Creates a connect.call record for calls that arrived via native EL SIP
-        attach (where no Twilio webhook fired and Odoo has no call record yet).
-        Already-logged calls are deduped by conversation_id so re-delivery is
-        safe. Returns an empty 200 on any internal error so EL does not retry.
-        """
-        logger.info('Incoming request: /connect_elevenlabs/post_call')
-        raw_body = http.request.httprequest.get_data(as_text=True) or '{}'
-        # EL authenticates post-call webhooks by HMAC signature, not by the tool
-        # token header, so verify ElevenLabs-Signature with our stored secret.
-        if not self._verify_post_call_signature(raw_body):
+        """Store before acknowledging. Let Odoo roll back and return 5xx on database errors."""
+        request = http.request
+        limit = MAX_BYTES * 4 // 3 + 1024 * 1024
+        if (request.httprequest.content_length or 0) > limit:
+            raise RequestEntityTooLarge()
+        raw = request.httprequest.get_data()
+        if len(raw) > limit:
+            raise RequestEntityTooLarge()
+        if not self._verify_post_call_signature(raw):
             raise Unauthorized()
         try:
-            body = json.loads(raw_body)
-            # EL wraps the payload under a 'data' key.
-            data = body.get('data', body)
-        except Exception as e:
-            logger.warning('Post call webhook: bad JSON body: %s', e)
-            return ''
-        try:
-            http.request.env['connect.call'].sudo().create_from_elevenlabs_inbound(data)
-        except Exception as e:
-            logger.exception('Post call webhook: create_from_elevenlabs_inbound failed: %s', e)
-        return ''
-
+            request.env['connect.elevenlabs_event'].sudo()._accept(json.loads(raw))
+        except AccessError:
+            raise Forbidden() from None
+        except (ValueError, RecursionError, ValidationError):
+            raise BadRequest() from None
+        return request.make_response('', status=200)

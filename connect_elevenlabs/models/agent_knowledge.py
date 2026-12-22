@@ -1,7 +1,8 @@
 from odoo import fields, models
-import logging
+from odoo.exceptions import ValidationError
 
-logger = logging.getLogger(__name__)
+from .conversation import display
+from .settings import ADMIN
 
 
 class ElevenlabsAgent(models.Model):
@@ -14,6 +15,24 @@ class ElevenlabsAgent(models.Model):
         'knowledge_id',
         string='Knowledge Base Documents'
     )
+
+    retrieval_query = fields.Char(groups=ADMIN, copy=False)
+    retrieval_strategy = fields.Selection([('semantic', 'Semantic'), ('keyword', 'Keyword')],
+                                           groups=ADMIN, default='semantic')
+    retrieval_results = fields.Text(groups=ADMIN, copy=False, readonly=True)
+
+    def action_test_retrieval(self):
+        self.ensure_one()
+        client = self.env['connect.settings']._elevenlabs_api()
+        if not self.retrieval_query or not self.agent_uid:
+            raise ValidationError('Select a published agent and enter a search query.')
+        data = client.request('query_agent_knowledge_base_rag_route', {'agent_id': self.agent_uid},
+                              query={'branch_id': self.branch_id or None}, body={
+                                  'strategy': self.retrieval_strategy, 'query': self.retrieval_query,
+                                  'use_agent_defaults': True,
+                              })
+        self.retrieval_results = display(data.get('chunks') or data)
+        return True
 
     def _compute_prompt_config(self):
         """Override to include knowledge base in agent prompt configuration"""
@@ -40,7 +59,6 @@ class ElevenlabsAgent(models.Model):
         # Add knowledge documents
         self.write({'knowledge_base': [(4, kid) for kid in knowledge_ids]})
 
-        logger.info(f'Added {len(knowledge_ids)} knowledge documents to agent "{self.name}"')
         return True
 
     def remove_knowledge_documents(self, knowledge_ids):
@@ -56,7 +74,6 @@ class ElevenlabsAgent(models.Model):
         # Remove knowledge documents
         self.write({'knowledge_base': [(3, kid) for kid in knowledge_ids]})
 
-        logger.info(f'Removed {len(knowledge_ids)} knowledge documents from agent "{self.name}"')
         return True
 
     def clear_knowledge_base(self):
@@ -64,5 +81,4 @@ class ElevenlabsAgent(models.Model):
         self.ensure_one()
         self.write({'knowledge_base': [(5, 0, 0)]})
 
-        logger.info(f'Cleared all knowledge documents from agent "{self.name}"')
         return True
