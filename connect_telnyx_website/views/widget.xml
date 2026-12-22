@@ -10,10 +10,30 @@
                  t-att-data-label="website.telnyx_call_label"
                  t-att-data-color="website.telnyx_call_color"
                  t-att-data-position="website.telnyx_call_position">
-                <owl-component t-if="website.telnyx_call_position != 'inline'"
+                <owl-component t-if="not desk and website.telnyx_call_position != 'inline'"
                                name="connect_telnyx_website.CallWidget"/>
             </div>
         </xpath>
+    </template>
+
+    <template id="sales_desk" name="Sales Desk">
+        <t t-call="website.layout">
+            <t t-set="additional_title">Sales Desk</t>
+            <div id="wrap" class="o_tnx_desk">
+                <div class="container">
+                    <div class="row align-items-center gy-4">
+                        <div class="col-lg-6">
+                            <strong class="o_tnx_eyebrow">Sales Desk</strong>
+                            <h1>Who should I call next?</h1>
+                            <p>Ask about your sent quotations and call a customer from this browser.</p>
+                        </div>
+                        <div class="col-lg-6">
+                            <owl-component name="connect_telnyx_website.CallWidget" props='{"inline":true,"desk":true}'/>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </t>
     </template>
 
     <template id="s_telnyx_call" name="Call Us">

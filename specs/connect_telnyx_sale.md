@@ -94,3 +94,7 @@ same transaction as the audit and consumption of the confirmation.
 After a dial request, keep the selected order ID on the closed session.
 The non-stored telnyx_dial_quotation_id on the call only resolves for
 Connect administrators with current read access to that quotation.
+
+Website-authenticated employees use the same domain, confirmation and
+TeXML root replacement as phone employees. Exclude email from publication
+and dispatch for all non-SMS sign-in modes.

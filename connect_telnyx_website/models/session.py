@@ -109,14 +109,18 @@ class GuestSession(models.Model):
         })
 
     @api.model
-    def _open(self, website, browser, address):
+    def _open(self, website, browser, address, *, pin=None):
         number = website._telnyx_route()
-        if not number:
+        if not number or (pin is not None and not number._desk_assistant()):
             return {'error': 'unavailable'}
         ticket = secrets.token_hex(24)
         # Commit the attempt first. A failed token request must still consume quota.
         with self.env.registry.cursor() as cr:
             guest = self.with_env(self.env(cr=cr))._reserve(website, number, browser, address, ticket)
+            if guest and pin is not None:
+                error = guest._desk_sign_in(pin)
+                if error:
+                    return {'error': error}
             guest_id = guest.id
         if not guest_id:
             return {'error': 'rate'}
@@ -155,6 +159,7 @@ class GuestSession(models.Model):
 
     def _current(self):
         return (self.create_date >= fields.Datetime.now() - timedelta(seconds=90)
+                and (not self.desk_attempt or self._desk_authorized())
                 and self.number_id == self.website_id._telnyx_route()
                 and self.company_id == self.website_id.company_id
                 and self.phone == self.number_id.phone_number
@@ -265,6 +270,8 @@ class GuestSession(models.Model):
         if progress or call.status in CALL_END_STATUSES:
             return HANGUP
         guest.routed = True
+        if guest.desk_attempt:
+            return guest.number_id._desk_assistant().with_env(calls.env).render(request=params)
         return guest.number_id.with_env(calls.env).render(request=params)
 
     @api.model

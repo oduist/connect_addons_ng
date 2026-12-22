@@ -2568,3 +2568,9 @@ channel. Serialize on call before invoking the provider. SMS lifetime 180s,
 three attempts, session 1800s. Each action rebuilds a non-superuser environment.
 Redirect the existing TeXML leg once after closing tools. Skip importing
 employee AI conversation text into ordinary recordings.
+
+Employee sign-in defaults to SMS. Telnyx Website extends employee_login
+with a separate preauthenticated mode and resolves _employee_identity
+from a verified guest root. Bind the proof and mode into the session.
+Only phone mode publishes verification tools. Both modes recheck the
+employee's eligibility and operate under that user's Odoo rights.

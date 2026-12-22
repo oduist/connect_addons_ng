@@ -14,14 +14,27 @@ SESSION = 'connect.telnyx.website.session'
 
 
 class WebsiteCalls(http.Controller):
+    @http.route('/telnyx/sales-desk', type='http', auth='public', website=True, methods=['GET'], sitemap=False)
+    def sales_desk(self):
+        number = request.website._telnyx_route()
+        if not number or not number._desk_assistant():
+            return request.not_found()
+        return request.render('connect_telnyx_website.sales_desk', {'desk': True}, headers=[
+            ('Cache-Control', 'private, no-store'), ('X-Robots-Tag', 'noindex, nofollow'),
+            ('Content-Security-Policy', "frame-ancestors 'self'"),
+        ])
+
     @http.route('/telnyx/website/<string:action>', type='http', auth='public', website=True,
                 methods=['POST'], csrf=True, readonly=False, sitemap=False)
     def website_call(self, action, ticket=None, **kw):
         req = request.httprequest
         headers = [('Cache-Control', 'private, no-store')]
-        if (action not in ('session', 'invite', 'state') or kw or req.args
+        allowed = {'csrf_token', 'pin'} if action == 'desk' else {'csrf_token', 'ticket'}
+        pin = kw.pop('pin', None)
+        if (action not in ('session', 'desk', 'invite', 'state') or kw or req.args
                 or req.mimetype != 'application/x-www-form-urlencoded'
-                or set(req.form) - {'csrf_token', 'ticket'}
+                or set(req.form) - allowed
+                or (action == 'desk' and (not pin or len(pin) > 8))
                 or any(len(values) != 1 for key, values in req.form.lists())
                 or (action == 'session' and ticket is not None)):
             return request.make_json_response({'error': 'invalid'}, status=400, headers=headers)
@@ -29,9 +42,9 @@ class WebsiteCalls(http.Controller):
         site = request.website.with_env(sessions.env)
         browser = tools.hmac(sessions.env, SESSION + '.browser', request.session.sid)
         try:
-            if action == 'session':
+            if action in ('session', 'desk'):
                 address = tools.hmac(sessions.env, SESSION + '.address', req.remote_addr or '')
-                result = sessions._open(site, browser, address)
+                result = sessions._open(site, browser, address, pin=pin)
             else:
                 guest = sessions._find(site, browser, ticket)
                 result = guest._invite() if action == 'invite' else guest._state()

@@ -55,3 +55,7 @@ Connect user. For email check outgoing mail and the standard Sales quotation
 template. Verify the mail queue and quotation chatter with a test address.
 On the call, **Employee Actions** links to the dialled quotation when
 you have permission to read it. A dial request does not prove an answer.
+
+For browser calls enable quotation listing and calling on a Website PIN
+employee assistant. Use a valid external caller ID. The email tool is
+available only with Phone and SMS sign-in.

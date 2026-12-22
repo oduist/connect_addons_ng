@@ -46,3 +46,7 @@ before the assistant connects your existing line and ends the session.
 If nobody answers, call the assistant again. To resend a quotation, check
 the recipient, request a new SMS and say that code. Odoo queues the email.
 Check delivery in Odoo before repeating the request.
+
+With Sales Desk enabled, you can also enter your PIN on the company website
+and ask the same quotation questions. Confirm the customer to call them in
+the browser. Email requires a separate phone call with SMS verification.

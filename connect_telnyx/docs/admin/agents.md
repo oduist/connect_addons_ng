@@ -444,3 +444,9 @@ SMS and external calls can incur charges. Three requests per hour are allowed,
 with one minute between requests except the first email approval after login.
 Spoken disposable codes and sales data may be retained by Telnyx in transcripts
 and recordings. Check retention and call access before enabling this mode.
+
+With Telnyx Website installed, a separate Employee Assistant can use
+**Website PIN** instead of **Phone and SMS**. Issue PINs on Connect Users,
+choose allowed employees and set the Sales Desk assistant on the website
+number. Publish the assistant again after changing sign-in modes. This mode
+does not use a Verify profile and cannot send email.

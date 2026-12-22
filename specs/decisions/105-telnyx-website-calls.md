@@ -46,3 +46,21 @@ The extra registration and callback cost a round trip and require a public
 HTTPS webhook. Media stays with Telnyx. Odoo reuses its TeXML dial plan
 and ledger, including child status callbacks. A browser without microphone
 access can dial the published number using the device's phone application.
+
+## Private Sales Desk on a public site
+
+A manager may use another device without an Odoo login. An administrator
+opts in a separate website-only employee assistant on the site's number.
+The ordinary visitor endpoint cannot select that assistant or an employee.
+A second page accepts a personal reusable PIN over HTTPS before WebRTC.
+Keep it out of DTMF, the model and recordings. Issue random eight-digit
+PINs since the PIN is also the identifier. Store a database-specific slow
+digest, refuse ambiguous matches and bound failures across browsers and
+sites. This is single-factor access. Anyone with the PIN can act within
+its limited scope until revoked.
+
+Bind the employee, user, PIN revision, assistant, installation and route to
+the existing short-lived guest record. Recheck these against the signed
+root before tools run. Leave the ledger caller anonymous to prevent CRM
+misattribution. PIN access does not authorize email. A confirmed call
+replaces that same TeXML leg with a Dial to the server-resolved customer.

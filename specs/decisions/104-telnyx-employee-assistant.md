@@ -27,3 +27,11 @@ email transactionally. Keep an administrator-only audit on the call.
 This avoids arbitrary model access, unrestricted destinations and new
 Sales dependencies in telephony. A sent quotation is a follow-up candidate.
 Detecting customer replies across channels is a separate problem.
+
+## Website sign-in
+
+ADR-105 adds a separate preauthenticated website mode. Only the website
+bridge can resolve a PIN session. A signed website leg alone grants no
+access. Keep SMS login and email codes exclusive to the telephone mode.
+Reuse the employee authorization, quotation selection, confirmation and
+one-shot dial path under the same company and employee rights.

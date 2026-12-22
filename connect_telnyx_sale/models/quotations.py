@@ -43,7 +43,7 @@ class QuotationAssistant(models.Model):
                 CALL, 'First omit confirmation. Read the customer back, wait for a new spoken yes, then '
                 'repeat with the returned confirmation token to connect this call. Never read tokens aloud.',
                 dict(selection, confirmation={'type': 'string'}), list(selection)))
-        if self.employee_quote_email:
+        if self.employee_quote_email and self.employee_login == 'sms':
             result.append(self._webhook_tool(
                 SEND, 'Preview the recipient first. After consent repeat with request_code true. '
                 'Then repeat with the new SMS code as digits, omitting request_code.',
@@ -91,7 +91,7 @@ class QuotationAssistant(models.Model):
             target = order.partner_id.phone_sanitized
             if not E164.fullmatch(target or '') or extra - {'confirmation'}:
                 return DENIED
-        elif name == SEND and self.employee_quote_email and order.has_access('write'):
+        elif name == SEND and self.employee_login == 'sms' and self.employee_quote_email and order.has_access('write'):
             target = tools.email_normalize(order.partner_id.email or '')
             if not target or extra not in (set(), {'request_code'}, {'code'}):
                 return DENIED
