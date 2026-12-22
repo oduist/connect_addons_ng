@@ -158,7 +158,7 @@ class AIReport(models.Model):
     def action_telnyx_quality_callback(self):
         return self._open_quality_document('telnyx_report_callback_ids')
 
-    @api.depends('telnyx_ai_assistant.name', 'telnyx_ai_end_reason', 'telnyx_quality_at')
+    @api.depends('telnyx_ai_assistant.name', 'telnyx_ai_end_reason', 'telnyx_quality_at', 'telnyx_ai_handoff')
     @api.depends_context('lang', 'uid')
     def _quality_labels(self):
         labels = {
@@ -170,6 +170,9 @@ class AIReport(models.Model):
             agent = call.telnyx_ai_assistant
             call.telnyx_quality_assistant = (agent.display_name if agent and agent.has_access('read')
                                               else self.env._('Unlinked') if call.telnyx_quality_at else False)
+            if call.telnyx_ai_handoff:
+                call.telnyx_quality_assistant = self.env._(
+                    'AI handoff · %s', call.telnyx_quality_assistant or self.env._('Unlinked'))
             call.telnyx_quality_ending = labels.get(call.telnyx_ai_end_reason, call.telnyx_ai_end_reason)
 
     @api.model_create_multi
@@ -224,9 +227,18 @@ class AIReport(models.Model):
         sid = meta.get('call_control_id')
         agent = meta.get('assistant_id')
         version = meta.get('assistant_version_id')
+        if isinstance(agent, list) or call.telnyx_ai_handoff:
+            target = call._telnyx_handoff_target(remote)
+            if not target:
+                raise UserError(problem)
+            if not call.telnyx_ai_handoff:
+                raise UserError('Synchronize this AI handoff before retrieving its quality report.')
+            agent = target.sid
+        elif assistant and assistant.sid != agent:
+            raise UserError(problem)
         if (not isinstance(sid, str) or not 1 <= len(sid) <= 512
                 or not all(isinstance(v, str) and IDENTIFIER.fullmatch(v) for v in (agent, version))
-                or assistant and assistant.sid != agent or call._telnyx_find_ai_call(remote) != call):
+                or call._telnyx_find_ai_call(remote) != call):
             raise UserError(problem)
         channels = call.env['connect.channel'].search([('sid', '=', sid)], limit=2)
         if len(channels) != 1 or channels.call != call or channels.status != 'completed':
@@ -238,7 +250,7 @@ class AIReport(models.Model):
         call.write(values)
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 
-    def _telnyx_read_quality(self):
+    def _telnyx_read_quality(self, remote=None):
         self.ensure_one()
         call = self.sudo()
         assistant = call.telnyx_ai_assistant
@@ -248,6 +260,11 @@ class AIReport(models.Model):
                 or (call.telnyx_quality_attempt and call.telnyx_quality_attempt >
                     fields.Datetime.now() - timedelta(minutes=15))):
             return False
+        target = False
+        if call.telnyx_ai_handoff or isinstance(((remote or {}).get('metadata') or {}).get('assistant_id'), list):
+            target = remote and call._telnyx_handoff_target(remote)
+            if not target or not call.telnyx_ai_handoff:
+                return False
         call.telnyx_quality_attempt = fields.Datetime.now()
         try:
             response = self.env['connect.settings']._telnyx_api_request(
@@ -256,8 +273,8 @@ class AIReport(models.Model):
             _logger.info('No Telnyx quality record yet for call %s', call.id)
             return False
         data = response.get('data', response) if isinstance(response, dict) else None
-        values = quality_values(data, conversation, assistant.sid)
-        if not values:
+        values = quality_values(data, conversation, target.sid if target else assistant.sid)
+        if not values or (target and data.get('assistant_version_id') != target.version_id):
             return False
         call.write(values)
         return True

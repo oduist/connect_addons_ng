@@ -32,6 +32,12 @@ before speaking or trying again.
 
 ## Accept a call from an assistant
 
+If the private invitation gives you a code, wait until the prompt ends.
+Say **connect line** followed by that digit in English. For example, say
+**connect line seven** for code 7. Say **decline** to refuse. A simple “yes”
+leaves the caller with the assistant. You can use the keypad instead.
+Choose one method and avoid sharing personal details in your reply.
+
 If you hear an invitation to press a key, open the web phone keypad.
 Press **1** to take the call or **2** to decline. You have 10 seconds
 after the prompt. Answering the phone alone keeps the caller with the

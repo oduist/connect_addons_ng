@@ -97,6 +97,8 @@
                 <filter name="timeouts" string="Timeouts" domain="[('telnyx_ai_end_reason','=','timeout')]"/>
                 <filter name="unlinked" string="Unlinked assistants" domain="[('telnyx_ai_assistant','=',False)]"/>
                 <separator/>
+                <filter name="ai_handoff" string="AI handoffs" domain="[('telnyx_ai_handoff','=',True)]"/>
+                <separator/>
                 <filter name="call_date" string="Call date" date="create_date"/>
                 <group>
                     <filter name="assistant" string="Assistant" context="{'group_by':'telnyx_ai_assistant'}"/>

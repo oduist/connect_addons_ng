@@ -1100,6 +1100,17 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
 @tagged('post_install', '-at_install')
 class TestTelnyxAICompany(TelnyxAssistantCommon):
 
+    def test_standalone_recordings_keep_their_own_access_rules(self):
+        agent = self._create_web_phone_user('ai_standalone_owner')
+        recordings = self.env['connect.recording'].sudo().with_context(skip_transcription=True)
+        regular, protected = recordings.create([
+            {'called_user': agent.user.id, 'source': 'telnyx', 'sid': 'ordinary-audio'},
+            {'called_user': agent.user.id, 'source': 'telnyx-ai', 'sid': 'orphaned-ai-audio'},
+        ])
+        own = self.env['connect.recording'].with_user(agent.user)
+        self.assertEqual(own.search([('id', 'in', (regular.id, protected.id))]).ids, [regular.id])
+        self.assertFalse(own.browse(protected.id).has_access('read'))
+
     def test_installed_business_tools_respect_company_and_team(self):
         self.assistant.with_context(skip_telnyx_ai_sync=True).write({
             'enable_crm_tools': True, 'enable_helpdesk_tools': True})
