@@ -149,8 +149,10 @@ class Channel(models.Model):
         if local and not (channel_name.endswith(';2') and linkedid == sid
                           and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             return False
-        if (event.get('Exten') == '*8' and linkedid == sid
-                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+        settings = self.env['connect.settings'].sudo()
+        if (linkedid == sid and (event.get('Exten') or '').startswith(('*', '#'))
+                and settings.get_param('asterisk_managed')
+                and event['Exten'] == settings._active_pbx_features()['pickup']):
             # Pickup supplies the original root after the picking phone answers.
             return False
         existing = self._asterisk_get(sid)
@@ -232,7 +234,7 @@ class Channel(models.Model):
             return False
         channel = self._asterisk_get(event.get('Uniqueid'))
         if not channel:
-            if event.get('Exten') == '*8':
+            if event.get('Exten') == self.env['connect.settings']._active_pbx_features()['pickup']:
                 return False
             debug(self, 'Newstate: channel %s not found, discarding.'
                   % event.get('Uniqueid'), level='warning')

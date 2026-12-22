@@ -97,7 +97,7 @@ Connect Admin manages these models. Expose no revision or credential fields
 to the directory. Use existing endpoint and user records for physical and
 WebRTC phones. In managed mode users cannot edit device configuration
 apart from the name and click-to-call flag. One employee number can ring
-several devices. Numbers 7000–7020 are reserved for parking. Inbound
+several devices. The initial parking range is 7000–7020. Inbound
 provider contexts can only reach PBX destinations. Outbound calls need an
 explicit matching rule. Backup trunks handle congestion and unavailability.
 
@@ -117,6 +117,15 @@ prefix, length, rewrite, caller ID and timeout. The generator emits a
 literal PJSIP dial string with redirects ignored and no transfer option.
 On failure it restores the caller and the desk outcome for internal
 fallbacks. A provider selection or owner change clears the opt-in.
+
+The `features` object sets group pickup, blind and attended transfers,
+consultation abort and the parking range and return time. The agent
+generates features.conf and res_parking.conf in the revision, reloads both
+and checks the live feature map and parking lot before acceptance. Older
+revisions start with the original defaults. Per-employee `pickup_group`
+sets both PJSIP group fields. Web phone settings and pickup attribution use
+`revision.feature_codes` for the last acknowledged revision. External PBXs
+keep reading the existing settings.
 
 ### Agent protocol version 1
 

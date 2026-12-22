@@ -450,6 +450,7 @@ class Settings(models.Model):
         """
         get_param = self.sudo().get_param
         websocket = get_param("asterisk_websocket_url") or ""
+        codes = self._active_pbx_features() if get_param("asterisk_managed") else {}
         proxy = get_param("asterisk_sip_proxy")
         if not proxy and websocket:
             proxy = urlsplit(websocket).hostname or ""
@@ -469,9 +470,9 @@ class Settings(models.Model):
                 "phone_stun_server": get_param("asterisk_stun_server"),
                 "phone_realm": get_param("asterisk_sip_realm"),
             },
-            "attended_transfer_sequence": get_param(
+            "attended_transfer_sequence": codes.get("attended") or get_param(
                 "asterisk_attended_transfer_sequence") or "*7",
-            "disconnect_call_sequence": get_param(
+            "disconnect_call_sequence": codes.get("abort") or get_param(
                 "asterisk_disconnect_call_sequence") or "**",
             "transfer_contact_search": get_param(
                 "asterisk_transfer_contact_search") or "all",

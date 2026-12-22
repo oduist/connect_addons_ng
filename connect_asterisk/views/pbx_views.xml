@@ -39,6 +39,7 @@
                     <group string="Routing" groups="connect.group_admin" invisible="kind in ('mailbox','conference')">
                         <field name="fallback_id"/>
                         <field name="busy_id" invisible="kind != 'user'"/>
+                        <field name="pickup_group" invisible="kind != 'user'"/>
                         <field name="unavailable_id" invisible="kind == 'ivr'"/>
                     </group>
                     <group string="Mobile forwarding" groups="connect.group_admin" invisible="kind != 'user'">

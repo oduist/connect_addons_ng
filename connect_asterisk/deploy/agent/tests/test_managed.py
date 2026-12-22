@@ -35,8 +35,8 @@ def test_managed_files(tmp_path):
     assert "webrtc=yes" in sip
     assert "PJSIP/desk&PJSIP/web" in plan
     assert "provider-3" in plan
-    assert "exten => 7000,1,Goto(parkedcalls,7000,1)" in plan
-    assert "exten => 7020,1,Goto(parkedcalls,7020,1)" in plan
+    assert "exten => 7000,1,Gosub" in plan and "Goto(parkedcalls,7000,1)" in plan
+    assert "exten => 7020,1,Gosub" in plan and "Goto(parkedcalls,7020,1)" in plan
     assert "EPOCH" in plan and "5678" in plan
     assert "outbound" not in plan.split("[in-3]")[1]
     assert "desk-pass" not in plan
@@ -202,3 +202,29 @@ def test_mobile_targets_are_bound_to_the_approved_rule(tmp_path):
     for changes in (dict(caller=None), dict(length=10), dict(strip=12)):
         with pytest.raises(ValidationError):
             Snapshot(**dict(spec, routes=[spec['routes'][0], dict(rule, **changes)]))
+
+
+def test_features_are_activated_together(tmp_path):
+    spec = sample()
+    spec['features'] = dict(pickup='*85', blind='#6', attended='*75', abort='*06',
+                            park=8100, slots=4, seconds=25)
+    spec['destinations'][0]['pickup_group'] = 12
+    snapshot = Snapshot(**spec)
+    generate(snapshot, tmp_path)
+    assert 'pickup_group=12' in (tmp_path / 'pjsip.conf').read_text()
+    assert 'pickupexten=*85' in (tmp_path / 'features.conf').read_text()
+    assert 'parkpos => 8101-8104' in (tmp_path / 'res_parking.conf').read_text()
+    plan = (tmp_path / 'extensions.conf').read_text()
+    assert 'exten => *85,1,' in plan and 'Goto(parkedcalls,8104,1)' in plan
+    assert 'Goto(parkedcalls,7000,1)' not in plan
+    parking = 'Parking Extension   :  8100\nParking Spaces      :  8101-8104\nParking Time        :  25 sec\n'
+    codes = 'Pickup     *8 *85  \nBlind Transfer  #   #6  \nAttended Transfer     *75   '
+    assert snapshot.features.matches(codes, parking)
+    assert not snapshot.features.matches(codes, parking.replace('25 sec', '60 sec'))
+    assert not snapshot.features.matches(codes.replace('*75', '*7'), parking)
+    Snapshot(**sample()).features.write(tmp_path, missing_only=True)
+    assert 'pickupexten=*85' in (tmp_path / 'features.conf').read_text()
+    for change in (dict(pickup='*43'), dict(pickup='*7'), dict(park=690, slots=10),
+                   dict(slots=110), dict(abort=';code'), dict(blind='#')):
+        with pytest.raises(ValidationError):
+            Snapshot(**dict(spec, features=change))

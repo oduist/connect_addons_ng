@@ -3,6 +3,9 @@
 Open **Connect → Asterisk → Oduist PBX → Extensions** to find a listed
 number. Dial it from the web phone or your desk phone.
 
+These are the default codes. Ask your administrator for any local changes.
+Reload your web phone after a new set of codes goes live.
+
 - Dial **\*43** to check your microphone and speaker. Hang up to exit the echo test.
 - Dial **\*8** to pick up a ringing phone in your pickup group. Your
   answer appears in the original call history.

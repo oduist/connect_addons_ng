@@ -71,8 +71,8 @@
                                     <field name="asterisk_phone_trace_sip"/>
                                 </group>
                                 <group string="Web Phone Features">
-                                    <field name="asterisk_attended_transfer_sequence"/>
-                                    <field name="asterisk_disconnect_call_sequence"/>
+                                    <field name="asterisk_attended_transfer_sequence" invisible="asterisk_managed"/>
+                                    <field name="asterisk_disconnect_call_sequence" invisible="asterisk_managed"/>
                                     <field name="asterisk_transfer_contact_search"/>
                                 </group>
                             </group>
@@ -95,6 +95,19 @@
                                 </group>
                             </group>
                             <field name="asterisk_pbx_preview" nolabel="1"/>
+                            <group groups="connect.group_admin">
+                                <group string="Phone codes">
+                                    <field name="asterisk_pickup_code"/>
+                                    <field name="asterisk_blind_code"/>
+                                    <field name="asterisk_attended_transfer_sequence" string="Attended transfer"/>
+                                    <field name="asterisk_disconnect_call_sequence" string="Cancel consultation"/>
+                                </group>
+                                <group string="Call parking">
+                                    <field name="asterisk_park_number" options="{'format': False}"/>
+                                    <field name="asterisk_park_slots"/>
+                                    <field name="asterisk_park_seconds"/>
+                                </group>
+                            </group>
                             <group groups="connect.group_admin">
                                 <group string="Health monitoring">
                                     <field name="asterisk_health_seen"/>

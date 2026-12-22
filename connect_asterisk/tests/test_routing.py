@@ -103,3 +103,29 @@ class TestManagedRouting(AsteriskTestCommon):
         self.employee.mobile_number = '+12025550112'
         self.assertFalse(pref.ring_mobile)
         self.assertNotIn('mobile', self.s._pbx_snapshot()[0]['destinations'][0])
+
+    def test_feature_codes_follow_acknowledgement(self):
+        self.s.write(dict(asterisk_pickup_code='*85', asterisk_attended_transfer_sequence='*75',
+                          asterisk_blind_code='#6', asterisk_disconnect_call_sequence='*06',
+                          asterisk_park_number=8100, asterisk_park_slots=4, asterisk_park_seconds=25))
+        self.employee.pickup_group = 12
+        self.s.action_pbx_apply()
+        self.assertEqual(self.s.asterisk_get_phone_settings()['attended_transfer_sequence'], '*7')
+        self.s.asterisk_pbx_applied = self.s.asterisk_pbx_revision_id.id
+        self.s.asterisk_attended_transfer_sequence = '*91'
+        active = self.s.asterisk_get_phone_settings()
+        self.assertEqual(active['attended_transfer_sequence'], '*75')
+        self.assertEqual(active['disconnect_call_sequence'], '*06')
+        self.assertFalse(self.Channel._on_ami_new_channel(self._ami_event('Newchannel', 'pickup', exten='*85')))
+        self.assertEqual(self.s._pbx_snapshot()[0]['destinations'][0]['pickup_group'], 12)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.employee.pickup_group = 64
+        self.E.create(dict(name='Old slot', number='7001', kind='conference'))
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.E.create(dict(name='New slot', number='8104', kind='conference'))
+        for change in (dict(asterisk_pickup_code='*43'), dict(asterisk_pickup_code='*9'),
+                       dict(asterisk_blind_code='11'), dict(asterisk_park_number=100),
+                       dict(asterisk_park_slots=101), dict(asterisk_park_seconds=0)):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.s.write(change)
+                self.s._pbx_snapshot()

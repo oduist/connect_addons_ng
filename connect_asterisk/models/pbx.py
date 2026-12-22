@@ -113,6 +113,8 @@ class Extension(models.Model):
                                       domain=[('direction', '=', 'out')], ondelete='restrict',
                                       string='Approved outgoing route')
     mobile_timeout = fields.Integer(groups=ADMIN, default=20, required=True, string='Mobile ring time (s)')
+    pickup_group = fields.Integer(groups=ADMIN, default=1, required=True,
+                                  help='Phones in the same group (0–63) can pick up one another’s calls.')
     pin = fields.Char(groups=ADMIN, copy=False)
 
     if release.version_info[0] >= 19:
@@ -153,11 +155,16 @@ class Extension(models.Model):
             ]).write({'ring_mobile': False})
         return result
 
-    @api.constrains('number', 'timeout', 'ring', 'announce', 'kind', 'pin', 'user_id', 'ivr_attempts')
+    @api.constrains('number', 'timeout', 'ring', 'announce', 'kind', 'pin', 'user_id', 'ivr_attempts', 'pickup_group')
     def _validate_extension(self):
+        settings = self.env['connect.settings'].sudo()
+        park = settings.get_param('asterisk_park_number', 7000)
+        end = park + settings.get_param('asterisk_park_slots', 20)
         for d in self:
-            if not re.fullmatch(r'[0-9]{1,15}', d.number) or 7000 <= int(d.number) <= 7020:
-                raise ValidationError('Use 1–15 digits. Numbers 7000–7020 are reserved for parking.')
+            if not re.fullmatch(r'[0-9]{1,15}', d.number) or park <= int(d.number) <= end:
+                raise ValidationError(f'Use 1–15 digits. Numbers {park}–{end} are reserved for parking.')
+            if not 0 <= d.pickup_group <= 63:
+                raise ValidationError('Select a pickup group from 0 to 63.')
             if not 1 <= d.timeout <= 3600 or not 1 <= d.ring <= 3600:
                 raise ValidationError('Timeout must be between 1 and 3600 seconds.')
             if not 1 <= d.ivr_attempts <= 10:
@@ -200,7 +207,7 @@ class Extension(models.Model):
                     raise ValidationError(f'Check PJSIP device {p.name}.')
                 peers.append(dict(login=p.asterisk_sip_user, password=p.asterisk_sip_password,
                                   transport=p.asterisk_sip_transport, options=p._sip_options()))
-            data.update(peers=peers, busy=d.busy_id.number or None)
+            data.update(peers=peers, busy=d.busy_id.number or None, pickup_group=d.pickup_group)
         if d.kind == 'queue':
             if not d.member_ids or any(m.kind != 'user' for m in d.member_ids):
                 raise ValidationError(f'Add employees to queue {d.number}.')
@@ -376,6 +383,7 @@ class Revision(models.Model):
     snapshot = fields.Text(groups=ADMIN, copy=False)
     digest = fields.Char(copy=False)
     calendar_ids = fields.Json(groups=ADMIN, copy=False)
+    feature_codes = fields.Json(groups=ADMIN, copy=False, readonly=True)
 
     @api.depends('name')
     def _compute_display_name(self):
@@ -385,7 +393,7 @@ class Revision(models.Model):
     @api.model
     def _publish(self, spec, calendars, name):
         require_admin(self.env)
-        version = self.create({'name': name, 'calendar_ids': calendars})
+        version = self.create({'name': name, 'calendar_ids': calendars, 'feature_codes': spec.get('features', {})})
         spec['revision'] = version.id
         payload = json.dumps(spec, separators=(',', ':'), sort_keys=True)
         version.write({'snapshot': payload, 'digest': hashlib.sha256(payload.encode()).hexdigest()})
@@ -479,6 +487,7 @@ class Settings(models.Model):
                 raise ValidationError(f'Add a later matching inbound rule after {route.name}.')
         audio = extensions.sound_id | extensions.music_id | self.asterisk_pbx_music_id | routes.greeting_id
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
+                    features=self._pbx_features(extensions),
                     music=self.asterisk_pbx_music_id.id or None,
                     destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
                     routes=[r._export() for r in routes],

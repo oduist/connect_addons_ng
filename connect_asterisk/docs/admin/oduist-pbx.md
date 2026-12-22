@@ -82,7 +82,7 @@ on the same SIP or RTP ports needs a dedicated server.
    STUN response. Keep a reachable STUN server for clients that need NAT
    discovery. Reload the browser and call `*43` to check two-way audio.
 3. Use the same number list for queues, voice menus, voicemail and conferences.
-   Reserve 7000–7020 for parking. Select an employee for each mailbox.
+   Reserve the configured parking range (default 7000–7020). Select an employee for each mailbox.
    For a queue, select employees, a strategy, the total timeout, the per-agent
    ring time and the destinations for an empty queue and timeout. To announce
    queue positions, select a hold track and set the interval in seconds.
@@ -113,7 +113,14 @@ on the same SIP or RTP ports needs a dedicated server.
    (zero accepts variable length), characters to strip, replacement prefix
    and caller ID. The backup provider is tried on congestion or unavailability.
    Without a matching rule the call is rejected.
-7. Open **Status and Publication → Oduist PBX**. Choose default hold music
+7. Open **Status and Publication → Oduist PBX**. Set **Phone codes** and
+   **Call parking** here. Use distinct codes, starting with * or #, that
+   do not prefix each other or the echo test `*43`. Parking reserves the
+   chosen extension plus the next 1–100 numbers. Set a return time of
+   5–3600 seconds. A call rings back if nobody retrieves it in time.
+   Under **Extensions**, assign each employee a pickup group from 0 to 63
+   (default 1). All their devices can pick up other calls in that group.
+   Choose default hold music
    for transfers and parking if needed. Select **Check and preview**.
    Review the destinations. Select **Apply configuration**. Wait until the
    active revision matches the number after # in **Published**. Inspect

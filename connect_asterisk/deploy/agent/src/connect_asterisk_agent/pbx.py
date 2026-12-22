@@ -17,6 +17,7 @@ import time
 from .capture import Capture
 from .config import AgentSettings
 from .diagnostics import DiskUsage, peers
+from .features import Features
 from .sip import check_sources
 from .dialplan import Snapshot, generate
 
@@ -30,6 +31,8 @@ COMMANDS = {
     'sip': 'module reload res_pjsip.so', 'register': 'module reload res_pjsip_outbound_registration.so', 'plan': 'dialplan reload', 'music': 'moh reload',
     'queues': 'queue reload all', 'revision': 'dialplan show pbx-revision@pbx',
     'phones': 'pjsip show endpoints', 'members': 'queue show',
+    'features': 'module reload features', 'parking': 'module reload res_parking.so',
+    'codes': 'features show', 'slots': 'parking show',
     'transports': 'pjsip show transports',
     'registrations': 'pjsip show registrations', 'contacts': 'pjsip show contacts',
 }
@@ -93,6 +96,8 @@ def bootstrap(settings):
             (initial / (name + '.conf')).write_text('; Waiting for the first publication\n')
         switch('stable', initial)
     # A power failure halfway through activation must boot the known-good revision.
+    # Older revisions predate versioned feature files.
+    Features().write(HOME / 'stable', missing_only=True)
     switch('current', (HOME / 'stable').resolve())
 
 
@@ -104,15 +109,17 @@ def switch(name, path):
 
 
 def reload_and_verify(path):
-    for op in ('sip', 'register', 'music', 'queues', 'plan'):
+    for op in ('sip', 'register', 'music', 'queues', 'features', 'parking', 'plan'):
         cli(op)
     meta = path / 'checks.json'
     if not meta.exists():
         return
     checks = json.loads(meta.read_text())
+    features = Features(**checks.get('features', {}))
     for _ in range(8):
         queues = cli('members') if checks['queues'] else ''
         if (f"revision-{checks['revision']})" in cli('revision')
+                and features.matches(cli('codes'), cli('slots'))
                 and set(checks['peers']) <= set(re.findall(
                     r'Endpoint:\s+([^/\s]+)', cli('phones')))
                 and all(f'q{n} ' in queues for n in checks['queues'])):
@@ -157,6 +164,7 @@ class Publisher:
             generate(spec, staging)
             checks = {
                 'revision': spec.revision,
+                'features': spec.features.model_dump(),
                 'peers': [p.login for d in spec.destinations for p in d.peers]
                          + [f'provider-{t.id}' for t in spec.trunks],
                 'registrations': [f'provider-{t.id}' for t in spec.trunks if t.registration],

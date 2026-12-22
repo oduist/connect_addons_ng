@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .features import Features
 from .sip import endpoint, inbound_routes, proxy, source, uri
 
 Host = Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9.-]{0,251}$')]
@@ -89,6 +90,7 @@ class Destination(Spec):
     pin: Number | None = None
     owner: Id | None = None
     mobile: Mobile | None = None
+    pickup_group: Annotated[int, Field(ge=0, le=63)] = 1
 
 
 class Trunk(Spec):
@@ -132,6 +134,7 @@ class Snapshot(Spec):
     protocol: Literal[1]
     revision: Id
     record: bool = False
+    features: Features = Field(default_factory=Features)
     music: Id | None = None
     destinations: list[Destination]
     routes: list[Route] = []
@@ -141,7 +144,7 @@ class Snapshot(Spec):
     @model_validator(mode='after')
     def check_links(self):
         plan = {d.number: d for d in self.destinations}
-        if len(plan) != len(self.destinations) or set(plan).intersection(map(str, range(7000, 7021))):
+        if len(plan) != len(self.destinations) or any(int(n) in self.features.numbers for n in plan):
             raise ValueError('Duplicate or reserved extension')
         if self.music and str(self.music) not in self.media:
             raise ValueError('Missing default hold music')
@@ -236,7 +239,7 @@ def pjsip(s):
                       f'[{p.login}]', 'type=endpoint', 'context=from-internal',
                       f'callerid={d.number} <{d.number}>', f'aors={p.login}', f'auth={p.login}',
                       *endpoint(p), 'set_var=FORWARD_CONTEXT=pbx',
-                      'call_group=1', 'pickup_group=1', 'allow_subscribe=yes',
+                      f'call_group={d.pickup_group}', f'pickup_group={d.pickup_group}', 'allow_subscribe=yes',
                       'subscribe_context=from-internal', 'set_var=TRANSFER_CONTEXT=from-internal']
     for t in s.trunks:
         name = f'provider-{t.id}'
@@ -365,6 +368,7 @@ def routes(s, start, users):
 
 
 def generate(s, directory):
+    s.features.write(directory)
     users = {d.number: '&'.join(f'PJSIP/{p.login}' for p in d.peers)
              for d in s.destinations if d.kind == 'user'}
     start = ('MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b)'
@@ -377,10 +381,11 @@ def generate(s, directory):
              'same => n,GotoIf($["${ARG1}"!="in" | "${PBX_SECURE_ONLY}"!="1"]?done)',
              'same => n,GotoIf($["${CHANNEL(pjsip,secure)}"="1"]?done)',
              'same => n,Hangup(21)', 'same => n(done),Return()',
-             '[from-internal]', 'exten => *8,1,' + trace, 'same => n,Pickup()',
+             '[from-internal]', f'exten => {s.features.pickup},1,' + trace, 'same => n,Pickup()',
              'exten => *43,1,' + trace, 'same => n,Answer()', 'same => n,Echo()']
     # Exact entries take precedence over the outbound wildcard in this context.
-    lines += [f'exten => {n},1,Goto(parkedcalls,{n},1)' for n in range(7000, 7021)]
+    for n in s.features.numbers:
+        lines += [f'exten => {n},1,{trace}', f'same => n,Goto(parkedcalls,{n},1)']
     for d in s.destinations:
         if d.number in users:
             lines += [f'exten => {d.number},hint,{users[d.number]}']

@@ -57,7 +57,7 @@ is a feature reference only. Keep the implementation independent.
 - [x] Allow extension dialing in IVR, multi-digit choices and configurable
   retries. Keep external destinations outside arbitrary caller input.
 - [x] Forward to an employee's mobile through authorized outbound routes.
-- [ ] Configure pickup groups and transfer, pickup and parking codes.
+- [x] Configure pickup groups and transfer, pickup and parking codes.
 - [ ] Accept MP3, OGG, M4A and AAC and convert to the supported PCM WAV format.
 
 ## 2.7.0 • Queues (P1)
