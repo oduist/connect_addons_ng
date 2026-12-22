@@ -37,3 +37,15 @@ The Asterisk release and the agent protocol are explicit compatibility
 boundaries. Configuration is eventually consistent. A saved draft is not
 a live configuration. The UI distinguishes the requested and applied
 versions. Existing sidecars keep their current AMI and HTTP contracts.
+
+### Locally originated calls
+
+For a root Local channel Asterisk assigns the linked ID to the control
+half (`;1`). The dialplan, outbound caller ID and MixMonitor run on
+`;2`. Counting both as participants would distort answer and transfer
+detection. The managed agent pairs the two channel names against the
+original linked ID and forwards the dialplan half as the root, retaining
+its actual unique ID so recording upload and recovery agree. It normalizes
+child links and forwards the dialplan half's NewCallerid event. Odoo owns
+direction and number selection. Nested helpers and external sidecars keep
+the existing Local filter.

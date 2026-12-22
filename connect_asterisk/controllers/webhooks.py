@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 # the handlers themselves (Local/ filter, Newstate Up, VarSet variable).
 EVENT_HANDLERS = {
     'Newchannel': '_on_ami_new_channel',
+    'NewCallerid': '_on_ami_new_callerid',
     'Newstate': '_on_ami_new_state',
     'NewConnectedLine': '_on_ami_new_connected_line',
     'Hangup': '_on_ami_hangup',

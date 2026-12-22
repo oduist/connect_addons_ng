@@ -141,9 +141,13 @@ class Channel(models.Model):
         """AMI Newchannel: create (or refresh) the channel and its call."""
         channel_name = event.get('Channel') or ''
         sid = event.get('Uniqueid')
-        if not sid or channel_name.startswith('Local/'):
+        if not sid:
             return False
         linkedid = event.get('Linkedid')
+        local = channel_name.startswith('Local/')
+        if local and not (channel_name.endswith(';2') and linkedid == sid
+                          and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            return False
         if (event.get('Exten') == '*8' and linkedid == sid
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             # Pickup supplies the original root after the picking phone answers.
@@ -176,13 +180,18 @@ class Channel(models.Model):
             params['caller'] = ''
         if params['called'] in ('s', '<unknown>'):
             params['called'] = ''
-        if linkedid and linkedid != sid:
+        if local:
+            # The managed agent already collapsed the Local pair. The
+            # dialplan chooses the outbound caller ID after Newchannel.
+            params['technical_direction'] = 'outbound-api'
+        elif linkedid and linkedid != sid:
             # Secondary leg: a phone being dialed by the primary leg.
             params['technical_direction'] = 'outbound-dial'
             params['parent_sid'] = linkedid
-            if not connect_user and not params['called']:
+            if not connect_user:
                 parent = self._asterisk_get(linkedid)
-                params['called'] = (parent.called or '') if parent else ''
+                if parent and (not params['called'] or (parent.asterisk_channel or '').startswith('Local/')):
+                    params['called'] = parent.called or params['called']
             if connect_user:
                 params['called_pbx_user_id'] = connect_user.id
                 params['called'] = (connect_user.asterisk_exten_number
@@ -236,6 +245,23 @@ class Channel(models.Model):
         return channel.id
 
     @api.model
+    def _on_ami_new_callerid(self, event):
+        """Capture the caller ID selected by the managed outbound route."""
+        name = event.get('Channel') or ''
+        number = event.get('CallerIDNum')
+        if (not name.startswith('Local/') or not name.endswith(';2')
+                or not number or number == '<unknown>'
+                or not self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            return False
+        channel = self._asterisk_get(event.get('Uniqueid'))
+        if (not channel or channel.asterisk_channel != name
+                or channel.status in CALL_END_STATUSES or channel.caller == number):
+            return False
+        channel.caller = number
+        channel.call.caller = channel.caller_number
+        return channel.id
+
+    @api.model
     def _on_ami_new_connected_line(self, event):
         """AMI NewConnectedLine: refine missing/placeholder numbers."""
         channel = self._asterisk_get(event.get('Uniqueid'))
@@ -247,7 +273,7 @@ class Channel(models.Model):
         data = {}
         if channel.called in (False, '', 's'):
             data['called'] = connected
-        if channel.caller in (False, '', 's'):
+        if channel.caller in (False, '', 's') and not (channel.asterisk_channel or '').startswith('Local/'):
             data['caller'] = connected
         if not data:
             return False

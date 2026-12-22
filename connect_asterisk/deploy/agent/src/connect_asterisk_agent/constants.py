@@ -45,11 +45,13 @@ FORWARDED_FIELDS = (
 )
 
 
-def event_passes(event: dict) -> bool:
+def event_passes(event: dict, *, managed: bool = False) -> bool:
     """Per-event guard conditions (the cheap, mechanical filters)."""
     name = event.get("Event")
     channel = event.get("Channel", "")
-    if channel.startswith("Local/"):
+    if name == "NewCallerid":
+        return managed and channel.startswith("Local/") and channel.endswith(";2")
+    if channel.startswith("Local/") and not managed:
         return False
     if name == "Newstate":
         return event.get("ChannelStateDesc") == "Up"

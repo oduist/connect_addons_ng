@@ -26,6 +26,7 @@ class ChannelInfo:
     created_at: float = field(default_factory=time.time)
     recording_path: str = ""
     hung_up: bool = False
+    local_control: str = ""
 
 
 class CallState:
@@ -41,6 +42,8 @@ class CallState:
                 }
             except (OSError, ValueError, TypeError, AttributeError):
                 logger.exception("Could not restore active channels")
+        self._local_roots = {info.local_control: uid for uid, info in self._channels.items()
+                             if info.local_control}
 
     def _save(self) -> None:
         if not self.path:
@@ -86,7 +89,10 @@ class CallState:
         return path
 
     def forget(self, uniqueid: str) -> None:
-        if self._channels.pop(uniqueid, None) is not None:
+        info = self._channels.pop(uniqueid, None)
+        if info is not None:
+            if info.local_control:
+                self._local_roots.pop(info.local_control, None)
             self._save()
 
     def active_uniqueids(self) -> set[str]:
@@ -95,6 +101,41 @@ class CallState:
 
     def get(self, uniqueid: str) -> ChannelInfo | None:
         return self._channels.get(uniqueid)
+
+    def normalize_local(self, event: dict) -> dict | None:
+        """Use the Local dialplan half's real ID for its entire call tree."""
+        channel = event.get("Channel", "")
+        uid = event.get("Uniqueid", "")
+        linked = event.get("Linkedid", "")
+        name = event["Event"]
+        if channel.startswith("Local/"):
+            if not uid:
+                return None
+            if channel.endswith(";1"):
+                # Only a self-linked control leg starts a new call. A queue
+                # can create other Local pairs with the same linked ID.
+                if name == "Newchannel" and uid == linked and uid not in self._local_roots:
+                    self.on_event(event)
+                elif name == "Hangup":
+                    self.forget(uid)
+                return None
+            if not channel.endswith(";2"):
+                return None
+            if name == "Newchannel":
+                root = self.get(linked)
+                if not root or root.channel != channel[:-1] + "1":
+                    return None
+                # Persist the alias on the actual recording owner. The control
+                # leg can hang up before the trunk and the dialplan leg.
+                self._channels.pop(linked)
+                self._channels[uid] = ChannelInfo(uid, channel, local_control=linked)
+                self._local_roots[linked] = uid
+            elif not self.get(uid):
+                return None
+            return dict(event, Linkedid=uid)
+        if linked in self._local_roots:
+            return dict(event, Linkedid=self._local_roots[linked])
+        return event
 
     def evict_stale(self) -> int:
         """Drop hung-up and TTL-expired entries; return how many."""
@@ -105,7 +146,9 @@ class CallState:
             or now - info.created_at > self.ttl
         ]
         for uid in stale:
-            del self._channels[uid]
+            info = self._channels.pop(uid)
+            if info.local_control:
+                self._local_roots.pop(info.local_control, None)
         if stale:
             self._save()
         return len(stale)

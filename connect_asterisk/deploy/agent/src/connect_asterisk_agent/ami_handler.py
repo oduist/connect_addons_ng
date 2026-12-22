@@ -27,12 +27,16 @@ class AMIHandler:
         recordings: RecordingUploader | None,
         events: tuple[str, ...] = DEFAULT_EVENTS,
         trace: bool = False,
+        managed: bool = False,
     ):
         self.odoo = odoo
         self.call_state = call_state
         self.recordings = recordings
         self.allowed = set(events)
         self.trace = trace
+        self.managed = managed
+        if managed:
+            self.allowed.add("NewCallerid")
         self.forwarded_count = 0
         self.dropped_count = 0
 
@@ -44,9 +48,14 @@ class AMIHandler:
         name = event.get("Event", "")
         if self.trace:
             logger.debug("AMI recv: %s", event)
-        if name not in self.allowed or not event_passes(event):
+        if name not in self.allowed or not event_passes(event, managed=self.managed):
             self.dropped_count += 1
             return
+        if self.managed:
+            event = self.call_state.normalize_local(event)
+            if event is None:
+                self.dropped_count += 1
+                return
         self.call_state.on_event(event)
         trimmed = {key: event[key] for key in FORWARDED_FIELDS
                    if key in event}

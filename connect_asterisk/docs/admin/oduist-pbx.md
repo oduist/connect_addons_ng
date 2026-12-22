@@ -5,6 +5,12 @@ The Oduist PBX image contains the server and its AMI agent. To keep the
 dialplan on an existing PBX, leave **Oduist PBX** off and use the
 [external agent](asterisk-setup.md).
 
+For Asterisk CLI or AMI calls through `Local/<number>@from-internal/n`,
+upgrade the module and the PBX image together. The call log shows the
+dialed number and the caller ID selected by the outbound route. The
+dialplan channel ending in `;2` owns the recording. Keep `/n` to retain
+the Local channel through the call.
+
 ## Start the server
 
 1. Install or upgrade **Oduist Connect Asterisk**.

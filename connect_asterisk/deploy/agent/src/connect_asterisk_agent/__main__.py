@@ -129,6 +129,7 @@ async def run(settings: AgentSettings) -> None:
         recordings=recordings,
         events=events,
         trace=settings.ami_trace,
+        managed=settings.managed_pbx,
     )
     ami = AMIClient(
         host=settings.ami_host,

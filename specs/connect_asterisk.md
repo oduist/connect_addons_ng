@@ -190,12 +190,19 @@ each builds a generic dict and calls core `process_channel_event` +
 
 | Handler | AMI event | Semantics |
 |---|---|---|
-| `_on_ami_new_channel` | `Newchannel` | primary leg (`Uniqueid==Linkedid`) → `technical_direction='inbound'`; secondary leg → `'outbound-dial'` + `parent_sid=Linkedid`; endpoint matching via `connect.asterisk.endpoint.get_endpoint_by_channel` fills `caller_pbx_user_id`/`called_pbx_user_id`; pre-created originate legs keep `'outbound-api'`; `Local/` channels skipped |
+| `_on_ami_new_channel` | `Newchannel` | primary leg (`Uniqueid==Linkedid`) → `technical_direction='inbound'`; secondary leg → `'outbound-dial'` + `parent_sid=Linkedid`; endpoint matching via `connect.asterisk.endpoint.get_endpoint_by_channel` fills `caller_pbx_user_id`/`called_pbx_user_id`; pre-created originate legs keep `'outbound-api'`; only managed, normalized Local dialplan roots use `'outbound-api'` for local originates |
+| `_on_ami_new_callerid` | `NewCallerid` | updates caller on the active managed Local dialplan leg and its call after the route selects the outbound number |
 | `_on_ami_new_state` | `Newstate` (Up only) | `status='in-progress'`, stamps `asterisk_answered` |
 | `_on_ami_new_connected_line` | `NewConnectedLine` | fills missing/`s` caller/called numbers |
 | `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
 | `_on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
 | `_on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
+
+For a managed Local originate, the agent matches a self-linked `;1` to
+the corresponding `;2` by linked ID and channel name. It stores the alias
+with active channels, uses the `;2` unique ID for the root and recording,
+and maps SIP child links to that ID. Nested Local helpers and Local channels
+on external PBXs stay filtered.
 
 `_asterisk_relink_orphans()` mirrors the FreeSWITCH orphan handling
 (secondary legs and recordings arriving before their parent).

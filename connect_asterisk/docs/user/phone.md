@@ -13,6 +13,10 @@ On Oduist PBX, dial `*43` to test audio. Speak into your microphone and
 listen for the echo. If the call takes a long time to connect, tell your
 administrator which network you are using.
 
+In **Connect → Calls**, an outbound call started by Oduist PBX through a
+Local channel appears as one call. Open it to see the outbound caller ID,
+destination and recording when recording is enabled.
+
 - **Keypad** lets you dial with the buttons or type a number and press
   **Enter**. Search by name, phone number or extension and select a match
   to call. Select a customer's avatar to open their record.

@@ -92,6 +92,40 @@ class TestAmiAdapters(AsteriskTestCommon):
         self.assertFalse(result)
         self.assertFalse(self.Channel.search([('sid', '=', 'uid-local')]))
 
+    def test_managed_local_originate_tracks_route_caller_and_audio(self):
+        self.Settings.set_param('asterisk_managed', True)
+        local = 'Local/+15550101001@from-internal-00000001;2'
+        caller, called = '+15550101002', '+15550101001'
+        start = time.time()
+        root = self._ami_event('Newchannel', 'dial', channel=local,
+                               caller='<unknown>', exten=called, event_time=start)
+        self.assertFalse(self.Channel._on_ami_new_channel(dict(root, Channel=local[:-1] + '1')))
+        self.assertFalse(self.Channel._on_ami_new_channel(dict(root, Linkedid='nested')))
+        self.Channel._on_ami_new_channel(root)
+        leg = self.Channel._asterisk_get('dial')
+        self.Channel._on_ami_var_set(dict(root, Event='VarSet', Variable='MIXMONITOR_FILENAME',
+                                         Value='/var/spool/asterisk/monitor/dial.wav'))
+        self.Channel._on_ami_new_connected_line(dict(root, ConnectedLineNum=called))
+        self.assertFalse(leg.caller)
+        self.Channel._on_ami_new_callerid(dict(root, Event='NewCallerid', CallerIDNum=caller))
+        peer = self._ami_event('Newchannel', 'provider', channel='PJSIP/provider-3-0001',
+                               linkedid='dial', caller='<unknown>', exten='s')
+        self.Channel._on_ami_new_channel(peer)
+        trunk = self.Channel._asterisk_get('provider')
+        self.assertEqual(trunk.parent_channel, leg)
+        self.assertEqual(trunk.call, leg.call)
+        self.assertEqual(trunk.called, called)
+        self.assertEqual(leg.call.direction, 'outgoing')
+        for event in (peer, root):
+            self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up', EventTime=start + 2))
+        for event in (peer, root):
+            self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=start + 13))
+        self.assertEqual((leg.call.caller, leg.call.called), (caller, called))
+        self.assertEqual((leg.call.status, leg.call.duration), ('completed', 11))
+        self.assertEqual(leg.asterisk_recording_file, '/var/spool/asterisk/monitor/dial.wav')
+        self.assertEqual(len(leg.call.channels), 2)
+        self.assertFalse(self.Channel._on_ami_new_callerid(dict(root, CallerIDNum=called)))
+
     def test_newstate_non_up_ignored(self):
         self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', 'uid-ns', caller='+15551234567', exten='101',

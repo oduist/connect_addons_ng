@@ -43,6 +43,50 @@ def test_disallowed_event_dropped():
     assert handler.dropped_count == 2
 
 
+def test_managed_local_pair_keeps_recording_owner_across_restart(tmp_path):
+    path = tmp_path / "channels.json"
+    odoo, uploader = MagicMock(), MagicMock()
+    handler = AMIHandler(odoo, CallState(path=path), uploader, managed=True)
+    control = dict(Channel="Local/+15550101001@from-internal-00000001;1",
+                   Uniqueid="control", Linkedid="control")
+    dial = dict(control, Channel=control["Channel"][:-1] + "2", Uniqueid="dial")
+    handler.handle(dict(control, Event="Newchannel"))
+    handler.handle(dict(dial, Event="Newchannel", Exten="+15550101001"))
+    handler.handle(dict(dial, Event="VarSet", Variable="MIXMONITOR_FILENAME",
+                        Value="/var/spool/asterisk/monitor/dial.wav"))
+    handler = AMIHandler(odoo, CallState(path=path), uploader, managed=True)
+    handler.handle(dict(dial, Event="NewCallerid", CallerIDNum="+15550101002"))
+    peer = dict(Channel="PJSIP/provider-3-0001", Uniqueid="sip", Linkedid="control")
+    handler.handle(dict(peer, Event="Newchannel"))
+    handler.handle(dict(peer, Event="NewCallerid", CallerIDNum="+15550101001"))
+    handler.handle(dict(dial, Event="Newstate", ChannelStateDesc="Up"))
+    handler.handle(dict(control, Event="Hangup"))
+    handler.handle(dict(peer, Event="Hangup"))
+    handler.handle(dict(dial, Event="Hangup"))
+    handler.handle(dict(dial, Event="Hangup"))
+    events = [c.args[0] for c in odoo.enqueue_event.call_args_list]
+    assert [e["Uniqueid"] for e in events] == ["dial", "dial", "dial", "sip", "dial", "sip", "dial"]
+    assert all(e["Linkedid"] == "dial" for e in events)
+    assert events[2]["CallerIDNum"] == "+15550101002"
+    uploader.schedule.assert_called_once_with("dial", "/var/spool/asterisk/monitor/dial.wav")
+    assert not handler.call_state.active_uniqueids()
+    assert not handler.call_state._local_roots
+
+
+def test_nested_local_helpers_do_not_replace_the_root():
+    odoo = MagicMock()
+    handler = AMIHandler(odoo, CallState(), None, managed=True)
+    handler.handle(dict(Event="Newchannel", Channel="PJSIP/101-1", Uniqueid="a", Linkedid="a"))
+    for half in ("1", "2"):
+        e = dict(Channel="Local/101@from-queue-0001;" + half, Uniqueid="b" + half, Linkedid="a")
+        handler.handle(dict(e, Event="Newchannel"))
+        handler.handle(dict(e, Event="Hangup"))
+    handler.handle(dict(Event="Newchannel", Channel="PJSIP/102-2", Uniqueid="c", Linkedid="a"))
+    assert odoo.enqueue_event.call_count == 2
+    assert odoo.enqueue_event.call_args.args[0]["Linkedid"] == "a"
+    assert handler.call_state.active_uniqueids() == {"a", "c"}
+
+
 def test_hangup_schedules_recording_upload():
     recordings = MagicMock()
     handler, _, state = _handler(recordings=recordings)
