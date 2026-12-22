@@ -1,4 +1,5 @@
 import base64
+import json
 from datetime import timedelta
 import re
 import time
@@ -457,6 +458,23 @@ class TestWebsiteCallHTTP(HttpCase):
         call.telnyx_ai_assistant = assistant
         self.assertFalse(assistant._employee_dispatch('get_employee_session', {}, self.guest.sid)['ok'])
 
+    def test_desk_prevents_reuse_on_a_new_account_or_route(self):
+        employee, assistant, pin = self._desk()
+        self.assertIsNone(self.guest._desk_sign_in(pin))
+        self.assertTrue(self.guest._desk_authorized())
+        self.guest.browser = 'changed'
+        self.assertFalse(self.guest._desk_authorized())
+        self.guest.browser = 'browser'
+        assistant.employee_ids = False
+        self.assertFalse(self.guest._desk_authorized())
+        assistant.employee_ids = employee
+        self.assertTrue(self.guest._desk_authorized())
+        replacement = new_test_user(self.env, login='desk-replacement', groups='base.group_user,connect.group_user')
+        employee.user = replacement
+        self.assertFalse(employee.desk_enabled)
+        self.assertFalse(self.guest._desk_authorized())
+        self.assertIn('Hangup', self.hook('voice', self.params))
+
     def test_staff_revocation_and_binding(self):
         employee, assistant, pin = self._desk()
         self.assertIsNone(self.guest._desk_sign_in(pin))
@@ -465,6 +483,7 @@ class TestWebsiteCallHTTP(HttpCase):
         call = self.guest.call_id
         self.assertEqual(call.caller, VISITOR)
         self.assertFalse(call.partner)
+
         def status():
             return assistant._employee_dispatch('get_employee_session', {}, self.guest.sid)
         self.assertTrue(status()['authenticated'])
@@ -494,7 +513,6 @@ class TestWebsiteCallHTTP(HttpCase):
     def test_staff_signed_website_to_confirmed_quotation_dial(self):
         if 'employee_quotes' not in self.env['connect.telnyx.ai_assistant']._fields:
             self.skipTest('Optional Telnyx Sales bridge is not installed')
-        import json
         employee, assistant, pin = self._desk()
         group = self.env.ref('sales_team.group_sale_salesman')
         employee.user.write({'group_ids' if 'group_ids' in employee.user._fields else 'groups_id': [(4, group.id)]})

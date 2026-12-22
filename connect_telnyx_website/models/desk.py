@@ -35,7 +35,7 @@ class Employee(models.Model):
         self.ensure_one()
         self.env['connect.settings']._telnyx_require_admin()
         self.check_access('write')
-        if not self._desk_eligible(self.env.company):
+        if not self.sudo()._desk_eligible(self.env.company):
             raise UserError(self.env._('Choose an active Connect employee in this company.'))
         while True:
             pin = f'{secrets.randbelow(10**8):08d}'
@@ -46,7 +46,7 @@ class Employee(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
             'title': self.env._('Sales Desk PIN · shown once'),
             'message': pin, 'type': 'success', 'sticky': True,
-            'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+            'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'},
         }}
 
     def action_revoke_desk_pin(self):
@@ -57,9 +57,10 @@ class Employee(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'reload'}
 
     def write(self, vals):
+        result = super().write(vals)
         if 'user' in vals or vals.get('active') is False:
             self.sudo().filtered('desk_digest').write({'desk_digest': False})
-        return super().write(vals)
+        return result
 
     def _desk_eligible(self, company):
         return (len(self) == 1 and self.active and self.user.active and not self.user.share
