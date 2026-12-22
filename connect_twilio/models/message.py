@@ -1,7 +1,5 @@
 import ast
-import json
 import logging
-from urllib.parse import urljoin
 
 from markupsafe import Markup
 from twilio.twiml.messaging_response import MessagingResponse
@@ -10,6 +8,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
 from .message_event import ERRORS, ORDER, TERMINAL
+from .message_media import MAX_FILES
 
 _logger = logging.getLogger(__name__)
 
@@ -56,7 +55,7 @@ class ConnectMessage(models.Model):
         return self._receive_twilio(params)
 
     @api.model
-    def _receive_twilio(self, params, verified=False):
+    def _receive_twilio(self, params, verified=False, recovered_at=None):
         response = str(MessagingResponse())
         account = params.get('AccountSid')
         sid = params.get('MessageSid') or params.get('SmsSid')
@@ -78,7 +77,12 @@ class ConnectMessage(models.Model):
         if messages.search_count([('message_sid', '=', sid), ('account_sid', 'in', [False, account])]):
             return response
         whatsapp = sender.startswith('whatsapp:')
-        values = self.get_receive_message_values(params)
+        count = str(params.get('NumMedia', 0))
+        count = min(int(count), MAX_FILES) if count.isdecimal() and len(count) <= 3 else 0
+        values = self.get_receive_message_values(dict(params, NumMedia=count))
+        # Never render an untrusted callback URL or retain a signed CDN link.
+        values.update(media_url=False, media_content_type=False, twilio_company_id=self.env.company.id,
+                      twilio_received_at=recovered_at or fields.Datetime.now())
         values.update(message_sid=sid, account_sid=account, status='received',
                       messaging_service_sid=params.get('MessagingServiceSid'))
         if whatsapp:
@@ -89,46 +93,53 @@ class ConnectMessage(models.Model):
                           twilio_parent_external_user_id=params.get('ParentExternalUserId'))
         # A BSUID is scoped to the business. Never turn its digits into a phone number.
         opaque = whatsapp and not sender.startswith('+')
-        if not opaque:
-            values['partner'] = self.env['res.partner'].get_partner_by_number(sender).id
         domain = [('account_sid', '=', account), ('direction', '=', 'outgoing'),
                   ('from_number', '=', recipient), ('to_number', '=', sender),
                   ('message_type', 'in', ['WhatsApp'] if whatsapp else ['sms', 'mms'])]
         original_sid = next((v for k, v in params.items() if k.lower() == 'originalrepliedmessagesid'), None)
-        if original_sid:
-            previous = messages.search(domain + [('message_sid', '=', original_sid)], limit=1)
-            values['parent_message'] = previous.id
-        else:
-            previous = messages.search(domain, order='id desc', limit=1)
-        if (previous.res_model in self.env and previous.res_id
-                and self.env[previous.res_model].sudo().browse(previous.res_id).exists()):
-            values.update(res_model=previous.res_model, res_id=previous.res_id)
+        matched = messages._twilio_conversation(values, domain, original_sid, opaque)
+        if not matched:
+            values.update(twilio_unmatched=True, parent_message=False, partner=False)
         message = messages.create(values)
-        if verified and whatsapp:
+        if count:
+            self.env['connect.twilio.message.media'].sudo()._receive(message, params, verified or bool(recovered_at))
+        if verified and whatsapp and not recovered_at:
             self.env['connect.twilio.whatsapp.permission'].sudo()._record_reply(message, params)
-        if not message.res_id and not opaque:
+        if matched and not message.res_id and not opaque:
             message._twilio_route_inbound()
         message._twilio_post()
         return response
 
     def _twilio_route_inbound(self):
         config = self.env['connect.twilio.message_configuration'].search(
-            [('number.phone_number', '=', self.to_number)], limit=1)
+            [('number.phone_number', '=', self.to_number)], limit=2)
+        if len(config) > 1:
+            self.twilio_unmatched = True
+            return
         model = config.destination or 'res.partner'
         if model not in self.env:
             return
         try:
             with self.env.cr.savepoint():
                 defaults = dict(ast.literal_eval(config.default_values or '{}'))
+                if not self._twilio_route_safe(model, defaults):
+                    self.twilio_unmatched = True
+                    return
                 target = self.env[model].with_context(mail_create_nosubscribe=True).create_record_from_message(
                     self, default_values=defaults)
+                if 'company_id' in target and target.company_id and target.company_id != self.twilio_company_id:
+                    raise ValidationError('Review the destination company.')
                 self.write({'res_model': model, 'res_id': target.id})
         except Exception:
+            self.twilio_unmatched = True
             _logger.warning('Could not route Twilio message %s to %s', self.id, model)
+
+    def _twilio_route_safe(self, model, defaults):
+        return not defaults.get('company_id') or defaults['company_id'] == self.twilio_company_id.id
 
     def _twilio_post(self, note=None):
         """A missing discussion thread must not roll back an accepted send."""
-        if not self.res_model or not self.res_id or self.res_model not in self.env:
+        if self.twilio_unmatched or not self.res_model or not self.res_id or self.res_model not in self.env:
             return
         try:
             with self.env.cr.savepoint():
@@ -138,8 +149,6 @@ class ConnectMessage(models.Model):
                 incoming = self.direction == 'incoming'
                 author = self.partner if incoming else self.sender_user.partner_id
                 body = Markup('<div>%s</div>') % (note or self.body or '')
-                if not note and self.media_url:
-                    body += Markup(self.media_widget or '')
                 body += Markup('<small><a href="/web#id=%s&amp;model=connect.message&amp;view_type=form">'
                                'Message</a></small>') % self.id
                 kind = 'WhatsApp' if self.message_type == 'WhatsApp' else 'sms'
@@ -183,65 +192,14 @@ class ConnectMessage(models.Model):
                 raise ValidationError('The WhatsApp sender is unavailable.')
             return sender.send_whatsapp(recipient, body, res_model=res_model, res_id=res_id,
                                         content_sid=kwargs.get('content_sid'),
-                                        content_variables=kwargs.get('content_variables'))
+                                        content_variables=kwargs.get('content_variables'),
+                                        composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'))
         sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
         if not sender:
             raise ValidationError('Select an outgoing caller ID first.')
-        return self._twilio_send(recipient, sender, body, res_model, res_id)
-
-    @api.model
-    def _twilio_send(self, recipient, sender, body, res_model, res_id, whatsapp=False,
-                     content_sid=None, content_variables=None, call_request=False):
-        self.check_access('create')
-        if res_model and res_id:
-            self.env[res_model].browse(res_id).check_access('write')
-        settings = self.env['connect.settings']
-        callback = urljoin(settings.get_param('api_url') or '', 'twilio/webhook/message_status')
-        edge = settings.get_param('twilio_edge')
-        callback += '#' + ('e=%s&' % edge if edge else '') + 'rp=ct,rt,5xx&rc=2'
-        prefix = 'whatsapp:' if whatsapp else ''
-        payload = {'to': prefix + recipient, 'from_': prefix + sender, 'status_callback': callback}
-        if content_sid:
-            payload['content_sid'] = content_sid
-            if content_variables:
-                try:
-                    variables = json.loads(content_variables)
-                except (TypeError, ValueError) as exc:
-                    raise ValidationError('Enter the template variables as a JSON object.') from exc
-                if not isinstance(variables, dict):
-                    raise ValidationError('Enter the template variables as a JSON object.')
-                if variables:
-                    payload['content_variables'] = content_variables
-        else:
-            payload['body'] = body
-        partner = (self.env['res.partner'].get_partner_by_number(recipient)
-                   if not whatsapp or recipient.startswith('+') else self.env['res.partner'])
-        client = settings.get_client()
-        try:
-            sent = client.messages.create(**payload)
-        except Exception as exc:
-            code = getattr(exc, 'code', None) or type(exc).__name__
-            raise ValidationError('Twilio did not confirm the send (%s). Check the log in Twilio before retrying.'
-                                  % code) from None
-        if not sent or not sent.sid:
-            raise ValidationError('No Twilio message SID. Check Twilio before retrying.')
-        status = getattr(sent, 'status', None) or 'queued'
-        message = self.sudo().create({
-            'message_type': 'WhatsApp' if whatsapp else 'sms',
-            'to_number': recipient, 'from_number': sender, 'body': body,
-            'sender_user': self.env.uid, 'partner': partner.id,
-            'res_model': res_model, 'res_id': res_id,
-            'account_sid': sent.account_sid or settings.get_param('account_sid'),
-            'messaging_service_sid': getattr(sent, 'messaging_service_sid', False),
-            'num_media': getattr(sent, 'num_media', 0) or 0, 'message_sid': sent.sid,
-            'status': status, 'has_error': status in ERRORS or bool(getattr(sent, 'error_code', False)),
-            'error_code': getattr(sent, 'error_code', False),
-            'error_message': getattr(sent, 'error_message', False),
-            'twilio_content_sid': content_sid, 'twilio_content_variables': content_variables,
-            'twilio_call_request': call_request,
-        })
-        message._twilio_post()
-        return message.with_env(self.env)
+        return self._twilio_send(
+            recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
+            send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False))
 
     def action_twilio_reply(self):
         self.ensure_one()

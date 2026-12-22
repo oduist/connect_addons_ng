@@ -14,6 +14,8 @@ class TestMessageEvents(TwilioTestCommon):
     def setUp(self):
         super().setUp()
         self.settings = self.env['connect.settings'].sudo()
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://messages.example.org/')
+        self.settings.invalidate_model(['api_url'])
         self.settings.set_param('account_sid', 'ACtest')
         self.messages = self.env['connect.message']
         self.events = self.env['connect.twilio.message.event']

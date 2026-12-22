@@ -251,6 +251,36 @@ seven days unless Twilio explicitly specifies a permanent grant. Both
 outbound WhatsApp calling paths require a valid grant. The permission and
 event models are admin-only. Webhook operations elevate internally.
 
+### Message lifecycle and attachments (ADR-109)
+
+`message_access.py` anchors Twilio receipts to a company and protects ledger
+identity, status and document links from operator edits. The core message
+rule still applies. An additional global rule restricts company scope and
+reserves ambiguous threads for administrators. Matching uses the account,
+channel, address pair and quoted SID or a single unambiguous linked target.
+The CRM bridge rejects competing open leads. Recovered messages use
+twilio_received_at for the WhatsApp window and cannot grant calls.
+
+`message_api.py` provides bounded search, single inbound recovery, delivery
+refresh, cancellation, explicit recipient Feedback and remote redaction or
+deletion. Check account, SID, channel, addresses and service before remote
+message mutations. Require a second admin-only setting for irreversible
+actions. Scheduling uses a fixed UTC instant with a pre-existing service.
+`message_delivery.py` accepts immediate uploads from the sender's private
+composer. It commits the receipt with status unconfirmed before the paid
+POST. The normal receipt inbox reconciles an early callback. Never retry
+an unconfirmed send automatically.
+
+`connect.twilio.message.media` is admin-only. Unique slots and remote SIDs
+are scoped by message. A signed inbound webhook or explicit inventory check
+queues metadata for the minute job. Use a canonical API URL from identifiers,
+Basic Auth only on the API host, one credential-free CDN redirect and bounded
+streaming. Store a private Binary attachment on the registry. The computed
+twilio_files field and GET/HEAD /twilio/media/file/<message>/<item> check
+message, company and document as the session user. A separate public GET/HEAD
+/twilio/media/fetch/<item>/<token> allows only a matching, unexpired outbound
+upload. Store only its digest. Remote removal preserves local copies.
+
 ### Queues (ADR-105)
 
 A number or extension renders Enqueue with signed POST callbacks under

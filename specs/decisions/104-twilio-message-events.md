@@ -25,3 +25,11 @@ may ingest decisions from Twilio. Neither model is a voice queue.
 API keys can authenticate read-only discovery without modifying external
 resources. The webhook verification secret remains the account Auth Token.
 A missing token must never silently turn off signature checks.
+
+## Message recovery and file access (ADR-109)
+
+Use the same receipt and routing pipeline for authenticated REST recovery.
+Use the provider timestamp for the WhatsApp service window. Recovery
+cannot manufacture a voice grant. A Connect user must not be able to
+fabricate account ownership or change the document against which media
+access is checked by editing a ledger entry.

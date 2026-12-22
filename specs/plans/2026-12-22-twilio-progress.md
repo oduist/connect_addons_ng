@@ -44,3 +44,15 @@
 | ListConferenceRecording, FetchConferenceRecording, UpdateConferenceRecording, DeleteConferenceRecording | Поиск, пауза, продолжение и удаление записи с сохранением локальной истории | `models/conference_recording.py`, `tests/test_conference.py` |
 
 Для сетевой приёмки нужны тестовый номер, клиент, два оператора и супервизор. Подтвердить изоляцию звука при удержании и подсказке, возврат после занятости, перевод, длительность и запись на стороне Twilio и S3. Видео не входит в объём. См. [ADR-108](../decisions/108-twilio-conferences.md).
+
+## M1 · Сообщения и вложения · 19.0.2.11.0
+
+В коде есть обращения для 9 операций M1. Расписание использует уже созданный Messaging Service. Управление его пулом отправителей относится к M2.
+
+| Операции из реестра | Где использовать | Где проверять |
+|---|---|---|
+| CreateMessage, FetchMessage, ListMessage | Отправка, проверка статуса, поиск и восстановление входящего по SID | `models/message_delivery.py`, `models/message_api.py`, `tests/test_message_media.py` |
+| UpdateMessage, DeleteMessage, CreateMessageFeedback | Отмена, очистка текста и удаление в Twilio, подтверждение действия клиента | `models/message_api.py`, `tests/test_message_media.py` |
+| ListMedia, FetchMedia, DeleteMedia | Список, фоновая загрузка, проверка прав, удаление отдельной копии в Twilio | `models/message_media.py`, `controllers/message_media.py`, `tests/test_message_media.py` |
+
+Для сетевой приёмки нужны публичный HTTPS, тестовый Messaging Service, номер с MMS и согласованные адресаты. Проверить два вложения, время и отмену, доступ к карточке CRM, восстановление и обратный порядок событий. [ADR-109](../decisions/109-twilio-message-media.md).

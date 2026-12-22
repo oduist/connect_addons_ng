@@ -20,6 +20,9 @@ class ConnectWhatsappComposer(models.TransientModel):
                                           domain="[('sid', '!=', False), '|', ('status', '=', 'approved'), ('is_call_request', '=', True)]")
     content_variables = fields.Text(string='Content Variables (JSON)')
     body = fields.Text(string='Message')
+    twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_whatsapp_file_rel', 'composer', 'attachment',
+                                         string='File', copy=False)
+    twilio_send_at = fields.Datetime('Send at', copy=False)
 
     @api.model
     def default_get(self, fields_list):
@@ -104,9 +107,13 @@ class ConnectWhatsappComposer(models.TransientModel):
         self.ensure_one()
         if not self.phone:
             raise ValidationError('Recipient number is required')
-        if not self.content_template_id and not (self.body and self.body.strip()):
+        if not self.content_template_id and not self.twilio_upload_ids and not (self.body and self.body.strip()):
             raise ValidationError('Message body is required')
         kwargs = {}
+        if self.twilio_upload_ids:
+            kwargs['composer_id'] = self.id
+        if self.twilio_send_at:
+            kwargs['send_at'] = self.twilio_send_at
         body_to_send = self.body
         if self.content_template_id and not self.content_template_id.sid:
             raise ValidationError('Create the template in Twilio before sending.')

@@ -77,6 +77,34 @@
                             </group>
                             <field name="twilio_app_inventory" nolabel="1" invisible="not twilio_app_inventory"/>
                         </page>
+                        <page string="Messages" name="twilio_messages" groups="connect.group_admin">
+                            <group>
+                                <group string="Sending">
+                                    <field name="twilio_allow_uploads"/>
+                                    <field name="twilio_message_service_sid" placeholder="MG…"/>
+                                    <field name="twilio_allow_message_removal"/>
+                                    <div colspan="2" class="text-muted">
+                                        Use a Messaging Service that contains the selected sender for scheduled messages.
+                                        Enable uploads only on public HTTPS with protected access logs.
+                                        Remote removal is permanent. Local history is retained.
+                                    </div>
+                                </group>
+                                <group string="Recover a missed incoming message">
+                                    <field name="twilio_recover_sid" placeholder="SM… or MM…"/>
+                                    <button name="action_twilio_recover_message" type="object" string="Recover incoming"
+                                            confirm="Import this message and apply the normal document routing rules?"/>
+                                </group>
+                                <group string="Search Twilio">
+                                    <field name="twilio_search_day"/>
+                                    <field name="twilio_search_from" placeholder="Optional sender"/>
+                                    <field name="twilio_search_to" placeholder="Optional recipient"/>
+                                    <button name="action_twilio_search_messages" type="object" string="Search messages"/>
+                                </group>
+                                <group string="Results">
+                                    <field name="twilio_search_result" nolabel="1" colspan="2"/>
+                                </group>
+                            </group>
+                        </page>
                         <page string="Conferences" name="twilio_conferences" groups="connect.group_admin">
                             <group>
                                 <group string="Routing">

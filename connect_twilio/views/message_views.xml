@@ -6,18 +6,68 @@
         <field name="inherit_id" ref="connect.view_connect_message_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
-                <field name="account_sid"/>
-                <field name="messaging_service_sid"/>
+                <field name="account_sid" invisible="not account_sid"/>
+                <field name="messaging_service_sid" invisible="not messaging_service_sid"/>
+                <field name="twilio_company_id" invisible="not account_sid" groups="base.group_multi_company"/>
+                <field name="num_media" invisible="1"/>
+                <field name="twilio_own_send" invisible="1"/>
+                <field name="twilio_deleted" invisible="not twilio_deleted"/>
+                <field name="twilio_redacted" invisible="not twilio_redacted"/>
+                <field name="twilio_send_at" invisible="not twilio_send_at"/>
+                <field name="twilio_feedback" invisible="not twilio_feedback"/>
+                <field name="twilio_checked" invisible="not twilio_checked"/>
                 <field name="twilio_content_sid" invisible="not twilio_content_sid"/>
                 <field name="twilio_external_user_id" invisible="not twilio_external_user_id"/>
                 <field name="twilio_call_permission" invisible="not twilio_call_permission"/>
             </xpath>
             <xpath expr="//header" position="inside">
+                <button name="action_twilio_refresh" type="object" string="Refresh from Twilio"
+                        invisible="not account_sid or not message_sid or twilio_deleted"/>
+                <button name="action_twilio_cancel" type="object" string="Cancel scheduled message"
+                        confirm="Cancel this scheduled message in Twilio?"
+                        invisible="not twilio_own_send or not twilio_send_at or status != 'scheduled' or twilio_deleted"/>
+                <button name="action_twilio_feedback" type="object" string="Confirm customer action"
+                        confirm="Confirm that the customer performed the tracked action? Delivery alone is insufficient."
+                        invisible="not twilio_own_send or twilio_feedback != 'pending' or status not in ['sent', 'delivered', 'read'] or twilio_deleted"/>
                 <button name="action_twilio_reply" type="object" string="Reply via WhatsApp"
                         invisible="direction != 'incoming' or message_type != 'WhatsApp' or not account_sid"/>
             </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group invisible="not twilio_files" string="Attachments">
+                    <field name="twilio_files" widget="html" nolabel="1" colspan="2" readonly="1"/>
+                </group>
+                <group invisible="not account_sid" groups="connect.group_admin" string="Twilio account">
+                    <field name="twilio_unmatched" invisible="not twilio_unmatched"/>
+                    <field name="twilio_received_at" invisible="not twilio_received_at"/>
+                    <div class="d-flex flex-wrap gap-2" colspan="2" invisible="twilio_deleted or not message_sid">
+                        <button name="action_twilio_list_media" type="object" string="Check media"/>
+                        <button name="action_twilio_redact" type="object" string="Clear text in Twilio"
+                                invisible="twilio_redacted or not twilio_can_remove"
+                                confirm="Permanently clear the text in Twilio? The Odoo copy and chatter will stay."/>
+                        <button name="action_twilio_delete" type="object" string="Delete in Twilio"
+                                invisible="not twilio_can_remove"
+                                confirm="Permanently delete the message in Twilio? Local copies will stay."/>
+                    </div>
+                    <field name="twilio_can_remove" invisible="1"/>
+                    <field name="twilio_media_ids" nolabel="1" colspan="2" readonly="1" invisible="not twilio_media_ids">
+                        <list create="0" delete="0" edit="0">
+                            <field name="filename"/>
+                            <field name="sid"/>
+                            <field name="mimetype"/>
+                            <field name="size"/>
+                            <field name="state"/>
+                            <field name="removed" column_invisible="1"/>
+                            <button name="action_retry_download" type="object" string="Retry download"
+                                    invisible="state not in ['error', 'blocked'] or not sid or removed or parent.twilio_deleted"/>
+                            <button name="action_delete_remote" type="object" string="Delete in Twilio"
+                                    confirm="Permanently delete this file from Twilio? Existing local copies will stay."
+                                    invisible="not sid or removed or parent.twilio_deleted or not parent.twilio_can_remove"/>
+                        </list>
+                    </field>
+                </group>
+            </xpath>
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="invisible">status != 'failed' and not (account_sid and status == 'undelivered')</attribute>
+                <attribute name="invisible">(status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and ((num_media and not twilio_content_sid) or twilio_deleted))</attribute>
             </xpath>
         </field>
     </record>

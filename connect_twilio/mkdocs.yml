@@ -16,3 +16,4 @@ nav:
   - S3 Storage Setup: s3-recording-storage-setup.md
   - Maintenance: maintenance.md
   - Managing a Twilio Call: user/voice-controls.md
+  - Sending and Checking Messages: user/messages.md

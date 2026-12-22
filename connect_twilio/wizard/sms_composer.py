@@ -9,6 +9,11 @@ class SendSMS(models.TransientModel):
     _inherit = 'sms.composer'
 
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
+    twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_sms_file_rel', 'composer', 'attachment',
+                                         string='MMS files', copy=False)
+    twilio_send_at = fields.Datetime('Send at', copy=False)
+    twilio_feedback = fields.Boolean('Track customer action', copy=False,
+        help='Use for an SMS with a measurable action. Confirm it on the receipt after the customer acts.')
     twilio_can_send_sms = fields.Boolean(compute='_compute_twilio_can_send_sms')
 
     @api.depends_context('uid', 'company')
@@ -30,5 +35,12 @@ class SendSMS(models.TransientModel):
         number = composer_recipient(self)
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
+        options = {}
+        if self.twilio_upload_ids:
+            options['twilio_composer_id'] = self.id
+        if self.twilio_send_at:
+            options['twilio_send_at'] = self.twilio_send_at
+        if self.twilio_feedback:
+            options['twilio_feedback'] = True
         self.env['connect.message'].send(
-            number, self.body, self.res_id, self.res_model, self.outgoing_callerid)
+            number, self.body, self.res_id, self.res_model, self.outgoing_callerid, **options)

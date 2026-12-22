@@ -475,4 +475,20 @@
         <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
         <field name="domain_force">[(1, '=', 1)]</field>
     </record>
+    <record id="access_twilio_message_media_admin" model="ir.model.access">
+        <field name="name">connect.twilio.message.media admin</field>
+        <field name="model_id" ref="model_connect_twilio_message_media"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <!-- Intersect the core rule with the chosen company. Other providers have neither field set. -->
+    <record id="rule_twilio_message_company" model="ir.rule">
+        <field name="name">Twilio messages by company and routing result</field>
+        <field name="model_id" ref="connect.model_connect_message"/>
+        <field name="domain_force">[(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else [('twilio_company_id', 'in', company_ids + [False]), ('twilio_unmatched', '=', False)]</field>
+    </record>
 </odoo>

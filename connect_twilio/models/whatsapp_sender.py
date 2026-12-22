@@ -246,7 +246,7 @@ class ConnectWhatsappSender(models.Model):
         return self.search(available_domain, limit=1)
 
     def send_whatsapp(self, recipient, body, res_model=None, res_id=None, raise_on_error=True,
-                      content_sid=None, content_variables=None):
+                      content_sid=None, content_variables=None, composer_id=None, send_at=None):
         self.ensure_one()
         self.check_access('read')
         if not self.number or self.no_sync or self.status != 'ONLINE':
@@ -265,6 +265,8 @@ class ConnectWhatsappSender(models.Model):
         if not content_sid or template.is_call_request:
             window = pair + [('from_number', '=', recipient), ('to_number', '=', self.number),
                              ('direction', '=', 'incoming'), ('status', '=', 'received'),
+                             '|', ('twilio_received_at', '>', now - timedelta(hours=24)),
+                             '&', ('twilio_received_at', '=', False),
                              ('create_date', '>', now - timedelta(hours=24))]
             if not messages.sudo().search_count(window):
                 raise ValidationError('The 24-hour WhatsApp window is closed. Select an approved template.')
@@ -279,7 +281,8 @@ class ConnectWhatsappSender(models.Model):
             return messages._twilio_send(recipient, self.number, body, res_model, res_id,
                                          whatsapp=True, content_sid=content_sid,
                                          content_variables=content_variables,
-                                         call_request=bool(template.is_call_request))
+                                         call_request=bool(template.is_call_request),
+                                         composer_id=composer_id, send_at=send_at)
         except ValidationError:
             if raise_on_error:
                 raise

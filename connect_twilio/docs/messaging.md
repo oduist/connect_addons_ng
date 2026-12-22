@@ -135,3 +135,45 @@ Upgrade Connect Twilio with the installed CRM bridge. The former
 `connect_crm_twilio` package hands its records to `connect_twilio_crm`.
 Do not uninstall the old package first. Verify an existing lead destination
 and its default values before resuming message delivery.
+
+## Message tools and retention
+
+Open **Twilio Settings → Messages**. Search by UTC send date, sender or
+destination. The first 50 results show identifiers, times and statuses.
+The report omits message text. To recover a missed incoming SMS, MMS or
+WhatsApp message, enter its SID and select **Recover incoming**. The
+destination must belong to this installation. Recovery applies normal
+routing and keeps the original timestamp. It cannot grant calling permission.
+A repeated recovery opens the existing receipt. Review messages marked
+**Needs routing review** before sharing them. An ambiguous reply does not
+create a chatter post or select a document automatically.
+
+**Refresh from Twilio** updates the existing status. **Check media** reads
+the provider inventory without replacing local files. The minute job
+**Download Twilio message attachments** checks file metadata and downloads
+signed inbound files using the account credentials. Permit HTTPS to the
+configured Twilio API host and the [Twilio media CDN](https://help.twilio.com/articles/223183748).
+Three failed transfer attempts leave the file for manual review. **Retry
+download** queues a new check. The technical media model is admin-only.
+
+**Send file attachments** is off by default. Configure a public HTTPS
+Connect URL, enable request verification, and protect access logs before
+enabling it. Exclude **/twilio/media/fetch/** paths from request tracing
+and logs, including proxy and Odoo access logs. The path authorizes
+read-only access to one outgoing file for 15 minutes. Keep it private.
+Allow GET and HEAD without a login on this path. Odoo users download
+through a separate session-authenticated path. Budget for local
+filestore retention. Supported formats include JPEG, PNG, PDF, MP3,
+OGG and MP4, with channel-specific checks.
+
+To schedule text and approved templates, enter an existing
+[Messaging Service](https://www.twilio.com/docs/messaging/features/message-scheduling)
+SID with the selected senders already in its pool. Attaching a file to a
+scheduled send is disabled. See the [operator guide](user/messages.md).
+
+For approved retention operations, enable **Allow remote message and
+media removal** temporarily. Confirm the selected action on the receipt.
+Clearing text, removing a media resource and deleting a message in
+Twilio are distinct operations. These actions keep Odoo's local files,
+message text and chatter. Manage those separately under your retention
+policy. Disable remote removal after use.
