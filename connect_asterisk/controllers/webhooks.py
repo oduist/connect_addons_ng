@@ -161,6 +161,9 @@ class AsteriskWebhooksController(http.Controller):
             existing = Recording.sudo().search(
                 [('call_sid', '=', uniqueid), ('source', '=', 'asterisk')], limit=1)
             if existing:
+                entry = existing._archive_entry()
+                if entry and (entry.archived_at or entry.state == 'expired'):
+                    return Response('OK', status=200)
                 if not existing.with_context(bin_size=True).recording_attachment:
                     existing.write({
                         'recording_attachment': base64.b64encode(file_data),
@@ -189,8 +192,10 @@ class AsteriskWebhooksController(http.Controller):
                     'duration': channel.duration,
                     'caller_number': channel.caller_number,
                     'called_number': channel.called_number,
+                    'called_user': channel._asterisk_recording_owner().id,
                 })
             recording = Recording.sudo().create(vals)
+            request.env['connect.asterisk.archive'].sudo()._enqueue(recording)
             logger.info(
                 'Recording created: id=%s, uid=%s, channel=%s, %d bytes',
                 recording.id, uniqueid,

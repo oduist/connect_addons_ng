@@ -197,4 +197,22 @@
         <field name="perm_create" eval="False"/>
         <field name="perm_unlink" eval="False"/>
     </record>
+    <record id="access_pbx_storage_admin" model="ir.model.access">
+        <field name="name">pbx_storage_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_storage"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="access_pbx_archive_admin" model="ir.model.access">
+        <field name="name">pbx_archive_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_archive"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
 </odoo>

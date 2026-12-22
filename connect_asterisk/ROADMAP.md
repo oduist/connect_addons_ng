@@ -74,7 +74,7 @@ is a feature reference only. Keep the implementation independent.
 
 ## 2.9.0 • Storage (P1)
 
-- [ ] Select recording policy by employee and provider.
+- [x] Select recording policy by employee and provider.
 - [ ] Support S3-compatible storage, retention, playback and recovery.
 - [ ] Automate scheduled off-host backups of PBX state, Odoo database
   and filestore. Verify restore into a clean environment.

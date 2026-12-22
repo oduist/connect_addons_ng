@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 
-from odoo import models
+from odoo import fields, models
 from odoo.exceptions import AccessError, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -9,6 +9,36 @@ logger = logging.getLogger(__name__)
 
 class Recording(models.Model):
     _inherit = 'connect.recording'
+
+    asterisk_archive_ids = fields.One2many('connect.asterisk.archive', 'recording_id', readonly=True,
+                                          groups='connect.group_admin')
+
+    def _archive_entry(self):
+        self.ensure_one()
+        return self.sudo().asterisk_archive_ids[:1] if self.source == 'asterisk' else False
+
+    def _get_media_src(self, proxy_recordings):
+        entry = self._archive_entry()
+        if entry:
+            if entry.state == 'expired' or (entry.archived_at and entry._due()):
+                return ''
+            if entry.state == 'ready' and not self.with_context(bin_size=True).recording_attachment:
+                return '/connect/asterisk/recording/%d' % self.id
+        return super()._get_media_src(proxy_recordings)
+
+    def _get_recording_widget(self):
+        super()._get_recording_widget()
+        for rec in self:
+            entry = rec._archive_entry()
+            if entry and (entry.state == 'expired' or (entry.archived_at and entry._due())):
+                rec.recording_widget = '<i>Recording expired</i>'
+
+    def _fetch_media_to(self, temp_file):
+        entry = self._archive_entry()
+        if entry and entry.archived_at and (entry.state == 'expired' or entry._due()
+                                              or not self.with_context(bin_size=True).recording_attachment):
+            return entry._download(temp_file)
+        return super()._fetch_media_to(temp_file)
 
     def action_fetch_from_asterisk(self):
         """Ask the agent to re-upload the recording file for this channel.
@@ -20,6 +50,9 @@ class Recording(models.Model):
         self.ensure_one()
         if not self.env.su and not self.env.user.has_group('connect.group_admin'):
             raise AccessError('Only a Connect administrator can request a recording.')
+        entry = self._archive_entry()
+        if entry and entry.archived_at:
+            return entry.with_env(self.env).action_restore()
         settings = self.env['connect.settings'].sudo()
         if (self.source != 'asterisk' or not settings.get_param('asterisk_enabled')
                 or not settings.get_param('asterisk_recordings_enabled')):

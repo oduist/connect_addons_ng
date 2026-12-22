@@ -51,3 +51,7 @@ plays the question and collects one rating from 1 to 5.
 Your administrator can select which employee and provider calls are
 recorded. The call stays in your history when recording is disabled.
 A queue recording follows the person who answered.
+
+If your administrator archives audio, use the same recording player.
+Only recordings you are allowed to open are available. An expired
+recording can still have a transcript and a summary.

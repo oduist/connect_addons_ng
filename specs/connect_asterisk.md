@@ -624,3 +624,24 @@ audio only. The managed agent closes this recording on BridgeLeave.
 No AMI system write permission is needed. With no exceptions keep the
 existing root recording behavior. Recordings reach Odoo in both modes
 over the same authenticated upload path.
+
+### Managed recording archive
+
+`connect.asterisk.storage` is a Connect Admin read/write singleton.
+The secret input is write-only and stored in a server parameter.
+`connect.asterisk.archive` is a read-only admin ledger, one unique
+object per recording. Enqueue only new managed uploads with the feature
+enabled. Snapshot keep_local and expires_at at ingestion. The five-minute
+job locks ten due items with SKIP LOCKED, verifies an entire S3 GET
+against the source size and SHA-256, records any VersionId and releases
+the attachment only when requested. A failed transfer keeps the original
+for retry. Expiry or removal of the recording deletes its verified object.
+Operators have no archive or connection ACL.
+
+Managed calls link uploaded audio to the answering user, including
+uploads delivered before the last hangup. The authenticated user route
+`GET /connect/asterisk/recording/<id>` checks the existing recording
+record rules before resolving the private object. Verify bytes before
+playback, range responses, transcription or restoration. Repeated agent
+uploads cannot repopulate archived or expired recordings. Other providers
+and the external PBX agent retain their existing media paths.

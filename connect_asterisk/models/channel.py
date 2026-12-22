@@ -83,6 +83,12 @@ class Channel(models.Model):
             'parent_sid': self.parent_sid,
         }
 
+    def _asterisk_recording_owner(self):
+        self.ensure_one()
+        if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+            return self.env['res.users']
+        return self.called_user if self.parent_channel and self.asterisk_answered else self.call.answered_user
+
     def _asterisk_relink_orphans(self):
         """Link channels and recordings that arrived before this channel.
 
@@ -116,6 +122,7 @@ class Channel(models.Model):
                 orphan.id, self.id))
         orphan_recordings = self.env['connect.recording'].sudo().search([
             ('call_sid', '=', self.sid),
+            ('source', '=', 'asterisk'),
             ('channel', '=', False),
         ])
         if self.env['connect.settings'].sudo().get_param('asterisk_managed'):
@@ -132,6 +139,7 @@ class Channel(models.Model):
                 'duration': self.duration,
                 'caller_number': self.caller_number,
                 'called_number': self.called_number,
+                'called_user': self._asterisk_recording_owner().id,
             })
             logger.info('Linked %d orphan recording(s) to channel %s',
                         len(orphan_recordings), self.sid)
@@ -373,6 +381,10 @@ class Channel(models.Model):
             self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
+        if channel.call and channel.call.answered_user and self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+            self.env['connect.recording'].sudo().search([
+                ('call', '=', channel.call.id), ('source', '=', 'asterisk'), ('called_user', '=', False),
+            ]).write({'called_user': channel.call.answered_user.id})
         if channel.sudo().asterisk_queue_number and channel.sudo().asterisk_queue_revision:
             self.env['connect.asterisk.callback'].sudo()._finish(channel.sudo())
         return channel.id
