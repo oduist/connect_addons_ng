@@ -218,6 +218,13 @@ class ConnectMessage(models.Model):
                         'default_res_model': self.res_model, 'default_res_id': self.res_id},
         }
 
+    @api.model
+    def _check_composer_provider(self, wizard, provider):
+        super()._check_composer_provider(wizard, provider)
+        if (provider != 'twilio' and
+                (wizard.twilio_upload_ids or wizard.twilio_feedback or wizard.twilio_send_at)):
+            raise ValidationError('Reopen the composer before changing messaging providers.')
+
     def _check_retry_provider(self, provider):
         super()._check_retry_provider(provider)
         if provider and provider != 'twilio' and any(rec.account_sid or rec.messaging_service_sid for rec in self):
@@ -231,6 +238,8 @@ class ConnectMessage(models.Model):
         account = self.env['connect.settings'].get_param('account_sid')
         if self.account_sid and account and self.account_sid != account:
             raise ValidationError('Select the original Twilio account before retrying.')
+        if self.twilio_deleted or not self._twilio_can_read_files() and self.account_sid:
+            raise ValidationError('Check the message and its linked document before retrying.')
         if self.direction != 'outgoing' or (self.num_media and not self.twilio_content_sid):
             raise ValidationError('Only outgoing text and template messages can be retried here.')
         self.env['connect.message'].send(

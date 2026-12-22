@@ -110,11 +110,11 @@ class MessageAccess(models.Model):
                 return False
             values['parent_message'] = previous.id
         else:
-            targets = messages._read_group(domain + [('res_id', '>', 0)],
-                ['twilio_company_id', 'res_model', 'res_id'], ['__count'], limit=2)
+            targets = messages._read_group(domain, ['twilio_company_id', 'res_model', 'res_id'],
+                                           ['__count'], limit=2)
             if len(targets) > 1:
                 return False
-            previous = messages.search(domain + [('res_id', '>', 0)], order='id desc', limit=1)
+            previous = messages.search(domain, order='id desc', limit=1)
         if previous and previous.res_model and previous.res_id:
             if previous.res_model not in self.env:
                 return False
@@ -127,6 +127,8 @@ class MessageAccess(models.Model):
             values.update(res_model=target._name, res_id=target.id, partner=previous.partner.id,
                           twilio_company_id=(company or previous.twilio_company_id or self.env.company).id)
             return True
+        if previous.twilio_company_id and previous.twilio_company_id != self.env.company:
+            return False
         if opaque:
             return True
         number = values['from_number']

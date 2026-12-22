@@ -126,7 +126,8 @@ class TestMessageMedia(TwilioTestCommon):
             cls.settings.set_param(field, value)
         cls.panel = cls.settings.search([], limit=1)
         cls.env['connect.twilio.number'].create({'phone_number': BUSINESS})
-        cls.alice = new_test_user(cls.env, login='twfilea', groups='base.group_user,connect.group_user')
+        cls.alice = new_test_user(cls.env, login='twfilea',
+                                  groups='base.group_user,base.group_partner_manager,connect.group_user')
         cls.bob = new_test_user(cls.env, login='twfileb', groups='base.group_user,connect.group_user')
         cls.partner = cls.env['res.partner'].create({'name': 'Customer', 'phone': CUSTOMER})
         cls.messages = cls.env['connect.message']
@@ -345,6 +346,12 @@ class TestMessageMedia(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             msg.action_twilio_refresh()
 
+    def test_no_send_without_document_write_access(self):
+        with self.assertRaises(AccessError):
+            self.messages.with_user(self.bob).send(CUSTOMER, 'Test', res_model='res.partner',
+                                                    res_id=self.partner.id, outgoing_callerid=BUSINESS)
+        self.assertFalse(self.api.requests)
+
     def test_ambiguous_documents_require_a_scoped_reply(self):
         second = self.env['res.partner'].create({'name': 'Different document'})
         sent = [self._send(res_model='res.partner', res_id=p.id) for p in (self.alice.partner_id, second)]
@@ -408,6 +415,7 @@ class TestMessageMedia(TwilioTestCommon):
         self.api.fail_send = 'timeout'
         wizard, _ = self._wizard()
         msg, payload = self._stage(wizard)
+        msg._twilio_submit_files(payload)
         msg._twilio_submit_files(payload)
         self.assertEqual(msg.status, 'unconfirmed')
         self.assertTrue(msg.has_error)

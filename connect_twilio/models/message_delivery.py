@@ -17,6 +17,7 @@ _logger = logging.getLogger(__name__)
 class MessageDelivery(models.Model):
     _inherit = 'connect.message'
 
+    twilio_upload_attempted = fields.Boolean(readonly=True, copy=False, groups='connect.group_admin')
     twilio_send_at = fields.Datetime('Send at', readonly=True, copy=False)
     twilio_feedback = fields.Selection([('pending', 'Awaiting customer action'), ('confirmed', 'Confirmed')],
                                        string='Feedback', readonly=True, copy=False)
@@ -69,6 +70,7 @@ class MessageDelivery(models.Model):
             payload['provide_feedback'] = True
         partner = (self.env['res.partner'].get_partner_by_number(recipient)
                    if not whatsapp or recipient.startswith('+') else self.env['res.partner'])
+        partner = partner.with_env(self.env)
         if partner and (not partner.has_access('read') or (partner.company_id and partner.company_id != company)):
             partner = self.env['res.partner']
         values = {
@@ -135,7 +137,8 @@ class MessageDelivery(models.Model):
     def _twilio_submit_files(self, payload):
         self._twilio_lock()
         settings = self.env['connect.settings'].sudo()
-        if (self.message_sid or self.status != 'unconfirmed' or account_sid(self.env) != self.account_sid
+        if (self.message_sid or self.twilio_upload_attempted or self.status != 'unconfirmed'
+                or account_sid(self.env) != self.account_sid
                 or not settings.get_param('twilio_allow_uploads') or self.twilio_deleted):
             return
         verified_callbacks(self.env)
@@ -143,6 +146,7 @@ class MessageDelivery(models.Model):
                 or any(not item._fetch_allowed(url.rsplit('/', 1)[-1])
                        for item, url in zip(self.twilio_media_ids, payload['media_url']))):
             return
+        self.twilio_upload_attempted = True
         try:
             values = self._twilio_submit(settings.get_client(), payload, self.account_sid)
         except ValidationError:
