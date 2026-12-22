@@ -3,21 +3,26 @@
 
 import {patch} from "@web/core/utils/patch"
 import {PhoneField} from "@web/views/fields/phone/phone_field"
-import {registry} from "@web/core/registry"
+import {useService} from "@web/core/utils/hooks"
 
 patch(PhoneField.prototype, {
-    _onClickCallButton(e) {
+    setup() {
+        super.setup()
+        this.voicetelAction = useService("action")
+    },
+
+    async _onClickCallButton(e) {
         e.preventDefault()
         const {resModel, resId} = this.props.record.model.config
         const phone = this.props.record.data[this.props.name]
-        // Looked up on click, not in setup(): the phone service registers
-        // the web phone only after its settings RPCs return, which can be
-        // after the first form has rendered.
-        const mainPhone = registry.category("main_components").get('voicetelMainPhone', null)
-        if (mainPhone) {
+        // Read on click: the phone service resolves after its settings RPCs
+        // and returns the bus only for a user whose click-to-call provider
+        // is VoiceTel and whose browser phone is running.
+        const bus = this.env.services.connect_voicetel_phone
+        if (bus) {
             // The JsSIP web phone is active: place the call from the
             // browser (SIP over WSS directly to VoiceTel).
-            mainPhone.props.bus.trigger('busPhoneMakeCall', {
+            bus.trigger('busPhoneMakeCall', {
                 phone, resModel, resId,
             })
         } else if (super._onClickCallButton) {
@@ -25,11 +30,12 @@ patch(PhoneField.prototype, {
             // and may have its own web phone for this user: let it decide.
             return super._onClickCallButton(e)
         } else {
-            // No web phone: server-side click-to-call through the VoiceML
-            // REST API (rings the user's registered devices first).
-            this.env.model.orm.call(
+            // No web phone: server-side click-to-call through the provider
+            // the user is set to (rings the registered devices first).
+            const result = await this.env.model.orm.call(
                 "connect.settings", "originate_call",
                 [phone, resModel, resId], {})
+            if (result?.type) return this.voicetelAction.doAction(result)
         }
     },
 })

@@ -130,6 +130,7 @@ class OutgoingCallerID(models.Model):
         self.sync_outgoing_callerid('number')
 
     @api.model
+    @api.private
     def update_status(self, params):
         self = self.sudo()
         called = params.get('Called') or params.get('To')

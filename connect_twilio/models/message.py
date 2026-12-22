@@ -209,26 +209,27 @@ class ConnectMessage(models.Model):
                         .browse(target_msg.res_id)
                     )
                     if obj.exists() and hasattr(obj, 'message_post'):
+                        # The text is whatever an outside sender typed:
+                        # format *after* wrapping the template in Markup so
+                        # it is escaped instead of posted as trusted HTML.
+                        text = values.get('body') or ''
                         body = Markup(
                             "<div class='d-flex flex-row px-1'>"
-                            "<span class='px-1'>{}</span></div>".format(
-                                values.get('body')
-                            )
-                        )
+                            "<span class='px-1'>{}</span></div>"
+                        ).format(text)
                         if message.media_url:
+                            # media_widget is HTML built (and escaped) by
+                            # connect.message itself.
                             body = Markup(
                                 "<div class='d-flex flex-row'>"
                                 "<span class='px-1'>{}</span>"
-                                "<br/>{}</div>".format(
-                                    values.get('body'),
-                                    message.media_widget,
-                                )
-                            )
+                                "<br/>{}</div>"
+                            ).format(text, Markup(message.media_widget or ''))
                         link = Markup(
                             '<small><a href="/web#id={}&model=connect.message&view_type=form">'
-                            'Message</a></small>'.format(message.id)
-                        )
-                        body = Markup(str(body) + str(link))
+                            'Message</a></small>'
+                        ).format(message.id)
+                        body = body + link
                         mt_comment = self.env.ref(
                             'mail.mt_comment'
                         ).id

@@ -58,7 +58,7 @@ Twilio-compatible Balance resource and stores it in **Current Balance**.
 | Field | Description |
 |-------|-------------|
 | **SIP Domain Suffix** | Tenant SIP domains are created as `<label>.<suffix>`; `vml.voice.tel` by default. The VoiceML registrar authenticates registrations and calls under this suffix only. The SIP over WebSocket address is tied to the domain: `wss://<label>.<suffix>:8443`. The suffix cannot be changed while SIP domains exist. |
-| **STUN Server** | Optional STUN server handed to the browser phone. |
+| **STUN Server** | Optional STUN server the browser phone uses for its calls. Without one the browser offers only its local addresses, which leaves one-way audio behind most NATs. |
 | **Browser Phone** | Global switch for the browser phone. Each user additionally has their own switch. |
 
 ## Calls

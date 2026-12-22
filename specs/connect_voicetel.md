@@ -64,11 +64,15 @@ Fields: `voicetel_account_sid`, `voicetel_api_key` (groups
 `voicetel_fetch_call_prices`.
 
 Methods: `_voicetel_api_host()`, `get_media_auth(media_url)` (account
-credentials for the configured host only), `get_voicetel_client()` (returns a
-`voiceml.Client`),
+credentials for the configured host only, over https only, and only to a
+sudo caller — the method is reachable over RPC), `get_voicetel_client()`
+(returns a `voiceml.Client`),
 `voicetel_sync()` (apps → domains → numbers → caller IDs),
 `voicetel_get_phone_settings()` (RPC for the phone service: `phone_enabled`,
+`originate` — whether the user's click-to-call provider is VoiceTel —,
 `user_agent.phone_sip_protocol/phone_stun_server`),
+`init()` (`install_column_defaults` for the required settings columns, as
+the other providers do on the shared tables),
 `voicetel_webhook_url(path)` (absolute callback URL, no fragment),
 `compute_voicetel_sip_uri(user)`, `voicetel_external_call_route()`,
 `originate_call()` (dispatcher override for key `voicetel`: creates the call
@@ -195,7 +199,9 @@ per-call walk log.
 ### message_configuration.py — `connect.voicetel.message_configuration`
 
 Per-number destination model + default values for records created from
-inbound messages (admin-only).
+inbound messages (admin-only). `number` is `ondelete='cascade'`: a number
+released on the account takes its routing along instead of blocking the
+account sync.
 
 ### call.py — `connect.call` (inherit)
 
@@ -220,19 +226,33 @@ controls `_softphone_recording_{state,start,stop}_voicetel()`
 
 Field `voicetel_account_sid`. `voicetel_receive(params)` (inbound
 `SmsStatus=received` → message + routing + chatter; otherwise status update
-from `MessageStatus`/`SmsStatus`), `send()` (dispatcher override for key
-`voicetel`, SMS only), `voicetel_client_send()` (Messages create with the
-status callback), `action_retry()`, `_compute_direction()` override.
+from `MessageStatus`/`SmsStatus`; a repeated `MessageSid` is ignored),
+`send()` (dispatcher override for key `voicetel`, SMS only; checks the
+sender's write access on the target record before posting the note),
+`voicetel_client_send()` (Messages create with the status callback),
+`action_retry()` + `_check_retry_provider()` (retry only through the
+provider that sent the message), `_owned_message_addresses()` (the core
+direction hook: the account's numbers).
 
 ### recording.py — `connect.recording` (inherit)
 
 `on_voicetel_recording_status(params)` (completed only; upserts by SID,
-then `voicetel_download()`; callable by the webhook user or system code
-only — any other RPC caller gets `AccessError`), `voicetel_download()`
+then `voicetel_download()`), `voicetel_download()`
 (Basic auth, 30 s timeout, stores `recording_attachment` +
 `recording_filename`; failures keep `media_url`; requests **only** URLs on
 the configured VoiceML API host, `_voicetel_is_api_url()`),
-`_voicetel_media_url()`, `prepare_voicetel_data()`.
+`_voicetel_media_url()` (completes a relative URI with the API host and
+returns `''` for an absolute URL on any other host, so neither a recording
+nor a voicemail keeps an address the media proxy would later fetch),
+`prepare_voicetel_data()`.
+
+**Webhook adapters are `@api.private`.** Every method the controllers call
+(`on_voicetel_*`, `route_call`, `update_status`, `voicetel_receive`,
+`gather_action`, `voicetel_on_call_action`) and every dialplan renderer
+(`render`, `voicetel_render`, `render_voiceml`, `render_python`,
+`originate_external_call`, `voicetel_client_send`, `voicetel_download`) is
+closed to RPC: they act in sudo on caller-supplied parameters, and the
+signature check lives in the controllers.
 
 ---
 
@@ -261,11 +281,13 @@ POST form; toggle `voicetel_verify_requests`):
 
 ## Wizard
 
-`sms.composer` (inherit): `outgoing_callerid` selection over
-`connect_voicetel_number`, appended to the numbers of the messaging
-providers loaded before (`_list_all_numbers()` chains `super()`, the
-connect_bird precedent) so a co-installed provider keeps its senders;
-`_action_send_sms()` calls `connect.message.send()`.
+`sms.composer` (inherit): `outgoing_callerid` selection built by the core
+`composer_numbers()` helper (this module's numbers for a user whose
+messaging provider is VoiceTel, otherwise the list of the provider modules
+loaded before), shown only when `voicetel_can_send_sms`;
+`_action_send_sms()` defers to `super()` for another provider, validates
+the sender with `_check_composer_provider()` and the recipient with
+`composer_recipient()`, then calls `connect.message.send()`.
 
 ---
 
@@ -311,12 +333,19 @@ and `res.users.get_voicetel_sip_user_config(uid)` answer. The UA registers to
 `phone_websocket` (`wss://<domain_name>:8443`, the fixed `VOICETEL_WSS_PORT`) with
 `sip:<sip_user>@<phone_sip_proxy>` and the SIP password. Transfer and
 forward use SIP REFER (no DTMF feature codes). `widgets/phone_field`:
-`phone_field.xml` binds the **Call** link of `web.FormPhoneField` (and adds
-one in read-only mode) to `_onClickCallButton`; the handler prefers the
-browser phone, else defers to a handler patched in by another telephony
-module, else falls back to `connect.settings.originate_call`. The phone
+`phone_field.xml` binds both links of `web.FormPhoneField` (the **Call**
+link in edit mode, the number in read-only mode) to `_onClickCallButton`;
+the handler prefers the browser phone, else defers to a handler patched in
+by another telephony module, else falls back to
+`connect.settings.originate_call`. The phone
 registers in the web client registries as `voicetelPhoneSysTray` /
 `voicetelMainPhone` (connect_asterisk owns `phoneSysTray` / `mainPhone`).
+The `connect_voicetel_phone` service returns the phone bus when the user's
+click-to-call provider is VoiceTel; the phone field reads it from
+`env.services`. The STUN server is passed to every `call()` / `answer()` as
+`pcConfig.iceServers` (JsSIP has no UA-level STUN option) and is optional.
+`services/actions/actions.js` (`connectVoicetelActionService`) handles the
+`connect_notify` / `reload_view` bus messages, as each provider module does.
 
 ---
 
@@ -328,7 +357,9 @@ registers in the web client registries as `voicetelPhoneSysTray` /
 `test_user_caller_id` (caller ID, SIP leg, domain-scoped URI lookup),
 `test_user_prompts`, `test_user_sip_account` (credential lifecycle, phone
 config channel), `test_voiceml_client` (host rewrite, callback URLs),
-`test_webhook_signature` (HttpCase), `test_inbound_message_routing`.
+`test_webhook_signature` (HttpCase), `test_inbound_message_routing`,
+`test_sync` (account sync against single-use SDK generators, SMS sender
+list), `test_webhook_access` (adapters and renderers are private).
 
 ---
 

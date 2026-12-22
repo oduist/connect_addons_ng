@@ -4,6 +4,8 @@ import logging
 import uuid
 from datetime import timedelta
 
+from markupsafe import escape
+
 from odoo import fields, models, api
 from voiceml.models import UpdateCallRequest
 
@@ -21,6 +23,7 @@ class Call(models.Model):
     _inherit = 'connect.call'
 
     @api.model
+    @api.private
     def on_voicetel_call_action(self, params):
         debug(self, 'On call action: %s' % params)
         response = VoiceResponse()
@@ -44,6 +47,7 @@ class Call(models.Model):
     )
 
     @api.model
+    @api.private
     def on_voicetel_call_status(self, params):
         """VoiceML webhook adapter: map params, delegate to core."""
         self = self.sudo()
@@ -86,13 +90,15 @@ class Call(models.Model):
                 self.env['connect.settings'].connect_notify(
                     notify_uid=user.id,
                     title="Call Error",
-                    message=params.get('ErrorMessage', ''),
+                    # Rendered as trusted HTML by the notification service.
+                    message=str(escape(params.get('ErrorMessage') or '')),
                     warning=True,
                 )
 
         return call_id
 
     @api.model
+    @api.private
     def on_voicetel_vm_recording_status(self, params):
         debug(
             self.sudo(),

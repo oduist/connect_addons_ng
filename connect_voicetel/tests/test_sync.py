@@ -9,7 +9,7 @@ a sync deleted all numbers, and all verified caller IDs on the account.
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from odoo.tests import tagged
+from odoo.tests import tagged, new_test_user
 
 from .common import VoiceTelTestCommon
 
@@ -115,11 +115,21 @@ class TestAccountSync(VoiceTelTestCommon):
         self.assertFalse(gone.exists())
 
     def test_sms_composer_lists_the_voicetel_numbers(self):
+        """A user whose messaging provider is VoiceTel picks a VoiceTel sender."""
         self.env['connect.voicetel.number'].with_context(
             skip_voicetel_sync=True).create(
                 {'phone_number': '+15551260001', 'sid': 'PNsms'})
+        odoo_user = new_test_user(
+            self.env, login='vtsmsuser',
+            groups='base.group_user,connect.group_user')
+        self.env['connect.user'].with_context(
+            no_clear_cache=True, no_voicetel_create=True).create({
+                'user': odoo_user.id,
+                'voicetel_sip_enabled': False,
+                'message_provider': 'voicetel',
+            })
 
-        numbers = self.env['sms.composer']._list_all_numbers()
+        numbers = self.env['sms.composer'].with_user(
+            odoo_user)._list_all_numbers()
 
         self.assertIn(('+15551260001', '+15551260001'), numbers)
-        self.assertEqual(len(numbers), len({number[0] for number in numbers}))

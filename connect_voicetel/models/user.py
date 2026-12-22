@@ -14,6 +14,7 @@ if release.version_info[0] >= 19:
 from .voiceml_response import Dial, VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import MAX_EXTEN_LEN, format_connect_response
 from .voiceml import pretty_xml
 
@@ -39,6 +40,10 @@ def _credential_taken(error):
 
 class User(models.Model):
     _inherit = 'connect.user'
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, ('voicetel_ring_timeout',))
 
     # Not field-level required: with several telephony modules installed a
     # user may have no VoiceTel account at all. Username/domain become
@@ -226,9 +231,20 @@ class User(models.Model):
                     'SIP credential {} already exists in VoiceML - importing '
                     'existing SID'.format(username),
                 )
-                return self._voicetel_import_existing_sip_credential(
+                sid = self._voicetel_import_existing_sip_credential(
                     username, client
                 )
+                # The password is write-only on VoiceML and the browser
+                # phone registers with the one stored here: push it, or
+                # the adopted credential keeps a password Odoo never knew.
+                try:
+                    client.sip.credential_lists.credentials(
+                        self.voicetel_domain.cred_list_sid
+                    ).update(sid, password=password)
+                except Exception as update_error:
+                    raise ValidationError(
+                        format_connect_response(update_error))
+                return sid
             else:
                 raise ValidationError(format_connect_response(e))
 
@@ -465,6 +481,7 @@ class User(models.Model):
             recordingStatusCallback=voicemail_record_status_url,
         )
 
+    @api.private
     def voicetel_render(self, request=None, params=None):
         self.ensure_one()
         request = dict(request or {})
@@ -623,6 +640,7 @@ class User(models.Model):
             )
 
     @api.model
+    @api.private
     def voicetel_on_call_action(self, record_id, request):
         user = self.browse(record_id)
         user._voicetel_record_done_callflows(request)

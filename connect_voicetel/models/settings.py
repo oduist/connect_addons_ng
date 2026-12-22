@@ -4,15 +4,13 @@ import re
 from urllib.parse import urljoin, urlparse
 
 from odoo import fields, models, api, release
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from voiceml import Client
 from voiceml.exceptions import ApiError, AuthenticationError
 from voiceml.models import CreateCallRequest
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
-
-ODUIST_MODULES.append('connect_voicetel')
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
 
 logger = logging.getLogger(__name__)
@@ -54,6 +52,10 @@ def strip_number(number):
 
 class Settings(models.Model):
     _inherit = "connect.settings"
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, ('voicetel_api_host', 'voicetel_sip_suffix'))
 
     voicetel_account_sid = fields.Char(string="Account SID")
     # Never grant this to connect.group_webhook: the webhook user is the
@@ -123,7 +125,15 @@ class Settings(models.Model):
         the API answers with a redirect to a presigned S3 URL, and the API
         key must not be sent there.
         """
-        host = (urlparse(media_url or '').hostname or '').lower()
+        # A public model method is reachable over RPC, and this one returns
+        # the account credentials: system callers only (the media proxy and
+        # the recording download both run in sudo), and never over plain HTTP.
+        if not self.env.su:
+            return None
+        parsed = urlparse(media_url or '')
+        if parsed.scheme != 'https':
+            return None
+        host = (parsed.hostname or '').lower()
         if host != self._voicetel_api_host():
             return super().get_media_auth(media_url)
         settings = self.sudo()
@@ -187,7 +197,13 @@ class Settings(models.Model):
         from ``res.users.get_voicetel_sip_user_config``.
         """
         get_param = self.sudo().get_param
+        try:
+            originate = self._get_originate_provider() == "voicetel"
+        except UserError:
+            # Several providers are installed and none is selected.
+            originate = False
         return {
+            "originate": originate,
             "phone_enabled": bool(get_param("voicetel_phone_enabled")),
             "user_agent": {
                 "phone_sip_protocol": "wss",
@@ -225,7 +241,6 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != 'voicetel':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         number = strip_number(number)
         if len(number) > MAX_EXTEN_LEN:
             number = "+{}".format(number)
@@ -264,7 +279,8 @@ class Settings(models.Model):
             # callee's connect.user, which the record rules keep private to
             # its owner. Without sudo, calling a colleague's extension fails
             # with an AccessError on connect.user.
-            voiceml = exten.sudo().render()
+            voiceml = exten.sudo().render(
+                request={'Caller': callerId, 'Called': number})
         else:
             default_number = self.env[
                 "connect.voicetel.outgoing_callerid"
@@ -315,8 +331,10 @@ class Settings(models.Model):
             client = self.get_voicetel_client()
             try:
                 balance_item = client.balance.fetch()
-                currency = getattr(balance_item, 'currency', 'USD')
-                balance_value = getattr(balance_item, 'balance', '0.00')
+                # The model always carries both attributes; they are None
+                # when the API leaves them out.
+                currency = balance_item.currency or 'USD'
+                balance_value = balance_item.balance or '0.00'
                 balance = "${} {}".format(balance_value, currency)
             except Exception as balance_error:
                 if (

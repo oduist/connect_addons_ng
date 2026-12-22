@@ -9,11 +9,6 @@
 Transcription and summarization of recordings are handled by the core
 Connect cron once the audio is stored on the recording.
 
-## Licensing
-
-The module registers with the Oduist license service on installation and
-checks the `connect` license before placing calls and sending messages.
-
 ## Troubleshooting
 
 | Symptom | Likely cause |

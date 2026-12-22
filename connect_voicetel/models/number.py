@@ -148,12 +148,11 @@ class Number(models.Model):
                 message=user_message,
             )
 
+    @api.private
     def render(self, request=None, params=None):
         request = dict(request or {})
         params = dict(params or {})
         self.ensure_one()
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         if self.destination == 'voiceml' and self.voiceml:
             return self.voiceml.render(request)
         elif self.destination == 'user' and self.user:
@@ -164,6 +163,7 @@ class Number(models.Model):
             return '<Response><Say>Number not configured. Goodbye!</Say></Response>'
 
     @api.model
+    @api.private
     def route_call(self, request, params=None):
         params = dict(params or {})
         debug(

@@ -16,26 +16,16 @@ class ConnectMessage(models.Model):
 
     voicetel_account_sid = fields.Char('VoiceML Account SID')
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: a message from one of our VoiceTel numbers is outgoing."""
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.voicetel.number'].sudo().search(
-                    []).mapped('phone_number')
-                if rec.from_number in set(our_numbers):
-                    rec.direction = 'outgoing'
-                else:
-                    super(ConnectMessage, rec)._compute_direction()
+    @api.model
+    def _owned_message_addresses(self):
+        """A message from one of our VoiceTel numbers is outgoing."""
+        numbers = self.env['connect.voicetel.number'].sudo()
+        return (super()._owned_message_addresses()
+                | set(numbers.search([]).mapped('phone_number')))
 
     @api.model
+    @api.private
     def voicetel_receive(self, params):
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return str(MessagingResponse())
         try:
             if params.get('AccountSid') != self.env[
                 'connect.settings'
@@ -52,6 +42,11 @@ class ConnectMessage(models.Model):
                 to_number = params.get('To')
                 values = self.get_receive_message_values(params)
                 values.update({'message_type': 'sms'})
+                # VoiceML retries a callback it got no answer to: the same
+                # MessageSid must not become a second message.
+                sid = values.get('message_sid')
+                if sid and self.sudo().search_count([('message_sid', '=', sid)]):
+                    return str(MessagingResponse())
                 # Media handling
                 try:
                     if int(params.get('NumMedia', '0') or 0) > 0:
@@ -132,7 +127,7 @@ class ConnectMessage(models.Model):
                     self.env['connect.message'].sudo().create(values)
                 )
                 # Message destination handling
-                if not target_msg:
+                if not valid_target:
                     target_msg = message
                     valid_target = True
                     # sudo: this runs as the webhook user, and the routing
@@ -289,8 +284,16 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
+        # The note is posted on the target as superuser below: the sender
+        # must be allowed to write on that record themselves.
+        if res_model and res_id:
+            target = self.env[res_model].browse(res_id)
+            if release.version_info[0] >= 18:
+                target.check_access('write')
+            else:
+                target.check_access_rights('write')
+                target.check_access_rule('write')
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
@@ -371,6 +374,7 @@ class ConnectMessage(models.Model):
                     res_model
                 )
 
+    @api.private
     def voicetel_client_send(self, recipient, sender, body):
         try:
             settings = self.env['connect.settings'].sudo()
@@ -392,7 +396,18 @@ class ConnectMessage(models.Model):
             logger.exception(e)
             return False
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        if provider and provider != 'voicetel' and any(
+                rec.voicetel_account_sid for rec in self):
+            raise ValidationError(
+                'Select the original messaging provider before retrying.')
+
     def action_retry(self):
+        if (not any(rec.status == 'failed' for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'voicetel'):
+            return super().action_retry()
+        self._check_retry_provider('voicetel')
         for rec in self:
             if rec.status != 'failed':
                 continue

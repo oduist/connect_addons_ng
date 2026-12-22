@@ -1,39 +1,38 @@
 # -*- coding: utf-8 -*-
-import re
-from odoo import api, models, fields, release
+from odoo import api, models, fields
+from odoo.exceptions import UserError
+
+from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
 
 class SendSMS(models.TransientModel):
     _inherit = 'sms.composer'
 
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
+    voicetel_can_send_sms = fields.Boolean(compute='_compute_voicetel_can_send_sms')
+
+    @api.depends_context('uid', 'company')
+    def _compute_voicetel_can_send_sms(self):
+        try:
+            selected = self.env['connect.settings']._get_message_provider()
+        except UserError:
+            selected = False
+        self.voicetel_can_send_sms = selected == 'voicetel'
 
     @api.model
     def _list_all_numbers(self):
-        # Every messaging provider defines this selection method on the same
-        # composer; chain to the ones loaded before so a co-installed
-        # provider's sender numbers stay selectable instead of being
-        # replaced by VoiceTel's (the connect_bird precedent).
-        parent = super()
-        numbers = list(
-            parent._list_all_numbers()
-            if hasattr(parent, '_list_all_numbers') else [])
-        existing = {number[0] for number in numbers}
-        self._cr.execute(
-            "SELECT phone_number, phone_number "
-            "FROM connect_voicetel_number "
-            "WHERE phone_number IS NOT NULL ORDER BY 2"
-        )
-        numbers += [
-            tuple(row) for row in self._cr.fetchall()
-            if row[0] not in existing]
-        return numbers
+        # The core helper lists this module's numbers only for a user whose
+        # messaging provider is VoiceTel and otherwise defers to the provider
+        # modules loaded before, so co-installed providers do not overwrite
+        # each other's sender list.
+        return composer_numbers(self, super(), 'voicetel', 'connect.voicetel.number')
 
     def _action_send_sms(self):
-        number = self.recipient_single_number or self.recipient_single_number_itf
-        if release.version_info[0] < 17:
-            number = re.sub(r"[^\d+]+", "", number)
-        else:
-            number = self._phone_format(number=number)
+        if self.env['connect.settings']._get_message_provider() != 'voicetel':
+            return super()._action_send_sms()
+        self.env['connect.message']._check_composer_provider(self, 'voicetel')
+        number = composer_recipient(self)
+        if not number:
+            raise UserError('Enter a valid recipient number before sending.')
         self.env['connect.message'].send(
             number, self.body, self.res_id, self.res_model, self.outgoing_callerid)

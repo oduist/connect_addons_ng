@@ -12,6 +12,15 @@ you have installed.
 
 ## Unreleased
 
+### Added
+
+- **connect_voicetel** — New provider module for **VoiceTel VoiceML**
+  (Twilio-compatible). Numbers, extensions, call flows and outgoing caller IDs
+  sync with the VoiceML account; calls, recordings and SMS flow both ways with
+  signed webhooks. The browser phone registers over SIP/WSS on the tenant's
+  `*.vml.voice.tel` domain, sharing one SIP credential with desk phones and the
+  VoiceML Phone apps. See the VoiceTel section in the documentation.
+
 ### Changed
 
 - **Connect Book** and the documentation site group integration guides
@@ -21,6 +30,12 @@ you have installed.
   from the separate Knowledge module can manage documents in ElevenLabs.
 - **Hindsight** and **Hindsight Sales** are the new names for the customer
   memory modules.
+
+### Fixed
+
+- **connect_twilio, connect_infobip** — The text of an incoming SMS is shown
+  in the chatter as plain text. A message containing HTML is no longer
+  rendered as links or images. Infobip does the same for messages you send.
 
 ## 2026-12
 
@@ -95,14 +110,6 @@ you have installed.
   credentials.
 
 ## 2026-10
-
-### Added
-- **connect_voicetel** — New provider module for **VoiceTel VoiceML**
-  (Twilio-compatible). Numbers, extensions, call flows and outgoing caller IDs
-  sync with the VoiceML account; calls, recordings and SMS flow both ways with
-  signed webhooks. The browser phone registers over SIP/WSS on the tenant's
-  `*.vml.voice.tel` domain, sharing one SIP credential with desk phones and the
-  VoiceML Phone apps. See the VoiceTel section in the documentation.
 
 ### Changed
 - **connect** — The recording form leads with the AI summary and splits the

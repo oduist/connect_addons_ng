@@ -1,22 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-
-    <!-- Edit mode: the stock "Call" link places the call through Connect
-         instead of following its tel: href. -->
+    <!-- Both phone links of the form field (the "Call" link in edit mode and
+         the number itself in read-only mode) place the call through Connect
+         instead of following their tel: href. -->
     <t t-inherit="web.FormPhoneField" t-inherit-mode="extension">
         <xpath expr="//a[hasclass('o_phone_form_link')]" position="attributes">
             <attribute name="t-on-click">_onClickCallButton</attribute>
         </xpath>
-    </t>
-
-    <!-- Read-only mode has no "Call" link of its own: add one. -->
-    <t t-inherit="web.FormPhoneField" t-inherit-mode="extension">
-        <xpath expr="//a[hasclass('o_form_uri')]" position="after">
-            <a t-if="props.record.data[props.name]" t-att-href="phoneHref" class="o_phone_form_link ms-3 d-inline-flex align-items-center" t-on-click="_onClickCallButton">
-                <i class="fa fa-phone"/>
-                <small class="fw-bold ms-1">Call</small>
-            </a>
+        <xpath expr="//a[hasclass('o_form_uri')]" position="attributes">
+            <attribute name="t-on-click">_onClickCallButton</attribute>
         </xpath>
     </t>
-
 </templates>

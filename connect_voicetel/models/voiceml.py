@@ -155,6 +155,7 @@ class VoiceML(models.Model):
             if rec.code_type == 'python' and rec.python_code:
                 rec.render()
 
+    @api.private
     def render(self, request=None, params=None):
         # Copy into fresh dicts so that nothing mutates the caller's state.
         request = dict(request or {})
@@ -180,6 +181,7 @@ class VoiceML(models.Model):
         debug(self, 'VoiceML render result: %s' % pretty_xml(res))
         return res
 
+    @api.private
     def render_voiceml(self, request=None, params=None):
         environment = jinja2.Environment()
         template = environment.from_string(self.voiceml)
@@ -187,6 +189,7 @@ class VoiceML(models.Model):
         ctx.update(params or {})
         return template.render(**ctx)
 
+    @api.private
     def render_python(self, request=None, params=None):
         from . import voiceml_response
         request = dict(request or {})

@@ -26,6 +26,9 @@ export const phoneService = {
                 // duplicate registry key throws at web client start.
                 registry.category("systray").add('voicetelPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
                 registry.category("main_components").add('voicetelMainPhone', {Component: Phone, props: {bus}})
+                // The phone field places calls through this bus, but only
+                // for a user whose click-to-call provider is VoiceTel.
+                return settings.originate ? bus : null
             }
         } else {
             console.log(`[Phone] Doesn't work on path: ${pathname}`)

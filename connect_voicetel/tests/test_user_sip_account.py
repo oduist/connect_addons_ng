@@ -8,6 +8,8 @@ browser registers with it (ADR-066 decisions 4 and 5).
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from voiceml.exceptions import ConflictError
+
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged, new_test_user
 
@@ -159,3 +161,29 @@ class TestUserSipAccount(VoiceTelTestCommon):
             settings.set_param('voicetel_sip_suffix', 'sip.example.com')
         # Saving the unchanged value (the settings form does) is fine.
         settings.set_param('voicetel_sip_suffix', 'vml.voice.tel')
+
+    def test_an_adopted_credential_takes_the_new_password(self):
+        """The browser phone registers with the password stored in Odoo."""
+        odoo_user, pbx_user, _ = self._user('vtsip10')
+        client = MagicMock()
+        credentials = client.sip.credential_lists.credentials.return_value
+        credentials.create.side_effect = ConflictError(
+            'username already in use', status_code=409)
+        client.paginate.return_value = iter([
+            SimpleNamespace(username='vtsip10', sid='CRadopted'),
+        ])
+
+        sid = pbx_user._voicetel_create_sip_account(
+            'vtsip10', 'N3wPassw0rd', client)
+
+        self.assertEqual(sid, 'CRadopted')
+        credentials.update.assert_called_once_with(
+            'CRadopted', password='N3wPassw0rd')
+
+    def test_the_label_of_a_synced_domain_cannot_change(self):
+        """VoiceML cannot rename a SIP domain: Odoo must not drift from it."""
+        Settings = type(self.env['connect.settings'])
+        with patch.object(
+                Settings, 'get_voicetel_client', return_value=MagicMock()), \
+                self.assertRaises(ValidationError):
+            self.domain.subdomain = 'renamed'

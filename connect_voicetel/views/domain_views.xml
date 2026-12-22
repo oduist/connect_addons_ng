@@ -39,7 +39,10 @@
                     </div>
                     <group>
                         <group>
-                            <field name="subdomain" placeholder="acme"/>
+                            <field name="sid" invisible="1"/>
+                            <!-- VoiceML cannot rename a SIP domain: the label
+                                 is fixed once the domain exists there. -->
+                            <field name="subdomain" placeholder="acme" readonly="sid"/>
                             <field name="application"/>
                         </group>
                         <group>

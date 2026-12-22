@@ -227,7 +227,7 @@ export class Phone extends Component {
 
         onMounted(() => {
             for (let key in this.phone_configs) {
-                if (key !== 'sip_auth_user' && !this.phone_configs[key]) {
+                if (key !== 'sip_auth_user' && key !== 'phone_stun_server' && !this.phone_configs[key]) {
                     console.error(`Missing config: "${key}" for Phone!`)
                     this.state.isActive = false
                 }
@@ -296,7 +296,7 @@ export class Phone extends Component {
                 } else if (event === 'bcAnswerCall') {
                     // console.log('bcAnswerCall', params)
                     if (self.session && params.id === self.id) {
-                        self.session.answer()
+                        self.session.answer({pcConfig: self.pcConfig})
                     }
                     localStartCall()
                     self.state.inIncoming = false
@@ -493,6 +493,15 @@ export class Phone extends Component {
             return
         }
         self.socket.via_transport = phone_sip_protocol
+        // JsSIP has no UA-level STUN option: the ICE servers go to every
+        // call() and answer() as the RTCPeerConnection configuration.
+        if (phone_stun_server) {
+            const stun = /^stuns?:/i.test(phone_stun_server)
+                ? phone_stun_server : `stun:${phone_stun_server}`
+            self.pcConfig = {iceServers: [{urls: stun}]}
+        } else {
+            self.pcConfig = {}
+        }
         self.configuration = {
             sockets: [self.socket],
             realm: phone_realm,
@@ -501,7 +510,6 @@ export class Phone extends Component {
             password: sip_password,
             contact_uri: `sip:${sip_user}@${phone_sip_proxy}`,
             register: true,
-            stun_server: phone_stun_server,
             ...(this.phone_sip_auth_user_enabled && sip_auth_user ? { authorization_user: sip_auth_user } : {})
         }
 
@@ -519,12 +527,14 @@ export class Phone extends Component {
             JsSIP.debug.disable('JsSIP:*')
         }
 
-        self.userAgent.start()
-
+        for (const event of ['unregistered', 'registrationFailed', 'disconnected']) {
+            self.userAgent.on(event, () => { self.sipRegistered = false })
+        }
         self.userAgent.on('registered', function (e) {
             self.sipRegistered = true
             console.log('SIP Registered')
         })
+        self.userAgent.start()
 
         // HANDLE RTCSession
         self.userAgent.on("newRTCSession", async function ({session}) {
@@ -768,6 +778,7 @@ export class Phone extends Component {
 
         const options = {
             'eventHandlers': self.eventHandlers,
+            'pcConfig': self.pcConfig,
             'mediaConstraints': {'audio': true, 'video': false}
         }
 
@@ -890,12 +901,13 @@ export class Phone extends Component {
         const self = this
         self.callDuration = 0
         self.state.callDurationTime = '00:00:00'
+        const startedAt = Date.now()
         self.callDurationTimerInstance = setInterval(() => {
-            self.callDuration += 1
+            self.callDuration = Math.floor((Date.now() - startedAt) / 1000)
             if (self.state.callerId.phoneNumber === phoneNumber) {
                 self.state.callDurationTime = new Date((self.callDuration) * 1000).toISOString().substring(11, 19)
             }
-        }, 2000)
+        }, 1000)
     }
 
     destroyCallCounter() {
@@ -1074,7 +1086,7 @@ export class Phone extends Component {
 
     _onClickAcceptIncoming() {
         if (this.session) {
-            this.session.answer()
+            this.session.answer({pcConfig: this.pcConfig})
         }
         const params = this.getJsonCallData()
         this.bc.postMessage({event: "bcAnswerCall", params})

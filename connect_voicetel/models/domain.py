@@ -18,6 +18,23 @@ from .voiceml import pretty_xml
 
 logger = logging.getLogger(__name__)
 
+def _mapping_sids(page):
+    """Credential list SIDs of an Auth mapping list page.
+
+    The SDK validates the Auth/Registrations and Auth/Calls lists into a
+    model whose items sit in `credential_list_mappings`, while its own notes
+    say those endpoints answer with a generic `contents` array. Read both so
+    an existing mapping is never mistaken for a missing one.
+    """
+    items = list(getattr(page, 'credential_list_mappings', None) or [])
+    if not items:
+        extra = getattr(page, 'model_extra', None) or {}
+        items = list(extra.get('contents') or [])
+    return [
+        item.get('sid') if isinstance(item, dict) else item.sid
+        for item in items]
+
+
 def _domain_taken(error):
     # VoiceML answers a taken domain name with 409 / code 21631.
     return isinstance(error, ApiError) and (
@@ -181,16 +198,18 @@ class Domain(models.Model):
                     "account. Please choose a different label.".format(
                         self.domain_name)
                 )
-            register_mappings = client.sip.domains.auth.registrations \
-                .credential_list_mappings(matching_domain.sid).list().credential_list_mappings
-            calls_mappings = client.sip.domains.auth.calls \
-                .credential_list_mappings(matching_domain.sid).list().credential_list_mappings
+            register_mappings = _mapping_sids(
+                client.sip.domains.auth.registrations
+                .credential_list_mappings(matching_domain.sid).list())
+            calls_mappings = _mapping_sids(
+                client.sip.domains.auth.calls
+                .credential_list_mappings(matching_domain.sid).list())
             cred_list_sid = None
             if register_mappings:
                 # The mapping SID is the credential list SID.
-                cred_list_sid = register_mappings[0].sid
+                cred_list_sid = register_mappings[0]
             elif calls_mappings:
-                cred_list_sid = calls_mappings[0].sid
+                cred_list_sid = calls_mappings[0]
             if not cred_list_sid:
                 credential_list = client.sip.credential_lists.create(
                     friendly_name=matching_domain.sid)
@@ -245,15 +264,11 @@ class Domain(models.Model):
                         'voicetel_sip_enabled': True,
                     })
                 else:
-                    self.env['connect.user'].sudo().with_context(
-                        no_voicetel_create=True,
-                        skip_voicetel_sync=True
-                    ).create({
-                        'voicetel_sid': credential.sid,
-                        'voicetel_username': credential.username,
-                        'voicetel_sip_enabled': True,
-                        'voicetel_domain': self.id,
-                    })
+                    # A credential alone cannot identify its Odoo owner
+                    # (connect.user needs a res.users): leave it alone.
+                    logger.warning(
+                        'No Connect user mapped to VoiceML credential %s (%s)',
+                        credential.sid, credential.username)
             for username in odoo_usernames - voicetel_usernames:
                 odoo_user = sip_enabled_users.filtered(
                     lambda u: u.voicetel_username == username)[:1]
@@ -365,6 +380,14 @@ class Domain(models.Model):
                 raise
 
     def write(self, vals):
+        # The label is the domain's name on VoiceML, which a client cannot
+        # rename: changing it here would leave users' SIP URIs and the
+        # browser phone's WebSocket pointing at a domain that does not exist.
+        if 'subdomain' in vals and any(
+                rec.sid and rec.subdomain != vals['subdomain'] for rec in self):
+            raise ValidationError(
+                'The label of a SIP domain that exists on VoiceML cannot be '
+                'changed. Create a new domain instead.')
         if not self.env["connect.settings"].get_param("voicetel_auto_sync"):
             return super().write(vals)
         if not (
@@ -414,11 +437,10 @@ class Domain(models.Model):
         return found.group(1) if found else value
 
     @api.model
+    @api.private
     def route_call(self, request, params=None):
         """Route a call placed from a device registered on a SIP domain."""
         params = dict(params or {})
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         debug(self, "Domain call to %s" % request.get("To"))
         # Create call + channel
         self.env["connect.call"].on_voicetel_call_status(request)
@@ -451,6 +473,7 @@ class Domain(models.Model):
         else:
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
+    @api.private
     def originate_external_call(self, number, request, params=None):
         debug(self, "Outgoing call to %s" % number)
         default_number = self.env["connect.voicetel.outgoing_callerid"].sudo().search(

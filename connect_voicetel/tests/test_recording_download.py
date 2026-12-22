@@ -9,8 +9,7 @@ from unittest.mock import patch
 
 import requests
 
-from odoo.exceptions import AccessError
-from odoo.tests import tagged, new_test_user
+from odoo.tests import tagged
 
 from .common import VoiceTelTestCommon
 
@@ -115,21 +114,8 @@ class TestRecordingDownload(VoiceTelTestCommon):
             [('sid', '=', 'REdownload5')], limit=1)
         self.assertTrue(recording)
         self.assertFalse(recording.recording_attachment)
-
-    def test_a_logged_in_user_cannot_report_a_recording(self):
-        """The adapter is a public model method: RPC reaches it directly."""
-        user = new_test_user(
-            self.env, login='vtrecuser',
-            groups='base.group_user,connect.group_user')
-        with patch.object(requests, 'get') as get, \
-                self.assertRaises(AccessError):
-            self.env['connect.recording'].with_user(
-                user).on_voicetel_recording_status(
-                    self._params(sid='REdownload6'))
-
-        get.assert_not_called()
-        self.assertFalse(self.env['connect.recording'].sudo().search(
-            [('sid', '=', 'REdownload6')]))
+        # Not kept either: the media proxy would fetch it on playback.
+        self.assertFalse(recording.media_url)
 
     def test_the_webhook_user_reports_a_recording(self):
         webhook_user = self.env.ref('connect.user_connect_webhook')
