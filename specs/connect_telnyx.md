@@ -1974,7 +1974,7 @@ details in this action. Standard call forms keep the group on
 the Telnyx tab. Show the complete version on the form and make the list
 column optional. Both forms include the installed bridge extensions.
 
-The optional [CRM Telnyx bridge](connect_crm_telnyx.md) displays eligible
+The optional [CRM Telnyx bridge](connect_telnyx_crm.md) displays eligible
 intake details directly on the matching lead (ADR-082).
 
 ### Assistant releases (ADR-083)
@@ -2072,7 +2072,7 @@ release or move. Cancellation still requires a matching identity and
 future pending event. A history longer than approved cannot add calls.
 
 Assistant extensions can add synchronization triggers through
-`_telnyx_remote_fields()`. The optional [Calendar bridge](connect_calendar_telnyx.md)
+`_telnyx_remote_fields()`. The optional [Calendar bridge](connect_telnyx_calendar.md)
 uses this hook for opt-in booking tools. The provider has no Calendar dependency.
 
 ### Assistant knowledge (ADR-086)
@@ -2093,7 +2093,7 @@ bucket IDs against `GET ai/embeddings/buckets` before pushing one native
 `retrieval` tool. No storage or embedding mutations are part of Sync.
 
 Separate the public sources from live sales facts. The optional
-[Sales bridge](connect_sale_telnyx.md) checks current prices for
+[Sales bridge](connect_telnyx_sale.md) checks current prices for
 approved variants in the routed company on a verified voice call.
 The buyer can authorize one spoken order status in the sale portal.
 With Sales Inventory the administrator may select one stock source and
@@ -2452,7 +2452,7 @@ local privacy mode and SMS opt-outs before offering a fallback. Store the
 agent ID for RCS threading rather than a potential fallback number.
 The composer delegates format checks through `_device_mode`. A request for
 a carousel checks `RICHCARD_CAROUSEL` independently of standalone support.
-The optional [CRM offers bridge](connect_crm_telnyx_product.md) selects the
+The optional [CRM offers bridge](connect_telnyx_crm_product.md) selects the
 format after reviewing all variants.
 
 ### WhatsApp Business Calling (amended ADR-033)
