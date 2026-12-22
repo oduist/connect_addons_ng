@@ -21,6 +21,11 @@ all new agents. Publish the initial version without traffic or channel
 bindings before adding remote tests. Existing agents without versioning
 still use **Review changes** and **Publish**.
 
+Before deleting a response test, check which agents require its ID.
+ElevenLabs can archive the test and return HTTP 404 on later reads.
+An archived test blocks publication while its ID is required. Replace
+the ID with an active test and run the suite again.
+
 ## Branches and traffic
 
 Use **Versions** on a versioned agent. Load branches and recent versions.

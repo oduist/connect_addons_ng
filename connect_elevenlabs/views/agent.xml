@@ -171,7 +171,7 @@
                                     <button name="action_detach_agent" type="object" string="Detach in Odoo"
                                             confirm="Detach this draft? Remote resources will remain in ElevenLabs."/>
                                     <button name="delete_elevenlabs_agent" type="object" string="Delete in ElevenLabs" class="btn-danger"
-                                            confirm="Permanently delete this managed agent in ElevenLabs?"/>
+                                            confirm="Delete this managed agent in ElevenLabs and keep its local draft?"/>
                                 </group>
                             </group>
                             <group string="Changes to review">

@@ -19,6 +19,11 @@ Use **Run request** for reads. For changes, sensitive reads and billable operati
 
 ## Recovery
 
+An empty HTTP 204 is a successful deletion. Some operations also accept
+HTTP 200. Check the resource before trying again. For response tests,
+ElevenLabs can archive a deleted test. A subsequent HTTP 404 confirms
+that the test is unavailable, without proving permanent erasure.
+
 If **Get Outbound Campaign Configuration** returns HTTP 404, check the outbound campaign
 settings and your access to the selected workspace in ElevenLabs. A workspace
 can list campaigns even when it has no outbound configuration. This lookup

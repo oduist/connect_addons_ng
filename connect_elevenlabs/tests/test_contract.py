@@ -118,6 +118,18 @@ class TestContract(TransactionCase):
         self.assertNotIn('Outbound campaign settings', str(ProviderError('get_agent_route', 404)))
         self.assertNotIn('Outbound campaign settings', str(ProviderError('get_workspace_config', 403)))
 
+    def test_missing_response_test_can_be_archived(self):
+        body = {'detail': {'status': 'test_archived', 'message': 'private detail'}}
+        with (
+            patch.object(httpx, 'stream', return_value=response(404, body)) as request,
+            self.assertRaises(ProviderError) as error,
+        ):
+            Client('test').request('get_agent_response_test_route', {'test_id': 'archived'})
+        request.assert_called_once()
+        self.assertIn('archived', str(error.exception))
+        self.assertNotIn('private detail', str(error.exception))
+        self.assertNotIn('archived', str(ProviderError('get_agent_response_test_route', 403)))
+
     def test_retry_and_incomplete_page(self):
         client = Client('test')
         with patch.object(httpx, 'stream', side_effect=[response(429), response(200, {'ok': True})]):

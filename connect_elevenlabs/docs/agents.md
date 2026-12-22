@@ -25,6 +25,14 @@ the voice used to generate call-flow prompts. Use **SIP → Register or
 update SIP** to create the agent identifier and restrict inbound sources.
 Check the allowlist before enabling traffic.
 
+New voice agents start with **Eleven v4 Turbo**. Existing agents keep
+their saved speech model. For **Flash** and **Turbo**, choose **v2** when
+the primary language is English and **v2.5** for other supported languages.
+This agent restriction applies even if English appears in the general
+v2.5 speech catalog. When changing the primary language, review **LLM /
+TTS → Speech model** before publishing. ElevenLabs switches versions for
+[additional languages](https://elevenlabs.io/docs/eleven-agents/customization/voice/customization/language).
+
 Import maps translated greetings to installed Odoo languages when a locale
 is available. A preset without a matching locale stays in ElevenLabs.
 Check the full prompt and any removed system tools in the review. The

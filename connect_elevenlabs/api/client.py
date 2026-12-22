@@ -39,6 +39,9 @@ class ProviderError(ValidationError):
             # A workspace may list campaigns before it has an outbound configuration.
             advice[404] = ('Outbound campaign settings were not found. '
                            'Check campaign setup and workspace access in ElevenLabs.')
+        elif operation == 'get_agent_response_test_route':
+            advice[404] = ('Check the test ID and workspace. If the test was archived, '
+                           'replace it in the required tests and run the suite again.')
         code = f'HTTP {status_code}' if status_code else 'connection or response error'
         hint = 'Check the result in ElevenLabs before submitting again.' if self.uncertain else ''
         super().__init__(f'ElevenLabs {operation} ({code}). {advice.get(status_code, hint)}'.strip())

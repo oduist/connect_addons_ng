@@ -286,6 +286,45 @@ class TestAgentSync(TransactionCase):
         self.assertIn('reasoning_effort', agent.review)
         self.assertFalse(self.writes)
 
+    def test_primary_language_uses_the_conversational_speech_model_rules(self):
+        voice = self.env['connect.elevenlabs_voice'].create({'name': 'Stock', 'voice_id': 'stock'})
+        agent = self.agents.create({'name': 'Voice agent', 'voice': voice.id})
+        self.assertEqual(agent.model, 'eleven_v4_turbo')
+        for language in ('en', 'ru'):
+            agent.language = language
+            for model, _label in agent._fields['model'].selection:
+                with self.subTest(language=language, model=model):
+                    agent.model = model
+                    if (language == 'en' and model in ('eleven_flash_v2_5', 'eleven_turbo_v2_5')
+                            or language == 'ru' and model in ('eleven_flash_v2', 'eleven_turbo_v2')):
+                        agent.action_review()
+                        with self.assertRaisesRegex(ValidationError, 'primary language'):
+                            agent.update_elevenlabs_agent()
+                    else:
+                        agent._check_config(agent._local_config())
+        self.client.request.assert_not_called()
+
+    def test_flash_switches_for_presets_and_validates_partial_language_updates(self):
+        catalog = self.env['connect.elevenlabs_model']
+        for model, languages in [('eleven_flash_v2', 'en'), ('eleven_flash_v2_5', 'en, ru')]:
+            catalog.create({'kind': 'tts', 'name': model, 'remote_id': model, 'languages': languages})
+        self.remote['conversation_config']['tts']['model_id'] = 'eleven_flash_v2'
+        agent = self._import()
+        preset = {'overrides': {'agent': {'first_message': 'Welcome'}}}
+        agent._check_config({'conversation_config': {'language_presets': {'ru': preset}}}, self.remote)
+        with self.assertRaisesRegex(ValidationError, 'supporting all selected languages'):
+            agent._check_config({'conversation_config': {'language_presets': {'fr': preset}}}, self.remote)
+        agent.language = 'ru'
+        agent.action_review()
+        with self.assertRaisesRegex(ValidationError, 'Eleven Flash v2.5'):
+            agent.update_elevenlabs_agent()
+        self.assertFalse(self.writes)
+        agent.model = 'eleven_flash_v2_5'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {
+            'agent': {'language': 'ru'}, 'tts': {'model_id': 'eleven_flash_v2_5'}}}])
+
     def test_models_checked_against_effective_remote_configuration(self):
         agent = self._import()
         model = self.env['connect.elevenlabs_model']

@@ -103,6 +103,13 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   Unknown selections, omitted and withheld values leave local fields intact.
   Publication checks the effective prompt token limit, backup model and
   synthesis languages. Advanced JSON cannot replace form-controlled fields.
+  New voice agents default to `eleven_v4_turbo`. The Flash and Turbo
+  conversational families require v2 for an English primary language and
+  v2.5 otherwise, even when the general TTS catalog lists English for v2.5.
+  Validate the merged configuration, including a change to the primary
+  language alone. Check additional languages against the automatically
+  selected version unless the preset has its own model. Existing drafts,
+  text-only agents and standalone speech synthesis keep their settings.
   Review text includes the entire redacted value and system tool removals.
 - `connect.elevenlabs_file` — TTS audio (`text_to_speech.stream`), public-read
   for `<Play>` playback of callflow prompts.
@@ -291,6 +298,9 @@ mocked and no live fallback. A changed definition, failed or missing test,
 cancelled invocation, timeout or stale configuration blocks release. Suite
 completion never triggers publication. Traffic and rollback are separate
 explicit actions. Version and test metadata on agents is admin-only.
+Deleting a response test returned HTTP 204 and reading it again returned
+HTTP 404 with `test_archived`. Retain the status and suggest replacing the
+required ID without logging the response body or assuming permanent erasure.
 
 ## Channels and campaign safety
 

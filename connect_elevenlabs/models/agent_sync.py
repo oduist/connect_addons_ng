@@ -21,6 +21,14 @@ MAPPING = {
 }
 
 
+def _speech_model_for_language(model_id, language):
+    """ElevenAgents switches Flash/Turbo versions for additional languages."""
+    for family in ('eleven_flash_v2', 'eleven_turbo_v2'):
+        if model_id in (family, family + '_5'):
+            return family if language == 'en' else family + '_5'
+    return model_id
+
+
 def _check_extension(extra, form, path=()):
     """Keep JSON additions separate from values validated by the form."""
     for key, value in extra.items():
@@ -146,18 +154,24 @@ class AgentSync(models.Model):
                     not self.voice.available and (activated or not self.agent_uid or 'voice_id' in tts)):
                 raise ValidationError('Select an available voice for this agent.')
             model_id = (effective.get('tts') or {}).get('model_id') or self.model
-            speech = catalog.search([('kind', '=', 'tts'), ('remote_id', '=', model_id)], limit=1)
-            if speech and (not speech.available or speech.deprecated):
-                raise ValidationError('Select an available synthesis model.')
-            supported = {code.strip().lower().split('-')[0] for code in (speech.languages or '').split(',') if code.strip()}
-            if model_id in ('eleven_turbo_v2', 'eleven_flash_v2'):
-                supported = {'en'}
-            languages = [profile.get('language') or self.language]
+            language = (profile.get('language') or self.language).lower().split('-')[0]
+            expected = _speech_model_for_language(model_id, language)
+            if expected != model_id:
+                label = dict(self._fields['model'].selection)[expected]
+                raise ValidationError('For the primary language %s, select %s or a compatible multilingual '
+                                      'model under LLM / TTS.' % (language, label))
+            models = {language: model_id}
             for code, preset in (effective.get('language_presets') or {}).items():
                 if preset and not ((preset.get('overrides') or {}).get('tts') or {}).get('model_id'):
-                    languages.append(code)
-            if supported and any(code.lower().split('-')[0] not in supported for code in languages):
-                raise ValidationError('Choose a synthesis model supporting all selected languages.')
+                    lang = code.lower().split('-')[0]
+                    models[lang] = _speech_model_for_language(model_id, lang)
+            for speech in catalog.search([('kind', '=', 'tts'), ('remote_id', 'in', sorted(set(models.values())))]):
+                if not speech.available or speech.deprecated:
+                    raise ValidationError('Select an available synthesis model.')
+                supported = {code.strip().lower().split('-')[0] for code in (speech.languages or '').split(',')
+                             if code.strip()}
+                if supported and any(lang not in supported for lang, uid in models.items() if uid == speech.remote_id):
+                    raise ValidationError('Choose a synthesis model supporting all selected languages.')
         if not self.agent_uid and 'procedures' in patch:
             raise ValidationError('Create the agent before attaching procedures.')
 

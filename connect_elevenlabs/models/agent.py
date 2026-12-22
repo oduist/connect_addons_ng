@@ -96,7 +96,10 @@ class ElevenlabsAgent(models.Model):
             ("eleven_v4_turbo", "Eleven v4 Turbo"),
         ],
         required=True,
-        default="eleven_flash_v2_5",
+        string="Speech model",
+        default="eleven_v4_turbo",
+        help="For Flash and Turbo, use v2 for an English primary language and v2.5 for other languages. "
+             "ElevenLabs selects the matching version for additional languages.",
     )
     stability = fields.Float(default=0.5, required=True)
     speed = fields.Float(default=1.0, required=True)
