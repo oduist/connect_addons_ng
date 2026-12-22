@@ -17,7 +17,8 @@ class TestTwilioApplications(TwilioTestCommon):
         cls.settings = cls.env['connect.settings'].sudo()
         cls.settings.set_param('account_sid', 'AC' + uuid4().hex)
         cls.settings.set_param('twilio_auto_sync', True)
-        cls.settings.set_param('api_url', 'https://calls.example.org/')
+        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        cls.settings.invalidate_model(['api_url'])
         cls.settings.set_param('api_fallback_url', False)
         cls.settings.set_param('twilio_region', 'us1')
         cls.settings = cls.settings.search([], limit=1)
@@ -107,6 +108,20 @@ class TestTwilioApplications(TwilioTestCommon):
         self.remote.update.assert_not_called()
         self.assertEqual(local.twilio_account_sid, self.settings.account_sid)
 
+    def test_browser_grant_never_crosses_accounts(self):
+        local = self._link()
+        domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Grant test', 'subdomain': 'granttest'})
+        agent = self._create_connect_user('tw_grant', username='grant', domain=domain.id,
+                                           client_enabled=True, application=local.id)
+        self.settings.write({'twilio_api_key': 'SK' + uuid4().hex, 'twilio_api_secret': 'test-token'})
+        with patch('odoo.addons.connect_twilio.models.user.AccessToken') as token:
+            agent.with_user(agent.user).get_client_token()
+            token.assert_called_once()
+            self.settings.account_sid = 'AC' + uuid4().hex
+            self.assertEqual(agent.with_user(agent.user).get_client_token(), {'token': False})
+            token.assert_called_once()
+
     def test_account_permissions_and_https(self):
         local = self._link()
         with self.assertRaises(AccessError):
@@ -115,7 +130,8 @@ class TestTwilioApplications(TwilioTestCommon):
             self.apps.with_user(self.operator).sync()
         with self.assertRaises(AccessError):
             self.settings.with_user(self.operator).action_twilio_list_apps()
-        self.settings.set_param('api_url', 'http://example.org/')
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'http://example.org/')
+        self.settings.invalidate_model(['api_url'])
         with self.assertRaises(ValidationError):
             local.action_twilio_compare()
         self.settings.account_sid = 'AC' + uuid4().hex

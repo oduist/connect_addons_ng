@@ -797,6 +797,9 @@ class User(models.Model):
             if not (account_sid and api_key and api_secret):
                 # The web client also asks during initial setup.
                 return {'token': False}
+            application = (user.application if user.application.sid else user.domain.application).sudo()
+            if application.twilio_account_sid and application.twilio_account_sid != account_sid:
+                return {'token': False}
             identity = user.get_client_identity()
             token = AccessToken(
                 account_sid,
@@ -809,10 +812,7 @@ class User(models.Model):
                 .get_param('twilio_region'),
             )
             voice_grant = VoiceGrant(
-                outgoing_application_sid=(
-                    user.application.sid
-                    or user.domain.application.sid
-                ),
+                outgoing_application_sid=application.sid,
                 outgoing_application_params={},
                 incoming_allow=True,
             )

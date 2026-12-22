@@ -177,6 +177,8 @@ account. Legacy notification list and detail require
 per report. Remote log and archive deletion require
 `twilio_allow_log_deletion`. Check terminal status with Twilio for the live
 log and derive the archive date from the REST start time in UTC.
+On the call, `twilio_remote_deleted` suppresses remote operations on a
+deleted root while preserving the original SID and AMD result.
 
 The browser uses @twilio/voice-sdk 2.19.2. With `twilio_sdk_messages`
 enabled an admin can subscribe a confirmed active browser leg, send
@@ -642,7 +644,8 @@ TwiML application management. Stores TwiML code or Python code that generates Tw
 ADR-107 distinguishes managed and linked SIDs. Settings expose
 `action_twilio_list_apps` (50 per page, 200 visible, optional exact name)
 and `action_twilio_link_app` (exact AP SID). A linked app cannot alter
-Twilio through sync or editor writes. The local template initially rejects
+Twilio through sync or editor writes. The browser grant rejects an
+application bound to another account. The local template initially rejects
 calls. Explicit publication verifies the account and a fingerprint of both
 the reviewed remote values and the planned values. On an existing managed
 app only an exact 20404 allows a regional SID lookup. Known changes of

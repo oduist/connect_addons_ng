@@ -110,7 +110,8 @@ approved requests, then disable it after use. On an ended channel,
 call first if the start time is missing. Archive removal can take up to
 a week. Removing the archive of a call older than 13 months can remove
 its last remote copy. These actions preserve the local ledger, recordings
-and transcripts. Deletion on Twilio cannot be undone.
+and transcripts. After deletion the call card still shows local details
+and disables remote refresh. Deletion on Twilio cannot be undone.
 
 See [Call Events](https://www.twilio.com/docs/voice/api/call-event-resource),
 [Monitor Alerts](https://www.twilio.com/docs/usage/monitor-alert) and

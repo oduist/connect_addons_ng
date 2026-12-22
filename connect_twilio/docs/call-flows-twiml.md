@@ -68,7 +68,8 @@ URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
    The report shows up to 200 applications. Narrow the results by exact
    name or paste an Application SID into **Link or Open**.
 2. Linking an existing AP identifier only creates a local reference.
-   A linked application can supply a Voice SDK Application SID. Odoo
+   A linked application can supply a Voice SDK Application SID only
+   within the same account. Odoo
    skips it during sync and rejects local calls to its unpublished route.
    Twilio does not return the code running on an external server.
 3. To take ownership, save the previous Twilio settings for rollback and

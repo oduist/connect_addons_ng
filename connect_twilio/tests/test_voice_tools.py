@@ -24,9 +24,11 @@ class TestVoiceTools(TwilioTestCommon):
         super().setUpClass()
         cls.settings = cls.env['connect.settings'].sudo()
         cls.account = 'AC' + uuid4().hex
+        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        cls.settings.invalidate_model(['api_url'])
         for key, value in {
             'account_sid': cls.account, 'auth_token': 'local_test_token', 'twilio_verify_requests': True,
-            'api_url': 'https://calls.example.org/', 'twilio_sdk_messages': True,
+            'twilio_sdk_messages': True,
             'twilio_allow_log_deletion': False, 'twilio_legacy_notifications': False,
         }.items():
             cls.settings.set_param(key, value)
@@ -116,6 +118,10 @@ class TestVoiceTools(TwilioTestCommon):
         self.leg.action_twilio_delete_log()
         self.assertTrue(self.leg.exists() and self.leg.call.exists())
         self.assertTrue(self.leg.twilio_log_deleted_at)
+        self.assertEqual(self.leg.call.twilio_root_sid, self.leg.sid)
+        self.assertTrue(self.leg.call.twilio_remote_deleted)
+        with self.assertRaises(UserError):
+            self.leg.call.action_twilio_refresh()
         self.assertEqual(self.http.call_args.args[0], 'DELETE')
         with self.assertRaises(UserError):
             self.leg.action_twilio_delete_log()

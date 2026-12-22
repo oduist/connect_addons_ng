@@ -11,13 +11,15 @@
                         invisible="twilio_control != 'cancel'" confirm="Cancel this pending Twilio call?"/>
                 <button name="action_twilio_hangup" type="object" string="End Call" class="btn-danger"
                         invisible="twilio_control != 'hangup'" confirm="End the Twilio call for all parties?"/>
+                <field name="twilio_remote_deleted" invisible="1"/>
                 <button name="action_twilio_refresh" type="object" string="Refresh from Twilio"
-                        invisible="not twilio_root_sid"/>
+                        invisible="not twilio_root_sid or twilio_remote_deleted"/>
             </xpath>
             <xpath expr="//page[@name='channels']" position="after">
                 <page name="twilio" string="Twilio">
                     <group string="Call details" invisible="not twilio_root_sid">
                         <field name="twilio_root_sid"/>
+                        <field name="twilio_remote_deleted" invisible="not twilio_remote_deleted"/>
                         <field name="twilio_started_at" invisible="not twilio_started_at"/>
                         <field name="twilio_checked_at" invisible="not twilio_checked_at"/>
                         <field name="twilio_answered_by" invisible="not twilio_answered_by"/>
