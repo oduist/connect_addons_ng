@@ -4,7 +4,7 @@ import logging
 import re
 from datetime import timedelta, timezone
 
-from odoo import api, fields, models, release
+from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
@@ -13,7 +13,8 @@ _logger = logging.getLogger(__name__)
 PROGRESS = ('queued', 'initiated', 'ringing', 'in-progress')
 CALL_SID = re.compile(r'CA[0-9a-fA-F]{32}')
 AMD_RESULTS = [
-    ('human', 'Human'), ('fax', 'Fax'), ('machine_start', 'Answering machine'),
+    ('human', 'Human'), ('fax', 'Fax'), ('machine', 'Machine'),
+    ('machine_start', 'Answering machine'),
     ('machine_end_beep', 'Machine greeting ended with a beep'),
     ('machine_end_silence', 'Machine greeting ended with silence'),
     ('machine_end_other', 'Machine greeting ended'),
@@ -92,7 +93,8 @@ class Channel(models.Model):
             # direction, parties and parent without creating a second leg.
             channel = self.create({'sid': sid, 'twilio_account_sid': account})
         duration = str(data.get('MachineDetectionDuration') or '')
-        if not channel.twilio_answered_by or channel.twilio_answered_by == 'unknown':
+        if (not channel.twilio_answered_by or channel.twilio_answered_by == 'unknown'
+                or (channel.twilio_answered_by == 'machine' and result.startswith('machine_'))):
             channel.twilio_answered_by = result
         if duration.isdecimal() and len(duration) < 9 and not channel.twilio_detection_ms:
             channel.twilio_detection_ms = int(duration)
@@ -174,6 +176,9 @@ class Channel(models.Model):
     @api.model
     def _twilio_apply_snapshot(self, snapshot):
         """Apply an authenticated REST response through the callback adapter."""
+        # REST snapshots have passed account and SID validation. Keep them
+        # independent of the permissions of a user refreshing the call.
+        self = self.with_user(SUPERUSER_ID)
         leg = self.search([('sid', '=', snapshot.sid)], limit=1)
         if leg and leg.twilio_account_sid != snapshot.account_sid:
             raise UserError('A channel outside the current Twilio account already uses this SID.')
@@ -205,9 +210,8 @@ class Channel(models.Model):
     @api.model
     def _twilio_recover(self, client, sid):
         """Read a specific call and its direct dial legs, including missed callbacks."""
-        snapshot = self._twilio_fetch(client, sid)
-        if snapshot.parent_call_sid:
-            snapshot = self._twilio_fetch(client, snapshot.parent_call_sid)
+        requested = self._twilio_fetch(client, sid)
+        snapshot = self._twilio_fetch(client, requested.parent_call_sid) if requested.parent_call_sid else requested
         if snapshot.parent_call_sid:
             raise UserError('Use the original parent Call SID for recovery.')
         try:
@@ -215,6 +219,9 @@ class Channel(models.Model):
         except Exception as exc:
             raise UserError('Unable to list Twilio call legs (%s).' % (
                 getattr(exc, 'code', None) or type(exc).__name__)) from None
+        # A freshly fetched child may not yet be listed by the parent.
+        if requested.parent_call_sid and not any(child.sid == sid for child in children):
+            children.append(requested)
         if len(children) > 100:
             raise UserError('This call exceeds the recovery limit of 100 child legs.')
         for child in children:
@@ -290,22 +297,26 @@ class Call(models.Model):
     def _twilio_control_for(self, root):
         if not root or root.status not in PROGRESS:
             return False
+        # An inbound parent can remain 'ringing' locally while the Dial
+        # callback already confirms a connected operator.
+        active = self._twilio_connected_children(root)
         if not self.env.user.has_group('connect.group_admin'):
             if not self.env.user.has_group('connect.group_user'):
                 return False
-            if root.caller_user.id != self.env.uid:
-                # A merely ringing or previously transferred agent cannot
-                # terminate the customer's call for the other operators.
-                participating = root.call.channels.filtered(
-                    lambda ch: ch.called_user.id == self.env.uid and ch.status == 'in-progress'
-                    and ch.twilio_account_sid == root.twilio_account_sid)
-                if not participating or root.status != 'in-progress':
-                    return False
-        return 'hangup' if root.status == 'in-progress' else 'cancel'
+            if root.caller_user.id != self.env.uid and self.env.uid not in active.called_user.ids:
+                return False
+        return 'hangup' if root.status == 'in-progress' or active else 'cancel'
+
+    def _twilio_connected_children(self, root):
+        return root.call.channels.filtered(
+            lambda ch: ch.parent_channel == root and ch.status == 'in-progress'
+            and ch.twilio_account_sid == root.twilio_account_sid)
 
     @api.depends_context('uid', 'company')
     @api.depends('channels.status', 'channels.twilio_answered_by', 'channels.twilio_checked_at',
-                 'channels.twilio_detection_ms', 'channels.twilio_account_sid', 'channels.sid')
+                 'channels.twilio_detection_ms', 'channels.twilio_account_sid', 'channels.sid',
+                 'channels.twilio_started_at', 'channels.parent_channel', 'channels.parent_sid',
+                 'channels.caller_user', 'channels.called_user')
     def _compute_twilio_control(self):
         for call in self:
             root = call._twilio_root()
@@ -339,12 +350,25 @@ class Call(models.Model):
         current = root._twilio_fetch(client, root.sid)
         if current.parent_call_sid:
             raise UserError('This call is not a Twilio root leg.')
-        if current.status in CALL_END_STATUSES or (action == 'cancel') != (current.status != 'in-progress'):
+        expected = ('in-progress',) if action == 'hangup' else ('queued', 'initiated', 'ringing')
+        if current.status not in expected:
             root._twilio_apply_snapshot(current)
             return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
                 'title': 'Call state changed', 'message': 'Twilio now reports %s. No command was sent.' % current.status,
                 'type': 'warning', 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
             }}
+        if root.caller_user.id != self.env.uid and not self.env.user.has_group('connect.group_admin'):
+            # A transfer can end the operator's participation without
+            # ending the customer leg. Verify both before disconnecting.
+            mine = self._twilio_connected_children(root).filtered(lambda ch: ch.called_user.id == self.env.uid)
+            if len(mine) != 1:
+                raise AccessError('Unable to verify your active Twilio leg.')
+            peer = root._twilio_fetch(client, mine.sid)
+            queue = mine.twilio_queue_entry_id
+            linked = (queue.connected_at and queue.reserved_sid == mine.sid and queue.caller_sid == root.sid
+                      if queue else peer.parent_call_sid == root.sid)
+            if not linked or peer.status != 'in-progress':
+                raise AccessError('Your leg is no longer connected. Refresh the call.')
         target = 'canceled' if action == 'cancel' else 'completed'
         try:
             response = client.calls(root.sid).update(status=target)

@@ -5,7 +5,6 @@ import re
 from datetime import timedelta
 
 from odoo import fields, models, api
-from odoo.exceptions import AccessError
 
 from twilio.twiml.voice_response import VoiceResponse
 
@@ -49,8 +48,6 @@ class Call(models.Model):
     @api.model
     def on_call_status(self, params):
         """Twilio webhook adapter: map params, delegate to core, handle Twilio-specific logic."""
-        if not self.env.su and self.env.user != self.env.ref('connect.user_connect_webhook'):
-            raise AccessError('Call status is accepted only from the Twilio webhook.')
         channel = self.env['connect.channel'].on_call_status(params)
         self = self.sudo()
         if not channel:

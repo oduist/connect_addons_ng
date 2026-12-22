@@ -14,7 +14,9 @@ Bind Twilio activity to the account and SID on the provider extension of
 connect.channel. Reuse the shared call and channel ledger. An operator must
 have access to the call and a participating live channel. Admins can act
 within the selected companies. Resolve the root on the server and verify
-its state with Twilio before changing it. Keep cancellation distinct from
+its state with Twilio before changing it. For a recipient also recheck
+the active child leg because an earlier transfer can leave a stale
+participant in the local history. Keep cancellation distinct from
 hangup so a pending cancellation cannot end a newly connected conversation.
 Do not repeat a write following an ambiguous REST error. Retire the unused
 transfer prototype with a fixed SIP target. Keep the existing authenticated

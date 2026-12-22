@@ -108,6 +108,9 @@ class TestVoiceRouting(TwilioTestCommon):
             xml = self.agent.on_call_action(self.agent.id, dict(callback, Caller=source))
             self.assertIn('<Record', xml)
             self.assertNotIn('<Number', xml)
+        self.agent.twilio_mobile_number = '+12025550129'
+        xml = self.agent.on_call_action(self.agent.id, dict(callback, Called='+12025550123'))
+        self.assertNotIn('<Number', xml)
         self.agent.twilio_mobile_fallback = False
         self.assertFalse(flows[2].exists())
 

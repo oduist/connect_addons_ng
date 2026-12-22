@@ -103,7 +103,7 @@ class TestVoiceControl(TwilioTestCommon):
 
     def test_only_connected_recipient_can_end(self):
         root = self._originate()
-        self._event('in-progress')
+        self._event('ringing')
         self._event('ringing', CallSid=CHILD, ParentCallSid=ROOT)
         child = root.call.channels - root
         child.called_user = self.other
@@ -112,8 +112,40 @@ class TestVoiceControl(TwilioTestCommon):
         self.assertFalse(call.twilio_control)
         self._event('in-progress', CallSid=CHILD, ParentCallSid=ROOT)
         self.assertEqual(call.twilio_control, 'hangup')
+        # The agent was transferred away while the root remained active.
+        self.remote.fetch.side_effect = [snapshot('in-progress'), snapshot('completed', CHILD, ROOT)]
+        with self.assertRaises(AccessError):
+            call.action_twilio_hangup()
+        self.remote.update.assert_not_called()
         self._event('completed', CallSid=CHILD, ParentCallSid=ROOT)
         self.assertFalse(call.twilio_control)
+
+    def test_connected_recipient_can_end_with_remote_confirmation(self):
+        root = self._originate()
+        self._event('ringing')
+        self._event('in-progress', CallSid=CHILD, ParentCallSid=ROOT)
+        child = root.call.channels - root
+        child.called_user = self.other
+        root.call.called_users = self.other
+        self.remote.fetch.side_effect = [snapshot('in-progress'), snapshot('in-progress', CHILD, ROOT)]
+        self.remote.update.return_value = snapshot('completed')
+        root.call.with_user(self.other).action_twilio_hangup()
+        self.remote.update.assert_called_once_with(status='completed')
+        self.assertEqual(root.status, 'completed')
+
+    def test_unverified_preview_cannot_grant_control(self):
+        with self.assertRaises(AccessError):
+            self.calls.with_user(self.other).sudo().on_call_status(dict(
+                AccountSid=ACCOUNT, CallSid=ROOT, CallStatus='ringing', Direction='inbound'))
+        self.settings.twilio_verify_requests = False
+        webhook = self.env.ref('connect.user_connect_webhook')
+        self.calls.with_user(webhook).sudo().on_call_status(dict(
+            AccountSid=ACCOUNT, CallSid=ROOT, CallStatus='ringing', Direction='inbound',
+            Caller='+12025550129', Called='+12025550128'))
+        root = self.channels.search([('sid', '=', ROOT)])
+        self.assertTrue(root.call)
+        self.assertFalse(root.twilio_account_sid)
+        self.assertFalse(root.call.twilio_control)
 
     def test_different_account_or_uncertain_write(self):
         root = self._originate()
@@ -131,7 +163,8 @@ class TestVoiceControl(TwilioTestCommon):
     def test_recover_missing_parent_and_child_by_child_sid(self):
         child = snapshot('completed', CHILD, ROOT, answered_by='human')
         self.remote.fetch.side_effect = [child, snapshot('completed'), snapshot('completed')]
-        self.client.calls.list.return_value = [child]
+        # The direct fetch may see a child before it appears in the list.
+        self.client.calls.list.side_effect = [[], [child]]
         self.settings.twilio_recover_sid = CHILD
         result = self.settings.action_twilio_recover_call()
         call = self.calls.browse(result['res_id'])

@@ -132,6 +132,9 @@ Extends core call with Twilio CallSid tracking, pricing, and webhook handling.
 comes from one parentless channel in the current account. The separate
 `call_sid` remains the pricing reference. Only a Connect admin, originating
 user or connected recipient with record access can control a live call.
+For a recipient, both the root and their connected child must pass a live
+REST check. Independent queue legs must match the confirmed queue winner.
+An elevated TwiML preview cannot supply a trusted status event.
 `twilio_control` distinguishes cancel from hangup. The old fixed-target
 transfer prototype has been removed. The softphone still uses ADR-064.
 

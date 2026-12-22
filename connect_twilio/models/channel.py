@@ -4,7 +4,7 @@ from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 from markupsafe import escape
 
-from odoo import models, api, fields, release
+from odoo import SUPERUSER_ID, models, api, fields, release
 from odoo.exceptions import AccessError, UserError
 
 from twilio.twiml.voice_response import VoiceResponse
@@ -32,10 +32,13 @@ class Channel(models.Model):
     @api.model
     def on_call_status(self, params):
         """Twilio webhook adapter: map Twilio params and delegate to core."""
-        if not self.env.su and self.env.user != self.env.ref('connect.user_connect_webhook'):
-            raise AccessError('Call status is accepted only from the Twilio webhook.')
-        if not self.env.su and not self.env['connect.settings'].get_param('twilio_verify_requests'):
-            params = dict(params, AccountSid=None)
+        # TwiML rendering may use sudo for PBX configuration, including
+        # during an ordinary user's preview. That is not webhook authority.
+        if self.env.uid != SUPERUSER_ID:
+            if self.env.user != self.env.ref('connect.user_connect_webhook'):
+                raise AccessError('Call status is accepted only from the Twilio webhook.')
+            if not self.env['connect.settings'].get_param('twilio_verify_requests'):
+                params = dict(params, AccountSid=None)
         return self.sudo()._twilio_status(params)
 
     def _strip_exten_plus(self, number):

@@ -174,7 +174,7 @@ class CallFlow(models.Model):
         if self.ring_contact_manager and not (params.get('invalid_input') or params.get('skip_manager')):
             manager_dial = self._ring_manager(request)
             if manager_dial:
-                return manager_dial.to_xml()
+                return manager_dial
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
         voicemail_record_status_url = urljoin(api_url,

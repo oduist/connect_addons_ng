@@ -13,8 +13,9 @@ open the record as soon as Twilio accepts the request.
   before trying the command again.
 
 You can control a call you placed or an incoming call while you are
-connected to it. Seeing a missed call or hearing several phones ring
-does not give every operator control. If Twilio reports that a pending
+connected to it. For an incoming call, Connect checks with Twilio that
+you are still connected before ending the conversation. Seeing a missed
+call or hearing several phones ring does not give every operator control. If Twilio reports that a pending
 call has already connected, Connect updates the record and skips cancellation.
 
 The **Twilio** tab shows the root Call SID and the last REST check. The
@@ -25,5 +26,5 @@ not hang up or leave a message.
 
 Your administrator can arrange for calls from a known contact to ring
 their salesperson first. If your devices do not answer a direct call,
-your configured mobile may ring before voicemail. When you accept a
-mobile call, your mobile service's voicemail may also answer it.
+your configured mobile may ring before voicemail. Your mobile carrier's
+voicemail can also pick up that call.

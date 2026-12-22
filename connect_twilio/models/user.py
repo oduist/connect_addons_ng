@@ -569,8 +569,9 @@ class User(models.Model):
                 or call.call_type == 'whatsapp' or any(a.startswith('whatsapp:') for a in addresses)
                 or self.env['connect.twilio.number'].sudo().search_count([('phone_number', '=', number)])):
             return False
-        return self.twilio_outgoing_callerid.number or self.env['connect.twilio.outgoing_callerid'].sudo().search(
+        caller = self.twilio_outgoing_callerid.number or self.env['connect.twilio.outgoing_callerid'].sudo().search(
             [('is_default', '=', True)], limit=1).number
+        return caller if caller != number else False
 
     def _render_twilio_mobile(self, response, request, params):
         settings = self.env['connect.settings']
