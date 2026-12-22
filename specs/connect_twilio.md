@@ -1360,3 +1360,21 @@ an unavailable recording returns HTTP 503. The account field
 `sid` applies to new Twilio recordings and preserves legacy rows with a null
 account. Manual sync requires Connect Admin. Voicemail accepts only
 `RecordVerb`. See ADR-106.
+
+## Messaging Services (ADR-111)
+
+The administrator-only models `connect.twilio.messaging.service` and
+`connect.twilio.messaging.sender` store account, region, company, MG SID,
+selected options, and a snapshot of five sender types. The service key is
+(account, region, SID). The membership key is (service, kind, SID).
+Only verified API reads populate a membership. Missing members are retained
+as absent. Pool refresh can cover a single type, with bounded pagination.
+
+The settings inventory can filter by name or sender. Linking reads the
+existing service. All Twilio writes require a matching revalidated review
+and the management switch. Inbound routing also requires verified callbacks
+and the routing switch. Route summaries display hosts only. A removal
+deletes the membership at Twilio. Account short codes have a separate
+resource and explicit SMS-only routing action. See
+`models/messaging_service.py`, `models/messaging_sender.py` and
+`tests/test_messaging_service.py`.

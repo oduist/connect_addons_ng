@@ -153,6 +153,29 @@
                             </group>
                             <field name="twilio_app_inventory" nolabel="1" invisible="not twilio_app_inventory"/>
                         </page>
+                        <page string="Messaging Services" name="twilio_services" groups="connect.group_admin">
+                            <group>
+                                <group string="Find services">
+                                    <field name="twilio_service_query" placeholder="Leave empty to include short codes"/>
+                                    <button name="action_twilio_service_inventory" type="object"
+                                            string="List Services" class="btn-secondary" colspan="2"/>
+                                </group>
+                                <group string="Link an existing service">
+                                    <field name="twilio_service_lookup" placeholder="MG…"/>
+                                    <button name="action_twilio_link_service" type="object" string="Link or Open"
+                                            class="btn-primary" invisible="not twilio_service_lookup" colspan="2"/>
+                                    <div colspan="2" class="text-muted">Linking keeps all Twilio settings and routes intact.</div>
+                                </group>
+                                <group name="service_sending" string="Management">
+                                    <field name="twilio_manage_services"/>
+                                    <div colspan="2" class="text-muted">
+                                        Keep this off for read-only access. Publishing inbound routes also requires
+                                        verified callbacks and permission to change routing.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_service_inventory" nolabel="1" invisible="not twilio_service_inventory"/>
+                        </page>
                         <page string="Messages" name="twilio_messages" groups="connect.group_admin">
                             <group>
                                 <group string="Sending">

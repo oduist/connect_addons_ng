@@ -1,0 +1,118 @@
+"""HTTP fixtures for the real Twilio SDK. No live credentials, requests or senders."""
+
+import re
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from .common import fixture_number, response
+
+ACCOUNT = 'AC' + '1' * 32
+OTHER = 'AC' + '2' * 32
+PREFIX = '/2010-04-01/Accounts/' + ACCOUNT
+SERVICE = 'MG' + uuid4().hex
+PN = 'PN' + uuid4().hex
+SC = 'SC' + uuid4().hex
+XE = 'XE' + uuid4().hex
+AI = 'AI' + uuid4().hex
+DEST = 'AI' + uuid4().hex
+PHONE = fixture_number(61)
+WA = 'whatsapp:' + fixture_number(62)
+KINDS = {
+    'PhoneNumbers': ('phone_numbers', PN, {'phone_number': PHONE, 'capabilities': ['SMS', 'MMS']}),
+    'ShortCodes': ('short_codes', SC, {'short_code': '44220', 'capabilities': ['SMS']}),
+    'ChannelSenders': ('senders', XE, {'sender': WA, 'sender_type': 'WhatsApp'}),
+    'AlphaSenders': ('alpha_senders', AI, {'alpha_sender': 'Connect'}),
+    'DestinationAlphaSenders': ('alpha_senders', DEST, {'alpha_sender': 'Support', 'iso_country_code': 'GB'}),
+}
+
+
+def values(body):
+    return {re.sub('([A-Z])', r'_\1', key).lower().lstrip('_'):
+            {'true': True, 'false': False}.get(str(val), val) for key, val in body.items()}
+
+
+def missing():
+    return response({'code': 20404, 'message': 'Missing'}, 404)
+
+
+class ServiceHTTP:
+    def __init__(self):
+        self.calls = []
+        self.failure = None
+        self.service = {
+            'sid': SERVICE, 'account_sid': ACCOUNT, 'friendly_name': 'Customer care',
+            'usecase': 'notifications', 'area_code_geomatch': True, 'smart_encoding': False,
+            'sticky_sender': True, 'validity_period': 36000, 'mms_converter': False,
+            'inbound_request_url': 'https://other.example.org/path?hidden=value',
+            'inbound_method': 'GET', 'fallback_method': 'GET', 'fallback_url': None,
+            'status_callback': 'https://other.example.org/path?key=private',
+            'use_inbound_webhook_on_number': True, 'us_app_to_person_registered': False,
+        }
+        self.short = {'sid': SC, 'short_code': '44220', 'friendly_name': 'Orders',
+                      'account_sid': ACCOUNT, 'sms_url': 'https://legacy.example.org/sms?private', 'sms_method': 'GET'}
+        self.phone = {'sid': PN, 'phone_number': PHONE, 'account_sid': ACCOUNT,
+                      'capabilities': {'SMS': True, 'MMS': True}, 'sms_url': 'https://legacy.example.org/phone'}
+        self.members = {}
+        for path, (_, sid, data) in KINDS.items():
+            parent = 'messaging_service_sid' if path == 'ChannelSenders' else 'service_sid'
+            self.members[path] = dict(data, sid=sid, account_sid=ACCOUNT, **{parent: SERVICE})
+        self.pool = set(KINDS)
+        self.other_owner = False
+
+    @property
+    def changes(self):
+        return [(method, path, body) for method, path, body, _ in self.calls if method != 'GET']
+
+    def __call__(self, method, url, **kwargs):
+        path = urlsplit(url).path
+        body, params = kwargs.get('data') or {}, kwargs.get('params') or {}
+        self.calls.append((method, path, body, params))
+        if path == self.failure:
+            return response({'code': 20403, 'message': 'private response text'}, 403)
+        if path == '/v1/Services':
+            if method == 'POST':
+                self.service.update(values(body))
+                return response(self.service, 201)
+            rows = [self.service]
+            if params.get('SenderSidQuery'):
+                sid = params['SenderSidQuery']
+                rows = [self.service] if self.other_owner or any(
+                    self.members[key]['sid'] == sid for key in self.pool) else []
+            if params.get('FriendlyNameQuery'):
+                rows = [r for r in rows if params['FriendlyNameQuery'].lower() in r['friendly_name'].lower()]
+            return response({'services': rows, 'meta': {'next_page_url': None}})
+        if path == '/v1/Services/' + SERVICE:
+            if method == 'DELETE':
+                return response(status=204)
+            if method == 'POST':
+                self.service.update(values(body))
+            return response(self.service)
+        if path == PREFIX + '/SMS/ShortCodes.json':
+            return response({'short_codes': [self.short], 'next_page_uri': None})
+        if path == PREFIX + '/SMS/ShortCodes/' + SC + '.json':
+            if method == 'POST':
+                self.short.update(values(body))
+            return response(self.short)
+        if path == PREFIX + '/IncomingPhoneNumbers/' + PN + '.json':
+            return response(self.phone)
+        if path == '/v2/Channels/Senders/' + XE:
+            return response({'sid': XE, 'sender_id': WA, 'status': 'ONLINE'})
+        if path == '/v1/LinkShortening/MessagingServices/' + SERVICE + '/Domain':
+            return missing()
+        if path.startswith('/v1/Services/' + SERVICE + '/'):
+            key, _, sid = path.split('/', 4)[4].partition('/')
+            member = self.members[key]
+            if sid:
+                if sid != member['sid'] or key not in self.pool:
+                    return missing()
+                if method == 'DELETE':
+                    self.pool.remove(key)
+                    return response(status=204)
+                return response(member)
+            if method == 'POST':
+                self.pool.add(key)
+                if body.get('AlphaSender'):
+                    member.update(alpha_sender=body['AlphaSender'], iso_country_code=body.get('IsoCountryCode'))
+                return response(member, 201)
+            return response({KINDS[key][0]: [member] if key in self.pool else [], 'meta': {'next_page_url': None}})
+        raise AssertionError((method, path))
