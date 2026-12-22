@@ -24,11 +24,11 @@
                     <div class="o_tnx_panel">
                         <div class="o_tnx_identity">
                             <i class="fa fa-headphones" aria-hidden="true"/>
-                            <strong>Call us</strong>
+                            <strong t-translation="on">Call us</strong>
                         </div>
                         <div class="o_tnx_status">Use your microphone to talk with us.</div>
                         <button class="o_tnx_start" type="button" tabindex="-1">
-                            <i class="fa fa-phone" aria-hidden="true"/>Start call
+                            <i class="fa fa-phone" aria-hidden="true" t-translation="off"/>Start call
                         </button>
                     </div>
                 </div>
