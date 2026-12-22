@@ -2,14 +2,15 @@ name: Connect NG documentation
 
 on:
   pull_request:
-    paths: &inputs
+    paths:
       # The home page counts source files as well as importing module guides.
       - "connect*/**"
       - "portal/**"
+      - "docs/changelog.md"
       - ".github/workflows/connect-portal.yml"
   push:
     branches: ["19.0", "telnyx-refactoring"]
-    paths: *inputs
+    # Every commit on the release branch appears in the engineering history.
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -32,7 +35,7 @@ jobs:
       - run: node --test connect_book/tests/*.mjs
       - run: npm ci
         working-directory: portal
-      - run: node --test source-stats.test.mjs
+      - run: node --test source-stats.test.mjs history.test.mjs
         working-directory: portal
       - run: npm run build
         working-directory: portal

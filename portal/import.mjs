@@ -1,3 +1,4 @@
+import {readHistory, timeline} from './history.mjs';
 import {readFileSync, readdirSync, mkdirSync, writeFileSync, copyFileSync, rmSync, existsSync} from 'node:fs';
 import {posix as path} from 'node:path';
 import {parse} from 'yaml';
@@ -106,8 +107,8 @@ function blocks(lines) {
   return result.join('\n');
 }
 
-function content(mod, page) {
-  const dir = '../' + mod.name + '/docs/';
+function content(name, page) {
+  const dir = path.join('..', name, 'docs/');
   const text = read(dir + page.file).replaceAll('\r\n', '\n')
     .replace(/^---\n.*?\n---\n/s, '').replace(/^\s*# [^\n]*\n/, '');
   const md = blocks(text.split('\n'));
@@ -122,7 +123,7 @@ function content(mod, page) {
   }).replace(/!\[([^\]]*)\]\(([\w./-]+\.(?:png|jpe?g|gif|webp))\)/gi, (_, alt, file) => {
     const src = path.join(path.dirname(page.file), file);
     if (src.startsWith('../') || file.startsWith('/')) throw Error('Invalid image ' + file);
-    const url = '/assets/' + mod.name + '/' + src;
+    const url = '/assets/' + name + '/' + src;
     mkdirSync(path.dirname('public' + url), {recursive: true});
     copyFileSync(dir + src, 'public' + url);
     return '![' + alt + '](' + url + ')';
@@ -145,6 +146,8 @@ function page(slug, title, md) {
   files.push('{type:"page",path:' + json(file) + ',data:{title:' + json(title) +
     ',body:' + id + '.default,toc:' + id + '.toc,structuredData:' + id + '.structuredData}}');
 }
+const history = readHistory();
+const directory = [];
 const roots = modules.filter(m => m.folder === m.root);
 
 for (const mod of modules) {
@@ -159,16 +162,31 @@ for (const mod of modules) {
       title: role === 'user' ? 'User Guide' : 'Admin Guide',
       defaultOpen: true, pages: docs.map(d => d.slug),
     });
-    for (const doc of docs) page(doc.route, doc.label, content(mod, doc));
+    for (const doc of docs) page(doc.route, doc.label, content(mod.name, doc));
   }
   if (children.length) {
     order.push('integrations');
     meta(mod.folder + '/integrations', {title: 'Integrations', pages: ['...']});
   }
   if (!roots.some(r => r.root === mod.root)) throw Error('Missing parent for ' + mod.name);
+  const slug = mod.folder + '/changelog';
+  const url = '/' + slug + '/';
+  order.push('changelog');
+  routes.set(slug, url);
+  directory.push('- [' + mod.title + '](' + url + ')');
+  page(slug, mod.title + ' changelog', '[All changes](/changelog/) · [Open guide](' +
+    mod.pages[0].url + ')\n\n' + timeline(history, mod.name));
   meta(mod.folder, {title: mod.title, root: isRoot, pages: order});
 
 }
+routes.set('changelog.md', '/changelog/');
+routes.set('highlights.md', '/highlights/');
+page('changelog', 'Changelog', [
+  'Engineering history of the 19.0 branch. [Monthly highlights](/highlights/)',
+  '<details>\n<summary>Browse by module</summary>\n\n' + directory.sort().join('\n') + '\n\n</details>',
+  timeline(history),
+].join('\n\n'));
+page('highlights', 'Monthly highlights', content('', {file: 'changelog.md', source: 'changelog.md'}));
 output('generated/elements.json', json(elements(modules.filter(m => !m.embedded))));
 output('generated/source.js', imports.join('\n') +
   '\nexport const source = loader({baseUrl:"/",source:{files:[' + files.join(',\n') + ']}});\n');
