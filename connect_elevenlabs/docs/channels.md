@@ -6,6 +6,11 @@ Open the linked agent's **Channels** tab. Select Phone or WhatsApp and
 load the inventory. Copy the provider's number ID, choose messaging options
 if applicable, then explicitly assign it. Detach an existing assignment on
 its owner first. Register SIP identifiers on the SIP tab.
+Enter the signaling IP networks allowed to reach this agent. An empty
+list or a network covering all addresses requires **Allow SIP from any
+address**. Keep it off for a restricted trunk. Manage trunks that use
+SIP credentials in ElevenLabs. The Odoo form preserves the existing
+caller filter, media encryption and header mappings when changing IPs.
 
 With the Twilio bridge, **Twilio ingress** defaults to SIP. Alternatively,
 **Register call** asks ElevenLabs for TwiML for the authenticated call and
@@ -33,12 +38,17 @@ ID, the channel and the permitted recipients. Use Campaign Manager for
 new lists and Single contact for one SIP, Twilio, Exotel or WhatsApp
 request. WhatsApp needs an approved template and language. Single messages
 can take a JSON object with a `components` array. Use the same time zone
-for a whole campaign.
+for a whole campaign and set it on each recipient. Campaign Manager
+uses the selected agent branch and environment. Single requests use
+the provider's default agent routing.
 
 ## Launch and follow up
 
 Preview recipients, local hours, schedule and retry limits. Launch only
 after review. The minute job checks permissions again at dispatch.
+It also verifies the number with ElevenLabs. An expired WhatsApp token,
+a missing outbound SIP trunk or a sender assigned to another agent blocks
+the request. Resume requires the original recipients and consent details.
 **Edit schedule** returns unsubmitted work to draft. For an active
 campaign use Pause, Resume, Stop or Suppress recipient. Blocking a contact
 in Odoo alone cannot withdraw a request already sent to the provider.
@@ -51,3 +61,9 @@ A single contact with an uncertain result is never retried automatically.
 Use **Import existing batches** to track or cancel legacy Batch Calling
 jobs. To reschedule an already submitted job, stop it, verify completion
 and create a fresh reviewed draft for eligible recipients only.
+
+On a finished legacy batch, **Draft retry for failed contacts** selects
+failed recipients with one unambiguous phone match and current permission.
+Numbers with any other result in the batch are excluded. Check the
+recipients, sender, time zone and calling policy in the new Campaign
+Manager draft before previewing it. This action never places a call.

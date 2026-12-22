@@ -26,6 +26,8 @@ class TestOutbound(TransactionCase):
             'start_hour': 0, 'end_hour': 24, 'weekdays': '0,1,2,3,4,5,6', 'sender_id': 'sender', 'tz': 'UTC',
         })
         self.client = Mock()
+        self.sender = {'phone_number_id': 'sender', 'provider': 'sip_trunk',
+                       'outbound_trunk': {'has_outbound_trunk': True}}
         factory = patch.object(type(settings), '_elevenlabs_api', return_value=self.client)
         factory.start()
         self.addCleanup(factory.stop)
@@ -43,19 +45,22 @@ class TestOutbound(TransactionCase):
 
     def test_ambiguous_submission_reuses_provider_key(self):
         self.client.request.side_effect = [
+            self.sender,
             ProviderError('submit_campaign'),
-            {'created': False, 'campaign': {'campaign_id': 'campaign1', 'status': 'active'}},
+            self.sender,
+            {'created': False, 'campaign': {'campaign_id': 'campaign1', 'agent_id': self.agent.agent_uid,
+                                            'status': 'active'}},
         ]
         self.campaign.action_preview()
         self.campaign.action_queue()
         self.campaign._cron_dispatch()
         self.assertEqual(self.campaign.state, 'unknown')
         self.campaign._cron_dispatch()
-        self.assertEqual(self.client.request.call_count, 1)
+        self.assertEqual(self.client.request.call_count, 2)
         self.campaign.action_reconcile()
         self.campaign._cron_dispatch()
         self.assertEqual(self.campaign.remote_uid, 'campaign1')
-        first, second = self.client.request.call_args_list
+        first, second = self.client.request.call_args_list[1::2]
         self.assertEqual(first, second)
         self.assertTrue(first.kwargs['body']['idempotency_key'])
         prepare(*first.args, **first.kwargs)
@@ -98,17 +103,19 @@ class TestOutbound(TransactionCase):
         self.campaign.mode = 'single'
         self.campaign.action_preview()
         self.campaign.action_queue()
-        self.client.request.side_effect = ProviderError('handle_sip_trunk_outbound_call')
+        self.client.request.side_effect = [self.sender, ProviderError('handle_sip_trunk_outbound_call')]
         self.campaign._cron_dispatch()
         self.assertEqual(self.campaign.state, 'unknown')
         with self.assertRaises(ValidationError):
             self.campaign.action_reconcile()
         self.campaign._cron_dispatch()
-        self.client.request.assert_called_once()
+        self.assertEqual(self.client.request.call_count, 2)
 
     def test_refresh_matches_recipients_by_returned_id(self):
         self.campaign.write({'state': 'active', 'remote_uid': 'c1'})
-        self.client.request.return_value = {'agent_id': self.agent.agent_uid, 'status': 'completed'}
+        self.env['connect.settings'].sudo()._elevenlabs_owned('campaign', 'c1', add=True)
+        self.client.request.return_value = {'campaign_id': 'c1', 'agent_id': self.agent.agent_uid,
+                                            'status': 'completed'}
         self.client.pages.side_effect = [
             [{'lead_id': 'l1', 'recipient_id': str(self.partner.id)}],
             [{'lead_id': 'l1', 'conversation_id': 'conversation1'}],
@@ -135,10 +142,92 @@ class TestOutbound(TransactionCase):
 
     def test_phone_number_cannot_be_taken_from_other_agent(self):
         self.agent.channel_number_id = 'pn1'
-        self.client.request.return_value = {'assigned_agent': {'agent_id': 'someone_else'}}
+        self.client.request.return_value = {'phone_number_id': 'pn1', 'assigned_agent': {'agent_id': 'someone_else'}}
         with self.assertRaises(ValidationError):
             self.agent.action_assign_channel()
         self.client.request.assert_called_once_with('get_phone_number_route', {'phone_number_id': 'pn1'})
+
+    def test_campaign_state_cannot_be_forged_in_defaults(self):
+        manager = new_test_user(self.env, login='el_outbound_admin', groups='connect.group_admin')
+        model = self.env['connect.elevenlabs_campaign'].with_user(manager)
+        values = {'name': 'New', 'agent': self.agent.id, 'sender_id': 'sender'}
+        for key in ('state', 'remote_uid', 'idempotency_key', 'reviewed', 'mode'):
+            with self.assertRaises(ValidationError):
+                model.with_context(**{'default_' + key: 'batch'}).create(values)
+        draft = model.create(values)
+        self.assertEqual(draft.state, 'draft')
+        self.assertNotEqual(draft.copy().idempotency_key, draft.idempotency_key)
+        with self.assertRaises(ValidationError):
+            draft.write({'mode': 'batch'})
+        with self.assertRaises(ValidationError):
+            draft.write({'state': 'active'})
+
+    def test_number_verified_before_submission(self):
+        self.campaign.action_preview()
+        self.campaign.action_queue()
+        self.client.request.return_value = dict(self.sender, assigned_agent={'agent_id': 'foreign'})
+        self.campaign._cron_dispatch()
+        self.assertEqual(self.campaign.state, 'failed')
+        self.client.request.assert_called_once_with('get_phone_number_route', {'phone_number_id': 'sender'})
+        self.client.request.return_value = dict(self.sender, outbound_trunk=None)
+        with self.assertRaises(ValidationError):
+            self.campaign._check_sender(self.client)
+        self.campaign.channel = 'wa_message'
+        self.client.request.return_value = {'phone_number_id': 'sender', 'is_token_expired': True}
+        with self.assertRaises(ValidationError):
+            self.campaign._check_sender(self.client)
+
+    def test_cannot_resume_after_recipient_change_or_control_foreign_campaign(self):
+        self.campaign.action_preview()
+        self.campaign.write({'remote_uid': 'paused', 'state': 'paused'})
+        with self.assertRaises(ValidationError):
+            self.campaign.action_stop()
+        self.client.request.assert_not_called()
+        self.env['connect.settings'].sudo()._elevenlabs_owned('campaign', 'paused', add=True)
+        self.client.request.return_value = {'campaign_id': 'paused', 'agent_id': self.agent.agent_uid,
+                                            'status': 'paused'}
+        self.partner.phone = '+12125550113'
+        with self.assertRaises(ValidationError):
+            self.campaign.action_resume()
+        self.client.request.assert_called_once_with('get_campaign', {'campaign_id': 'paused'})
+
+    def test_legacy_retries_are_reviewed_drafts(self):
+        self.campaign.write({'mode': 'batch', 'state': 'done', 'remote_uid': 'batch'})
+        self.client.request.return_value = {
+            'id': 'batch', 'agent_id': self.agent.agent_uid, 'status': 'completed',
+            'phone_number_id': 'sender', 'timezone': 'UTC',
+            'recipients': [{'phone_number': self.partner.phone, 'status': 'failed'},
+                           {'phone_number': '+12125550113', 'status': 'failed'},
+                           {'phone_number': '+12125550114', 'status': 'completed'}],
+        }
+        action = self.campaign.action_batch_retry_draft()
+        draft = self.campaign.browse(action['res_id'])
+        self.assertEqual((draft.mode, draft.state, draft.partner_ids), ('campaign', 'draft', self.partner))
+        self.assertNotEqual(draft.idempotency_key, self.campaign.idempotency_key)
+        self.client.request.assert_called_once_with('get_batch_call', {'batch_id': 'batch'})
+        self.partner.elevenlabs_consent = 'blocked'
+        with self.assertRaises(ValidationError):
+            self.campaign.action_batch_retry_draft()
+
+    def test_sip_registration_checks_identity_and_preserves_filters(self):
+        self.agent.el_inbound_allowed_ips = ''
+        with self.assertRaises(ValidationError):
+            self.agent.action_register_sip()
+        self.client.request.assert_not_called()
+        self.agent.write({'el_inbound_allowed_ips': '192.0.2.0/24', 'el_virtual_number_uid': 'sender'})
+        number = dict(self.sender, phone_number=self.agent.agent_uid, assigned_agent={'agent_id': 'other'})
+        self.client.request.return_value = number
+        with self.assertRaises(ValidationError):
+            self.agent.action_register_sip()
+        self.client.request.assert_called_once()
+        number.update(assigned_agent={'agent_id': self.agent.agent_uid},
+                      inbound_trunk={'allowed_numbers': ['+12125550112'], 'media_encryption': 'required'})
+        self.agent.action_register_sip()
+        self.assertEqual(self.client.request.call_args.kwargs['body'], {'inbound_trunk_config': {
+            'allowed_addresses': ['192.0.2.0/24'], **number['inbound_trunk']}})
+        number['inbound_trunk']['has_auth_credentials'] = True
+        with self.assertRaises(ValidationError):
+            self.agent.action_register_sip()
 
     def test_voice_returns_only_signed_provider_link(self):
         url = 'wss://api.elevenlabs.io/v1/convai/conversation?token=short'

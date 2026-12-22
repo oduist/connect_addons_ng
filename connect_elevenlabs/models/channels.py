@@ -64,8 +64,12 @@ class AgentChannels(models.Model):
                             enable_audio_message_response=self.channel_voice_replies,
                             enable_typing_indicator=self.channel_typing)
             operation = 'update_whatsapp_account'
+        if remote.get('phone_number_id') != self.channel_number_id:
+            raise ValidationError('The provider returned an unexpected phone number.')
         if previous and previous != self.agent_uid:
             raise ValidationError('This number belongs to another agent. Detach it there first.')
+        if detach and not previous:
+            return notice('The number is already detached.')
         client.request(operation, path, body=body)
         return notice('Channel assignment updated.')
 

@@ -51,6 +51,8 @@
                     <button name="action_reschedule" type="object" string="Edit schedule"
                             invisible="state not in ['review','queued'] or sent_at"/>
                     <button name="action_refresh" type="object" string="Refresh" invisible="not remote_uid or mode == 'single'"/>
+                    <button name="action_batch_retry_draft" type="object" string="Draft retry for failed contacts"
+                            invisible="mode != 'batch' or state not in ['done','failed']"/>
                     <button name="action_pause" type="object" string="Pause" invisible="state != 'active' or mode != 'campaign'"
                             confirm="Pause this campaign?"/>
                     <button name="action_resume" type="object" string="Resume" invisible="state != 'paused' or mode != 'campaign'"
@@ -97,6 +99,7 @@
                     <notebook>
                         <page string="Recipients" invisible="mode == 'batch'">
                             <p>Verify the permitted channel and consent reference in each contact's ElevenLabs tab.</p>
+                            <p invisible="mode != 'single'">Single calls and messages use the provider's default agent routing.</p>
                             <field name="partner_ids" nolabel="1" readonly="state not in ['draft','review']">
                                 <list>
                                     <field name="display_name"/>

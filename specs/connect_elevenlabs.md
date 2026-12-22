@@ -218,7 +218,11 @@ explicit actions. Version and test metadata on agents is admin-only.
 ## Channels and campaign safety
 
 Agent channels list v2 phone numbers and WhatsApp accounts. Explicit
-assignment refuses a number assigned elsewhere. The Twilio bridge defaults
+assignment refuses a number assigned elsewhere. SIP updates require a
+matching identifier, provider and assignment or an unassigned number
+created in this database. An unrestricted source range requires explicit
+opt-in. Authenticated trunks retain their provider-side configuration.
+The Twilio bridge defaults
 to the existing SIP route and accepts opt-in register-call TwiML only for
 a known channel. Browser chat sessions bind the agent and conversation to
 an authenticated Odoo session. For voice, Odoo returns only a short-lived
@@ -228,11 +232,16 @@ interruptions in the client. No permanent API key reaches JavaScript.
 The admin-only connect.elevenlabs_campaign model uses company-scoped
 recipients and opt-in fields on res.partner. Review, queue and dispatch
 validate the effective channel, scheduling window, duplicates and consent.
+Server-controlled state and idempotency keys cannot be supplied by a
+client, including through default context values. Dispatch and resume
+also verify the sender, agent and reviewed contact details.
 The scheduled worker commits a claim before the network call. Campaign
 Manager can resubmit the same immutable payload with its original key.
 Other ambiguous attempts remain unknown. Refresh matches leads via
 recipient_id and links conversation IDs to partners. Legacy batches are
-imported, refreshed and cancelled in place. Single contact supports SIP,
+imported, refreshed and cancelled in place. Failed batch recipients with
+unique, consented phone matches can be copied into a reviewed draft.
+The legacy retry endpoint cannot filter opt-outs. Single contact supports SIP,
 Twilio, Exotel and WhatsApp voice and template messages.
 
 ## Scribe and IVR

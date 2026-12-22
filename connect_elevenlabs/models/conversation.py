@@ -243,7 +243,7 @@ class Conversation(models.Model):
 
     def _purge(self):
         for rec in self:
-            rec.attachment_ids.filtered(lambda att: att.res_model == self._name and att.res_id == rec.id).unlink()
+            rec.attachment_ids.filtered(lambda att, uid=rec.id: att.res_model == self._name and att.res_id == uid).unlink()
             if rec.recording and rec.recording.sid == rec.uid:
                 rec.recording.write({'elevenlabs_transcript': False, 'elevenlabs_summary': False,
                                      'elevenlabs_media_file': False})

@@ -187,7 +187,7 @@ class Call(models.Model):
         # Make one query to get all records.
         recordings = self.env['connect.recording'].search([('call', 'in', [k.id for k in self])])
         for rec in self:
-            recording = recordings.filtered(lambda x: x.call.id == rec.id and x.elevenlabs_transcript)
+            recording = recordings.filtered(lambda x, uid=rec.id: x.call.id == uid and x.elevenlabs_transcript)
             if recording:
                 rec.elevenlabs_transcript = recording[0].elevenlabs_transcript
                 rec.elevenlabs_recording_widget = recording[0].elevenlabs_recording_widget

@@ -95,12 +95,13 @@
                                 <group>
                                     <field name="el_virtual_number_uid" readonly="1"/>
                                     <button name="action_register_sip" type="object" invisible="not agent_uid"
-                                            string="Register or update SIP" confirm="Apply the SIP allowlist? Empty means all sources."/>
+                                            string="Register or update SIP" confirm="Apply this agent's SIP source restrictions?"/>
                                 </group>
                                 <group>
                                     <field name="el_inbound_allowed_ips"
                                            widget="text"
                                            placeholder="One IP/CIDR per line, e.g.&#10;54.172.60.0/23"/>
+                                    <field name="el_allow_any_source"/>
                                 </group>
                             </group>
                         </page>

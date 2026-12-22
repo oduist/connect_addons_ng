@@ -124,8 +124,9 @@ class ElevenlabsAgent(models.Model):
         string="Inbound Allowed IPs",
         help="Comma- or newline-separated IP/CIDR list ElevenLabs will accept "
              "SIP INVITEs from. "
-             "Empty allows all sources.",
+             "Leave empty only when explicitly allowing all sources.",
     )
+    el_allow_any_source = fields.Boolean(string="Allow SIP from any address", copy=False, groups="connect.group_admin")
     template = fields.Many2one("connect.elevenlabs_agent_template", ondelete="set null")
     transfer_to_agent = fields.One2many("connect.elevenlabs_agent_transfer", "agent")
     has_transfer_tool = fields.Boolean(compute="_compute_has_transfer_tool")
@@ -226,21 +227,37 @@ class ElevenlabsAgent(models.Model):
         """Create and assign the SIP identifier together. Never adopt a conflicting number."""
         self.ensure_one()
         settings = self.env["connect.settings"]
-        client = settings._elevenlabs_api()
-        if not self.agent_uid:
-            raise ValidationError("Publish or import this agent first.")
+        client = self._channel_client()
         try:
             addresses = [str(ipaddress.ip_network(ip.strip(), strict=False))
                          for ip in (self.el_inbound_allowed_ips or "").replace("\n", ",").split(",")
                          if ip.strip()]
         except ValueError:
             raise ValidationError("Provide valid IP addresses or CIDR networks.") from None
-        values = {"agent_id": self.agent_uid, "inbound_trunk_config": {"allowed_addresses": addresses or None}}
+        if (not addresses or any(ipaddress.ip_network(addr).prefixlen == 0 for addr in addresses)) and not self.el_allow_any_source:
+            raise ValidationError("Set allowed SIP addresses or explicitly allow all sources.")
+        inbound = {"allowed_addresses": addresses or None}
+        values = {"agent_id": self.agent_uid, "inbound_trunk_config": inbound}
         if self.el_virtual_number_uid:
-            client.request("update_phone_number_route", {"phone_number_id": self.el_virtual_number_uid}, body=values)
+            path = {"phone_number_id": self.el_virtual_number_uid}
+            number = client.request("get_phone_number_route", path)
+            owner = (number.get("assigned_agent") or {}).get("agent_id")
+            if (number.get("provider") != "sip_trunk" or number.get("phone_number") != self.agent_uid
+                    or number.get("phone_number_id") != self.el_virtual_number_uid
+                    or (owner != self.agent_uid and (owner or not settings._elevenlabs_owned("phone", self.el_virtual_number_uid)))):
+                raise ValidationError("The SIP identifier does not belong to this agent.")
+            current = number.get("inbound_trunk") or {}
+            if current.get("has_auth_credentials"):
+                raise ValidationError("Manage the authenticated SIP trunk in ElevenLabs to preserve its credentials.")
+            for key in ("allowed_numbers", "media_encryption", "remote_domains", "attributes_to_headers", "wait_for_ack"):
+                if key in current:
+                    inbound[key] = current[key]
+            client.request("update_phone_number_route", path, body={"inbound_trunk_config": inbound} if owner else values)
         else:
             result = client.request("create_phone_number_route", body=dict(
                 values, provider="sip_trunk", phone_number=self.agent_uid, label="Connect " + self.name))
+            if not result.get("phone_number_id"):
+                raise ValidationError("Check the registered SIP identifier in ElevenLabs before retrying.")
             self.el_virtual_number_uid = result["phone_number_id"]
             settings._elevenlabs_owned("phone", self.el_virtual_number_uid, add=True)
         return notice("SIP routing updated.")

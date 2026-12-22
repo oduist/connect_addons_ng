@@ -2,7 +2,7 @@
 
 import logging
 
-from odoo import models, fields, release, api
+from odoo import models, fields
 
 logger = logging.getLogger(__name__)
 

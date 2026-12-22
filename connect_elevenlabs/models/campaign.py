@@ -98,19 +98,31 @@ class Campaign(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         self.env['connect.settings']._check_elevenlabs_admin()
-        if not self.env.su and any(set(values) - DRAFT_FIELDS - {'suppress_partner'} for values in vals_list):
-            raise ValidationError('Create campaigns as local drafts.')
+        if not self.env.su:
+            protected = self._fields.keys() - DRAFT_FIELDS - {'suppress_partner'}
+            if any('default_' + key in self.env.context for key in protected) or any(
+                protected.intersection(values) or values.get('mode', self.env.context.get('default_mode')) == 'batch'
+                for values in vals_list
+            ):
+                raise ValidationError('Create campaigns as local drafts. Use Import existing batches for Batch Calling.')
         return super().create(vals_list)
 
     def write(self, vals):
         if not self.env.su:
-            if vals.keys() - DRAFT_FIELDS - {'suppress_partner'}:
+            if vals.keys() - DRAFT_FIELDS - {'suppress_partner'} or vals.get('mode') == 'batch':
                 raise ValidationError('Use the campaign actions to update delivery status.')
             if DRAFT_FIELDS & vals.keys():
                 if any(c.state not in ('draft', 'review') for c in self):
                     raise ValidationError('Copy a submitted campaign to start a new draft.')
                 vals = dict(vals, reviewed=False, preview=False, state='draft')
         return super().write(vals)
+
+    def copy_data(self, default=None):
+        copies = super().copy_data(default)
+        for values in copies:
+            if values.get('mode') == 'batch':
+                values['mode'] = 'campaign'
+        return copies
 
     def _lock(self):
         self.ensure_one()
@@ -142,7 +154,7 @@ class Campaign(models.Model):
             if number in numbers:
                 raise ValidationError('Multiple contacts use the same phone number.')
             numbers.add(number)
-            if partner.tz and partner.tz != self.tz:
+            if not partner.tz or partner.tz != self.tz:
                 raise ValidationError('Group contacts by time zone before placing a call.')
             row = {'id': str(partner.id), 'conversation_initiation_client_data': {
                 'dynamic_variables': {'greeting': partner.name or '', 'partner_name': partner.name or ''},
@@ -160,6 +172,8 @@ class Campaign(models.Model):
         when = max(self.scheduled_at or now, now)
         if not self.agent.agent_uid or not self.sender_id or self.mode == 'batch':
             raise ValidationError('Select a linked agent and an ElevenLabs sender. New batches use Campaign Manager.')
+        if self.channel != 'wa_message' and self.agent.text_only:
+            raise ValidationError('This agent accepts text only.')
         if not 1 <= self.concurrency <= self.limit or not 1 <= self.max_calls <= 30 or self.delay_minutes < 1:
             raise ValidationError('Check concurrency, retry interval and the 1–30 attempt limit.')
         if self.channel != 'phone' and not (self.template_name and self.template_language):
@@ -194,6 +208,8 @@ class Campaign(models.Model):
         }
         if self.agent.branch_id:
             body['branch_id'] = self.agent.branch_id
+        if self.agent.session_environment:
+            body['environment'] = self.agent.session_environment
         if self.channel == 'phone':
             body['channel_config'] = {'channel': 'phone', 'agent_phone_number_id': self.sender_id}
         else:
@@ -217,7 +233,32 @@ class Campaign(models.Model):
 
     def _fingerprint(self, operation, body):
         return digest([operation, body, str(self.scheduled_at), self.tz, self.weekdays, self.start_hour, self.end_hour,
-                       self.agent.agent_uid, self.agent.version_id, self.partner_ids.ids])
+                       self.agent.agent_uid, self.agent.version_id, self.company_id.id,
+                       [(p.id, p.elevenlabs_consent_evidence, str(p.elevenlabs_consent_until))
+                        for p in self.with_context(active_test=False).partner_ids.sorted('id')]])
+
+    def _check_sender(self, client):
+        path = {'phone_number_id': self.sender_id}
+        if self.channel == 'phone':
+            data = client.request('get_phone_number_route', path)
+            assigned = (data.get('assigned_agent') or {}).get('agent_id')
+            provider = data.get('provider')
+            expected = 'sip_trunk' if self.provider == 'sip' else self.provider
+            if self.mode == 'single' and provider != expected:
+                raise ValidationError('The selected provider does not match the outbound number.')
+            if data.get('supports_outbound') is False or (
+                provider == 'sip_trunk' and not (
+                    data.get('outbound_trunk') or data.get('provider_config') or {}
+                ).get('has_outbound_trunk')
+            ):
+                raise ValidationError('Configure outbound calling for this number first.')
+        else:
+            data = client.request('get_whatsapp_account', path)
+            assigned = data.get('assigned_agent_id')
+            if data.get('is_token_expired') or (self.channel == 'wa_message' and not data.get('enable_messaging', True)):
+                raise ValidationError('Check the WhatsApp token and messaging settings.')
+        if data.get('phone_number_id') != self.sender_id or assigned and assigned != self.agent.agent_uid:
+            raise ValidationError('The returned number or its assigned agent does not match this campaign.')
 
     def action_preview(self):
         self._lock()
@@ -259,26 +300,34 @@ class Campaign(models.Model):
         self.ensure_one()
         if self.state != 'sending':
             return
+        submitted = False
         try:
             operation, body = self._submission()
             if self._fingerprint(operation, body) != self.reviewed:
                 raise ValidationError('Recipients or configuration changed. Review a new draft.')
-            result = self.env['connect.settings']._elevenlabs_api().request(operation, body=body)
+            client = self.env['connect.settings']._elevenlabs_api()
+            self._check_sender(client)
+            submitted = True
+            result = client.request(operation, body=body)
             if self.mode == 'campaign':
                 campaign = result['campaign']
+                if campaign.get('agent_id') != self.agent.agent_uid or not campaign.get('campaign_id'):
+                    raise ValueError('Unexpected campaign')
                 self.remote_uid = campaign['campaign_id']
                 self.env['connect.settings']._elevenlabs_owned('campaign', self.remote_uid, add=True)
                 self._status(campaign)
             elif result.get('success') is False:
                 self.write({'state': 'failed', 'error': 'The provider declined the call.'})
-            else:
+            elif result.get('success') is True or result.get('conversation_id'):
                 self.write({'state': 'done', 'remote_uid': result.get('conversation_id'), 'remote_status': 'submitted'})
                 self._link_conversation(self.remote_uid, self.partner_ids)
+            else:
+                raise ValueError('Missing submission status')
         except ProviderError as error:
-            self.write({'state': 'unknown' if error.uncertain else 'failed', 'error': str(error)})
+            self.write({'state': 'unknown' if submitted and error.uncertain else 'failed', 'error': str(error)})
         except ValidationError as error:
-            self.write({'state': 'failed', 'error': str(error)})
-        except (KeyError, TypeError, ValueError):
+            self.write({'state': 'unknown' if submitted else 'failed', 'error': str(error)})
+        except (KeyError, TypeError, ValueError, AttributeError):
             self.write({'state': 'unknown', 'error': 'Incomplete provider response. Reconcile before resubmitting.'})
 
     @api.model
@@ -334,17 +383,27 @@ class Campaign(models.Model):
         if not rec.purged and rec.agent == self.agent and rec.company_id == self.company_id:
             rec.write({'partner': partner.id, 'campaign_uid': self.remote_uid if self.mode == 'campaign' else False})
 
+    def _remote(self, client):
+        if not self.remote_uid or not self.agent.agent_uid:
+            raise ValidationError('Choose a submitted campaign with a linked agent.')
+        if self.mode == 'batch':
+            data = client.request('get_batch_call', {'batch_id': self.remote_uid})
+            uid = data.get('id')
+        elif self.mode == 'campaign':
+            if not self.env['connect.settings']._elevenlabs_owned('campaign', self.remote_uid):
+                raise ValidationError('This database does not manage the campaign.')
+            data = client.request('get_campaign', {'campaign_id': self.remote_uid})
+            uid = data.get('campaign_id')
+        else:
+            raise ValidationError('Track individual conversations in the conversation journal.')
+        if uid != self.remote_uid or data.get('agent_id') != self.agent.agent_uid:
+            raise ValidationError('Unexpected campaign or agent.')
+        return data
+
     def action_refresh(self):
         self._lock()
         client = self.env['connect.settings']._elevenlabs_api()
-        if self.mode == 'batch':
-            data = client.request('get_batch_call', {'batch_id': self.remote_uid})
-        elif self.mode == 'campaign':
-            data = client.request('get_campaign', {'campaign_id': self.remote_uid})
-        else:
-            raise ValidationError('Track individual conversations in the conversation journal.')
-        if data.get('agent_id') != self.agent.agent_uid:
-            raise ValidationError('Unexpected campaign agent.')
+        data = self._remote(client)
         self._status(data)
         if self.mode == 'campaign':
             path = {'campaign_id': self.remote_uid}
@@ -358,15 +417,18 @@ class Campaign(models.Model):
     def _control(self, action):
         self._lock()
         client = self.env['connect.settings']._elevenlabs_api()
-        if not self.remote_uid or self.mode == 'single':
-            raise ValidationError('Choose a submitted campaign.')
+        remote = self._remote(client)
         if self.mode == 'batch':
             if action != 'stop':
                 raise ValidationError('Batch Calling supports cancellation only.')
             result = client.request('cancel_batch_call', {'batch_id': self.remote_uid})
         else:
             if action == 'resume':
-                self._submission()
+                if remote.get('status') not in ('paused', 'attention') or (
+                    self._fingerprint(*self._submission()) != self.reviewed
+                ):
+                    raise ValidationError('Check the paused campaign. Its reviewed recipients and settings must match.')
+                self._check_sender(client)
             result = client.request(action + '_campaign', {'campaign_id': self.remote_uid})
         self._status(result)
         return notice('Campaign status updated.')
@@ -386,23 +448,70 @@ class Campaign(models.Model):
 
     def action_suppress(self):
         self._lock()
-        if self.mode != 'campaign' or self.suppress_partner not in self.partner_ids:
+        if self.mode != 'campaign' or not self.suppress_partner or self.suppress_partner not in self.partner_ids:
             raise ValidationError('Select a recipient of this campaign.')
         client = self.env['connect.settings']._elevenlabs_api()
+        self._remote(client)
         path = {'campaign_id': self.remote_uid}
         for row in client.pages('list_campaign_leads', 'leads', path=path):
             if row.get('recipient_id') == str(self.suppress_partner.id):
-                client.request('suppress_lead', dict(path, lead_id=row['lead_id']))
+                response = client.request('suppress_lead', dict(path, lead_id=row['lead_id']))
                 self.suppress_partner.elevenlabs_consent = 'blocked'
+                if response.get('has_calls_in_flight'):
+                    return notice('Further contact blocked. This recipient already has a call in progress.', 'warning')
                 return notice('Recipient suppressed and future contact blocked in Odoo.')
         raise ValidationError('No matching campaign lead.')
+
+    def action_batch_retry_draft(self):
+        """Rebuild eligible recipients because retry_batch_call cannot exclude an opt-out."""
+        self._lock()
+        if self.mode != 'batch':
+            raise ValidationError('Choose a completed Batch Calling job.')
+        remote = self._remote(self.env['connect.settings']._elevenlabs_api())
+        if remote.get('status') not in ('failed', 'completed'):
+            raise ValidationError('Wait for a final batch result before preparing retries.')
+        wa = remote.get('whatsapp_params') or {}
+        channel = 'wa_voice' if wa else 'phone'
+        eligible, excluded = {}, set()
+        now = fields.Datetime.now()
+        for item in remote.get('recipients') or []:
+            phone = ('+' + (item.get('whatsapp_user_id') or '').lstrip('+') if wa else item.get('phone_number'))
+            if not phone or phone == '+':
+                continue
+            if item.get('status') != 'failed':
+                excluded.add(phone)
+                continue
+            partner = self.env['connect.call']._elevenlabs_partner(phone, self.company_id)
+            if not partner:
+                continue
+            try:
+                number = partner._elevenlabs_recipient(channel, now, self.company_id)
+            except ValidationError:
+                continue
+            if number == phone:
+                eligible[phone] = partner.id
+        recipients = [value for phone, value in eligible.items() if phone not in excluded]
+        if not recipients:
+            raise ValidationError('No failed recipients with a unique matching contact and active consent.')
+        values = {
+            'name': self.name + ' (retry)', 'agent': self.agent.id, 'channel': channel, 'mode': 'campaign',
+            'sender_id': wa.get('whatsapp_phone_number_id') or remote.get('phone_number_id'),
+            'template_name': wa.get('whatsapp_call_permission_request_template_name'),
+            'template_language': wa.get('whatsapp_call_permission_request_template_language_code') or 'en_US',
+            'partner_ids': [Command.set(recipients)], 'tz': remote.get('timezone') or self.tz,
+        }
+        draft = self.create(values)
+        return {'type': 'ir.actions.act_window', 'name': 'Review failed recipients', 'res_model': self._name,
+                'res_id': draft.id, 'view_mode': 'form', 'target': 'current'}
 
     @api.model
     def action_import_batches(self):
         client = self.env['connect.settings']._elevenlabs_api()
         for row in client.pages('get_workspace_batch_calls', 'batch_calls', cursor='last_doc', token='next_doc'):
+            if not row.get('agent_id') or not row.get('id'):
+                continue
             agent = self.env['connect.elevenlabs_agent'].search([('agent_uid', '=', row.get('agent_id'))], limit=1)
-            if not agent:
+            if not agent or agent.company_id not in self.env.companies:
                 continue
             rec = self.search([('mode', '=', 'batch'), ('remote_uid', '=', row['id'])], limit=1)
             if not rec:
