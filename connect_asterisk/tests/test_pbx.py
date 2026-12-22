@@ -14,6 +14,24 @@ class TestOduistPBX(AsteriskTestCommon):
         self.Ext = self.env['connect.asterisk.exten']
         self.ext = self.Ext.create({'name': 'Alice', 'number': '101', 'user_id': self.connect_user.id})
 
+    def test_selective_recording_policy(self):
+        self.settings.asterisk_managed = True
+        self.assertTrue(self.settings.asterisk_record_by_default)
+        t = self.env['connect.asterisk.trunk'].create(dict(name='QA', host='sip.example.org',
+                                                          recording_policy='always'))
+        self.ext.recording_policy = 'never'
+        self.settings.asterisk_record_by_default = False
+        self.settings.action_pbx_preview()
+        self.assertIn('101 — Never record', self.settings.asterisk_pbx_preview)
+        self.assertIn(f'Provider {t.id} — Record', self.settings.asterisk_pbx_preview)
+        self.settings.action_pbx_apply()
+        snapshot = json.loads(self.settings.asterisk_pbx_revision_id.snapshot)
+        self.assertFalse(snapshot['record_default'])
+        self.assertEqual(snapshot['trunks'][0]['recording'], 'always')
+        self.assertEqual(snapshot['destinations'][0]['recording'], 'never')
+        self.settings.asterisk_recordings_enabled = False
+        self.assertFalse(self.settings._pbx_snapshot()[0]['record'])
+
     def test_explicit_activation_and_restore(self):
         with self.assertRaises(ValidationError):
             self.settings.action_pbx_apply()

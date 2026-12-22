@@ -610,3 +610,17 @@ previous notice and survey before each new inbound schedule decision.
 PBXSupervision events carry Ref, State and EventTime instead of call events.
 Unconfirmed requests expire after two minutes and lost session endings
 after the PBX time limit plus two minutes. See ADR-103.
+
+### Selective recording
+
+The managed snapshot includes record (master), record_default and
+recording (inherit, always or never) on employee and provider entries.
+With exceptions, propagate the selected incoming provider policy
+or the originating phone policy and use the connected PJSIP device's
+own rule. Use Dial's answer subroutine or Queue's member Gosub, including
+the mobile employee override on mobile forwarding. Never wins. Missing
+bindings skip capture. MixMonitor uses the answering leg UID and bridged
+audio only. The managed agent closes this recording on BridgeLeave.
+No AMI system write permission is needed. With no exceptions keep the
+existing root recording behavior. Recordings reach Odoo in both modes
+over the same authenticated upload path.

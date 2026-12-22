@@ -86,6 +86,7 @@ def inbound_routes(snapshot, start, attempt):
     plan = {d.number: d for d in snapshot.destinations}
     lines = []
     owners = {t.id: t.ingress or t.id for t in snapshot.trunks}
+    recording = {t.id: t.recording for t in snapshot.trunks}
     notices = any(r.notice for r in snapshot.routes if r.direction == 'in')
     surveys = any(r.survey for r in snapshot.routes)
     for t in snapshot.trunks:
@@ -102,6 +103,8 @@ def inbound_routes(snapshot, start, attempt):
             if r.match:
                 lines.append('same => n,GotoIf($["x${PBX_DID}"!="x' + r.match + f'"]?skip{i})')
             lines += [f'same => n,Set(PBX_PROVIDER=provider-{r.trunk})']
+            if snapshot.selective:
+                lines += [f'same => n,Set(__PBX_FROM_RECORD={recording[r.trunk]})']
             if notices:
                 lines += ['same => n,Set(__SPYGROUP=)', 'same => n,Set(PBX_MONITOR_OK=0)']
             if surveys:

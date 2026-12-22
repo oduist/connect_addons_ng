@@ -70,6 +70,9 @@ class Mobile(Spec):
         return rule, target
 
 
+Policy = Literal['inherit', 'always', 'never']
+
+
 class Destination(Spec):
     number: Number
     kind: Literal['user', 'queue', 'ivr', 'mailbox', 'conference']
@@ -93,6 +96,7 @@ class Destination(Spec):
     callback: Number | None = None
     supervisor: bool = False
     coachable: bool = False
+    recording: Policy = 'inherit'
     fallback: Number | None = None
     busy: Number | None = None
     unavailable: Number | None = None
@@ -104,6 +108,7 @@ class Destination(Spec):
 
 class Trunk(Spec):
     id: Id
+    recording: Policy = 'inherit'
     host: Host
     source: Host | None = None
     ingress: Id | None = None
@@ -145,12 +150,18 @@ class Snapshot(Spec):
     protocol: Literal[1]
     revision: Id
     record: bool = False
+    record_default: bool = True
     features: Features = Field(default_factory=Features)
     music: Id | None = None
     destinations: list[Destination]
     routes: list[Route] = []
     trunks: list[Trunk] = []
     media: dict[str, str] = {}
+
+    @property
+    def selective(self):
+        return self.record and (not self.record_default or any(
+            item.recording != 'inherit' for item in self.destinations + self.trunks))
 
     @model_validator(mode='after')
     def check_links(self):
@@ -250,6 +261,8 @@ def pjsip(s):
                       *endpoint(p), 'set_var=FORWARD_CONTEXT=pbx',
                       f'call_group={d.pickup_group}', f'pickup_group={d.pickup_group}', 'allow_subscribe=yes',
                       'subscribe_context=from-internal', 'set_var=TRANSFER_CONTEXT=from-internal']
+            if s.selective:
+                lines.append(f'set_var=PBX_DEVICE_RECORD={d.recording}')
     for t in s.trunks:
         name = f'provider-{t.id}'
         server = f'{t.host}:{t.port}'
@@ -257,6 +270,8 @@ def pjsip(s):
                   f'qualify_frequency={t.options.qualify}', *proxy(t),
                   f'[{name}]', 'type=endpoint', f'context=in-{t.ingress or t.id}', f'aors={name}', 'identify_by=ip',
                   *endpoint(t), 'allow_transfer=no', 'redirect_method=user']
+        if s.selective:
+            lines.append(f'set_var=PBX_DEVICE_RECORD={t.recording}')
         if t.login:
             if t.login_from:
                 lines += [f'from_user={t.login}', 'send_pai=yes']
@@ -276,19 +291,20 @@ def jump(number):
     return f'Goto(pbx,{number},1)' if number else 'Hangup()'
 
 
-def queue_call(d, limit, once=False):
+def queue_call(d, limit, once=False, selective=False):
     flags = 't' if d.music or d.announce or d.periodic else 'tr'
     if once:
         flags += 'n'
-    return f'Queue(q{d.number},{flags}b(pbx-trace^s^1)' + '${PBX_QUEUE_RETURN},,,' + str(limit) + ')'
+    gosub = ',,pbx-record' if selective else ''
+    return f'Queue(q{d.number},{flags}b(pbx-trace^s^1)' + '${PBX_QUEUE_RETURN},,,' + str(limit) + gosub + ')'
 
 
-def queue_rounds(d):
+def queue_rounds(d, selective):
     # One Asterisk ringing round per pass. The original total deadline still wins.
     return [f'[rounds-{d.number}]', 'exten => s,1,Set(PBX_END=$[${EPOCH}+${ARG1}])',
             'same => n,Set(PBX_ROUNDS=0)', 'same => n(next),Set(PBX_LEFT=$[${PBX_END}-${EPOCH}])',
             'same => n,GotoIf($[${PBX_LEFT}<=0]?done)',
-            'same => n,' + queue_call(d, '${PBX_LEFT}', once=True),
+            'same => n,' + queue_call(d, '${PBX_LEFT}', once=True, selective=selective),
             'same => n,GotoIf($["${QUEUESTATUS}"!="TIMEOUT"]?done)',
             'same => n,Set(PBX_ROUNDS=$[${PBX_ROUNDS}+1])',
             'same => n,GotoIf($[${PBX_ROUNDS}<' + str(d.rounds) + ']?retry)',
@@ -296,27 +312,29 @@ def queue_rounds(d):
             'same => n(retry),Wait(0.5)', 'same => n,Goto(next)', 'same => n(done),Return()']
 
 
-def attempt(d, users, timeout, revision, cascade=False):
+def attempt(d, users, timeout, snapshot, cascade=False):
     n = d.number
     body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
-        body += [f'Dial({users[n]},{timeout},tb(pbx-trace^s^1)' + '${PBX_TRANSFER}${PBX_DIAL_RETURN})',
+        hook = 'U(pbx-record)' if snapshot.selective else ''
+        body += [f'Dial({users[n]},{timeout},tb(pbx-trace^s^1){hook}' + '${PBX_TRANSFER}${PBX_DIAL_RETURN})',
                  'ExecIf($["${DIALSTATUS}"="ANSWER" & "${PBX_REVIEW}"!=""]?Gosub(pbx-review,s,1))']
     else:
         action = (f'Gosub(rounds-{n},s,1({timeout}))'
-                  if d.rounds and not cascade else queue_call(d, timeout))
-        body += [f'Set(PBX_QUEUE_INFO={revision}-{n})', 'Answer()', f'Set(PBX_QUEUE={n})', action,
+                  if d.rounds and not cascade else queue_call(d, timeout, selective=snapshot.selective))
+        body += [f'Set(PBX_QUEUE_INFO={snapshot.revision}-{n})', 'Answer()', f'Set(PBX_QUEUE={n})', action,
                  'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})',
                  'ExecIf($["${QUEUESTATUS}"="CONTINUE" & "${ABANDONED}"!="TRUE"'
                  ' & "${PBX_REVIEW}"!=""]?Gosub(pbx-review,s,1))']
     return body
 
 
-def mobile_attempt(d, rules):
-    rule, target = d.mobile.resolve(rules)
+def mobile_attempt(d, snapshot):
+    rule, target = d.mobile.resolve(snapshot.routes)
 
     def dial(trunk):
-        return f'Dial(PJSIP/{target}@provider-{trunk},{d.mobile.timeout},ib(pbx-trace^s^1))'
+        hook = f'U(pbx-record^{d.recording})' if snapshot.selective else ''
+        return f'Dial(PJSIP/{target}@provider-{trunk},{d.mobile.timeout},ib(pbx-trace^s^1){hook})'
 
     body = [
         'GotoIf($["${DIALSTATUS}"="ANSWER" | "${DIALSTATUS}"="CANCEL"]?done)',
@@ -337,12 +355,12 @@ def destination(d, users, snapshot):
     n = d.number
     if d.kind in ('user', 'queue'):
         limit = '${IF($["${PBX_LIMIT}"=""]?' + str(d.timeout) + ':${PBX_LIMIT})}'
-        body = attempt(d, users, limit, snapshot.revision) + ['Set(PBX_LIMIT=)']
+        body = attempt(d, users, limit, snapshot) + ['Set(PBX_LIMIT=)']
     else:
         body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
         if d.mobile:
-            body += mobile_attempt(d, snapshot.routes)
+            body += mobile_attempt(d, snapshot)
         for status, target in [('BUSY', d.busy), ('CHANUNAVAIL', d.unavailable)]:
             if target:
                 body.append('ExecIf($["${DIALSTATUS}"="' + status + '"]?' + jump(target) + ')')
@@ -397,12 +415,14 @@ def routes(s, start, users):
         flags = 'Tb(pbx-trace^s^1)'
         if r.notice:
             flags += f'U(pbx-notice^{r.notice})'
+        elif s.selective:
+            flags += 'U(pbx-record)'
         lines.append('same => n,Dial(PJSIP/${DEST}@provider-' + str(r.trunk) + ',60,' + flags + ')')
         if r.backup:
             lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,' + flags + '))')
         lines += ['same => n,Hangup()', f'same => n(next{i}),NoOp()']
     lines += ['same => n(blocked),Hangup(21)']
-    lines += inbound_routes(s, start, lambda d, limit: attempt(d, users, limit, s.revision, cascade=True))
+    lines += inbound_routes(s, start, lambda d, limit: attempt(d, users, limit, s, cascade=True))
     return lines
 
 
@@ -412,6 +432,8 @@ def generate(s, directory):
              for d in s.destinations if d.kind == 'user'}
     start = ('MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b)'
              if s.record else 'NoOp(Oduist PBX)')
+    if s.selective:
+        start = 'Set(__PBX_FROM_RECORD=${PBX_DEVICE_RECORD})'
     trace = 'Gosub(pbx-trace,s,1(in))'
     start = trace + '\nsame => n,' + start
     lines = ['[pbx-trace]', 'exten => s,1,Set(PBX_LOGID=${CHANNEL(callid)})',
@@ -472,15 +494,29 @@ def generate(s, directory):
             queue += [f'musicclass=q{d.number}']
     for d in s.destinations:
         if d.kind == 'queue' and d.rounds:
-            lines += queue_rounds(d)
+            lines += queue_rounds(d, s.selective)
         if d.kind == 'ivr':
             # ReadExten resolves prefix overlaps only within this finite menu.
             lines += [f'[menu-{d.number}]'] + [f'exten => {key},1,NoOp()' for key in d.choices]
+    if s.selective:
+        lines += ['[pbx-record]',
+                  'exten => s,1,GotoIf($["${PBX_FROM_RECORD}"="" | "${PBX_DEVICE_RECORD}"=""]?done)',
+                  'same => n,GotoIf($["${PBX_FROM_RECORD}"="never" | "${PBX_DEVICE_RECORD}"="never"'
+                  ' | "${ARG1}"="never"]?done)']
+        if not s.record_default:
+            lines += ['same => n,GotoIf($["${PBX_FROM_RECORD}"!="always" & "${PBX_DEVICE_RECORD}"!="always"'
+                      ' & "${ARG1}"!="always"]?done)']
+        lines += ['same => n,Set(PBX_SCOPED_RECORD=1)',
+                  'same => n,MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b)',
+                  'same => n(done),Return()']
     if any(r.notice and r.direction == 'out' for r in s.routes):
         lines += ['[pbx-notice]', 'exten => s,1,Playback(' + ROOT + '/sound-${ARG1})',
                   'same => n,GotoIf($["${PLAYBACKSTATUS}"!="SUCCESS"]?done)',
                   'same => n,Set(MASTER_CHANNEL(SPYGROUP)=oduist-coaching)',
-                  'same => n,Set(PBX_MONITOR_OK=1)', 'same => n(done),Return()']
+                  'same => n,Set(PBX_MONITOR_OK=1)', 'same => n(done),NoOp()']
+        if s.selective:
+            lines.append('same => n,Gosub(pbx-record,s,1)')
+        lines.append('same => n,Return()')
     if any(r.survey for r in s.routes):
         lines += ['[pbx-review]', 'exten => s,1,Set(PBX_REVIEWING=1)',
                   'same => n,ExecIf($["${MIXMONITOR_FILENAME}"!=""]?StopMixMonitor())',

@@ -20,6 +20,7 @@ TRUNK = 'connect.asterisk.trunk'
 VERSION = 'connect.asterisk.revision'
 LOGIN = r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}'
 SECRET = r'[A-Za-z0-9._!@%+=/-]{4,128}'
+RECORDING = [('inherit', 'Use default'), ('always', 'Record'), ('never', 'Never record')]
 
 
 def require_admin(env):
@@ -67,6 +68,7 @@ class Trunk(models.Model):
                                 help='Send the caller ID in P-Asserted-Identity instead.')
     login = fields.Char()
     password = fields.Char(groups=ADMIN, copy=False)
+    recording_policy = fields.Selection(RECORDING, default='inherit', required=True, groups=ADMIN)
 
     @api.constrains('host', 'port', 'register', 'login', 'password')
     def _validate_trunk(self):
@@ -81,7 +83,7 @@ class Trunk(models.Model):
         self.ensure_one()
         return dict(id=self.id, host=self.host, port=self.port, login=self.login or None,
                     password=self.password or None, register=self.register,
-                    login_from=bool(self.login and self.login_from))
+                    login_from=bool(self.login and self.login_from), recording=self.recording_policy)
 
 
 class Extension(models.Model):
@@ -133,6 +135,7 @@ class Extension(models.Model):
                                   help='Phones in the same group (0–63) can pick up one another’s calls.')
     supervisor = fields.Boolean(groups=ADMIN, string='Supervisor phone', copy=False)
     coachable = fields.Boolean(groups=ADMIN, string='Allow coaching', copy=False)
+    recording_policy = fields.Selection(RECORDING, default='inherit', required=True, groups=ADMIN)
     pin = fields.Char(groups=ADMIN, copy=False)
 
     if release.version_info[0] >= 19:
@@ -233,6 +236,7 @@ class Extension(models.Model):
                 raise ValidationError('A supervisor phone requires a Connect administrator.')
             data.update(peers=peers, busy=d.busy_id.number or None, pickup_group=d.pickup_group,
                         supervisor=d.supervisor, coachable=d.coachable,
+                        recording=d.recording_policy,
                         owner=d.user_id.user.id or None)
         if d.kind == 'queue':
             if not d.member_ids or any(m.kind != 'user' for m in d.member_ids):
@@ -468,6 +472,8 @@ class Settings(models.Model):
     asterisk_managed = fields.Boolean(string='Oduist PBX', default=False, groups=ADMIN)
     asterisk_pbx_music_id = fields.Many2one(SOUND, string='Default hold music', groups=ADMIN,
                                              ondelete='restrict')
+    asterisk_record_by_default = fields.Boolean(default=True, string='Record by default', groups=ADMIN,
+        help='Turn off to record only calls explicitly selected by employee or provider. Never record wins.')
     asterisk_pbx_revision_id = fields.Many2one(VERSION, string='Published', groups=ADMIN,
                                                 readonly=True, ondelete='restrict')
     asterisk_pbx_applied = fields.Integer(string='Active revision', readonly=True, groups=ADMIN)
@@ -530,6 +536,7 @@ class Settings(models.Model):
         audio = (extensions.sound_id | extensions.music_id | extensions.periodic_id
                  | self.asterisk_pbx_music_id | routes.greeting_id | routes.notice_id | routes.survey_id)
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
+                    record_default=bool(self.asterisk_record_by_default),
                     features=self._pbx_features(extensions),
                     music=self.asterisk_pbx_music_id.id or None,
                     destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
@@ -543,6 +550,12 @@ class Settings(models.Model):
         spec, _, _ = self._pbx_snapshot()
         lines = [f"{d['number']}  {d['kind']}  " + ', '.join(
             p['login'] for p in d.get('peers', [])) for d in spec['destinations']]
+        default = 'record' if spec['record_default'] else 'skip'
+        lines.append('Recording default — ' + (default if spec['record'] else 'disabled'))
+        for item in spec['destinations'] + spec['trunks']:
+            if item.get('recording', 'inherit') != 'inherit':
+                label = item.get('number') or f"Provider {item['id']}"
+                lines.append(f"{label} — {dict(RECORDING)[item['recording']]}")
         for trunk in spec['trunks']:
             owner = trunk['ingress'] or trunk['id']
             lines.append(f"Provider {trunk['id']}  {trunk['transport'].upper()}  "

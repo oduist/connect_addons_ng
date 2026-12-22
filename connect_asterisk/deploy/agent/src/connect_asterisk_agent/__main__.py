@@ -49,8 +49,22 @@ def setup_logging(level: str) -> None:
 
 
 async def ami_loop(handler: AMIHandler, ami: AMIClient) -> None:
+    scoped = {}
     async for event in ami.events():
         try:
+            if handler.managed:
+                # Stop the answered leg's recording before it is reused for a transfer.
+                sid = event.get("Uniqueid")
+                name = event.get("Event")
+                if (name == "VarSet" and event.get("Variable") == "PBX_SCOPED_RECORD"
+                        and event.get("Value") == "1" and sid):
+                    scoped[sid] = event.get("Channel")
+                elif name == "BridgeLeave" and sid in scoped:
+                    phone = scoped.pop(sid)
+                    if phone and event.get("Channel") == phone:
+                        await ami.action(dict(Action="StopMixMonitor", Channel=phone), timeout=2)
+                elif name == "Hangup":
+                    scoped.pop(sid, None)
             handler.handle(event)
         except Exception:
             logger.exception("AMI handler error")

@@ -54,6 +54,8 @@
                                     <field name="asterisk_originate_timeout"/>
                                     <field name="asterisk_recordings_enabled"
                                            widget="boolean_toggle"/>
+                                    <field name="asterisk_record_by_default" groups="connect.group_admin"
+                                           invisible="not asterisk_managed or not asterisk_recordings_enabled"/>
                                 </group>
                             </group>
                             <group>

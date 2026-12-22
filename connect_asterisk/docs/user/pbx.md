@@ -47,3 +47,7 @@ give you one-way coaching on announced customer calls. The customer
 does not hear the coaching. On incoming routes with a satisfaction
 survey, ask the caller to stay on the line and hang up first. The PBX
 plays the question and collects one rating from 1 to 5.
+
+Your administrator can select which employee and provider calls are
+recorded. The call stays in your history when recording is disabled.
+A queue recording follows the person who answered.

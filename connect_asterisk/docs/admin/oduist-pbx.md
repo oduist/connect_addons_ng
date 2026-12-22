@@ -223,3 +223,21 @@ place a two-way call and verify the journal and recording. To upgrade,
 back up first, upgrade the Odoo module, then rebuild and recreate the
 service with the same volumes. For a downgrade restore the matching
 database and volumes before starting the previous image.
+
+## Selective call recording
+
+**Upload Recordings** is the master switch. For Oduist PBX, clear
+**Record by default** if you need to record only selected conversations.
+Set **Recording Policy** on any employee extension or provider, preview
+the rules and publish them. Existing installations keep their previous
+behavior until you set an exception or turn off the default.
+
+**Never record** on either side overrides **Record**, which overrides
+the default. For shared incoming IPs the provider belongs to the matched
+route. For a queue the employee is the member who answers. For a mobile
+forward, the employee and the outgoing provider both participate.
+Selective recording starts on the answering leg and stops when it leaves
+the bridge. It covers direct calls, queue answers and outgoing calls.
+Conferences, unrecognized endpoints and unanswered attempts do not start
+a recording in this mode. Voicemail is separate. Apply your organization's
+notice and consent requirements before enabling recording.

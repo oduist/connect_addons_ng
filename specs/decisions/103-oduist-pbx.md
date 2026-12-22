@@ -209,3 +209,33 @@ conversation recording first. Keep the score on the original channel
 and exclude the prompt and voting time from talk time. Drop invalid
 digits and timeouts. Never enable supervision or surveys on existing
 routes during an upgrade.
+
+### Selective recording, storage and disaster recovery
+
+Keep the existing recording switch as a master stop. With no exceptions
+the original root-channel MixMonitor continues unchanged. Selective mode
+moves the decision to the answered PJSIP leg. The logical incoming route
+determines the provider policy, including for shared-IP providers. The
+actual answering device determines the queue member's policy. A refusal
+wins over a request to record, then the default applies. Fail closed on
+missing endpoint policies. Stop a selective recording as its bridge ends.
+Do not grant AMI system write access to start recordings. Keep voicemail
+and the existing unprivileged external PBX agent independent.
+
+Store an optional S3-compatible recording archive in connect_asterisk,
+independent of the Twilio extension. Connect Admin configures access,
+retention and recovery. Archive keys and integrity evidence are private.
+A new recording must survive a complete upload and read-back before
+releasing the Odoo attachment. Serve verified audio through Odoo record
+rules. Never use public objects or expose credentials or signed URLs to a
+browser. Preserve call history after expiry. No bulk migration or deletion
+of previous recordings on upgrade.
+
+A full database backup needs privileges beyond telephony administration.
+Keep the backup process outside the Odoo request path, with read-only
+access to PBX state, spool and filestore, a PostgreSQL dump connection,
+a separate backup destination and a public encryption recipient. Keep
+the decryption identity offline. Ship opt-in scheduling and a restore
+procedure for a fresh database and fresh volumes. Do not mount Docker
+control sockets, forward other applications' data through the PBX agent
+or make database exports available to Connect users.
