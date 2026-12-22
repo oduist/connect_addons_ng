@@ -17,8 +17,8 @@
         <field name="model">connect.asterisk.trace</field>
         <field name="arch" type="xml">
             <list create="false" delete="false" edit="false">
-                <field name="observed_at"/>
-                <field name="millisecond" optional="hide"/>
+                <field name="local_time"/>
+                <field name="observed_at" optional="hide"/>
                 <field name="channel_name"/>
                 <field name="kind" widget="badge" decoration-info="kind in ['channel','sip']"
                        decoration-warning="kind == 'log'" decoration-success="kind == 'media'"/>

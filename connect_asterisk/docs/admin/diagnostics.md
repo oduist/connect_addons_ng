@@ -95,3 +95,9 @@ The agent controls the PJSIP logger while capturing. It uses up to 4 MiB of
 volatile memory and exports up to 1,000 packets. The timer runs on the PBX.
 No remote connection is needed to stop. If Odoo is unreachable for delivery,
 the capture can be lost. Do not enable another PJSIP logger concurrently.
+
+On startup and after a publication, the agent allows up to 20 seconds for
+the first REGISTER before reporting an unregistered provider. An explicit
+rejection is reported immediately. Notifications close automatically and
+the history remains searchable. **Local time** in a call trace includes
+milliseconds in the current user's timezone.

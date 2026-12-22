@@ -90,6 +90,7 @@ class Trace(models.Model):
 
     observed_at = fields.Datetime(required=True, index=True)
     millisecond = fields.Integer(string='ms', aggregator=False)
+    local_time = fields.Char(compute='_compute_local_time', string='Local time')
     event_key = fields.Char(required=True, index=True)
     kind = fields.Selection([('channel', 'Channel'), ('dialplan', 'Dialplan'), ('route', 'Route'),
                              ('hangup', 'Hangup'), ('media', 'Media'), ('log', 'Asterisk log'),
@@ -112,6 +113,13 @@ class Trace(models.Model):
     tx_jitter = fields.Float(string='TX jitter (ms)', digits=(18, 3), aggregator='avg')
     rtt_ms = fields.Float(string='RTCP RTT (ms)', digits=(18, 3), aggregator='avg')
     has_rtt = fields.Boolean()
+
+    @api.depends('observed_at', 'millisecond')
+    @api.depends_context('tz')
+    def _compute_local_time(self):
+        for item in self:
+            when = fields.Datetime.context_timestamp(item, item.observed_at)
+            item.local_time = f'{when:%H:%M:%S}.{item.millisecond:03d}'
 
     @api.model
     def _ingest(self, payload):
@@ -171,7 +179,8 @@ class Call(models.Model):
     @api.depends('channels.asterisk_channel')
     def _compute_asterisk_has_trace(self):
         for call in self:
-            call.asterisk_has_trace = any(call.channels.mapped('asterisk_channel'))
+            call.asterisk_has_trace = bool(self.env[TRACE].search_count(
+                [('call_id', '=', call.id)], limit=1)) if call.id else False
 
     def action_pbx_trace(self):
         require_admin(self.env)

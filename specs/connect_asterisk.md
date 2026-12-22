@@ -506,3 +506,8 @@ without attachments. The SIP trace matches dialog fingerprints in either
 delivery order. Expiration runs alongside the minute health check. Clear
 the data and related SIP rows after 24 hours, retaining request metadata for
 30 days. Discard invalidates the slot and erases an existing result.
+
+A 20-second startup/publication grace ends on the first successful
+registration sample. It suppresses an initial Unregistered reading, not
+an explicit rejection. PBX trace actions are shown only on calls with
+stored diagnostics. Render trace times in the user's timezone to milliseconds.

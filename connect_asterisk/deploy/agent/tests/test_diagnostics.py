@@ -96,3 +96,17 @@ def test_trace_never_forwards_freeform_data():
     assert data[0]['Application'] == 'Dial'
     assert len(data[1]['Value']) == 32
     assert data[-1]['Value'] == 'lp=0;rxjitter=0.25;rxcount=9'
+
+
+def test_provider_boot_grace_is_bounded_and_ends_on_success(monkeypatch, tmp_path):
+    from connect_asterisk_agent import pbx
+    monkeypatch.setattr(pbx, 'HOME', tmp_path)
+    state = pbx.Publisher()
+    monkeypatch.setattr(pbx, 'peers', lambda *args: [{'state': 'unregistered'}])
+    assert state.observe_peers('', '') is None
+    state.warming_until = 0
+    assert state.observe_peers('', '') == [{'state': 'unregistered'}]
+    state = pbx.Publisher()
+    monkeypatch.setattr(pbx, 'peers', lambda *args: [{'state': 'registered'}])
+    assert state.observe_peers('', '') == [{'state': 'registered'}]
+    assert state.warming_until == 0

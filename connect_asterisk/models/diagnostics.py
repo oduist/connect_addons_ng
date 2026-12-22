@@ -73,7 +73,7 @@ class Health(models.Model):
             for partner in admins.filtered(lambda u: u.active and not u.share).partner_id:
                 self.env['bus.bus']._sendone(partner, 'simple_notification', {
                     'title': 'Oduist PBX', 'type': 'warning' if failed else 'success',
-                    'sticky': failed, 'message': text,
+                    'sticky': False, 'message': text,
                 })
 
     @api.model

@@ -107,6 +107,7 @@ class Publisher:
         self.revision = 0
         self.disk = DiskUsage(HOME, MAIL.parent)
         self.capture = Capture()
+        self.warming_until = time.monotonic() + 20
         meta = HOME / 'stable' / 'checks.json'
         if meta.exists():
             self.revision = json.loads(meta.read_text())['revision']
@@ -150,11 +151,21 @@ class Publisher:
                 raise
             self.revision = spec.revision
             self.status = 'Applied'
+            self.warming_until = time.monotonic() + 20
         finally:
             if staging != (HOME / 'stable').resolve():
                 shutil.rmtree(staging, ignore_errors=True)
         if previous.name.startswith('revision-'):
             shutil.rmtree(previous, ignore_errors=True)
+
+    def observe_peers(self, contacts, registrations):
+        readings = peers(HOME / 'stable', contacts, registrations)
+        if readings is not None and time.monotonic() < self.warming_until:
+            # PJSIP creates registration objects before the first REGISTER succeeds.
+            if any(r['state'] == 'unregistered' for r in readings):
+                return None
+            self.warming_until = 0
+        return readings
 
     async def sync(self, odoo, revision):
         if revision != self.revision and not self.blocked:
@@ -173,7 +184,7 @@ class Publisher:
             'media_free_mb': shutil.disk_usage(MAIL).free // (1024 * 1024),
             'pending': odoo.outbox_depth(),
             'contacts': contacts, 'registrations': registrations,
-            'peers': peers(HOME / 'stable', contacts, registrations),
+            'peers': self.observe_peers(contacts, registrations),
             'disk': await asyncio.to_thread(self.disk.sample),
             'calls': await asyncio.to_thread(cli, 'calls'),
             'queues': re.sub(r'\x1b\[[0-9;]*m', '', await asyncio.to_thread(cli, 'members')),

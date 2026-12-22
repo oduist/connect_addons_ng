@@ -63,8 +63,7 @@
                     <separator string="Matched call messages" invisible="state != 'done'"/>
                     <field name="trace_ids" invisible="state != 'done'" nolabel="1">
                         <list create="false" delete="false" edit="false">
-                            <field name="observed_at"/>
-                            <field name="millisecond"/>
+                            <field name="local_time"/>
                             <field name="call_id"/>
                             <field name="channel_name"/>
                             <field name="detail"/>
