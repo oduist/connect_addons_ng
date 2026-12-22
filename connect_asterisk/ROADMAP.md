@@ -11,10 +11,11 @@ operations and security, P1 covers call handling and storage, and P2
 covers optional integrations. The [MikoPBX 2026.11.1 comparison](https://github.com/mikopbx/Core/releases/tag/2026.11.1)
 is a feature reference only. Keep the implementation independent.
 
-PBX image `oduist/pbx:2.2.0-r3` includes the managed agent for all
+PBX image `oduist/pbx:2.2.0-r4` includes the managed agent for all
 scheduled milestones through 3.0, call applications and opt-in
-announcements on Linux AMD64 and ARM64. Upgrade the Odoo module
-alongside it. Firewall and backup workers are optional deployments.
+announcements on Linux AMD64 and ARM64. Upgrade Connect (4.6.3 or later)
+and Connect Asterisk together. Firewall and backup workers are optional
+deployments.
 
 ## Baseline (2.2.0, PBX image 2.2.0-r1)
 
@@ -29,6 +30,14 @@ alongside it. Firewall and backup workers are optional deployments.
 - [x] Call and channel history, recording uploads, transcription and AI
   summaries through Connect. CRM, Helpdesk, Sales and HR use the matching
   Connect add-ons.
+
+## Recovery (PBX image 2.2.0-r4)
+
+- [x] Preserve the original call times during offline replay. Verified two
+  SIP calls, 47 queued events and one recording through a PBX restart
+  with Odoo offline.
+- [x] Finish in-flight HTTP requests before stopping AMI. Verified an
+  active CoreStatus request during a normal container stop.
 
 ## 2.3.0 • Security (P0)
 

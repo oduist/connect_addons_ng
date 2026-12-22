@@ -13,9 +13,18 @@ path.write_text('#include /var/run/asterisk/manager-local.conf\n'
 os.chown(path, 0, 999)
 path.chmod(0o440)
 PY
-setpriv --reuid=pbx --regid=pbx --clear-groups --bounding-set=-all --no-new-privs \
+# Tini signals the firewall's process group. Let the PBX supervisor drain
+# HTTP requests over AMI before it sends its own signal to Asterisk.
+setsid setpriv --reuid=pbx --regid=pbx --clear-groups --bounding-set=-all --no-new-privs \
     python -m connect_asterisk_agent.pbx &
 pbx=$!
+stop_pbx() {
+    trap '' TERM INT
+    kill -TERM "$pbx" 2>/dev/null || true
+    wait "$pbx" || exit $?
+    exit 0
+}
+trap stop_pbx TERM INT
 # Keep serving calls if firewall setup fails. Surface the failure via health.
 (
     while true; do
@@ -23,5 +32,4 @@ pbx=$!
         sleep 10
     done
 ) &
-trap 'wait "$pbx" || true; exit 0' TERM INT
 wait "$pbx"

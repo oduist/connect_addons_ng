@@ -31,9 +31,10 @@ and report windows, including delayed delivery from the persistent outbox.
 
 The agent owns SIGINT and SIGTERM for its HTTP and AMI tasks. Stop
 offering announcement nonces, close the HTTP listener and allow active
-requests three seconds to complete before closing the outbox. A managed
-process group can receive the same signal in Asterisk and the agent.
-An independent Asterisk exit still fails the supervisor.
+requests three seconds to complete before closing the outbox. In Oduflow
+the bridge starts the PBX supervisor in a separate session. It forwards
+termination to the supervisor so Asterisk stays available during HTTP
+shutdown. An independent Asterisk exit still fails the supervisor.
 
 The default external mode keeps the customer's dialplan and uses the
 standalone AMI sidecar. Oduist PBX is an opt-in deployment of one Asterisk

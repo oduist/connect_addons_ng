@@ -76,7 +76,9 @@ at `/var/lib/oduist-firewall` for the last accepted policy. Keep ODOO_URL
 and AGENT_TOKEN unchanged. Use HTTPS or an isolated internal network.
 The image starts a separate firewall process in the PBX network namespace
 and generates a read-only AMI login at startup. Do not enable privileged
-mode. The worker does not need a published HTTP port.
+mode. The worker does not need a published HTTP port. Wait for live calls
+to end before stopping the service. Allow at least ten seconds for the
+agent to finish pending HTTP requests and shut down Asterisk.
 
 ## Enable on the dedicated host
 
