@@ -1,8 +1,18 @@
 # connect_elevenlabs — module spec
 
-ElevenLabs Conversational-AI voice agents for Oduist Connect, as a **Twilio
-add-on** (ADR-046). Version `19.0.1.0.2`, depends `['connect', 'connect_twilio',
-'calendar']`, external python `elevenlabs` (validated against SDK `2.58.0`).
+Independent ElevenAgents integration (ADR-046). Version `19.0.2.0.0`,
+depends on `connect` and `calendar`. The external Python package is
+`elevenlabs`. Knowledge belongs to this provider (ADR-103).
+
+## Twilio bridge
+
+`connect_elevenlabs_twilio` installs automatically with both providers.
+It owns all Twilio model extensions below, the extension backlink,
+`render`, `transfer`, the transfer route and its tool, the Twilio
+directory, WhatsApp routing and generated IVR and voicemail prompts.
+The upgrade retains legacy XML IDs and the same fields and table rows.
+`_manager_extension(user)` returns a published extension with the bridge
+or False. Sales tools report "No extension" when unavailable.
 
 ## Models (owned)
 

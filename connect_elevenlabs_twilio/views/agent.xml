@@ -1,0 +1,26 @@
+<odoo>
+    <record id="agent_twilio_list" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_agent.twilio.list</field>
+        <field name="model">connect.elevenlabs_agent</field>
+        <field name="inherit_id" ref="connect_elevenlabs.connect_elevenlabs_agent_list"/>
+        <field name="arch" type="xml">
+            <field name="additional_languages" position="after">
+                <field name="exten_number" string="Extension"/>
+            </field>
+        </field>
+    </record>
+    <record id="agent_twilio_form" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_agent.twilio.form</field>
+        <field name="model">connect.elevenlabs_agent</field>
+        <field name="inherit_id" ref="connect_elevenlabs.connect_elevenlabs_agent_form"/>
+        <field name="arch" type="xml">
+            <header position="inside">
+                <button name="create_extension" type="object" string="Twilio extension"
+                        groups="connect.group_admin" invisible="exten_number"/>
+            </header>
+            <field name="daily_limit" position="after">
+                <field name="exten_number" string="Twilio extension"/>
+            </field>
+        </field>
+    </record>
+</odoo>

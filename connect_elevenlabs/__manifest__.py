@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs',
-    'version': '19.0.1.1.0',
+    'version': '19.0.2.0.0',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',
@@ -13,7 +13,7 @@
     'category': 'Phone',
     'summary': 'Connect ElevenLabs integration module',
     'description': "",
-    'depends': ['connect', 'connect_twilio', 'calendar'],
+    'depends': ['connect', 'calendar'],
     'external_dependencies': {
         'python': ['elevenlabs'],
     },
@@ -28,12 +28,8 @@
         # Views
         'views/menu.xml',
         'views/call.xml',
-        'views/number.xml',
-        'views/exten.xml',
         'views/settings.xml',
         'views/voice.xml',
-        'views/callflow.xml',
-        'views/user.xml',
         'views/agent.xml',
         'views/agent_prompt.xml',
         'views/agent_transfer.xml',

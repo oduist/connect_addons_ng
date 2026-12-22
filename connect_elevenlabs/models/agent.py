@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
-from urllib.parse import urlencode
+
 
 # Supress a warning message.
 import warnings
 
-import requests
 from elevenlabs.conversational_ai.phone_numbers.types import (
     PhoneNumbersCreateRequestBody_SipTrunk,
 )
@@ -16,25 +15,9 @@ from elevenlabs.types import (
     ConversationalConfig,
     InboundSipTrunkConfigRequestModel,
 )
-from odoo import api, fields, models, release
-from odoo.addons.connect.models.settings import debug
-from odoo.addons.connect_twilio.models.twiml import pretty_xml
+from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from pydantic.warnings import PydanticDeprecatedSince20
-from twilio.twiml.voice_response import Dial, VoiceResponse
-
-TWILIO_SIP_SIGNALING_IPS = (
-    "54.172.60.0/23",
-    "54.244.51.0/24",
-    "54.171.127.192/30",
-    "35.156.191.128/25",
-    "35.162.40.0/23",
-    "54.65.63.192/26",
-    "54.169.127.128/26",
-    "54.252.254.64/26",
-    "177.71.206.192/26",
-)
-
 warnings.filterwarnings("ignore", category=PydanticDeprecatedSince20)
 
 logger = logging.getLogger(__name__)
@@ -200,8 +183,6 @@ class ElevenlabsAgent(models.Model):
     similarity_boost = fields.Float(default=0.8, required=True)
     turn_timeout = fields.Float(default=7.0, required=True)
     silence_end_call_timeout = fields.Integer(required=True, default=10)
-    exten = fields.Many2one("connect.twilio.exten", ondelete="set null", readonly=True, copy=False)
-    exten_number = fields.Char(related="exten.number")
     el_virtual_number_uid = fields.Char(
         string="ElevenLabs Virtual Number ID",
         copy=False,
@@ -212,9 +193,8 @@ class ElevenlabsAgent(models.Model):
     )
     el_inbound_allowed_ips = fields.Text(
         string="Inbound Allowed IPs",
-        default="\n".join(TWILIO_SIP_SIGNALING_IPS),
         help="Comma- or newline-separated IP/CIDR list ElevenLabs will accept "
-             "SIP INVITEs from. Defaults to Twilio's SIP signaling ranges. "
+             "SIP INVITEs from. "
              "Empty allows all sources.",
     )
     template = fields.Many2one("connect.elevenlabs_agent_template", ondelete="set null")
@@ -247,10 +227,10 @@ class ElevenlabsAgent(models.Model):
                 rec._sync_elevenlabs_agent()
         return res
 
+    def _local_fields(self):
+        return set()
+
     def write(self, vals):
-        if vals.get('exten'):
-            # Skip all syncing.
-            return super().write(vals)
         res = super().write(vals)
         if "prompt" in vals and "active_prompt_version" not in vals:
             for rec in self:
@@ -270,11 +250,11 @@ class ElevenlabsAgent(models.Model):
                 if rec.el_virtual_number_uid:
                     rec._ensure_el_virtual_number()
         _el_skip_fields = {
-            'active_prompt_version', 'exten', 'agent_uid',
+            'active_prompt_version', 'agent_uid',
             'el_virtual_number_uid', 'el_inbound_allowed_ips',
         }
         if (not self.env.context.get("skip_elevenlabs")
-                and set(vals.keys()) - _el_skip_fields):
+                and set(vals.keys()) - _el_skip_fields - self._local_fields()):
             self.with_context(sync_knowledge_links='knowledge_base' in vals).update_elevenlabs_agent()
         return res
 
@@ -336,68 +316,6 @@ class ElevenlabsAgent(models.Model):
             self._ensure_el_virtual_number()
         except Exception as e:
             logger.warning("EL virtual number registration failed: %s", e)
-
-    def create_extension(self):
-        self.ensure_one()
-        return self.env["connect.twilio.exten"].create_extension(self, "connect.elevenlabs_agent")
-
-    def render(self, request=None, params=None):
-        """Return TwiML to route the call to this agent via ElevenLabs SIP ingress.
-
-        Each agent owns its own SIP identifier, even behind an IVR or DID.
-        """
-        self.ensure_one()
-        request = request or {}
-        # Tag the existing connect.call so the agent shows up immediately on form.
-        call_ref = ""
-        call_sid = request.get("CallSid")
-        if call_sid and (self.env.su or self.env.user.has_group("connect.group_webhook")):
-            channel = self.env["connect.channel"].sudo().search(
-                [("sid", "=", call_sid)], limit=1)
-            if channel and channel.call:
-                call_ref = str(channel.call.id)
-                if not channel.call.elevenlabs_agent:
-                    channel.call.sudo().elevenlabs_agent = self.id
-        identifier = self.agent_uid
-        if not identifier:
-            response = VoiceResponse()
-            response.say("ElevenLabs agent is not configured.")
-            return response
-        target_url = "sip:{}@sip.rtc.elevenlabs.io:5060;transport=tcp".format(identifier)
-        # Hand the connect.call id to ElevenLabs as a custom SIP header. For SIP
-        # trunk inbound EL does NOT call the conversation-initiation webhook, but
-        # it does expose custom X- headers as dynamic variables
-        # (X-Connect-Call-Ref -> {{sip_connect_call_ref}}). The memory_recall
-        # tool reads it back as call_id so the recall controller can resolve the
-        # caller's personal memory bank. The parent CallSid EL reports itself is
-        # the child SIP leg's, which no connect.channel carries — hence this.
-        if call_ref:
-            target_url += "?" + urlencode({
-                "X-Connect-Call-Ref": call_ref,
-                "X-Connect-Channel-Sid": call_sid,
-            })
-        response = VoiceResponse()
-        dial = Dial(callerId=self._resolve_caller_id(request))
-        dial.sip(target_url)
-        response.append(dial)
-        debug(self, pretty_xml(response))
-        return response
-
-    def _resolve_caller_id(self, request):
-        """Pick a Twilio-acceptable callerId for the Dial->Sip.
-
-        Twilio rejects non-E.164 chars on SIP Dial (error 13247), so reject
-        SIP-client URIs and fall back to a real DID.
-        """
-        self.ensure_one()
-        caller = (request or {}).get("Caller") or ""
-        if caller.startswith("+") and caller[1:].isdigit():
-            return caller
-        default = self.env["connect.twilio.outgoing_callerid"].sudo().search(
-            [("is_default", "=", True)], limit=1)
-        if default and default.number:
-            return default.number
-        return "anonymous"
 
     # ------------------------------------------------------------------
     # ElevenLabs virtual phone-number lifecycle (SIP routing identifier)
@@ -499,36 +417,12 @@ class ElevenlabsAgent(models.Model):
             self.with_context(skip_el_sync=True).el_virtual_number_uid = False
 
     @api.model
-    def transfer(self, channel_sid=None, exten=None):
-        if not self.env.su:
-            raise AccessError('Transfers require an authenticated webhook.')
-        logger.info(f"Transfer request: exten={exten}, channel_sid={channel_sid}")
-        if not channel_sid or not exten:
-            return "Not all parameters passed. You must provide channel_sid and exten (only digits)"
-        if not str(exten).strip().isdigit():
-            return "Wrong extension format. Only digits, e.g. 101"
-        self = self.sudo()
-        channel = self.env["connect.channel"].search(
-            [("sid", "=", channel_sid), ("call.elevenlabs_agent", "!=", False)], limit=1)
-        if not channel:
-            return "The agent call was not found."
-        exten_rec = self.env["connect.twilio.exten"].search(
-            [("number", "=", str(exten).strip()), ("is_published", "=", True)], limit=1
-        )
-        if not exten_rec:
-            return "Extension unavailable. Choose a published extension."
-        exten = exten_rec
-        client = self.env["connect.settings"].get_client()
-        twiml = exten.render(
-            {
-                "Caller": channel.caller,
-                "Called": channel.called,
-                "CallSid": channel.sid,
-            }
-        )
-        debug(self, "Transfer to: {}".format(pretty_xml(twiml)))
-        client.calls(channel_sid).update(twiml=str(twiml))
-        return "Transfer Successful"
+    def _published_directory(self):
+        return {"users_directory": "", "available_extensions": ""}
+
+    @api.model
+    def _manager_extension(self, user):
+        return False
 
     @api.model
     def build_initiation_payload(self, caller="", called="", agent_uid="", call_sid="", call_ref=""):
@@ -589,12 +483,7 @@ class ElevenlabsAgent(models.Model):
             "previous_topics": "",
             "available_extensions": "",
         }
-        users = self.env["connect.user"].sudo().search([])
-        dyn["users_directory"] = ", ".join(
-            "{} <{}>".format(u.user.name, u.twilio_exten.number)
-            for u in users if u.user and u.twilio_exten.is_published
-        )
-
+        dyn.update(self._published_directory())
         if caller and called:
             prev = self.env["connect.call"].sudo().search([
                 ("caller", "=", caller),
@@ -604,14 +493,6 @@ class ElevenlabsAgent(models.Model):
             if prev:
                 dyn["previous_conversation_id"] = prev.elevenlabs_conversation_id or ""
                 dyn["previous_topics"] = prev.elevenlabs_summary or ""
-
-        published_extens = self.env["connect.twilio.exten"].sudo().search(
-            [("is_published", "=", True)])
-        if published_extens:
-            dyn["available_extensions"] = ", ".join(
-                '<{}> "{}"'.format(e.number, e.dst.display_name if e.dst else "")
-                for e in published_extens
-            )
 
         payload = {
             "type": "conversation_initiation_client_data",
@@ -789,9 +670,12 @@ class ElevenlabsAgent(models.Model):
 
         return built_in_tools
 
+    def _transfer_instructions(self):
+        return ""
+
     def _compute_prompt_config(self):
         previous_topics = "\n\nLast conversation summary {{previous_topics}}."
-        published_extensions = "\n\nCALL TRANSFER INFORMATION\n- Available extensions: {{available_extensions}}"
+        published_extensions = self._transfer_instructions()
         agent_prompt = f"{self.prompt}{previous_topics}{published_extensions}"
 
         prompt_dict = {

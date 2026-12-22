@@ -81,9 +81,6 @@ class Call(models.Model):
             logger.info('EL inbound: attached conversation_id=%s to existing connect.call id=%s',
                         conversation_id, call.id)
         else:
-            if called and not self.env['connect.twilio.number'].sudo().search(
-                    [('phone_number', '=', called)], limit=1):
-                logger.warning('EL inbound: connect.number not found for called=%s', called)
             call = self.sudo().create({
                 'caller': caller,
                 'called': called,

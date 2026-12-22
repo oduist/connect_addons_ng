@@ -178,10 +178,6 @@ class Elevenlabsettings(models.Model):
         self.env['connect.elevenlabs_voice'].get_voices()
 
 
-    def elevenlabs_regenerate_prompts(self):
-        self.env['connect.twilio.callflow'].elevenlabs_regenerate_prompts()
-
-
     def elevenlabs_sync_ai_agents(self):
         self.env['connect.elevenlabs_agent'].sync()
 

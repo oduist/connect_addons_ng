@@ -6,8 +6,7 @@ from odoo.tests import TransactionCase, tagged
 class TestInitiationPayload(TransactionCase):
     """`build_initiation_payload` is what the conversation-initiation webhook
     returns to ElevenLabs. It must always yield a valid envelope and resolve
-    dynamic variables through the retargeted models (connect.user.twilio_exten,
-    connect.twilio.exten.is_published, res.partner) — no ElevenLabs API call.
+    dynamic variables without a provider or an ElevenLabs API call.
     """
 
     def _payload(self, **kw):
@@ -34,11 +33,3 @@ class TestInitiationPayload(TransactionCase):
         dyn = self._payload(caller="+15551110000", called="+15559999999")["dynamic_variables"]
         self.assertEqual(dyn["existing_partner"], "Yes")
         self.assertEqual(dyn["partner_name"], "Jane Caller")
-
-    def test_published_extension_listed(self):
-        # is_published is the field the add-on re-adds to connect.twilio.exten.
-        self.env["connect.twilio.exten"].create({
-            "number": "7001", "is_published": True,
-        })
-        dyn = self._payload(caller="+15551234567", called="+15559999999")["dynamic_variables"]
-        self.assertIn("7001", dyn["available_extensions"])

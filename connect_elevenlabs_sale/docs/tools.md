@@ -52,8 +52,8 @@ Fetches detail for one order. Route:
 
 Both parameters are required; the search is scoped to the partner's own orders.
 Returns each matching order's id, number, delivery/commitment date, shipping
-weight, the salesperson's name, and that salesperson's **Twilio extension**
-(`user.connect_user.twilio_exten.number`, or `No extension`), plus the order
+weight, the salesperson's name, and that salesperson's **published Twilio extension**
+(or `No extension` if unpublished or Twilio is absent), plus the order
 lines (product name and quantity).
 
 ### get_sale_orders

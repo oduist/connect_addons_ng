@@ -105,6 +105,7 @@ class ElevenLabsCallflow(models.Model):
             return super().get_voicemail_prompt_message(response)
 
     def elevenlabs_regenerate_prompts(self):
+        self.env["connect.settings"]._check_elevenlabs_admin()
         callflows = self.env['connect.twilio.callflow'].sudo().search([])
         for callflow in callflows:
             callflow._generate_elevenlabs_prompt_message()

@@ -23,7 +23,6 @@
                 <field name="voice"/>
                 <field name="language" optional="show"/>
                 <field name="additional_languages" widget="many2many_tags" optional="show"/>
-                <field name="exten_number" string="Exten"/>
             </list>
         </field>
     </record>
@@ -34,8 +33,6 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="create_extension" type="object" string="Extension" class="btn btn-primary"/>
-                    <!-- <button name="transfer_test" type="object" string="Test" class="btn btn-primary"/> -->
                     <button name="print_config" type="object" string="Print" class="btn"/>
                 </header>
                 <sheet>
@@ -77,7 +74,6 @@
                                     <field name="max_duration_seconds"/>
                                     <field name="agent_concurrency_limit"/>
                                     <field name="daily_limit"/>
-                                    <field name="exten_number" string="Exten"/>
                                 </group>
                             </group>
                         </page>

@@ -77,3 +77,57 @@ requires a Connect administrator, and webhook handlers enter privileged
 methods only after authentication. Calendar tools take the ledger reference
 as a dynamic value and resolve the attendee from the call. A spoken event
 number can only identify an appointment attended by that partner.
+
+## 2026-12-22 — Independent ElevenAgents provider and optional Twilio bridge
+
+Direct SIP, outbound campaigns, browser conversations and speech processing
+now have consumers without Twilio. Adopt option 2 above. Keep the existing
+agent, document (ADR-103), voice, tool, call and recording identifiers.
+The auto-installed connect_elevenlabs_twilio bridge owns TwiML, DID and
+extension routing, the published directory, voicemail prompts and the
+Twilio WhatsApp route. Only the bridge can redirect a Twilio channel. Keep
+Sales and Helpdesk independent of which transport answered the customer.
+The upgrade must preserve existing route values including the selection
+and reference metadata that Odoo normally cleans on removal.
+
+### Ownership and publication
+
+Import and local editing must be safe with an existing workspace. Never rotate
+a token, change the workspace webhook or delete a remote object on refresh.
+Import the remote baseline. Compare it with current provider data before
+publishing only edited fields. Require explicit conflict resolution. A phone
+number, tool or document visible in a workspace is not necessarily owned by
+this Odoo database. Use agent-specific webhook overrides for new bindings.
+Keep the existing webhook URLs and signature scheme. Split credential rotation
+and workspace-wide changes from routine imports.
+
+Use the official SDK for existing typed integrations. Cover the rest of the
+approved REST surface through a versioned operation catalog derived from the
+public schema. Resolve the method, parameter types, host and route on the
+server. Do not expose a URL proxy. Guard publishing, calling, destructive
+operations and private data independently of UI controls. Use signed, short
+lived browser credentials. No permanent secret or raw webhook in browser logs.
+
+### Conversation lifecycle and access
+
+Events are delivered at least once, sometimes out of order. Authenticate the
+raw request, persist accepted work and retry processing independently.
+Identify the conversation separately from its events. Complete a provider's
+existing call and recording where possible. Text conversations have no
+synthetic phone leg. A provider's delivery status and the agent's evaluation
+are different outcomes. Keep private audio out of the public prompt store.
+
+Connect users can read model and pronunciation catalogs. They can read
+conversation results only through a permitted linked call or message in an
+allowed company. Unlinked conversations, webhooks, secrets, customer memory,
+tests, release configuration and campaigns are admin-only. Connect admins
+manage provider resources. Preserve existing ACLs on the original models.
+Keep business-tool access bound to the verified call and partner.
+
+### Delivery and retries
+
+Track every approved operation by HTTP verb and versioned path. A contract
+test does not establish a subscription entitlement or the outcome of a live
+call. Record those checks separately. Repeat only safe reads or requests with
+a stable provider idempotency key. For other ambiguous paid operations, show
+the unknown outcome for reconciliation before the next submission.

@@ -18,7 +18,7 @@ class TestIntegration(TransactionCase):
 
     def test_read_only_user_cannot_invoke_privileged_methods(self):
         reader = new_test_user(self.env, login='el_reader', groups='connect.group_user')
-        tool = self.env.ref('connect_elevenlabs.agent_tool_transfer_to_exten').with_user(reader)
+        tool = self.env.ref('connect_elevenlabs.agent_tool_create_partner').with_user(reader)
         self.assertFalse(hasattr(tool, 'compute_agent_tools_config'))
         with self.assertRaises(AccessError):
             tool.remove_all_from_elevenlabs()
@@ -27,17 +27,15 @@ class TestIntegration(TransactionCase):
         with self.assertRaises(AccessError):
             self.agents.with_user(reader).build_initiation_payload()
         with self.assertRaises(AccessError):
-            self.agents.with_user(reader).transfer('CAexample', '123')
-        with self.assertRaises(AccessError):
             self.calls.with_user(reader).create_from_elevenlabs_inbound({})
 
     def test_token_only_on_internal_tools(self):
-        internal = self.env.ref('connect_elevenlabs.agent_tool_transfer_to_exten')
+        internal = self.env.ref('connect_elevenlabs.agent_tool_create_partner')
         with self.assertNoLogs('odoo.addons.connect_elevenlabs.models.agent_tool', level='INFO'):
             schema = internal._compute_agent_tools_config()['api_schema']
         self.assertEqual(schema['request_headers']['x-elevenlabs-agent-token'], 'test-token')
-        self.assertEqual(schema['request_body_schema']['properties']['channel_sid']['dynamic_variable'],
-                         'sip_connect_channel_sid')
+        self.assertEqual(schema['request_body_schema']['properties']['call_id']['dynamic_variable'],
+                         'call_id')
         tool = self.tools.new({'name': 'external', 'url': 'https://other.example/test',
                                'tool_type': 'webhook'})
         self.assertFalse(tool._compute_agent_tools_config()['api_schema']['request_headers'])
@@ -68,38 +66,6 @@ class TestIntegration(TransactionCase):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 settings.elevenlabs_reset_token()
         self.assertEqual(settings.elevenlabs_agent_token, 'test-token')
-
-    def test_agent_routing_and_publication(self):
-        voice = self.env['connect.elevenlabs_voice'].create({'name': 'Test', 'voice_id': 'test-route'})
-        agent = self.agents.with_context(skip_elevenlabs=True).create({
-            'name': 'Reception', 'voice': voice.id, 'prompt': 'Hello',
-            'agent_uid': 'agent_test', 'el_virtual_number_uid': 'virtual_test',
-            'additional_languages': [Command.set([self.env['res.lang'].search([], limit=1).id])],
-            'model': 'eleven_turbo_v2_5', 'turn_timeout': 5, 'silence_end_call_timeout': 20,
-        })
-        duplicate = agent.copy()
-        self.assertFalse(duplicate.el_virtual_number_uid)
-        self.assertFalse(duplicate.agent_uid)
-        call = self.calls.create({'caller': '+15552220000', 'called': '+15559990000'})
-        leg = self.env['connect.channel'].create({'sid': 'CAparent', 'call': call.id})
-        xml = str(agent.render({'CallSid': leg.sid, 'Caller': call.caller, 'Called': call.called}))
-        self.assertIn('sip:agent_test@', xml)
-        self.assertIn('X-Connect-Channel-Sid=CAparent', xml)
-        dyn = agent.build_initiation_payload(call_ref=call.id, call_sid='CAchild')['dynamic_variables']
-        self.assertEqual(dyn['sip_connect_channel_sid'], leg.sid)
-        self.assertEqual(dyn['sip_connect_call_ref'], str(call.id))
-        with patch('odoo.addons.connect_elevenlabs.models.agent.ConversationalConfig',
-                   side_effect=lambda **kw: kw):
-            config = agent._build_conversational_config()
-        self.assertEqual(config['tts']['model_id'], agent.model)
-        self.assertEqual(config['turn'], {'turn_timeout': 5, 'silence_end_call_timeout': 20})
-        exten = self.env['connect.twilio.exten'].create({'number': '7983'})
-        with patch.object(type(self.settings), 'get_client') as client:
-            agent.transfer(leg.sid, exten.number)
-            client.assert_not_called()
-            exten.is_published = True
-            self.assertEqual(agent.transfer(leg.sid, exten.number), 'Transfer Successful')
-            client.return_value.calls.assert_called_once_with(leg.sid)
 
     def test_transcription_uses_storage_and_respects_the_switch(self):
         self.settings.set_param('transcript_provider', 'elevenlabs')

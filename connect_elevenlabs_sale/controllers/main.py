@@ -124,9 +124,8 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
                 'delivery_date': str(order.commitment_date),
                 'shipping_weight': getattr(order, 'shipping_weight', None),
                 'manager_name': order.user_id.name or 'Manager not set',
-                'manager_extension': (
-                    order.user_id.connect_user.twilio_exten.number
-                    if order.user_id.connect_user.twilio_exten else 'No extension'),
+                'manager_extension': http.request.env['connect.elevenlabs_agent'].sudo()._manager_extension(
+                    order.user_id) or 'No extension',
                 'items': items,
             })
         return http.request.make_json_response({'orders': orders})

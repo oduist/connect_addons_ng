@@ -90,17 +90,6 @@ class ConnectElevenlabsController(http.Controller):
             'message': 'Partner created'
         })
 
-    @http.route('/connect_elevenlabs/transfer', methods=['POST'], type='http', auth='public', csrf=False)
-    def transfer_webhook(self):
-        logger.info('Incoming request: /connect_elevenlabs/transfer')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        data = json.loads(http.request.httprequest.get_data(as_text=True))
-        agent = http.request.env['connect.elevenlabs_agent'].with_user(
-            http.request.env.ref("connect.user_connect_webhook")).sudo()
-        res = agent.transfer(**data)
-        return res
-
     @http.route('/connect_elevenlabs/conversation_initiation', methods=['POST'],
                 type='http', auth='public', csrf=False)
     def conversation_initiation_webhook(self):

@@ -25,14 +25,15 @@ class TestElevenlabsSaleTools(HttpCase):
                 'email': 'elevenlabs-sale-manager@example.com',
                 ('group_ids' if release.version_info[0] >= 19 else 'groups_id'): [(6, 0, [cls.env.ref('base.group_user').id])],
             })
-        cls.connect_user = cls.env['connect.user'].create({
-            'user': cls.manager.id, 'client_enabled': False,
-        })
-        cls.exten = cls.env['connect.twilio.exten'].create({
-            'number': '901',
-            'model': 'connect.user',
-            'res_id': cls.connect_user.id,
-        })
+        cls.exten = False
+        if 'connect.twilio.exten' in cls.env:
+            cls.connect_user = cls.env['connect.user'].create({
+                'user': cls.manager.id, 'client_enabled': False,
+            })
+            cls.exten = cls.env['connect.twilio.exten'].create({
+                'number': '901', 'is_published': True,
+                'model': 'connect.user', 'res_id': cls.connect_user.id,
+            })
         cls.template = cls.env['product.template'].create({
             'name': 'Agent Product',
             'list_price': 42.0,
@@ -71,7 +72,7 @@ class TestElevenlabsSaleTools(HttpCase):
         self.assertEqual(order.order_line.product_id, self.product)
         self.assertEqual(order.order_line.product_uom_qty, 2)
 
-    def test_get_order_returns_twilio_extension(self):
+    def test_get_order_returns_available_extension(self):
         order = self.env['sale.order'].create({
             'partner_id': self.partner.id,
             'user_id': self.manager.id,
@@ -88,7 +89,7 @@ class TestElevenlabsSaleTools(HttpCase):
         })
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()['orders'][0]['manager_extension'], '901')
+        self.assertEqual(response.json()['orders'][0]['manager_extension'], '901' if self.exten else 'No extension')
 
     def test_get_orders_does_not_require_call_id(self):
         order = self.env['sale.order'].create({

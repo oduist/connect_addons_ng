@@ -1,7 +1,7 @@
 # Oduist Connect ElevenLabs Sales — Administrator Guide
 
 `connect_elevenlabs_sale` is an add-on for **connect_elevenlabs** (the
-ElevenLabs Conversational-AI voice-agent add-on for Twilio). It lets an
+ElevenLabs voice agent integration). It lets an
 ElevenLabs voice agent act as a sales assistant on a live call: list the
 published catalog, create a sale order for the caller, and look up the caller's
 existing orders.
@@ -16,7 +16,7 @@ controllers** those tools call back into Odoo.
 |------|------------|
 | **Catalog** | Agent retrieves the **published** (website-published) products with price, description, public categories and variant id |
 | **Order creation** | Agent creates a `sale.order` for the caller's partner with a chosen product variant and quantity |
-| **Order lookup** | Agent lists a partner's order references, or fetches one order's lines, delivery date, weight and the assigned salesperson's Twilio extension |
+| **Order lookup** | Agent lists a partner's order references, or fetches one order's lines, delivery date, weight and the assigned salesperson's published extension when available |
 
 ## Dependencies
 
