@@ -21,13 +21,13 @@ class ShortLinks(models.Model):
     twilio_link_clicked = fields.Datetime('First link click', readonly=True, copy=False)
 
     @api.model
-    def _check_shortening(self, company, whatsapp, service_sid, body, content_sid):
+    def _check_shortening(self, company, whatsapp, service_sid, body, content_sid, send_at=None):
         service = self.env['connect.settings'].sudo().with_company(company)._delivery_service(whatsapp)
         if (not service or not service_sid or service.sid != service_sid or content_sid
                 or not re.search(r'https?://[^\s]+', body or '', re.IGNORECASE)):
             raise ValidationError('Use a linked service and a message body with a link for URL shortening.')
         service._check_delivery_service(company)
-        return service._shortening_domain()
+        return service._shortening_domain(send_at)
 
     def _check_retry_service(self):
         super()._check_retry_service()

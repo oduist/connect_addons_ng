@@ -89,10 +89,13 @@ review the new route before creating a new message.
 
 ## Short links
 
-When enabled for your company, select **Shorten links and track clicks**
+When enabled for your company, select **Shorten links**
 for a message containing an HTTP or HTTPS link. Use it only with permission
 to track engagement. It works with SMS and MMS text and in-window WhatsApp
 text. Templates are excluded. Your Odoo message keeps the original text.
+
+If the domain settings changed, ask your administrator to check them again.
+For scheduled messages, choose a time before the certificate expires.
 
 The receipt indicates that shortening was requested. Your company may
 allow the original link if shortening fails. If click reporting is routed to

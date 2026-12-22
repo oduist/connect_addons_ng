@@ -56,7 +56,7 @@ class MessageDelivery(models.Model):
             payload['messaging_service_sid'] = service
         domain = False
         if shorten:
-            domain = self._check_shortening(company, whatsapp, service, body, content_sid)
+            domain = self._check_shortening(company, whatsapp, service, body, content_sid, send_at)
             payload['shorten_urls'] = True
         if content_sid:
             payload['content_sid'] = content_sid

@@ -105,6 +105,12 @@ Use the account Auth Token for the APIs that omit the account identifier.
    from actual clicks. Check signature handling with your Twilio account
    before relying on click data.
 
+Connect checks the service and domain settings again when a user requests
+shortening. After a change to the fallback, click destination, failure policy
+or HTTPS setting, read the domain, review the new settings and explicitly
+enable shortening again. After renewal, read the domain to refresh the TLS
+expiration date used for scheduled messages.
+
 ### Customer-managed certificates
 
 For **Upload a certificate from the server secret**, the Odoo worker

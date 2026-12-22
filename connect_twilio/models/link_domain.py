@@ -25,7 +25,7 @@ LINK_OPTIONS = [
 ]
 CONFIG = ('config_sid', 'fallback_url', 'callback_url', 'continue_on_failure', 'disable_https')
 CERT = ('domain_name', 'certificate_sid', 'date_expires', 'managed', 'requesting', 'cert_in_validation')
-RESET = {'link_domain_verified': False, 'link_expires': False, 'link_report': False, 'link_checked': False}
+RESET = {'link_domain_verified': False, 'link_config_revision': False, 'link_expires': False, 'link_report': False, 'link_checked': False}
 
 
 def _pem(account, domain):
@@ -148,7 +148,8 @@ class LinkDomain:
     def values(self):
         verified = self.domain if self.attached and self.ready and self.by_service else False
         return {'link_domain_sid': self.domain, 'link_report': self.report(), 'link_checked': fields.Datetime.now(),
-                'link_domain_verified': verified, 'link_expires': self.expires or False}
+                'link_domain_verified': verified, 'link_expires': self.expires or False,
+                'link_config_revision': revision(self.config) if verified else False}
 
     def _configuration(self):
         service = self.service
@@ -260,6 +261,7 @@ class ServiceLinks(models.Model):
     link_domain_sid = fields.Char('Domain SID', copy=False)
     link_action = fields.Selection(LINK_OPTIONS, 'Domain action', default='configure', required=True, copy=False)
     link_domain_verified = fields.Char('Verified domain', readonly=True, copy=False)
+    link_config_revision = fields.Char(readonly=True, copy=False)
     link_report = fields.Text('Domain status', readonly=True, copy=False)
     link_checked = fields.Datetime('Domain checked', readonly=True, copy=False)
     link_expires = fields.Datetime('TLS expiration', readonly=True, copy=False)
@@ -281,6 +283,8 @@ class ServiceLinks(models.Model):
                 raise AccessError('The service company cannot be changed.')
             return self._save_service(dict(vals, **RESET, link_enabled=False, link_consent=False,
                                            link_confirm_cert=False))
+        if 'link_action' in vals:
+            vals = {'link_consent': False, 'link_confirm_cert': False, **vals}
         return super().write(vals)
 
     @api.constrains('link_domain_sid', 'link_enabled', 'link_domain_verified')
@@ -292,8 +296,8 @@ class ServiceLinks(models.Model):
                 raise ValidationError('Read the associated domain and confirm DNS and HTTPS first.')
 
     def _shortening_ready(self):
-        return bool(self.sid and self.link_domain_verified and self.link_domain_verified == self.link_domain_sid
-                    and self.link_expires and self.link_expires > fields.Datetime.now())
+        return bool(self.sid and self.link_config_revision and self.link_domain_verified
+                    and self.link_domain_verified == self.link_domain_sid and self.link_expires and self.link_expires > fields.Datetime.now())
 
     def _clear_binding(self):
         self._save_service(dict(RESET, link_domain_sid=False, link_enabled=False, link_consent=False,
@@ -306,7 +310,7 @@ class ServiceLinks(models.Model):
         self._remote(client)
         state = LinkDomain(self, client)
         data = state.values()
-        if not data['link_domain_verified']:
+        if not data['link_domain_verified'] or data['link_config_revision'] != self.link_config_revision:
             data['link_enabled'] = False
         self._save_service(dict(data, link_confirm_cert=False, link_consent=False))
         return True
@@ -331,11 +335,19 @@ class ServiceLinks(models.Model):
                            'Request accepted. Read the domain again to verify its status before enabling shortening.')
         return True
 
-    def _shortening_domain(self):
+    def _shortening_domain(self, send_at=None):
         self.ensure_one()
         if not self.link_enabled or not self._shortening_ready():
             raise ValidationError('Check the verified link domain for this service.')
+        if send_at and fields.Datetime.to_datetime(send_at) >= self.link_expires:
+            raise ValidationError('Use a time before certificate expiry or refresh the renewed certificate.')
         api_ref = _domain_client(messaging_client(self.env['connect.settings']), self.account_sid)
         ref = api_ref.v1.domain_config_messaging_service(self.sid)
-        _checked(request('short link verification', ref.fetch), self.link_domain_verified, self.sid)
-        return self.link_domain_verified
+        domain = self.link_domain_verified
+        current = _checked(request('short link verification', ref.fetch), domain, self.sid)
+        # The per-service API omits disable_https. Check the full configuration too.
+        full = _checked(request('short link settings', api_ref.v1.domain_config(domain).fetch), domain)
+        if (revision(_summary(full, CONFIG)) != self.link_config_revision
+                or _summary(current, CONFIG[:-1]) != _summary(full, CONFIG[:-1])):
+            raise ValidationError('The link configuration changed. Ask an administrator to verify it again.')
+        return domain

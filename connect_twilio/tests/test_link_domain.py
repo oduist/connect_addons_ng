@@ -178,6 +178,30 @@ class TestLinkDomain(ServiceCommon):
         self.messages.send(self.customer, 'https://shop.example.org/original')
         self.assertNotIn('ShortenUrls', self.api.changes[-1][-1])
 
+    def test_domain_edits_disable_shortening_until_an_admin_enables_it_again(self):
+        self.service.link_enabled = True
+        self.api.config['callback_url'] = 'https://other.example.org/collect?token=private'
+        with self.assertRaisesRegex(ValidationError, 'configuration changed'):
+            self.send()
+        self.service.action_read_links()
+        self.assertFalse(self.service.link_enabled)
+        self.assertNotIn('private', self.service.link_report)
+        self.service.link_enabled = True
+        self.api.config['disable_https'] = True
+        with self.assertRaisesRegex(ValidationError, 'configuration changed'):
+            self.send()
+        self.service.action_read_links()
+        self.assertFalse(self.service.link_enabled or self.service.link_domain_verified)
+        self.assertFalse(self.api.changes)
+
+    def test_scheduled_shortening_requires_valid_tls_on_the_send_date(self):
+        self.api.cert['date_expires'] = (fields.Datetime.now() + timedelta(days=1)).isoformat() + 'Z'
+        self.service.action_read_links()
+        self.service.link_enabled = True
+        with self.assertRaisesRegex(ValidationError, 'certificate expiry'):
+            self.send(twilio_send_at=fields.Datetime.now() + timedelta(days=2))
+        self.assertFalse(self.api.changes)
+
     def test_early_preview_and_click_stay_separate_from_delivery_and_feedback(self):
         self.service.link_enabled = True
         events = self.env['connect.twilio.message.event']

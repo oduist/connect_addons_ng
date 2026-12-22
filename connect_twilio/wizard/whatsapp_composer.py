@@ -28,7 +28,9 @@ class ConnectWhatsappComposer(models.TransientModel):
     twilio_request = fields.Boolean(compute='_compute_twilio_options')
     twilio_service_label = fields.Char('Messaging Service', compute='_compute_twilio_options')
     twilio_can_shorten = fields.Boolean(compute='_compute_twilio_options')
-    twilio_shorten_urls = fields.Boolean('Shorten links and track clicks', copy=False)
+    twilio_shorten_urls = fields.Boolean(
+        'Shorten links', copy=False,
+        help='Use only with permission to track visits. Clicks appear here if reports are routed to Connect.')
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
 

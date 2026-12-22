@@ -1400,7 +1400,11 @@ customer-managed deletion path checks both v1 and v2 certificate identities.
 A supplied PEM is restricted to the matching worker secret. See ADR-111.
 
 `twilio_shorten_urls` sends ShortenUrls only with the verified company
-service and an explicit text link. The message holds the requested domain
+service and an explicit text link. Verify the service and domain against
+the enabled `link_config_revision` at submission, including the callback,
+fallback, HTTPS and failure policy. Re-reading a changed configuration
+requires enabling it again. Scheduled submissions must precede the known
+certificate expiry. The message holds the requested domain
 SID (admin), first preview and first click. Signed JSON
 `POST /twilio/webhook/link_event` accepts event_type, sms_sid,
 account_sid, messaging_service_sid, from, to and click_time. It validates

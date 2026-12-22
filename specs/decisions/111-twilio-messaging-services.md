@@ -54,8 +54,11 @@ from the confirmed association. Require a second, explicit management
 switch, refreshed comparison and confirmation for remote domain changes.
 Require matching account Auth Token credentials for APIs which omit the
 account SID. Never automatically replace another domain or remove an
-associated certificate. Recheck the domain identity when requesting
-shortening. Domain onboarding and DNS changes stay with the owner.
+associated certificate. At send time recheck both the association and a digest of the domain
+configuration that the administrator enabled. A callback change could
+disclose the customer's visit to a different party, while a changed
+fallback could redirect an expired link elsewhere. Require fresh approval
+after either change. Domain onboarding and DNS changes stay with the owner.
 
 Support managed certificates and optional customer-provided PEM via a
 domain-specific process secret. Never put key material in an Odoo record,
