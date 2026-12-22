@@ -2,7 +2,10 @@
 <templates xml:space="preserve">
     <t t-name="connect_asterisk.RoutingMap">
         <main class="o_action overflow-auto o_connect_dashboard o_pbx_map">
-            <div class="cd_body">
+            <div class="cd_body" t-if="state.forbidden">
+                <p class="alert alert-warning" role="alert">Only Connect administrators can view call routing.</p>
+            </div>
+            <div class="cd_body" t-else="">
                 <t t-set="r" t-value="state.report"/>
                 <header class="cd_header">
                     <div class="me-auto">

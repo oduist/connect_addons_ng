@@ -17,7 +17,8 @@ Open **Connect → Asterisk → Oduist PBX → Routing Map** as a Connect
 administrator. **Applied** uses the last revision acknowledged by the
 PBX. **Saved draft** uses saved configuration, including personal
 forwarding. A warning identifies an old report or a pending publication.
-Editing a draft does not change the applied map.
+Switch between the two configurations to compare the same dialed
+number. Editing a draft does not change the applied map.
 
 - For **Incoming**, select the primary provider for the inbound
   signaling address. Enter the DID as it appears after header selection

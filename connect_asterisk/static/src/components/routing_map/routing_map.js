@@ -30,7 +30,7 @@ export class RoutingMap extends Component {
         this.details = useRef("details")
         this.state = useState({
             source: "applied", direction: "in", number: "", provider: null,
-            report: null, focus: null, scale: 1, loading: false, error: "",
+            report: null, focus: null, scale: 1, loading: false, forbidden: false, error: "",
         })
         this.requestId = 0
         onWillStart(() => this.trace(null))
@@ -59,6 +59,9 @@ export class RoutingMap extends Component {
             s.focus = report.root?.children.find(n => n.kind === "rule") || report.root
         } catch (e) {
             if (current === this.requestId) {
+                s.forbidden = e.data?.name === "odoo.exceptions.AccessError"
+                s.report = null
+                s.focus = null
                 s.error = e.data?.message || _t("Could not load this route. Refresh to try again.")
             }
         } finally {
@@ -68,7 +71,7 @@ export class RoutingMap extends Component {
 
     change(key, value) {
         this.state[key] = value
-        this.trace(null)
+        this.trace(key === "source" && this.state.report?.root ? this.state.number.trim() : null)
     }
 
     select(node, reveal = false) {
