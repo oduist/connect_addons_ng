@@ -80,7 +80,7 @@ class ServiceHTTP:
                     self.members[key]['sid'] == sid for key in self.pool) else []
             if params.get('FriendlyNameQuery'):
                 rows = [r for r in rows if params['FriendlyNameQuery'].lower() in r['friendly_name'].lower()]
-            return response({'services': rows, 'meta': {'next_page_url': None}})
+            return response({'services': rows, 'meta': {'key': 'services', 'next_page_url': None}})
         if path == '/v1/Services/' + SERVICE:
             if method == 'DELETE':
                 return response(status=204)
@@ -114,5 +114,5 @@ class ServiceHTTP:
                 if body.get('AlphaSender'):
                     member.update(alpha_sender=body['AlphaSender'], iso_country_code=body.get('IsoCountryCode'))
                 return response(member, 201)
-            return response({KINDS[key][0]: [member] if key in self.pool else [], 'meta': {'next_page_url': None}})
+            return response({KINDS[key][0]: [member] if key in self.pool else [], 'meta': {'key': KINDS[key][0], 'next_page_url': None}})
         raise AssertionError((method, path))
