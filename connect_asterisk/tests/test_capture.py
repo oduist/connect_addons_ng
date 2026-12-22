@@ -16,6 +16,8 @@ class TestCapture(AsteriskTestCommon):
         super().setUp()
         settings = self.Settings.search([], limit=1)
         settings.asterisk_managed = True
+        self.env['connect.asterisk.exten'].create({
+            'name': 'Alice', 'number': '101', 'user_id': self.connect_user.id})
         settings.action_pbx_apply()
         self.captures = self.env['connect.asterisk.capture']
         self.captures.search([('slot', '=', 'pbx')])._clear('discarded')
