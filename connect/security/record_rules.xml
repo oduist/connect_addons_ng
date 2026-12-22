@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<odoo>
-    <!-- Odoo 20 merged ir.rule into ir.access: the per-record domains that
-         used to live here are now the `domain` field of the corresponding
-         ir.access records in access_rules.xml. The file is kept (empty) so
-         the manifest data list stays aligned with the other series. -->
-</odoo>

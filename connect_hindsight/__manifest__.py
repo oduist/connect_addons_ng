@@ -1,0 +1,49 @@
+{
+    'name': 'Oduist Connect Hindsight',
+    'version': '20.0.1.0.5',
+    'category': 'Phone',
+    'summary': 'Customer memory powered by Hindsight',
+    'description': """
+Connect Hindsight — base module
+===============================
+
+Customer memory for Odoo through the Hindsight gateway.
+
+Odoo **does not call** the memory engine directly. It emits neutral domain
+events into the ``connect.hindsight.outbox`` table (JSONB); a separate external
+service pulls them on the engine side, loads them into the brain, and writes
+answers back into ``connect.hindsight.inbox``.
+
+This base module provides:
+
+* **the contract** — ``connect.hindsight.outbox`` / ``connect.hindsight.inbox``
+  tables, the capture mixin, the pull/ack/inbox HTTP endpoints, the
+  ``sensitivity`` policy, config;
+* **the partner layer** — customer correspondence capture (``mail.message`` on
+  ``res.partner``) and the "Customer summary" operation (reflect).
+
+Domain modules (``connect_hindsight_sale``, …) depend on it and add capture of
+their own data.
+    """,
+    'author': 'Oduist',
+    'website': 'https://oduist.com',
+    'license': 'Other proprietary',
+    'images': ['static/description/icon.png'],
+    'depends': [
+        'connect',
+    ],
+    'data': [
+        'data/memory_data.xml',
+        'views/memory_outbox_views.xml',
+        'views/memory_inbox_views.xml',
+        # Before settings.xml: it hangs the Settings entry off menu_memory_config.
+        'views/memory_menus.xml',
+        'views/settings.xml',
+        'views/res_partner_views.xml',
+        'views/memory_backfill_views.xml',
+        'security/ir.access.csv',
+    ],
+    'installable': True,
+    'application': True,
+    'auto_install': False,
+}

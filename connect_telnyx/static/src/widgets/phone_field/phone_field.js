@@ -1,9 +1,12 @@
 /** @odoo-module **/
 "use strict"
 
+import {chooseCallingDevice, mobileDialer} from "@connect_telnyx/widgets/device/call_method"
+import { usePlugin } from "@odoo/owl";
 import {patch} from "@web/core/utils/patch"
 import {PhoneField} from "@web/views/fields/phone/phone_field"
 import {useService} from "@web/core/utils/hooks"
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 patch(PhoneField.prototype, {
 
@@ -24,7 +27,9 @@ patch(PhoneField.prototype, {
 
     setup() {
         super.setup()
-        this.action = useService("action")
+        this.action = usePlugin(ActionPlugin)
+        this.telnyxOrm = useService("orm")
+        this.telnyxDialog = useService("dialog")
     },
 
     async _onClickCallButton(e) {
@@ -33,7 +38,16 @@ patch(PhoneField.prototype, {
         const args = [this.props.record.data[this.props.name], resModel, resId]
         // The core connect.settings.originate_call dispatches by the
         // user's click-to-call provider.
-        const action = await this.env.model.orm.call("connect.settings", "originate_call", args, {})
+        const kwargs = {}
+        if (mobileDialer()) {
+            const methods = await this.telnyxOrm.call("connect.user", "telnyx_call_methods", [true])
+            if (methods.length) {
+                const method = await chooseCallingDevice(this.telnyxDialog, args[0], methods)
+                if (!method) return
+                kwargs.telnyx_method = method.id
+            }
+        }
+        const action = await this.telnyxOrm.call("connect.settings", "originate_call", args, kwargs)
         if (action?.type === "ir.actions.act_url") {
             return this.action.doAction(action)
         }

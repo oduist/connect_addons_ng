@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.DispatchBoard">
+        <div class="o_action o_tnx_dispatch overflow-auto">
+            <section class="container py-4">
+                <header class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-3">
+                    <div>
+                        <div class="text-muted small" t-out="this.state.name"/>
+                        <h1 class="h3 mb-0">Waiting calls</h1>
+                    </div>
+                    <button type="button" class="btn btn-secondary" t-on-click="this.refresh"
+                            t-att-disabled="this.state.pending || this.state.loading">
+                        <i t-att-class="this.state.loading ? 'fa fa-refresh fa-spin me-2' : 'fa fa-refresh me-2'"/>
+                        Refresh
+                    </button>
+                </header>
+                <div t-if="this.state.stale" class="alert alert-warning" role="alert">
+                    The queue could not be loaded. Refresh to try again.
+                </div>
+                <div t-elif="!this.state.rows.length" class="card text-center py-5">
+                    <i class="fa fa-check-circle-o text-success fa-2x mb-2"/>
+                    <h2 class="h5">No calls waiting</h2>
+                    <span class="text-muted">This list refreshes automatically.</span>
+                </div>
+                <t t-else="">
+                    <p class="text-muted mb-3">
+                        Select a free agent for one offer. The queue checks every
+                        <t t-out="this.state.interval"/> seconds between attempts.
+                        Current ringing calls continue uninterrupted.
+                    </p>
+                    <div class="d-flex flex-column gap-2">
+                        <article t-foreach="this.state.rows" t-as="row" t-key="row.id"
+                                 class="card d-flex flex-md-row gap-3 p-3 align-items-md-center">
+                            <div class="flex-grow-1 text-break">
+                                <strong class="fs-5" t-out="row.caller || 'Unknown caller'"/>
+                                <div class="text-muted">
+                                    <t t-out="this.duration(row.wait)"/> waiting
+                                    <span class="mx-1">·</span>
+                                    <t t-out="this.duration(row.remaining)"/> left
+                                </div>
+                            </div>
+                            <span t-if="row.state === 'ringing'" class="badge text-bg-info">Ringing</span>
+                            <span t-elif="row.state === 'requested'" class="badge text-bg-primary">Offer requested</span>
+                            <span t-elif="row.remaining &lt; 5" class="text-muted">Finishing</span>
+                            <span t-elif="!row.agents.length" class="text-muted">No free agents</span>
+                            <div t-else="" class="d-flex gap-2 flex-wrap align-items-center">
+                                <select class="form-select w-auto flex-grow-1" aria-label="Available agent"
+                                        t-att-disabled="this.state.pending"
+                                        t-on-change="ev => this.selectAgent(row, ev.target.value)">
+                                    <option value="" t-att-selected="!this.state.selected[row.id]">Choose an agent</option>
+                                    <option t-foreach="row.agents" t-as="agent" t-key="agent.id"
+                                            t-att-value="agent.id" t-att-selected="this.state.selected[row.id] === agent.id"
+                                            t-out="agent.name"/>
+                                </select>
+                                <button type="button" class="btn btn-primary"
+                                        t-att-disabled="!this.state.selected[row.id] || this.state.pending || this.state.loading"
+                                        t-on-click="() => this.offer(row)">Offer call</button>
+                            </div>
+                        </article>
+                    </div>
+                </t>
+            </section>
+        </div>
+    </t>
+</templates>

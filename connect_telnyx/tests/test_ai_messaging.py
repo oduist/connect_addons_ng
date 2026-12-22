@@ -1,0 +1,350 @@
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+
+from .test_ai_assistant import TelnyxAssistantCommon
+
+
+class MessagingCase(TelnyxAssistantCommon):
+
+    def enable_receipt_transactions(self):
+        self.env.flush_all()
+        self.enterContext(self.registry_test_mode())
+
+    def setUp(self):
+        super().setUp()
+        self.settings = self.env['connect.settings'].sudo()
+        self.settings.set_param('telnyx_verify_requests', True)
+        self.settings.set_param('telnyx_messaging_profile_id', 'ordinary')
+        self.wa = self.env['connect.telnyx.whatsapp_sender'].create({
+            'number': '+12025550060', 'phone_number_id': 'wa60', 'waba_id': 'business60',
+        })
+        self.rcs = self.env['connect.telnyx.rcs_agent'].create({
+            'agent_id': 'agent-rcs', 'agent_name': 'Workshop chat', 'profile_id': 'assistant-profile',
+            'enabled': True,
+        })
+        self.number = self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
+            'phone_number': self.wa.number, 'sid': 'number60', 'routing_company_id': self.env.company.id})
+        self.profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Customer service', 'assistant_id': self.assistant.id,
+            'profile_sid': 'assistant-profile', 'whatsapp_id': self.wa.id, 'rcs_id': self.rcs.id,
+            'mms_number_id': self.number.id, 'vision_confirmed': True,
+        })
+        self.provider = {
+            'ai/assistants/assistant-test': {
+                'id': self.assistant.sid, 'version_id': 'v1', 'enabled_features': ['telephony'],
+                'privacy_settings': {'data_retention': True, 'pii_redaction': 'disabled'},
+                'tools': [{'type': 'whatsapp_template', 'shared': True, 'id': 'wa-tool'}],
+            },
+            'messaging_profiles/assistant-profile': {
+                'id': self.profile.profile_sid, 'name': 'Workshop', 'enabled': True, 'ai_assistant_id': None,
+            },
+            'messaging_profiles/assistant-profile/phone_numbers': [
+                {'id': 'number60', 'phone_number': self.number.phone_number,
+                 'messaging_profile_id': self.profile.profile_sid, 'features': {'mms': {'domestic_two_way': True}}},
+            ],
+            'whatsapp/phone_numbers/' + self.wa.number: {
+                'phone_number': self.wa.number, 'phone_number_id': self.wa.phone_number_id,
+                'waba_id': self.wa.waba_id, 'enabled': True,
+            },
+            'messaging/rcs/agents': [
+                {'agent_id': self.rcs.agent_id, 'profile_id': self.profile.profile_sid, 'enabled': True},
+            ],
+        }
+        self.writes = []
+        req = patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.carrier)
+        self.request = req.start()
+        self.addCleanup(req.stop)
+
+    def carrier(self, method, path, **kwargs):
+        if path.endswith('/canary-deploys') and method == 'GET':
+            return None
+        row = self.provider[path]
+        if method != 'GET':
+            self.writes.append((method, path, kwargs['payload']))
+            if path == 'messages':
+                # The POST uses number strings. The receipt contains address objects.
+                return {'data': deepcopy(row)}
+            row.update(kwargs['payload'])
+            if path.startswith('ai/assistants/'):
+                row['version_id'] = 'v2'
+        if isinstance(row, list):
+            return {'data': deepcopy(row), 'meta': {'page_number': 1, 'total_pages': 1, 'total_results': len(row)}}
+        return {'data': deepcopy(row)}
+
+    def enable(self):
+        self.profile.action_review()
+        self.profile.action_prepare()
+        self.profile.action_connect()
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxMessagingProfile(MessagingCase):
+
+    def test_only_connected_dedicated_mms_profile_can_recover_its_own_blocks(self):
+        with self.assertRaises(UserError):
+            self.profile.action_import_optouts()
+        self.enable()
+        original = self.carrier
+
+        def provider(method, path, **kwargs):
+            if path != 'messaging_optouts':
+                return original(method, path, **kwargs)
+            self.assertEqual(method, 'GET')
+            self.assertEqual(kwargs['params']['filter[messaging_profile_id]'], self.profile.profile_sid)
+            return {'data': [{'from': self.number.phone_number, 'to': '+12025550168',
+                              'created_at': '2026-03-03T11:00:00Z',
+                              'messaging_profile_id': self.profile.profile_sid}],
+                    'meta': {'page_size': 250, 'page_number': 1, 'total_pages': 1, 'total_results': 1}}
+
+        self.request.side_effect = provider
+        self.profile.action_import_optouts()
+        self.assertIn('Added to history 1', self.profile.optout_summary)
+        self.assertTrue(self.env['connect.telnyx.sms.consent']._latest(
+            '+12025550168', self.profile.profile_sid).blocked)
+        with self.assertRaises(AccessError):
+            self.profile.write({'optout_checked_at': False})
+        self.provider['messaging_profiles/assistant-profile']['ai_assistant_id'] = 'another'
+        with self.assertRaises(UserError):
+            self.profile.action_import_optouts()
+
+    def test_explicit_activation_preserves_voice_and_other_tools(self):
+        self.profile.action_review()
+        self.assertEqual(self.profile.state, 'reviewed')
+        self.assertFalse(self.writes)
+        self.assertIn(self.wa.number, self.profile.overview)
+        self.profile.action_prepare()
+        self.assertEqual(self.profile.state, 'prepared')
+        self.assertEqual(self.assistant.version_id, 'v2')
+        self.assertEqual(self.writes, [('POST', 'ai/assistants/assistant-test', {
+            'enabled_features': ['telephony', 'messaging'],
+            'messaging_settings': {'default_messaging_profile_id': 'assistant-profile',
+                                   'conversation_inactivity_minutes': 60},
+        })])
+        self.profile.action_connect()
+        self.assertEqual(self.profile.state, 'active')
+        self.assertEqual(self.writes[-1], ('PATCH', 'messaging_profiles/assistant-profile',
+                                           {'ai_assistant_id': self.assistant.sid}))
+        self.assistant._before_assistant_sync()
+        payload = self.assistant._remote_payload()
+        self.assertIn('wa-tool', payload['tool_ids'])
+        self.assertEqual(payload['enabled_features'], ['telephony', 'messaging'])
+        self.assertIn('photo', payload['instructions'])
+        with self.assertRaises(UserError):
+            self.profile.write({'idle_minutes': 5})
+        with self.assertRaises(UserError):
+            self.profile.unlink()
+        self.profile.action_disconnect()
+        self.assertEqual(self.writes[-1][2], {'ai_assistant_id': None})
+        self.assertEqual(self.profile.state, 'draft')
+
+    def test_preflight_rechecks_profile_before_connect(self):
+        self.profile.action_review()
+        self.profile.action_prepare()
+        self.provider['messaging_profiles/assistant-profile/phone_numbers'].append({
+            'id': 'foreign', 'phone_number': '+12025550183', 'messaging_profile_id': 'assistant-profile'})
+        with self.assertRaises(UserError):
+            self.profile.action_connect()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_other_assistant_or_changed_version_blocks_writes(self):
+        self.profile.action_review()
+        self.provider['ai/assistants/assistant-test']['version_id'] = 'manual'
+        with self.assertRaises(UserError):
+            self.profile.action_prepare()
+        self.provider['messaging_profiles/assistant-profile']['ai_assistant_id'] = 'other'
+        for operation in (self.profile.action_review, self.profile.action_disconnect):
+            with self.assertRaises(UserError):
+                operation()
+        self.assertFalse(self.writes)
+
+    def test_profile_privacy_and_endpoint_checks(self):
+        agent = self.provider['ai/assistants/assistant-test']
+        agent['privacy_settings']['pii_redaction'] = 'redact'
+        with self.assertRaises(UserError):
+            self.profile.action_review()
+        agent['privacy_settings']['pii_redaction'] = 'disabled'
+        self.provider['messaging/rcs/agents'][0]['enabled'] = False
+        with self.assertRaises(UserError):
+            self.profile.action_review()
+        self.provider['messaging/rcs/agents'][0]['enabled'] = True
+        self.provider['messaging_profiles/assistant-profile/phone_numbers'][0]['features']['mms'] = None
+        with self.assertRaises(UserError):
+            self.profile.action_review()
+        with self.assertRaises(ValidationError):
+            self.profile.write({'vision_confirmed': False})
+        self.assertFalse(self.writes)
+
+    def test_profile_reserved_during_ordinary_number_sync(self):
+        client = Mock()
+        with patch.object(type(self.number), 'get_number_app', return_value=SimpleNamespace(sid='voice')):
+            self.number.update_telnyx_number(client)
+        client.phone_numbers.update.assert_called_once()
+        client.phone_numbers.messaging.update.assert_not_called()
+
+    def test_missing_sender_sync_keeps_link_and_rechecks_status(self):
+        self.enable()
+        self.provider['whatsapp/phone_numbers'] = []
+        self.wa.sync()
+        self.assertTrue(self.wa.exists())
+        self.provider['whatsapp/phone_numbers/' + self.wa.number]['enabled'] = False
+        with self.assertRaises(UserError):
+            self.profile.action_review()
+        self.provider['messaging/rcs/agents'] = []
+        self.rcs.sync()
+        self.assertTrue(self.rcs.exists())
+        self.assertFalse(self.rcs.enabled)
+        self.assertEqual(self.profile.rcs_id, self.rcs)
+        self.assertEqual(self.profile.whatsapp_id, self.wa)
+
+    def test_portal_template_prevents_full_tool_replacement(self):
+        self.enable()
+        self.provider['ai/assistants/assistant-test']['tools'][0].pop('id')
+        with self.assertRaises(UserError):
+            self.assistant._update_remote()
+        self.assertEqual(len(self.writes), 2)
+
+    def test_employee_cannot_change_configuration(self):
+        user = self._create_connect_user('no_chat_config').user
+        self._grant_group(user, 'connect.group_user')
+        with self.assertRaises(AccessError):
+            self.profile.with_user(user).read(['profile_sid'])
+        with self.assertRaises(AccessError):
+            self.profile.with_user(user).action_review()
+        with self.assertRaises(AccessError):
+            self.profile.state = 'active'
+        self.assertFalse(self.writes)
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxWhatsAppStart(MessagingCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable()
+        self.wizard = self.env['connect.telnyx.whatsapp_composer'].create({
+            'ai_profile_id': self.profile.id, 'whatsapp_sender_id': self.wa.id,
+            'phone': '+12025550088', 'body': 'Confirm the afternoon appointment.',
+            'ai_opt_in': True,
+        })
+        self.template = self.env['connect.telnyx.whatsapp_template'].create({
+            'name': 'workshop_appointment', 'language': 'en_US', 'status': 'APPROVED',
+            'waba_id': self.wa.waba_id, 'telnyx_id': 'template-whatsapp',
+        })
+        self.path = 'ai/assistants/assistant-test/chat/whatsapp'
+        self.enable_receipt_transactions()
+        self.provider[self.path] = {'message_id': 'start-id', 'conversation_id': 'native-chat-id'}
+        self.writes.clear()
+
+    def test_submit_once_without_logging_instructions(self):
+        self.wizard.action_start_assistant()
+        self.assertEqual(len(self.writes), 1)
+        method, path, body = self.writes[0]
+        self.assertEqual((method, path), ('POST', self.path))
+        self.assertEqual(body['from'], self.wa.number)
+        self.assertEqual(body['to'], self.wizard.phone)
+        self.assertEqual(body['content'], self.wizard.body)
+        self.assertEqual(self.request.call_args.kwargs['idempotency_key'],
+                         body['conversation_metadata']['odoo_request'])
+        receipt = self.env['connect.message'].search([('message_sid', '=', 'start-id')])
+        self.assertEqual(receipt.telnyx_whatsapp_conversation, 'native-chat-id')
+        self.assertNotIn(self.wizard.body, receipt.body)
+        self.assertEqual(receipt.telnyx_whatsapp_company, self.env.company)
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_missing_permission_or_template_is_not_a_send(self):
+        self.wizard.ai_opt_in = False
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.wizard.ai_opt_in = True
+        self.template.status = 'PENDING'
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        with self.assertRaises(UserError):
+            self.wizard.action_send_whatsapp()
+        self.assertFalse(self.writes)
+
+    def test_missing_receipt_requires_review_without_repeating_send(self):
+        self.provider[self.path].pop('conversation_id')
+        result = self.wizard.action_start_assistant()
+        self.assertEqual(result['params']['type'], 'warning')
+        receipt = self.env['connect.message'].search([('telnyx_whatsapp_request', '!=', False),
+                                                      ('to_number', '=', self.wizard.phone)])
+        self.assertEqual(receipt.status, 'unconfirmed')
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.assertEqual(len(self.writes), 1)
+
+    def test_error_alongside_identifiers_does_not_confirm_a_template(self):
+        self.provider[self.path]['errors'] = [{'title': 'Needs review'}]
+        result = self.wizard.action_start_assistant()
+        self.assertEqual(result['params']['type'], 'warning')
+        receipt = self.env['connect.message'].sudo().search([
+            ('telnyx_whatsapp_request', '!=', False), ('to_number', '=', self.wizard.phone)])
+        self.assertEqual(receipt.status, 'unconfirmed')
+        self.assertFalse(receipt.message_sid)
+
+    def test_profile_and_assistant_are_checked_on_every_initiation(self):
+        self.provider['messaging_profiles/assistant-profile']['ai_assistant_id'] = 'another-assistant'
+        with self.assertRaises(UserError):
+            self.wizard.action_start_assistant()
+        self.assertFalse(self.writes)
+
+    def test_existing_template_receipt_is_not_claimed_for_another_request(self):
+        self.wizard.action_start_assistant()
+        message = self.env['connect.message'].sudo().search([('message_sid', '=', 'start-id')])
+        self.assertTrue(message)
+        with self.assertRaises(UserError):
+            message._confirm_chat_receipt(self.env.company.id, message.id, 'other', 'new-id', conversation='other')
+        self.assertEqual(message.message_sid, 'start-id')
+        self.assertEqual(message.telnyx_whatsapp_conversation, 'native-chat-id')
+        self.assertEqual(len(self.writes), 1)
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxDedicatedMessages(MessagingCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable()
+        self.messages = self.env['connect.message'].with_user(self.env.ref('connect.user_connect_webhook'))
+        self.event = {'id': 'private-chat-1', 'type': 'RCS', 'body': {'text': 'Private question'},
+                      'from': {'phone_number': '+12025550063'}, 'to': [{'agent_id': self.rcs.agent_id}]}
+
+    def test_inbound_chat_never_resolves_a_contact_or_creates_a_shared_message(self):
+        with patch.object(type(self.env['res.partner']), 'get_partner_by_number') as lookup:
+            for payload in (self.event,
+                            dict(self.event, type='WHATSAPP', to=[{'phone_number': self.wa.number}]),
+                            dict(self.event, messaging_profile_id=self.profile.profile_sid, to=[])):
+                self.messages._telnyx_receive({'data': {'event_type': 'message.received', 'payload': payload}})
+            lookup.assert_not_called()
+        self.assertFalse(self.messages.sudo().search_count([('message_sid', '=', self.event['id'])]))
+
+    def test_other_rcs_senders_keep_the_agent_address_and_nested_text(self):
+        payload = dict(self.event, to=[{'agent_id': 'other-agent'}])
+        self.assertFalse(self.profile._owns_inbound_chat(payload))
+        vals = self.messages._telnyx_message_values(payload)
+        self.assertEqual((vals['to_number'], vals['body']), ('other-agent', 'Private question'))
+        self.assertFalse(self.profile._owns_inbound_chat(dict(self.event, type='MMS')))
+        self.profile.action_disconnect()
+        self.assertFalse(self.profile._owns_inbound_chat(self.event))
+
+    def test_active_senders_are_reserved_for_controlled_handover(self):
+        with patch.object(type(self.settings), 'get_telnyx_client') as client:
+            for send in (self.wa.send_whatsapp, self.rcs.send_rcs):
+                with self.assertRaisesRegex(UserError, 'reserved'):
+                    send('+12025550063', 'Do not send')
+            client.assert_not_called()
+
+    def test_incomplete_delivery_event_cannot_update_an_unconfirmed_receipt(self):
+        rec = self.messages.sudo().create({'status': 'unconfirmed', 'from_number': self.wa.number,
+                                          'to_number': '+12025550063', 'message_type': 'RCS'})
+        for target in ([{'status': 'delivered'}], {'status': 'delivered'}):
+            self.messages._telnyx_receive({'data': {'event_type': 'message.finalized',
+                                                   'payload': {'to': target}}})
+        self.assertEqual(rec.status, 'unconfirmed')

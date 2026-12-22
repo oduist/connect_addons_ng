@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.NumberCatalog">
+        <main class="o_action overflow-auto tnx_catalog">
+            <div class="mx-auto p-3 p-lg-4" style="max-width:1260px">
+                <header class="d-flex flex-wrap gap-3 align-items-center mb-4">
+                    <div class="me-auto">
+                        <h1 class="h2 mb-1">Number catalog</h1>
+                        <span class="text-muted">Browse Telnyx inventory and check pricing before ordering.</span>
+                    </div>
+                    <div t-if="this.state.info" class="text-end">
+                        <small class="text-muted d-block">Balance · <t t-out="this.state.info.company"/></small>
+                        <strong class="fs-4" t-out="this.cost(this.state.info.balance.amount, this.state.info.balance.currency)"/>
+                    </div>
+                    <button class="btn btn-secondary" t-on-click="() => this.action.doAction('connect_telnyx.action_number_orders')">Order history</button>
+                </header>
+                <div t-if="this.state.error" class="alert alert-danger" role="alert">
+                    <span t-out="this.state.error"/>
+                    <button t-if="!this.state.info" class="btn btn-link" t-on-click="() => this.info()">Retry</button>
+                </div>
+                <div t-if="this.state.info" class="row g-3">
+                    <div class="col-lg-9">
+                        <form class="card p-3 p-lg-4 mb-3" t-on-submit.prevent="this.search">
+                            <fieldset t-att-disabled="this.state.busy">
+                                <div class="row gy-3 gx-3 mb-3">
+                                    <label class="col-md-5">Country
+                                        <select class="form-select mt-1" aria-label="Country" t-on-change="e => this.info(e.target.value)">
+                                            <option t-foreach="this.state.info.countries" t-as="c" t-key="c.code"
+                                                    t-att-selected="c.code === this.state.country" t-att-value="c.code" t-out="c.name"/>
+                                        </select>
+                                    </label>
+                                    <label class="col-md-4">Number type
+                                        <select class="form-select mt-1" aria-label="Number type" t-on-change="e => this.reset(e.target.value)">
+                                            <option t-foreach="this.state.info.types" t-as="kind" t-key="kind[0]" t-att-value="kind[0]"
+                                                    t-att-selected="this.state.kind === kind[0]" t-out="kind[1]"/>
+                                        </select>
+                                    </label>
+                                    <label class="col-md-3">Area code
+                                        <input class="form-control mt-1" aria-label="Area code" inputmode="numeric" pattern="[0-9]*" t-att-value="this.state.area" t-on-input="ev => this.state.area = ev.target.value" placeholder="Any"/>
+                                    </label>
+                                </div>
+                                <div class="row gx-3 gy-3">
+                                    <label class="col-6 col-md-4">Starts with
+                                        <input class="form-control mt-1" aria-label="Starts with" inputmode="numeric" pattern="[0-9]*" t-att-value="this.state.starts" t-on-input="ev => this.state.starts = ev.target.value" placeholder="Any digits"/>
+                                    </label>
+                                    <label class="col-6 col-md-4">Ends with
+                                        <input class="form-control mt-1" aria-label="Ends with" inputmode="numeric" pattern="[0-9]*" t-att-value="this.state.ends" t-on-input="ev => this.state.ends = ev.target.value" placeholder="Any digits"/>
+                                    </label>
+                                    <label class="col-md-4">Consecutive numbers
+                                        <input class="form-control mt-1" aria-label="Consecutive numbers" type="number" min="1" max="10" t-att-value="this.state.consecutive" t-on-input="ev => this.state.consecutive = ev.target.value"/>
+                                    </label>
+                                </div>
+                                <div class="d-flex align-items-center gap-3 mt-4 flex-wrap">
+                                    <label class="form-check"><input class="form-check-input" type="checkbox" t-att-checked="this.state.voice" t-on-change="ev => this.state.voice = ev.target.checked"/>Voice</label>
+                                    <label class="form-check"><input class="form-check-input" type="checkbox" t-att-checked="this.state.sms" t-on-change="ev => this.state.sms = ev.target.checked"/>SMS</label>
+                                    <label class="form-check"><input class="form-check-input" type="checkbox" t-att-checked="this.state.reservable" t-on-change="ev => this.state.reservable = ev.target.checked"/>Reservable only</label>
+                                    <span class="text-muted small" t-if="this.caps.length">Coverage · <t t-out="this.caps.join(', ')"/></span>
+                                    <span t-else="" class="text-muted small">No published coverage for this type</span>
+                                    <button type="submit" class="btn btn-primary ms-auto px-4">
+                                        <i t-attf-class="fa me-2 {{ this.state.busy ? 'fa-spinner fa-spin' : 'fa-search' }}"/>Search
+                                    </button>
+                                </div>
+                            </fieldset>
+                        </form>
+                        <div t-if="this.state.searched" class="card">
+                            <div class="d-flex align-items-center gap-2 p-3">
+                                <h2 class="h4 m-0">Available numbers</h2>
+                                <span class="badge text-bg-light" t-out="this.state.offers.length"/>
+                                <small class="text-muted ms-auto">Availability is checked again before purchase.</small>
+                            </div>
+                            <div t-if="this.state.offers.length" class="table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead><tr><th>Number</th><th>Features</th><th>One-time</th><th>Monthly</th><th/></tr></thead>
+                                    <tbody>
+                                        <tr t-foreach="this.state.offers" t-as="r" t-key="r.phone">
+                                            <td>
+                                                <strong t-out="r.phone"/>
+                                                <span t-if="r.reservable" class="badge text-bg-light ms-2">Reservable</span>
+                                                <small class="d-block text-muted" t-out="r.region"/>
+                                            </td>
+                                            <td><span t-foreach="r.features" t-as="item" t-key="item" class="badge text-bg-light me-1" t-out="item"/></td>
+                                            <td t-out="this.cost(r.upfront, r.currency)"/><td t-out="this.cost(r.monthly, r.currency)"/>
+                                            <td class="text-end">
+                                                <button t-att-disabled="this.state.busy || (!this.selected(r.phone) and this.state.cart.length >= 10)"
+                                                        t-attf-class="btn btn-sm {{ this.selected(r.phone) ? 'btn-secondary' : 'btn-outline-primary' }}"
+                                                        t-on-click="() => this.toggle(r)">
+                                                    <t t-if="this.selected(r.phone)">Remove</t><t t-else="">Add</t>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div t-else="" class="p-3">
+                                <p>No exact matches. Adjust the filters or save a special request.</p>
+                                <button class="btn btn-secondary" t-on-click="() => this.state.special = true">Special request</button>
+                                <div t-if="this.state.special" class="mt-3">
+                                    <label class="d-block">Quantity<input type="number" min="1" max="100" class="form-control" t-att-value="this.state.quantity" t-on-input="ev => this.state.quantity = ev.target.value"/></label>
+                                    <label class="d-block mt-2">Request details<textarea class="form-control" maxlength="255" t-att-value="this.state.comments" t-on-input="ev => this.state.comments = ev.target.value" placeholder="Do not enter personal data or document contents."/></label>
+                                    <button class="btn btn-primary mt-2" t-att-disabled="this.state.busy" t-on-click="() => this.order(true)">Save request for review</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <aside class="col-lg-3">
+                        <div class="card p-3 position-sticky top-0">
+                            <h2 class="h4 mb-3"><i class="fa fa-shopping-cart me-2"/>Cart · <t t-out="this.state.cart.length"/> / 10</h2>
+                            <p t-if="!this.state.cart.length" class="text-muted">Search for a number, then select Add. Items are not reserved.</p>
+                            <div t-foreach="this.state.cart" t-as="r" t-key="r.phone" class="d-flex align-items-center justify-content-between">
+                                <span t-out="r.phone"/>
+                                <button class="btn btn-link text-muted" aria-label="Remove item" t-on-click="() => this.toggle(r)"><i class="fa fa-times"/></button>
+                            </div>
+                            <div class="border-top mt-2 pt-3">
+                                <div class="d-flex justify-content-between"><span>One-time</span><strong t-out="this.total('upfront')"/></div>
+                                <div class="d-flex justify-content-between mt-2"><span>Monthly</span><strong t-out="this.total('monthly')"/></div>
+                            </div>
+                            <p t-if="this.incomplete" class="text-warning mt-3">Check missing prices and use a single currency.</p>
+                            <button class="btn btn-primary my-3" t-att-disabled="this.state.busy || this.incomplete || !this.state.cart.length" t-on-click="() => this.order()">Review quote</button>
+                            <small class="text-muted">Reviewing a quote does not place an order. Changing the country or type clears the cart.</small>
+                            <small t-if="!this.state.info.enabled" class="alert alert-info mt-3 mb-0">Paid operations are disabled.</small>
+                        </div>
+                    </aside>
+                </div>
+            </div>
+        </main>
+    </t>
+</templates>

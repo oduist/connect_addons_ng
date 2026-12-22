@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.FlowDesigner">
+        <main class="o_action tnx_designer" t-on-keydown="this.keydown">
+            <header class="tnx_top d-flex align-items-center gap-2 flex-wrap">
+                <button class="btn btn-link px-2" title="Back to Call Flow" aria-label="Back to Call Flow" t-on-click="() => this.action.restore()">
+                    <i class="fa fa-arrow-left"/>
+                </button>
+                <div class="tnx_title me-auto">
+                    <h1 class="h4 text-truncate mb-0" t-out="this.state.name"/>
+                    <small class="d-flex align-items-center gap-2">
+                        <span t-if="this.ver" class="tnx_live">Live v<t t-out="this.ver.number"/></span>
+                        <span t-else="" class="text-muted">Using form settings</span>
+                        <span t-if="this.state.dirty" class="text-warning">Unsaved</span>
+                        <span t-elif="this.state.draft and !this.state.history" class="text-muted">Saved draft</span>
+                        <span t-if="this.state.company" class="text-muted text-truncate" t-out="this.state.company"/>
+                    </small>
+                </div>
+                <select t-if="this.state.versions.length" t-key="this.state.serial" class="form-select form-select-sm tnx_history" aria-label="Version history"
+                        t-att-disabled="this.state.pending" t-on-change="this.selectVersion">
+                    <option t-if="this.state.editable" value="0" t-att-selected="!this.state.history">
+                        <t t-if="this.state.draft">Saved draft</t><t t-else="">Edit live version</t>
+                    </option>
+                    <option t-foreach="this.state.versions" t-as="v" t-key="v.id" t-att-value="v.id"
+                            t-att-selected="(this.state.history || !this.state.editable) and this.state.selected === v.id" t-out="this.versionLabel(v)"/>
+                </select>
+                <button class="btn btn-light" title="Reload" aria-label="Reload" t-att-disabled="this.state.pending"
+                        t-on-click="() => this.task(() => this.reload())"><i class="fa fa-refresh"/></button>
+                <t t-if="this.state.editable">
+                    <button class="btn btn-secondary" t-on-click="() => this.task(() => this.check())" t-att-disabled="this.state.pending">Check</button>
+                    <button class="btn btn-secondary" t-att-class="{'active': this.state.preview}"
+                            t-on-click="() => { this.state.preview = !this.state.preview; this.state.inspector = true; this.state.link = null; }">
+                        <i class="fa fa-play-circle-o me-1"/>Preview
+                    </button>
+                    <t t-if="this.editing">
+                        <button class="btn btn-secondary" t-att-disabled="this.state.pending || (!this.state.dirty and this.state.draft)" t-on-click="this.save">Save draft</button>
+                        <button class="btn btn-primary" t-att-disabled="this.state.pending || this.state.dirty || !this.state.draft" t-on-click="this.publish">Publish</button>
+                    </t>
+                    <button t-elif="this.state.selected !== this.state.active" class="btn btn-primary"
+                            t-att-disabled="this.state.pending" t-on-click="this.publish">Restore version</button>
+                    <span t-else="" class="badge text-bg-light">Read only</span>
+                </t>
+                <span t-else="" class="badge text-bg-light">Read only</span>
+            </header>
+            <div t-if="this.state.link" class="tnx_notice alert-info d-flex align-items-center justify-content-between">
+                <span>Choose or add a destination for <strong t-out="this.portLabel(this.state.link.port)"/>.</span>
+                <button class="btn btn-link btn-sm" t-on-click="() => this.state.link = null">Cancel</button>
+            </div>
+            <div t-elif="this.state.issues.length" class="tnx_notice alert-warning" role="alert">
+                <i class="fa fa-exclamation-circle me-2"/>
+                <strong><t t-out="this.state.issues.length"/> to fix</strong>
+                <button t-foreach="this.state.issues" t-as="issue" t-key="issue_index" class="btn btn-link btn-sm text-start"
+                        t-on-click="() => this.focus(issue.node)">
+                    <t t-if="this.node(issue.node)" t-out="this.display(this.node(issue.node))"/> — <t t-out="issue.message"/>
+                </button>
+            </div>
+            <div t-elif="this.state.checked" class="tnx_notice alert-success" role="status">
+                <i class="fa fa-check me-2"/>All paths are connected and the selected resources are available.
+            </div>
+            <div t-elif="this.state.notice" class="tnx_notice alert-success" role="status">
+                <i class="fa fa-check me-2"/><t t-out="this.state.notice"/>
+            </div>
+            <div class="tnx_body">
+                <aside t-if="this.editing" class="tnx_palette" t-att-class="{'tnx_visible':this.state.palette}">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h2 class="h5 mb-0">Add a node</h2>
+                        <button class="tnx_mobile btn btn-link" aria-label="Close palette" t-on-click="() => this.state.palette = false"><i class="fa fa-times"/></button>
+                    </div>
+                    <input type="search" class="form-control form-control-sm mt-3" placeholder="Find a node" aria-label="Find a node" t-att-value="this.state.filter" t-on-input="ev => this.state.filter = ev.target.value"/>
+                    <div t-foreach="this.visibleSections" t-as="section" t-key="section[0]">
+                        <h3 class="tnx_caption" t-out="section[0]"/>
+                        <button t-foreach="section[1]" t-as="kind" t-key="kind" t-att-data-add="kind"
+                                class="tnx_add" t-att-disabled="this.state.pending || this.state.graph.length >= 80"
+                                t-on-click="() => this.add(kind)">
+                            <i t-attf-class="tnx_icon tnx_{{ this.types[kind][2] }} fa fa-{{ this.types[kind][1] }}"/>
+                            <span t-out="this.types[kind][0]"/>
+                            <i class="fa fa-plus ms-auto"/>
+                        </button>
+                    </div>
+                </aside>
+                <section class="tnx_map">
+                    <div class="tnx_tools d-flex gap-1 align-items-center">
+                        <button t-if="this.editing" class="btn btn-primary tnx_mobile" aria-label="Add node" t-on-click="() => this.state.palette = true"><i class="fa fa-plus"/></button>
+                        <t t-if="this.editing">
+                            <button class="btn btn-light" title="Undo" aria-label="Undo" t-att-disabled="!this.state.back" t-on-click="() => this.undo()"><i class="fa fa-undo"/></button>
+                            <button class="btn btn-light" title="Redo" aria-label="Redo" t-att-disabled="!this.state.forward" t-on-click="() => this.undo(true)"><i class="fa fa-repeat"/></button>
+                            <button class="btn btn-light" title="Arrange nodes" aria-label="Arrange nodes" t-att-disabled="this.state.pending" t-on-click="this.arrange"><i class="fa fa-sitemap"/></button>
+                        </t>
+                        <button class="btn btn-light ms-auto" aria-label="Zoom out" t-on-click="() => this.zoom(-0.1)"><i class="fa fa-minus"/></button>
+                        <button class="btn btn-light" title="Reset zoom" t-on-click="() => this.state.zoom = 1"><t t-out="Math.round(this.state.zoom * 100)"/>%</button>
+                        <button class="btn btn-light" aria-label="Zoom in" t-on-click="() => this.zoom(0.1)"><i class="fa fa-plus"/></button>
+                        <button class="btn btn-light" aria-label="Fit to view" title="Fit to view" t-on-click="() => this.fit()"><i class="fa fa-expand"/></button>
+                    </div>
+                    <div class="tnx_canvas" t-ref="this.canvas" tabindex="0" aria-label="Routing canvas">
+                        <div t-att-style="this.frameStyle" class="tnx_frame">
+                            <div class="tnx_world" t-att-style="this.worldStyle">
+                                <svg class="tnx_edges" width="100%" height="100%" aria-hidden="true">
+                                    <defs>
+                                        <marker id="tnxArrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+                                            <path d="M0,0 L6,3 L0,6 z" fill="#75849a"/>
+                                        </marker>
+                                    </defs>
+                                    <path t-foreach="this.links" t-as="line" t-key="line.id" t-att-d="line.d" marker-end="url(#tnxArrow)"
+                                          t-att-class="{'is_selected': line.selected, 'is_active': line.active}"/>
+                                </svg>
+                                <article t-foreach="this.state.graph" t-as="n" t-key="n.id" t-att-data-node="n.id"
+                                         t-att-style="this.position(n)" class="tnx_card"
+                                         t-att-class="{'is_selected': n.id === this.current.id, 'is_active': this.state.path.some(s => s.node === n.id),
+                                             'has_issue': this.state.issues.some(i => i.node === n.id), 'can_link': this.state.link and this.state.link.from !== n.id and n.id !== 'start'}">
+                                    <button class="tnx_card_head" t-on-pointerdown="e => this.begin(e,n)" t-on-click="() => this.select(n.id)">
+                                        <i t-attf-class="tnx_icon tnx_{{this.types[n.type][2]}} fa fa-{{this.types[n.type][1]}}"/>
+                                        <span class="tnx_card_label">
+                                            <strong class="d-block text-truncate" t-out="this.title(n)"/>
+                                            <small class="text-muted d-block text-truncate" t-att-title="this.subtitle(n)" t-out="this.subtitle(n)"/>
+                                        </span>
+                                        <span class="tnx_seq" t-out="n_index+1"/>
+                                    </button>
+                                    <button t-foreach="this.outputs(n)" t-as="port" t-key="port_index" class="tnx_port" t-att-data-port="port"
+                                            t-att-class="{'is_wired':n.exits[port], 'is_linking':this.state.link?.from === n.id and this.state.link?.port === port}"
+                                            t-on-click="() => this.startLink(n,port)" t-att-disabled="!this.editing">
+                                        <span class="text-truncate" t-out="this.portLabel(port)"/><i/>
+                                    </button>
+                                </article>
+                            </div>
+                        </div>
+                    </div>
+                    <footer class="tnx_footer">
+                        <span><t t-out="this.state.graph.length"/> nodes · <t t-out="this.links.length"/> connections</span>
+                        <button t-if="this.editing and (this.state.draft || this.state.dirty)" class="btn btn-link btn-sm text-danger"
+                                t-on-click="this.discard" t-att-disabled="this.state.pending">Discard draft</button>
+                    </footer>
+                </section>
+                <aside class="tnx_inspector" t-att-class="{'tnx_visible':this.state.inspector}">
+                    <button class="btn btn-link tnx_mobile float-end" aria-label="Close details" t-on-click="() => this.state.inspector = false"><i class="fa fa-times"/></button>
+                    <t t-if="this.state.preview" t-call="connect_telnyx.FlowPreview"/>
+                    <t t-else="" t-call="connect_telnyx.FlowInspector"/>
+                </aside>
+            </div>
+        </main>
+    </t>
+
+    <t t-name="connect_telnyx.FlowAIGather">
+        <label class="form-label mt-3" for="tnxAiGreeting">Greeting</label>
+        <textarea id="tnxAiGreeting" class="form-control" rows="3" maxlength="1000" t-att-value="n.prompt"
+                  placeholder="What can we help you with?" t-on-input="e => this.edit('prompt', e.target.value)"/>
+        <h3 class="tnx_caption">Required answers</h3>
+        <div t-foreach="n.answers" t-as="a" t-key="a_index" class="mb-2">
+            <div class="d-flex gap-1">
+                <input class="form-control" aria-label="Field name" maxlength="40" placeholder="order_id" t-att-value="a.name"
+                       t-on-input="e => this.gatherAnswer(a_index, 'name', e.target.value)"/>
+                <select class="form-select" aria-label="Answer type" t-on-change="e => this.gatherAnswer(a_index, 'type', e.target.value)">
+                    <option value="string" t-att-selected="a.type === 'string'">Text</option>
+                    <option value="integer" t-att-selected="a.type === 'integer'">Integer</option>
+                    <option value="boolean" t-att-selected="a.type === 'boolean'">Yes / No</option>
+                </select>
+                <button class="btn btn-link text-danger px-1" aria-label="Remove answer" t-on-click="() => this.gatherAnswer(a_index)">
+                    <i class="fa fa-trash-o"/>
+                </button>
+            </div>
+            <textarea class="form-control mt-1" maxlength="300" rows="2" t-att-value="a.description" aria-label="What to collect"
+                      placeholder="What should the assistant collect?" t-on-input="e => this.gatherAnswer(a_index, 'description', e.target.value)"/>
+        </div>
+        <button t-if="n.answers.length lt 8" class="btn btn-link px-0"
+                t-on-click="() => this.edit('answers', [...n.answers, {name: '', type: 'string', description: ''}])">+ Add field</button>
+        <label class="form-label d-block mt-2" for="tnxAiMatch">Route by answer</label>
+        <select id="tnxAiMatch" class="form-select" t-on-change="e => this.gatherMatch(e.target.value)">
+            <option value="" t-att-selected="!n.match">No condition</option>
+            <option t-foreach="n.answers.filter(item => item.type === 'string' and item.name)" t-as="field" t-key="field_index"
+                    t-att-value="field.name" t-att-selected="n.match === field.name" t-out="field.name"/>
+        </select>
+        <input t-if="n.match" class="form-control mt-1" aria-label="Expected value" maxlength="120" placeholder="Exact text, ignoring case"
+               t-att-value="n.equals" t-on-input="e => this.edit('equals', e.target.value)"/>
+        <label class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" t-att-checked="n.retain" t-on-change="e => this.edit('retain', e.target.checked)"/>
+            Save answers on the call for administrators
+        </label>
+        <small class="text-muted">Telnyx AI charges may apply. Never collect passwords or payment details.</small>
+    </t>
+
+    <t t-name="connect_telnyx.FlowPreview">
+        <div class="d-flex align-items-baseline gap-2" t-ref="this.examples">
+            <h2 class="h4">Preview</h2>
+            <button type="button" class="btn btn-link btn-sm ms-auto p-0" t-on-click="this.resetPreview" t-att-disabled="this.state.pending">Clear samples</button>
+        </div>
+        <p class="text-muted">Use sample data. This test makes no calls, sends no messages and runs no custom code.</p>
+        <fieldset t-att-disabled="this.state.pending" t-on-input="this.clearTrace" t-on-change="this.clearTrace">
+            <label class="form-label" for="tnxWhen">Time on this device</label>
+            <input id="tnxWhen" type="datetime-local" class="form-control" t-att-value="this.state.at" t-on-input="ev => this.state.at = ev.target.value"/>
+            <div t-foreach="this.state.graph.filter(n => ['menu', 'queue', 'ai_gather'].includes(n.type))" t-as="n" t-key="n.id" class="mt-3">
+                <div t-if="n.type === 'ai_gather'" class="border rounded p-2 text-break">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <strong t-out="this.stepLabel(n)"/>
+                        <label class="d-flex gap-1 align-items-center small ms-auto">
+                            <input type="checkbox" class="form-check-input m-0" t-att-checked="this.state.raw[n.id]" t-on-change="ev => this.state.raw[n.id] = ev.target.checked"/>JSON
+                        </label>
+                    </div>
+                    <div class="text-muted small" t-out="n.prompt"/>
+                    <textarea t-if="this.state.raw[n.id]" t-att-id="'test_' + n.id" class="form-control mt-2 font-monospace"
+                              aria-label="Sample JSON answers" rows="4" t-att-value="this.state.inputs[n.id]" t-on-input="ev => this.state.inputs[n.id] = ev.target.value"
+                              placeholder="Sample JSON answers, blank for incomplete"/>
+                    <t t-else="">
+                        <div class="mt-2" t-foreach="n.answers || []" t-as="a" t-key="a_index">
+                            <t t-set="key" t-value="this.sampleKey(n, a)"/>
+                            <t t-set="fieldId" t-value="'test_' + n.id + '_' + a_index"/>
+                            <label class="form-label mb-1" t-att-for="fieldId" t-out="a.name || '…'"/>
+                            <select t-if="a.type === 'boolean'" t-att-id="fieldId" class="form-select"
+                                    t-on-change="ev => this.state.samples[key] = ev.target.value" t-att-aria-describedby="fieldId + '_help'">
+                                <option value="" t-att-selected="this.state.samples[key] === ''">No answer</option>
+                                <option value="true" t-att-selected="this.state.samples[key] === 'true'">Yes</option>
+                                <option value="false" t-att-selected="this.state.samples[key] === 'false'">No</option>
+                            </select>
+                            <input t-else="" type="text" class="form-control" t-att-id="fieldId" maxlength="1000"
+                                   autocomplete="off" t-att-inputmode="a.type === 'integer' ? 'numeric' : 'text'"
+                                   t-att-value="this.state.samples[key]" t-on-input="ev => this.state.samples[key] = ev.target.value" t-att-aria-describedby="fieldId + '_help'"/>
+                            <div t-att-id="fieldId + '_help'" class="text-muted small mt-1" t-out="a.description"/>
+                        </div>
+                        <div class="text-muted small mt-2">Leave a field empty to test Incomplete.</div>
+                    </t>
+                </div>
+                <t t-else="">
+                    <label class="form-label text-break" t-att-for="'test_' + n.id" t-out="this.display(n)"/>
+                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-att-value="this.state.inputs[n.id]" t-on-input="ev => this.state.inputs[n.id] = ev.target.value" placeholder="Key or phrase, blank for silence"/>
+                    <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-on-change="ev => this.state.inputs[n.id] = ev.target.value">
+                        <option value="timeout" t-att-selected="this.state.inputs[n.id] === 'timeout'">Timeout</option>
+                        <option value="overflow" t-att-selected="this.state.inputs[n.id] === 'overflow'">Overflow</option>
+                    </select>
+                </t>
+            </div>
+        </fieldset>
+        <ol class="tnx_path list-unstyled text-break" aria-live="polite" t-ref="this.trace">
+            <li t-foreach="this.state.path" t-as="step" t-key="step_index">
+                <strong t-out="this.display(this.node(step.node))"/>
+                <div class="text-muted" t-if="step.port"><i class="fa fa-level-down me-1"/><t t-out="this.portLabel(step.port)"/></div>
+            </li>
+        </ol>
+        <div class="tnx_trace d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-primary flex-grow-1" t-att-disabled="this.state.pending" t-on-click="() => this.task(() => this.check(true))">
+                <i class="fa fa-play me-1"/>Trace path
+            </button>
+            <button type="button" class="btn btn-secondary" t-if="this.state.path.length" t-on-click="this.editSamples">
+                <i class="fa fa-arrow-up me-1"/>Samples
+            </button>
+        </div>
+    </t>
+
+    <t t-name="connect_telnyx.FlowInspector">
+        <t t-set="n" t-value="this.current"/>
+        <div class="d-flex align-items-center gap-2">
+            <i t-attf-class="tnx_icon tnx_{{this.types[n.type][2]}} fa fa-{{this.types[n.type][1]}}"/>
+            <h2 class="h4 mb-0" t-out="this.title(n)"/>
+            <button t-if="this.editing and n.type !== 'start'" class="btn btn-link text-danger ms-auto"
+                    title="Remove node" aria-label="Remove node" t-on-click="this.remove"><i class="fa fa-trash-o"/></button>
+        </div>
+        <p class="text-muted mt-3" t-if="n.type === 'start' and this.editing">Choose a node below or add one from the palette. Click an exit, then a destination to connect them.</p>
+        <p class="text-muted mt-3" t-elif="n.type === 'form'">Use this flow’s existing form settings, including the menu, working hours and voicemail.</p>
+        <p class="text-muted mt-3" t-elif="n.type === 'queue'">The timeout and overflow branches here apply only to callers on this path.</p>
+        <p class="text-muted mt-3" t-elif="!this.state.editable">Published routing diagram. Destination details are private.</p>
+        <fieldset t-att-disabled="!this.editing || this.state.pending" t-key="n.id">
+            <div t-if="this.state.models[n.type]" class="mt-3">
+                <label class="tnx_caption mt-0">
+                    <t t-if="n.type === 'menu'">Prompt sound</t><t t-else="">Resource</t>
+                </label>
+                <div class="tnx_resource" t-if="n.ref">
+                    <span t-out="this.state.labels[n.id] || 'Unavailable'"/>
+                    <button class="btn btn-link text-muted p-1" aria-label="Clear resource" t-on-click="this.clearResource"><i class="fa fa-times"/></button>
+                </div>
+                <div class="d-flex gap-2 mt-1">
+                    <button class="btn btn-secondary flex-grow-1" t-on-click="() => this.resource()"><i class="fa fa-search me-1"/>Choose</button>
+                    <button class="btn btn-light" t-on-click="() => this.resource(true)"><i class="fa fa-plus me-1"/>Create</button>
+                </div>
+            </div>
+            <t t-if="this.state.editable">
+                <div t-if="n.type === 'schedule'">
+                    <div t-foreach="['month','day']" t-as="k" t-key="k" class="mt-3">
+                        <label class="form-label"><t t-if="k === 'month'">Months</t><t t-else="">Days of month</t></label>
+                        <div class="d-flex gap-2 align-items-center">
+                            <input class="form-control" type="number" min="1" t-att-max="k === 'month' ? 12 : 31" t-att-value="n[k+'_from'] || 1"
+                                   t-att-aria-label="k+' from'" t-on-change="e => this.editNumber(k+'_from', e.target.value)"/>
+                            <span>to</span>
+                            <input class="form-control" type="number" min="1" t-att-max="k === 'month' ? 12 : 31" t-att-value="n[k+'_to'] || (k === 'month' ? 12 : 31)"
+                                   t-att-aria-label="k+' to'" t-on-change="e => this.editNumber(k+'_to', e.target.value)"/>
+                        </div>
+                    </div>
+                    <small class="text-muted d-block mt-2">Uses the schedule’s local time, special days and holidays.</small>
+                </div>
+                <label t-elif="n.type === 'sound'" class="form-check mt-3">
+                    <input class="form-check-input" type="checkbox" t-att-checked="n.skip" t-on-change="e => this.edit('skip', e.target.checked)"/>
+                    Press any key to skip
+                </label>
+                <t t-elif="n.type === 'ai_gather' and this.state.editable" t-call="connect_telnyx.FlowAIGather"/>
+                <t t-elif="n.type === 'menu'" t-call="connect_telnyx.FlowMenu"/>
+                <div t-if="n.type === 'number'" class="mt-3">
+                    <label class="form-label" for="tnxExternal">International number</label>
+                    <input id="tnxExternal" type="tel" class="form-control" placeholder="+12025550123" t-att-value="n.number || ''"
+                           t-on-input="e => this.edit('number', e.target.value)"/>
+                </div>
+                <p t-if="['contact','number'].includes(n.type)" class="text-warning mt-2">Uses the default outgoing caller ID. Carrier charges may apply.</p>
+            </t>
+            <t t-if="this.outputs(n).length">
+                <h3 class="tnx_caption">Connections</h3>
+                <div t-foreach="this.outputs(n)" t-as="port" t-key="port_index" class="mb-2">
+                    <label class="form-label mb-1" t-att-for="'tnxPort'+port_index" t-out="this.portLabel(port)"/>
+                    <select class="form-select" t-att-id="'tnxPort'+port_index" t-att-data-output="port"
+                            t-on-change="e => this.link(n, port, e.target.value)">
+                        <option value="" t-att-selected="!n.exits[port]">Choose a node</option>
+                        <option t-foreach="this.state.graph.filter(dest => dest.id !== n.id and dest.id !== 'start')" t-as="dest" t-key="dest.id"
+                                t-att-value="dest.id" t-att-selected="n.exits[port] === dest.id" t-out="this.display(dest)"/>
+                    </select>
+                </div>
+            </t>
+        </fieldset>
+    </t>
+</templates>

@@ -3,7 +3,7 @@
 
     <t t-name="connect_telnyx.TelnyxVoiceField">
         <t t-if="this.props.readonly">
-            <span t-esc="this.state.displayValue"/>
+            <span t-out="this.state.displayValue"/>
         </t>
         <t t-else="">
             <div class="d-flex align-items-center gap-1 w-100">

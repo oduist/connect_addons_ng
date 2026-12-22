@@ -1,13 +1,13 @@
 /** @odoo-module **/
 "use strict"
-import {useService} from "@web/core/utils/hooks"
+import { NotificationPlugin } from "@web/core/notifications/notification_plugin";
 import {browser} from "@connect_telnyx/js/utils"
-import {Component, markup, onMounted, onWillStart, proxy, t, useProps} from "@odoo/owl"
+import { Component, markup, onMounted, onWillStart, proxy, t, usePlugin, useProps } from "@odoo/owl";
 
 export class PhoneSysTray extends Component {
     static template = 'connect_telnyx.menu'
     props = useProps({
-        bus: t.object(),
+        bus: t.object()
     })
 
     constructor() {
@@ -26,7 +26,7 @@ export class PhoneSysTray extends Component {
 
     setup() {
         super.setup()
-        this.notification = useService("notification")
+        this.notification = usePlugin(NotificationPlugin)
         // Disable Permission Check
         // this.permissionsChecked = localStorage.getItem('connect_permissions_checked')
         this.permissionsChecked = 'true'

@@ -6,7 +6,7 @@
             <i aria-label="Toggle Phone" class="fa fa-lg icon-call" role="img"/>
         </button>
 
-        <button t-if="!this.state.isDisplay &amp;&amp; this.state.inCall" class="hang-up-popup" title="HangUp" t-on-click="this._onClickHangUp">
+        <button t-if="!this.state.isDisplay and this.state.inCall" class="hang-up-popup" title="HangUp" t-on-click="this._onClickHangUp">
             <i aria-label="HangUp" class="icon-call_end reject-call"/>
         </button>
     </div>

@@ -1,0 +1,147 @@
+from datetime import datetime, time, timedelta
+
+from odoo import fields
+from odoo.exceptions import AccessError
+from odoo.tests import TransactionCase, tagged
+from odoo.tests.common import new_test_user
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxCRMIntake(TransactionCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        groups = 'base.group_user,connect.group_user,sales_team.group_sale_salesman_all_leads'
+        cls.owner = new_test_user(cls.env, login='tnx_crm_owner', groups=groups)
+        cls.peer = new_test_user(cls.env, login='tnx_crm_peer', groups=groups)
+        cls.lead = cls.env['crm.lead'].create({
+            'name': 'Bakery', 'phone': '+12025550180', 'company_id': cls.env.company.id,
+            'description': 'Keep the original notes.'})
+        cls.assistant = cls.env['connect.telnyx.ai_assistant'].with_context(skip_telnyx_ai_sync=True).create({
+            'name': 'Sales assistant', 'sid': 'crm-test', 'enable_crm_tools': True,
+            'structured_intake': True})
+        cls.env['connect.settings'].sudo().set_param('telnyx_private_analysis', False)
+
+    def call(self, sid, lead=None):
+        call = self.env['connect.call'].create({
+            'routing_company_id': lead.company_id.id if lead else self.env.company.id,
+            'lead': lead.id if lead else False,
+            'caller': self.lead.phone, 'called': '+12025550181', 'direction': 'incoming',
+            'answered_user': self.owner.id, 'telnyx_ai_conversation_id': sid,
+            'telnyx_ai_assistant': self.assistant.id, 'status': 'completed'})
+        self.env['connect.channel'].create({'sid': 'leg-' + sid, 'call': call.id,
+                                            'caller': call.caller, 'status': 'completed'})
+        return call
+
+    def facts(self, call, product, owner=None):
+        rec = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'source': 'telnyx-ai', 'sid': call.telnyx_ai_conversation_id, 'call': call.id,
+            'called_user': (owner or self.owner).id})
+        rec._apply_telnyx_intake({'topic': 'Delivery', 'product': product, 'quantity': 2,
+                                   'requested_date': '2027-01-21', 'next_step': 'Prepare quote'})
+        return rec
+
+    def test_latest_visible_call_and_recording(self):
+        older = self.call('first', self.lead)
+        newer = self.call('second', self.lead)
+        source = self.facts(newer, 'Electric bike')
+        self.facts(older, 'Road bike')
+        lead = self.lead.with_user(self.owner)
+        self.assertEqual(lead.telnyx_product, 'Electric bike')
+        self.assertEqual(lead.telnyx_quantity, 2)
+        self.assertEqual(str(lead.telnyx_requested_date), '2027-01-21')
+        self.assertEqual(lead.telnyx_intake_recording, source)
+        self.assertIn('Keep the original notes.', self.lead.description)
+        self.assertFalse(self.lead.with_user(self.peer).telnyx_intake_recording)
+        self.facts(self.call('third', self.lead), 'Hidden', self.peer)
+        self.assertEqual(lead.telnyx_product, 'Electric bike')
+        self.assertFalse(self.lead.with_user(self.peer).telnyx_topic)
+        self.env['connect.settings'].sudo().set_param('telnyx_private_analysis', True)
+        self.facts(self.call('private', self.lead), 'Private')
+        self.assertNotEqual(self.lead.telnyx_product, 'Private')
+
+    def test_no_facts_without_accessible_matching_conversation(self):
+        call = self.call('abc', self.lead)
+        rec = self.facts(call, 'Confirmed')
+        rec.sid = 'unrelated'
+        self.assertFalse(self.lead.telnyx_topic)
+
+    def test_selected_companies_are_part_of_intake_cache(self):
+        extra = self.env['res.company'].create({'name': 'Intake branch'})
+        lead = self.env['crm.lead'].with_company(extra).create({
+            'name': 'Branch inquiry', 'company_id': extra.id, 'user_id': False})
+        call = self.call('office', lead)
+        self.facts(call, 'Office cargo bike')
+        selected = lead.with_context(allowed_company_ids=[self.env.company.id, extra.id])
+        single = lead.with_context(allowed_company_ids=[self.env.company.id])
+        self.assertEqual(selected.telnyx_product, 'Office cargo bike')
+        self.assertFalse(single.telnyx_product)
+        self.assertEqual(selected.telnyx_product, 'Office cargo bike')
+
+    def _staff(self, user):
+        people = self.env['connect.user'].with_context(no_clear_cache=True, no_telnyx_create=True)
+        return people.search([('user', '=', user.id)], limit=1) or people.create({'user': user.id})
+
+    def test_callback_status_uses_current_document_access_and_exact_call(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).callback_employee = self._staff(self.owner)
+        call = self.call('callback', self.lead)
+        self.facts(call, 'Bike')
+        lead = self.lead.with_user(self.owner)
+        self.assertFalse(lead.telnyx_intake_callback)
+        request, _ = self.env['connect.telnyx.callback']._from_assistant(
+            self.assistant, call, 'Call Alex', 'Before the morning run', False)
+        self.assertEqual(lead.telnyx_intake_callback, 'Open')
+        self.assertFalse(call.telnyx_quality_at)
+        self.assertEqual(lead.action_telnyx_intake_callback()['res_id'], request.id)
+        with self.assertRaises(AccessError):
+            self.lead.with_user(self.peer).action_telnyx_intake_callback()
+        self._staff(self.peer)
+        request.user_id = self.peer
+        self.assertFalse(lead.telnyx_intake_callback)
+        with self.assertRaises(AccessError):
+            lead.action_telnyx_intake_callback()
+        request.user_id = self.owner
+        request.with_user(self.owner).write({'resolution': 'Quoted'})
+        request.with_user(self.owner).action_finish()
+        self.assertEqual(lead.telnyx_intake_callback, 'Closed')
+        self.facts(self.call('same-customer', self.lead), 'Helmet')
+        self.assertEqual(lead.telnyx_product, 'Helmet')
+        self.assertFalse(lead.telnyx_intake_callback)
+        with self.assertRaises(AccessError):
+            lead.action_telnyx_intake_callback()
+
+    def test_optional_appointment_follows_the_intake_call(self):
+        call = self.call('booking', self.lead)
+        self.facts(call, 'Inspection')
+        lead = self.lead.with_user(self.owner)
+        self.assertFalse(lead.telnyx_intake_booking)
+        with self.assertRaises(AccessError):
+            lead.action_telnyx_intake_booking()
+        if 'booking' not in call._telnyx_followup_relations():
+            return
+        day = fields.Date.today() + timedelta(days=8)
+        calendar = self.env['resource.calendar'].create({
+            'name': 'Repair hours', 'attendance_ids': [(0, 0, {
+                'dayofweek': str(day.weekday()), 'day_period': 'morning',
+                'hour_from': 9, 'hour_to': 12})]})
+        schedule = self.env['connect.schedule'].create({'name': 'Workshop', 'tz': 'UTC', 'calendar_id': calendar.id})
+        self.assistant.with_context(skip_telnyx_ai_sync=True).write({
+            'booking_enabled': True, 'booking_schedule': schedule.id, 'booking_company': self.env.company.id,
+            'booking_employee': self._staff(self.owner).id})
+        booking = self.env['connect.telnyx.booking'].create({
+            'name': 'Bike inspection', 'source_call_id': call.id, 'start_at': datetime.combine(day, time(9)),
+            'assistant_id': self.assistant.id, 'phone': call.caller})
+        self.assertEqual(lead.telnyx_intake_booking, 'Confirmed')
+        self.assertEqual(lead.action_telnyx_intake_booking()['res_id'], booking.id)
+        booking.with_user(self.owner).action_cancel()
+        self.assertEqual(lead.telnyx_intake_booking, 'Canceled')
+        self.assertFalse(self.lead.with_user(self.peer).telnyx_intake_booking)
+
+    def test_tool_link_comes_from_call_party(self):
+        call = self.call('quoted')
+        result = self.assistant._execute_tool('upsert_crm_lead', {'title': 'Request'}, 'leg-quoted')
+        self.assertEqual(result['lead_id'], self.lead.id)
+        self.assertEqual(call.lead, self.lead)
+        other = self.call('other')
+        self.assistant._execute_tool('upsert_crm_lead', {'title': 'Other', 'phone': '+12025550187'}, 'leg-other')
+        self.assertFalse(other.lead)

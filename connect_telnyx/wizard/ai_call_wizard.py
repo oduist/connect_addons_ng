@@ -28,6 +28,8 @@ class TelnyxAICallWizard(models.TransientModel):
 
     def action_call(self):
         self.ensure_one()
+        self.check_access('write')
+        self.assistant._require_ai_admin()
         if not self.assistant.sid:
             raise ValidationError('Synchronize the AI assistant first.')
         if not self.caller_id.number:

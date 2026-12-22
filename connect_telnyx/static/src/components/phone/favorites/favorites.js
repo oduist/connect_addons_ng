@@ -1,8 +1,9 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
-import {Component, onWillStart, proxy, t, useProps} from "@odoo/owl"
+import { Component, onWillStart, proxy, t, usePlugin, useProps } from "@odoo/owl";
 import {user} from "@web/core/user"
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 const uid = user.userId
 
@@ -20,10 +21,10 @@ export class Favorites extends Component {
     setup() {
         super.setup()
         this.orm = useService('orm')
-        this.action = useService('action')
+        this.action = usePlugin(ActionPlugin)
         this.user = uid
         this.state = proxy({
-            favorites: [],
+            favorites: null,
         })
 
         onWillStart(async () => {

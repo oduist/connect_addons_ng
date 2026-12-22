@@ -1,0 +1,95 @@
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.PhoneChecks">
+        <Dialog title="this.title" size="'md'" footer="false">
+            <section class="o_telnyx_checks">
+                <div t-if="this.props.practice" class="alert alert-info">
+                    <strong>Practice phone</strong>
+                    <p class="mb-2">Calls stay in this browser. Odoo records and activity edits are real.</p>
+                    <button class="btn btn-primary" t-on-click="this.incoming" t-att-disabled="this.health.busy">
+                        Simulate incoming call
+                    </button>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <h5 class="mb-0 me-auto">Phone connection</h5>
+                    <span class="fw-bold" t-out="this.health.label"/>
+                    <button class="btn btn-outline-primary btn-sm" t-if="!this.props.practice and ['owner', 'window', 'single'].includes(this.health.role)"
+                            t-att-disabled="this.health.busy or this.health.retrying or !this.health.online"
+                            t-on-click="this.props.retry">Reconnect</button>
+                </div>
+                <p t-if="!this.health.online" class="mt-2 text-danger">Network offline. Check your connection.</p>
+                <p t-if="!this.secure or !this.supported" class="mt-2 text-danger">Use a browser with WebRTC over HTTPS.</p>
+                <p t-if="this.health.detail" class="mt-2 text-muted" t-out="this.health.detail"/>
+                <t t-if="this.health.role === 'owner'">
+                    <p class="mb-2">This tab handles audio. To keep talking while closing work tabs, open a separate phone window before the call.</p>
+                    <button class="btn btn-outline-primary" t-att-disabled="this.health.busy or this.health.retrying"
+                            t-on-click="this.separate">Open separate phone window</button>
+                </t>
+                <p t-elif="this.health.role === 'window'" class="text-muted">Keep this window open while on a call.</p>
+                <p t-elif="this.health.role === 'single'" class="text-muted">This browser cannot share phone controls across tabs. Use one tab.</p>
+                <hr/>
+                <t t-if="!this.props.practice and ['owner', 'window', 'single'].includes(this.health.role)">
+                    <h5>Network</h5>
+                    <t t-if="this.health.busy">
+                        <div t-if="this.health.audio" class="row g-2">
+                            <div class="col-6"><small class="d-block text-muted">Estimated MOS</small>
+                                <b t-out="this.health.audio.mos || '—'"/>
+                            </div>
+                            <div class="col-6"><small class="d-block text-muted">Packet loss</small>
+                                <b><t t-out="this.health.audio.loss"/>%</b>
+                            </div>
+                            <div class="col-6"><small class="d-block text-muted">Mean jitter</small>
+                                <b t-out="this.health.audio.jitter === null ? '—' : this.health.audio.jitter + ' ms'"/>
+                            </div>
+                            <div class="col-6"><small class="d-block text-muted">Mean round trip</small>
+                                <b t-out="this.health.audio.rtt === null ? '—' : this.health.audio.rtt + ' ms'"/>
+                            </div>
+                        </div>
+                        <p t-else="" class="text-muted">Waiting for audio statistics on this line.</p>
+                        <small class="d-block mt-2" t-if="this.props.saveQuality">Numeric reports are enabled for verified calls.</small>
+                        <small class="d-block mt-2" t-else="">These figures stay in this tab.</small>
+                    </t>
+                    <t t-else="">
+                        <p class="mb-2">Measure the connection to Telnyx without making a call. Audio may use a different route.</p>
+                        <button class="btn btn-outline-primary" t-on-click="this.testNetwork"
+                                t-att-disabled="this.state.testing or this.health.retrying or !this.health.online or this.health.status !== 'ready'">
+                            <t t-if="this.state.testing">Testing…</t><t t-else="">Test network</t>
+                        </button>
+                        <p class="mt-2 mb-0" role="status" t-if="this.state.speed">
+                            Upload <b t-out="this.state.speed.up"/> kbps · Download <b t-out="this.state.speed.down"/> kbps
+                        </p>
+                        <p class="text-muted mt-2 mb-0" role="status" t-if="this.state.testFailed">
+                            No result. Check the phone connection and retry in ten seconds.
+                        </p>
+                    </t>
+                    <hr/>
+                </t>
+                <h5>Audio</h5>
+                <p>The check measures input locally. No audio is stored or sent.</p>
+                <p class="mb-2">
+                    Microphone noise suppression ·
+                    <t t-if="this.props.micFilter === 'on'">Prefer on</t>
+                    <t t-elif="this.props.micFilter === 'off'">Prefer off</t>
+                    <t t-else="">Browser default</t>
+                    <small t-if="this.state.noise" class="d-block text-muted">Measured setting · <t t-out="this.state.noise"/></small>
+                </p>
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-primary" t-att-disabled="this.state.checking or this.health.busy"
+                            t-on-click="this.testMicrophone">Test microphone</button>
+                    <button class="btn btn-secondary" t-on-click="this.play">Play test sound</button>
+                </div>
+                <p t-if="this.state.outputError" class="text-danger mt-2">Check the audio output and site permissions.</p>
+                <p t-if="this.state.message" class="mt-2 mb-1" role="status" t-out="this.state.message"/>
+                <progress t-if="this.state.checking" class="w-100" t-att-value="this.state.level" max="100"
+                          aria-label="Microphone input level"/>
+                <hr/>
+                <h5>Incoming calls</h5>
+                <button t-if="this.notify" class="btn btn-outline-secondary" t-on-click="this.props.desktop">
+                    <t t-if="this.health.desktop">Turn off desktop alerts</t>
+                    <t t-else="">Enable desktop alerts</t>
+                </button>
+                <p class="mt-2" t-if="!this.notify or this.health.denied">Desktop alerts are unavailable. Use the phone in Odoo.</p>
+                <p t-if="!this.picture" class="mt-2 text-muted">This browser keeps the mini phone inside Odoo.</p>
+            </section>
+        </Dialog>
+    </t>
+</templates>
