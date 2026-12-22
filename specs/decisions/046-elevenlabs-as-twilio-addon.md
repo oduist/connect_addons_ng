@@ -142,3 +142,15 @@ native telephony, bind the provider call identifier on authenticated
 initiation. Use the call's contact for customer operations. Fail closed on
 a mismatch or after expiry. This changes the input contract of calendar,
 partner, sales and ticket tools. Deploy their definitions together.
+
+### External speech processing
+
+A Speech Engine upstream must accept long-lived, provider-initiated sockets,
+serve new turns concurrently with cancellation, and verify the current
+workspace signing key before upgrading the connection. Those requirements
+are independent of an Odoo HTTP transaction. Run a small optional relay as a
+separate process with a pinned engine identity and public signature material.
+The relay has no Odoo credentials or ElevenLabs API key. Forward utterances
+only to its explicitly configured completion service. Retain replay IDs until
+expiry. Use the supported signature scheme even when an older SDK also
+accepts legacy shared-key headers.

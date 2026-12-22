@@ -249,3 +249,10 @@ The public file model is exclusively for IVR and voicemail. A digest covers
 the text, voice, TTS model, language and dictionary versions. Its own cron
 streams MP3 with a size bound. The bridge falls back to native prompts until
 audio is ready. Both workers keep uncertain submissions for reconciliation.
+
+The optional Python 3.12 Speech Engine upstream (deploy/server.py) runs on
+loopback behind TLS. It pins the issuer, engine, workspace, audience and
+public keys from trusted provider configuration and persists expiring replay
+IDs in SQLite. It cancels old turns and streams OpenAI-compatible completions
+without Odoo credentials or an ElevenLabs API key. The standalone socket
+tests exercise the actual signature verifier and a simulated SSE backend.
