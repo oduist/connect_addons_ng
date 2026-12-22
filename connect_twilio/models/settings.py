@@ -442,6 +442,11 @@ class Settings(models.Model):
         """Keep submitted credentials out of display columns, including during create."""
         vals = dict(vals)
         secrets = {}
+        if ('aws_access_key_id' in vals and 'aws_secret_access_key' not in vals
+                and any(rec.aws_access_key_id != vals['aws_access_key_id'] for rec in self)
+                and not (vals.get('display_aws_secret_access_key') or '').strip('*')):
+            # An old masked secret must never be submitted with a new access key ID.
+            vals['display_aws_secret_access_key'] = False
         for prefix in ('twilio_webhook_', 'twilio_webhook_next_'):
             key, display = prefix + 'key', 'display_' + prefix + 'secret'
             if (key in vals and any(rec[key] != vals[key] for rec in self)

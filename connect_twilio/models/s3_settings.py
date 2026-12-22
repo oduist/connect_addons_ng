@@ -118,8 +118,10 @@ class Settings(models.Model):
                 "Install it on the Odoo server and restart Odoo."
             ) from e
         rec = self.env["connect.settings"].sudo().search([], limit=1)
-        if not (rec.aws_access_key_id and rec.aws_secret_access_key):
-            raise ValidationError("Set the AWS access key and secret first.")
+        # Preserve the SDK credential chain for deployments reading with
+        # an IAM role. An incomplete explicit pair must never use that role.
+        if bool(rec.aws_access_key_id) != bool(rec.aws_secret_access_key):
+            raise ValidationError("Complete the AWS access key and secret pair.")
         return boto3.client(
             "s3",
             aws_access_key_id=rec.aws_access_key_id,

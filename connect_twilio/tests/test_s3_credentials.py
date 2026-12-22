@@ -215,6 +215,13 @@ class TestS3Credentials(TwilioTestCommon):
             self.settings.action_create_twilio_aws_credential()
         self.api.assert_not_called()
 
+    def test_changed_access_key_needs_a_new_secret(self):
+        self.settings.write({'aws_access_key_id': 'NEW', 'display_aws_secret_access_key': '*********'})
+        self.assertFalse(self.settings.sudo().aws_secret_access_key)
+        with self.assertRaisesRegex(ValidationError, 'secret'):
+            self.settings.action_create_twilio_aws_credential()
+        self.api.assert_not_called()
+
     def test_secret_placeholder_and_missing_token(self):
         self.settings.with_context(skip_protected_fields=True).write({'display_aws_secret_access_key': '****'})
         self.assertEqual(self.settings.sudo().aws_secret_access_key, 'synthetic')

@@ -72,7 +72,8 @@ download returns HTTP 410 rather than an error page.
 ## Rotating the AWS keys
 
 1. Keep the existing key active. Verify the current credential SID and account.
-2. Create another AWS key for the same IAM user and save it in Odoo.
+2. Create another AWS key for the same IAM user and save the new key ID and
+   secret together in Odoo. Changing the ID alone clears the old secret.
 3. Enable **Manage AWS credentials in Twilio** and press **Prepare replacement**.
    Odoo keeps both SIDs. After a timeout, check Twilio before trying again.
    A candidate named `connect-s3-recordings-next-…` for the same old SID is reused.

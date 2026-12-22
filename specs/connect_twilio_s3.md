@@ -115,7 +115,9 @@ with the ARNs in `build_iam_policy`.
 
 **Protected-field masking.** The provider's `TWILIO_PROTECTED_FIELDS`
 includes `display_aws_secret_access_key`. Create and write mask the display
-column before storage. The actual secret stays restricted to
+column before storage. Changing the key ID clears a stale masked secret.
+The existing IAM role fallback for S3 reads requires both local fields to be
+empty. The actual secret stays restricted to
 `base.group_erp_manager`. Only Connect administrators can read the key ID,
 display mirror and bindings through `get_param`.
 
