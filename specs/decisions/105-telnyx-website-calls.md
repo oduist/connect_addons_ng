@@ -35,6 +35,11 @@ presentation number when ringing devices. Never attribute a visitor to
 the company's own contact. Keep the website source on the shared call
 after temporary sessions expire.
 
+Telnyx retains expired credentials in its inventory. Save the credential
+reference before minting the browser token so a failed login is also
+covered by cleanup. Remove only provider-confirmed expired visitors with
+matching identity on the same connection. Retain the call independently.
+
 ## Consequences
 
 The extra registration and callback cost a round trip and require a public

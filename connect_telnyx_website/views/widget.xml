@@ -5,6 +5,7 @@
             <t t-set="call_number" t-value="website and website._telnyx_route()"/>
             <div t-if="call_number" id="o_telnyx_website_call" class="o_not_editable"
                  t-att-data-number="call_number.phone_number"
+                 t-att-data-logo="website.image_url(website, 'logo')"
                  t-att-data-team="website.telnyx_call_team or website.name"
                  t-att-data-label="website.telnyx_call_label"
                  t-att-data-color="website.telnyx_call_color"

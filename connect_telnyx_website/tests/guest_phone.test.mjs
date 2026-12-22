@@ -55,9 +55,12 @@ test("denied permission does not load the SDK or request a guest session", async
 
 test("cancel and competing widgets release late microphone grants", async (t) => {
     const { phone, phases, track, stream, requests } = fixture(t);
+    const grant = Promise.withResolvers();
+    navigator.mediaDevices.getUserMedia = () => grant.promise;
     const start = phone.start();
     await new GuestPhone({}, (state) => phases.push(state)).start();
     phone.stop();
+    grant.resolve(stream);
     await start;
     assert.deepEqual(phases, ["microphone", "occupied", "ended"]);
     assert.equal(track.stop.mock.callCount(), 1);

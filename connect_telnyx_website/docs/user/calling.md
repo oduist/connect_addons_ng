@@ -11,6 +11,8 @@ Leaving the page ends the call.
 
 If the microphone is blocked, allow it in the browser's site settings and try
 again. **Dial by phone** opens the same number in your device's dialer.
+When the team is busy or no one answers, use **Try again**. If the
+company uses a voice menu, wait for the prompt before entering a digit.
 
 ## Answer a visitor
 

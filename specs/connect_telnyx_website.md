@@ -19,8 +19,10 @@ creates a dedicated credential connection.
 - `connect.telnyx.website.session` is restricted to Connect Admin in active
   companies. The daily vacuum clears sessions older than a day. It stores
   keyed digests for the ticket, browser and IP address, the ephemeral SIP
-  username, the route snapshot, carrier SID and call link. Login tokens and
-  SIP passwords stay out of the model.
+  username and credential ID, the route snapshot, carrier SID and call link.
+  Login tokens and SIP passwords stay out of the model. A two-minute cron
+  matches the remote ID, guest name, connection and username before deleting
+  an expired credential. It skips unbound databases.
 
 ## HTTP and voice
 
@@ -39,4 +41,6 @@ and account, serialize competing events and render the existing number
 once. Normalize the parent as incoming with a visitor label, company and
 `connect.call.telnyx_website_id`. Child callbacks use normal Telnyx routes.
 Use the published DID for SIP caller ID and a non-dialable visitor label on
-the web phone. Terminal status can close the call after unpublishing.
+the web phone. A signed IVR selection restores the original visitor identity
+before routing to the next extension. Progress includes queue transfers
+until an employee answers. Terminal status can close the call after unpublishing.

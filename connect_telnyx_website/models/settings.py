@@ -16,7 +16,7 @@ class Settings(models.Model):
         help='Use a separate Telnyx credential connection for website calls. '
              'Enable outbound call parking and leave the outbound voice profile and webhooks empty.')
 
-    def _website_call_ready(self):
+    def _website_application_sid(self):
         return (self._telnyx_binding_state() == 'ready'
                 and self.get_param('telnyx_verify_requests')
                 and self.get_param('telnyx_public_key')
@@ -26,8 +26,9 @@ class Settings(models.Model):
 
     def _check_guest_connection(self):
         connection = self.get_param('telnyx_website_connection')
-        if (not self._website_call_ready() or not re.fullmatch(r'[0-9]{1,32}', connection or '')
-                or self.env['connect.telnyx.domain'].search_count([('sid', '=', connection)], limit=1)):
+        if (not self._website_application_sid() or not re.fullmatch(r'[0-9]{1,32}', connection or '')
+                or self.env['connect.telnyx.domain'].with_context(active_test=False).search_count(
+                    [('sid', '=', connection)], limit=1)):
             raise UserError(self.env._('Check your Telnyx account, webhook verification and guest connection.'))
         data = self._telnyx_api_request('GET', 'credential_connections/' + connection, timeout=5)['data']
         outbound = data.get('outbound') or {}
@@ -44,7 +45,7 @@ class Settings(models.Model):
         self._telnyx_require_admin()
         self.check_access('write')
         settings = self.sudo()
-        if not settings._website_call_ready():
+        if not settings._website_application_sid():
             raise UserError(self.env._('Authorize this database and configure HTTPS, signed webhooks and Number Calls.'))
         if not self.telnyx_website_connection:
             # One connection per installation. Never adopt or patch an employee connection.

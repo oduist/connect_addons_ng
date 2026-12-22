@@ -23,6 +23,12 @@ to visitors. Odoo checks that SIP URI calling is unrestricted, outbound
 calls are parked, and the outbound voice profile and event webhook URLs
 are empty. Telnyx usage charges apply to calls and configured services.
 
+Each call uses a separate guest credential with a ten-minute lifetime.
+Keep **Remove expired Telnyx website credentials** enabled in Scheduled
+Actions. It removes only expired guest credentials that still match the
+stored connection and visitor. Odoo clears the temporary session records
+after a day. The normal call history remains available to operators.
+
 ## Website designer
 
 Open **Website → Configuration → Websites**, select the site and open
@@ -41,3 +47,5 @@ again. Allow the browser to reach Telnyx WebRTC and confirm that the
 `/telnyx/webhook/website/voice` and `/telnyx/webhook/website/status` URLs
 receive signed POST requests. A site admits up to 30 attempts per minute,
 with up to eight per network address and four per browser session.
+If you use a reverse proxy, ensure Odoo receives the visitor's real network
+address. Otherwise visitors can share the proxy's limit.

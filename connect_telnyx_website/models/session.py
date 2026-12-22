@@ -3,11 +3,12 @@ from datetime import timedelta
 import logging
 import re
 import secrets
+from time import monotonic
 from urllib.parse import urljoin
 
 from psycopg2.extensions import TransactionRollbackError
 
-from odoo import api, fields, models, tools
+from odoo import api, fields, models, release, tools
 from odoo.exceptions import UserError
 
 from odoo.addons.connect.models.call import CALL_END_STATUSES
@@ -16,6 +17,8 @@ _logger = logging.getLogger(__name__)
 HANGUP = '<Response><Hangup/></Response>'
 VISITOR = 'Website visitor'
 SID = re.compile(r'[A-Za-z0-9._+/:=-]{1,256}')
+GUEST_ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
+SIP_USER = re.compile(r'[A-Za-z0-9_.-]{1,128}')
 
 
 class GuestSession(models.Model):
@@ -30,6 +33,7 @@ class GuestSession(models.Model):
     browser = fields.Char(required=True, index=True)
     address = fields.Char(required=True, index=True)
     ticket = fields.Char(required=True, index=True, copy=False)
+    credential_id = fields.Char(readonly=True, copy=False)
     sip_username = fields.Char(copy=False)
     connection = fields.Char(copy=False)
     started = fields.Boolean(copy=False)
@@ -40,6 +44,48 @@ class GuestSession(models.Model):
     @api.autovacuum
     def _expire_guests(self):
         self.search([('create_date', '<', fields.Datetime.now() - timedelta(days=1))]).unlink()
+
+    @api.model
+    def _remove_expired_credentials(self):
+        """Only remove provider records created for this site's expired guests."""
+        sessions = self.sudo()
+        settings = sessions.env['connect.settings']
+        connection = settings.get_param('telnyx_website_connection')
+        if not connection or settings._telnyx_binding_state() != 'ready':
+            return
+        due = [('connection', '=', connection), ('credential_id', '!=', False),
+               ('create_date', '<', fields.Datetime.now() - timedelta(minutes=11))]
+        batch = sessions.search(due, limit=30, order='create_date')
+        deadline = monotonic() + 18
+        removed = 0
+        for guest in batch:
+            if monotonic() > deadline:
+                break
+            if not GUEST_ID.fullmatch(guest.credential_id):
+                continue
+            path = 'telephony_credentials/' + guest.credential_id
+            try:
+                result = settings._telnyx_api_request('GET', path, timeout=4, allow_missing=True)
+                if result is not None:
+                    data = result.get('data') or {}
+                    if (data.get('expired') is not True or data.get('id') != guest.credential_id
+                            or data.get('resource_id') != 'connection:' + connection
+                            or data.get('sip_username') != guest.sip_username
+                            or not re.fullmatch(r'Website call [a-f0-9]{16}', data.get('name') or '')):
+                        continue
+                    settings._telnyx_api_request('DELETE', path, timeout=4)
+                guest.credential_id = False
+                removed += 1
+            except UserError:
+                _logger.warning('Could not remove expired credential for website session %s', guest.id)
+                break
+        if removed and self.env.context.get('ir_cron_progress_id'):
+            cron = self.env['ir.cron']
+            remaining = sessions.search_count(due)
+            if release.version_info[0] >= 19:
+                cron._commit_progress(removed, remaining=remaining)
+            else:
+                cron._notify_progress(done=removed, remaining=remaining)
 
     @api.model
     def _reserve(self, website, number, browser, address, ticket):
@@ -74,7 +120,12 @@ class GuestSession(models.Model):
             return {'error': 'rate'}
         with self.env.registry.cursor() as cr:
             guest = self.with_env(self.env(cr=cr)).browse(guest_id)
-            token = guest._issue()
+            credential = guest._issue()
+        # A failed login must not strand the remote credential without a reference.
+        client = self.env['connect.settings'].get_telnyx_client()
+        token = client.telephony_credentials.create_token(credential, timeout=6)
+        if not isinstance(token, str) or not token:
+            raise UserError(self.env._('Telnyx could not register this browser.'))
         return {'token': token, 'ticket': ticket}
 
     def _issue(self):
@@ -86,13 +137,11 @@ class GuestSession(models.Model):
             'connection_id': connection, 'expires_at': expires.isoformat() + 'Z',
             'name': 'Website call ' + secrets.token_hex(8),
         }, timeout=6)['data']
-        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', data.get('sip_username') or ''):
+        if (not GUEST_ID.fullmatch(data.get('id') or '') or not SIP_USER.fullmatch(data.get('sip_username') or '')
+                or data.get('resource_id') != 'connection:' + connection or not data.get('expires_at')):
             raise UserError(self.env._('Telnyx returned an invalid guest address.'))
-        token = settings.get_telnyx_client().telephony_credentials.create_token(data['id'], timeout=6)
-        if not isinstance(token, str) or not token:
-            raise UserError(self.env._('Telnyx could not register this browser.'))
-        self.write({'connection': connection, 'sip_username': data['sip_username']})
-        return token
+        self.write({'connection': connection, 'credential_id': data['id'], 'sip_username': data['sip_username']})
+        return data['id']
 
     @api.model
     def _find(self, website, browser, ticket):
@@ -110,12 +159,12 @@ class GuestSession(models.Model):
                 and self.connection == self.env['connect.settings'].get_param('telnyx_website_connection'))
 
     def _invite(self):
-        if not self or self.started or not self.sip_username or not self._current():
+        if not self or self.started or not SIP_USER.fullmatch(self.sip_username or '') or not self._current():
             return {'error': 'expired'}
         self.started = True
         self.flush_recordset(['started'])
         settings = self.env['connect.settings']
-        app = settings._website_call_ready()
+        app = settings._website_application_sid()
         if not app:
             return {'error': 'unavailable'}
         account = settings.get_param('telnyx_account_sid')
@@ -150,10 +199,16 @@ class GuestSession(models.Model):
         call = self.call_id
         if not call:
             return {'state': 'connecting'}
-        if call.status in ('busy', 'no-answer', 'failed', 'canceled'):
-            return {'state': call.status}
+        # A failed child is not the final result when the queue is trying
+        # another employee. Stop polling only on an actual answer.
+        if call.answered_user or call.telnyx_queue_state == 'answered':
+            return {'state': 'answered'}
         if call.telnyx_queue_state in ('waiting', 'ringing'):
             return {'state': 'waiting'}
+        if call.telnyx_result in ('busy', 'failed'):
+            return {'state': call.telnyx_result}
+        if call.telnyx_result in ('no_answer', 'unreachable', 'canceled'):
+            return {'state': 'no-answer'}
         if call.telnyx_queue_state in ('timeout', 'overflow'):
             return {'state': 'no-answer'}
         if call.status in ('queued', 'ringing', 'initiated'):
@@ -183,7 +238,7 @@ class GuestSession(models.Model):
         self.env.cr.execute('UPDATE connect_telnyx_website_session SET routed = routed WHERE id = %s', [guest.id])
         if not guest.call_id and not guest._current():
             return HANGUP
-        if not progress and (guest.routed or not guest._current() or not settings._website_call_ready()):
+        if not progress and (guest.routed or not guest._current() or not settings._website_application_sid()):
             return HANGUP
         existing = calls._telnyx_call_for_sid(sid)
         if existing != guest.call_id:
@@ -194,8 +249,7 @@ class GuestSession(models.Model):
         # supplied caller name to the ledger or downstream dial plan.
         params = {key: form[key] for key in ('AccountSid', 'CallSid', 'CallStatus', 'CallDuration',
                                              'Timestamp', 'SequenceNumber', 'ErrorCode') if key in form}
-        params.update(Direction='inbound', Caller=VISITOR, From=VISITOR, CallerId=VISITOR,
-                      Called=guest.phone, To=guest.phone)
+        params = self._inbound(params, guest.phone)
         call_id = calls._on_telnyx_call_status(params)
         call = calls.browse(call_id)
         if (not call or call.direction != 'incoming' or call.telnyx_website_id != guest.website_id
@@ -208,3 +262,8 @@ class GuestSession(models.Model):
             return HANGUP
         guest.routed = True
         return guest.number_id.with_env(calls.env).render(request=params)
+
+    @api.model
+    def _inbound(self, params, phone):
+        return dict(params, Direction='inbound', Caller=VISITOR, From=VISITOR, CallerId=VISITOR,
+                    Called=phone, To=phone)

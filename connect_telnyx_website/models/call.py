@@ -13,6 +13,20 @@ class Call(models.Model):
     telnyx_website_id = fields.Many2one(
         'website', string='Website', readonly=True, copy=False, ondelete='set null', index=True)
 
+    @api.model
+    def _telnyx_scoped_partner(self, party, company):
+        if party == VISITOR:
+            return self.env['res.partner']
+        return super()._telnyx_scoped_partner(party, company)
+
+    def create_partner_button(self):
+        if self.telnyx_website_id and not self.partner:
+            return {
+                'type': 'ir.actions.act_window', 'res_model': 'res.partner', 'view_mode': 'form',
+                'context': {'connect_call_id': self.id},
+            }
+        return super().create_partner_button()
+
     def _website_dial(self, content):
         """Present the DID on SIP and the non-dialable visitor label on the web phone."""
         self.ensure_one()
@@ -43,5 +57,23 @@ class User(models.Model):
     @api.model
     def telnyx_caller(self, number):
         if number == VISITOR:
+            self._telnyx_operator()
             return {}
         return super().telnyx_caller(number)
+
+
+class Callflow(models.Model):
+    _inherit = 'connect.telnyx.callflow'
+
+    @api.model
+    @api.private
+    def gather_action(self, flow_id, request):
+        # Gather callbacks contain the transport From/To again. Resolve the
+        # site from the signed root before an IVR branch looks up the caller.
+        calls = self.env['connect.call']
+        if calls._telnyx_signed_event():
+            sid = request.get('CallSid')
+            call = calls._telnyx_call_for_sid(sid)
+            if call.telnyx_website_id and call.telnyx_call_sid == sid:
+                request = self.env['connect.telnyx.website.session']._inbound(request, call.called)
+        return super().gather_action(flow_id, request)

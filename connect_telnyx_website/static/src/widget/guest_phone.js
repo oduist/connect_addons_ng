@@ -165,14 +165,20 @@ export class GuestPhone {
             if (this.finished) {
                 return;
             }
-            if (state === "active") {
+            if (state === "answered") {
+                this.outcome = null;
                 this.update("active");
                 return;
             }
-            if (state === "waiting") {
-                this.update("waiting");
+            if (state === "waiting" || state === "active") {
+                this.update(state);
             }
+            // A menu can ring a queue later. Keep the media alive for the
+            // announcement or overflow route even after a queue timeout.
             this.outcome = ["busy", "no-answer", "failed"].includes(state) ? state : null;
+            if (this.outcome) {
+                this.update("active");
+            }
         } catch {
             // Voice and DTMF remain usable through a temporary HTTP failure.
         }

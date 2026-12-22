@@ -8,6 +8,7 @@
     'data': [
         'security/ir.model.access.csv',
         'security/session_rules.xml',
+        'data/ir_cron.xml',
         'views/configuration.xml',
         'views/call_views.xml',
         'views/widget.xml',

@@ -2,18 +2,18 @@
 <templates xml:space="preserve">
     <t t-name="connect_telnyx_website.CallWidget">
         <div t-if="config || preview" class="o_tnx_call" t-att-style="style"
-             t-att-class="{'is-inline': props.inline, 'is-left': config?.position === 'left'}">
+             t-att-class="{'is-inline': props.inline, 'is-left': config?.position === 'left', 'is-open': state.open}">
             <audio t-ref="audio" autoplay="autoplay" playsinline="playsinline"/>
             <div t-if="state.open" t-ref="panel" class="o_tnx_panel" tabindex="-1"
                  t-att-role="props.inline ? 'region' : 'dialog'" aria-label="Browser call"
                  t-on-keydown="onKeydown">
                 <div class="o_tnx_identity">
-                    <img t-if="config" src="/logo.png" alt="" class="o_tnx_logo"/>
+                    <img t-if="config?.logo" t-att-src="config.logo" alt="" class="o_tnx_logo"/>
                     <i t-else="" class="fa fa-headphones" aria-hidden="true"/>
                     <strong t-if="config" t-esc="config.team"/>
                     <strong t-else="">Call us</strong>
                     <button t-if="!props.inline" type="button" class="o_tnx_close" t-on-click="toggle"
-                            aria-label="Minimize" title="Minimize">
+                            t-att-aria-label="closeLabel" t-att-title="closeLabel">
                         <i t-att-class="inCall ? 'fa fa-minus' : 'fa fa-times'" aria-hidden="true"/>
                     </button>
                 </div>
@@ -51,7 +51,9 @@
                     <button type="button" class="o_tnx_start" t-on-click="start"
                             t-att-disabled="preview || state.phase === 'unsupported'">
                         <i class="fa fa-phone" aria-hidden="true"/>
-                        <t t-if="state.phase === 'idle'">Start call</t><t t-else="">Call again</t>
+                        <t t-if="state.phase === 'idle'">Start call</t>
+                        <t t-elif="state.phase === 'ended'">Call again</t>
+                        <t t-else="">Try again</t>
                     </button>
                     <a t-if="config" class="o_tnx_number" t-att-href="preview ? null : 'tel:' + config.number">
                         <span>Dial by phone</span>

@@ -47,6 +47,10 @@ export class CallWidget extends Component {
         return ["connected", "waiting", "active"].includes(this.state.phase);
     }
 
+    get closeLabel() {
+        return this.inCall ? _t("Minimize") : _t("Close");
+    }
+
     get inCall() {
         return this.connected || ["microphone", "connecting"].includes(this.state.phase);
     }
@@ -56,7 +60,7 @@ export class CallWidget extends Component {
             return _t("Choose this website on a Telnyx number to publish the button.");
         }
         return {
-            idle: _t("Call in your browser using your microphone."),
+            idle: _t("Use your microphone to talk with us."),
             microphone: _t("Allow microphone access to continue."),
             connecting: _t("Connecting…"),
             connected: _t("Connecting…"),
