@@ -54,7 +54,9 @@ notify the customer. Check recipients and confirm each action separately.
 
 To prepare a new ticket, open the customer's contact and choose
 **Actions → Prepare ElevenLabs support ticket**. Verify the email address
-and complete the subject and description. Odoo submits as a human agent.
+and complete the subject and description. The requester can also be an
+ElevenLabs user ID or a Slack team and user ID. Switching the requester
+type clears the previous details. Odoo submits as a human agent.
 The catalog also manages tags, SLA policies and the requester directory.
 Slack synchronization affects the workspace's requester directory.
 

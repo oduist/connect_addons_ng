@@ -316,6 +316,28 @@ class TestCatalog(TransactionCase):
         with self.assertRaises(AccessError):
             partner.with_user(user).action_elevenlabs_support()
 
+    def test_support_recipient_must_match_one_directory(self):
+        body = {'author': {'type': 'human_agent'}, 'subject': 'Replacement part'}
+        for requester in (None, {'type': 'email', 'value': 'a@example.invalid', 'full_name': 'Buyer'},
+                          {'type': 'user_id', 'value': 'usr_12'},
+                          {'type': 'slack', 'team_id': 'T12', 'user_id': 'U4'}):
+            with self.subTest(requester=requester):
+                result = self.review('create_ticket', {'body': dict(body, requester=requester)}, {'contact': True})
+                self.assertEqual(result['preview']['body']['requester'], requester)
+        for requester in ({}, {'type': []}, {'type': 'user_id', 'value': ' '},
+                          {'type': 'email', 'value': 'a@example.invalid, b@example.invalid'},
+                          {'type': 'email', 'value': 'bad address'}, {'type': 'email', 'value': {}},
+                          {'type': 'slack', 'team_id': 'T12'},
+                          {'type': 'user_id', 'value': 'U4', 'team_id': 'T12'}):
+            with self.subTest(requester=requester), self.assertRaises(ValidationError):
+                self.review('create_ticket', {'body': dict(body, requester=requester)}, {'contact': True})
+        with self.assertRaises(ValidationError):
+            self.review('create_ticket_message', {
+                'path': {'ticket_id': 'case-4'},
+                'body': {'author': body['author'], 'body': '  ', 'visibility': 'public'},
+            }, {'contact': True})
+        self.client.request.assert_not_called()
+
     def test_support_list_and_sensitive_reads(self):
         self.client.request.return_value = {
             'results': [{'id': 't', 'subject': 'Repair', 'status': 'open', 'priority': 'high'}],

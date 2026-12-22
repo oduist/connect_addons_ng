@@ -46,7 +46,7 @@ function typed(field, raw) {
         return undefined;
     }
     const kinds = field.type.split("|");
-    if (field.file) {
+    if (field.file || field.requester) {
         return raw;
     }
     if (field.seconds) {
@@ -156,7 +156,8 @@ export class ApiCatalog extends Component {
             const spec = group === "body" ? op.body?.[variant] : op[group + "_params"];
             const fields = Object.entries(spec || {}).map(([name, meta]) => {
                 const kinds = meta.type.split("|");
-                const json = kinds.includes("object") || kinds.includes("array") || kinds.includes("any");
+                const requester = op.name === "create_ticket" && name === "requester";
+                const json = !requester && (kinds.includes("object") || kinds.includes("array") || kinds.includes("any"));
                 const file = kinds.includes("file") || kinds.includes("files");
                 const options = meta.enum || (kinds.includes("boolean") ? ["true", "false"] : null);
                 const secret = /(?:token|secret|password|api_key|^value$|^values$|reference_audio_base64)/i.test(name)
@@ -165,10 +166,11 @@ export class ApiCatalog extends Component {
                 const fixed = (op.name === "generate" && meta.const !== undefined) ||
                     (["create_ticket", "create_ticket_message"].includes(op.name) && name === "author");
                 return { ...meta, group, name, key: group + "." + name, json, file, options, secret, seconds, fixed,
-                    multiple: kinds.includes("files"),
+                    requester, multiple: kinds.includes("files"),
                     nullable: group === "body" && kinds.includes("null") && !file && !op.multipart,
                     example: json ? JSON.stringify(meta.example ?? {}) : meta.type,
-                    multiline: !secret && (json || ["text", "content", "description", "prompt"].includes(name)) };
+                    multiline: !secret && (json || ["text", "content", "description", "prompt"].includes(name)
+                        || (op.name === "create_ticket_message" && name === "body")) };
             });
             fields.sort((a, b) => Number(Boolean(b.required)) - Number(Boolean(a.required)));
             if (fields.length) {
@@ -202,6 +204,8 @@ export class ApiCatalog extends Component {
                     this.state.values[field.key] = String(field.const);
                 } else if (field.fixed) {
                     this.state.values[field.key] = JSON.stringify({ type: "human_agent" });
+                } else if (field.requester) {
+                    this.state.values[field.key] = preset || { type: "email" };
                 } else if (preset !== undefined && preset !== null) {
                     this.state.values[field.key] = field.file ? preset :
                         (typeof preset === "object" ? JSON.stringify(preset, null, 2) : String(preset));
@@ -209,8 +213,6 @@ export class ApiCatalog extends Component {
                     this.state.values[field.key] = "30";
                 } else if (op.name === "create_ticket_message" && field.name === "visibility") {
                     this.state.values[field.key] = "internal";
-                } else if (op.name === "create_ticket" && field.name === "requester") {
-                    this.state.values[field.key] = JSON.stringify({ type: "email", value: "" }, null, 2);
                 } else if (op.name === "post_agent_hold_audio_route" && field.name === "agent_id") {
                     this.state.values[field.key] = this.props.action.params?.agent || "";
                 }
@@ -242,6 +244,17 @@ export class ApiCatalog extends Component {
     change(key, value) {
         this.clearResult();
         this.state.values[key] = value;
+    }
+
+    editRequester(key, name, value) {
+        // A change of directory must not reuse a previous recipient's identifiers.
+        const requester = name === "type" ? {} : { ...this.state.values[key] };
+        if (value) {
+            requester[name] = value;
+        } else {
+            delete requester[name];
+        }
+        this.change(key, requester);
     }
 
     toggleNull(key) {

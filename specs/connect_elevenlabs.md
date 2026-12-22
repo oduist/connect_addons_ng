@@ -449,7 +449,9 @@ for its original contracts. The refreshed LLM and pricing schemas changed
   administration and the 17 workspace operations need system access too.
 - Customer Support exposes 14 operations including SLA, tags, requesters,
   ticket messages and updates. res.partner.action_elevenlabs_support
-  prepares a human-authored request. The optional Helpdesk extension
+  prepares a human-authored request. The server validates a single email,
+  user ID or Slack identity, or an explicitly null requester. Switching the
+  directory discards the previous address. The optional Helpdesk extension
   adds a unique provider ID and unsaved draft handoff. The optional Sales
   extension prepares inactive product or service listings from a selected
   variant without writing stock. The business currency is checked for

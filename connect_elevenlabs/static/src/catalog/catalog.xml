@@ -91,9 +91,10 @@
                         <fieldset t-att-disabled="state.busy" t-key="state.version">
                             <div class="mb-4" t-if="op.body and op.body.length > 1">
                                 <label for="el-variant" class="form-label fw-bold">Request format</label>
-                                <select id="el-variant" class="form-select" t-att-value="state.variant"
+                                <select id="el-variant" class="form-select"
                                         t-on-change="(ev) => this.select(op, +ev.target.value)">
                                     <option t-foreach="op.body" t-as="choice" t-key="choice_index" t-att-value="choice_index"
+                                            t-att-selected="choice_index === state.variant"
                                             t-esc="choice.provider?.const || choice.type?.const || choice.kind?.const || choice.model_id?.const || choice_index + 1"/>
                                 </select>
                             </div>
@@ -105,6 +106,7 @@
                                         <label class="form-label mb-0" t-att-for="field.key">
                                             <span t-if="field.seconds">Duration in seconds</span>
                                             <span t-elif="field.name === 'prompt' and op.name === 'generate'">Musical style</span>
+                                            <span t-elif="field.requester">Requester</span>
                                             <span t-else="" t-esc="field.name.replaceAll('_', ' ')"/><span t-if="field.required and !field.fixed" class="text-danger"> *</span>
                                         </label>
                                         <div t-if="!field.fixed and (field.nullable or field.json)" class="d-flex flex-wrap gap-2 mt-1">
@@ -120,6 +122,33 @@
                                     <code t-if="state.nulls[field.key]">null</code>
                                     <span t-elif="field.fixed" class="text-muted"
                                           t-esc="field.name === 'author' ? 'Human agent' : state.values[field.key]"/>
+                                    <div t-elif="field.requester" class="d-grid gap-2">
+                                        <t t-set="requester" t-value="state.values[field.key]"/>
+                                        <select class="form-select" t-att-id="field.key"
+                                                t-on-change="(ev) => this.editRequester(field.key, 'type', ev.target.value)">
+                                            <option value="email" t-att-selected="requester.type === 'email'">Email</option>
+                                            <option value="user_id" t-att-selected="requester.type === 'user_id'">ElevenLabs user ID</option>
+                                            <option value="slack" t-att-selected="requester.type === 'slack'">Slack</option>
+                                        </select>
+                                        <t t-if="requester.type === 'slack'">
+                                            <input required="required" class="form-control" aria-label="Slack team ID" placeholder="Slack team ID"
+                                                   t-att-value="requester.team_id || ''"
+                                                   t-on-input="(ev) => this.editRequester(field.key, 'team_id', ev.target.value)"/>
+                                            <input required="required" class="form-control" aria-label="Slack user ID" placeholder="Slack user ID"
+                                                   t-att-value="requester.user_id || ''"
+                                                   t-on-input="(ev) => this.editRequester(field.key, 'user_id', ev.target.value)"/>
+                                        </t>
+                                        <input t-else="" class="form-control" required="required" autocomplete="off"
+                                               t-att-type="requester.type === 'email' ? 'email' : 'text'"
+                                               t-att-aria-label="requester.type === 'email' ? 'Requester email' : 'ElevenLabs user ID'"
+                                               t-att-placeholder="requester.type === 'email' ? 'Requester email' : 'ElevenLabs user ID'"
+                                               t-att-value="requester.value || ''"
+                                               t-on-input="(ev) => this.editRequester(field.key, 'value', ev.target.value)"/>
+                                        <input t-if="requester.type !== 'user_id'" class="form-control" autocomplete="off"
+                                               aria-label="Requester name" placeholder="Full name (optional)"
+                                               t-att-value="requester.full_name || ''"
+                                               t-on-input="(ev) => this.editRequester(field.key, 'full_name', ev.target.value)"/>
+                                    </div>
                                     <input t-elif="field.seconds" type="number" min="3" max="180" step="1"
                                            class="form-control" t-att-id="field.key" t-att-value="state.values[field.key]"
                                            t-on-input="(ev) => this.change(field.key, ev.target.value)"/>
@@ -131,10 +160,10 @@
                                                t-att-multiple="field.multiple" t-on-change="(ev) => this.upload(field, ev)"/>
                                     </div>
                                     <select t-elif="field.options" class="form-select" t-att-id="field.key"
-                                            t-att-value="state.values[field.key] || ''"
                                             t-on-change="(ev) => this.change(field.key, ev.target.value)">
-                                        <option value="">Default</option>
-                                        <option t-foreach="field.options" t-as="opt" t-key="opt_index" t-att-value="opt" t-esc="opt"/>
+                                        <option value="" t-att-selected="!state.values[field.key]">Default</option>
+                                        <option t-foreach="field.options" t-as="opt" t-key="opt_index" t-att-value="opt"
+                                                t-att-selected="state.values[field.key] === '' + opt" t-esc="opt"/>
                                     </select>
                                     <textarea t-elif="field.multiline" rows="3" class="form-control font-monospace"
                                               t-att-id="field.key" t-att-value="state.values[field.key] || ''" t-att-placeholder="field.example"

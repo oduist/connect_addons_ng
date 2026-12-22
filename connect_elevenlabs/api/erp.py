@@ -3,6 +3,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from odoo.exceptions import ValidationError
+from odoo.tools import email_normalize
 
 
 # Follow-ups only fill a form. Each new read or write still goes through
@@ -32,12 +33,40 @@ LISTS = {
 }
 
 
+def _check_requester(requester):
+    # A null requester is an explicit option for an unassigned support case.
+    if requester is None:
+        return
+    kind = requester.get('type')
+    if kind not in ('email', 'user_id', 'slack'):
+        raise ValidationError('Select an email address, ElevenLabs user ID or Slack identity.')
+    keys = {'team_id', 'user_id'} if kind == 'slack' else {'value'}
+    optional = {'full_name'} if kind != 'user_id' else set()
+    if requester.keys() - keys - optional - {'type'}:
+        raise ValidationError('Use only the identifiers for the selected requester type.')
+    for key in keys | optional:
+        value = requester.get(key)
+        if value is None and key in optional:
+            continue
+        if not isinstance(value, str) or not value.strip() or not value.isprintable():
+            raise ValidationError('Check the requester name and identifiers.')
+    if kind == 'email':
+        address = requester['value']
+        normalized = email_normalize(address)
+        if not normalized or normalized.casefold() != address.casefold():
+            raise ValidationError('Enter one valid requester email address without a display name.')
+
+
 def check_inputs(operation, body):
     if operation in ('create_ticket', 'create_ticket_message'):
         if body.get('author') != {'type': 'human_agent'}:
             raise ValidationError('Use the human agent as the author when working from Odoo.')
-        if operation == 'create_ticket' and not body.get('subject', '').strip():
-            raise ValidationError('Enter the ticket subject.')
+        if operation == 'create_ticket':
+            _check_requester(body['requester'])
+            if not body['subject'].strip():
+                raise ValidationError('Enter the ticket subject.')
+        elif not body['body'].strip():
+            raise ValidationError('Enter a note or reply before reviewing it.')
     if operation in ('smb_create_holiday', 'smb_update_holiday'):
         def day(value):
             try:
