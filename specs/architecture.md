@@ -290,11 +290,11 @@ Telnyx); originate_provider += 'telnyx'
 ```
 
 Optional bridges keep host applications out of the provider
-dependencies. [CRM intake](connect_crm_telnyx.md) extends the lead with
-accessible structured results. [Calendar](connect_calendar_telnyx.md)
+dependencies. [CRM intake](connect_telnyx_crm.md) extends the lead with
+accessible structured results. [Calendar](connect_telnyx_calendar.md)
 owns `connect.telnyx.booking` and extends the assistant with calendar tools.
-[Sales](connect_sale_telnyx.md) adds live prices and portal-approved order status on signed voice calls.
-[Sales Inventory](connect_sale_telnyx.md#inventory-extension) adds warehouse
+[Sales](connect_telnyx_sale.md) adds live prices and portal-approved order status on signed voice calls.
+[Sales Inventory](connect_telnyx_sale.md#inventory-extension) adds warehouse
 availability and delivery progress without adding a stock dependency to Sales.
 
 ### Bird models (`connect_bird`, ADR-038)
@@ -619,7 +619,7 @@ connect_bird/                         # Bird.com (MessageBird) integration
   wizard/
     sms_composer.py / whatsapp_composer.py
 
-connect_crm_twilio/                   # auto-installed bridge (connect_crm ×
+connect_twilio_crm/                   # auto-installed bridge (connect_crm ×
                                       # connect_twilio): message_configuration
                                       # CRM extension
 ```

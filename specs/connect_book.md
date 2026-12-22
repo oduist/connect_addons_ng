@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Book
 - **Technical:** `connect_book`
-- **Version:** 19.0.1.0.0
+- **Version:** 19.0.1.0.2
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **Auto-install:** False
@@ -14,8 +14,7 @@
 
 `connect_book` serves this repository's documentation inside Odoo. It crawls
 every **installed** module whose name starts with `connect`, reads the Markdown
-pages from that module's own `docs/` folder, and assembles them into two client
-actions: the **User Guide** and the **Admin Guide**.
+pages from that module's own `docs/` folder, and presents the **User Guide** and **Admin Guide** by module in one client action.
 
 The documentation it reads is the documentation the site is built from — the
 same files, the same titles, the same order. There is no second tree and no
@@ -29,7 +28,7 @@ Responsibilities:
 - Serve translated pages when a mirror exists, the source page otherwise
 - Enforce the reading group server-side on every call
 
-Non-responsibilities: it has **no settings**, stores **nothing** and writes
+Non-responsibilities: it has **no settings**, stores a last-page ID and the table theme in browser storage and writes
 nothing to the database.
 
 
@@ -186,13 +185,31 @@ caller, not just these routes.
 
 | File | Role |
 |------|------|
-| `book/book.js` | `BookApp` — the two-pane viewer, registered as the `connect_book.book` client action |
+| `book/book.js` | `BookApp` — the module-first viewer, registered as the `connect_book.book` client action |
 | `book/book.xml` | Its OWL template |
 | `book/search.js` | Reader-local index and literal section search |
 | `book/book.scss` | Styles for the shell, the rendered documentation, admonitions and tabs |
-| `admin/adminbook.js` | `AdminBookApp extends BookApp` — same component, `static endpoint = "/connect_book/admin"`, registered as `connect_book.admin` |
+| `book/navigation.js` | Merge permitted modules and assign unique heading destinations |
 
-`BookApp` opens the first available page. The first search builds a
+The viewer joins the user guide with the admin guide for Connect
+administrators only. A valid router `book_page` and optional `book_section`
+open directly. Otherwise show Connect Alchemy, including a resume action
+for a still-authorized last page in local storage keyed by database and
+user. The grid button clears the page and section from the router.
+
+`catalog.js` supplies shared editorial metadata for the portal and Book.
+Only modules in an authorized response produce tiles. Each module adds
+`stats` (lines, python, xml, js) and direct Connect dependency names in
+`requires`. Only dependencies with readable guides appear as links.
+`source_stats.py` uses Odoo Cloc on local files and caches by path, size
+and modification time. Tests and migrations count. Deployment services,
+vendored libraries, docs, symlinks and minified files are skipped.
+No source text is returned. Unavailable line counts are null.
+
+The outline tracks h2–h4 in the article scroll container
+with a compact select on narrow displays.
+
+The first search builds a
 component-local text index from the current book using an inert template.
 Keep module and page title matches. From two characters onward, search
 other pages by normalized literal text and return one escaped excerpt per
@@ -201,7 +218,7 @@ and body mentions, preserving navigation order for ties. The target is
 a block position, independent of repeated
 heading IDs. Enter opens the first result and Escape clears the query.
 On narrow screens the Contents control toggles the list, which collapses
-after a selection. The index never crosses books, issues network requests
+after a selection. The index spans only authorized responses, never issues network requests
 or enters browser storage. `selectPage` ignores an
 unknown id, so a cross-reference to a page this book does not hold leaves the
 reader where they are rather than blanking the pane. `onContentClick` is
@@ -213,18 +230,16 @@ delegated on the content pane and acts only on `[data-book-page]`.
 
 | Record | Notes |
 |--------|-------|
-| `action_connect_book` | `ir.actions.client`, tag `connect_book.book`, name "User Guide" |
-| `action_connect_book_admin` | `ir.actions.client`, tag `connect_book.admin`, name "Admin Guide" |
+| `action_connect_book` | `ir.actions.client`, tag `connect_book.book`, name "Documentation" |
+| `action_connect_book_admin` | `ir.actions.client`, tag `connect_book.admin`, legacy bookmark alias for Documentation |
 | `menu_connect_documentation` | **Documentation** submenu under `connect.menu_connect_root`, sequence **200**, `groups="connect.group_user"` — owned by this module, core has no such menu. 200 keeps it last in the Connect menu, behind Configuration (100) and every provider/add-on entry (highest today: Memory at 160) |
-| `menu_connect_book_doc` | User Guide, sequence 5, `groups="connect.group_user"` |
-| `menu_connect_book_admin` | Admin Guide, sequence 10, `groups="connect.group_admin"` |
 
 ---
 
 ## Security
 
 No `ir.model.access` rows and no record rules: `connect.book` is abstract and
-owns no table. Access is enforced twice — the menus are hidden without the
+owns no table. Access is enforced twice — the menu is hidden without the
 group, and each public method re-checks it, so the RPC endpoints are safe on
 their own.
 
@@ -250,6 +265,8 @@ short tag is used: `fr_BE` reads `docs/i18n/fr/`.
 | `test_book.py` | Language normalisation and traversal rejection; nav parsing (flat, sectioned, prefixed, stop-at-next-key, escaping paths); translation-first reads, front-matter strip, size guard, render-failure isolation; link rewriting; the two group checks; the assembled page shape |
 | `test_markdown.py` | The Markdown subset, escaping and URL-scheme neutralisation, list-kind switching, and the admonition/tab constructs |
 
+Run `node --test connect_book/tests/*.mjs` for navigation and search.
+
 The read path is exercised against a temporary module directory, with
 `get_module_path` patched to point at it.
 
@@ -268,3 +285,13 @@ The read path is exercised against a temporary module directory, with
 Relative raster images up to 1 MiB are embedded in their authorized page.
 Heading links stay in the reader, including links between pages. External
 Markdown URLs remain external. JSON routes use the series-specific request type.
+
+### Family navigation (ADR-103)
+
+The shared catalog maps provider-first packages to parents and stable URL
+segments. The portal uses it when creating sections and the element list.
+Book applies it after combining authorized pages. A missing parent guide
+can contribute a label but no pages or counts. In this case the tile opens
+the first authorized child. Extensions stay searchable and have links in the
+inspector and module selector. Resolve legacy page IDs from the URL and local
+storage only against the current reader's page map.

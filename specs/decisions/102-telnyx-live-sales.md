@@ -8,7 +8,7 @@ a business with Sales alone must not need Inventory.
 
 ## Live product lookup
 
-`connect_sale_telnyx` installs alongside Sales and Telnyx. Only Connect
+`connect_telnyx_sale` installs alongside Sales and Telnyx. Only Connect
 administrators select an assistant's company and public product variants.
 Look up one exact approved reference during a verified incoming call.
 Recheck the variant's sale flag, active status, reference and company.
@@ -17,7 +17,7 @@ Do not transmit internal costs, a full catalog, discounts or customer data.
 A currency belongs to the product price. Never silently convert it using
 a caller-selected company. A price check never creates a quote.
 
-`connect_sale_stock_telnyx` extends the same tools only alongside Sales
+`connect_telnyx_sale_stock` extends the same tools only alongside Sales
 Inventory. A selected warehouse can report whether a full sales unit is
 available after reservations. No exact quantities, reservations or transfers.
 The absence of a stock source is distinct from a negative report.

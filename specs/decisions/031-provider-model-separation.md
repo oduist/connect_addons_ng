@@ -120,7 +120,7 @@ All decided by the product owner:
   people (connect.user), transcription and common settings.
 - `connect_crm` inherited `connect.message_configuration`; the
   extension moves to an auto-installed bridge module
-  (`connect_crm_twilio`).
+  (`connect_twilio_crm`).
 - The `sms.composer` inherit (raw SQL over `connect_number`) moves to
   connect_twilio.
 - Duplicated code areas (exten dst mechanics, callflow language list,

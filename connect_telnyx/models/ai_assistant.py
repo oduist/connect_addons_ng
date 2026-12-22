@@ -309,7 +309,7 @@ class TelnyxAIAssistant(models.Model):
         groups=ASSISTANT_CONFIG,
         default=False,
         help="Let Telnyx retrieve recent conversations for the same caller. "
-             "This is Telnyx conversation memory, not Odoo Connect Memory.",
+             "Telnyx stores this history independently of Connect Hindsight.",
     )
     enable_contact_tools = fields.Boolean(
         groups=ASSISTANT_CONFIG,

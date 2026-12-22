@@ -13,14 +13,47 @@
         padding-bottom: 1rem;
     }
 
-    // Module group header: one per installed module, above its pages.
+    .o_book_crumb {
+        color: #714b67;
+        margin-bottom: 1rem;
+        font-weight: 600;
+    }
+
+    .o_book_outline {
+        flex: 0 0 230px;
+        padding: 2rem 1rem 2rem 0;
+
+        strong {
+            display: block;
+            margin-bottom: 0.75rem;
+        }
+
+        button {
+            display: block;
+            width: 100%;
+            text-align: start;
+            font-size: 13px;
+            padding: 0.4rem 0;
+            border: 0;
+            border-inline-start: 1px solid #dee2e6;
+            color: #495057;
+            background: transparent;
+
+            &:hover, &[aria-current] {
+                border-color: #714b67;
+                color: #714b67;
+                background: #f7f4f6;
+            }
+        }
+    }
+
     .o_connect_book_module {
         padding: 0.85rem 0.75rem 0.25rem;
         font-size: 11px;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.04em;
-        color: #868e96;
+        color: #495057;
     }
 
     .o_connect_book_page_link, .o_connect_book_section {
@@ -61,7 +94,9 @@
 
     .o_connect_book_content {
         min-width: 0;
-        padding: 2rem 3rem;
+        padding: 2rem clamp(1rem, 3vw, 3rem);
+        scroll-padding-top: 1rem;
+        overflow-wrap: anywhere;
     }
 
     .o_connect_book_doc {
@@ -237,7 +272,7 @@
             flex-shrink: 0;
             width: 100%;
             min-width: 0;
-            max-height: 46%;
+            max-height: 60%;
             border-right: 0;
             border-bottom: 1px solid #dee2e6;
         }

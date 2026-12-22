@@ -275,7 +275,7 @@ class ElevenlabsAgent(models.Model):
         }
         if (not self.env.context.get("skip_elevenlabs")
                 and set(vals.keys()) - _el_skip_fields):
-            self.update_elevenlabs_agent()
+            self.with_context(sync_knowledge_links='knowledge_base' in vals).update_elevenlabs_agent()
         return res
 
     def unlink(self):

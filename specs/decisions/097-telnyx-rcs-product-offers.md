@@ -1,7 +1,7 @@
 # 097. RCS product offers on authorized CRM opportunities
 
-CRM does not require the product catalog. Ship connect_crm_telnyx_product
-as an auto-installed extension of connect_crm_telnyx and product. Reuse
+CRM does not require the product catalog. Ship connect_telnyx_crm_product
+as an auto-installed extension of connect_telnyx_crm and product. Reuse
 the RCS wizard, message rules, product access and opportunity access. Add
 no product or CRM dependency to the provider and no standalone offer model.
 

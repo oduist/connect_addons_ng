@@ -11,17 +11,26 @@ Documentation lives in each module's own `docs/` folder. Two things read it:
 
 | Reader | What it produces |
 |--------|------------------|
-| MkDocs (root `mkdocs.yml`, `mkdocs-monorepo-plugin`) | the public documentation site |
+| Fumadocs (Connect NG portal) | the public documentation site |
 | `connect.book` (this module) | the User Guide and Admin Guide inside Odoo |
 
 There is no second copy of the documentation for the Book, and no export step.
-Both readers open the same Markdown files, and both take their page titles and
+The portal converts the same files at build time. Both take their page titles and
 page order from the same per-module `mkdocs.yml`.
 
 !!! info "Only installed modules"
     The Book lists the modules whose name starts with `connect` **and** whose
     state is `installed`. A module present on disk but not installed on this
     database contributes nothing.
+
+## Installed module table
+
+The table shows only modules with readable pages for the current user.
+Dependencies link to other visible modules. Installing Connect Book does not
+require access to the public site. The preview counts local Python, XML
+and JavaScript files, including tests and migrations. Odoo's line counter
+can give a different result from the public site for multiline statements.
+A dash means the source count could not be calculated.
 
 ## What a module must ship
 
@@ -38,7 +47,7 @@ audience, simply does not appear in that book.
 
 ## How readers find a feature
 
-The browser searches only the guide that Odoo returned to this user.
+The browser searches all guides Odoo returned to this user.
 It indexes displayed text when a reader first searches, including headings,
 lists and table cells. Search terms stay in the browser. Closing the guide
 discards its index. Reopen the guide after updating pages or changing roles.
@@ -121,14 +130,17 @@ the site, not the Book.
 
 ## Access
 
-| Menu | Group required |
-|------|----------------|
-| Connect ▸ Documentation ▸ User Guide | **Connect / User** (`connect.group_user`) |
-| Connect ▸ Documentation ▸ Admin Guide | **Connect / Admin** (`connect.group_admin`) |
+Upgrade **Connect Book** to replace the two submenu entries with one
+**Connect → Documentation** action. Select a module to see the available
+sections. The User Guide and Admin Guide still have separate permissions.
 
-The menus are hidden from anyone without the group, and the model checks the
-group again on every call — a hidden menu is a convenience, not the access
-control. `connect.group_admin` implies `connect.group_user`, so an
+
+| Section | Group required |
+|------|----------------|
+| User Guide | **Connect / User** (`connect.group_user`) |
+| Admin Guide | **Connect / Admin** (`connect.group_admin`) |
+
+Odoo checks the group on every request. `connect.group_admin` implies `connect.group_user`, so an
 administrator sees both books.
 
 `connect.book` is an abstract model: it stores nothing and has no table, so
@@ -150,3 +162,12 @@ Rendered pages are cached per worker, keyed by file path and modification time,
 as are the parsed `mkdocs.yml` files. Editing a file invalidates its entry on
 the next read, so a redeploy needs no cache flush and no server restart to show
 new documentation — only an Odoo module upgrade if the module itself is new.
+
+## Upgrading integration guides
+
+Upgrade the installed providers and Connect Book together. Update any custom
+add-on dependencies to use the provider-first names in the provider guides.
+The old packages are upgrade helpers. Leave them on disk during the transition
+and do not install them on fresh databases. The table groups readable guides
+under the provider or app. A saved article opens only when the current user
+can still read it.

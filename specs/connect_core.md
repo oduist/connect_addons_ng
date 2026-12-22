@@ -947,3 +947,10 @@ root channel's `_ready_for_registration()` returns false. Skip document
 matching and registration for the entire call, including child callbacks.
 The default is true. An adapter opting out must confirm the missing
 context before running those hooks once.
+
+### Integration replacement (ADR-103)
+
+The standalone upgrade_bridges helper adopts XML identifiers, view keys,
+constraint and relation owners before a replacement loads its data.
+Compatibility end scripts check ownership and installed dependents before
+retiring the old application. No provider is imported by the core.

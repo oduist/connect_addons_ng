@@ -1,39 +1,19 @@
-//
-// Connect softphone.
-//
-// One light panel throughout, idle or on a call. Everything below hangs off
-// `.o_connect_softphone` so the other providers' phones, which still use the
-// older chrome, are untouched.
-//
-// A live call is told apart by what the header says, by the timer and by the
-// green dot, not by inverting the panel.
-//
-// Colour discipline: --csp-signal (green) appears at most once per screen and
-// only ever means "a call can start or is running"; --csp-stop (red) only ever
-// ends something. Numerals are set with tabular figures so the call timer does
-// not shuffle as it counts.
-//
 .o_connect_softphone {
-  --csp-paper: #FBFAFC;
-  --csp-ink: #191325;
+  --csp-paper: #ffffff;
+  --csp-ink: #232938;
   // Raised surface for the call controls, sitting just off the paper.
-  --csp-raised: #F0EDF3;
-  // A surface that sits above the panel rather than just off it.
-  --csp-elevated: #fff;
+  --csp-raised: #f2f4f8;
   --csp-mark: rgba(108, 76, 132, .16);
-  --csp-plum: #6C4C84;
+  --csp-plum: #674361;
   --csp-plum-wash: #F1ECF5;
-  --csp-signal: #16A96B;
-  --csp-stop: #E24C4C;
+  --csp-signal: #087958;
+  --csp-stop: #bf3543;
   // The same red as text rather than as a button fill. They part company on a
   // dark ground, where text has to lift for contrast but a fill must not.
   --csp-stop-ink: var(--csp-stop);
-  --csp-slate: #6B6478;
+  --csp-slate: #596377;
   --csp-hairline: rgba(25, 19, 37, .09);
-  // The panel's outer edge. Stronger than the internal hairline, which is
-  // tuned to separate rows and would disappear against a busy view behind.
-  --csp-edge: rgba(25, 19, 37, .16);
-  --csp-faint: #A49DB1;
+  --csp-faint: #596377;
 
   // Screens read these rather than the raw values, so a screen can be moved
   // between contexts without hunting down hard-coded colours.
@@ -43,41 +23,22 @@
   --csp-line: var(--csp-hairline);
   --csp-hover: rgba(108, 76, 132, .055);
 
-  // The panel is laid out at 380x700 and shown at nine tenths of that. Scaling
-  // the whole thing keeps every proportion of the design -- type, icons,
-  // spacing, the keypad lattice -- in step with one another, and leaves one
-  // number to tune instead of two hundred lengths to keep aligned by hand.
-  //
-  // The type ramp below is set a size or so larger to pay the zoom back, so
-  // the panel loses a tenth of its footprint while a row name still reads at
-  // about 14px. Anything that reads a position off this panel has to divide
-  // the zoom back out -- see `max-height` here and `_moveTo()` in phone.js.
-  --csp-zoom: 0.9;
-
   position: fixed;
   bottom: 0;
   z-index: 1100;
   display: flex;
   flex-flow: column nowrap;
-  zoom: var(--csp-zoom);
-  width: 380px;
-  height: 700px;
-  // `vh` is not rescaled inside a zoomed element: it stays the real viewport
-  // height measured in the panel's own coordinates. Dividing by the zoom turns
-  // this back into the visual clamp it reads as -- the viewport, less a margin
-  // -- instead of one that is a third too eager.
-  max-height: calc((100vh - 48px) / var(--csp-zoom));
+  width: 356px;
+  max-width: 100vw;
+  height: 548px;
+  max-height: 100dvh;
   overflow: hidden;
-  // box-sizing is border-box globally (Bootstrap reboot), so the border is
-  // drawn inside the 380x700 and does not shift the panel.
-  border: 1px solid var(--csp-edge);
   border-radius: 16px;
   background: var(--csp-bg);
   color: var(--csp-fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   font-feature-settings: "tnum" 1;
-  box-shadow: 0 1px 2px rgba(25, 19, 37, .06), 0 12px 34px -10px rgba(25, 19, 37, .22);
+  box-shadow: 0 12px 48px rgba(27, 21, 41, .22), 0 2px 8px rgba(27, 21, 41, .12);
 
   button {
     font: inherit;
@@ -89,19 +50,20 @@
     }
   }
 
-  button:focus, input:focus {
-    outline: none;
+  button:focus-visible, input:focus-visible {
+    outline: 2px solid #337dc5;
+    outline-offset: -2px;
   }
 
-  // ------------------------------------------------------------------ header
   .o_csp_hd {
-    flex: 0 0 52px;
+    flex: none;
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 52px;
-    padding: 0 16px 0 18px;
-    border-bottom: 1px solid var(--csp-line);
+    gap: 8px;
+    min-height: 46px;
+    padding: 6px 10px 6px 16px;
+    background: #443348;
+    color: white;
     cursor: move;
     user-select: none;
   }
@@ -115,7 +77,7 @@
   .o_csp_sub {
     font-size: 14.5px;
     font-weight: 400;
-    color: var(--csp-muted);
+    color: white;
   }
 
   .o_csp_spacer {
@@ -125,16 +87,16 @@
   .o_csp_iconbtn {
     display: grid;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
     padding: 0;
     border: 0;
     border-radius: 6px;
     background: none;
-    color: var(--csp-muted);
+    color: white;
 
     &:hover {
-      background: var(--csp-hover);
+      background: rgba(255,255,255,.16);
     }
 
     svg {
@@ -148,16 +110,16 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--csp-muted);
+    background: #ffce68;
   }
 
   .o_csp_dot_on {
-    background: var(--csp-signal);
+    background: #78ebc5;
     box-shadow: 0 0 0 3px rgba(22, 169, 107, .16);
   }
 
   .o_csp_dot_ring {
-    background: var(--csp-signal);
+    background: #78ebc5;
     animation: o_csp_pulse 1.3s ease-in-out infinite;
   }
 
@@ -172,7 +134,7 @@
     min-height: 0;
     display: flex;
     flex-flow: column nowrap;
-    overflow: hidden;
+    overflow: auto;
   }
 
   .o_csp_screen {
@@ -217,23 +179,22 @@
 
   // ----------------------------------------------------------- dial field
   .o_csp_dialfield {
-    flex: 0 0 auto;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: 104px;
-    padding: 26px 24px 8px;
-  }
-
-  .o_csp_dialfield_sm {
-    min-height: 78px;
-    padding: 20px 24px 10px;
+    flex: none;
+    padding: 14px 16px 8px;
   }
 
   .o_csp_num {
     display: flex;
     align-items: center;
-    gap: 12px;
+    min-height: 48px;
+    padding: 4px 10px;
+    border: 1px solid var(--csp-line);
+    border-radius: 10px;
+
+    &:focus-within {
+      border-color: var(--csp-plum);
+      box-shadow: 0 0 0 2px var(--csp-mark);
+    }
   }
 
   .o_csp_val {
@@ -244,14 +205,15 @@
     background: none;
     color: inherit;
     font-family: inherit;
-    font-size: 30px;
+    font-size: 18px;
+    &:focus-visible { outline: none; }
     font-weight: 400;
     letter-spacing: -.015em;
     line-height: 1.2;
 
     &::placeholder {
       color: var(--csp-faint);
-      font-size: 17px;
+      font-size: 15px;
       letter-spacing: 0;
     }
   }
@@ -283,11 +245,15 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    margin-top: 10px;
+    margin-top: 5px;
+    white-space: nowrap;
+    overflow: hidden;
     font-size: 14px;
     color: var(--csp-muted);
 
     b {
+      overflow: hidden;
+      text-overflow: ellipsis;
       font-weight: 500;
       color: var(--csp-fg);
     }
@@ -307,127 +273,71 @@
   }
 
   // --------------------------------------------------------------- keypad
-  // The lattice is drawn as five background gradients rather than borders on
-  // the keys, so the grid lines stop short of the panel edge on all sides.
-  //
-  // background-origin: content-box is what keeps them honest. The grid divides
-  // the *content* box into three columns and four rows, so the 33.33%/66.66%
-  // and 25%/50%/75% positions only land on real cell boundaries if they are
-  // measured against the same box; against the default padding box they sit a
-  // few pixels off and the lines drift away from the keys.
   .o_csp_keys {
     flex: 1;
-    min-height: 0;
+    min-height: 200px;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     grid-auto-rows: 1fr;
-    padding: 0 22px 6px;
-    background-image:
-      linear-gradient(var(--csp-line), var(--csp-line)),
-      linear-gradient(var(--csp-line), var(--csp-line)),
-      linear-gradient(var(--csp-line), var(--csp-line)),
-      linear-gradient(var(--csp-line), var(--csp-line)),
-      linear-gradient(var(--csp-line), var(--csp-line));
-    background-size: 1px 94%, 1px 94%, 93% 1px, 93% 1px, 93% 1px;
-    background-position: 33.33% 50%, 66.66% 50%, 50% 25%, 50% 50%, 50% 75%;
-    background-repeat: no-repeat;
-    background-origin: content-box;
+    gap: 8px;
+    padding: 6px 16px;
   }
 
   .o_csp_key {
-    position: relative;
-    // Own stacking context, so the hover plate below can sit behind the digit
-    // without also falling behind the lattice its parent paints.
-    isolation: isolate;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 1px;
-    border: 0;
-    background: none;
-    color: var(--csp-fg);
-
-    // The highlight is a rounded plate inset inside the cell rather than the
-    // cell itself: the lattice stops short of the panel edge, so a hover that
-    // filled the whole cell would spill past the lines that are supposed to
-    // bound it.
-    &:hover::before {
-      content: "";
-      position: absolute;
-      inset: 5px;
-      z-index: -1;
-      border-radius: 12px;
-      background: var(--csp-hover);
-    }
-  }
-
-  .o_csp_key_d {
-    font-size: 26px;
-    font-weight: 400;
+    gap: 3px;
     line-height: 1;
-    letter-spacing: .01em;
+    border: 0;
+    border-radius: 12px;
+    background: var(--csp-raised);
+    color: var(--csp-fg);
+    &:hover { background: var(--csp-plum-wash); }
+    &:active { background: var(--csp-mark); }
   }
+
+  .o_csp_key_d { font-size: 27px; }
 
   .o_csp_key_l {
-    height: 11px;
-    color: var(--csp-faint);
-    font-size: 11px;
-    letter-spacing: .14em;
+    height: 10px;
+    color: var(--csp-muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
   }
 
-  // ------------------------------------------------------------- dial bar
   .o_csp_dialbar {
-    flex: 0 0 auto;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 22px;
-    padding: 6px 24px 20px;
-  }
-
-  .o_csp_fab {
-    display: grid;
-    place-items: center;
-    width: 58px;
-    height: 58px;
-    border: 0;
-    border-radius: 50%;
-    background: var(--csp-signal);
-    color: #fff;
-    box-shadow: 0 6px 16px -4px rgba(22, 169, 107, .55);
-
-    svg {
-      width: 24px;
-      height: 24px;
-    }
+    gap: 8px;
+    flex: none;
+    padding: 10px 16px 16px;
   }
 
   .o_csp_mini {
     display: grid;
     place-items: center;
-    width: 42px;
-    height: 42px;
-    border: 1px solid var(--csp-line);
-    border-radius: 50%;
-    background: var(--csp-elevated);
-    color: var(--csp-slate);
-
-    svg {
-      width: 18px;
-      height: 18px;
-    }
+    flex: 0 0 48px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--csp-raised);
+    color: var(--csp-muted);
+    &:hover { background: var(--csp-plum-wash); }
+    svg { width: 18px; height: 18px; }
   }
 
-  // --------------------------------------------------------- call screens
   .o_csp_stage {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 14px;
-    padding: 34px 24px 0;
+    gap: 10px;
+    padding: 18px 16px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    > * { flex-shrink: 0; max-width: 100%; }
     text-align: center;
   }
 
@@ -494,8 +404,8 @@
   }
 
   .o_csp_timer {
-    font-size: 44px;
-    font-weight: 300;
+    font-size: 16px;
+    color: var(--csp-muted);
     line-height: 1;
     letter-spacing: .01em;
   }
@@ -589,117 +499,67 @@
 
   // --------------------------------------------------------- call controls
   .o_csp_ctrls {
-    flex: 0 0 auto;
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    padding: 0 18px 14px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 10px 16px;
   }
 
   .o_csp_ctrl {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 7px;
-    padding: 13px 6px 11px;
+    justify-content: center;
+    min-height: 52px;
+    gap: 5px;
+    padding: 6px 1px;
     border: 0;
-    border-radius: 13px;
+    border-radius: 12px;
     background: var(--csp-raised);
-    color: var(--csp-ink);
-    font-size: 13px;
-    line-height: 1.2;
-
-    svg {
-      width: 20px;
-      height: 20px;
-    }
+    color: var(--csp-muted);
+    font-size: 11px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    &:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--csp-mark); }
+    svg { width: 18px; height: 18px; }
   }
 
-  .o_csp_ctrl_active {
-    // Inverted against the current ground, whichever way round that is.
-    background: var(--csp-fg);
+  .o_csp_ctrl_active, .o_csp_mini[aria-pressed="true"] {
+    background: var(--csp-plum);
     color: var(--csp-bg);
   }
 
-  .o_csp_ctrl_off {
-    color: var(--csp-faint);
+  .o_csp_hangbar, .o_csp_answerbar {
+    display: flex;
+    gap: 8px;
+    padding: 0 16px 16px;
   }
 
-  // ------------------------------------------------------------- hang bar
-  .o_csp_hangbar {
-    flex: 0 0 auto;
-    padding: 0 18px 20px;
-  }
-
-  .o_csp_hang {
+  .o_csp_fab, .o_csp_hang, .o_csp_ans {
+    flex: 1;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    width: 100%;
-    height: 52px;
+    gap: 8px;
+    min-height: 48px;
     border: 0;
-    border-radius: 14px;
-    background: var(--csp-stop);
-    color: #fff;
-    font-size: 15.5px;
-    font-weight: 500;
-    letter-spacing: .005em;
-
-    svg {
-      width: 21px;
-      height: 21px;
-    }
+    border-radius: 12px;
+    background: #087958;
+    color: white;
+    font-size: 16px;
+    font-weight: 600;
+    &:hover { filter: brightness(.9); }
+    svg { width: 21px; height: 21px; }
   }
 
-  .o_csp_hang_quiet {
-    background: var(--csp-raised);
-    color: var(--csp-ink);
-  }
+  .o_csp_hang, .o_csp_ans_no { background: var(--csp-stop); }
+  .o_csp_hang_quiet { background: var(--csp-raised); color: var(--csp-fg); }
 
-  // ------------------------------------------------------------ answer bar
-  .o_csp_answerbar {
-    flex: 0 0 auto;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 14px;
-    padding: 0 18px 26px;
-  }
-
-  .o_csp_ans {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    height: 60px;
-    border: 0;
-    border-radius: 16px;
-    color: #fff;
-    font-size: 15.5px;
-    font-weight: 500;
-
-    svg {
-      width: 19px;
-      height: 19px;
-    }
-  }
-
-  .o_csp_ans_no {
-    background: rgba(226, 76, 76, .12);
-    color: var(--csp-stop-ink);
-  }
-
-  .o_csp_ans_yes {
-    background: var(--csp-signal);
-  }
-
-  // --------------------------------------------------------------- tab bar
   .o_csp_tabs {
-    flex: 0 0 62px;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    border-top: 1px solid var(--csp-line);
-    background: var(--csp-bg);
+    padding: 0 6px;
+    border-bottom: 1px solid var(--csp-line);
   }
 
   .o_csp_tab {
@@ -708,28 +568,22 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    margin-top: -1px;
+    min-height: 58px;
     border: 0;
-    border-top: 2px solid transparent;
     background: none;
     color: var(--csp-muted);
-    font-size: 13px;
-
-    svg {
-      width: 19px;
-      height: 19px;
-    }
+    font-size: 12px;
+    line-height: 1.2;
+    &:hover { background: var(--csp-raised); }
+    svg { width: 18px; height: 18px; }
   }
 
   .o_csp_tab_sel {
-    border-top-color: var(--csp-plum);
+    box-shadow: inset 0 -3px var(--csp-plum);
     color: var(--csp-plum);
-    font-weight: 500;
+    font-weight: 600;
   }
 
-  // ------------------------------------------------- shared list furniture
-  // Used by the Recents, Contacts and Favourites children, which render
-  // inside this panel and inherit its tokens.
   .o_csp_search {
     flex: 0 0 46px;
     display: flex;

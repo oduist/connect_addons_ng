@@ -1,4 +1,4 @@
-# 043 — External AI memory via an outbox/inbox pull contract (`connect_memory`)
+# 043 — External AI memory via an outbox/inbox pull contract (`connect_hindsight`)
 
 ## Status
 
@@ -38,14 +38,14 @@ this ADR records the design as they are ported into `connect_addons_ng`.
 
 Adopt **option B**. Concretely:
 
-1. **Two JSON tables own the contract.** `connect.memory.outbox` holds outgoing
+1. **Two JSON tables own the contract.** `connect.hindsight.outbox` holds outgoing
    engine-neutral events (a JSON `payload` envelope per row);
-   `connect.memory.inbox` holds reflect/recall requests and their answers. The
+   `connect.hindsight.inbox` holds reflect/recall requests and their answers. The
    envelope schema (event_id, source, domain, kind, scope, actor, text, tags,
    sensitivity, dedup_key, content_hash) is engine-agnostic — the sidecar
    decides how to load it.
 2. **Odoo emits, never calls.** A token-protected JSON-RPC pull API
-   (`/connect_memory/outbox/{fetch,ack}`, `/connect_memory/inbox/{fetch,answer}`)
+   (`/connect_hindsight/outbox/{fetch,ack}`, `/connect_hindsight/inbox/{fetch,answer}`)
    lets the sidecar drive the exchange; Odoo opens no outbound connection to the
    engine. An external gateway (`deploy/hindsight_gateway.py`) is the reference
    sidecar.
@@ -54,10 +54,10 @@ Adopt **option B**. Concretely:
    edit produces a new event. A per-`(day, module)` ormcached Connect-license
    gate keeps backfill cheap and degrades to "allow" on any error, so capture
    can never break the host write.
-4. **Base vs domain modules.** `connect_memory` (base) captures only real
+4. **Base vs domain modules.** `connect_hindsight` (base) captures only real
    external correspondence (`mail.thread.message_post` on any document). Business
-   events live in domain modules — `connect_memory_sale` (sale/invoice/payment +
-   payment-behavior digest), and future `connect_memory_crm` — each depending on
+   events live in domain modules — `connect_hindsight_sale` (sale/invoice/payment +
+   payment-behavior digest), and future `connect_hindsight_crm` — each depending on
    the base, registered in `ODUIST_MODULES` and licensed independently.
 5. **Retention keeps a tombstone.** A daily cron drops the bulky `payload` of
    sent rows past a retention window but keeps the `(dedup_key, content_hash)`
@@ -69,11 +69,11 @@ infrastructure disproportionate to the workload and awkward to ship on-prem).
 
 ## Consequences
 
-- New modules `connect_memory` (19.0.1.0.1, `depends: ['connect']`, application)
-  and `connect_memory_sale` (19.0.1.0.0, `depends: ['connect_memory','sale','account']`).
+- New modules `connect_hindsight` (19.0.1.0.1, `depends: ['connect']`, application)
+  and `connect_hindsight_sale` (19.0.1.0.0, `depends: ['connect_hindsight','sale','account']`).
 - A memory install needs an external sidecar deployed from
-  `connect_memory/deploy/` and a shared `memory_service_token` set in
-  Connect → Settings → Memory; without it, events simply accumulate in the
+  `connect_hindsight/deploy/` and a shared `memory_service_token` set in
+  Connect → Hindsight → Configuration → Settings. Without it, events accumulate in the
   outbox.
 - Security follows repo convention: `connect.group_user` reads the outbox
   (read + create on the inbox), `connect.group_admin` full CRUD, backfill
@@ -87,3 +87,23 @@ Only the authenticated HTTP controllers and internal model code operate the
 queues with elevated access. The service token belongs to Connect administrators.
 A processing claim expires after 30 minutes so a stopped gateway cannot strand
 questions. Replay obeys the same capture and license settings as live capture.
+
+## Hindsight package names
+
+The first release ships as `connect_hindsight` and `connect_hindsight_sale`.
+Neither development package has been installed by customers, so we ship no
+compatibility addons or upgrade scripts. Both addons use the
+`connect.hindsight.*` namespace so developers can find the models by the
+same name they see in Apps. The event format remains engine-neutral.
+
+## Gateway ownership
+
+Each provider owns its Odoo addon, HTTP routes and gateway. The Hindsight
+gateway uses the four POST routes under `/connect_hindsight/`. It ships with
+the addon and must be deployed from the same revision. There are no aliases
+for development routes. Published documentation paths are independent of
+the JSON-RPC paths.
+
+Other providers implement their own transport. Shared functionality belongs
+in `connect` or provider-independent app modules such as `connect_sale`.
+`connect_hindsight_sale` sends its events through the Hindsight addon.
