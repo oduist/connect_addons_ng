@@ -90,7 +90,7 @@
                                     </div>
                                 </group>
                                 <group string="Recover a missed incoming message">
-                                    <field name="twilio_recover_sid" placeholder="SM… or MM…"/>
+                                    <field name="twilio_recover_message_sid" placeholder="SM… or MM…"/>
                                     <button name="action_twilio_recover_message" type="object" string="Recover incoming"
                                             confirm="Import this message and apply the normal document routing rules?"/>
                                 </group>

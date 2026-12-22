@@ -40,7 +40,7 @@ class MessagingSettings(models.Model):
     twilio_search_from = fields.Char('From address', groups=ADMIN)
     twilio_search_to = fields.Char('To address', groups=ADMIN)
     twilio_search_result = fields.Text('Twilio message search', readonly=True, copy=False, groups=ADMIN)
-    twilio_recover_sid = fields.Char('Incoming Message SID', groups=ADMIN)
+    twilio_recover_message_sid = fields.Char('Incoming Message SID', copy=False, groups=ADMIN)
 
     @api.constrains('twilio_message_service_sid')
     def _check_twilio_message_service(self):
@@ -69,7 +69,7 @@ class MessagingSettings(models.Model):
     def action_twilio_recover_message(self):
         self.ensure_one()
         require_admin(self)
-        sid = self.twilio_recover_sid
+        sid = self.twilio_recover_message_sid
         account = account_sid(self.env)
         if not valid_sid(sid, MESSAGE):
             raise ValidationError('Enter an SM or MM Message SID.')

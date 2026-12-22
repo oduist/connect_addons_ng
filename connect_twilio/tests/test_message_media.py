@@ -300,15 +300,18 @@ class TestMessageMedia(TwilioTestCommon):
 
     def test_search_recover_and_original_timestamp(self):
         sid = self.api.add_inbound()
+        call_sid = key('CA')
+        self.panel.twilio_recover_sid = call_sid
         self.panel.twilio_search_from = CUSTOMER
         self.panel.action_twilio_search_messages()
         self.assertEqual(self.api.requests[-1][-1]['From'], CUSTOMER)
         self.assertIn(sid, self.panel.twilio_search_result)
         self.assertNotIn('private', self.panel.twilio_search_result)
         self.assertFalse(self.messages.search([('message_sid', '=', sid)]))
-        self.panel.twilio_recover_sid = sid
+        self.panel.twilio_recover_message_sid = sid
         action = self.panel.action_twilio_recover_message()
         self.assertEqual(action['res_id'], self.panel.action_twilio_recover_message()['res_id'])
+        self.assertEqual(self.panel.twilio_recover_sid, call_sid)
         msg = self.messages.browse(action['res_id'])
         self.assertEqual(len(msg.twilio_media_ids), 2)
         self.assertEqual(fields.Datetime.to_string(msg.twilio_received_at), '2024-01-15 14:25:00')
@@ -319,7 +322,7 @@ class TestMessageMedia(TwilioTestCommon):
         sid = self.api.add_inbound()
         sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
         self.api.rows[sid].update({'from': 'whatsapp:' + CUSTOMER, 'to': 'whatsapp:' + BUSINESS})
-        self.panel.twilio_recover_sid = sid
+        self.panel.twilio_recover_message_sid = sid
         self.panel.action_twilio_recover_message()
         with self.assertRaisesRegex(ValidationError, '24-hour'):
             sender.send_whatsapp(CUSTOMER, 'late response')
