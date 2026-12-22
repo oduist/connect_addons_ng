@@ -1,0 +1,104 @@
+import json
+
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import new_test_user, tagged
+
+from .common import AsteriskTestCommon
+
+
+@tagged('post_install', '-at_install', 'connect_asterisk')
+class TestOduistPBX(AsteriskTestCommon):
+    def setUp(self):
+        super().setUp()
+        self.settings = self.Settings.sudo().search([], limit=1)
+        self.Ext = self.env['connect.asterisk.exten']
+        self.ext = self.Ext.create({'name': 'Alice', 'number': '101', 'user_id': self.connect_user.id})
+
+    def test_explicit_activation_and_restore(self):
+        with self.assertRaises(ValidationError):
+            self.settings.action_pbx_apply()
+        self.assertNotIn('pbx_revision', self.settings._asterisk_get_agent_config())
+        self.settings.asterisk_managed = True
+        self.settings.action_pbx_apply()
+        first = self.settings.asterisk_pbx_revision_id
+        self.ext.timeout = 9
+        self.assertEqual(json.loads(first.snapshot)['destinations'][0]['timeout'], 25)
+        self.settings.action_pbx_apply()
+        self.assertEqual(json.loads(self.settings.asterisk_pbx_revision_id.snapshot)
+                         ['destinations'][0]['timeout'], 9)
+        first.action_restore()
+        restored = self.settings.asterisk_pbx_revision_id
+        self.assertGreater(restored.id, first.id)
+        self.assertEqual(json.loads(restored.snapshot)['destinations'][0]['timeout'], 25)
+        self.assertEqual(self.settings._asterisk_get_agent_config()['pbx_revision'], restored.id)
+
+    def test_queue_and_route(self):
+        self.settings.asterisk_managed = True
+        q = self.Ext.create({'name': 'Sales', 'number': '700', 'kind': 'queue',
+                             'member_ids': [(4, self.ext.id)]})
+        trunk = self.env['connect.asterisk.trunk'].create({'name': 'Lab', 'host': 'pbx.example'})
+        self.env['connect.asterisk.route'].create({
+            'name': 'Default', 'trunk_id': trunk.id, 'target_id': q.id})
+        self.settings.action_pbx_preview()
+        self.assertNotIn(self.endpoint.sudo().asterisk_sip_password, self.settings.asterisk_pbx_preview)
+        spec, _, _ = self.settings._pbx_snapshot()
+        self.assertEqual(spec['routes'][0]['target'], '700')
+        self.assertEqual(spec['destinations'][1]['members'], ['101'])
+
+    def test_reject_loop_and_invalid_number(self):
+        self.settings.asterisk_managed = True
+        self.ext.fallback_id = self.ext
+        with self.assertRaises(ValidationError):
+            self.settings.action_pbx_apply()
+        for number in ['7001', '123,4', '101\n', '12-3']:
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.ext.number = number
+
+    def test_directory_and_privacy(self):
+        employee = new_test_user(self.env, login='pbx-directory', groups='connect.group_user')
+        self.settings.asterisk_managed = True
+        self.settings.action_pbx_apply()
+        directory = self.Ext.with_user(employee)
+        self.assertEqual(directory.search([('id', '=', self.ext.id)]).number, '101')
+        self.ext.listed = False
+        self.assertFalse(directory.search([('id', '=', self.ext.id)]))
+        with self.assertRaises(AccessError):
+            self.settings.with_user(employee).action_pbx_apply()
+        with self.assertRaises(AccessError):
+            self.env['connect.asterisk.revision'].with_user(employee).search([])
+        self.assertFalse(self.env['connect.asterisk.forwarding'].with_user(employee).search([]))
+
+    def test_ivr_answer_is_not_a_conversation(self):
+        self.settings.asterisk_managed = True
+        event = dict(Uniqueid='ivr-leg', Linkedid='ivr-leg', Channel='PJSIP/provider-5-0001',
+                     CallerIDNum='12025550123', Exten='123', EventTime=1700010000)
+        self.Channel._on_ami_new_channel(event)
+        self.Channel._on_ami_var_set(dict(event, Variable='PBX_DEST', Value='ivr-600'))
+        self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=1700010008))
+        channel = self.Channel._asterisk_get('ivr-leg')
+        self.assertEqual(channel.call.status, 'canceled')
+        self.assertEqual(channel.duration, 0)
+
+    def test_mailbox_without_conversation_is_missed(self):
+        self.settings.asterisk_managed = True
+        event = self._ami_event('Newchannel', 'voicemail-leg', exten='800')
+        self.Channel._on_ami_new_channel(event)
+        self.Channel._on_ami_var_set(dict(event, Variable='PBX_DEST', Value='mailbox-800'))
+        self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(event, Cause='0', ChannelStateDesc='Up'))
+        channel = self.Channel._asterisk_get('voicemail-leg')
+        self.assertEqual(channel.call.status, 'no-answer')
+        self.assertEqual(channel.duration, 0)
+
+    def test_outgoing_placeholder_does_not_block_replay(self):
+        for _ in range(2):
+            self.Channel._on_ami_new_channel(dict(
+                Uniqueid='phone', Linkedid='phone', Channel='PJSIP/101-0001',
+                CallerIDNum='101', Exten='99123456789'))
+            self.Channel._on_ami_new_channel(dict(
+                Uniqueid='carrier', Linkedid='phone', Channel='PJSIP/provider-5-0002',
+                CallerIDNum='<unknown>', Exten='s'))
+        carrier = self.Channel._asterisk_get('carrier')
+        self.assertEqual(carrier.called, '99123456789')
+        self.assertEqual(carrier.call, self.Channel._asterisk_get('phone').call)

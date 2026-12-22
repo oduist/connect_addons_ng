@@ -36,8 +36,10 @@ class RecordingUploader:
         retry_hours: int = 24,
         delete_after_upload: bool = False,
         enabled: bool = True,
+        managed: bool = False,
     ):
         self.odoo = odoo
+        self.managed = managed
         self.state_path = state_path
         self.upload_delay = upload_delay
         self.max_bytes = max_mb * 1024 * 1024
@@ -105,7 +107,9 @@ class RecordingUploader:
 
     def schedule(self, uniqueid: str, file_path: str,
                  persist: bool = True) -> None:
-        if (persist and not self.enabled) or uniqueid in self._pending:
+        # Managed files are created only by the published dialplan. A cold
+        # start without Odoo must still persist them until uploads resume.
+        if (persist and not self.enabled and not self.managed) or uniqueid in self._pending:
             return
         self._pending[uniqueid] = file_path
         self._queue.put_nowait((uniqueid, file_path, time.time(), RETRY_DELAY_START))
@@ -138,6 +142,11 @@ class RecordingUploader:
             raise OSError("Recording is missing or still being written")
         await self._enabled.wait()
         size = os.path.getsize(path)
+        if self.managed and size <= 44 and path.endswith(".wav"):
+            # MixMonitor with the bridge-only option creates a header on unanswered calls.
+            if self.delete_after_upload:
+                os.unlink(path)
+            return False
         if size > self.max_bytes:
             logger.warning("Recording %s is %d bytes (limit %d); skipped",
                            uniqueid, size, self.max_bytes)

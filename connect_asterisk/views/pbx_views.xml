@@ -1,0 +1,271 @@
+<odoo>
+    <menuitem id="menu_pbx" name="Oduist PBX" parent="menu_asterisk_root" sequence="30"/>
+    <record id="pbx_exten_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.exten.list</field>
+        <field name="model">connect.asterisk.exten</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="number"/>
+                <field name="name"/>
+                <field name="kind" groups="connect.group_admin"/>
+                <field name="user_id" groups="connect.group_admin"/>
+                <field name="listed" groups="connect.group_admin"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_exten_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.exten.form</field>
+        <field name="model">connect.asterisk.exten</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_create_device" string="Add phone" type="object" groups="connect.group_admin" invisible="kind != 'user' or not id"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="number"/>
+                            <field name="listed" groups="connect.group_admin"/>
+                        </group>
+                        <group groups="connect.group_admin">
+                            <field name="kind"/>
+                            <field name="user_id" invisible="kind not in ('user','mailbox')" required="kind in ('user','mailbox')"/>
+                            <field name="pin" password="True" invisible="kind != 'conference'"/>
+                            <field name="sound_id" invisible="kind not in ('ivr','mailbox')" required="kind == 'ivr'"/>
+                            <field name="timeout" invisible="kind not in ('user','queue','ivr')"/>
+                        </group>
+                    </group>
+                    <group string="Routing" groups="connect.group_admin" invisible="kind in ('mailbox','conference')">
+                        <field name="fallback_id"/>
+                        <field name="busy_id" invisible="kind != 'user'"/>
+                        <field name="unavailable_id" invisible="kind == 'ivr'"/>
+                    </group>
+                    <group string="Queue" groups="connect.group_admin" invisible="kind != 'queue'">
+                        <field name="member_ids" widget="many2many_tags" options="{'no_create':True}"/>
+                        <field name="strategy"/>
+                        <field name="ring"/>
+                        <field name="music_id"/>
+                    </group>
+                    <group groups="connect.group_admin" invisible="kind != 'ivr'" string="Menu keys">
+                        <field name="choice_ids" nolabel="1">
+                            <list editable="bottom"><field name="digit"/><field name="target_id"/></list>
+                        </field>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_exten" model="ir.actions.act_window">
+        <field name="name">Extensions</field>
+        <field name="res_model">connect.asterisk.exten</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_pbx_exten" name="Extensions" parent="menu_pbx" action="action_pbx_exten"
+              groups="connect.group_user" sequence="10"/>
+    <record id="pbx_trunk_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.trunk.list</field>
+        <field name="model">connect.asterisk.trunk</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="host"/>
+                <field name="port"/>
+                <field name="register"/>
+                <field name="login"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_trunk_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.trunk.form</field>
+        <field name="model">connect.asterisk.trunk</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet><group>
+                    <field name="name"/><field name="host"/><field name="port"/>
+                    <field name="register"/><field name="login"/>
+                    <field name="password" password="True"/>
+                </group></sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_trunk" model="ir.actions.act_window">
+        <field name="name">Providers</field>
+        <field name="res_model">connect.asterisk.trunk</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_pbx_trunk" name="Providers" parent="menu_pbx" action="action_pbx_trunk"
+              groups="connect.group_admin" sequence="20"/>
+    <record id="pbx_route_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.route.list</field>
+        <field name="model">connect.asterisk.route</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="direction"/>
+                <field name="trunk_id"/>
+                <field name="number_id"/>
+                <field name="target_id"/>
+                <field name="prefix"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_route_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.route.form</field>
+        <field name="model">connect.asterisk.route</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group><field name="name"/><field name="direction"/><field name="trunk_id"/>
+                        <field name="sequence"/><field name="active"/></group>
+                    <group string="Incoming" invisible="direction != 'in'">
+                        <field name="number_id" placeholder="All numbers"/>
+                        <field name="target_id" required="direction == 'in'"/>
+                        <field name="schedule_id"/><field name="closed_id" required="direction == 'in' and schedule_id"/>
+                    </group>
+                    <group string="Outgoing" invisible="direction != 'out'">
+                        <field name="prefix"/><field name="length"/><field name="strip"/>
+                        <field name="prepend"/><field name="caller_id"/><field name="backup_id"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_route" model="ir.actions.act_window">
+        <field name="name">Call Routes</field>
+        <field name="res_model">connect.asterisk.route</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_pbx_route" name="Call Routes" parent="menu_pbx" action="action_pbx_route"
+              groups="connect.group_admin" sequence="30"/>
+    <record id="pbx_sound_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.sound.list</field>
+        <field name="model">connect.asterisk.sound</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="audio"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_sound_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.sound.form</field>
+        <field name="model">connect.asterisk.sound</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet><group><field name="name"/><field name="audio" filename="name"/></group></sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_sound" model="ir.actions.act_window">
+        <field name="name">Sound Files</field>
+        <field name="res_model">connect.asterisk.sound</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_pbx_sound" name="Sound Files" parent="menu_pbx" action="action_pbx_sound"
+              groups="connect.group_admin" sequence="40"/>
+    <record id="pbx_forwarding_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.forwarding.list</field>
+        <field name="model">connect.asterisk.forwarding</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0">
+                <field name="extension_id"/>
+                <field name="no_answer_id"/>
+                <field name="busy_id"/>
+                <field name="unavailable_id"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_forwarding_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.forwarding.form</field>
+        <field name="model">connect.asterisk.forwarding</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0">
+                <sheet><group>
+                    <field name="extension_id" readonly="1"/><field name="no_answer_id"/>
+                    <field name="busy_id"/><field name="unavailable_id"/>
+                </group><p>Changes take effect when the administrator publishes the configuration.</p></sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_forwarding" model="ir.actions.act_window">
+        <field name="name">My Forwarding</field>
+        <field name="res_model">connect.asterisk.forwarding</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_pbx_forwarding" name="My Forwarding" parent="menu_pbx" action="action_pbx_forwarding"
+              groups="connect.group_user" sequence="50"/>
+    <record id="pbx_voicemail_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.voicemail.list</field>
+        <field name="model">connect.asterisk.voicemail</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="create_date"/>
+                <field name="filename"/>
+                <field name="owner_id"/>
+                <field name="call_id"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_voicemail_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.voicemail.form</field>
+        <field name="model">connect.asterisk.voicemail</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <sheet><group><field name="filename"/><field name="owner_id"/>
+                    <field name="call_id"/><field name="audio" filename="filename"/></group></sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_voicemail" model="ir.actions.act_window">
+        <field name="name">Voicemail</field>
+        <field name="res_model">connect.asterisk.voicemail</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_pbx_voicemail" name="Voicemail" parent="menu_pbx" action="action_pbx_voicemail"
+              groups="connect.group_user" sequence="60"/>
+    <record id="pbx_revision_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.revision.list</field>
+        <field name="model">connect.asterisk.revision</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="id"/>
+                <field name="name"/>
+                <field name="create_date"/>
+                <field name="create_uid"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_revision_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.revision.form</field>
+        <field name="model">connect.asterisk.revision</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_restore" string="Restore as new revision" type="object"
+                        confirm="Publish this configuration, including its previous credentials?"/>
+                </header>
+                <sheet><group><field name="id"/><field name="name"/><field name="create_date"/>
+                    <field name="create_uid"/><field name="digest"/></group></sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_revision" model="ir.actions.act_window">
+        <field name="name">Configuration History</field>
+        <field name="res_model">connect.asterisk.revision</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_pbx_revision" name="Configuration History" parent="menu_pbx" action="action_pbx_revision"
+              groups="connect.group_admin" sequence="70"/>
+    <menuitem id="menu_pbx_publish" name="Status and Publication" parent="menu_pbx"
+              action="asterisk_settings_action" groups="connect.group_admin" sequence="80"/>
+    <record id="cron_pbx_schedule" model="ir.cron">
+        <field name="name">Oduist PBX: Refresh calendar windows</field>
+        <field name="model_id" ref="model_connect_asterisk_revision"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_refresh()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">weeks</field>
+    </record>
+</odoo>

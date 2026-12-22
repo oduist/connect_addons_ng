@@ -37,6 +37,10 @@ def _event_time(event):
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
+    asterisk_route = fields.Char(readonly=True, string='PBX Route')
+    asterisk_queue_result = fields.Char(readonly=True, string='Queue Result')
+    asterisk_queue_at = fields.Datetime(readonly=True, string='Entered Queue')
+    asterisk_wait = fields.Integer(readonly=True, string='Queue Wait (s)')
     asterisk_channel = fields.Char(
         string='Asterisk Channel', readonly=True,
         help='Asterisk channel name, e.g. PJSIP/101-0000af.')
@@ -103,6 +107,12 @@ class Channel(models.Model):
             ('call_sid', '=', self.sid),
             ('channel', '=', False),
         ])
+        if self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+            self.env['connect.asterisk.voicemail'].sudo().search([
+                ('call_id', '=', False), ('filename', '=like', '%-' + self.sid + '.wav'),
+            ]).filtered(lambda m: m.filename.partition('-')[2] == self.sid + '.wav').write({
+                'call_id': self.call.id,
+            })
         if orphan_recordings:
             orphan_recordings.write({
                 'channel': self.id,
@@ -114,6 +124,16 @@ class Channel(models.Model):
             })
             logger.info('Linked %d orphan recording(s) to channel %s',
                         len(orphan_recordings), self.sid)
+
+    def _find_partner(self, caller_pbx_user, called_pbx_user, caller, called, direction):
+        if self.env.context.get('asterisk_event'):
+            # Asterisk also emits short feature codes. They are not searchable phone numbers.
+            minimum = getattr(self.env['res.partner'], '_phone_search_min_length', 3) or 3
+            if len(caller or '') < minimum:
+                caller = False
+            if len(called or '') < minimum:
+                called = False
+        return super()._find_partner(caller_pbx_user, called_pbx_user, caller, called, direction)
 
     @api.model
     def _on_ami_new_channel(self, event):
@@ -147,10 +167,17 @@ class Channel(models.Model):
             'status': 'ringing',
             'call_type': 'phone',
         }
+        if params['caller'] == '<unknown>':
+            params['caller'] = ''
+        if params['called'] in ('s', '<unknown>'):
+            params['called'] = ''
         if linkedid and linkedid != sid:
             # Secondary leg: a phone being dialed by the primary leg.
             params['technical_direction'] = 'outbound-dial'
             params['parent_sid'] = linkedid
+            if not connect_user and not params['called']:
+                parent = self._asterisk_get(linkedid)
+                params['called'] = (parent.called or '') if parent else ''
             if connect_user:
                 params['called_pbx_user_id'] = connect_user.id
                 params['called'] = (connect_user.asterisk_exten_number
@@ -161,7 +188,7 @@ class Channel(models.Model):
             params['technical_direction'] = 'inbound'
             if connect_user:
                 params['caller_pbx_user_id'] = connect_user.id
-        channel = self.process_channel_event(params)
+        channel = self.with_context(asterisk_event=True).process_channel_event(params)
         channel.sudo().asterisk_channel = channel_name
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
@@ -225,8 +252,32 @@ class Channel(models.Model):
             duration = max(duration, 0)
         else:
             duration = 0
+        unanswered_route = False
+        if channel.asterisk_route and not channel.parent_channel:
+            # Answer() at an IVR or a queue is not an employee answer.
+            legs = channel.call.channels.filtered(
+                lambda leg: leg.parent_channel == channel and leg.asterisk_answered)
+            if channel.asterisk_queue_at:
+                stop = min(legs.mapped('asterisk_answered')) if legs else _event_time(event)
+                channel.asterisk_wait = max(0, int((stop - channel.asterisk_queue_at).total_seconds()))
+            last_step = channel.asterisk_route.split(' → ')[-1]
+            if not legs and not last_step.startswith('conference-') and any(
+                    x in channel.asterisk_route for x in ('queue-', 'ivr-', 'mailbox-')):
+                unanswered_route = True
+                if channel.asterisk_queue_at and not channel.asterisk_queue_result:
+                    channel.asterisk_queue_result = 'ABANDON'
+                answered = False
+                duration = 0
+            elif legs:
+                if channel.asterisk_queue_at and not channel.asterisk_queue_result:
+                    channel.asterisk_queue_result = 'ANSWERED'
+                duration = max(0, int((_event_time(event) - min(legs.mapped('asterisk_answered'))).total_seconds()))
         if answered:
             status = 'completed'
+        elif unanswered_route:
+            status = ('no-answer' if 'mailbox-' in channel.asterisk_route
+                      or channel.asterisk_queue_result in ('TIMEOUT', 'JOINEMPTY', 'LEAVEEMPTY')
+                      else 'canceled')
         else:
             status = UNANSWERED_CAUSE_MAP.get(
                 str(event.get('Cause', '')), 'failed')
@@ -268,7 +319,22 @@ class Channel(models.Model):
 
     @api.model
     def _on_ami_var_set(self, event):
-        """AMI VarSet for MIXMONITOR_FILENAME: remember the recording path."""
+        """Track routing and the recording path for this channel."""
+        if (event.get('Variable') in ('PBX_DEST', 'PBX_QUEUE_RESULT')
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            channel = self._asterisk_get(event.get('Uniqueid'))
+            if not channel or channel.status in CALL_END_STATUSES:
+                return False
+            value = (event.get('Value') or '')[:60]
+            if event['Variable'] == 'PBX_QUEUE_RESULT':
+                channel.asterisk_queue_result = value
+            else:
+                steps = (channel.asterisk_route or '').split(' → ') if channel.asterisk_route else []
+                if value not in steps:
+                    channel.asterisk_route = ' → '.join(steps + [value])
+                if value.startswith('queue-') and not channel.asterisk_queue_at:
+                    channel.asterisk_queue_at = _event_time(event)
+            return channel.id
         if event.get('Variable') != 'MIXMONITOR_FILENAME':
             return False
         channel = self._asterisk_get(event.get('Uniqueid'))

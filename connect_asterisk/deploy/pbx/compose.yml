@@ -1,0 +1,26 @@
+name: oduist-pbx
+services:
+  pbx:
+    image: oduist/pbx:2.2.0
+    build:
+      context: ..
+      dockerfile: pbx/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ODOO_URL: ${ODOO_URL:?Set the Odoo HTTPS origin}
+      AGENT_TOKEN: ${ASTERISK_AGENT_TOKEN:?Use the Odoo Asterisk token}
+      HTTP_BIND_HOST: ${HTTP_BIND_HOST:-127.0.0.1}
+      PUBLIC_IP: ${PUBLIC_IP:-}
+      LOCAL_NET: ${LOCAL_NET:-}
+      RECORDINGS_ENABLED: ${RECORDINGS_ENABLED:-true}
+      RECORDING_DELETE_AFTER_UPLOAD: ${RECORDING_DELETE_AFTER_UPLOAD:-false}
+    volumes:
+      - settings:/var/lib/connect-asterisk
+      - messages:/var/spool/asterisk
+      - ${PBX_TLS_DIR:-./tls}:/etc/oduist/tls:ro
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  settings:
+  messages:

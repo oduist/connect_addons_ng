@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
+import sqlite3
 from typing import Any
 
 import httpx
@@ -136,3 +138,44 @@ class OdooClient:
                         "Event batch POST failed (%s); retrying in %ss",
                         exc, SEND_FAIL_DELAY)
                     await asyncio.sleep(SEND_FAIL_DELAY)
+
+
+class PersistentClient(OdooClient):
+    """Single writer and ordered replay. Handlers in Odoo tolerate retries."""
+
+    def __init__(self, *args, spool="/var/lib/connect-asterisk/events.sqlite", **kwargs):
+        super().__init__(*args, **kwargs)
+        self.db = sqlite3.connect(spool, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT)")
+        self.pending = asyncio.Event()
+        self.pending.set()
+
+    def enqueue_event(self, event):
+        self.db.execute("INSERT INTO events(payload) VALUES (?)", (json.dumps(event),))
+        self.pending.set()
+
+    def outbox_depth(self):
+        return self.db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+    async def outbox_worker(self):
+        while True:
+            await self.pending.wait()
+            await asyncio.sleep(self.batch_window)
+            rows = self.db.execute(
+                "SELECT id, payload FROM events ORDER BY id LIMIT ?", (self.batch_size,)).fetchall()
+            if not rows:
+                self.pending.clear()
+                continue
+            try:
+                reply = await self.post("/asterisk/webhook/events", [json.loads(row[1]) for row in rows])
+                if not reply or not reply.get("ok"):
+                    raise ValueError("Missing acknowledgement")
+                self.db.execute("DELETE FROM events WHERE id <= ?", (rows[-1][0],))
+            except Exception as exc:
+                logger.warning("Events pending (%s)", type(exc).__name__)
+                await asyncio.sleep(SEND_FAIL_DELAY)
+
+    async def close(self):
+        self.db.close()
+        await super().close()

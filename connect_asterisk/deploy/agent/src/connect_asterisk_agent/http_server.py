@@ -17,6 +17,8 @@ AMI user's write classes in manager.conf.
 from __future__ import annotations
 
 import logging
+import re
+from pathlib import Path
 import secrets
 import time
 
@@ -42,6 +44,22 @@ def _check_bearer(request: Request, token: str) -> bool:
     if not auth.lower().startswith("bearer "):
         return False
     return secrets.compare_digest(auth[7:].strip(), token)
+
+
+def managed_action(action):
+    if action == {"Action": "CoreStatus"}:
+        return True
+    if (action.get("Action") != "Originate" or action.get("Context") != "from-internal"
+            or str(action.get("Priority")) != "1" or set(action) - {
+                "Action", "Context", "Priority", "Timeout", "Channel", "Exten", "Async",
+                "EarlyMedia", "CallerID", "ChannelId", "OtherChannelId", "Variable"}):
+        return False
+    if not (re.fullmatch(r"PJSIP/[A-Za-z0-9_.-]+", str(action.get("Channel")))
+            and not action["Channel"].startswith("PJSIP/provider-")
+            and re.fullmatch(r"[+]?[0-9]{1,20}", str(action.get("Exten")))):
+        return False
+    return all(re.fullmatch(r"__(REALCALLERIDNUM|CALLERIDNUMINTERNAL)=[0-9]+", str(v))
+               for v in action.get("Variable", []))
 
 
 def build_app(
@@ -117,6 +135,8 @@ def build_app(
         action = (payload or {}).get("action")
         if not isinstance(action, dict) or not action.get("Action"):
             return JSONResponse({"error": "bad_action"}, status_code=400)
+        if settings.managed_pbx and not managed_action(action):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
         collect = bool(payload.get("collect_events"))
         timeout = float(payload.get("timeout") or 10)
         try:
@@ -142,6 +162,8 @@ def build_app(
         if not isinstance(action, dict) or \
                 action.get("Action") != "Originate":
             return JSONResponse({"error": "bad_action"}, status_code=400)
+        if settings.managed_pbx and not managed_action(action):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
         try:
             response = await ami.action(action, timeout=15)
         except Exception as exc:
@@ -166,6 +188,9 @@ def build_app(
         if not uniqueid or not path:
             return JSONResponse({"error": "unknown_recording"},
                                 status_code=404)
+        if settings.managed_pbx and (not re.fullmatch(r"[a-zA-Z0-9.-]+", uniqueid)
+                                     or Path(path).resolve() != Path("/var/spool/asterisk/monitor") / (uniqueid + ".wav")):
+            return JSONResponse({"error": "unknown_recording"}, status_code=404)
         recordings.schedule(uniqueid, path)
         return {"status": "queued", "sid": uniqueid, "path": path}
 

@@ -1,0 +1,301 @@
+"""Oduist PBX wire format v1 and deterministic local Asterisk generators."""
+import base64
+import io
+import wave
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Number = Annotated[str, Field(pattern=r'^[0-9]{1,15}$')]
+Login = Annotated[str, Field(pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$')]
+Secret = Annotated[str, Field(pattern=r'^[A-Za-z0-9._!@%+=/-]{4,128}$')]
+Id = Annotated[int, Field(gt=0)]
+Seconds = Annotated[int, Field(ge=1, le=3600)]
+ROOT = '/var/lib/connect-asterisk/current'
+
+
+class Spec(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, hide_input_in_errors=True)
+
+
+class Peer(Spec):
+    login: Login
+    password: Secret
+    transport: Literal['udp', 'tcp', 'webrtc']
+
+
+class Destination(Spec):
+    number: Number
+    kind: Literal['user', 'queue', 'ivr', 'mailbox', 'conference']
+    peers: list[Peer] = []
+    members: list[Number] = []
+    choices: dict[Annotated[str, Field(pattern=r'^[0-9]$')], Number] = {}
+    timeout: Seconds = 25
+    ring: Seconds = 15
+    strategy: Literal['ringall', 'linear', 'rrmemory', 'leastrecent', 'fewestcalls'] = 'ringall'
+    sound: Id | None = None
+    music: Id | None = None
+    fallback: Number | None = None
+    busy: Number | None = None
+    unavailable: Number | None = None
+    pin: Number | None = None
+    owner: Id | None = None
+
+
+class Trunk(Spec):
+    id: Id
+    host: Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9.-]{0,251}$')]
+    port: Annotated[int, Field(ge=1, le=65535)] = 5060
+    login: Login | None = None
+    password: Secret | None = None
+    registration: bool = Field(False, alias='register')
+
+
+class Route(Spec):
+    direction: Literal['in', 'out']
+    trunk: Id
+    match: Annotated[str, Field(pattern=r'^\+?[0-9]{0,20}$')] = ''
+    length: Annotated[int, Field(ge=0, le=20)] = 0
+    strip: Annotated[int, Field(ge=0, le=20)] = 0
+    prepend: Annotated[str, Field(pattern=r'^\+?[0-9]{0,20}$')] = ''
+    caller: Annotated[str, Field(pattern=r'^\+?[0-9]{1,20}$')] | None = None
+    target: Number | None = None
+    closed: Number | None = None
+    windows: list[list[Id]] = []
+    backup: Id | None = None
+
+
+class Snapshot(Spec):
+    protocol: Literal[1]
+    revision: Id
+    record: bool = False
+    destinations: list[Destination]
+    routes: list[Route] = []
+    trunks: list[Trunk] = []
+    media: dict[str, str] = {}
+
+    @model_validator(mode='after')
+    def check_links(self):
+        plan = {d.number: d for d in self.destinations}
+        if len(plan) != len(self.destinations) or set(plan).intersection(map(str, range(7000, 7021))):
+            raise ValueError('Duplicate or reserved extension')
+        logins = set()
+        for d in self.destinations:
+            if d.kind == 'user' and not d.peers:
+                raise ValueError('Missing phone')
+            if d.kind == 'mailbox' and not d.owner:
+                raise ValueError('Missing mailbox owner')
+            if d.kind == 'ivr' and not (d.sound and d.choices):
+                raise ValueError('Incomplete IVR')
+            if d.kind == 'queue' and not d.members:
+                raise ValueError('Empty queue')
+            if any(m not in plan or plan[m].kind != 'user' for m in d.members):
+                raise ValueError('Invalid member')
+            for peer in d.peers:
+                if peer.login in logins or peer.login.startswith(('provider-', 'transport-')) or peer.login == 'global':
+                    raise ValueError('Duplicate or reserved peer')
+                logins.add(peer.login)
+            for key in (d.music, d.sound):
+                if key and str(key) not in self.media:
+                    raise ValueError('Missing audio')
+        visited = set()
+
+        def walk(number, path):
+            if not number or number in visited:
+                return
+            if number in path or number not in plan:
+                raise ValueError('Cyclic or missing destination')
+            d = plan[number]
+            for ref in (d.fallback, d.busy, d.unavailable, *d.choices.values()):
+                walk(ref, path | {number})
+            visited.add(number)
+
+        for number in plan:
+            walk(number, set())
+        ids = {t.id for t in self.trunks}
+        if len(ids) != len(self.trunks) or len({t.host for t in self.trunks}) != len(ids):
+            raise ValueError('Ambiguous trunk')
+        for t in self.trunks:
+            if bool(t.login) != bool(t.password) or (t.registration and not t.login):
+                raise ValueError('Invalid trunk credentials')
+        for r in self.routes:
+            if r.trunk not in ids or (r.backup and r.backup not in ids):
+                raise ValueError('Unknown trunk')
+            if r.direction == 'in' and (r.target not in plan or (r.closed and r.closed not in plan)):
+                raise ValueError('Invalid incoming route')
+            if any(len(w) != 2 or w[1] <= w[0] for w in r.windows):
+                raise ValueError('Invalid schedule')
+        return self
+
+
+def audio(data):
+    raw = base64.b64decode(data, validate=True)
+    if len(raw) > 10 * 1024 * 1024:
+        raise ValueError('Audio file too large')
+    with wave.open(io.BytesIO(raw)) as stream:
+        if (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, 8000):
+            raise ValueError('Expected 8 kHz mono PCM16')
+    return raw
+
+
+def pjsip(s):
+    lines = []
+    for d in s.destinations:
+        for p in d.peers:
+            webrtc = p.transport == 'webrtc'
+            lines += [f'[{p.login}]', 'type=auth', 'auth_type=userpass',
+                      f'username={p.login}', f'password={p.password}',
+                      f'[{p.login}]', 'type=aor', 'max_contacts=1',
+                      'remove_existing=yes', 'qualify_frequency=30',
+                      f'[{p.login}]', 'type=endpoint', 'context=from-internal',
+                      f'callerid={d.number} <{d.number}>', f'aors={p.login}', f'auth={p.login}',
+                      'disallow=all', 'allow=ulaw,alaw', 'direct_media=no',
+                      'set_var=FORWARD_CONTEXT=pbx', 'rewrite_contact=yes', 'rtp_symmetric=yes', 'force_rport=yes',
+                      'call_group=1', 'pickup_group=1', 'allow_subscribe=yes',
+                      'subscribe_context=from-internal', 'set_var=TRANSFER_CONTEXT=from-internal']
+            if webrtc:
+                lines += ['webrtc=yes', 'dtls_auto_generate_cert=yes']
+            else:
+                lines.append(f'transport=transport-{p.transport}')
+    for t in s.trunks:
+        name = f'provider-{t.id}'
+        server = f'{t.host}:{t.port}'
+        lines += [f'[{name}]', 'type=aor', f'contact=sip:{server}', 'qualify_frequency=60',
+                  f'[{name}]', 'type=endpoint', f'context=in-{t.id}', f'aors={name}',
+                  'disallow=all', 'allow=ulaw,alaw', 'direct_media=no',
+                  'allow_transfer=no', 'redirect_method=user', 'rtp_symmetric=yes', 'force_rport=yes']
+        if t.login:
+            lines += [f'outbound_auth={name}', f'[{name}]', 'type=auth',
+                      'auth_type=userpass', f'username={t.login}', f'password={t.password}']
+        lines += [f'[{name}]', 'type=identify', f'endpoint={name}', f'match={t.host}']
+        if t.registration:
+            lines += [f'[{name}]', 'type=registration', f'outbound_auth={name}',
+                      f'server_uri=sip:{server}', f'client_uri=sip:{t.login}@{server}',
+                      f'contact_user={t.login}', 'retry_interval=60']
+    return lines
+
+
+def jump(number):
+    return f'Goto(pbx,{number},1)' if number else 'Hangup()'
+
+
+def destination(d, users):
+    n = d.number
+    body = [f'Set(PBX_DEST={d.kind}-{n})']
+    if d.kind == 'user':
+        body += [f'Dial({users[n]},{d.timeout},t' + '${PBX_TRANSFER})']
+        for status, target in [('BUSY', d.busy), ('CHANUNAVAIL', d.unavailable)]:
+            if target:
+                body.append('ExecIf($["${DIALSTATUS}"="' + status + '"]?' + jump(target) + ')')
+        body += ['GotoIf($["${DIALSTATUS}"="ANSWER"]?done)']
+    elif d.kind == 'queue':
+        body += ['Answer()', f'Set(PBX_QUEUE={n})',
+                 f'Queue(q{n},{"t" if d.music else "tr"},,,{d.timeout})',
+                 'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})']
+        if d.unavailable:
+            body += ['ExecIf($["${QUEUESTATUS}"="JOINEMPTY" | "${QUEUESTATUS}"="LEAVEEMPTY"]?'
+                     + jump(d.unavailable) + ')']
+    elif d.kind == 'ivr':
+        body += ['Answer()', 'Set(TRIES=0)',
+                 f'Read(DIGIT,{ROOT}/sound-{d.sound},1,,1,{d.timeout})']
+        for digit, number in d.choices.items():
+            body += ['GotoIf($["${DIGIT}"="' + digit + f'"]?pbx,{number},1)']
+        body += ['Set(TRIES=$[${TRIES}+1])', 'GotoIf($[${TRIES}<2]?4)']
+    elif d.kind == 'conference':
+        body += ['Answer()']
+        if d.pin:
+            body.append(f'Set(CONFBRIDGE(user,pin)={d.pin})')
+        body += [f'ConfBridge({n})']
+    elif d.kind == 'mailbox':
+        body += ['Answer()', 'ExecIf($["${MIXMONITOR_FILENAME}"!=""]?StopMixMonitor())']
+        if d.sound:
+            body += [f'Playback({ROOT}/sound-{d.sound})']
+        body += [f'Set(PBX_MAILBOX={d.owner})', 'Record(/var/spool/asterisk/voicemail/'
+                 + str(d.owner) + '-${UNIQUEID}.wav,4,120,kq)']
+    body += [jump(d.fallback), 'Hangup()']
+    return [f'exten => {n},1,{body[0]}'] + [
+        'same => n' + ('(done)' if i == len(body)-1 else '') + ',' + app
+        for i, app in enumerate(body[1:], 1)]
+
+
+def routes(s, start):
+    lines = ['[outbound]', 'exten => _[+0-9]!,1,NoOp(Outbound)',
+             'same => n,GotoIf($[${REGEX("^[+]?[0-9]{1,20}$" ${EXTEN})}]?valid)',
+             'same => n,Hangup(21)', 'same => n(valid),NoOp()']
+    for i, r in enumerate(s.routes):
+        if r.direction != 'out':
+            continue
+        prefix = r.match.replace('+', '[+]')
+        count = r.length - len(r.match.lstrip('+'))
+        if r.length and count < 0:
+            raise ValueError('Prefix longer than number')
+        pattern = prefix + ('[0-9]' * count if r.length else '[0-9]*')
+        lines += ['same => n,GotoIf($[!${REGEX("^' + pattern + '$" ${EXTEN})}]?next' + str(i) + ')',
+                  'same => n,Set(DEST=' + r.prepend + '${EXTEN:' + str(r.strip) + '})',
+                  'same => n,Set(CALLERID(name)=)', 'same => n,GotoIf($["${DEST}"=""]?blocked)']
+        if r.caller:
+            lines.append(f'same => n,Set(CALLERID(num)={r.caller})')
+        lines.append('same => n,Dial(PJSIP/${DEST}@provider-' + str(r.trunk) + ',60,T)')
+        if r.backup:
+            lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,T))')
+        lines += ['same => n,Hangup()', f'same => n(next{i}),NoOp()']
+    lines += ['same => n(blocked),Hangup(21)']
+    for t in s.trunks:
+        lines += [f'[in-{t.id}]', 'exten => _[+0-9a-zA-Z]!,1,' + start,
+                  'same => n,Set(__TRANSFER_CONTEXT=pbx)', 'same => n,Set(__FORWARD_CONTEXT=pbx)']
+        for i, r in enumerate(s.routes):
+            if r.direction != 'in' or r.trunk != t.id:
+                continue
+            if r.match:
+                lines.append('same => n,GotoIf($["${EXTEN}"!="' + r.match + f'"]?skip{i})')
+            if r.closed:
+                for begin, end in r.windows:
+                    lines.append('same => n,GotoIf($[${EPOCH}>=' + str(begin)
+                                 + ' & ${EPOCH}<' + str(end) + f']?pbx,{r.target},1)')
+            lines += ['same => n,' + jump(r.closed or r.target), f'same => n(skip{i}),NoOp()']
+        lines.append('same => n,Hangup(21)')
+    return lines
+
+
+def generate(s, directory):
+    users = {d.number: '&'.join(f'PJSIP/{p.login}' for p in d.peers)
+             for d in s.destinations if d.kind == 'user'}
+    start = ('MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b)'
+             if s.record else 'NoOp(Oduist PBX)')
+    lines = ['[from-internal]', 'exten => *8,1,Pickup()',
+             'exten => *43,1,Answer()', 'same => n,Echo()']
+    # Exact entries take precedence over the outbound wildcard in this context.
+    lines += [f'exten => {n},1,Goto(parkedcalls,{n},1)' for n in range(7000, 7021)]
+    for d in s.destinations:
+        if d.number in users:
+            lines += [f'exten => {d.number},hint,{users[d.number]}']
+        lines += [f'exten => {d.number},1,{start}', 'same => n,Set(PBX_TRANSFER=T)', 'same => n,' + jump(d.number)]
+    lines += ['exten => _[+0-9]!,1,' + start,
+              'same => n,Goto(outbound,${EXTEN},1)', '[pbx]',
+              f'exten => pbx-revision,1,NoOp(revision-{s.revision})']
+    queue = []
+    music = []
+    for d in s.destinations:
+        lines += destination(d, users)
+        if d.kind != 'queue':
+            continue
+        queue += [f'[q{d.number}]', f'strategy={d.strategy}', f'timeout={d.ring}',
+                  'retry=1', 'joinempty=unavailable,invalid,paused',
+                  'leavewhenempty=unavailable,invalid,paused', 'ringinuse=no']
+        for m in d.members:
+            for device in users[m].split('&'):
+                queue.append(f'member => {device},0,{m}')
+        if d.music:
+            folder = directory / f'music-{d.music}'
+            folder.mkdir(exist_ok=True)
+            (folder / 'track.wav').write_bytes(audio(s.media[str(d.music)]))
+            music += [f'[q{d.number}]', 'mode=files', f'directory={ROOT}/{folder.name}']
+            queue += [f'musicclass=q{d.number}']
+    lines += routes(s, start)
+    for key, data in s.media.items():
+        if not key.isascii() or not key.isdecimal() or len(key) > 20:
+            raise ValueError('Invalid audio ID')
+        (directory / f'sound-{key}.wav').write_bytes(audio(data))
+    for name, items in [('pjsip', pjsip(s)), ('queues', queue),
+                        ('extensions', lines), ('musiconhold', music)]:
+        (directory / (name + '.conf')).write_text('\n'.join(items) + '\n')

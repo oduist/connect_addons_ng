@@ -1,10 +1,10 @@
 # Asterisk Integration
 
 The `connect_asterisk` module connects Odoo to an **existing Asterisk
-PBX** — FreePBX, Issabel or plain Asterisk (13–21). Unlike the
-FreeSWITCH integration, no PBX image is shipped: your dialplan keeps
-working as is, and Odoo only listens to call events and originates
-click-to-call calls.
+PBX** such as FreePBX, Issabel or plain Asterisk. In external mode
+your administrator manages the dialplan. The agent forwards events
+and originates calls. For a dedicated Asterisk server managed from
+Odoo, see [Oduist PBX](oduist-pbx.md).
 
 ## How it works
 

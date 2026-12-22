@@ -23,6 +23,7 @@ class AgentSettings(BaseSettings):
     # Base URL of the paired Odoo. The agent appends
     # /asterisk/webhook/* and /asterisk/api/* paths to it.
     odoo_url: str
+    managed_pbx: bool = False
 
     # --- Shared secret between Odoo and this agent ---------------------
     # Must match connect.settings.asterisk_agent_token. Used in both

@@ -15,6 +15,7 @@ import base64
 import json
 import logging
 import secrets
+import re
 
 from odoo import fields, http
 from odoo.http import Response, request
@@ -198,3 +199,57 @@ class AsteriskWebhooksController(http.Controller):
             'asterisk_agent_version', payload.get('version') or '')
         settings.set_param('asterisk_last_heartbeat', fields.Datetime.now())
         return self._json({'ok': True})
+
+    def _managed(self):
+        if not self._check_token():
+            return False
+        rec = request.env['connect.settings'].sudo().search([], limit=1)
+        return rec if rec.asterisk_enabled and rec.asterisk_managed else False
+
+    @http.route('/asterisk/api/pbx', type='http', auth='none', methods=['GET'], csrf=False)
+    def pbx_snapshot(self):
+        settings = self._managed()
+        if not settings or not settings.asterisk_pbx_revision_id:
+            return self._unauthorized()
+        version = settings.asterisk_pbx_revision_id
+        response = self._json({'digest': version.digest, 'snapshot': version.snapshot})
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
+    @http.route('/asterisk/webhook/pbx', type='http', auth='none', methods=['POST'], csrf=False)
+    def pbx_status(self):
+        settings = self._managed()
+        if not settings:
+            return self._unauthorized()
+        try:
+            data = self._read_payload()
+            revision = int(data['revision'])
+            details = 'Free space: {} MB\nEvents pending: {}\n\n{}'.format(
+                int(data['free_mb']), int(data['pending']),
+                '\n'.join(str(data.get(k) or '')[:16384] for k in ('calls', 'contacts', 'registrations', 'queues')))
+        except (ValueError, KeyError, TypeError):
+            return self._json({'error': 'bad_payload'}, status=400)
+        settings.write({'asterisk_pbx_applied': revision,
+                        'asterisk_pbx_status': str(data.get('status') or '')[:128],
+                        'asterisk_pbx_diagnostics': details})
+        return self._json({'ok': True})
+
+    @http.route('/asterisk/webhook/voicemail/<string:filename>', type='http',
+                auth='none', methods=['PUT'], csrf=False)
+    def voicemail(self, filename):
+        if not self._managed():
+            return self._unauthorized()
+        match = re.fullmatch(r'([0-9]+)-([a-zA-Z0-9.-]{1,128})\.wav', filename)
+        if not match:
+            return Response('Invalid filename', status=400)
+        owner, sid = match.groups()
+        data = request.httprequest.get_data()
+        if len(data) > 4 * 1024 * 1024 or not data.startswith(b'RIFF') or data[8:12] != b'WAVE':
+            return Response('Expected WAV', status=400)
+        Mail = request.env['connect.asterisk.voicemail'].sudo()
+        if not Mail.search_count([('filename', '=', filename)]):
+            channel = request.env['connect.channel'].sudo()._asterisk_get(sid)
+            Mail.create({'owner_id': int(owner), 'filename': filename,
+                         'call_id': channel.call.id if channel else False,
+                         'audio': base64.b64encode(data)})
+        return Response('OK')

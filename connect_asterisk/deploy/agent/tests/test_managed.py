@@ -1,0 +1,113 @@
+"""Managed image contract. No live Asterisk or Odoo required."""
+import asyncio
+import hashlib
+import json
+from unittest.mock import AsyncMock
+
+import pytest
+from pydantic import ValidationError
+
+from connect_asterisk_agent import pbx
+from connect_asterisk_agent.dialplan import Snapshot, generate
+from connect_asterisk_agent.http_server import managed_action
+from connect_asterisk_agent.odoo_client import PersistentClient
+
+
+def sample(revision=1):
+    return dict(protocol=1, revision=revision, destinations=[
+        dict(number="101", kind="user", peers=[
+            dict(login="desk", transport="udp", password="desk-pass"),
+            dict(login="web", transport="webrtc", password="web-pass")]),
+        dict(number="700", kind="queue", members=["101"])],
+        trunks=[dict(id=3, host="example.org", register=True,
+                     login="login", password="provider-pass")],
+        routes=[dict(direction="in", trunk=3, match="555", target="700",
+                     closed="101", windows=[[1234, 5678]]),
+                dict(direction="out", trunk=3, match="99", strip=2)])
+
+
+def test_managed_files(tmp_path):
+    generate(Snapshot(**sample()), tmp_path)
+    sip = (tmp_path / 'pjsip.conf').read_text()
+    plan = (tmp_path / 'extensions.conf').read_text()
+    assert "client_uri=sip:login@example.org:5060" in sip
+    assert "webrtc=yes" in sip
+    assert "PJSIP/desk&PJSIP/web" in plan
+    assert "provider-3" in plan
+    assert "exten => 7000,1,Goto(parkedcalls,7000,1)" in plan
+    assert "exten => 7020,1,Goto(parkedcalls,7020,1)" in plan
+    assert "EPOCH" in plan and "5678" in plan
+    assert "outbound" not in plan.split("[in-3]")[1]
+    assert "desk-pass" not in plan
+
+
+@pytest.mark.parametrize('bad', ['101\n', 'x@y', '../file', 'user,1', 'provider-1'])
+def test_device_boundary(bad):
+    spec = sample()
+    spec['destinations'][0]['peers'][0]['login'] = bad
+    with pytest.raises(ValidationError):
+        Snapshot(**spec)
+
+
+def test_managed_ami_boundary():
+    assert managed_action({'Action': 'CoreStatus'})
+    assert not managed_action({'Action': 'Command'})
+    action = dict(Action='Originate', Priority=1, Context='from-internal',
+                  Channel='PJSIP/desk', Exten='101')
+    assert managed_action(action)
+    assert not managed_action(dict(action, Application='NoOp'))
+    assert not managed_action(dict(action, Context='outbound'))
+    assert not managed_action(dict(action, Channel='PJSIP/provider-3'))
+
+
+def test_rejected_reload_rolls_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(pbx, 'HOME', tmp_path)
+    monkeypatch.setattr(pbx, 'cli', lambda op: '0 active channels' if op == 'calls' else 'Asterisk 24.0')
+    (tmp_path / 'initial').mkdir()
+    pbx.switch('stable', tmp_path / 'initial')
+    pbx.switch('current', tmp_path / 'initial')
+    publisher = pbx.Publisher()
+    seen = []
+
+    def reload(path):
+        seen.append(path)
+        if len(seen) == 1:
+            raise RuntimeError()
+
+    monkeypatch.setattr(pbx, 'reload_and_verify', reload)
+    data = json.dumps(sample())
+    digest = hashlib.sha256(data.encode()).hexdigest()
+    with pytest.raises(RuntimeError):
+        publisher.apply(data, digest)
+    assert seen[-1] == (tmp_path / 'current').resolve() == tmp_path / 'initial'
+    assert not publisher.blocked
+    publisher.apply(data, digest)
+    publisher.apply(data, digest)
+    assert len(seen) == 3
+    assert pbx.Publisher().revision == 1
+    assert (tmp_path / 'stable').resolve() == (tmp_path / 'current').resolve()
+
+
+async def test_events_survive_restart(tmp_path):
+    args = dict(base_url='http://invalid', token='test', spool=tmp_path / 'events.sqlite',
+                batch_window=0.01)
+    client = PersistentClient(**args)
+    client.enqueue_event({'Event': 'Newchannel'})
+    client.enqueue_event({'Event': 'Hangup'})
+    await client.close()
+    client = PersistentClient(**args)
+    assert client.outbox_depth() == 2
+    client.post = AsyncMock(return_value={'ok': True})
+    task = asyncio.create_task(client.outbox_worker())
+    try:
+        for _ in range(20):
+            await asyncio.sleep(.01)
+            if not client.outbox_depth():
+                break
+        assert client.outbox_depth() == 0
+        client.post.assert_awaited_once_with('/asterisk/webhook/events',
+                                             [{'Event': 'Newchannel'}, {'Event': 'Hangup'}])
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await client.close()

@@ -115,6 +115,13 @@ class ConnectEndpoint(models.Model):
             record.asterisk_sip_password = generate_passphrase()
         return True
 
+    def write(self, vals):
+        if (not self.env.su and not self.env.user.has_group('connect.group_admin')
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')
+                and set(vals) - {'name', 'asterisk_originate_enabled'}):
+            raise ValidationError('Only administrators can change managed device settings.')
+        return super().write(vals)
+
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:

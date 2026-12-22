@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 19.0.2.1.2
+- **Version:** 19.0.2.2.0
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -17,25 +17,76 @@ Asterisk-specific functionality, ported from the legacy `asterisk_plus`
 product. The shared ledger models (`connect.channel`, `connect.user`,
 `connect.recording`, `connect.settings`) are extended via `_inherit`;
 since ADR-031 the module also **owns its PBX configuration models** as
-independent `connect.asterisk.*` models: `connect.asterisk.endpoint`
-(standalone, formerly a `connect.endpoint` extension) and
-`connect.asterisk.number` (new minimal DID → user map). There is no
-Asterisk exten/callflow model — the numbering plan and inbound routing
-stay in the customer's dialplan; `connect.user` only mirrors a plain
-`asterisk_exten_number` Char.
+independent `connect.asterisk.*` models. See ADR-026 for the external
+AMI sidecar and ADR-103 for managed mode.
 
-Unlike `connect_freeswitch`, the target deployment is an **existing
-customer Asterisk** (FreePBX, Issabel, plain Asterisk 13–21) — the
-module renders configuration snippets for the administrator to apply;
-no Asterisk image is shipped.
+## Managed Oduist PBX (ADR-103)
 
-It ships **two deliverables**:
+The default external mode keeps the customer's dialplan and uses the
+standalone AMI sidecar. Oduist PBX is an opt-in deployment of one Asterisk
+24 LTS server per database. Build **oduist/pbx** from *deploy/pbx/Dockerfile*
+with *deploy/* as its context. The image supervises Asterisk and our Python
+agent as a non-root user. AMI remains local. The agent's only privileged
+operations are fixed CLI commands and writes inside its own configuration
+and spool directories. The managed HTTP proxy accepts CoreStatus and
+restricted Originate requests into the internal context.
 
-1. The Odoo addon proper — models, views, controllers under
-   `connect_asterisk/`.
-2. A thin sidecar agent Docker image (`oduist/asterisk-agent`) under
-   `deploy/agent/` that bridges AMI to the Odoo webhooks. See
-   `specs/decisions/026-asterisk-sidecar-agent.md`.
+### Configuration ownership
+
+All new models have the *connect.asterisk.* prefix.
+
+| Model | Purpose | Connect User access |
+|---|---|---|
+| exten | Unique internal number, employee or service, destinations, queue members, strategy and timers | Read listed directory entries only |
+| forwarding | Overrides for busy, unavailable and no answer | Read and change own destinations to listed numbers |
+| voicemail | Individual WAV attachment and call link, unique by filename | Read own messages |
+| choice | Digit to destination in one voice menu | None |
+| sound | Greeting or hold audio in 8 kHz, mono, signed PCM16 WAV | None |
+| trunk | IP or registered PJSIP provider | None |
+| route | Ordered inbound DID or outbound prefix and length rule | None |
+| revision | Published JSON, SHA-256 digest and calendar references | None |
+
+Connect Admin manages these models. Expose no revision or credential fields
+to the directory. Use existing endpoint and user records for physical and
+WebRTC phones. In managed mode users cannot edit device configuration
+apart from the name and click-to-call flag. One employee number can ring
+several devices. Numbers 7000–7020 are reserved for parking. Inbound
+provider contexts can only reach PBX destinations. Outbound calls need an
+explicit matching rule. Backup trunks handle congestion and unavailability.
+
+### Agent protocol version 1
+
+Both the image and the Odoo administrator must enable management. Odoo
+requires the Asterisk Bearer token and both Asterisk flags on every PBX
+endpoint. External agents keep their existing contract.
+
+1. Preview validates the graph and shows routes without secrets. Apply creates
+   a revision from the drafts. The standard config response then includes
+   **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
+2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
+   Its typed JSON contains protocol, revision, record, destinations, trunks,
+   routes and base64 media. Working windows span 62 days as half-open Unix
+   time intervals. A weekly job refreshes only the published calendars.
+   Outside those windows use the closed destination.
+3. The agent validates the digest, schema and links. On an idle PBX it stages
+   pjsip.conf, extensions.conf, musiconhold.conf, queues.conf and audio.
+   It switches the current symlink, reloads modules and checks the revision,
+   peers and queues. A failure reloads the previous files. If recovery fails,
+   publication blocks pending local intervention. Startup uses the last
+   verified directory even if Odoo is offline.
+4. POST **/asterisk/webhook/pbx** reports revision, status, free disk space,
+   pending events, channel counts, registrations, contacts and queues.
+5. The managed agent persists AMI batches in SQLite until acknowledged.
+   VarSet PBX_DEST and PBX_QUEUE_RESULT track the route and queue outcome.
+   The first answered child leg determines talk time after an IVR or queue.
+   An IVR answer alone does not count as a conversation. A missed call can
+   have a private message uploaded by PUT **/asterisk/webhook/voicemail/<owner>-<sid>.wav**.
+   MixMonitor uploads bridged audio through the existing recording endpoint.
+
+See [operator guide](../connect_asterisk/docs/admin/oduist-pbx.md) and
+[ADR-103](decisions/103-oduist-pbx.md).
+
+## Shared features
 
 Major features:
 - AMI event pipeline: agent → `/asterisk/webhook/events` →
@@ -161,8 +212,8 @@ dial string. `_get_originate_variables()` builds the `Variable` list
 ### `connect.asterisk.number` (`models/number.py`, new model — ADR-031)
 
 Minimal DID → user map backing `/asterisk/api/get_user_data_by_did`.
-Inbound DIDs stay in the customer's Asterisk dialplan; this model only
-lets the dialplan resolve a DID to a Connect user. Fields:
+External dialplans resolve a DID to a Connect user. Managed inbound
+routes also use these DIDs for exact number matching. Fields:
 `phone_number` (required, `UNIQUE`), `friendly_name`, `user` (Many2one
 `connect.user`, `ondelete='set null'`), `active`.
 

@@ -1,0 +1,19 @@
+# Using Oduist PBX
+
+Open **Connect → Asterisk → Oduist PBX → Extensions** to find a listed
+number. Dial it from the web phone or your desk phone.
+
+- Dial **\*43** to check your microphone and speaker. Hang up to exit the echo test.
+- Dial **\*8** to pick up a ringing phone in your pickup group.
+- Transfer a call to **7000** to park it. Dial its slot (7001–7020) to retrieve it.
+- Enter a conference number and its PIN if required.
+- For a voice menu, press the digit that selects your department.
+
+Open **My Forwarding** to select destinations for busy, unavailable and
+unanswered calls. A blank choice uses the administrator's default. Saved
+changes take effect after the administrator publishes the configuration.
+
+Open **Voicemail** to download your messages. A message can arrive after
+the call appears in the journal. **Connect → Calls** shows the call and
+any conversation recording. The channel details show the route and queue
+waiting time for calls handled by Oduist PBX.

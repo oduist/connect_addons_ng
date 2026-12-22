@@ -53,7 +53,7 @@ def event_passes(event: dict) -> bool:
     if name == "Newstate":
         return event.get("ChannelStateDesc") == "Up"
     if name == "VarSet":
-        return event.get("Variable") == "MIXMONITOR_FILENAME"
+        return event.get("Variable") in {"MIXMONITOR_FILENAME", "PBX_DEST", "PBX_QUEUE_RESULT"}
     if name == "OriginateResponse":
         return event.get("Response") == "Failure"
     return True

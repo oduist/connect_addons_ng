@@ -103,6 +103,10 @@ class AMIClient:
 
     async def _send_action(self, fields: dict) -> None:
         assert self._writer is not None
+        for key, value in fields.items():
+            items = value if isinstance(value, (list, tuple)) else [value]
+            if any(c in str(part) for part in (key, *items) for c in ("\r", "\n")):
+                raise ValueError("Invalid AMI header")
         payload = "".join(
             "{}: {}\r\n".format(key, item)
             for key, value in fields.items()

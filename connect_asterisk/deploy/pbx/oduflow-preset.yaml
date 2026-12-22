@@ -1,0 +1,13 @@
+name: oduist-pbx
+image: oduist/pbx:2.2.0
+network_mode: host
+environment:
+  ODOO_URL: ${ODOO_URL}
+  AGENT_TOKEN: ${ASTERISK_AGENT_TOKEN}
+  HTTP_BIND_HOST: 127.0.0.1
+  PUBLIC_IP: ${PUBLIC_IP}
+  LOCAL_NET: ${LOCAL_NET}
+volumes:
+  - pbx-state:/var/lib/connect-asterisk
+  - pbx-spool:/var/spool/asterisk
+  - ${PBX_TLS_DIR}:/etc/oduist/tls:ro

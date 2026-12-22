@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import json
 import logging
+import re
 import uuid
 from urllib.parse import urlsplit
 
@@ -183,6 +184,8 @@ class Settings(models.Model):
         status_fields = {
             "asterisk_agent_status", "asterisk_agent_version",
             "asterisk_last_heartbeat", "asterisk_core_status",
+            "asterisk_pbx_status", "asterisk_pbx_applied", "asterisk_pbx_preview",
+            "asterisk_pbx_diagnostics",
         }
         if not self.env.context.get("skip_protected_fields"):
             if any((k.startswith("asterisk_") and k not in status_fields) or
@@ -352,6 +355,11 @@ class Settings(models.Model):
         default_context = self.sudo().get_param("asterisk_originate_context")
         Channel = self.env["connect.channel"]
         Call = self.env["connect.call"]
+        managed = self.sudo().get_param("asterisk_managed")
+        if managed and not re.fullmatch(r"[+]?[0-9]{1,20}", number):
+            raise ValidationError("Invalid phone number.")
+        if managed:
+            endpoints = endpoints[:1]
         for endpoint in endpoints:
             channel_id = str(uuid.uuid4())
             other_channel_id = str(uuid.uuid4())
@@ -381,6 +389,8 @@ class Settings(models.Model):
                 "OtherChannelId": other_channel_id,
                 "Variable": variables,
             }
+            if managed:
+                action.update(Context="from-internal", Variable=[], CallerID=number)
             result = self._asterisk_ami_action(action, raise_exc=False)
             if result is False or (
                     isinstance(result, dict)
@@ -412,7 +422,7 @@ class Settings(models.Model):
         """Config payload served to the agent on /asterisk/api/config."""
         get_param = self.sudo().get_param
         events = get_param("asterisk_events") or DEFAULT_ASTERISK_EVENTS
-        return {
+        result = {
             "ami": {
                 "host": get_param("asterisk_ami_host"),
                 "port": int(get_param("asterisk_ami_port") or 5038),
@@ -424,6 +434,10 @@ class Settings(models.Model):
                 get_param("asterisk_enabled")
                 and get_param("asterisk_recordings_enabled")),
         }
+
+        if get_param("asterisk_managed") and get_param("asterisk_enabled"):
+            result["pbx_revision"] = get_param("asterisk_pbx_revision_id").id or 0
+        return result
 
     @api.model
     def asterisk_get_phone_settings(self):

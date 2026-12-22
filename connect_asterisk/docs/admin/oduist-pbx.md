@@ -1,0 +1,93 @@
+# Oduist PBX
+
+Use this mode for one dedicated Asterisk 24 LTS server per Odoo database.
+The Oduist PBX image contains the server and its AMI agent. To keep the
+dialplan on an existing PBX, leave **Oduist PBX** off and use the
+[external agent](asterisk-setup.md).
+
+## Start the server
+
+1. Install or upgrade **Oduist Connect Asterisk**.
+2. Read `env['connect.settings'].sudo().get_param('asterisk_agent_token')`
+   in a private Odoo shell. Store the value as `ASTERISK_AGENT_TOKEN` in
+   your deployment secret store. Set `ODOO_URL` to the HTTPS origin that
+   selects this database. Never put the token in a URL.
+3. On a dedicated Linux host, build and start the service from the repository root.
+
+```bash
+docker compose -f connect_asterisk/deploy/pbx/compose.yml up -d --build
+docker compose -f connect_asterisk/deploy/pbx/compose.yml exec pbx asterisk -rx 'core show version'
+```
+
+The example uses host networking. Reserve UDP and TCP 5060 for SIP and
+UDP 10000–10199 for RTP. Limit SIP to permitted phones and carriers.
+Keep HTTP 8088 private. Use a TLS reverse proxy for the WebSocket path
+`/ws`, or mount a readable `fullchain.pem` and `privkey.pem` through
+`PBX_TLS_DIR` to enable WSS 8089. For a server behind NAT set
+`PUBLIC_IP` and `LOCAL_NET` (IPv4 CIDR) together. Verify ICE and audio
+from each network. The server reads transport settings at startup.
+
+The agent listens on loopback TCP 8082 by default in Compose. Make it
+reachable from Odoo through a private network or HTTPS proxy. Keep AMI
+5038 on loopback. The image generates its own AMI secret on each boot.
+The agent polls Odoo even when Odoo cannot reach the agent directly.
+Click-to-call from a desk phone and status checks require the reverse path.
+
+## Configure Odoo
+
+1. Open **Connect → Asterisk → Configuration → Settings**. Enable
+   **Asterisk** and **Oduist PBX**. Set **Agent URL** and save. Check the
+   agent and Asterisk status. Enable recording uploads if required.
+2. Create Connect users. In **Asterisk → Oduist PBX → Extensions** add one
+   employee number per user. Save and select **Add phone**. Assign a unique
+   channel such as `PJSIP/101`. Add a separate `PJSIP/web101` device for the
+   browser and choose WebRTC. The existing web phone needs its WSS URL,
+   SIP proxy, realm and STUN address. Use the same extension for both devices.
+3. Use the same number list for queues, voice menus, voicemail and conferences.
+   Reserve 7000–7020 for parking. Select an employee for each mailbox.
+   For a queue, select employees, a strategy, the total timeout, the per-agent
+   ring time and the destinations for an empty queue and timeout.
+4. Upload 8 kHz, 16-bit mono PCM WAV files up to 10 MB in **Sound Files**.
+   Assign a greeting and keys to a voice menu. A second invalid entry or
+   timeout sends the call to **No answer**. A missing fallback ends the call.
+5. Add a provider with a unique source host. Use a static IP peer or set
+   login and password. Enable registration if your operator requires it.
+   Providers that share the same source address require separate treatment.
+6. In **Call Routes**, order rules by priority. The first matching rule wins.
+   For incoming calls, choose a provider and optionally a DID from **Numbers**.
+   Leave the DID empty for a catch-all. Select a schedule and a closed
+   destination if required. For outgoing calls set the prefix, digit count
+   (zero accepts variable length), characters to strip, replacement prefix
+   and caller ID. The backup provider is tried on congestion or unavailability.
+   Without a matching rule the call is rejected.
+7. Open **Status and Publication → Oduist PBX**. Select **Check and preview**.
+   Review the destinations. Select **Apply configuration**. Wait until the
+   active revision matches the publication. Inspect registrations and queues.
+   Make a test call before admitting external traffic.
+
+## Operations
+
+Saved edits are drafts. The agent waits for an idle PBX, replaces the
+generated files, reloads modules and checks the active configuration.
+A failed check restores the previous files. If recovery fails, inspect the
+local logs and the stable directory before removing the `blocked` marker
+under `/var/lib/connect-asterisk` and restarting the container.
+
+Use **Configuration History** to publish an older snapshot as a new
+revision. This also restores previous SIP credentials. The forms still
+contain the last saved drafts. Review them before the next publication.
+The schedule job regenerates 62 days of local intervals weekly. An expired
+schedule uses the closed destination. Publish again after calendar edits.
+
+Back up the Odoo database and filestore together with the settings and
+messages volumes. Protect these backups as credentials and personal data.
+To restore, stop the service, restore the matching volumes and database,
+start the service, check the active revision and place a test call.
+Monitor local disk usage. Set `RECORDING_DELETE_AFTER_UPLOAD=true` to
+remove local copies after successful upload. The default retains them.
+Voice messages are deleted locally after upload and have separate permissions.
+
+Disabling management stops new publications. It does not erase the last
+configuration or stop calls. Stop the service explicitly before retiring
+the server. During an Odoo outage, phones can still call and the agent
+buffers events on disk. Live Odoo lookups and Odoo actions need connectivity.

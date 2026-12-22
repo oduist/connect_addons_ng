@@ -1,0 +1,231 @@
+"""Oduist PBX entry point. This is the only process that owns the Asterisk CLI."""
+import asyncio
+import hashlib
+import ipaddress
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+
+from .config import AgentSettings
+from .dialplan import Snapshot, generate
+
+LOG = logging.getLogger(__name__)
+HOME = Path('/var/lib/connect-asterisk')
+RUN = Path('/var/run/asterisk')
+MAIL = Path('/var/spool/asterisk/voicemail')
+CERT = Path('/etc/oduist/tls')
+COMMANDS = {
+    'ready': 'core waitfullybooted', 'version': 'core show version', 'calls': 'core show channels count',
+    'sip': 'module reload res_pjsip.so', 'register': 'module reload res_pjsip_outbound_registration.so', 'plan': 'dialplan reload', 'music': 'moh reload',
+    'queues': 'queue reload all', 'revision': 'dialplan show pbx-revision@pbx',
+    'phones': 'pjsip show endpoints', 'members': 'queue show',
+    'registrations': 'pjsip show registrations', 'contacts': 'pjsip show contacts',
+}
+
+
+def cli(operation):
+    result = subprocess.run(['asterisk', '-rx', COMMANDS[operation]],
+                            capture_output=True, timeout=12, text=True, check=True)
+    if ('No such command' in result.stdout or 'failed to reload' in result.stdout.lower()
+            or "Unable to connect" in result.stdout):
+        raise RuntimeError('Unavailable CLI operation')
+    return result.stdout
+
+
+def bootstrap(settings):
+    settings.ami_host = '127.0.0.1'
+    settings.ami_port = 5038
+    settings.ami_user = 'connect-agent'
+    settings.ami_password = secrets.token_hex(32)
+    (RUN / 'manager-local.conf').write_text(
+        '[general]\nenabled=yes\nbindaddr=127.0.0.1\nport=5038\n'
+        '[connect-agent]\nsecret=' + settings.ami_password + '\n'
+        'read=call,dialplan,user,agent\nwrite=originate,call,reporting\n')
+    http = '[general]\nenabled=yes\nbindaddr=0.0.0.0\nbindport=8088\n'
+    if (CERT / 'fullchain.pem').is_file():
+        http += ('tlsenable=yes\ntlsbindaddr=0.0.0.0:8089\n'
+                 'tlscertfile=/etc/oduist/tls/fullchain.pem\n'
+                 'tlsprivatekey=/etc/oduist/tls/privkey.pem\n')
+    (RUN / 'http-local.conf').write_text(http)
+    nat = ''
+    if os.getenv('PUBLIC_IP'):
+        addr = ipaddress.IPv4Address(os.environ['PUBLIC_IP'])
+        local = ipaddress.IPv4Network(os.environ['LOCAL_NET'])
+        nat = f'local_net={local}\nexternal_signaling_address={addr}\nexternal_media_address={addr}\n'
+    (RUN / 'nat.conf').write_text(nat)
+    (RUN / 'nat-tcp.conf').write_text(nat)
+    MAIL.mkdir(exist_ok=True)
+    if not (HOME / 'stable').exists():
+        initial = HOME / 'initial'
+        initial.mkdir(exist_ok=True)
+        for name in ('extensions', 'pjsip', 'musiconhold', 'queues'):
+            (initial / (name + '.conf')).write_text('; Waiting for the first publication\n')
+        switch('stable', initial)
+    # A power failure halfway through activation must boot the known-good revision.
+    switch('current', (HOME / 'stable').resolve())
+
+
+def switch(name, path):
+    link = HOME / (name + '.new')
+    link.unlink(missing_ok=True)
+    link.symlink_to(path.name)
+    link.replace(HOME / name)
+
+
+def reload_and_verify(path):
+    for op in ('sip', 'register', 'music', 'queues', 'plan'):
+        cli(op)
+    meta = path / 'checks.json'
+    if not meta.exists():
+        return
+    checks = json.loads(meta.read_text())
+    for _ in range(8):
+        queues = cli('members') if checks['queues'] else ''
+        if (f"revision-{checks['revision']})" in cli('revision')
+                and set(checks['peers']) <= set(re.findall(
+                    r'Endpoint:\s+([^/\s]+)', cli('phones')))
+                and all(f'q{n} ' in queues for n in checks['queues'])):
+            return
+        time.sleep(0.35)
+    raise RuntimeError('Asterisk did not load the requested configuration')
+
+
+class Publisher:
+    def __init__(self):
+        self.blocked = (HOME / 'blocked').exists()
+        self.status = 'Recovery required' if self.blocked else 'Ready'
+        self.revision = 0
+        meta = HOME / 'stable' / 'checks.json'
+        if meta.exists():
+            self.revision = json.loads(meta.read_text())['revision']
+
+    def apply(self, payload, digest):
+        if self.blocked:
+            return
+        if hashlib.sha256(payload.encode()).hexdigest() != digest:
+            raise ValueError('Snapshot mismatch')
+        spec = Snapshot.model_validate_json(payload)
+        if spec.revision <= self.revision:
+            return
+        if not re.search(r'^0 active channels', cli('calls'), re.M):
+            self.status = 'Waiting for idle PBX'
+            return
+        if 'Asterisk 24.' not in cli('version'):
+            raise RuntimeError('Unsupported Asterisk version')
+        previous = (HOME / 'stable').resolve()
+        staging = Path(tempfile.mkdtemp(dir=HOME, prefix='revision-'))
+        try:
+            generate(spec, staging)
+            checks = {
+                'revision': spec.revision,
+                'peers': [p.login for d in spec.destinations for p in d.peers]
+                         + [f'provider-{t.id}' for t in spec.trunks],
+                'queues': [d.number for d in spec.destinations if d.kind == 'queue'],
+            }
+            (staging / 'checks.json').write_text(json.dumps(checks))
+            switch('current', staging)
+            try:
+                reload_and_verify(staging)
+                switch('stable', staging)
+            except Exception:
+                switch('current', previous)
+                try:
+                    reload_and_verify(previous)
+                except Exception:
+                    self.blocked = True
+                    (HOME / 'blocked').touch()
+                raise
+            self.revision = spec.revision
+            self.status = 'Applied'
+        finally:
+            if staging != (HOME / 'stable').resolve():
+                shutil.rmtree(staging, ignore_errors=True)
+        if previous.name.startswith('revision-'):
+            shutil.rmtree(previous, ignore_errors=True)
+
+    async def sync(self, odoo, revision):
+        if revision != self.revision and not self.blocked:
+            try:
+                data = await odoo.get('/asterisk/api/pbx')
+                await asyncio.to_thread(self.apply, data['snapshot'], data['digest'])
+            except Exception as exc:
+                # Validation errors can contain credentials. Never echo the input.
+                self.status = 'Recovery required' if self.blocked else 'Rejected: ' + type(exc).__name__
+                LOG.error('PBX update failed (%s)', self.status)
+        await odoo.post('/asterisk/webhook/pbx', {
+            'revision': self.revision, 'status': self.status,
+            'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),
+            'pending': odoo.outbox_depth(),
+            'contacts': await asyncio.to_thread(cli, 'contacts'),
+            'registrations': await asyncio.to_thread(cli, 'registrations'),
+            'calls': await asyncio.to_thread(cli, 'calls'),
+            'queues': re.sub(r'\x1b\[[0-9;]*m', '', await asyncio.to_thread(cli, 'members')),
+        })
+
+
+async def voicemail_worker(odoo):
+    while True:
+        # Record() is capped at 120 seconds. Retry independently of AMI.
+        for path in MAIL.glob('*.wav'):
+            try:
+                if not re.fullmatch(r'[0-9]+-[a-zA-Z0-9.-]+\.wav', path.name):
+                    continue
+                if time.time() - path.stat().st_mtime < 5 or any(
+                        fd.resolve() == path for fd in Path('/proc').glob('[0-9]*/fd/*')
+                        if fd.is_symlink()):
+                    continue
+                if path.stat().st_size > 44:
+                    await odoo.put_file('/asterisk/webhook/voicemail/' + path.name, path.read_bytes())
+                path.unlink()
+            except Exception as exc:
+                LOG.warning('Voicemail pending (%s)', type(exc).__name__)
+        await asyncio.sleep(5)
+
+
+async def supervise(settings):
+    from .__main__ import run
+
+    bootstrap(settings)
+    server = await asyncio.create_subprocess_exec('asterisk', '-f', '-g')
+
+    async def start_agent():
+        for _ in range(60):
+            try:
+                if 'fully booted' in await asyncio.to_thread(cli, 'ready'):
+                    break
+            except (subprocess.SubprocessError, RuntimeError):
+                pass
+            await asyncio.sleep(0.5)
+        else:
+            raise RuntimeError('Asterisk startup failed')
+        await run(settings)
+
+    agent = asyncio.create_task(start_agent())
+    waiter = asyncio.create_task(server.wait())
+    try:
+        done, _ = await asyncio.wait([agent, waiter], return_when=asyncio.FIRST_COMPLETED)
+        if waiter in done:
+            raise RuntimeError('Asterisk stopped unexpectedly')
+        await agent
+    finally:
+        if server.returncode is None:
+            server.send_signal(signal.SIGTERM)
+            await server.wait()
+        agent.cancel()
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    settings = AgentSettings()
+    if not settings.managed_pbx or len(settings.agent_token) < 24:
+        raise SystemExit('Oduist PBX requires managed mode and a configured token')
+    logging.basicConfig(level=settings.log_level.upper())
+    asyncio.run(supervise(settings))

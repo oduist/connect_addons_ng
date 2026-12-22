@@ -1,0 +1,408 @@
+"""Managed Oduist PBX. Only a published snapshot is visible to the agent."""
+import base64
+from datetime import datetime
+import hashlib
+import io
+import json
+import re
+import wave
+
+from odoo import api, fields, models, release
+from odoo.exceptions import AccessError, ValidationError
+if release.version_info[0] >= 19:
+    from odoo.models import Constraint
+
+
+ADMIN = 'connect.group_admin'
+EXT = 'connect.asterisk.exten'
+SOUND = 'connect.asterisk.sound'
+TRUNK = 'connect.asterisk.trunk'
+VERSION = 'connect.asterisk.revision'
+LOGIN = r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}'
+SECRET = r'[A-Za-z0-9._!@%+=/-]{4,128}'
+
+
+def require_admin(env):
+    if not env.su and not env.user.has_group(ADMIN):
+        raise AccessError('Only Connect administrators can publish PBX settings.')
+
+
+class Sound(models.Model):
+    _name = SOUND
+    _description = 'Asterisk Audio'
+
+    name = fields.Char(required=True)
+    audio = fields.Binary(attachment=True, required=True)
+
+    @api.constrains('audio')
+    def _check_audio(self):
+        for rec in self:
+            try:
+                data = base64.b64decode(rec.audio)
+                with wave.open(io.BytesIO(data)) as stream:
+                    if (len(data) <= 10 * 1024 * 1024 and stream.getnframes()
+                            and stream.getparams()[:3] == (1, 2, 8000)):
+                        continue
+            except (ValueError, wave.Error, EOFError):
+                pass
+            raise ValidationError('Upload a mono PCM WAV file, 8 kHz, 16 bit, up to 10 MB.')
+
+
+class Trunk(models.Model):
+    _name = TRUNK
+    _description = 'Asterisk SIP Provider'
+
+    name = fields.Char(required=True)
+    host = fields.Char(required=True)
+    port = fields.Integer(default=5060, required=True)
+    register = fields.Boolean(string='Register with provider')
+    login = fields.Char()
+    password = fields.Char(groups=ADMIN, copy=False)
+
+    @api.constrains('host', 'port', 'register', 'login', 'password')
+    def _validate_trunk(self):
+        for t in self:
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,251}', t.host) or not 1 <= t.port <= 65535:
+                raise ValidationError('Enter a provider hostname or IPv4 address and a valid port.')
+            if t.register or t.login or t.password:
+                if not re.fullmatch(LOGIN, t.login or '') or not re.fullmatch(SECRET, t.password or ''):
+                    raise ValidationError('Invalid provider login or password.')
+
+    def _export(self):
+        self.ensure_one()
+        return dict(id=self.id, host=self.host, port=self.port, login=self.login or None,
+                    password=self.password or None, register=self.register)
+
+
+class Extension(models.Model):
+    _name = EXT
+    _description = 'Asterisk Extension'
+    _order = 'number'
+
+    name = fields.Char(required=True)
+    number = fields.Char(required=True, copy=False)
+    listed = fields.Boolean(default=True, groups=ADMIN)
+    kind = fields.Selection([
+        ('user', 'Employee'), ('ivr', 'Voice menu'), ('queue', 'Call queue'),
+        ('mailbox', 'Voicemail'), ('conference', 'Conference'),
+    ], required=True, default='user', groups=ADMIN)
+    user_id = fields.Many2one('connect.user', ondelete='restrict', groups=ADMIN)
+    member_ids = fields.Many2many(EXT, 'asterisk_queue_member_rel', 'queue_id', 'member_id',
+                                  domain=[('kind', '=', 'user')], groups=ADMIN)
+    choice_ids = fields.One2many('connect.asterisk.choice', 'menu_id', groups=ADMIN)
+    timeout = fields.Integer(default=25, required=True, groups=ADMIN)
+    ring = fields.Integer(default=15, required=True, groups=ADMIN, string='Agent ring time')
+    strategy = fields.Selection([(x, y) for x, y in (
+        ('ringall', 'Ring all'), ('linear', 'In number order'), ('rrmemory', 'Round robin'),
+        ('leastrecent', 'Least recent'), ('fewestcalls', 'Fewest calls'))],
+        default='ringall', required=True, groups=ADMIN)
+    sound_id = fields.Many2one(SOUND, ondelete='restrict', groups=ADMIN, string='Greeting')
+    music_id = fields.Many2one(SOUND, ondelete='restrict', groups=ADMIN, string='Music on hold')
+    fallback_id = fields.Many2one(EXT, ondelete='restrict', groups=ADMIN, string='No answer')
+    busy_id = fields.Many2one(EXT, ondelete='restrict', groups=ADMIN, string='Busy')
+    unavailable_id = fields.Many2one(EXT, ondelete='restrict', groups=ADMIN, string='Unavailable')
+    pin = fields.Char(groups=ADMIN, copy=False)
+
+    if release.version_info[0] >= 19:
+        _unique_number = Constraint('UNIQUE(number)', 'Extension already in use.')
+    else:
+        _sql_constraints = [('unique_number', 'UNIQUE(number)', 'Extension already in use.')]
+
+    @api.depends('name', 'number')
+    def _compute_display_name(self):
+        for rec in self:
+            rec.display_name = f'{rec.number} · {rec.name}'
+
+    @api.constrains('number', 'timeout', 'ring', 'kind', 'pin', 'user_id')
+    def _validate_extension(self):
+        for d in self:
+            if not re.fullmatch(r'[0-9]{1,15}', d.number) or 7000 <= int(d.number) <= 7020:
+                raise ValidationError('Use 1–15 digits. Numbers 7000–7020 are reserved for parking.')
+            if not 1 <= d.timeout <= 3600 or not 1 <= d.ring <= 3600:
+                raise ValidationError('Timeout must be between 1 and 3600 seconds.')
+            if d.kind in ('user', 'mailbox') and not d.user_id:
+                raise ValidationError('Select a Connect user.')
+            if d.pin and not re.fullmatch(r'[0-9]{1,15}', d.pin):
+                raise ValidationError('Use digits for the conference PIN.')
+
+    def action_create_device(self):
+        self.ensure_one()
+        require_admin(self.env)
+        if self.kind != 'user':
+            raise ValidationError('Select an employee.')
+        return {
+            'type': 'ir.actions.act_window', 'name': 'New phone',
+            'res_model': 'connect.asterisk.endpoint', 'view_mode': 'form', 'target': 'new',
+            'context': {'default_name': self.name, 'default_connect_user_id': self.user_id.id,
+                        'default_asterisk_channel': 'PJSIP/' + self.number,
+                        'default_exten_number': self.number},
+        }
+
+    def _export(self):
+        self.ensure_one()
+        d = self
+        data = dict(number=d.number, kind=d.kind, timeout=d.timeout)
+        if d.kind == 'user':
+            devices = d.user_id.asterisk_endpoint_ids
+            if not d.user_id.active or not devices:
+                raise ValidationError(f'{d.number} needs an active user and a PJSIP device.')
+            peers = []
+            for p in devices:
+                if (not re.fullmatch('PJSIP/' + LOGIN, p.asterisk_channel or '')
+                        or p.asterisk_sip_user.startswith(('provider-', 'transport-'))
+                        or p.asterisk_sip_user == 'global'
+                        or not re.fullmatch(SECRET, p.asterisk_sip_password or '')
+                        or not p.asterisk_sip_transport):
+                    raise ValidationError(f'Check PJSIP device {p.name}.')
+                peers.append(dict(login=p.asterisk_sip_user, password=p.asterisk_sip_password,
+                                  transport=p.asterisk_sip_transport))
+            data.update(peers=peers, busy=d.busy_id.number or None)
+        if d.kind == 'queue':
+            if not d.member_ids or any(m.kind != 'user' for m in d.member_ids):
+                raise ValidationError(f'Add employees to queue {d.number}.')
+            data.update(members=sorted(d.member_ids.mapped('number')), ring=d.ring,
+                        strategy=d.strategy, music=d.music_id.id or None)
+        if d.kind in ('user', 'queue'):
+            data['unavailable'] = d.unavailable_id.number or None
+        if d.kind in ('ivr', 'mailbox'):
+            data['sound'] = d.sound_id.id or None
+        if d.kind == 'ivr':
+            choices = {c.digit: c.target_id.number for c in d.choice_ids}
+            if not choices or len(choices) != len(d.choice_ids) or not d.sound_id:
+                raise ValidationError(f'Check greeting and unique keys for menu {d.number}.')
+            data['choices'] = choices
+        if d.kind in ('user', 'ivr', 'queue'):
+            data['fallback'] = d.fallback_id.number or None
+        if d.kind == 'mailbox':
+            if not d.user_id.user or not d.user_id.user.active:
+                raise ValidationError(f'Choose an active Odoo user for mailbox {d.number}.')
+            data['owner'] = d.user_id.user.id
+        if d.kind == 'conference':
+            data['pin'] = d.pin or None
+        return data
+
+
+class Choice(models.Model):
+    _name = 'connect.asterisk.choice'
+    _description = 'Asterisk Voice Menu Key'
+
+    menu_id = fields.Many2one(EXT, required=True, ondelete='cascade')
+    digit = fields.Selection([(str(i), str(i)) for i in range(10)], required=True)
+    target_id = fields.Many2one(EXT, required=True, ondelete='restrict')
+
+
+class Route(models.Model):
+    _name = 'connect.asterisk.route'
+    _description = 'Asterisk Call Route'
+    _order = 'sequence, id'
+
+    name = fields.Char(required=True)
+    sequence = fields.Integer(default=10)
+    active = fields.Boolean(default=True)
+    direction = fields.Selection([('in', 'Incoming'), ('out', 'Outgoing')], required=True, default='in')
+    trunk_id = fields.Many2one(TRUNK, ondelete='restrict', required=True, string='Provider')
+    number_id = fields.Many2one('connect.asterisk.number', ondelete='restrict', string='DID')
+    prefix = fields.Char()
+    length = fields.Integer(string='Number of digits')
+    strip = fields.Integer(string='Strip characters')
+    prepend = fields.Char()
+    caller_id = fields.Char(string='Outgoing caller ID')
+    backup_id = fields.Many2one(TRUNK, ondelete='restrict', string='Backup provider')
+    target_id = fields.Many2one(EXT, ondelete='restrict', string='Destination')
+    schedule_id = fields.Many2one('connect.schedule', ondelete='restrict')
+    closed_id = fields.Many2one(EXT, ondelete='restrict', string='Closed destination')
+
+    def _export(self):
+        self.ensure_one()
+        data = dict(direction=self.direction, trunk=self.trunk_id.id)
+        if self.direction == 'in':
+            if not self.target_id or (self.number_id and not self.number_id.active):
+                raise ValidationError(f'Check destination and DID on {self.name}.')
+            data.update(match=self.number_id.phone_number or '', target=self.target_id.number)
+            if self.schedule_id:
+                if not self.closed_id:
+                    raise ValidationError('Choose a destination outside working hours.')
+                data.update(closed=self.closed_id.number, windows=_windows(self.schedule_id))
+        else:
+            if (not 0 <= self.strip <= 20 or not 0 <= self.length <= 20
+                    or self.length and len((self.prefix or '').lstrip('+')) > self.length
+                    or self.backup_id == self.trunk_id):
+                raise ValidationError(f'Check number length and provider on {self.name}.')
+            data.update(match=self.prefix or '', length=self.length, strip=self.strip,
+                        prepend=self.prepend or '', caller=self.caller_id or None,
+                        backup=self.backup_id.id or None)
+        if any(v and not re.fullmatch(r'[+]?[0-9]{1,20}', v)
+               for v in (data['match'], data.get('caller'), data.get('prepend'))):
+            raise ValidationError(f'Invalid number on {self.name}. Use digits and an optional leading +.')
+        return data
+
+
+def _windows(schedule):
+    today = datetime.now(schedule._get_tz()).date()
+    return [[int(start.timestamp()), int(stop.timestamp())]
+            for day in schedule.get_day_data(today, 62) for start, stop in day['windows']]
+
+
+class Voicemail(models.Model):
+    _name = 'connect.asterisk.voicemail'
+    _description = 'Asterisk Voicemail'
+    _order = 'id desc'
+    _rec_name = 'filename'
+
+    owner_id = fields.Many2one('res.users', required=True, ondelete='cascade')
+    filename = fields.Char(required=True)
+    call_id = fields.Many2one('connect.call', ondelete='set null')
+    audio = fields.Binary(required=True, attachment=True)
+
+    if release.version_info[0] >= 19:
+        _unique_file = Constraint('UNIQUE(filename)', 'Message already stored.')
+    else:
+        _sql_constraints = [('unique_file', 'UNIQUE(filename)', 'Message already stored.')]
+
+
+class Forwarding(models.Model):
+    _name = 'connect.asterisk.forwarding'
+    _description = 'Personal Asterisk Forwarding'
+    _rec_name = 'extension_id'
+
+    extension_id = fields.Many2one(EXT, required=True, ondelete='cascade')
+    no_answer_id = fields.Many2one(EXT, ondelete='set null', string='No answer')
+    busy_id = fields.Many2one(EXT, ondelete='set null', string='Busy')
+    unavailable_id = fields.Many2one(EXT, ondelete='set null', string='Unavailable')
+
+    def write(self, vals):
+        if not self.env.su and not self.env.user.has_group(ADMIN):
+            if set(vals) - {'no_answer_id', 'busy_id', 'unavailable_id'}:
+                raise AccessError('You can only change your own destinations.')
+            for dest in vals.values():
+                if dest and not self.env[EXT].search_count([('id', '=', dest)]):
+                    raise AccessError('Select a listed extension.')
+        return super().write(vals)
+
+
+class Revision(models.Model):
+    _name = VERSION
+    _description = 'Oduist PBX Publication'
+    _order = 'id desc'
+
+    name = fields.Char(required=True)
+    snapshot = fields.Text(groups=ADMIN, copy=False)
+    digest = fields.Char(copy=False)
+    calendar_ids = fields.Json(groups=ADMIN, copy=False)
+
+    @api.model
+    def _publish(self, spec, calendars, name):
+        require_admin(self.env)
+        version = self.create({'name': name, 'calendar_ids': calendars})
+        spec['revision'] = version.id
+        payload = json.dumps(spec, separators=(',', ':'), sort_keys=True)
+        version.write({'snapshot': payload, 'digest': hashlib.sha256(payload.encode()).hexdigest()})
+        settings = self.env['connect.settings'].search([], limit=1)
+        settings.write({'asterisk_pbx_revision_id': version.id})
+        return version
+
+    def action_restore(self):
+        require_admin(self.env)
+        self.ensure_one()
+        self.env['connect.settings'].search([], limit=1)._check_managed()
+        self._publish(json.loads(self.snapshot), self.calendar_ids, f'Restore #{self.id}')
+
+    @api.model
+    def _cron_refresh(self):
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        current = settings.asterisk_pbx_revision_id
+        if not (settings.asterisk_enabled and settings.asterisk_managed and current.calendar_ids):
+            return
+        spec = json.loads(current.snapshot)
+        for index, cal_id in current.calendar_ids.items():
+            cal = self.env['connect.schedule'].browse(cal_id).exists()
+            spec['routes'][int(index)]['windows'] = _windows(cal) if cal else []
+        self._publish(spec, current.calendar_ids, 'Scheduled calendar refresh')
+
+
+class Settings(models.Model):
+    _inherit = 'connect.settings'
+
+    asterisk_managed = fields.Boolean(string='Oduist PBX', default=False, groups=ADMIN)
+    asterisk_pbx_revision_id = fields.Many2one(VERSION, string='Published', groups=ADMIN,
+                                                readonly=True, ondelete='restrict')
+    asterisk_pbx_applied = fields.Integer(string='Active revision', readonly=True, groups=ADMIN)
+    asterisk_pbx_status = fields.Char(string='Publication status', readonly=True, groups=ADMIN)
+    asterisk_pbx_diagnostics = fields.Text(string='Live status', readonly=True, groups=ADMIN)
+    asterisk_pbx_preview = fields.Text(string='Configuration preview', readonly=True, groups=ADMIN)
+
+    def _check_managed(self):
+        require_admin(self.env)
+        self.ensure_one()
+        if not self.asterisk_enabled or not self.asterisk_managed:
+            raise ValidationError('Enable Asterisk and Oduist PBX first.')
+
+    def _pbx_snapshot(self):
+        self._check_managed()
+        extensions = self.env[EXT].search([])
+        users = extensions.filtered(lambda d: d.kind == 'user')
+        if len(users) != len(users.user_id):
+            raise ValidationError('Assign each employee one extension with one or more devices.')
+        if not users:
+            raise ValidationError('Add an employee extension first.')
+        destinations = {d.number: d._export() for d in extensions}
+        for fwd in self.env['connect.asterisk.forwarding'].search([]):
+            dest = destinations.get(fwd.extension_id.number)
+            if dest and dest['kind'] == 'user':
+                for key, target in [('fallback', fwd.no_answer_id), ('busy', fwd.busy_id),
+                                    ('unavailable', fwd.unavailable_id)]:
+                    if target:
+                        dest[key] = target.number
+        checked = set()
+
+        def validate(number, path):
+            if not number or number in checked:
+                return
+            if number in path or number not in destinations:
+                raise ValidationError('Invalid forwarding path: ' + ' → '.join(path + [number]))
+            dest = destinations[number]
+            for ref in [dest.get(key) for key in ('fallback', 'busy', 'unavailable')] + list(
+                    dest.get('choices', {}).values()):
+                validate(ref, path + [number])
+            checked.add(number)
+
+        for number in destinations:
+            validate(number, [])
+        routes = self.env['connect.asterisk.route'].search([])
+        trunks = self.env[TRUNK].search([])
+        if len(set(trunks.mapped('host'))) != len(trunks):
+            raise ValidationError('Use one provider per source host. Route individual DIDs separately.')
+        audio = extensions.sound_id | extensions.music_id
+        spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
+                    destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
+                    routes=[r._export() for r in routes],
+                    media={str(a.id): a.with_context(bin_size=False).audio.decode() for a in audio})
+        calendars = {str(i): r.schedule_id.id for i, r in enumerate(routes)
+                     if r.direction == 'in' and r.schedule_id}
+        return spec, calendars, users
+
+    def action_pbx_preview(self):
+        spec, _, _ = self._pbx_snapshot()
+        lines = [f"{d['number']}  {d['kind']}  " + ', '.join(
+            p['login'] for p in d.get('peers', [])) for d in spec['destinations']]
+        for r in spec['routes']:
+            if r['direction'] == 'in':
+                dest = r['target']
+                if r.get('closed'):
+                    dest += ' / closed → ' + r['closed']
+                lines.append(f"In  provider {r['trunk']}  {r['match'] or '*'} → {dest}")
+            else:
+                lines.append(f"Out  {r['match'] or '*'}  strip {r['strip']}  "
+                             f"prepend {r['prepend'] or '–'} → provider {r['trunk']}")
+        self.asterisk_pbx_preview = '\n'.join(lines)
+
+    def action_pbx_apply(self):
+        spec, calendars, users = self._pbx_snapshot()
+        for d in users:
+            d.user_id.asterisk_exten_number = d.number
+            Forward = self.env['connect.asterisk.forwarding']
+            if not Forward.search_count([('extension_id', '=', d.id)]):
+                Forward.create({'extension_id': d.id})
+        self.env[VERSION]._publish(spec, calendars, '{} extensions, {} routes'.format(
+            len(spec['destinations']), len(spec['routes'])))
+        return {'type': 'ir.actions.client', 'tag': 'reload'}

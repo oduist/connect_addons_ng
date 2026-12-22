@@ -1,0 +1,137 @@
+<odoo>
+    <record id="access_pbx_exten_user" model="ir.model.access">
+        <field name="name">pbx_exten_user</field>
+        <field name="model_id" ref="model_connect_asterisk_exten"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_pbx_exten_user" model="ir.rule">
+        <field name="name">pbx_exten_user</field>
+        <field name="model_id" ref="model_connect_asterisk_exten"/>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+        <field name="domain_force">[('listed','=',True)]</field>
+    </record>
+    <record id="access_pbx_exten_admin" model="ir.model.access">
+        <field name="name">pbx_exten_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_exten"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_pbx_exten_admin" model="ir.rule">
+        <field name="name">pbx_exten_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_exten"/>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="domain_force">[(1,'=',1)]</field>
+    </record>
+    <record id="access_pbx_choice_admin" model="ir.model.access">
+        <field name="name">pbx_choice_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_choice"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="access_pbx_sound_admin" model="ir.model.access">
+        <field name="name">pbx_sound_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_sound"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="access_pbx_trunk_admin" model="ir.model.access">
+        <field name="name">pbx_trunk_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_trunk"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="access_pbx_route_admin" model="ir.model.access">
+        <field name="name">pbx_route_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_route"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="access_pbx_forwarding_user" model="ir.model.access">
+        <field name="name">pbx_forwarding_user</field>
+        <field name="model_id" ref="model_connect_asterisk_forwarding"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_pbx_forwarding_user" model="ir.rule">
+        <field name="name">pbx_forwarding_user</field>
+        <field name="model_id" ref="model_connect_asterisk_forwarding"/>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+        <field name="domain_force">[('extension_id.user_id.user','=',user.id)]</field>
+    </record>
+    <record id="access_pbx_forwarding_admin" model="ir.model.access">
+        <field name="name">pbx_forwarding_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_forwarding"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_pbx_forwarding_admin" model="ir.rule">
+        <field name="name">pbx_forwarding_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_forwarding"/>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="domain_force">[(1,'=',1)]</field>
+    </record>
+    <record id="access_pbx_voicemail_user" model="ir.model.access">
+        <field name="name">pbx_voicemail_user</field>
+        <field name="model_id" ref="model_connect_asterisk_voicemail"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_pbx_voicemail_user" model="ir.rule">
+        <field name="name">pbx_voicemail_user</field>
+        <field name="model_id" ref="model_connect_asterisk_voicemail"/>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+        <field name="domain_force">[('owner_id','=',user.id)]</field>
+    </record>
+    <record id="access_pbx_voicemail_admin" model="ir.model.access">
+        <field name="name">pbx_voicemail_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_voicemail"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_pbx_voicemail_admin" model="ir.rule">
+        <field name="name">pbx_voicemail_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_voicemail"/>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="domain_force">[(1,'=',1)]</field>
+    </record>
+    <record id="access_pbx_revision_admin" model="ir.model.access">
+        <field name="name">pbx_revision_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_revision"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+</odoo>

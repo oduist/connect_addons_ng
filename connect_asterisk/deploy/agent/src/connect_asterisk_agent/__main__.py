@@ -91,7 +91,11 @@ async def run(settings: AgentSettings) -> None:
         settings.ami_host, settings.ami_port,
     )
 
-    odoo = OdooClient(
+    if settings.managed_pbx:
+        from .odoo_client import PersistentClient as Client
+    else:
+        Client = OdooClient
+    odoo = Client(
         base_url=settings.odoo_url,
         token=settings.agent_token,
         batch_size=settings.event_batch_size,
@@ -110,6 +114,7 @@ async def run(settings: AgentSettings) -> None:
             max_mb=settings.recording_max_mb,
             retry_hours=settings.recording_retry_hours,
             delete_after_upload=settings.recording_delete_after_upload,
+            managed=settings.managed_pbx,
             enabled=False,  # Wait for the first successful Odoo config pull.
         )
     events = tuple(
@@ -163,6 +168,9 @@ async def run(settings: AgentSettings) -> None:
         asyncio.create_task(reconciler.run(), name="reconciler"),
         asyncio.create_task(http_loop(settings, app), name="http"),
     ]
+    if settings.managed_pbx:
+        from .pbx import voicemail_worker
+        tasks.append(asyncio.create_task(voicemail_worker(odoo), name="voicemail"))
     if recordings is not None:
         tasks.append(asyncio.create_task(
             recordings.worker(), name="recordings"))
@@ -189,6 +197,8 @@ async def run(settings: AgentSettings) -> None:
 @click.command()
 def main() -> None:
     settings = AgentSettings()
+    if settings.managed_pbx:
+        raise SystemExit("Managed mode requires the Oduist PBX image entry point")
     setup_logging(settings.log_level)
 
     cache = load_runtime_cache(settings.config_path)

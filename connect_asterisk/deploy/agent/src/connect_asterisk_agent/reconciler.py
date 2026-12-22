@@ -48,6 +48,9 @@ class Reconciler:
         self.ami = ami
         self.handler = handler
         self.call_state = call_state
+        if settings.managed_pbx:
+            from .pbx import Publisher
+            self.publisher = Publisher()
         self._wakeup = asyncio.Event()
         self._scopes: set[str] = set()
 
@@ -62,6 +65,12 @@ class Reconciler:
     async def _pull_config(self) -> None:
         config = await self.odoo.get("/asterisk/api/config")
         if not isinstance(config, dict):
+            return
+        if self.settings.managed_pbx:
+            if self.handler.recordings is not None:
+                self.handler.recordings.set_enabled(bool(config.get("recordings_enabled")))
+            if config.get("pbx_revision"):
+                await self.publisher.sync(self.odoo, config["pbx_revision"])
             return
         ami = config.get("ami") or {}
         cache = {

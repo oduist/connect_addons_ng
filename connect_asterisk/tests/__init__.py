@@ -6,3 +6,4 @@ from . import test_phone_config
 from . import test_recording_webhook
 from . import test_settings
 from . import test_webhook_events
+from . import test_pbx

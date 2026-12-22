@@ -6,3 +6,4 @@ from . import user
 from . import channel
 from . import recording
 from . import res_users
+from . import pbx

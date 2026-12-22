@@ -1,12 +1,13 @@
 {
     'name': 'Oduist Connect Asterisk',
-    'version': '19.0.2.1.4',
+    'version': '19.0.2.2.0',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Asterisk integration for Oduist Connect',
     'depends': ['connect', 'web'],
     'data': [
         'security/access_rules.xml',
+        'security/pbx.xml',
         'data/ast_templates.xml',
         'views/menu.xml',
         'views/ast_template_views.xml',
@@ -15,6 +16,7 @@
         'views/user_views.xml',
         'views/channel_views.xml',
         'views/settings.xml',
+        'views/pbx_views.xml',
     ],
     'assets': {
         'web.assets_backend': [
