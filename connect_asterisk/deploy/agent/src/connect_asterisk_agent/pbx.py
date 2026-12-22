@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 
+from .capture import Capture
 from .config import AgentSettings
 from .diagnostics import DiskUsage, peers
 from .dialplan import Snapshot, generate
@@ -105,6 +106,7 @@ class Publisher:
         self.status = 'Recovery required' if self.blocked else 'Ready'
         self.revision = 0
         self.disk = DiskUsage(HOME, MAIL.parent)
+        self.capture = Capture()
         meta = HOME / 'stable' / 'checks.json'
         if meta.exists():
             self.revision = json.loads(meta.read_text())['revision']
@@ -165,7 +167,7 @@ class Publisher:
                 LOG.error('PBX update failed (%s)', self.status)
         contacts = await asyncio.to_thread(cli, 'contacts')
         registrations = await asyncio.to_thread(cli, 'registrations')
-        await odoo.post('/asterisk/webhook/pbx', {
+        reply = await odoo.post('/asterisk/webhook/pbx', {
             'revision': self.revision, 'status': self.status,
             'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),
             'media_free_mb': shutil.disk_usage(MAIL).free // (1024 * 1024),
@@ -176,6 +178,7 @@ class Publisher:
             'calls': await asyncio.to_thread(cli, 'calls'),
             'queues': re.sub(r'\x1b\[[0-9;]*m', '', await asyncio.to_thread(cli, 'members')),
         })
+        self.capture.offer(odoo, reply)
 
 
 async def voicemail_worker(odoo):

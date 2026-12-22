@@ -39,9 +39,9 @@ is a feature reference only. Keep the implementation independent.
 
 - [x] Track provider registration, latency and call quality over time.
   Alert on loss and recovery. Keep per-device registration history.
-- [ ] Open filtered Asterisk logs, linked channels, dialplan decisions,
+- [x] Open filtered Asterisk logs, linked channels, dialplan decisions,
   SIP messages and hangup causes from a call. Limit access and retention.
-- [ ] Add time-limited PCAP capture, export and cleanup.
+- [x] Add time-limited sanitized SIP PCAP capture, export and cleanup.
 - [x] [Break disk use down by category and alert on low space.](docs/admin/diagnostics.md)
 
 ## 2.5.0 • SIP (P1)

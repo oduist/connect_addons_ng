@@ -276,7 +276,25 @@ class AsteriskWebhooksController(http.Controller):
                         'asterisk_pbx_warning': ' '.join(warnings) or False,
                         'asterisk_pbx_status': str(data.get('status') or '')[:128],
                         'asterisk_pbx_diagnostics': details})
-        return self._json({'ok': True})
+        capture = request.env['connect.asterisk.capture'].sudo()._pending()
+        reply = self._json({'ok': True, 'capture': capture or None})
+        reply.headers['Cache-Control'] = 'no-store'
+        return reply
+
+    @http.route('/asterisk/api/capture', type='http', auth='none', methods=['POST'],
+                csrf=False, readonly=False)
+    def pbx_capture(self):
+        if not self._managed():
+            return self._unauthorized()
+        if (request.httprequest.content_length or 0) > 512 * 1024:
+            return self._json({'error': 'too_large'}, status=413)
+        try:
+            active = request.env['connect.asterisk.capture'].sudo()._report(self._read_payload())
+        except (ValueError, KeyError, TypeError, OverflowError):
+            return self._json({'error': 'invalid_capture'}, status=400)
+        reply = self._json({'active': active})
+        reply.headers['Cache-Control'] = 'no-store'
+        return reply
 
     @http.route('/asterisk/webhook/voicemail/<string:filename>', type='http',
                 auth='none', methods=['PUT'], csrf=False)

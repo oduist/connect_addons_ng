@@ -20,6 +20,7 @@
         'views/firewall.xml',
         'views/diagnostics.xml',
         'views/trace.xml',
+        'views/capture.xml',
     ],
     'assets': {
         'web.assets_backend': [

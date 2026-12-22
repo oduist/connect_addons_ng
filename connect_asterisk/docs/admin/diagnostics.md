@@ -66,3 +66,32 @@ Use **RTCP measured** to omit them from averages. The loss percentage is
 the local loss count divided by packets received plus lost. It does not
 estimate speech quality. Technical details expire after seven days and
 media statistics after 30 days. Call history and recordings are separate.
+
+## SIP capture
+
+1. Open **Diagnostics → SIP Captures** and choose **Capture SIP for 30 seconds**.
+   Confirm that you are authorized to collect signaling metadata for this PBX.
+2. Wait for **Capturing** and reproduce the call. Select **Refresh** to
+   check the result. If necessary, **Stop and discard** cancels the request
+   and rejects the result even if the agent has gone offline.
+3. When **Ready**, download the sanitized PCAP. Select a matched message
+   to inspect its channel. From the call, **PBX Diagnostics → SIP** shows
+   the same sequence of requests and responses.
+4. Use **Delete capture** to erase the data early. The file stops being
+   downloadable after 24 hours. The cleanup job removes the data and
+   matched SIP messages. Request history expires after 30 days.
+
+This diagnostic covers SIP signaling handled by Asterisk on IPv4, including
+the other dialogs active during that interval. Treat addresses and timestamps
+as sensitive. The export reconstructs Ethernet/IPv4/UDP frames from time,
+addresses, ports, method, response code, CSeq and a fingerprint of Call-ID.
+The PBX side is represented by 0.0.0.0 and port 5060 when unspecified.
+The UDP display does not indicate the original transport. No credentials,
+original SIP URIs, SDP, messages or RTP audio are exported. The capture
+cannot diagnose packet loss at the network interface. Use **Call Quality**
+for the media counters reported by Asterisk.
+
+The agent controls the PJSIP logger while capturing. It uses up to 4 MiB of
+volatile memory and exports up to 1,000 packets. The timer runs on the PBX.
+No remote connection is needed to stop. If Odoo is unreachable for delivery,
+the capture can be lost. Do not enable another PJSIP logger concurrently.

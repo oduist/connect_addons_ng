@@ -10,3 +10,4 @@ from . import pbx
 from . import firewall
 from . import diagnostics
 from . import trace
+from . import capture

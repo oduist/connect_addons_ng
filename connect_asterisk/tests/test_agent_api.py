@@ -132,3 +132,17 @@ class TestAgentAPI(HttpCase):
         self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
         settings.asterisk_managed = False
         self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 401)
+
+    def test_capture_requires_managed_mode_and_bearer(self):
+        url = self.base_url() + '/asterisk/api/capture'
+        payload = {'key': 'a' * 32, 'state': 'begin'}
+        headers = {'Authorization': 'Bearer ' + AGENT_TOKEN}
+        settings = self.Settings.sudo().search([], limit=1)
+        settings.write({'asterisk_enabled': True, 'asterisk_managed': False})
+        self.assertEqual(self.opener.post(url, json=payload, headers=headers).status_code, 401)
+        settings.asterisk_managed = True
+        self.assertEqual(self.opener.post(url, json=payload).status_code, 401)
+        self.assertEqual(self.opener.post(url, json={}, headers=headers).status_code, 400)
+        reply = self.opener.post(url, json=payload, headers=headers)
+        self.assertFalse(reply.json()['active'])
+        self.assertEqual(reply.headers['Cache-Control'], 'no-store')

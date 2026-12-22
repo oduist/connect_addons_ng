@@ -94,6 +94,7 @@ class Trace(models.Model):
     kind = fields.Selection([('channel', 'Channel'), ('dialplan', 'Dialplan'), ('route', 'Route'),
                              ('hangup', 'Hangup'), ('media', 'Media'), ('log', 'Asterisk log'),
                              ('sip', 'SIP')], required=True, index=True)
+    capture_id = fields.Many2one('connect.asterisk.capture', ondelete='cascade', index='btree_not_null')
     channel_id = fields.Many2one('connect.channel', required=True, ondelete='cascade', index=True)
     call_id = fields.Many2one(related='channel_id.call', store=True, index=True, string='Call')
     channel_name = fields.Char(related='channel_id.asterisk_channel')
@@ -148,7 +149,11 @@ class Trace(models.Model):
                 peer = re.match(r'^PJSIP/(.+)-[0-9a-fA-F]{8,}$', channel.asterisk_channel)
                 values.append(dict(vals, channel_id=channel.id, peer=peer[1] if peer else False))
         if values:
-            self.create(values)
+            records = self.create(values)
+            keys = set(records.filtered('sip_key').mapped('sip_key'))
+            if keys:
+                self.env['connect.asterisk.capture'].search([
+                    ('state', '=', 'done'), ('deadline', '>', now)])._match_dialogs(keys)
 
     @api.autovacuum
     def _expire_traces(self):

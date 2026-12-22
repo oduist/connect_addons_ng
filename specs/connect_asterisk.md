@@ -489,3 +489,20 @@ replay. A diagnostic error must not roll back a call. Keep details seven days
 and RTP measurements 30 days. Only Connect Admin can read the model, access
 `connect.call.action_pbx_trace` and open Call Quality. An external sidecar
 keeps its existing event selection. No changes to the common ledger schema.
+
+### Administrator-requested signaling capture
+
+Only Connect Admin can request, inspect, download or discard a
+`connect.asterisk.capture`. A single live slot guards concurrent requests.
+The PBX status reply offers a random key for 60 seconds. The managed Bearer
+POST `/asterisk/api/capture` accepts begin, check, done or failed only for
+that slot. The result window is 120 seconds. Check never extends it.
+
+On Linux the managed agent uses the local PJSIP logger with verbose disabled
+and a 4 MiB growth-sealed memfd. A local thread stops logging after 30 seconds.
+Only typed IPv4 metadata and a truncated SHA-256 dialog fingerprint leave the
+agent. Odoo validates the report and builds a sanitized PCAP on demand,
+without attachments. The SIP trace matches dialog fingerprints in either
+delivery order. Expiration runs alongside the minute health check. Clear
+the data and related SIP rows after 24 hours, retaining request metadata for
+30 days. Discard invalidates the slot and erases an existing result.

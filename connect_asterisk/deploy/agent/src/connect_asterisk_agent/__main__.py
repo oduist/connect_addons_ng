@@ -197,6 +197,8 @@ async def run(settings: AgentSettings) -> None:
     for task in tasks:
         with suppress(asyncio.CancelledError, Exception):
             await task
+    if settings.managed_pbx:
+        await reconciler.publisher.capture.close()
     await odoo.close()
     await ami.close()
 
