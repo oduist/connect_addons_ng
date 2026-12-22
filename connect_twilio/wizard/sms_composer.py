@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
+import json
+
 from odoo import api, models, fields
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
@@ -8,6 +10,16 @@ from odoo.addons.connect.models.message import composer_numbers, composer_recipi
 class SendSMS(models.TransientModel):
     _inherit = 'sms.composer'
 
+    twilio_use_rcs = fields.Boolean('Send via RCS', copy=False)
+    twilio_rcs_expected = fields.Char(default=lambda self: self._default_rcs_expected(), copy=False)
+    twilio_rcs_label = fields.Char('RCS service', compute='_compute_rcs_label')
+    twilio_rcs_account = fields.Char(compute='_compute_rcs_label')
+    twilio_rcs_template_id = fields.Many2one('connect.message_content_template', 'RCS template', copy=False)
+    twilio_rcs_variables = fields.Text('Template values', copy=False)
+    twilio_rcs_content = fields.Char(copy=False)
+    twilio_rcs_backup = fields.Text(copy=False)
+    twilio_rcs_preview = fields.Text('RCS preview', compute='_compute_rcs_preview')
+    twilio_rcs_alternatives = fields.Text('Fallback preview', compute='_compute_rcs_preview')
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
     twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_sms_file_rel', 'composer', 'attachment',
                                          string='MMS files', copy=False)
@@ -43,17 +55,93 @@ class SendSMS(models.TransientModel):
         self.twilio_can_schedule = bool(service or settings.get_param('twilio_message_service_sid'))
 
     @api.model
+    def _rcs_selection(self):
+        settings = self.env['connect.settings']
+        try:
+            if settings.sudo().get_param('twilio_rcs_service_id') and settings._get_message_provider() == 'twilio':
+                return settings._rcs_route(self.env.company)
+        except (UserError, AccessError):
+            return False
+        return False
+
+    @api.model
+    def _default_rcs_expected(self):
+        selection = self._rcs_selection()
+        return selection and selection.digest
+
+    @api.depends_context('uid', 'company')
+    def _compute_rcs_label(self):
+        selection = self._rcs_selection()
+        self.twilio_rcs_label = selection.label if selection else False
+        self.twilio_rcs_account = self.env['connect.settings'].get_param('account_sid') if selection else False
+
+    @api.depends('twilio_use_rcs', 'twilio_rcs_template_id', 'twilio_rcs_variables')
+    def _compute_rcs_preview(self):
+        for wizard in self:
+            template = wizard.twilio_rcs_template_id
+            data = template._rcs_preview(wizard.twilio_rcs_variables) if template and wizard.twilio_use_rcs else {}
+            wizard.twilio_rcs_preview = data.get('primary')
+            wizard.twilio_rcs_alternatives = data.get('fallback')
+
+    @api.onchange('twilio_use_rcs')
+    def _onchange_rcs_mode(self):
+        if not self.twilio_use_rcs:
+            self.twilio_rcs_template_id = False
+            self._onchange_rcs_content()
+
+    @api.onchange('twilio_rcs_template_id')
+    def _onchange_rcs_content(self):
+        template = self.twilio_rcs_template_id
+        if not template:
+            if self.twilio_rcs_content:
+                self.body = self.twilio_rcs_backup
+            self.twilio_rcs_backup = self.twilio_rcs_variables = self.twilio_rcs_content = False
+            return
+        if not self.twilio_rcs_content:
+            self.twilio_rcs_backup = self.body
+        data = template._rcs_preview()
+        self.twilio_rcs_content = data['revision']
+        self.twilio_rcs_variables = json.dumps(dict.fromkeys(data['keys'], '')) if data['keys'] else False
+        # The base composer requires a body. The send path always recomputes it from Content.
+        self.body = data['primary']
+
+    @api.onchange('twilio_rcs_variables')
+    def _onchange_rcs_variables(self):
+        if self.twilio_rcs_template_id:
+            self.body = self.twilio_rcs_template_id._rcs_preview(self.twilio_rcs_variables)['primary']
+
+    @api.model
     def _list_all_numbers(self):
         return composer_numbers(self, super(), 'twilio', 'connect.twilio.number')
 
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'twilio':
+            if self.twilio_use_rcs or self.twilio_rcs_template_id or self.twilio_rcs_variables:
+                raise ValidationError('Reopen the composer before changing messaging providers.')
             return super()._action_send_sms()
         self.env['connect.message']._check_composer_provider(self, 'twilio')
         number = composer_recipient(self)
+        if self.twilio_use_rcs and not self.comment_single_recipient:
+            if self.composition_mode != 'numbers' or not self.sanitized_numbers or ',' in self.sanitized_numbers:
+                raise ValidationError('Choose one RCS recipient.')
+            number = self.sanitized_numbers
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         options = {}
+        template = self.twilio_rcs_template_id
+        if self.twilio_use_rcs:
+            if not self.twilio_rcs_expected:
+                raise ValidationError('Check the company RCS settings and reopen the composer.')
+            options.update(twilio_rcs=True, twilio_rcs_expected=self.twilio_rcs_expected)
+            if template:
+                if not template.sid or not self.twilio_rcs_content:
+                    raise ValidationError('Select the RCS template again to review the latest version.')
+                options.update(content_sid=template.sid, content_variables=self.twilio_rcs_variables,
+                               twilio_rcs_content=self.twilio_rcs_content)
+            elif self.twilio_rcs_content or self.twilio_rcs_variables:
+                raise ValidationError('Review the RCS template selection before sending.')
+        elif template or self.twilio_rcs_content or self.twilio_rcs_variables:
+            raise ValidationError('Clear the RCS template before sending an SMS.')
         if self.twilio_upload_ids:
             options['twilio_composer_id'] = self.id
         if self.twilio_send_at:

@@ -120,3 +120,28 @@ The button requires an enabled account, a recent verified incoming
 message, the original online sender, Twilio as your messaging provider
 and permission to reply on the linked document. The indicator lasts
 up to 25 seconds. The action does not send the reply for you.
+
+## RCS and automatic fallback
+
+1. Open a single recipient's message window. Select **Send via RCS**.
+   Check the company service and the destination. An ordinary message
+   keeps the SMS settings when RCS is unchecked.
+2. Write a message or choose **RCS template**. Fill the fields under
+   **Template values**. Check **RCS preview** and **Fallback preview**.
+   Template examples are never submitted for you. Your prior draft returns
+   when you clear the template. With uploads enabled you can also attach
+   one JPEG, PNG or GIF to a text message.
+3. Choose **Send** once. Twilio can deliver by RCS, SMS or MMS.
+   Check **Messages** for the requested service, **Confirmed sender**,
+   **Reported channel** and status. An early RCS attempt can still fall
+   back. If a media message shows **SMS or MMS**, use **Refresh from Twilio**
+   after delivery to check the file count.
+
+Do not resend to force fallback. If the result is unconfirmed, ask an
+administrator to check the Twilio logs. An explicit retry of a failed
+message is a new send. It requires the same service and routing selection.
+
+Use **Reply via RCS** on an incoming message or on its document thread.
+The button a customer pressed appears on the message. It does not update
+orders or grant calling permission. **Show Typing**, if enabled, shows
+that you are preparing an answer. Opening a conversation does not trigger it.

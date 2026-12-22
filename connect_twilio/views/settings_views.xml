@@ -233,6 +233,19 @@
                                         the selected business sender. The scheduling SID on Messages is a fallback.
                                     </div>
                                 </group>
+                                <group string="RCS for this company">
+                                    <field name="twilio_rcs_service_id" placeholder="Disabled"
+                                           domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
+                                           options="{'no_create': True}"/>
+                                    <field name="twilio_rcs_fallback_id" placeholder="Let Twilio select"
+                                           options="{'no_create': True, 'no_open': True}" invisible="not twilio_rcs_service_id"
+                                           domain="[('service_id', '=', twilio_rcs_service_id), ('kind', '=', 'phone'), ('present', '=', True)]"/>
+                                    <field name="twilio_rcs_typing" invisible="not twilio_rcs_service_id"/>
+                                    <div colspan="2" class="text-muted">
+                                        Refresh the RCS agent and SMS or MMS senders first. Operators choose RCS
+                                        for each message. Twilio handles fallback using the same request.
+                                    </div>
+                                </group>
                                 <group name="service_admin" string="Management">
                                     <field name="twilio_manage_services"/>
                                     <field name="twilio_manage_links" invisible="not twilio_manage_services"/>

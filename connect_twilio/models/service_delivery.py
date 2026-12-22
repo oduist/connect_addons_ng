@@ -131,7 +131,8 @@ class ServiceReceipt(models.Model):
 
     twilio_service_name = fields.Char('Messaging Service', readonly=True, copy=False)
     twilio_sender_policy = fields.Selection(SMS_POLICIES + [('whatsapp', 'WhatsApp sender'),
-                                             ('schedule', 'Scheduling service')],
+                                             ('schedule', 'Scheduling service'),
+                                             ('rcs', 'RCS with automatic fallback')],
                                              string='Sender selection', readonly=True, copy=False)
     twilio_actual_sender = fields.Char('Confirmed sender', readonly=True, copy=False)
 
@@ -140,15 +141,17 @@ class ServiceReceipt(models.Model):
     def _compute_name(self):
         super()._compute_name()
         for rec in self:
-            if rec.twilio_sender_policy == 'pool' and not rec.twilio_actual_sender:
+            if rec.twilio_sender_policy in ('pool', 'rcs') and not rec.twilio_actual_sender:
                 rec.name = '%s via %s · %s' % ((rec.message_type or 'SMS').upper(),
                                               rec.twilio_service_name or 'Messaging Service', rec.status)
 
-    def _service_identity(self, service_sid, source, destination, *, signed=False):
+    def _service_identity(self, service_sid, source, destination, *, signed=False, status=None, count=None):
         """Approve one sender binding for a known outgoing receipt."""
         self.ensure_one()
         if service_sid and self.messaging_service_sid and service_sid != self.messaging_service_sid:
             raise ValidationError('The Messaging Service does not match the receipt.')
+        if self.twilio_sender_policy == 'rcs':
+            return self._rcs_identity(service_sid, source, destination, status, count, signed=signed)
         whatsapp = self.message_type == 'WhatsApp'
         expected = ('whatsapp:' if whatsapp else '') + self.to_number
         if destination and destination != expected:
