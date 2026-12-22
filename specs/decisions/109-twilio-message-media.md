@@ -13,7 +13,9 @@ Keep one provider-owned `connect.twilio.message.media` row per file and
 message. Link incoming resources by account, message and media SID. Store
 accepted files in private Odoo attachments on this model. Connect Admin has
 full access. Connect User has no direct access, including via the attachment
-model. On the message form show a limited projection and serve downloads
+model. Apply an explicit attachment rule scoped to the registry because
+Odoo 18 checks linked-record access separately from the generic
+`has_access` check. On the message form show a limited projection and serve downloads
 through an authenticated endpoint. Both paths check the current user's
 ledger rights, company and document access before reading the private rows.
 Do not place provider URLs, binaries or reusable download grants in chatter.

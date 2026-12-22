@@ -277,7 +277,8 @@ addresses, text and file count. Reconcile early receipts in that transaction.
 are scoped by message. A signed inbound webhook or explicit inventory check
 queues metadata for the minute job. Use a canonical API URL from identifiers,
 Basic Auth only on the API host, one credential-free CDN redirect and bounded
-streaming. Store a private Binary attachment on the registry. The computed
+streaming. Store a private Binary attachment on the registry. A global ir.attachment
+rule excludes precisely this model for non-admin users on both series. The computed
 twilio_files field and GET/HEAD /twilio/media/file/<message>/<item> check
 message, company and document as the session user. A separate public GET/HEAD
 /twilio/media/fetch/<item>/<token> allows only a matching, unexpired outbound

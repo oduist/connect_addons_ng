@@ -204,6 +204,8 @@ class TestMessageMedia(TwilioTestCommon):
             ('res_field', '=', 'content')])
         self.assertEqual(len(attachments), 2)
         self.assertFalse(attachments.with_user(self.alice).has_access('read'))
+        with self.assertRaises(AccessError):
+            attachments.with_user(self.alice).read(['datas'])
         msg.unlink()
         self.assertFalse(attachments.exists())
 
@@ -521,6 +523,11 @@ class TestMediaHTTP(HttpCase):
             self.assertEqual(result.headers['Content-Type'], 'application/pdf')
             self.assertIn('no-store', result.headers['Cache-Control'])
             raw = self.url_open('/web/content/connect.twilio.message.media/%s/content' % item.id)
+            self.assertNotEqual(raw.content, PDF)
+            attachment = self.env['ir.attachment'].search([
+                ('res_model', '=', item._name), ('res_id', '=', item.id), ('res_field', '=', 'content')])
+            self.assertEqual(len(attachment), 1)
+            raw = self.url_open('/web/content/%s?download=true' % attachment.id)
             self.assertNotEqual(raw.content, PDF)
         msg.write({'res_model': 'connect.settings', 'res_id': settings.search([], limit=1).id})
         self.assertEqual(self.url_open(route).status_code, 404)
