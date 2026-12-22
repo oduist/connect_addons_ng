@@ -216,7 +216,7 @@ class TestHistory(HttpCase):
         self.assertEqual(rec.call.elevenlabs_conversation_id, rec.uid)
 
     def test_private_files_follow_the_linked_call_and_are_removed(self):
-        reader = new_test_user(self.env, login='el_files_reader', groups='connect.group_user')
+        reader = new_test_user(self.env, login='el_files_reader', groups='base.group_user,connect.group_user')
         rec = self.sessions._ingest(self.agent, self.detail)
         rec.file_metadata = {'file': 'sample.txt'}
         with patch.object(type(self.settings), '_elevenlabs_api') as factory:
