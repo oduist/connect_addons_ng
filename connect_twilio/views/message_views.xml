@@ -8,6 +8,16 @@
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid"/>
                 <field name="messaging_service_sid"/>
+                <field name="twilio_content_sid" invisible="not twilio_content_sid"/>
+                <field name="twilio_external_user_id" invisible="not twilio_external_user_id"/>
+                <field name="twilio_call_permission" invisible="not twilio_call_permission"/>
+            </xpath>
+            <xpath expr="//header" position="inside">
+                <button name="action_twilio_reply" type="object" string="Reply via WhatsApp"
+                        invisible="direction != 'incoming' or message_type != 'WhatsApp' or not account_sid"/>
+            </xpath>
+            <xpath expr="//button[@name='action_retry']" position="attributes">
+                <attribute name="invisible">status != 'failed' and not (account_sid and status == 'undelivered')</attribute>
             </xpath>
         </field>
     </record>

@@ -10,5 +10,13 @@
             <field name="state">code</field>
             <field name="active">True</field>
         </record>
+        <record id="twilio_message_reconcile" model="ir.cron">
+            <field name="name">Twilio message receipt reconciliation</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">minutes</field>
+            <field name="model_id" ref="model_connect_twilio_message_event"/>
+            <field name="code">model._reconcile()</field>
+            <field name="state">code</field>
+        </record>
     </data>
 </odoo>

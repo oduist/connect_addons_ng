@@ -1,0 +1,120 @@
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from xml.etree import ElementTree
+
+from odoo import fields, release
+from odoo.exceptions import AccessError
+from odoo.tests import tagged
+
+from .common import TwilioTestCommon
+
+
+@tagged('at_install', '-post_install')
+class TestQueue(TwilioTestCommon):
+    def setUp(self):
+        super().setUp()
+        self.client = MagicMock()
+        self.startPatcher(patch.object(type(self.env['connect.settings']), 'get_client', return_value=self.client))
+        self.domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Queue test', 'subdomain': 'queuetest'})
+        self.alice = self._create_connect_user('queue_alice', username='aliceq', domain=self.domain.id,
+                                               client_enabled=True)
+        self.bob = self._create_connect_user('queue_bob', username='bobq', domain=self.domain.id,
+                                             client_enabled=True)
+        self.queue = self.env['connect.twilio.queue'].create({
+            'name': 'Sales & Service', 'agents': [(6, 0, (self.alice | self.bob).ids)], 'record_calls': True})
+        self.data = {'CallSid': 'CAcaller', 'QueueSid': 'QUtest', 'QueuePosition': '1',
+                     'From': '+12025550129'}
+        self.client.calls.create.side_effect = [SimpleNamespace(sid='CAleg%s' % n) for n in range(10)]
+        # TransactionCase does not commit. Run each reserved operation inline.
+        self.startPatcher(patch.object(type(self.env['connect.twilio.queue.entry']), '_after_commit',
+                                      lambda rec, method, *args: method(rec, *args)))
+
+    def test_number_extension_and_fifo(self):
+        number = self.env['connect.twilio.number'].create({
+            'phone_number': '+12025550120', 'destination': 'queue', 'queue': self.queue.id})
+        exten = self.env['connect.twilio.exten'].create({
+            'number': '7373', 'model': self.queue._name, 'res_id': self.queue.id})
+        self.assertEqual(self.queue.exten, exten)
+        for xml in (number.render(), exten.render()):
+            enqueue = ElementTree.fromstring(xml).find('Enqueue')
+            self.assertEqual(enqueue.text, self.queue.name)
+            self.assertEqual(enqueue.get('waitUrl'), self.queue.wait_url)
+            self.assertEqual(enqueue.get('action'), self.queue.action_url)
+        self.queue._wait(dict(self.data, CallSid='CAsecond', QueuePosition='2'))
+        self.client.calls.create.assert_not_called()
+        for _ in range(2):
+            self.assertIn('Pause', self.queue._wait(self.data))
+        self.assertEqual(self.client.calls.create.call_count, 2)
+        entry = self.queue._entry(self.data)
+        self.assertEqual(entry.attempts, 1)
+        self.assertEqual(len(entry.channel_ids), 2)
+        self.assertEqual(set(entry.channel_ids.mapped('parent_sid')), {'CAcaller'})
+        self.assertEqual(set(entry.channel_ids.mapped('to')), {
+            'client:' + agent.get_client_identity() for agent in (self.alice, self.bob)})
+        answer = entry._answer({'CallSid': 'CAleg1'})
+        dial = ElementTree.fromstring(answer).find('Dial')
+        self.assertEqual(dial.get('record'), 'record-from-answer')
+        self.assertEqual(dial.find('Queue').text, self.queue.name)
+        self.assertIn('Hangup', entry._answer({'CallSid': 'CAleg0'}))
+        self.assertIn('Hangup', entry._bridge({'CallSid': 'CAsecond', 'DequeingCallSid': 'CAleg1'}))
+        self.assertFalse(entry.connected_at)
+        entry._bridge(dict(self.data, DequeingCallSid='CAleg1', QueueTime='6'))
+        self.assertEqual(entry.assigned_agent_id, self.bob)
+        self.client.calls.assert_called_once_with('CAleg0')
+        self.client.calls.return_value.update.assert_called_once_with(status='canceled')
+        self.queue._finish(dict(self.data, QueueResult='bridged', QueueTime='6'))
+        self.queue._finish(dict(self.data, QueueResult='hangup'))
+        self.assertEqual(entry.result, 'bridged')
+        self.assertIn('Hangup', self.queue._wait(self.data))
+        self.assertEqual(self.client.calls.create.call_count, 2)
+
+    def test_round_robin_and_no_repeat_after_unknown_outcome(self):
+        self.queue.strategy = 'round_robin'
+        self.queue._wait(self.data)
+        entry = self.queue._entry(self.data)
+        self.assertEqual(entry.channel_ids.called_pbx_user, self.alice)
+        entry.channel_ids.status = 'busy'
+        entry.last_attempt = fields.Datetime.now() - timedelta(minutes=1)
+        self.queue._wait(self.data)
+        self.assertEqual(entry.channel_ids.sorted('id')[-1].called_pbx_user, self.bob)
+        entry.channel_ids.write({'status': 'failed'})
+        self.client.calls.create.side_effect = TimeoutError()
+        for _ in range(2):
+            entry.last_attempt = fields.Datetime.now() - timedelta(minutes=1)
+            self.queue._wait(self.data)
+        self.assertEqual(entry.attempts, 3)
+        self.assertEqual(entry.dispatch_error, 'unknown')
+
+    def test_full_queue_and_longest_idle(self):
+        self.queue.strategy = 'longest_idle'
+        self.queue._finish(dict(self.data, QueueResult='queue-full'))
+        self.assertEqual(self.queue.entry_ids.result, 'queue-full')
+        self.client.calls.create.assert_not_called()
+        self.queue.entry_ids.write({'assigned_agent_id': self.alice.id, 'connected_at': fields.Datetime.now()})
+        self.queue._wait(dict(self.data, CallSid='CAsecond'))
+        self.assertEqual(self.queue.entry_ids.channel_ids.called_pbx_user, self.bob)
+        self.queue._finish(dict(self.data, CallSid='CAsecond', QueueResult='hangup'))
+        self.client.calls.return_value.update.assert_called_once_with(status='canceled')
+
+    def test_user_rules_and_admin(self):
+        alice = self.alice.user
+        field = 'group_ids' if release.version_info[0] >= 19 else 'groups_id'
+        alice.write({field: [(4, self.env.ref('connect.group_user').id)]})
+        other = self.env['connect.twilio.queue'].create({'name': 'Private', 'agents': [(4, self.bob.id)]})
+        mine = self.queue._entry(self.data)
+        theirs = other._entry(self.data)
+        for allowed, denied in [(self.queue, other), (mine, theirs)]:
+            records = allowed | denied
+            self.assertEqual(records.with_user(alice).search([('id', 'in', records.ids)]), allowed)
+            self.assertTrue(records.with_user(self.env.ref('base.user_admin')).has_access('write'))
+            with self.assertRaises(AccessError):
+                denied.with_user(alice).read()
+            for op in ('write', 'create', 'unlink'):
+                self.assertFalse(allowed.with_user(alice).has_access(op))
+        for name in ('connect.twilio.message.event', 'connect.twilio.whatsapp.permission'):
+            with self.assertRaises(AccessError):
+                self.env[name].with_user(alice).search([])
+        self.queue.agents = self.bob
+        self.assertFalse(mine.with_user(alice).has_access('read'))

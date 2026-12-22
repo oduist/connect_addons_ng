@@ -31,6 +31,15 @@ All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`
 | `POST /twilio/webhook/message` | Incoming SMS / WhatsApp. |
 | `POST /twilio/webhook/message_status` | Message delivery status. |
 | `POST /twilio/webhook/outgoing_callerid` | Caller-ID validation status. |
+| `POST /twilio/webhook/queue/<id>/render_wait_app` | Waiting caller, position and agent selection. |
+| `POST /twilio/webhook/queue/<id>/answer/<entry>` | Reserve a single answering agent. |
+| `POST /twilio/webhook/queue/<id>/bridge/<entry>` | Identify both parties before the bridge. |
+| `POST /twilio/webhook/queue/<id>/on_action` | Queue exit result. |
+
+Queue callbacks require a matching account and valid signature even in
+development. Turning off verification disables queue processing and
+prevents WhatsApp replies from granting permission to call. Missing tokens
+fail verification. Both message endpoints accept delivery status events.
 
 ## Signature validation
 
@@ -82,6 +91,8 @@ Model access (`security/access_rules.xml`):
 | `connect.twilio.domain` | Read | Full | Read |
 | `connect.whatsapp_sender` | Read | Full | Read + Write + Create |
 | `connect.message_content_template` | Read | Full | — |
+| `connect.twilio.queue` and `connect.twilio.queue.entry` | Read assigned queues and their history | Full | Internal handlers only |
+| `connect.twilio.message.event` and `connect.twilio.whatsapp.permission` | — | Full | Internal handlers only |
 
 The **Auth Token** and **API Secret** are additionally protected at the field
 level (`base.group_erp_manager` only) and are never returned to the webhook

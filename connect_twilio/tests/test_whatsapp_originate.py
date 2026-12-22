@@ -2,6 +2,7 @@
 import re
 from unittest.mock import MagicMock, patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from .common import TwilioTestCommon
@@ -33,6 +34,19 @@ class TestWhatsappOriginate(TwilioTestCommon):
         # validated number. What matters here is only that the outer leg's
         # From is never the whatsapp: identity, whatever it falls back to.
         cls.settings = cls.env['connect.settings'].sudo()
+
+        cls.settings.set_param('account_sid', 'ACtest')
+        cls.grant = cls.env['connect.twilio.whatsapp.permission'].create({
+            'account_sid': 'ACtest', 'sender': '+19990001111', 'recipient': '+37360681783',
+            'decision': 'accepted', 'message_sid': 'SMtest',
+        })
+
+    def test_denied_or_unrelated_permission_blocks_the_agent_leg(self):
+        with self.assertRaises(ValidationError):
+            self._originate('+12025550129', True)
+        self.grant.decision = 'rejected'
+        with self.assertRaises(ValidationError):
+            self._originate('+37360681783', True)
 
     def _originate(self, number, whatsapp_call):
         """Run originate_call against a fake Twilio client, return its kwargs."""

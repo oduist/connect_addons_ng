@@ -618,6 +618,7 @@ class Domain(models.Model):
         caller_number = sender.number if sender else False
         if not caller_number:
             return "<Response><Say>You must configure a WhatsApp sender!</Say></Response>"
+        self.env['connect.twilio.whatsapp.permission']._require_grant(caller_number, number)
         response = VoiceResponse()
         api_url = self.env["connect.settings"].get_param("api_url")
         edge = self.env['connect.settings'].get_param('twilio_edge')
@@ -636,8 +637,8 @@ class Domain(models.Model):
             )
         else:
             dial = Dial(timeout=60, callerId=f"whatsapp:{caller_number}", timeLimit=call_duration_limit)
-        dial.number(
-            f"whatsapp:{number}",
+        dial.add_child(
+            'WhatsApp', number,
             statusCallback=status_url,
             statusCallbackEvent="initiated answered completed",
         )

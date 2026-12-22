@@ -355,4 +355,86 @@
         <field name="perm_unlink" eval="True"/>
     </record>
 
+    <record id="access_connect_twilio_message_event_admin" model="ir.model.access">
+        <field name="name">connect.twilio.message.event admin</field>
+        <field name="model_id" ref="model_connect_twilio_message_event"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="access_connect_twilio_whatsapp_permission_admin" model="ir.model.access">
+        <field name="name">connect.twilio.whatsapp.permission admin</field>
+        <field name="model_id" ref="model_connect_twilio_whatsapp_permission"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_connect_twilio_queue_user" model="ir.model.access">
+        <field name="name">connect.twilio.queue user</field>
+        <field name="model_id" ref="model_connect_twilio_queue"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_connect_twilio_queue_user" model="ir.rule">
+        <field name="name">Twilio queue visibility for user</field>
+        <field name="model_id" ref="model_connect_twilio_queue"/>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+        <field name="domain_force">[('agents.user', '=', user.id)]</field>
+    </record>
+
+    <record id="access_connect_twilio_queue_admin" model="ir.model.access">
+        <field name="name">connect.twilio.queue admin</field>
+        <field name="model_id" ref="model_connect_twilio_queue"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_connect_twilio_queue_admin" model="ir.rule">
+        <field name="name">Twilio queue visibility for admin</field>
+        <field name="model_id" ref="model_connect_twilio_queue"/>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
+    <record id="access_connect_twilio_queue_entry_user" model="ir.model.access">
+        <field name="name">connect.twilio.queue.entry user</field>
+        <field name="model_id" ref="model_connect_twilio_queue_entry"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="rule_connect_twilio_queue_entry_user" model="ir.rule">
+        <field name="name">Twilio queue.entry visibility for user</field>
+        <field name="model_id" ref="model_connect_twilio_queue_entry"/>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+        <field name="domain_force">[('queue_id.agents.user', '=', user.id)]</field>
+    </record>
+
+    <record id="access_connect_twilio_queue_entry_admin" model="ir.model.access">
+        <field name="name">connect.twilio.queue.entry admin</field>
+        <field name="model_id" ref="model_connect_twilio_queue_entry"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_connect_twilio_queue_entry_admin" model="ir.rule">
+        <field name="name">Twilio queue.entry visibility for admin</field>
+        <field name="model_id" ref="model_connect_twilio_queue_entry"/>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
 </odoo>

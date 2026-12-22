@@ -59,6 +59,7 @@ class ConnectMessageContentTemplate(models.Model):
     content_type = fields.Selection(selection=CONTENT_TYPES, required=True)
     body = fields.Text(string='Body')
     actions = fields.Text(string='Actions (JSON)')
+    is_call_request = fields.Boolean(compute='_compute_call_request', store=True)
     # Twilio returned fields
     sid = fields.Char(string="SID", readonly=True)
     approval_create_link = fields.Char(readonly=True)
@@ -70,6 +71,18 @@ class ConnectMessageContentTemplate(models.Model):
     rejection_reason = fields.Char(readonly=True)
     allow_category_change = fields.Boolean(readonly=True)
     display_status = fields.Html(compute='_compute_display_status', sanitize=False)
+
+    @api.depends('content_type', 'actions')
+    def _compute_call_request(self):
+        for rec in self:
+            try:
+                actions = json.loads(rec.actions or '[]')
+            except ValueError:
+                actions = []
+            rec.is_call_request = (rec.content_type == 'twilio/call-to-action'
+                                   and isinstance(actions, list)
+                                   and any(isinstance(a, dict) and a.get('type') == 'VOICE_CALL_REQUEST'
+                                           for a in actions))
 
     @api.constrains('variables')
     def _check_variables_json(self):
@@ -246,6 +259,9 @@ class ConnectMessageContentTemplate(models.Model):
         for rec in self:
             if not rec.sid:
                 rec.create_in_twilio()
+            if rec.is_call_request:
+                # The special call request is sent only in a live conversation.
+                continue
             # If previously rejected: remove in Twilio, recreate, then submit again
             if rec.status == 'rejected':
                 rec.delete_in_twilio()

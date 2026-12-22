@@ -56,7 +56,14 @@ Changing the **Region** automatically resets the **Edge** to a sensible default
 
 ## Syncing the Twilio account
 
-Click **SYNC TWILIO ACCOUNT** to import all Twilio resources into Connect. The
+Use **Preview account** to check REST access before sync. This reads counts
+for seven resources, shows 50+ for larger collections and reports unavailable
+APIs individually. It leaves numbers, routes and local records unchanged.
+With no Auth Token, the REST client uses the Account SID and API key pair.
+The Auth Token is still required for signature verification and full sync.
+
+**Sync Twilio Account** can replace webhook URLs and regional routing, and
+remove stale local records. Review the current routes before confirming. The
 sync requires the Account SID and Auth Token to be set and the API URL to be
 valid, then imports, in order:
 

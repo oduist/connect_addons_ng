@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_twilio_queue_list" model="ir.ui.view">
+        <field name="name">connect.twilio.queue.list</field>
+        <field name="model">connect.twilio.queue</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="exten_number" string="Extension"/>
+                <field name="strategy"/>
+                <field name="agents" widget="many2many_tags" groups="connect.group_admin"/>
+                <field name="record_calls"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_twilio_queue_form" model="ir.ui.view">
+        <field name="name">connect.twilio.queue.form</field>
+        <field name="model">connect.twilio.queue</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button type="object" name="create_extension" string="Create Extension"
+                            groups="connect.group_admin" invisible="exten or not id"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="Support"/></h1>
+                    </div>
+                    <group>
+                        <group string="Routing">
+                            <field name="exten"/>
+                            <field name="strategy"/>
+                            <field name="ring_timeout" string="Ring timeout (seconds)"/>
+                            <field name="record_calls"/>
+                            <field name="agents" widget="many2many_tags" groups="connect.group_admin"
+                                   options="{'no_create': True}"/>
+                        </group>
+                        <group string="TwiML applications" groups="connect.group_admin">
+                            <field name="wait_app" string="While waiting"/>
+                            <field name="connect_app" string="Before connection"/>
+                            <field name="disconnect_app" string="On exit"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Queue history" name="history">
+                            <field name="entry_ids" readonly="1">
+                                <list decoration-danger="dispatch_error and not completed_at">
+                                    <field name="entered_at"/>
+                                    <field name="caller_number"/>
+                                    <field name="position" string="Last position"/>
+                                    <field name="attempts"/>
+                                    <field name="assigned_agent_id" options="{'no_open': True}"/>
+                                    <field name="wait_seconds"/>
+                                    <field name="completed_at"/>
+                                    <field name="result"/>
+                                    <field name="dispatch_error"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Twilio" name="twilio" groups="connect.group_admin">
+                            <group>
+                                <field name="sid"/>
+                                <field name="wait_url"/>
+                                <field name="action_url"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_twilio_queue" model="ir.actions.act_window">
+        <field name="name">Call Queues</field>
+        <field name="res_model">connect.twilio.queue</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_twilio_queue" name="Call Queues" parent="menu_connect_twilio"
+              action="action_twilio_queue" sequence="45" groups="connect.group_user"/>
+</odoo>

@@ -10,14 +10,14 @@ Manage inbound DIDs under **Connect ▸ Twilio ▸ Numbers**
 | **Phone Number** | The DID in E.164. |
 | **Friendly Name** | Label from Twilio. |
 | **SID** | Twilio Phone Number SID (populated by sync). |
-| **Destination** | Where inbound calls to this number go: **User**, **Call Flow**, or **TwiML**. |
-| **User / Call Flow / TwiML** | The target record for the chosen destination. |
+| **Destination** | Where inbound calls to this number go: **User**, **Call Flow**, **Queue** or **TwiML**. |
+| **User / Call Flow / Queue / TwiML** | The target record for the chosen destination. |
 | **Ignore** | Skip this number during sync. |
 | **Voice / Message URLs** | Computed webhook URLs pushed to Twilio. |
 
 ![New Twilio number form](images/number-form.png)
 
-*A Twilio number — set **Destination** to User, Call Flow or TwiML to route
+*A Twilio number — set **Destination** to User, Call Flow, Queue or TwiML to route
 inbound calls.*
 
 When you set (or change) the destination and save, Connect pushes the matching
@@ -27,6 +27,20 @@ routing through Odoo. An inbound call hits
 the configured destination.
 
 Use **Sync** on the number list to import numbers from the Twilio account.
+
+## Call queues
+
+1. Enable request verification, set the account Auth Token and check the public HTTPS URL.
+2. Open **Connect ▸ Twilio ▸ Call Queues**, create a queue and give it a unique name. Twilio uses this name to identify the queue. Reusing an existing name can route calls into that queue.
+3. Select agents with a SIP phone or browser phone enabled. **Ring all** calls every enabled endpoint. **Round robin** rotates agents. **Longest idle** starts with the agent who last connected longest ago. Both individual strategies ring all enabled endpoints of the selected agent.
+4. Choose a ring timeout from 5 to 60 seconds. Enable recording only where appropriate. Optional TwiML apps run while waiting, on the caller just before connection and on exit. The default wait response speaks a prompt and pauses.
+5. Save, then use **Create Extension** or choose **Queue** on the inbound number. Test on a dedicated route before switching an existing number.
+
+Operators can open assigned queues and read **Queue history** for all agents
+in those queues. A ringing agent is not yet a connected agent. The result
+arrives after the parties disconnect. If **Dispatch error** stays **unknown**,
+check the Twilio call log before taking further action. Connect will not
+repeat an unconfirmed paid request for that queue visit.
 
 ## Extensions
 
@@ -38,7 +52,7 @@ Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**
   anything longer as an external number, and the caller-ID mapping heuristics
   only recognize extensions up to 4 digits.
 - **Destination** — a polymorphic reference to a **User**, a **Call Flow**
-  (`connect.twilio.callflow`), or a **TwiML app** (`connect.twilio.twiml`).
+  (`connect.twilio.callflow`), a **Queue** or a **TwiML app** (`connect.twilio.twiml`).
 - A **TwiML preview** shows what the extension renders.
 
 Extension uniqueness is **per provider** — a Twilio extension `100` is

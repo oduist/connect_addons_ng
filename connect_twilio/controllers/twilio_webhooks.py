@@ -13,7 +13,10 @@ class ConnectTwilioController(Controller):
     def check_signature():
         if not request.env['connect.settings'].sudo().get_param('twilio_verify_requests'):
             return True
-        validator = RequestValidator(request.env['connect.settings'].sudo().get_param('auth_token'))
+        token = request.env['connect.settings'].sudo().get_param('auth_token')
+        if not token:
+            return False
+        validator = RequestValidator(token)
         url = request.httprequest.url.replace('http:', 'https:')
         signature = request.httprequest.headers.get('X-Twilio-Signature', '')
         # Twilio signs the request URL -- query string included -- plus the
@@ -93,6 +96,8 @@ class ConnectTwilioController(Controller):
         if not self.check_signature():
             return '<Response><Say>Invalid Twilio request!</Say></Response>'
         model_name = self.LEGACY_CALL_ACTION_MODELS.get(model_name, model_name)
+        if model_name not in ('connect.twilio.callflow', 'connect.user'):
+            return '<Response><Hangup/></Response>'
         model = request.env[model_name].with_user(request.env.ref("connect.user_connect_webhook"))
         res = model.on_call_action(record_id, kw)
         return f'{res}'
@@ -126,12 +131,43 @@ class ConnectTwilioController(Controller):
         if not self.check_signature():
             return '<Response><Say>Invalid Twilio request!</Say></Response>'
         message = request.env['connect.message'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = message.receive(kw)
+        res = message._receive_twilio(
+            request.httprequest.form.to_dict(),
+            verified=request.env['connect.settings'].sudo().get_param('twilio_verify_requests'))
         return f'{res}'
 
     @route('/twilio/webhook/message_status', methods=['POST'], type='http', auth='public', csrf=False)
     def message_status_webhook(self, **kw):
         if not self.check_signature():
             return False
-        request.env['connect.whatsapp_sender'].with_user(request.env.ref("connect.user_connect_webhook")).update_message_status(kw)
+        request.env['connect.twilio.message.event'].sudo()._ingest(kw)
         return 'OK'
+
+    @route(['/twilio/webhook/queue/<int:queue_id>/<string:action>',
+            '/twilio/webhook/queue/<int:queue_id>/<string:action>/<int:entry_id>'],
+           methods=['POST'], type='http', auth='public', csrf=False)
+    def queue_webhook(self, queue_id, action, entry_id=None, **kw):
+        env = request.env
+        settings = env['connect.settings'].sudo()
+        # This route can originate paid calls. Do not accept unsigned traffic.
+        data = request.httprequest.form.to_dict()
+        if (not settings.get_param('twilio_verify_requests') or not self.check_signature()
+                or not data.get('AccountSid') or data['AccountSid'] != settings.get_param('account_sid')
+                or not data.get('CallSid')):
+            return request.make_response('Forbidden', status=403)
+        queue = env['connect.twilio.queue'].with_user(
+            env.ref('connect.user_connect_webhook')).sudo().browse(queue_id).exists()
+        if not queue:
+            return request.not_found()
+        if action == 'render_wait_app' and not entry_id:
+            result = queue._wait(data)
+        elif action == 'on_action' and not entry_id:
+            result = queue._finish(data)
+        elif entry_id and action in ('answer', 'bridge'):
+            entry = queue.env['connect.twilio.queue.entry'].browse(entry_id).exists()
+            if not entry or entry.queue_id != queue:
+                return request.not_found()
+            result = entry._answer(data) if action == 'answer' else entry._bridge(data)
+        else:
+            return request.not_found()
+        return request.make_response(str(result), headers=[('Content-Type', 'text/xml')])

@@ -82,7 +82,8 @@ Extends core settings with Twilio API credentials, client management, and sync.
 
 | Method | Description |
 |--------|-------------|
-| `get_client()` | Create and return Twilio REST client instance |
+| `get_client()` | Account token or key pair with account SID, 15-second timeout |
+| `action_twilio_preview()` | Admin-only bounded reads of numbers, SIP domains, apps, caller IDs, services, senders and templates |
 | `sync()` | Full sync of all Twilio resources (numbers, callerIDs, domains, etc.) |
 | `get_media_auth(media_url)` | `(account_sid, auth_token)` for `*.twilio.com` media, `None` for anything else — an External Storage bucket must not receive the Twilio token (ADR-060) |
 | `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API. The `From` of an internal originate comes from `connect.user.twilio_caller_id()` (ADR-058). With `whatsapp_call=True` the WhatsApp identity goes on the inner `<Dial callerId="whatsapp:…"><WhatsApp>`, never on the outer leg's `From` — Twilio accepts the create, reports `From=None` and ends the call as busy in the same second, so the `<WhatsApp>` verb never runs. The channel it creates records `call_type` (`whatsapp`/`phone`) explicitly, because nothing on that leg lets the status webhook infer it |
@@ -122,7 +123,7 @@ Extends core call with Twilio CallSid tracking, pricing, and webhook handling.
 | `save_call_price()` | Store CallSid for deferred price fetching |
 | `_fetch_call_price_from_api()` | Fetch call price from Twilio REST API |
 | `fetch_call_prices_batch()` | Cron: batch fetch prices for unfetched calls |
-| `transfer()` | Transfer call using Twilio Conference/SIP REFER |
+| `transfer()` | Legacy prototype. Do not rely on it for attended transfer |
 
 ---
 
@@ -143,7 +144,7 @@ handlers for the core softphone recording RPCs.
 | `_twilio_recording_call_sids()` / `_twilio_active_recording()` | Resolve which leg (this one or its parent chain) carries a live recording — see *Runtime softphone recording control* below |
 | `_softphone_recording_state_twilio()` / `_softphone_recording_start_twilio()` / `_softphone_recording_stop_twilio()` | Twilio handlers for the core softphone recording RPCs |
 | `connect_notify()` | Desktop notification for incoming SIP/Client calls |
-| `transfer()` | Channel-level transfer via Twilio API |
+| `_softphone_forward_twilio()` | Redirect the peer leg to the routing application for blind transfer |
 
 ---
 
@@ -165,11 +166,46 @@ Extends core message with Twilio message handling - implements the abstract `sen
 |--------|-------------|
 | `receive()` | Twilio webhook: process incoming SMS/WhatsApp messages. Runs as the webhook user, so the `connect.twilio.message_configuration` lookup is `sudo()`d — that model is admin-only by design, and reading it unprivileged raised an `AccessError` the handler's own `except` swallowed, silently discarding the message while still answering 200 (so Twilio never retried) |
 | `send()` | **Implements abstract:** Send message via Twilio API. Dispatch guard: when `connect.settings._get_message_provider()` is not `'twilio'`, falls through to `super()` (co-installation with other messaging providers, e.g. `connect_bird`). |
-| `client_send()` | Low-level: `client.messages.create()` wrapper |
-| `action_retry()` | Delegate unless Twilio is selected. Run all receipt checks before retrying failed rows with the original caller ID. Account or service identifiers prevent a retry through another participating provider. |
+| `_twilio_send()` | One message POST with status callback. Template requests omit Body and MediaUrl. Save the initial provider status, SID, error and template arguments |
+| `action_retry()` | Delegate unless Twilio is selected. Recheck the original sender, account, channel and template before retrying failed or undelivered text and template messages. Account or service identifiers prevent a retry through another participating provider. |
 | `_owned_message_addresses()` | Add Twilio numbers and WhatsApp senders to the common direction fallback. |
 
 ---
+
+### Receipt processing and calling permissions (ADR-104)
+
+The two message routes accept MessageSid or SmsSid and MessageStatus or
+SmsStatus for the configured account. An atomic insert claims each account,
+SID and status. Replays produce no further chatter. A one-minute job reconciles
+early receipts and retires delivery metadata after seven days. Only read
+can advance delivered. Read, failed, undelivered and canceled are final.
+A new send creates a new ledger row. A template retry uses twilio_content_sid
+and twilio_content_variables. Incoming WhatsApp external IDs are stored
+separately. An opaque address never creates a phone contact.
+`action_twilio_reply()` preselects the original sender and address.
+
+Only the verified controller can register an interactive VOICE_CALL_REQUEST
+decision. The latest decision for account, business sender and customer
+determines twilio_call_permission on the message. An acceptance expires after
+seven days unless Twilio explicitly specifies a permanent grant. Both
+outbound WhatsApp calling paths require a valid grant. The permission and
+event models are admin-only. Webhook operations elevate internally.
+
+### Queues (ADR-105)
+
+A number or extension renders Enqueue with signed POST callbacks under
+`/twilio/webhook/queue/<queue_id>/`. The repeated `render_wait_app` keeps one
+entry per queue and caller SID. Only position one reserves a dial round.
+An after-commit callback creates SIP and browser legs linked to the parent
+by SID and to the entry by twilio_queue_entry_id. Ring all, round robin and
+longest idle use enabled agent endpoints. Known failed attempts can rotate
+on a later wait after the timeout. Uncertain POST results stop automatic retries.
+`answer/<entry_id>` reserves one leg. `bridge/<entry_id>` checks CallSid and
+DequeingCallSid before setting assigned_agent_id and cancelling other legs.
+`on_action` records QueueResult and QueueTime, including exits without a wait.
+Optional TwiML apps cover wait, pre-bridge and exit. Dial recording uses the
+standard recording callback. Admins manage both models. Group rules scope
+read-only member access via agents.user and queue_id.agents.user.
 
 ### 5. recording.py - `_inherit = 'connect.recording'`
 
@@ -327,7 +363,8 @@ extension) with Twilio SID, webhook URLs, sync and call routing.
 |-------|------|-------|
 | `phone_number` | Char | Required (no uniqueness constraint) |
 | `friendly_name` | Char | |
-| `destination` | Selection | `user`, `callflow`, `twiml` |
+| `destination` | Selection | `user`, `callflow`, `twiml`, `queue` |
+| `queue` | Many2one | `connect.twilio.queue` |
 | `callflow` | Many2one | `connect.twilio.callflow` |
 | `user` | Many2one | `connect.user` |
 | `twiml` | Many2one | `connect.twilio.twiml` |
@@ -425,7 +462,7 @@ full-width section (ADR-051).
 Extension routing — full standalone model (formerly `connect.exten`).
 `number` (required, `UNIQUE` within Twilio), `model`/`res_id` with the computed
 `dst` Reference (+inverse) pointing at `connect.user` /
-`connect.twilio.callflow` / `connect.twilio.twiml`, `dst_name`, TwiML preview.
+`connect.twilio.callflow` / `connect.twilio.twiml` / `connect.twilio.queue`, `dst_name`, TwiML preview.
 The dst-Reference mechanics are **duplicated** with
 `connect.freeswitch.exten`; fixes must be applied to both (ADR-031).
 Extension uniqueness is per provider — cross-provider uniqueness disappeared by
@@ -621,8 +658,7 @@ Twilio WhatsApp sender/business account management.
 | `action_sync()` | UI button wrapper around `sync()` |
 | `get_default_sender()` | Return an `ONLINE`, synchronized sender in user preference → global default → fallback order; unavailable preferences/defaults are skipped |
 | `send_whatsapp()` | Send WhatsApp message via Twilio API |
-| `chatter_post()` | Post WhatsApp message to partner chatter |
-| `update_message_status()` | Webhook: update message delivery status |
+| `send_whatsapp()` checks | Online sender, template scope and approval or a 24-hour conversation. Call requests require the conversation and enforce request frequency |
 | `_prepare_vals_from_api()` | Parse Twilio API response into field values |
 | `_get_twilio_urls()` | Compute webhook URLs |
 
@@ -647,8 +683,8 @@ All routes under `/twilio/webhook/` with Twilio request signature validation.
 | `/twilio/webhook/<string:model_name>/call_action/<int:record_id>` | POST | Model-specific `<Dial>` action callback → `model.on_call_action(record_id, kw)`; legacy model names still arriving from stale Twilio-side URLs are remapped via `LEGACY_CALL_ACTION_MODELS` (`connect.callflow` → `connect.twilio.callflow`) |
 | `/twilio/webhook/recordingstatus` | POST | Recording status callback → `connect.recording.on_recording_status()` |
 | `/twilio/webhook/vm_recordingstatus` | POST | Voicemail recording callback → `connect.call.on_vm_recording_status()` |
-| `/twilio/webhook/message` | POST | Incoming SMS/WhatsApp → `connect.message.receive()` |
-| `/twilio/webhook/message_status` | POST | Message delivery status → `connect.whatsapp_sender.update_message_status()` |
+| `/twilio/webhook/message` | POST | Incoming SMS/WhatsApp and receipts → `connect.message._receive_twilio()` |
+| `/twilio/webhook/message_status` | POST | Message delivery status → `connect.twilio.message.event._ingest()` |
 | `/twilio/webhook/outgoing_callerid` | POST | Caller ID validation status → `connect.twilio.outgoing_callerid.update_status()` |
 | `/twilio/webhook/number` | POST | Inbound call to a Twilio number → `connect.twilio.number.route_call()` |
 | `/twilio/webhook/twiml/<int:twiml_id>` | POST | TwiML app voice request → `connect.twilio.twiml.render()` |

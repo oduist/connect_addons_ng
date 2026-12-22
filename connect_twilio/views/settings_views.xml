@@ -27,7 +27,10 @@
                                     <field name="display_twilio_api_secret" string="API Key Secret" password="1"/>
                                     <field name="twilio_region" string="Region"/>
                                     <field name="twilio_edge" string="Edge"/>
+                                    <button colspan="2" name="action_twilio_preview" type="object"
+                                            string="Preview account" class="btn-secondary"/>
                                     <button colspan="2" name="sync" type="object"
+                                            confirm="Sync can replace Twilio webhook URLs and regional routing, and remove missing local records. Continue?"
                                             string="SYNC TWILIO ACCOUNT" class="btn btn-primary"/>
                                 </group>
                                 <group string="Balance">

@@ -70,7 +70,9 @@
                 <header>
                     <button name="action_submit_missing" type="object" string="Submit" class="btn btn-secondary" invisible="status != 'missing'"/>
                     <button name="action_fetch_approval_status" type="object" string="Fetch approval status" class="btn btn-secondary"/>
-                    <button name="action_approve" type="object" string="Approve" class="btn btn-primary" invisible="not (status == 'unsubmitted' or status == 'rejected')"/>
+                    <field name="is_call_request" invisible="1"/>
+                    <button name="action_approve" type="object" string="Create in Twilio" class="btn btn-primary" invisible="not is_call_request or sid"/>
+                    <button name="action_approve" type="object" string="Approve" class="btn btn-primary" invisible="is_call_request or not (status == 'unsubmitted' or status == 'rejected')"/>
                 </header>
                 <sheet>
                     <div class="oe_title">

@@ -17,9 +17,12 @@ user. Leave **From** empty to use your caller ID. If you change providers,
 review the sender again. A receipt linked
 to a Twilio account cannot be retried through Telnyx.
 
-Incoming SMS arrive on the
-`/twilio/webhook/message` route and are turned into `connect.message` records by
-`receive()`; delivery-status callbacks arrive on `/twilio/webhook/message_status`.
+Check the message card for the latest delivery status and any provider
+error. Queued means Twilio has accepted the request. A delivery receipt
+can arrive later. For **failed** or **undelivered** text or template messages,
+**Retry** starts a new send with the original account, sender, recipient and
+template variables. The original receipt stays in the ledger. An uncertain
+send should be checked in Twilio before you send another copy.
 
 ## WhatsApp
 
@@ -72,7 +75,20 @@ are posted to the partner's chatter and stored in the `connect.message` ledger.
 
 ### WhatsApp voice calls
 
-A WhatsApp sender with a **Voice Application** also carries WhatsApp calling.
+Open an incoming message and use **Reply via WhatsApp** to retain its business
+sender and recipient, including a business-scoped user ID when the telephone
+number is hidden. Ask for the international telephone number before calling.
+
+For business-initiated calls, configure the sender's **Voice Application**.
+An administrator can open **voice_call_request** and click **Create in Twilio**.
+This special template needs no Meta approval. Send it within 24 hours of an
+incoming message to that sender. Requests are limited to one per day and two
+in seven days. Check **WhatsApp calling** on the message card. A signed
+acceptance allows calls from that sender to that recipient for seven days
+or until revoked for a permanent grant. A rejection blocks further calls.
+Permission granted before installation must be obtained again if it was
+never recorded here. Availability also depends on Twilio and the country.
+See [WhatsApp Business Calling](https://www.twilio.com/docs/voice/whatsapp-business-calling).
 Users place one with the **WhatsApp Call** action next to any phone number
 (see [Making and Receiving Calls](../Core/user/calls.md)).
 

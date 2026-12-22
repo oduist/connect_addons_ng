@@ -5,7 +5,7 @@ from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 from markupsafe import escape
 
-from odoo import models, api, release
+from odoo import models, api, fields, release
 from odoo.exceptions import UserError
 
 from twilio.twiml.voice_response import VoiceResponse
@@ -25,6 +25,9 @@ TWILIO_LIVE_RECORDING_STATUSES = ('in-progress', 'processing', 'paused')
 
 class Channel(models.Model):
     _inherit = 'connect.channel'
+
+    twilio_queue_entry_id = fields.Many2one('connect.twilio.queue.entry', index=True, copy=False,
+                                            groups='connect.group_admin')
 
     @api.model
     def on_call_status(self, params):

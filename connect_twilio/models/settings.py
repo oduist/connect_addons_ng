@@ -6,6 +6,7 @@ from urllib.parse import urljoin, urlparse
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 from twilio.rest import Client
+from twilio.http.http_client import TwilioHttpClient
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
@@ -121,7 +122,15 @@ class Settings(models.Model):
             # below, so no caller-level model access check is needed here.
             account_sid = self.sudo().get_param("account_sid")
             auth_token = self.sudo().get_param("auth_token")
-            client = Client(account_sid, auth_token)
+            key = self.sudo().get_param("twilio_api_key")
+            secret = self.sudo().get_param("twilio_api_secret")
+            if not account_sid or not (auth_token or (key and secret)):
+                raise ValidationError("Configure the Account SID and an Auth Token or API key pair.")
+            # Keep existing account credentials for installations with a
+            # restricted Voice SDK key. Keys alone suffice for discovery.
+            username, password = (account_sid, auth_token) if auth_token else (key, secret)
+            client = Client(username, password, account_sid=account_sid,
+                            http_client=TwilioHttpClient(timeout=15))
             twilio_region = self.sudo().get_param("twilio_region")
             if twilio_region:
                 client.region = twilio_region
@@ -136,7 +145,42 @@ class Settings(models.Model):
             else:
                 raise
 
+    def action_twilio_preview(self):
+        """Read only the first page of each API, without invoking sync hooks."""
+        self.ensure_one()
+        self.check_access('write')
+        client = self.get_client()
+        probes = (
+            ('Numbers', lambda: client.incoming_phone_numbers),
+            ('TwiML Apps', lambda: client.applications),
+            ('SIP domains', lambda: client.sip.domains),
+            ('Caller IDs', lambda: client.outgoing_caller_ids),
+            ('Messaging Services', lambda: client.messaging.v1.services),
+            ('WhatsApp senders', lambda: client.messaging.v2.channels_senders),
+            ('Content templates', lambda: client.content.v1.contents),
+        )
+        lines = []
+        unavailable = False
+        for label, resource in probes:
+            try:
+                filters = {'channel': 'whatsapp'} if label == 'WhatsApp senders' else {}
+                items = resource().list(limit=51, page_size=51, **filters)
+                result = str(len(items)) if len(items) <= 50 else '50+'
+            except Exception as exc:
+                unavailable = True
+                result = 'Unavailable (%s)' % (getattr(exc, 'code', None) or type(exc).__name__)
+            lines.append('%s — %s' % (label, result))
+        if not self.sudo().auth_token:
+            lines.append('Add the account Auth Token to verify webhooks before syncing.')
+            unavailable = True
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'title': 'Twilio account preview (read only)',
+            'message': ' · '.join(lines), 'sticky': True,
+            'type': 'warning' if unavailable else 'success',
+        }}
+
     def sync(self):
+        self.check_access('write')
         if not (
             self.sudo().get_param("account_sid")
             and self.sudo().get_param("auth_token")
@@ -184,6 +228,8 @@ class Settings(models.Model):
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, **kwargs)
         number = strip_number(number)
+        if whatsapp_call and not re.fullmatch(r'[1-9][0-9]{6,14}', number or ''):
+            raise ValidationError('WhatsApp calling requires an international phone number.')
         if len(number) > MAX_EXTEN_LEN:
             number = "+{}".format(number)
         client = self.get_client()
@@ -236,7 +282,7 @@ class Settings(models.Model):
         status_url = urljoin(
             api_url, "twilio/webhook/callstatus#e={}".format(edge)
         )
-        if exten:
+        if exten and not whatsapp_call:
             # An extension-less caller must still present an identity: an
             # empty caller ID makes Twilio substitute an arbitrary number.
             callerId = user.connect_user.twilio_caller_id()
@@ -256,6 +302,7 @@ class Settings(models.Model):
                     raise ValidationError(
                         "You must configure a WhatsApp sender!"
                     )
+                self.env['connect.twilio.whatsapp.permission']._require_grant(caller_number, number)
                 callerId = "whatsapp:{}".format(caller_number)
                 twiml = """<?xml version="1.0" encoding="UTF-8"?>
 <Response>

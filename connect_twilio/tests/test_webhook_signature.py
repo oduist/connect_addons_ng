@@ -74,3 +74,25 @@ class TestWebhookSignature(HttpCase):
         )
 
         self.assertIn('Invalid Twilio request', response.text)
+
+    def test_signed_queue_and_call_permission(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('account_sid', 'ACtest')
+        queue = self.env['connect.twilio.queue'].create({'name': 'Signed queue'})
+
+        def post(path, data):
+            url = self.base_url() + '/twilio/webhook/' + path
+            signature = RequestValidator(AUTH_TOKEN).compute_signature(url.replace('http:', 'https:'), data)
+            return self.url_open(url, data=data, headers={'X-Twilio-Signature': signature})
+
+        path = 'queue/%s/render_wait_app' % queue.id
+        data = dict(PAYLOAD, AccountSid='ACtest', QueuePosition='2')
+        self.assertIn('Pause', post(path, data).text)
+        self.assertEqual(post(path, dict(data, AccountSid='ACother')).status_code, 403)
+        self.assertEqual(self.url_open('/twilio/webhook/' + path, data=data).status_code, 403)
+        reply = {'AccountSid': 'ACtest', 'From': 'whatsapp:+12025550129', 'To': 'whatsapp:+12025550128',
+                 'MessageSid': 'SMsigned', 'SmsStatus': 'received', 'Body': 'VOICE_CALL_REQUEST',
+                 'ButtonPayload': 'ACCEPTED', 'CallPermissionIsPermanent': 'true'}
+        self.assertEqual(post('message', reply).status_code, 200)
+        grants = self.env['connect.twilio.whatsapp.permission']
+        self.assertEqual(grants._state('ACtest', '+12025550128', '+12025550129'), 'accepted')

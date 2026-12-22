@@ -23,8 +23,10 @@ class Number(models.Model):
     destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
+        ('queue', 'Queue'),
         ('twiml', 'TwiML'),
     ], ondelete='set null')
+    queue = fields.Many2one('connect.twilio.queue', ondelete='set null')
     callflow = fields.Many2one('connect.twilio.callflow', ondelete='set null')
     user = fields.Many2one('connect.user', ondelete='set null')
     is_ignored = fields.Boolean('Ignored')
@@ -113,7 +115,7 @@ class Number(models.Model):
 
     def write(self, vals):
         if 'destination' in vals:
-            for field in ['user', 'callflow', 'twiml']:
+            for field in ['user', 'callflow', 'twiml', 'queue']:
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
@@ -204,6 +206,8 @@ class Number(models.Model):
         self.ensure_one()
         if self.destination == 'twiml' and self.twiml:
             return self.twiml.render(request)
+        elif self.destination == 'queue' and self.queue:
+            return self.queue.render(request)
         elif self.destination == 'user' and self.user:
             return self.user.render(request)
         elif self.destination == 'callflow' and self.callflow:

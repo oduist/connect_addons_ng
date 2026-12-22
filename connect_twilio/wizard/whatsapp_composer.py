@@ -17,7 +17,7 @@ class ConnectWhatsappComposer(models.TransientModel):
     )
     phone = fields.Char(string='To', required=True)
     content_template_id = fields.Many2one('connect.message_content_template', string='Template',
-                                          domain="[('status', '=', 'approved')]")
+                                          domain="[('sid', '!=', False), '|', ('status', '=', 'approved'), ('is_call_request', '=', True)]")
     content_variables = fields.Text(string='Content Variables (JSON)')
     body = fields.Text(string='Message')
 
@@ -25,18 +25,18 @@ class ConnectWhatsappComposer(models.TransientModel):
     def default_get(self, fields_list):
         vals = super().default_get(fields_list)
         ctx = dict(self.env.context or {})
-        res_model = ctx.get('active_model') or ctx.get('default_res_model')
-        res_id = ctx.get('active_id') or ctx.get('default_res_id')
+        res_model = ctx.get('default_res_model', ctx.get('active_model'))
+        res_id = ctx.get('default_res_id', ctx.get('active_id'))
         vals.update({'res_model': res_model, 'res_id': res_id})
         sender = self.env['connect.whatsapp_sender'].get_default_sender(self.env.user)
-        if sender:
+        if sender and not vals.get('whatsapp_sender_id'):
             vals['whatsapp_sender_id'] = sender.id
         phone = ctx.get('default_phone')
         try:
             if not phone and res_model and res_id and res_model in self.env:
                 rec = self.env[res_model].browse(res_id)
                 phone = rec.phone_sanitized
-            if phone:
+            if phone and not ('.' in phone and not phone.startswith('+')):
                 phone = self.env['res.partner']._phone_format(number=phone)
         except Exception:
             pass
@@ -108,7 +108,9 @@ class ConnectWhatsappComposer(models.TransientModel):
             raise ValidationError('Message body is required')
         kwargs = {}
         body_to_send = self.body
-        if self.content_template_id and self.content_template_id.sid:
+        if self.content_template_id and not self.content_template_id.sid:
+            raise ValidationError('Create the template in Twilio before sending.')
+        if self.content_template_id:
             kwargs['content_sid'] = self.content_template_id.sid
             json_text = (self.content_variables or '').strip()
             if not json_text:
