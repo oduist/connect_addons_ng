@@ -27,6 +27,7 @@ class ChannelInfo:
     recording_path: str = ""
     hung_up: bool = False
     local_control: str = ""
+    local_root: str = ""
 
 
 class CallState:
@@ -133,8 +134,14 @@ class CallState:
             elif not self.get(uid):
                 return None
             return dict(event, Linkedid=uid)
-        if linked in self._local_roots:
-            return dict(event, Linkedid=self._local_roots[linked])
+        # Asterisk can hang up the dialplan leg before the SIP channel.
+        # Keep the association on the child until its own final event.
+        if name == "Newchannel" and uid and linked in self._local_roots:
+            info = self._channels.setdefault(uid, ChannelInfo(uid))
+            info.local_root = self._local_roots[linked]
+        info = self.get(uid)
+        if info and info.local_root:
+            return dict(event, Linkedid=info.local_root)
         return event
 
     def evict_stale(self) -> int:

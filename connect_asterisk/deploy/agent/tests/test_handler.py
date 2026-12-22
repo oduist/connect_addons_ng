@@ -61,11 +61,12 @@ def test_managed_local_pair_keeps_recording_owner_across_restart(tmp_path):
     handler.handle(dict(peer, Event="NewCallerid", CallerIDNum="+15550101001"))
     handler.handle(dict(dial, Event="Newstate", ChannelStateDesc="Up"))
     handler.handle(dict(control, Event="Hangup"))
+    handler.handle(dict(dial, Event="Hangup"))
+    handler = AMIHandler(odoo, CallState(path=path), uploader, managed=True)
     handler.handle(dict(peer, Event="Hangup"))
     handler.handle(dict(dial, Event="Hangup"))
-    handler.handle(dict(dial, Event="Hangup"))
     events = [c.args[0] for c in odoo.enqueue_event.call_args_list]
-    assert [e["Uniqueid"] for e in events] == ["dial", "dial", "dial", "sip", "dial", "sip", "dial"]
+    assert [e["Uniqueid"] for e in events] == ["dial", "dial", "dial", "sip", "dial", "dial", "sip"]
     assert all(e["Linkedid"] == "dial" for e in events)
     assert events[2]["CallerIDNum"] == "+15550101002"
     uploader.schedule.assert_called_once_with("dial", "/var/spool/asterisk/monitor/dial.wav")
