@@ -1,6 +1,74 @@
 # Реализация плана Twilio
 
-[Исходный аудит](2026-12-22-twilio-api.md) и [реестр](2026-12-22-twilio-api.csv) относятся к коммиту `a0b5c0e9`. Здесь учитываем, какие операции можно выполнить через Odoo после каждого изменения. Считаем разные operationId отдельно. Наличие операции в коде не гарантирует доступность в каждом регионе, поддержку всех параметров и успешную проверку в сети оператора.
+[Исходный аудит](2026-12-22-twilio-api.md) и [реестр](2026-12-22-twilio-api.csv) относятся к коммиту `a0b5c0e9`. Здесь учитываем, какие операции можно выполнить через Odoo после каждого изменения. Считаем пары спецификация и operationId. Наличие операции в коде не гарантирует доступность в каждом регионе, поддержку всех параметров и успешную проверку в сети оператора.
+
+## Сводка для ревью · 19.0.2.22.0
+
+В тестах Odoo подтверждены **134 из 294 основных операций**. Это 65 из 191 для Voice и 69 из 103 для Messaging. В исходном коде были найдены 32 и 8 соответственно. Все 40 прежних вызовов воспроизводятся. Из 54 операций, появившихся при сравнении схем 2024 и 2026 годов, тесты покрыли 16 из Messaging. Изменение схемы само по себе не датирует запуск функции.
+
+| Этап | До изменений | Ответ SDK 2xx | В реестре | Без подтверждения |
+|---|---:|---:|---:|---:|
+| V1 · Вызовы и приложения | 8 | 17 | 17 | 0 |
+| V2 · Очереди и конференции | 0 | 20 | 20 | 0 |
+| M1 · Сообщения и медиа | 1 | 9 | 9 | 0 |
+| M2 · Сервисы, отправители и домены | 0 | 40 | 40 | 0 |
+| M3 · WhatsApp, RCS и Content | 7 | 20 | 20 | 0 |
+| V3 · Записи, транскрипции и Insights | 4 | 4 | 65 | 61 |
+| N · SIP и номера в основном контуре | 20 | 24 | 81 | 57 |
+| M4 · Согласия и защита | 0 | 0 | 34 | 34 |
+| R · Потоковое аудио | 0 | 0 | 6 | 6 |
+| P · Платежи | 0 | 0 | 2 | 2 |
+| **Voice и Messaging** | **40** | **134** | **294** | **160** |
+| Смежные продукты | 8 | 14 | 493 | 479 |
+| Дополнение Bulk Messaging | 0 | 0 | 20 | 20 |
+
+[Реестр доказательств](2026-12-22-twilio-evidence.csv) фиксирует пары спецификация + operationId, выполненные методы, тесты, переданные поля, HTTP-коды и SDK. В разных версиях схем встречаются одинаковые operationId. Сравнение по одному имени теряет операции. Успехом считаем ответ 2xx тестового HTTP-обработчика при вызове из рабочего кода через Twilio Python SDK 9.14.1. Такой ответ может подтверждать только приём запроса. Для доставки, записи разговора или регистрации нужны отдельные последующие события. **Сетевые испытания в эту метрику не входят.**
+
+### Глубина и доступность
+
+- В 45 из 134 проверенных основных операций схема задаёт поля тела. Зафиксировано 176 из 323 пар «операция и поле тела» и 45 из 159 параметров строки запроса, включая пагинацию. Учитываются имена верхнего уровня по всем успешным сценариям. Одновременная передача всех полей часто невозможна. Отдельно проверять сочетания, вложенные типы, ответ и бизнес-результат.
+- [CreateCall](https://www.twilio.com/docs/voice/api/call-resource) использует 12 из 39 полей с учётом очередей и конференций, обычная ветка вызова передаёт меньше. AMD через TwiML и Participants не засчитывается в параметры CreateCall. [CreateMessage](https://www.twilio.com/docs/messaging/api/message-resource) использует 13 из 26 полей, [CreateParticipant](https://www.twilio.com/docs/voice/api/conference-participant-resource) — 17 из 60.
+- В [карте справочника](2026-12-22-twilio-resources.csv) 250 операций сопоставлены с HTTP-маршрутом или примером в документации. У 44 есть только обзор семейства и точный контракт из OpenAPI. В 82 строках есть объявление GA для продукта или сценария, в 31 отмечена Public Beta по документации или анонсу, в шести указан вариант Client с Private Beta, в одной Pilot, в восьми устаревшие ресурсы. Для 166 статус нужно уточнять. Нельзя приравнивать анонс GA продукта к доступу ко всем его операциям или считать долю GA от 294. Два старых вызова Notifications учтены в V1, отключены по умолчанию и отделены от Monitor Alerts.
+- Проверить [регион](https://www.twilio.com/docs/global-infrastructure/regional-product-and-feature-availability) и [доступность функций SMS в IE1](https://www.twilio.com/docs/global-infrastructure/messaging-eu-feature-availability). [Настройка сервиса](https://www.twilio.com/docs/messaging/api/service-resource) остаётся Public Beta, отправка через готовый сервис имеет статус GA. Для [Client Configurations](https://www.twilio.com/docs/voice/api/clientconfiguration-resource) нужен отдельный допуск.
+- Приоритет для V3 — сверка записей и доступ к аудио. [Автоматическая транскрипция](https://www.twilio.com/docs/configurations/batch-transcriptions) ограничена для внешнего хранилища и шифрования. [Отдельное задание](https://www.twilio.com/docs/voice/api/batch-transcription-resource) с mediaUrl требует проверки прав на передачу аудио и срока ссылки. Перед массовыми отправками нужны M4 и проверка отмены уже запланированных сообщений при отзыве согласия.
+
+**Отдельно от 807 строк.** Не прибавляем к исходному знаменателю загрузку бинарных [медиа сообщений](https://www.twilio.com/docs/messaging/api/media-resource) и [аудио записей](https://www.twilio.com/docs/voice/api/recording), наблюдения Monitor, TwiML, вебхуки и браузерный SDK. Для следующего снимка также проверить списки [Recording](https://www.twilio.com/docs/configurations/recording-configuration-resource), [Transcription](https://www.twilio.com/docs/configurations/transcription-configuration-resource) и Client, сброс Client Default и [шесть методов Redaction Configurations](https://www.twilio.com/docs/configurations/redaction/redaction-configuration-resource). В выбранных схемах нет для них отдельных operationId.
+
+### Воспроизводимая проверка
+
+Запуск из корня репозитория. Первая команда работает на стандартной библиотеке Python без Odoo. Для экспорта нужны оригинальные JSON-файлы [снимка Twilio 2.12.1](https://github.com/twilio/twilio-oai/tree/a3e114330c3a24cf88118553ce9d4c69b7c0b67c/spec/json) в каталоге `OAI`.
+
+```sh
+python3 tools/check_twilio_coverage.py
+python3 tools/check_twilio_coverage.py --openapi-dir "$OAI" --export /tmp/twilio-coverage.csv
+```
+
+Для динамической сверки использовать отдельную базу Odoo 19 с установленными `connect_twilio` и `connect_twilio_crm`, путём к модулям и тестовыми данными. Полный журнал остаётся локальным. Обёртка блокирует внешние HTTP-запросы через requests к Twilio и добавляет только имена методов, тестов, полей, коды ответа и версию SDK. В реестре нет адресов запросов, заголовков, идентификаторов клиентов и значений полей.
+
+```sh
+python3 tools/trace_twilio_tests.py -d "$TEST_DB" --without-demo -u connect_twilio,connect_twilio_crm \
+  --test-tags /connect_twilio,/connect_twilio_crm --stop-after-init >/tmp/twilio-tests.log 2>&1
+python3 tools/check_twilio_coverage.py --openapi-dir "$OAI" --trace-log /tmp/twilio-tests.log
+```
+
+Проверяются контрольные суммы исходного CSV и 30 файлов схем, 787 методов, хостов и путей, наличие символов Python, успешные HTTP-коды, имена полей и отсутствие пропавших операций. Для 20 строк Bulk Messaging источником служат ссылки на продуктовый справочник. Когда тесты изменены намеренно, добавить `--update` к последней команде и проверить разницу в реестре. Неполный прогон не должен заменять принятый снимок.
+
+### Порядок ревью и приёмка
+
+Сначала смотреть изменения в основании цепочки. Каждый черновик сравнивается с предыдущим, до объединения проверять всю цепочку на соответствующей версии Odoo.
+
+| Область | Черновики в порядке зависимостей |
+|---|---|
+| Журнал, WhatsApp, перенос EE и исходящие звонки | [#280](https://github.com/oduist/connect_addons_ng/pull/280), [#283](https://github.com/oduist/connect_addons_ng/pull/283), [#284](https://github.com/oduist/connect_addons_ng/pull/284) |
+| Очереди, конференции и файлы | [#285](https://github.com/oduist/connect_addons_ng/pull/285), [#286](https://github.com/oduist/connect_addons_ng/pull/286), [#287](https://github.com/oduist/connect_addons_ng/pull/287) |
+| Адреса WhatsApp, синхронизация, гонки событий и тесты SDK | [#291](https://github.com/oduist/connect_addons_ng/pull/291), [#292](https://github.com/oduist/connect_addons_ng/pull/292), [#293](https://github.com/oduist/connect_addons_ng/pull/293), [#294](https://github.com/oduist/connect_addons_ng/pull/294), [#295](https://github.com/oduist/connect_addons_ng/pull/295) |
+| M2 · Сервисы, пул и ссылки | [#296](https://github.com/oduist/connect_addons_ng/pull/296), [#297](https://github.com/oduist/connect_addons_ng/pull/297) |
+| M3 · Шаблоны, регистрации и RCS | [#298](https://github.com/oduist/connect_addons_ng/pull/298), [#299](https://github.com/oduist/connect_addons_ng/pull/299), [#300](https://github.com/oduist/connect_addons_ng/pull/300) |
+| S3 · Контролируемая смена учётных данных | [#301](https://github.com/oduist/connect_addons_ng/pull/301) |
+
+На Odoo 19 проверены заполненная база и отдельная установка, в том числе совместная работа с CRM, Asterisk, Book, Telnyx и ElevenLabs в разных наборах. На отдельном стенде Odoo 18 проверены те же исходники Python без публикации бэкпорта. Обновление с 19.0.2.5.4 прошло без запроса в Twilio, сохранены приложение, номер, домен, маршрут CRM, история и старая привязка S3. В тестах с раздельными транзакциями проверены доставка до фиксации отправки, повтор SQL-транзакции, одновременные ответы и выход клиента во время дозвона.
+
+До запуска в рабочем аккаунте нужны согласованные тестовые адресаты и лимит, внешний HTTPS, проверка линии через SIP и браузер, слышимости при консультации, реальной доставки SMS/MMS, WhatsApp и RCS с резервной доставкой, доступа к файлам и тарифов. Для S3 нужен отдельный тест записи после выбора нового SID в Console. На стенде применялись искусственные данные и имитация ответов оператора.
 
 ## V1 · Calls и TwiML Applications · 19.0.2.7.0–2.8.0
 

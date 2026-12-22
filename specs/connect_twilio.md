@@ -906,13 +906,16 @@ All routes under `/twilio/webhook/` with Twilio request signature validation.
 |-------|--------|-------------|
 | `/twilio/webhook/amd` | POST | Signed, account-bound asynchronous Number AMD result |
 | `/twilio/webhook/callflow/<flow_id>/manager` | POST | Signed, account-bound IVR continuation after manager dial |
+| `/twilio/webhook/link_event` | POST | Signed link preview or click JSON. Does not change delivery or feedback. |
+| `/twilio/webhook/queue/<queue_id>/<action>[/<entry_id>]` | POST | Queue wait, exit and member callbacks for a verified queue and caller. |
+| `/twilio/webhook/conference/<room_id>/<action>[/<leg_id>]` | POST | Conference event, leg and recording callbacks. |
 | `/twilio/webhook/voice_message` | POST | Verified raw JSON acknowledgement of an active browser note |
 | `/twilio/webhook/callstatus` | POST | Call status callback → `connect.call.on_call_status()` |
 | `/twilio/webhook/callaction` | POST | Call action callback → `connect.call.on_call_action()` |
 | `/twilio/webhook/<string:model_name>/call_action/<int:record_id>` | POST | Model-specific `<Dial>` action callback → `model.on_call_action(record_id, kw)`; legacy model names still arriving from stale Twilio-side URLs are remapped via `LEGACY_CALL_ACTION_MODELS` (`connect.callflow` → `connect.twilio.callflow`) |
 | `/twilio/webhook/recordingstatus` | POST | Recording status callback → `connect.recording.on_recording_status()` |
 | `/twilio/webhook/vm_recordingstatus` | POST | Voicemail recording callback → `connect.call.on_vm_recording_status()` |
-| `/twilio/webhook/message` | POST | Incoming SMS/WhatsApp and receipts → `connect.message._receive_twilio()` |
+| `/twilio/webhook/message` | POST | Incoming SMS, MMS, WhatsApp, RCS and receipts → `connect.message._receive_twilio()` |
 | `/twilio/webhook/message_status` | POST | Message delivery status → `connect.twilio.message.event._ingest()` |
 | `/twilio/webhook/outgoing_callerid` | POST | Caller ID validation status → `connect.twilio.outgoing_callerid.update_status()` |
 | `/twilio/webhook/number` | POST | Inbound call to a Twilio number → `connect.twilio.number.route_call()` |
@@ -942,6 +945,11 @@ configured separately in Twilio. See [ADR-110](decisions/110-twilio-account-sync
 |-------|------|-------|
 | `outgoing_callerid` | Selection | Readable numbers for the current messaging provider, checked again before sending |
 | `twilio_can_send_sms` | Boolean | Computed per user to show the labeled From group only for the chosen transport |
+| `twilio_service_label`, `twilio_auto_sender` | Char, Boolean | Show the current company's service and whether the pool supplies the sender. |
+| `twilio_send_at`, `twilio_feedback`, `twilio_shorten_urls` | Datetime, Boolean | Schedule, request explicit conversion feedback, or enable verified short links where supported. |
+| `twilio_upload_ids` | Many2many | Odoo attachments to stage for this message. |
+| `twilio_use_rcs`, `twilio_rcs_template_id`, `twilio_rcs_variables` | Boolean, Many2one, Text | Explicit opt-in to immediate RCS and optional Content with operator-supplied variables. |
+| `twilio_rcs_preview`, `twilio_rcs_alternatives` | Text | Primary and fallback previews. The initial text survives a change back to SMS. |
 
 **Methods:**
 
@@ -957,10 +965,12 @@ WhatsApp message sending wizard. Uses `whatsapp_sender.send_whatsapp()` to send 
 | Field | Type | Notes |
 |-------|------|-------|
 | `whatsapp_sender_id` | Many2one | `connect.whatsapp_sender` |
-| `phone` | Char | Recipient; rendered with `widget="phone"` |
+| `phone` | Char | E.164 recipient or WhatsApp user identifier, without a phone dial action |
 | `body` | Text | |
 | `content_template_id` | Many2one | `connect.message_content_template` |
 | `content_variables` | Text | Template variables as JSON |
+| `twilio_service_label`, `twilio_request` | Char, Boolean | Selected service and exclusive contact or calling request. |
+| `twilio_send_at`, `twilio_shorten_urls`, `twilio_upload_ids` | Datetime, Boolean, Many2many | Schedule eligible templates, shorten free-text URLs or upload one eligible in-window attachment. |
 
 ---
 
@@ -984,7 +994,11 @@ Uses core `group_webhook` for webhook access to Twilio-created records.
 | `connect.twilio.message_configuration` | - | Full | - |
 | `connect.twilio.queue` | Read assigned | Full | Internal only |
 | `connect.twilio.queue.entry` | Read for assigned queues | Full | Internal only |
+| `connect.twilio.conference` | Read while participating in an active conference | Full | Internal only |
 | `connect.twilio.message.event` | - | Full | Internal only |
+| `connect.twilio.message.media` | - | Full | Internal only |
+| `connect.twilio.messaging.service` | - | Full | - |
+| `connect.twilio.messaging.sender` | - | Full | - |
 | `connect.twilio.whatsapp.permission` | - | Full | Internal only |
 | `connect.twilio.twiml` | Read | Full | Read |
 | `connect.twilio.domain` | Read | Full | Read |
