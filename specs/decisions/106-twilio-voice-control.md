@@ -61,3 +61,15 @@ older, unbound Twilio channels while they finish. Never jump to a
 different account while following parent relationships. Reuse an accepted
 recording start or transfer on an Odoo transaction retry. A missing
 acknowledgment must be checked before the operator tries again.
+
+## Ordinary recording completion and voicemail
+
+Accept callbacks only as the webhook principal. Use the current account and
+the provider snapshot for the call, recording and audio location. A submitted
+RecordingUrl or duration cannot direct the authenticated player. Process
+completed recordings only. Pin the account on the recording and use a
+nullable (account, SID) key on the shared ledger to serialize duplicate
+deliveries without imposing a constraint on other providers or rewriting
+historical rows. Keep legacy rows on their original call. A previously saved
+row and a recording from another account cannot be relinked by a callback.
+Conference callbacks still use their own conference identity (ADR-108).

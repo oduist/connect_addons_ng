@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import json
+from odoo.exceptions import UserError
 from odoo.http import request, Controller, route
 from twilio.request_validator import RequestValidator
 
@@ -205,8 +206,16 @@ class ConnectTwilioController(Controller):
         if not self.check_signature():
             return self._reject()
         call = request.env['connect.call'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = call.on_vm_recording_status(kw)
-        return f'{res}'
+        return self._recording_completion(call.on_vm_recording_status)
+
+    @staticmethod
+    def _recording_completion(handler):
+        try:
+            with request.env.cr.savepoint():
+                handler(request.httprequest.form.to_dict())
+        except UserError:
+            return request.make_response('Recording unavailable', status=503)
+        return 'OK'
 
     # Old model names may still arrive from in-flight calls or stale voice
     # URLs cached on the Twilio side after the provider-separation rename.
@@ -230,8 +239,7 @@ class ConnectTwilioController(Controller):
         if not self.check_signature():
             return self._reject()
         recording = request.env['connect.recording'].with_user(request.env.ref("connect.user_connect_webhook"))
-        res = recording.on_recording_status(request.httprequest.form.to_dict())
-        return f'{res}'
+        return self._recording_completion(recording.on_recording_status)
 
     @route('/twilio/webhook/callaction', methods=['POST'], type='http', auth='public', csrf=False)
     def call_action_webhook(self, **kw):

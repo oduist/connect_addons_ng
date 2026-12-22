@@ -342,3 +342,36 @@ class TestWebhookSignature(HttpCase):
         self.assertEqual(result.status_code, 400)
         self.assertIn('Invalid SDK acknowledgement', result.text)
         self.assertEqual(self.url_open(url, data=body + ' ', headers=headers).status_code, 403)
+
+    def test_voicemail_reads_verified_audio_only(self):
+        from unittest.mock import patch
+        from twilio.rest import Client
+        from .common import response
+
+        account = 'AC' + '1' * 32
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('account_sid', account)
+        call = self.env['connect.call'].create({'caller': '+12025550129', 'called': '+12025550128'})
+        leg = 'CA' + '1' * 32
+        self.env['connect.channel'].create({'sid': leg, 'call': call.id, 'twilio_account_sid': account})
+        sid = 'RE' + 'e' * 32
+        url = self.base_url() + '/twilio/webhook/vm_recordingstatus'
+        form = dict(AccountSid=account, CallSid=leg, RecordingSid=sid, RecordingStatus='completed',
+                    RecordingUrl='https://invalid.example/file', RecordingDuration='123')
+        signature = RequestValidator(AUTH_TOKEN).compute_signature(url.replace('http:', 'https:'), form)
+        source = 'https://api.twilio.com/2010-04-01/Accounts/%s/Recordings/%s' % (account, sid)
+        row = dict(account_sid=account, sid=sid, call_sid=leg, source='RecordVerb',
+                   media_url=source, duration='31', status='completed')
+        client = Client(account, 'fixture')
+        with patch.object(type(settings), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', side_effect=[
+                    TimeoutError('private'), response(dict(row, source='DialVerb')), response(row)]) as http:
+            self.assertEqual(self.url_open(url, data=form).status_code, 403)
+            http.assert_not_called()
+            for code, expected in ((503, False), (200, False), (200, source)):
+                reply = self.url_open(url, data=form, headers={'X-Twilio-Signature': signature})
+                self.assertEqual(reply.status_code, code)
+                self.assertNotIn('private', reply.text)
+                call.invalidate_recordset()
+                self.assertEqual(call.voicemail_url, expected)
+        self.assertEqual(call.voicemail_duration, 31)

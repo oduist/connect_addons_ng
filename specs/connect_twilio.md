@@ -1348,3 +1348,15 @@ reuse the existing SID. SMS stays on SMS unless WhatsApp is explicitly
 requested. Imported senders, templates, numbers, SIP domains and caller IDs
 carry their owning `twilio_account_sid`. Legacy rows remain usable until
 an explicit review binds them.
+
+### Ordinary recording callbacks
+
+The webhook user passes signed form data to the private
+`connect.recording._twilio_completion`. Completed events fetch the recording
+by SID. A matching parent is allowed on the same ledger call.
+The SDK response supplies the audio URL and duration. An unknown binding or
+an unavailable recording returns HTTP 503. The account field
+`connect.recording.twilio_account_sid` is admin-only. Its unique key with
+`sid` applies to new Twilio recordings and preserves legacy rows with a null
+account. Manual sync requires Connect Admin. Voicemail accepts only
+`RecordVerb`. See ADR-106.

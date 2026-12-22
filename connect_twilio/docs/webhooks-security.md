@@ -128,3 +128,13 @@ For Voice SDK acknowledgements, preserve the original JSON body and the
 before decoding the message. An active browser subscription and the
 current note identifier are required. Disabling request verification
 disables this route. See [Voice SDK Call Message Events](https://www.twilio.com/docs/voice/sdks/call-message-events).
+
+## Recording and voicemail delivery
+
+For a completed call, Connect checks the audio against the active account
+and call in the Recording API. Only a recording made by the Record verb
+can become voicemail. The audio address and duration come from the API.
+Keep read access to recordings enabled for the account credential. When the call
+or audio is not yet available the endpoint returns HTTP 503. Check the call
+history and replay the missing callback after recovery. Repeated deliveries
+of a completed recording do not create extra copies.

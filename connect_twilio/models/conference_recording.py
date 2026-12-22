@@ -1,11 +1,9 @@
 """Reconcile room recordings without treating the first agent as their owner."""
 
-from urllib.parse import urlsplit
-
 from odoo import fields, models
 from odoo.exceptions import AccessError, UserError
 
-from . import s3_utils
+from .recording import recording_location
 from .conference import ADMIN
 from .twilio_api import reload_form, request, require_admin, valid_sid
 from .voice_history import _utc
@@ -57,16 +55,9 @@ class ConferenceRecording(models.Model):
 
     def _recording_data(self, row):
         self._check_recording(row)
-        settings = self.env['connect.settings'].sudo()
-        url = row.media_url or ''
-        host = urlsplit(url)
-        trusted = (host.hostname or '').endswith('.twilio.com')
-        bucket = (host.hostname or '').endswith('.amazonaws.com') and settings.get_param('s3_recordings_enabled')
-        if url and (host.scheme != 'https' or host.username is not None
-                    or not (trusted or (bucket and s3_utils.is_s3_media_url(
-                        url, settings.get_param('aws_s3_bucket_name'))))):
-            raise UserError('The recording is outside Twilio and the configured storage bucket.')
+        url = recording_location(self.env, row.media_url)
         return {
+            'twilio_account_sid': self.account_sid,
             'call': self.call_id.id, 'channel': self.customer_id.id, 'call_sid': self.customer_id.sid,
             'sid': row.sid, 'status': row.status, 'source': 'Conference', 'media_url': url,
             'duration': int(row.duration or 0), 'partner': self.call_id.partner.id,
