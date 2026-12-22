@@ -192,7 +192,7 @@ class Booking(models.Model):
             ('reference_unique', 'UNIQUE(reference)', 'Booking reference already in use.'),
         ]
 
-    @api.depends('start_at', 'proposed_at', 'schedule_id.calendar_id.tz')
+    @api.depends('start_at', 'proposed_at', 'schedule_id.tz')
     @api.depends_context('lang')
     def _compute_service_time(self):
         for booking in self:

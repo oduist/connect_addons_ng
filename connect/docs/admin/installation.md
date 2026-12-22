@@ -11,7 +11,7 @@ Use your provider’s guide to check the account and equipment you need.
 | Your setup | Provider guides |
 | --- | --- |
 | Cloud calling and messaging | [Telnyx](../../Telnyx/admin/telnyx-setup.md), [Twilio](../../Twilio/configuration.md), [Infobip](../../Infobip/admin/infobip-setup.md), [Vonage](../../Vonage/admin/vonage-setup.md) |
-| Calls through your desk phone or mobile | [8x8](../../8x8/admin/8x8-setup.md), [Bird](../../Bird/admin/bird-setup.md) |
+| Calls through your desk phone or mobile | [Bird](../../Bird/admin/bird-setup.md) |
 | An existing phone system | [Asterisk](../../Asterisk/admin/asterisk-setup.md), [3CX](../../3CX/admin/3cx-setup.md) |
 | Self-hosted telephony or video | [FreeSWITCH](../../FreeSWITCH/admin/freeswitch-setup.md), [LiveKit](../../LiveKit/admin/livekit-setup.md) |
 

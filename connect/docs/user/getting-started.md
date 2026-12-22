@@ -12,7 +12,7 @@ For a first test, choose a colleague who can answer.
 | What happens | What to do |
 | --- | --- |
 | A phone opens in Odoo | Allow microphone access if prompted. Use your headset or computer audio. |
-| Your desk phone or mobile rings | Pick up first. Services such as 8x8 and Bird then dial your colleague. |
+| Your desk phone or mobile rings | Pick up first. Bird then dials your colleague. |
 | The 3CX Web Client opens | Sign in if prompted and complete the call in 3CX. |
 
 ## Dial without a contact
