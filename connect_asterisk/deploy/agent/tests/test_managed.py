@@ -20,7 +20,7 @@ def sample(revision=1):
             dict(login="web", transport="webrtc", password="web-pass")]),
         dict(number="700", kind="queue", members=["101"])],
         trunks=[dict(id=3, host="example.org", register=True,
-                     login="login", password="provider-pass")],
+                     login="login", login_from=True, password="provider-pass")],
         routes=[dict(direction="in", trunk=3, match="555", target="700",
                      closed="101", windows=[[1234, 5678]]),
                 dict(direction="out", trunk=3, match="99", strip=2)])
@@ -31,6 +31,7 @@ def test_managed_files(tmp_path):
     sip = (tmp_path / 'pjsip.conf').read_text()
     plan = (tmp_path / 'extensions.conf').read_text()
     assert "client_uri=sip:login@example.org:5060" in sip
+    assert "from_user=login" in sip and "send_pai=yes" in sip
     assert "webrtc=yes" in sip
     assert "PJSIP/desk&PJSIP/web" in plan
     assert "provider-3" in plan

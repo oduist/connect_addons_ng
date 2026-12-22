@@ -54,7 +54,9 @@ Click-to-call from a desk phone and status checks require the reverse path.
    timeout sends the call to **No answer**. A missing fallback ends the call.
 5. Add a provider with a unique source host. Use a static IP peer or set
    login and password. Enable registration if your operator requires it.
-   Providers that share the same source address require separate treatment.
+   **Use login in SIP From** places the login in the From header and sends
+   caller ID in P-Asserted-Identity. Clear it for a provider that expects
+   the caller ID in From. Providers sharing an IP need separate treatment.
 6. In **Call Routes**, order rules by priority. The first matching rule wins.
    For incoming calls, choose a provider and optionally a DID from **Numbers**.
    Leave the DID empty for a catch-all. Select a schedule and a closed
@@ -62,7 +64,8 @@ Click-to-call from a desk phone and status checks require the reverse path.
    (zero accepts variable length), characters to strip, replacement prefix
    and caller ID. The backup provider is tried on congestion or unavailability.
    Without a matching rule the call is rejected.
-7. Open **Status and Publication → Oduist PBX**. Select **Check and preview**.
+7. Open **Status and Publication → Oduist PBX**. Choose default hold music
+   for transfers and parking if needed. Select **Check and preview**.
    Review the destinations. Select **Apply configuration**. Wait until the
    active revision matches the publication. Inspect registrations and queues.
    Make a test call before admitting external traffic.

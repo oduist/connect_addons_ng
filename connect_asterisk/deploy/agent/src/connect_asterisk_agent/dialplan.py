@@ -50,6 +50,7 @@ class Trunk(Spec):
     login: Login | None = None
     password: Secret | None = None
     registration: bool = Field(False, alias='register')
+    login_from: bool = False
 
 
 class Route(Spec):
@@ -70,6 +71,7 @@ class Snapshot(Spec):
     protocol: Literal[1]
     revision: Id
     record: bool = False
+    music: Id | None = None
     destinations: list[Destination]
     routes: list[Route] = []
     trunks: list[Trunk] = []
@@ -80,6 +82,8 @@ class Snapshot(Spec):
         plan = {d.number: d for d in self.destinations}
         if len(plan) != len(self.destinations) or set(plan).intersection(map(str, range(7000, 7021))):
             raise ValueError('Duplicate or reserved extension')
+        if self.music and str(self.music) not in self.media:
+            raise ValueError('Missing default hold music')
         logins = set()
         for d in self.destinations:
             if d.kind == 'user' and not d.peers:
@@ -166,6 +170,8 @@ def pjsip(s):
                   'disallow=all', 'allow=ulaw,alaw', 'direct_media=no',
                   'allow_transfer=no', 'redirect_method=user', 'rtp_symmetric=yes', 'force_rport=yes']
         if t.login:
+            if t.login_from:
+                lines += [f'from_user={t.login}', 'send_pai=yes']
             lines += [f'outbound_auth={name}', f'[{name}]', 'type=auth',
                       'auth_type=userpass', f'username={t.login}', f'password={t.password}']
         lines += [f'[{name}]', 'type=identify', f'endpoint={name}', f'match={t.host}']
@@ -276,6 +282,15 @@ def generate(s, directory):
               f'exten => pbx-revision,1,NoOp(revision-{s.revision})']
     queue = []
     music = []
+
+    def add_music(name, key):
+        folder = directory / f'music-{key}'
+        folder.mkdir(exist_ok=True)
+        (folder / 'track.wav').write_bytes(audio(s.media[str(key)]))
+        music.extend([f'[{name}]', 'mode=files', f'directory={ROOT}/{folder.name}'])
+
+    if s.music:
+        add_music('default', s.music)
     for d in s.destinations:
         lines += destination(d, users)
         if d.kind != 'queue':
@@ -289,10 +304,7 @@ def generate(s, directory):
         if d.announce:
             queue += [f'announce-frequency={d.announce}', 'announce-position=yes']
         if d.music:
-            folder = directory / f'music-{d.music}'
-            folder.mkdir(exist_ok=True)
-            (folder / 'track.wav').write_bytes(audio(s.media[str(d.music)]))
-            music += [f'[q{d.number}]', 'mode=files', f'directory={ROOT}/{folder.name}']
+            add_music(f'q{d.number}', d.music)
             queue += [f'musicclass=q{d.number}']
     lines += routes(s, start)
     for key, data in s.media.items():

@@ -83,6 +83,7 @@
                             </div>
                             <group>
                                 <group string="Configuration">
+                                    <field name="asterisk_pbx_music_id"/>
                                     <field name="asterisk_pbx_revision_id"/>
                                     <field name="asterisk_pbx_applied"/>
                                     <field name="asterisk_pbx_status"/>

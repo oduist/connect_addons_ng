@@ -86,6 +86,7 @@
                     <field name="name"/><field name="host"/><field name="port"/>
                     <field name="register"/><field name="login"/>
                     <field name="password" password="True"/>
+                    <field name="login_from" invisible="not login"/>
                 </group></sheet>
             </form>
         </field>

@@ -42,7 +42,7 @@ All new models have the *connect.asterisk.* prefix.
 | voicemail | Individual WAV attachment and call link, unique by filename | Read own messages |
 | choice | Digit to destination in one voice menu | None |
 | sound | Greeting or hold audio in 8 kHz, mono, signed PCM16 WAV | None |
-| trunk | IP or registered PJSIP provider | None |
+| trunk | IP or registered PJSIP provider, optional login in From and caller ID in P-Asserted-Identity | None |
 | route | Ordered inbound DID or outbound prefix and length rule | None |
 | revision | Published JSON, SHA-256 digest and calendar references | None |
 
@@ -65,7 +65,7 @@ endpoint. External agents keep their existing contract.
    **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
 2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
    Its typed JSON contains protocol, revision, record, destinations, trunks,
-   routes and base64 media. Working windows span 62 days as half-open Unix
+   routes, default hold music reference and base64 media. Working windows span 62 days as half-open Unix
    time intervals. A weekly job refreshes only the published calendars.
    Outside those windows use the closed destination.
 3. The agent validates the digest, schema and links. On an idle PBX it stages

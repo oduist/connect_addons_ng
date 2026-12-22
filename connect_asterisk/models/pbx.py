@@ -56,6 +56,8 @@ class Trunk(models.Model):
     host = fields.Char(required=True)
     port = fields.Integer(default=5060, required=True)
     register = fields.Boolean(string='Register with provider')
+    login_from = fields.Boolean(string='Use login in SIP From', default=True,
+                                help='Send the caller ID in P-Asserted-Identity instead.')
     login = fields.Char()
     password = fields.Char(groups=ADMIN, copy=False)
 
@@ -71,7 +73,8 @@ class Trunk(models.Model):
     def _export(self):
         self.ensure_one()
         return dict(id=self.id, host=self.host, port=self.port, login=self.login or None,
-                    password=self.password or None, register=self.register)
+                    password=self.password or None, register=self.register,
+                    login_from=bool(self.login and self.login_from))
 
 
 class Extension(models.Model):
@@ -330,6 +333,8 @@ class Settings(models.Model):
     _inherit = 'connect.settings'
 
     asterisk_managed = fields.Boolean(string='Oduist PBX', default=False, groups=ADMIN)
+    asterisk_pbx_music_id = fields.Many2one(SOUND, string='Default hold music', groups=ADMIN,
+                                             ondelete='restrict')
     asterisk_pbx_revision_id = fields.Many2one(VERSION, string='Published', groups=ADMIN,
                                                 readonly=True, ondelete='restrict')
     asterisk_pbx_applied = fields.Integer(string='Active revision', readonly=True, groups=ADMIN)
@@ -379,8 +384,9 @@ class Settings(models.Model):
         trunks = self.env[TRUNK].search([])
         if len(set(trunks.mapped('host'))) != len(trunks):
             raise ValidationError('Use one provider per source host. Route individual DIDs separately.')
-        audio = extensions.sound_id | extensions.music_id
+        audio = extensions.sound_id | extensions.music_id | self.asterisk_pbx_music_id
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
+                    music=self.asterisk_pbx_music_id.id or None,
                     destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
                     routes=[r._export() for r in routes],
                     media={str(a.id): a.with_context(bin_size=False).audio.decode() for a in audio})
