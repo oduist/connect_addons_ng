@@ -224,8 +224,8 @@ export class Phone extends Component {
         })
 
         onMounted(() => {
-            for (let key in this.phone_configs) {
-                if (key !== 'sip_auth_user' && !this.phone_configs[key]) {
+            for (const key in this.phone_configs) {
+                if (!['sip_auth_user', 'phone_stun_server'].includes(key) && !this.phone_configs[key]) {
                     console.error(`Missing config: "${key}" for Phone!`)
                     this.state.isActive = false
                 }
