@@ -1,0 +1,15 @@
+{
+    'name': 'Oduist Connect CRM Twilio Bridge',
+    'version': '20.0.1.1.0',
+    'author': 'Oduist',
+    'category': 'Phone',
+    'summary': 'Twilio message routing to CRM leads',
+    'depends': ['connect_crm', 'connect_twilio'],
+    'auto_install': True,
+    'pre_init_hook': 'pre_init_hook',
+    'data': [],
+    'images': ['static/description/icon.png'],
+    'installable': True,
+    'application': False,
+    'license': 'Other proprietary',
+}

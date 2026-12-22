@@ -1,0 +1,166 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+from odoo import fields
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxAgenda(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.employee = cls._create_web_phone_user('agenda_operator', originate_provider='telnyx')
+        cls.peer = cls._create_web_phone_user('agenda_peer', originate_provider='telnyx')
+        cls.user = cls.employee.user
+        cls.agenda = cls.env['connect.user'].with_user(cls.user)
+        cls.number = '+48221811004'
+        cls.contact = cls.env['res.partner'].create({'name': 'Agenda Sample', 'phone': cls.number})
+        cls.today = fields.Date.context_today(cls.agenda)
+        cls.tomorrow = cls.today + timedelta(days=1)
+        cls.row = cls.contact.activity_schedule(
+            'mail.mail_activity_data_call', date_deadline=cls.today - timedelta(days=1),
+            summary='Discuss terms', user_id=cls.user.id)
+        cls.contact.activity_schedule('mail.mail_activity_data_call', date_deadline=cls.today,
+                                      summary='Other agent', user_id=cls.peer.user.id)
+        cls.contact.activity_schedule('mail.mail_activity_data_todo', date_deadline=cls.today,
+                                      summary='Do not show', user_id=cls.user.id)
+
+    def plan(self):
+        return self.agenda.telnyx_agenda()['rows'][0]
+
+    def test_only_own_phone_activities_and_search(self):
+        agenda = self.agenda.telnyx_agenda()
+        self.assertEqual(agenda['counts'], {'all': 1, 'overdue': 1, 'today': 0, 'later': 0})
+        self.assertEqual(self.plan()['title'], 'Discuss terms')
+        self.assertEqual(self.plan()['number'], self.number)
+        for query in ('terms', 'Sample', '22181'):
+            self.assertEqual(self.agenda.telnyx_agenda(query, 'overdue')['counts']['all'], 1)
+        self.assertFalse(self.agenda.telnyx_agenda('Other agent')['rows'])
+        self.assertFalse(self.agenda.telnyx_agenda('', 'later')['rows'])
+        with self.assertRaises(AccessError):
+            self.agenda.with_user(self.peer.user).telnyx_agenda_finish(
+                self.row.id, self.plan()['revision'], 'Wrong employee')
+
+    def test_unreadable_source_omits_title_number_and_count(self):
+        plan = self.plan()
+        self.env['ir.access'].create({'operation': 'crud',
+            'name': 'No agenda contact',
+            'model_id': self.env['ir.model']._get_id('res.partner'),
+            'domain': str([('id', '!=', self.contact.id)]),
+        })
+        result = self.agenda.telnyx_agenda()
+        self.assertEqual(result['counts']['all'], 0)
+        self.assertFalse(result['rows'])
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_call(self.row.id, plan['revision'], 'client')
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_reschedule(self.row.id, plan['revision'], str(self.tomorrow))
+
+    def test_reschedule_conflict_and_reassignment(self):
+        old = self.plan()['revision']
+        self.agenda.telnyx_agenda_reschedule(self.row.id, old, str(self.tomorrow))
+        self.assertEqual(self.plan()['period'], 'later')
+        with self.assertRaises(UserError):
+            self.agenda.telnyx_agenda_finish(self.row.id, old, 'From an outdated tab')
+        current = self.plan()['revision']
+        self.row.user_id = self.peer.user
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_finish(self.row.id, current, 'After reassignment')
+
+    def test_manual_call_feedback_and_followup(self):
+        self._grant_group(self.user, 'base.group_partner_manager')
+        plan = self.plan()
+        self.assertTrue(plan['can_follow'])
+        key, revision = plan['id'], plan['revision']
+        with self.assertRaises(ValidationError):
+            self.agenda.telnyx_log_call(self.number, 'incoming', 'busy', 6, 'Wait')
+        result = self.agenda.telnyx_log_call(
+            self.number, 'outgoing', 'completed', 34, 'Discussed <delivery>',
+            activity_id=key, revision=revision)
+        call = self.env['connect.call'].browse(result)
+        self.assertTrue(call.telnyx_manual)
+        self.assertFalse(call.channels or call.telnyx_call_sid)
+        self.assertEqual(call.origin_ref, self.contact)
+        self.assertEqual(call.caller_user, self.user)
+        self.assertEqual(self.plan()['call']['id'], result)
+        self.assertIn('Discussed', self.plan()['call']['summary'])
+        with self.assertRaises(UserError):
+            self.agenda.telnyx_log_call(
+                self.number, 'outgoing', 'completed', 34, 'Repeated', activity_id=key, revision=revision)
+        self.agenda.telnyx_agenda_finish(key, revision, 'Agreed on delivery', 'Send quote', str(self.tomorrow))
+        self.assertFalse(self.agenda.telnyx_agenda()['rows'])
+        self.assertEqual(len(self.contact.activity_ids.filtered(lambda act: act.summary == 'Send quote')), 1)
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_finish(key, revision, 'Duplicate', 'Send quote', str(self.tomorrow))
+        self.assertTrue(self.contact.message_ids.filtered(lambda msg: 'Agreed on delivery' in (msg.body or '')))
+
+    def test_incoming_log_is_visible_to_its_author(self):
+        key = self.agenda.telnyx_log_call(self.number, 'incoming', 'completed', 12, 'Checked the order')
+        call = self.env['connect.call'].with_user(self.user).search([('id', '=', key)])
+        self.assertEqual(call.answered_user, self.user)
+        self.assertEqual(call.partner, self.contact)
+        self.assertFalse(call.with_user(self.peer.user).search([('id', '=', key)]))
+
+    def test_task_requires_the_current_operators_completed_call_and_project_rights(self):
+        self.assertFalse(self.plan()['can_create_task'])
+        revision = self.plan()['revision']
+        call_id = self.agenda.telnyx_log_call(
+            self.number, 'outgoing', 'completed', 13, 'Private conversation',
+            activity_id=self.row.id, revision=revision)
+        args = (self.row.id, revision, call_id)
+        call = self.env['connect.call'].browse(call_id)
+        with patch.object(type(self.contact), '_connect_document_types', return_value={}):
+            self.assertFalse(self.plan()['can_create_task'])
+            with self.assertRaises(AccessError):
+                self.agenda.telnyx_agenda_task(*args)
+        if 'tasks' not in self.contact._connect_document_types():
+            return
+        self._grant_group(self.user, 'project.group_project_user')
+        self.assertTrue(self.plan()['can_create_task'])
+        self.assertEqual(self.agenda.telnyx_agenda_task(*args), {
+            'model': 'project.task', 'context': {'default_partner_id': self.contact.id},
+        })
+        with self.assertRaises(AccessError):
+            self.agenda.with_user(self.peer.user).telnyx_agenda_task(*args)
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_task(self.row.id, revision, call_id + 1)
+        call.write({'status': 'busy'})
+        self.assertFalse(self.plan()['can_create_task'])
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_task(*args)
+        call.write({'status': 'completed', 'partner': self.peer.user.partner_id.id})
+        self.assertFalse(self.plan()['can_create_task'])
+        with self.assertRaises(AccessError):
+            self.agenda.telnyx_agenda_task(*args)
+
+    def test_task_rechecks_customer_even_when_the_number_is_unchanged(self):
+        revision = self.plan()['revision']
+        other = self.env['res.partner'].create({'name': 'Different contact', 'phone': self.number})
+        with patch.object(type(self.agenda), '_agenda_party', return_value=(other, self.number)):
+            with self.assertRaises(UserError):
+                self.agenda.telnyx_agenda_task(self.row.id, revision, 1)
+
+    def test_callback_pins_origin_and_activity_on_channel(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_account_sid', 'account')
+        self.env['connect.telnyx.number'].get_number_app().with_context(
+            skip_telnyx_sync=True).write({'sid': 'app'})
+        self.env['connect.telnyx.outgoing_callerid'].create({
+            'number': '+15550001356', 'friendly_name': 'Agenda', 'is_default': True})
+        plan = self.plan()
+        with patch.object(type(settings), '_telnyx_api_request', return_value={'sid': 'agenda-test'}) as api:
+            self.agenda.telnyx_agenda_call(self.row.id, plan['revision'], 'client')
+            self.assertIn(self.number, api.call_args.kwargs['payload']['Texml'])
+        channel = self.env['connect.channel'].search([('sid', '=', 'agenda-test')])
+        self.assertEqual(channel.telnyx_agenda_source['activity'], self.row.id)
+        call = self.env['connect.call'].create({'direction': 'outgoing', 'caller_user': self.user.id,
+                                                'called': self.number, 'status': 'in-progress'})
+        channel.call = call
+        call._assign_originate_origin()
+        self.assertEqual(call.origin_ref, self.contact)
+        self.assertEqual(self.plan()['call']['id'], call.id)
+        self.assertEqual(call.telnyx_agenda_ref, self.row.id)

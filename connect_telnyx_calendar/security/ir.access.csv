@@ -1,0 +1,4 @@
+id,name,model_id/id,group_id/id,operation,domain
+rule_telnyx_booking_user,Handle assigned bookings,model_connect_telnyx_booking,connect.group_user,ru,"[('user_id', '=', user.id)]"
+rule_telnyx_booking_admin,Manage all bookings in selected companies,model_connect_telnyx_booking,connect.group_admin,crud,
+rule_telnyx_booking_company,Bookings in selected companies,model_connect_telnyx_booking,,crud,"[('company_id', 'in', company_ids)]"

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from markupsafe import Markup
 
@@ -10,6 +10,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
+from .flow_graph import E164
 from .settings import format_connect_response
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ class TelnyxWhatsappSender(models.Model):
     # Properties
     quality_rating = fields.Char(string='Quality Rating', readonly=True)
     calling_enabled = fields.Boolean(string='WhatsApp Calling Enabled', readonly=True,
-        help='Informational only — WhatsApp voice is not integrated (ADR-033).')
+        help='Provider status. Review the line and enable the local pilot separately.')
 
     # Local controls
     no_sync = fields.Boolean(string='Do not sync', default=False)
@@ -76,7 +77,7 @@ class TelnyxWhatsappSender(models.Model):
             'status': item.get('status'),
             'display_name': item.get('display_name'),
             'quality_rating': item.get('quality_rating'),
-            'calling_enabled': bool(item.get('calling_enabled')),
+            'calling_enabled': item.get('calling_enabled') is True,
         }
         if vals.get('number'):
             linked = self.env['connect.telnyx.number'].search(
@@ -87,20 +88,24 @@ class TelnyxWhatsappSender(models.Model):
 
     def _fetch_profile(self, client=None):
         self.ensure_one()
+        if self.no_sync:
+            return
         try:
             # The WhatsApp resources of the Telnyx SDK prefix their paths
             # with /v2 while the client base URL already ends in /v2, so
             # these endpoints are called through the settings helper.
             response = self.env['connect.settings']._telnyx_api_request(
                 'GET', 'whatsapp/phone_numbers/{}/profile'.format(self.number))
-            profile = response.get('data') or {}
-            self.with_context(skip_telnyx_sync=True).write({
-                'profile_about': profile.get('about'),
-                'profile_address': profile.get('address'),
-                'profile_description': profile.get('description'),
-                'profile_email': profile.get('email'),
-                'profile_website': profile.get('website'),
-            })
+            profile = response.get('data') if isinstance(response, dict) and not response.get('errors') else None
+            if not isinstance(profile, dict):
+                raise ValidationError('Invalid WhatsApp profile response.')
+            # Omitted fields are unknown. Only an explicit empty value clears one.
+            values = {'profile_' + key: profile[key] for key in
+                      ('about', 'address', 'description', 'email', 'website') if key in profile}
+            if any(value is not None and not isinstance(value, str) for value in values.values()):
+                raise ValidationError('Invalid WhatsApp profile values.')
+            if values:
+                self.with_context(skip_telnyx_sync=True).write(values)
         except Exception as e:
             debug(self, 'Cannot fetch WhatsApp profile for {}: {}'.format(
                 self.number, e), level='warning')
@@ -115,7 +120,7 @@ class TelnyxWhatsappSender(models.Model):
                           'profile_email', 'profile_website'}
         if not (profile_fields & set(vals.keys())):
             return res
-        for rec in self:
+        for rec in self.filtered(lambda sender: not sender.no_sync):
             try:
                 self.env['connect.settings']._telnyx_api_request(
                     'PATCH',
@@ -135,19 +140,12 @@ class TelnyxWhatsappSender(models.Model):
 
     @api.model
     def sync(self):
-        try:
-            response = self.env['connect.settings']._telnyx_api_request(
-                'GET', 'whatsapp/phone_numbers')
-            items = response.get('data') or []
-        except Exception as e:
-            raise ValidationError("Failed to sync WhatsApp Senders: {}".format(
-                format_connect_response(e)))
-        seen_numbers = set()
-        for item in items:
-            number = item.get('phone_number')
-            if not number:
-                continue
-            seen_numbers.add(number)
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        items = settings._telnyx_inventory('whatsapp/phone_numbers', key='phone_number')
+        if any(not E164.fullmatch(number) for number in items):
+            raise ValidationError('Invalid WhatsApp phone number in the Telnyx inventory.')
+        for number, item in items.items():
             vals = self._prepare_vals_from_api(item)
             rec = self.search([('number', '=', number)], limit=1)
             if rec:
@@ -160,9 +158,14 @@ class TelnyxWhatsappSender(models.Model):
                 rec = self.with_context(skip_telnyx_sync=True).create([vals])[0]
                 debug(self, 'Created a WhatsApp sender {}'.format(rec.number))
             rec._fetch_profile()
-        # Remove local senders missing in Telnyx
-        missing = self.search([('number', 'not in', list(seen_numbers))]) if seen_numbers \
-            else self.search([])
+        missing = self.search([('no_sync', '=', False), ('number', 'not in', list(items))])
+        # Retain AI endpoints and configured inbound routes for review.
+        linked = self.env['connect.telnyx.ai.messaging'].sudo().search([]).mapped('whatsapp_id')
+        missing -= linked
+        byon = missing.sudo().filtered('byon_flow_id')
+        if byon:
+            byon.write({'calling_enabled': False})
+            missing -= byon
         if missing:
             debug(self, 'Removing missing WhatsApp Senders: {}'.format(', '.join(
                 [k.number for k in missing])))
@@ -200,26 +203,21 @@ class TelnyxWhatsappSender(models.Model):
         return self.search([], limit=1)
 
     def _check_conversation_window(self, recipient):
-        """Freeform sends need an inbound WhatsApp message from the
-        recipient within 24 hours (same local heuristic as
-        connect_twilio, ADR-033)."""
-        last_incoming = self.env['connect.message'].sudo().search([
+        """Only a customer's inbound message to this sender opens a reply window."""
+        self.ensure_one()
+        # Older installations have the webhook author but no receipt key.
+        if not self.env['connect.message'].sudo().search_count([
             ('message_type', '=', 'WhatsApp'),
             ('from_number', '=', recipient),
-            ('direction', '=', 'incoming')
-        ], order='create_date desc', limit=1)
-        if not last_incoming:
-            debug(self, 'No inbound WhatsApp message from {} found, a template is required.'.format(recipient))
+            ('to_number', '=', self.number),
+            ('direction', '=', 'incoming'),
+            ('message_sid', '!=', False),
+            ('create_date', '>', fields.Datetime.now() - timedelta(hours=24)),
+            '|', ('telnyx_received_id', '!=', False),
+                 ('create_uid', '=', self.env.ref('connect.user_connect_webhook').id),
+        ], limit=1):
             raise ValidationError(
-                '24 hours contact window has been expired. '
-                'Please select a message template to initiate a new contact window.'
-            )
-        if datetime.now() - last_incoming.create_date > timedelta(hours=24):
-            raise ValidationError(
-                '24 hours contact window has been expired. '
-                'Please select a message template to initiate a new contact window.'
-            )
-        debug(self, 'Inbound WhatsApp message within 24 hours found, freeform send allowed.')
+                'No open WhatsApp window for this sender and recipient. Select an approved template.')
 
     def send_whatsapp(self, recipient, body, res_model=None, res_id=None,
                       raise_on_error=True, template=None, template_variables=None):
@@ -238,9 +236,23 @@ class TelnyxWhatsappSender(models.Model):
             connect.message record or False on error when raise_on_error=False
         """
         self.ensure_one()
-        if not self.number:
-            raise ValidationError('WhatsApp sender has no number configured.')
-        if not template:
+        self.check_access('read')
+        messages = self.env['connect.message']
+        messages.check_access('create')
+        messages._telnyx_message_document(res_model, res_id)
+        self.env['connect.telnyx.ai.messaging']._check_manual_sender('whatsapp', self)
+        if not E164.fullmatch(self.number or '') or not isinstance(recipient, str) or not E164.fullmatch(recipient):
+            raise ValidationError('Enter full international WhatsApp numbers.')
+        if template:
+            if (not isinstance(template, models.BaseModel) or template._name != 'connect.telnyx.whatsapp_template'
+                    or len(template) != 1):
+                raise ValidationError('Select one approved WhatsApp template.')
+            template = self.env[template._name].browse(template.id)
+            template.check_access('read')
+            if (not template.exists() or template.status != 'APPROVED' or not template.telnyx_id
+                    or not self.waba_id or template.waba_id != self.waba_id):
+                raise ValidationError('Select an approved template for this WhatsApp Business Account.')
+        else:
             self._check_conversation_window(recipient)
         client = self.env['connect.settings'].get_telnyx_client()
         if template:
@@ -294,27 +306,28 @@ class TelnyxWhatsappSender(models.Model):
             'error_message': getattr(error, 'title', None) if error else False,
             'message_sid': message.id,
         }
-        msg = self.env['connect.message'].sudo().create(msg_vals)
+        msg = messages.with_context({}).sudo().create(msg_vals)
 
         # Post to chatter if relevant
         if res_model and res_id:
-            chatter_message = Markup(f"<div class='d-flex flex-row'>"
-                                     f"<p class='px-1'>{body}</p></div>")
+            chatter_message = Markup("<div class='d-flex flex-row'>"
+                                     "<p class='px-1'>{}</p></div>").format(body or '')
             self.chatter_post(res_model, res_id, self.env.user.partner_id.id, chatter_message)
         return msg
 
+    @api.private
     def chatter_post(self, res_model, res_id, author, body):
         try:
             mt_note = self.env.ref('mail.mt_note').id
             obj = self.env[res_model].browse(res_id)
             if hasattr(obj, 'message_post'):
-                chatter = obj.sudo().with_context(mail_create_nosubscribe=True).message_post(
+                chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body,
                     subtype_id=mt_note,
                     message_type='WhatsApp',
                     author_id=author,
                 )
-                self.env['mail.notification'].sudo().create([{
+                self.env['mail.notification'].with_context({}).sudo().create([{
                     'author_id': chatter.author_id.id,
                     'mail_message_id': chatter.id,
                     'res_partner_id': chatter.author_id.id,

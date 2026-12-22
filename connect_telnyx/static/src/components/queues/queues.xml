@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.MyQueues">
+        <main class="o_action o_telnyx_queues overflow-auto">
+            <div class="mx-auto p-3 p-md-4">
+                <header class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                    <div>
+                        <h1 class="h2 mb-1">My Queues</h1>
+                        <span class="text-muted">Choose where to receive calls.</span>
+                    </div>
+                    <button class="btn btn-secondary" t-on-click="() => this.refresh(true)"
+                            t-att-disabled="this.state.pending or this.state.loading">
+                        <i aria-hidden="true" t-attf-class="fa fa-refresh me-2 {{ this.state.loading ? 'fa-spin' : '' }}"/>Refresh
+                    </button>
+                </header>
+                <div t-if="this.state.stale" class="alert alert-warning" role="alert">
+                    Connection interrupted. Refresh to see the latest queue status.
+                </div>
+                <div t-elif="!this.state.queues.length" class="card p-5 text-center">
+                    <i class="fa fa-headphones fa-3x mb-3 text-muted"/>
+                    <h2 class="h4">No queues assigned</h2>
+                    <span>Ask your Connect administrator to assign you to a queue.</span>
+                </div>
+                <t t-if="this.state.queues.length">
+                    <section class="o_tnx_presence d-flex flex-wrap align-items-center gap-3 mb-3">
+                        <span class="fw-semibold"><i class="fa fa-headphones me-2"/>Phones</span>
+                        <t t-foreach="['client','sip']" t-as="key" t-key="key">
+                            <span t-if="this.state.devices[key]" class="d-inline-flex align-items-center gap-2">
+                                <i t-attf-class="fa fa-circle {{this.state.devices[key] === 'online' ? 'text-success' : 'text-muted'}}"/>
+                                <span t-if="key === 'client'">Web</span><span t-else="">SIP</span>
+                                <span class="text-muted" t-out="this.label(this.state.devices[key])"/>
+                            </span>
+                        </t>
+                        <span t-if="this.state.dnd" class="badge text-bg-warning">Do Not Disturb</span>
+                        <span t-elif="this.state.busy" class="badge text-bg-info">Busy</span>
+                        <span t-elif="this.noPhone" class="text-warning">No registered phone</span>
+                    </section>
+                    <div class="d-flex flex-column gap-3">
+                        <article t-foreach="this.state.queues" t-as="q" t-key="q.id"
+                                 class="card o_tnx_queue p-3 p-md-4" t-att-data-id="q.id" t-att-data-state="q.state">
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <div class="flex-grow-1">
+                                    <h2 class="h4 mb-2">
+                                        <span t-out="q.name"/>
+                                        <small t-if="q.number" class="text-muted ms-2" t-out="q.number"/>
+                                    </h2>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap" role="status">
+                                        <strong t-attf-class="{{ q.state === 'ready' ? 'text-success' : q.state === 'paused' ? 'text-warning' : 'text-muted' }}" t-out="this.label(q.state)"/>
+                                        <span t-if="q.reason" class="text-break" t-out="q.reason"/>
+                                        <small t-if="q.since" class="text-muted" t-out="this.since(q.since)"/>
+                                    </div>
+                                    <p t-if="q.admin_paused" class="text-warning mb-0 mt-2">Offers paused by an administrator.</p>
+                                </div>
+                                <div class="o_tnx_waiting">
+                                    <span class="fw-bold" t-out="q.waiting"/> / <span t-out="q.capacity"/>
+                                    <span class="text-muted ms-1">waiting</span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button t-if="q.state !== 'ready'" class="btn btn-primary"
+                                            t-att-disabled="this.state.pending or this.state.stale"
+                                            t-on-click="() => this.update(q, 'ready')">
+                                        <t t-if="q.state === 'out'">Sign in</t><t t-else="">Resume</t>
+                                    </button>
+                                    <button t-if="q.state === 'ready'" class="btn btn-secondary"
+                                            t-att-disabled="this.state.pending or this.state.stale"
+                                            t-on-click="() => { this.state.edit = q.id; this.state.reason = '' }">
+                                        <i class="fa fa-pause me-2" aria-hidden="true"/>Pause
+                                    </button>
+                                    <button t-if="q.state !== 'out'" class="btn btn-outline-secondary"
+                                            t-att-disabled="this.state.pending or this.state.stale"
+                                            t-on-click="() => this.update(q, 'out')">Sign out</button>
+                                </div>
+                            </div>
+                            <form t-if="this.state.edit === q.id and q.state === 'ready'"
+                                  class="d-flex flex-wrap gap-2 align-items-center mt-3"
+                                  t-on-submit.prevent="() => this.update(q, 'paused')">
+                                <input class="form-control flex-grow-1 w-auto" t-custom-model="this.state.reason"
+                                       maxlength="100" required="required" aria-label="Pause reason"
+                                       placeholder="Reason for pause"/>
+                                <button type="submit" class="btn btn-primary" t-att-disabled="this.state.pending or this.state.stale or !this.state.reason.trim()">Start pause</button>
+                                <button type="button" class="btn btn-secondary" t-on-click="() => this.state.edit = false">Cancel</button>
+                            </form>
+                            <details t-if="q.codes" class="mt-3 small">
+                                <summary class="text-muted">Phone codes</summary>
+                                <ul class="d-flex flex-wrap gap-3 list-unstyled mt-2 mb-0">
+                                    <li>Sign in <code>*71*<t t-out="q.number"/></code></li>
+                                    <li>Sign out <code>*72*<t t-out="q.number"/></code></li>
+                                    <li>Break <code>*73*<t t-out="q.number"/></code></li>
+                                    <li>Resume <code>*74*<t t-out="q.number"/></code></li>
+                                </ul>
+                            </details>
+                        </article>
+                    </div>
+                </t>
+            </div>
+        </main>
+    </t>
+</templates>

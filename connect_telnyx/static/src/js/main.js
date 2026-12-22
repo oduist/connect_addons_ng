@@ -8,7 +8,7 @@ const uid = user.userId
 const serviceRegistry = registry.category("services")
 const sysTrayRegistry = registry.category("systray")
 const mainComponents = registry.category("main_components")
-import {EventBus} from "@odoo/owl"
+import { EventBus } from "@odoo/owl"
 
 export function isTelnyxStaleRequestError(error) {
     return Boolean(error && error.name === "StaleRequestError" &&
@@ -34,14 +34,11 @@ export const phoneService = {
     async start(env, {orm}) {
         const pathname = document.location.pathname
         if (pathname.includes("/odoo")) {
-            const token_data = await orm.call('connect.user', 'get_telnyx_client_token')
-            if (token_data.token) {
+            const token_data = await orm.call('connect.user', 'telnyx_phone_context')
+            if (token_data.scope) {
                 let bus = new EventBus()
                 sysTrayRegistry.add('connectTelnyxPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
                 mainComponents.add('connectTelnyxPhone', {Component: Phone, props: {bus, token_data}})
-            }
-            else if (token_data.error) {
-                console.warn(token_data.error)
             }
             else {
                 console.log('Telnyx Web Phone is not enabled for user.')

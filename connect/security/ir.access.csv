@@ -1,0 +1,56 @@
+id,name,model_id/id,group_id/id,operation,domain
+rule_connect_call_user,Connect Call: user sees own calls,model_connect_call,connect.group_user,cru,"['|', '|',
+            ('caller_user', '=', user.id),
+            ('answered_user', '=', user.id),
+            ('called_users', 'in', [user.id])
+        ]"
+rule_connect_call_admin,Connect Call: admin sees all,model_connect_call,connect.group_admin,crud,
+rule_connect_call_webhook,Connect Call: webhook access,model_connect_call,connect.group_webhook,cru,
+rule_connect_call_company,Connect calls in selected companies,model_connect_call,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids),
+            '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', company_ids)]"
+rule_connect_channel_user,Connect Channel: user sees own channels,model_connect_channel,connect.group_user,r,"['|',
+            ('caller_user', '=', user.id),
+            ('called_user', '=', user.id)
+        ]"
+rule_connect_channel_admin,Connect Channel: admin sees all,model_connect_channel,connect.group_admin,crud,
+rule_connect_channel_webhook,Connect Channel: webhook access,model_connect_channel,connect.group_webhook,cru,
+rule_connect_channel_company,Connect channels in selected companies,model_connect_channel,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids),
+            '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', company_ids),
+            '|', '|', '|', ('call', '=', False), ('call.partner', '=', False), ('call.partner.company_id', '=', False), ('call.partner.company_id', 'in', company_ids)]"
+rule_connect_message_user,Connect Message: user sees own messages,model_connect_message,connect.group_user,cru,"['|',
+            ('sender_user', '=', user.id),
+            ('sender_user', '=', False)
+        ]"
+rule_connect_message_admin,Connect Message: admin sees all,model_connect_message,connect.group_admin,crud,
+rule_connect_message_webhook,Connect Message: webhook access,model_connect_message,connect.group_webhook,cru,
+rule_connect_recording_user,Connect Recording: user sees own recordings,model_connect_recording,connect.group_user,r,"['|',
+            ('caller_user', '=', user.id),
+            ('called_user', '=', user.id)
+        ]"
+rule_connect_recording_admin,Connect Recording: admin sees all,model_connect_recording,connect.group_admin,crud,
+rule_connect_recording_webhook,Connect Recording: webhook access,model_connect_recording,connect.group_webhook,cru,
+rule_connect_recording_company,Connect recordings in selected companies,model_connect_recording,,crud,"['|', ('company_id', '=', False), ('company_id', 'in', company_ids),
+            '|', '|', ('partner', '=', False), ('partner.company_id', '=', False), ('partner.company_id', 'in', company_ids),
+            '|', '|', '|', ('call', '=', False), ('call.partner', '=', False), ('call.partner.company_id', '=', False), ('call.partner.company_id', 'in', company_ids)]"
+rule_connect_user_own,Connect User: own record only,model_connect_user,connect.group_user,r,"[('user', '=', user.id)]"
+rule_connect_user_admin,Connect User: admin sees all,model_connect_user,connect.group_admin,crud,
+access_connect_user_webhook,connect.user webhook,model_connect_user,connect.group_webhook,r,
+access_connect_settings_admin,connect.settings admin,model_connect_settings,connect.group_admin,cru,
+access_debug_admin,connect.debug admin,model_connect_debug,connect.group_admin,crud,
+access_debug_webhook,connect.debug webhook,model_connect_debug,connect.group_webhook,cr,
+access_favorite_user,connect.favorite user,model_connect_favorite,connect.group_user,crud,
+access_transfer_wizard_user,connect.transfer_wizard user,model_connect_transfer_wizard,connect.group_user,crud,
+access_schedule_user,connect.schedule user,model_connect_schedule,connect.group_user,r,
+access_schedule_admin,connect.schedule admin,model_connect_schedule,connect.group_admin,crud,
+access_schedule_webhook,connect.schedule webhook,model_connect_schedule,connect.group_webhook,r,
+access_schedule_special_day_user,connect.schedule.special_day user,model_connect_schedule_special_day,connect.group_user,r,
+access_schedule_special_day_admin,connect.schedule.special_day admin,model_connect_schedule_special_day,connect.group_admin,crud,
+access_schedule_special_day_webhook,connect.schedule.special_day webhook,model_connect_schedule_special_day,connect.group_webhook,r,
+access_schedule_slot_user,connect.schedule.slot user,model_connect_schedule_slot,connect.group_user,r,
+access_schedule_slot_admin,connect.schedule.slot admin,model_connect_schedule_slot,connect.group_admin,crud,
+access_resource_calendar_user,resource.calendar connect user,resource.model_resource_calendar,connect.group_user,r,
+access_resource_calendar_admin,resource.calendar connect admin,resource.model_resource_calendar,connect.group_admin,crud,
+access_resource_calendar_attendance_user,resource.calendar.attendance connect user,resource.model_resource_calendar_attendance,connect.group_user,r,
+access_resource_calendar_attendance_admin,resource.calendar.attendance connect admin,resource.model_resource_calendar_attendance,connect.group_admin,crud,
+access_resource_calendar_leaves_user,resource.calendar.leaves connect user,resource.model_resource_calendar_leaves,connect.group_user,r,
+access_resource_calendar_leaves_admin,resource.calendar.leaves connect admin,resource.model_resource_calendar_leaves,connect.group_admin,crud,

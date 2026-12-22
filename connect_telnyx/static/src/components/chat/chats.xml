@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.AssistantChats">
+        <div class="o_action o_tnx_chat_action">
+            <Layout display="{ controlPanel: {} }" className="'o_telnyx_chats'">
+                <main class="o_tnx_chat_desk p-2 p-md-4">
+                    <header class="d-flex align-items-center gap-3 mb-3">
+                        <div class="me-auto">
+                            <h1 class="h3 mb-1" t-out="this.name"/>
+                            <span t-if="this.profile" class="text-muted">Active WhatsApp and RCS conversations</span>
+                            <span t-else="" class="text-muted">WhatsApp and RCS conversations assigned to you</span>
+                        </div>
+                        <button class="btn btn-secondary" t-on-click="this.refresh" t-att-disabled="this.state.pending">
+                            <i t-attf-class="fa fa-refresh me-2 {{ this.state.pending ? 'fa-spin' : '' }}" aria-hidden="true"/>Refresh
+                        </button>
+                    </header>
+                    <div t-if="this.state.error" role="alert" class="alert alert-danger" t-out="this.state.error"/>
+                    <div t-if="this.state.notice" role="status" t-attf-class="alert {{ this.state.warning ? 'alert-warning' : 'alert-success' }}" t-out="this.state.notice"/>
+                    <section t-attf-class="o_tnx_chat_panel {{ this.state.chat ? 'is_open' : '' }}" t-att-aria-busy="this.state.pending">
+                        <aside aria-label="Active chats">
+                            <div class="p-3 text-muted d-flex justify-content-between">
+                                <strong>Conversations</strong>
+                                <span t-out="this.state.rows.length"/>
+                            </div>
+                            <button t-foreach="this.state.rows" t-as="row" t-key="row.id" type="button"
+                                    t-attf-class="o_tnx_chat_card {{ this.state.chat and row.id === this.state.chat.id ? 'selected' : '' }}"
+                                    t-att-disabled="this.state.pending" t-on-click="() => this.open(row)">
+                                <span class="d-flex justify-content-between gap-2">
+                                    <strong dir="ltr" t-out="row.customer"/>
+                                    <small class="text-muted" t-out="this.time.format(new Date(row.updated))"/>
+                                </span>
+                                <span class="d-flex align-items-center justify-content-between gap-2 mt-2">
+                                    <span><i t-attf-class="fa me-2 {{ row.channel === 'WhatsApp' ? 'fa-whatsapp text-success' : 'fa-comment-o text-info' }}" aria-hidden="true"/><t t-out="row.channel"/></span>
+                                    <span t-attf-class="badge rounded-pill {{ row.mode === 'mine' ? 'text-bg-success' : 'text-bg-light' }}" t-out="this.labels[row.mode]"/>
+                                </span>
+                            </button>
+                            <p t-if="this.state.loaded and !this.state.rows.length and !this.state.error" class="text-muted px-3">
+                                <t t-if="this.profile">No active chats. Refresh when a customer writes.</t>
+                                <t t-else="">No active conversations assigned to you.</t>
+                            </p>
+                        </aside>
+                        <div class="o_tnx_chat_body" t-if="this.state.chat">
+                            <t t-set="current" t-value="this.state.chat"/>
+                            <div class="p-3 d-flex align-items-center flex-wrap gap-2 border-bottom">
+                                <button class="btn btn-link d-md-none" t-on-click="this.back" t-att-disabled="this.state.pending" aria-label="Back to chats"><i class="fa fa-chevron-left"/></button>
+                                <div class="me-auto">
+                                    <h2 class="h4 mb-1" dir="ltr" t-out="current.customer"/>
+                                    <span class="text-muted"><t t-out="current.channel"/> · <bdi t-out="current.sender"/></span>
+                                </div>
+                                <button t-if="current.mode === 'ai'" class="btn btn-primary" t-on-click="() => this.mode('mine')"
+                                        t-att-disabled="this.state.pending or this.state.stale">Take over chat</button>
+                                <button t-if="current.mode === 'mine' or (this.profile and current.mode === 'delegated')"
+                                        class="btn btn-secondary" t-on-click="() => this.mode('ai')"
+                                        t-att-disabled="this.state.pending or this.state.stale or this.state.draft.trim()">Return to AI</button>
+                            </div>
+                            <div t-if="this.profile" class="o_tnx_assignment d-flex align-items-center gap-2 flex-wrap px-3 py-2 border-bottom">
+                                <span class="me-auto">
+                                    <t t-if="current.assignee">Assigned to <strong t-out="current.assignee"/></t>
+                                    <span t-else="" class="text-muted">Unassigned</span>
+                                </span>
+                                <button t-if="current.mode === 'ai'" class="btn btn-sm btn-secondary" t-on-click="this.chooseOperator"
+                                        t-att-disabled="this.state.pending or this.state.stale">
+                                    <t t-if="current.assignee">Reassign</t><t t-else="">Assign chat</t>
+                                </button>
+                                <button t-if="current.assignee" class="btn btn-sm btn-link text-danger"
+                                        t-on-click="() => this.assign(current, false)" t-att-disabled="this.state.pending">
+                                    Remove assignment
+                                </button>
+                            </div>
+                            <div class="o_tnx_thread p-3" t-ref="this.thread" role="log" aria-label="Recent messages">
+                                <p t-if="!current.messages.length" class="text-muted text-center my-4">No recent text messages.</p>
+                                <div t-foreach="current.messages" t-as="turn" t-key="turn_index"
+                                     t-attf-class="o_tnx_turn mb-3 {{ turn.role }}">
+                                    <div class="small text-muted mb-1">
+                                        <strong t-out="this.roles[turn.role]"/>
+                                        <span class="ms-2" t-if="turn.at" t-out="this.time.format(new Date(turn.at))"/>
+                                    </div>
+                                    <p class="mb-0" dir="auto" t-out="turn.text"/>
+                                </div>
+                            </div>
+                            <footer class="border-top p-3">
+                                <span t-if="current.receipt === 'check'" class="text-warning" role="status">
+                                    <t t-if="this.profile">Check delivery and history in Messages before contacting this customer again.</t>
+                                    <t t-else="">Ask an administrator to check delivery before contacting this customer again.</t>
+                                </span>
+                                <span t-elif="current.receipt === 'sent'" class="text-muted" role="status">
+                                    Reply submitted. Refresh to see the next message.
+                                </span>
+                                <t t-elif="current.mode === 'mine'">
+                                    <label for="tnx_operator_reply" class="fw-semibold mb-2">AI paused · You are replying</label>
+                                    <textarea id="tnx_operator_reply" rows="3" maxlength="1500" class="form-control"
+                                              t-custom-model="this.state.draft" t-att-disabled="this.state.pending or this.state.stale" placeholder="Write a reply"/>
+                                    <div class="d-flex align-items-center justify-content-between mt-2 gap-3">
+                                        <small class="text-muted">Carrier charges may apply.</small>
+                                        <button class="btn btn-primary" t-on-click="this.send" t-att-disabled="!this.ready">Send reply</button>
+                                    </div>
+                                </t>
+                                <span t-elif="current.mode === 'delegated'" class="text-muted">
+                                    An assigned employee paused AI. Return this chat to AI before assigning it again.
+                                </span>
+                                <span t-elif="current.mode === 'other'" class="text-muted">Another operator has paused AI. This chat is read-only.</span>
+                                <span t-else="" class="text-muted">The assistant is replying. Take over to pause AI for this chat.</span>
+                            </footer>
+                        </div>
+                        <div class="o_tnx_chat_empty text-center text-muted p-4" t-else="">
+                            <i class="fa fa-comments-o fa-3x mb-3" aria-hidden="true"/>
+                            <h2 class="h4">Select a conversation</h2>
+                            <p>Review the latest messages before taking over.</p>
+                        </div>
+                    </section>
+                </main>
+            </Layout>
+        </div>
+    </t>
+</templates>

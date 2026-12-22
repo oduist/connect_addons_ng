@@ -1,0 +1,111 @@
+id,name,model_id/id,group_id/id,operation,domain
+access_connect_telnyx_texml_admin,connect.telnyx.texml admin,model_connect_telnyx_texml,connect.group_admin,crud,
+access_connect_telnyx_texml_user,connect.telnyx.texml user,model_connect_telnyx_texml,connect.group_user,r,
+access_connect_telnyx_texml_webhook,connect.telnyx.texml webhook,model_connect_telnyx_texml,connect.group_webhook,r,
+access_connect_telnyx_domain_admin,connect.telnyx.domain admin,model_connect_telnyx_domain,connect.group_admin,crud,
+access_connect_telnyx_domain_user,connect.telnyx.domain user,model_connect_telnyx_domain,connect.group_user,r,
+access_connect_telnyx_domain_webhook,connect.telnyx.domain webhook,model_connect_telnyx_domain,connect.group_webhook,r,
+rule_telnyx_group_exten_admin,Telnyx group extensions for administrators,model_connect_telnyx_exten,connect.group_admin,crud,
+rule_telnyx_group_exten_user,Telnyx group extensions for members,model_connect_telnyx_exten,connect.group_user,r,"['|', '|', '|',
+            ('model', 'not in', ['connect.telnyx.ring_group', 'connect.telnyx.queue', 'connect.telnyx.mailbox']),
+            ('ring_groups.members.employee.user', '=', user.id),
+            '|', '|', ('queues.ring_group.members.employee.user', '=', user.id),
+            ('queues.extra_groups.members.employee.user', '=', user.id),
+            ('queues.direct_agents.user', '=', user.id),
+            '&', ('mailboxes.company_id', 'in', company_ids),
+            '|', ('mailboxes.owner_id', '=', user.id), ('mailboxes.member_ids', 'in', [user.id])]"
+access_connect_telnyx_exten_webhook,connect.telnyx.exten webhook,model_connect_telnyx_exten,connect.group_webhook,r,
+access_connect_telnyx_callflow_admin,connect.telnyx.callflow admin,model_connect_telnyx_callflow,connect.group_admin,crud,
+access_connect_telnyx_callflow_user,connect.telnyx.callflow user,model_connect_telnyx_callflow,connect.group_user,r,
+access_connect_telnyx_callflow_webhook,connect.telnyx.callflow webhook,model_connect_telnyx_callflow,connect.group_webhook,r,
+access_connect_telnyx_callflow_choice_admin,connect.telnyx.callflow_choice admin,model_connect_telnyx_callflow_choice,connect.group_admin,crud,
+access_connect_telnyx_callflow_choice_user,connect.telnyx.callflow_choice user,model_connect_telnyx_callflow_choice,connect.group_user,r,
+access_connect_telnyx_callflow_choice_webhook,connect.telnyx.callflow_choice webhook,model_connect_telnyx_callflow_choice,connect.group_webhook,r,
+access_connect_telnyx_number_admin,connect.telnyx.number admin,model_connect_telnyx_number,connect.group_admin,crud,
+access_connect_telnyx_number_user,connect.telnyx.number user,model_connect_telnyx_number,connect.group_user,r,
+access_connect_telnyx_number_webhook,connect.telnyx.number webhook,model_connect_telnyx_number,connect.group_webhook,r,
+access_connect_telnyx_outgoing_callerid_admin,connect.telnyx.outgoing_callerid admin,model_connect_telnyx_outgoing_callerid,connect.group_admin,crud,
+access_connect_telnyx_outgoing_callerid_user,connect.telnyx.outgoing_callerid user,model_connect_telnyx_outgoing_callerid,connect.group_user,r,
+access_connect_telnyx_outgoing_callerid_webhook,connect.telnyx.outgoing_callerid webhook,model_connect_telnyx_outgoing_callerid,connect.group_webhook,r,
+access_connect_telnyx_user_callflow_admin,connect.telnyx.user_callflow admin,model_connect_telnyx_user_callflow,connect.group_admin,crud,
+access_connect_telnyx_user_callflow_user,connect.telnyx.user_callflow user,model_connect_telnyx_user_callflow,connect.group_user,r,
+access_connect_telnyx_user_callflow_call_admin,connect.telnyx.user_callflow_call admin,model_connect_telnyx_user_callflow_call,connect.group_admin,crud,
+access_connect_telnyx_user_callflow_call_user,connect.telnyx.user_callflow_call user,model_connect_telnyx_user_callflow_call,connect.group_user,r,
+access_connect_telnyx_message_configuration_admin,connect.telnyx.message_configuration admin,model_connect_telnyx_message_configuration,connect.group_admin,crud,
+access_connect_telnyx_whatsapp_sender_admin,connect.telnyx.whatsapp_sender admin,model_connect_telnyx_whatsapp_sender,connect.group_admin,crud,
+access_connect_telnyx_whatsapp_sender_user,connect.telnyx.whatsapp_sender user,model_connect_telnyx_whatsapp_sender,connect.group_user,r,
+access_connect_telnyx_whatsapp_sender_webhook,connect.telnyx.whatsapp_sender webhook,model_connect_telnyx_whatsapp_sender,connect.group_webhook,r,
+access_connect_telnyx_whatsapp_template_admin,connect.telnyx.whatsapp_template admin,model_connect_telnyx_whatsapp_template,connect.group_admin,crud,
+access_connect_telnyx_whatsapp_template_user,connect.telnyx.whatsapp_template user,model_connect_telnyx_whatsapp_template,connect.group_user,r,
+access_connect_telnyx_rcs_agent_admin,connect.telnyx.rcs_agent admin,model_connect_telnyx_rcs_agent,connect.group_admin,crud,
+access_connect_telnyx_rcs_agent_user,connect.telnyx.rcs_agent user,model_connect_telnyx_rcs_agent,connect.group_user,r,
+access_connect_telnyx_whatsapp_composer_user,connect.telnyx.whatsapp_composer user,model_connect_telnyx_whatsapp_composer,connect.group_user,crud,
+access_connect_telnyx_rcs_composer_user,connect.telnyx.rcs_composer user,model_connect_telnyx_rcs_composer,connect.group_user,crud,
+access_sms_composer_user,sms.composer connect user,sms.model_sms_composer,connect.group_user,crud,
+access_connect_telnyx_ai_assistant_admin,connect.telnyx.ai_assistant admin,model_connect_telnyx_ai_assistant,connect.group_admin,crud,
+access_connect_telnyx_ai_assistant_user,connect.telnyx.ai_assistant user,model_connect_telnyx_ai_assistant,connect.group_user,r,
+access_connect_telnyx_ai_assistant_webhook,connect.telnyx.ai_assistant webhook,model_connect_telnyx_ai_assistant,connect.group_webhook,r,
+access_connect_telnyx_ai_call_wizard_admin,connect.telnyx.ai_call_wizard admin,model_connect_telnyx_ai_call_wizard,connect.group_admin,crud,
+access_telnyx_sound_user,Telnyx sound user,model_connect_telnyx_sound,connect.group_user,r,
+access_telnyx_sound_admin,Telnyx sound admin,model_connect_telnyx_sound,connect.group_admin,crud,
+access_telnyx_playlist_user,Telnyx playlist user,model_connect_telnyx_playlist,connect.group_user,r,
+access_telnyx_playlist_admin,Telnyx playlist admin,model_connect_telnyx_playlist,connect.group_admin,crud,
+access_telnyx_playlist_line_user,Telnyx playlist_line user,model_connect_telnyx_playlist_line,connect.group_user,r,
+access_telnyx_playlist_line_admin,Telnyx playlist_line admin,model_connect_telnyx_playlist_line,connect.group_admin,crud,
+rule_telnyx_ring_group_user,Telnyx ring_group access for user,model_connect_telnyx_ring_group,connect.group_user,r,"[('members.employee.user', '=', user.id)]"
+rule_telnyx_ring_group_admin,Telnyx ring_group access for admin,model_connect_telnyx_ring_group,connect.group_admin,crud,
+rule_telnyx_ring_group_member_user,Telnyx ring_group_member access for user,model_connect_telnyx_ring_group_member,connect.group_user,r,"[('employee.user', '=', user.id)]"
+rule_telnyx_ring_group_member_admin,Telnyx ring_group_member access for admin,model_connect_telnyx_ring_group_member,connect.group_admin,crud,
+rule_telnyx_queue_user,Telnyx queue members,model_connect_telnyx_queue,connect.group_user,r,"['|', '|',
+            ('ring_group.members.employee.user', '=', user.id),
+            ('extra_groups.members.employee.user', '=', user.id),
+            ('direct_agents.user', '=', user.id)]"
+rule_telnyx_queue_admin,Telnyx queue administrators,model_connect_telnyx_queue,connect.group_admin,crud,
+rule_telnyx_mailbox_user,Own and assigned Telnyx mailboxes,model_connect_telnyx_mailbox,connect.group_user,r,"['|', ('owner_id', '=', user.id), ('member_ids', 'in', [user.id])]"
+rule_telnyx_mailbox_admin,Administer Telnyx mailboxes,model_connect_telnyx_mailbox,connect.group_admin,crud,
+rule_telnyx_mailbox_company,Telnyx mailboxes in selected companies,model_connect_telnyx_mailbox,,crud,"[('company_id', 'in', company_ids)]"
+rule_telnyx_voicemail_user,Messages from own and assigned Telnyx mailboxes,model_connect_telnyx_voicemail,connect.group_user,r,"['|', ('mailbox_id.owner_id', '=', user.id),
+            ('mailbox_id.member_ids', 'in', [user.id])]"
+rule_telnyx_voicemail_admin,Administer Telnyx voicemail,model_connect_telnyx_voicemail,connect.group_admin,crud,
+rule_telnyx_voicemail_company,Telnyx voicemail in selected companies,model_connect_telnyx_voicemail,,crud,"[('company_id', 'in', company_ids)]"
+rule_telnyx_flow_user,Read published call flow versions,model_connect_telnyx_flow_version,connect.group_user,r,"[('state', '=', 'published')]"
+rule_telnyx_flow_admin,Administer call flow versions,model_connect_telnyx_flow_version,connect.group_admin,crud,
+rule_telnyx_flow_company,Call flow versions in selected companies,model_connect_telnyx_flow_version,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_number_order_admin,Number orders,model_connect_telnyx_number_order,connect.group_admin,crud,
+rule_telnyx_number_order_company,Telnyx number order by company,model_connect_telnyx_number_order,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_number_order_line_admin,Number items,model_connect_telnyx_number_order_line,connect.group_admin,crud,
+rule_telnyx_number_order_line_company,Telnyx number order line by company,model_connect_telnyx_number_order_line,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_number_order_event_admin,Number history,model_connect_telnyx_number_order_event,connect.group_admin,crud,
+rule_telnyx_number_order_event_company,Telnyx number order event by company,model_connect_telnyx_number_order_event,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_number_order_requirement_admin,Number documents,model_connect_telnyx_number_order_requirement,connect.group_admin,crud,
+rule_telnyx_number_order_requirement_company,Telnyx number order requirement by company,model_connect_telnyx_number_order_requirement,,crud,"[('company_id', 'in', company_ids)]"
+rule_telnyx_device_user,Read own additional phones,model_connect_telnyx_device,connect.group_user,r,"[('employee_id.user', '=', user.id)]"
+rule_telnyx_device_admin,Manage additional phones,model_connect_telnyx_device,connect.group_admin,crud,
+rule_telnyx_device_company,Phones in selected companies,model_connect_telnyx_device,,crud,"[('company_id', 'in', company_ids)]"
+rule_telnyx_callback_user,Handle assigned callbacks,model_connect_telnyx_callback,connect.group_user,ru,"[('user_id', '=', user.id)]"
+rule_telnyx_callback_admin,Manage all callbacks in selected companies,model_connect_telnyx_callback,connect.group_admin,crud,
+rule_telnyx_callback_company,Callbacks in selected companies,model_connect_telnyx_callback,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_ai_version_admin,Manage Telnyx assistant versions,model_connect_telnyx_ai_version,connect.group_admin,crud,
+access_telnyx_ai_test_admin,Manage Telnyx assistant tests,model_connect_telnyx_ai_test,connect.group_admin,crud,
+rule_telnyx_scheduled_call_user,Handle assigned scheduled events,model_connect_telnyx_scheduled_call,connect.group_user,ru,"[('user_id', '=', user.id)]"
+rule_telnyx_scheduled_call_admin,Manage all scheduled events in selected companies,model_connect_telnyx_scheduled_call,connect.group_admin,crud,
+rule_telnyx_scheduled_call_company,Scheduled events in selected companies,model_connect_telnyx_scheduled_call,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_knowledge_admin,Manage approved assistant answers,model_connect_telnyx_knowledge_article,connect.group_admin,crud,
+rule_telnyx_knowledge_company,Assistant knowledge in selected companies,model_connect_telnyx_knowledge_article,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_specialist_admin,Review Telnyx AI specialists,model_connect_telnyx_ai_specialist,connect.group_admin,crud,
+access_telnyx_dialogue_admin,Configure Telnyx dialogue steps,model_connect_telnyx_ai_step,connect.group_admin,crud,
+rule_telnyx_ai_chat_user,Only chats assigned to me,model_connect_telnyx_ai_chat,connect.group_user,r,"[('user_id', '=', user.id)]"
+rule_telnyx_ai_chat_admin,Manage chat assignments,model_connect_telnyx_ai_chat,connect.group_admin,crud,
+rule_telnyx_ai_chat_company,Chat assignments in selected companies,model_connect_telnyx_ai_chat,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_ai_messaging_admin,Manage Telnyx assistant messaging,model_connect_telnyx_ai_messaging,connect.group_admin,crud,
+rule_telnyx_supervision_own,Only my supervision requests,model_connect_telnyx_supervision,connect.group_reporting,r,"[('supervisor_id', '=', user.id)]"
+rule_telnyx_supervision_admin,Review all supervision requests,model_connect_telnyx_supervision,connect.group_admin,crud,
+rule_telnyx_supervision_company,Supervision requests in active companies,model_connect_telnyx_supervision,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_sms_consent_admin,Telnyx subscription history,model_connect_telnyx_sms_consent,connect.group_admin,crud,
+access_telnyx_sms_profile_admin,Telnyx SMS profile,model_connect_telnyx_sms_profile,connect.group_admin,crud,
+access_telnyx_port_admin,Telnyx number portability,model_connect_telnyx_port,connect.group_admin,crud,
+rule_telnyx_port_company,Telnyx porting cases in active companies,model_connect_telnyx_port,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_port_event_admin,Telnyx porting milestones,model_connect_telnyx_port_event,connect.group_admin,crud,
+rule_telnyx_port_history,Telnyx porting history in active companies,model_connect_telnyx_port_event,,crud,"[('company_id', 'in', company_ids)]"
+access_telnyx_port_change_admin,Telnyx port change,model_connect_telnyx_port_change,connect.group_admin,crud,
+rule_telnyx_port_change_company,Telnyx porting changes in active companies,model_connect_telnyx_port_change,,crud,"[('company_id', 'in', company_ids)]"

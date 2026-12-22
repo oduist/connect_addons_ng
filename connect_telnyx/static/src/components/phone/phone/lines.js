@@ -1,0 +1,146 @@
+/** @odoo-module **/
+
+export function microphoneConstraints(mode, audio = true) {
+    if (audio === false || !["on", "off"].includes(mode)) return audio
+    // Keep an explicit device selection. A preference must never block audio.
+    return {...(typeof audio === "object" ? audio : {}), noiseSuppression: {ideal: mode === "on"}}
+}
+
+// Mutable RTC objects never enter Owl state. Each call keeps its own audio
+// element for its entire life, including a switch back from a consultation.
+export class TelnyxLine {
+    constructor(call, audio, number) {
+        this.call = call
+        this.audio = audio
+        this.accepted = false
+        this.ended = false
+        this.held = false
+        this.micMuted = false
+        this.started = null
+        const headers = (call.options.customHeaders || []).map(header =>
+            [(header.name || '').replace(/^[xX]-/, ''), header.value])
+        this.headers = new Map(headers)
+        // A Map would silently keep the last of two identical SIP headers.
+        this.coachHeaders = headers.filter(([name]) => name.toLowerCase() === 'connect-coach')
+        this.number = number || this.headers.get('From') || call.options.remoteCallerNumber || ''
+        this.callerId = {phoneNumber: this.number}
+        this.isPartner = false
+        call.options.remoteElement = audio.id
+    }
+
+    get incoming() {
+        return this.call.direction === 'inbound'
+    }
+
+    get sid() {
+        return this.call.telnyxIDs?.telnyxCallControlId
+    }
+
+    get elapsed() {
+        if (this.started === null) return ''
+        return new Date(Math.max(0, Date.now() - this.started)).toISOString().substring(11, 19)
+    }
+
+    mute(flag = true) {
+        if (flag) this.call.muteAudio()
+        else this.call.unmuteAudio()
+    }
+
+    setOutput(enabled) {
+        this.audio.muted = !enabled
+        const stream = this.call.remoteStream
+        if (enabled && stream && stream !== this.audio.srcObject) {
+            this.audio.srcObject = stream
+        }
+    }
+
+    async accept(other, micFilter) {
+        const call = this.call
+        // The bundled SDK takes inbound media constraints from the call
+        // options. Its answer() argument only applies custom headers.
+        if (micFilter) call.options.audio = microphoneConstraints(micFilter, call.options.audio)
+        if (!other?.incoming || other.ended) return call.answer()
+        const previous = other.call
+        const remote = call.telnyxIDs?.telnyxSessionId
+        const held = previous.telnyxIDs?.telnyxSessionId
+        if (!other.accepted || !other.held || previous.state !== 'held' ||
+            !call.session || call.session !== previous.session || !remote || !held || remote === held) {
+            throw new Error('Cannot distinguish the two incoming calls.')
+        }
+        // ADR-070. The vendored SDK treats even an unrelated held inbound
+        // dialog as a duplicate answer. Narrow its candidate list for the
+        // duration of this answer only, keeping every other duplicate check.
+        const candidates = call._getSessionInboundAnswerCalls
+        if (typeof candidates !== 'function') return call.answer()
+        const own = Object.hasOwn(call, '_getSessionInboundAnswerCalls')
+        call._getSessionInboundAnswerCalls = function () {
+            return candidates.call(this).filter(item => item !== previous || previous.state !== 'held')
+        }
+        try {
+            return await call.answer()
+        } finally {
+            if (own) call._getSessionInboundAnswerCalls = candidates
+            else delete call._getSessionInboundAnswerCalls
+        }
+    }
+
+    disconnect() {
+        return this.call.hangup()
+    }
+
+    sendDigits(key) {
+        this.call.dtmf(key)
+    }
+}
+
+export class PhoneLines {
+    constructor() {
+        this.active = null
+        this.lines = new Map()
+    }
+
+    get other() {
+        return [...this.lines.values()].find(line => line !== this.active)
+    }
+
+    get full() {
+        return this.lines.size >= 2
+    }
+
+    nextAudioId() {
+        const first = 'connect-telnyx-remote-audio'
+        return this.active?.audio.id === first ? first + '-second' : first
+    }
+
+    attach(call, number) {
+        if (this.full || this.lines.has(call.id)) return
+        const line = new TelnyxLine(call, document.getElementById(this.nextAudioId()), number)
+        this.lines.set(call.id, line)
+        line.setOutput(false)
+        return line
+    }
+
+    select(line) {
+        if (line.ended || this.lines.get(line.call.id) !== line) return false
+        if (this.active && this.active !== line) {
+            if (!this.active.held) return false
+            this.active.setOutput(false)
+            this.active.mute()
+        }
+        this.active = line
+        line.setOutput(!line.held)
+        return true
+    }
+
+    remove(line) {
+        if (this.lines.get(line.call.id) !== line) return false
+        clearTimeout(line.answerTimeout)
+        clearTimeout(line.captureTimer)
+        line.ended = true
+        line.setOutput(false)
+        line.audio.srcObject = null
+        this.lines.delete(line.call.id)
+        if (this.active === line) this.active = null
+        return true
+    }
+}

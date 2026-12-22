@@ -5,9 +5,9 @@ These lock the default behavior in place so an add-on that calls super()
 keeps getting the documented fallbacks.
 """
 from tempfile import NamedTemporaryFile
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
-from odoo.tests import tagged
+from odoo.tests import HttpCase, tagged
 from odoo.tools.binary import BinaryBytes
 from odoo.tests.common import TransactionCase
 
@@ -97,3 +97,48 @@ class TestRecordingSeams(TransactionCase):
         old.write({'transcript': 'old', 'summary': 'old summary'})
         self.assertEqual(call.transcript, 'new')
         self.assertIn('new summary', call.summary)
+
+
+    def test_failed_summary_keeps_private_content_out_of_error(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({})
+        client = MagicMock()
+        client.chat.completions.create.side_effect = ValueError('confidential text')
+        with self.assertLogs('odoo.addons.connect.models.recording', level='WARNING') as logs:
+            result = recording.make_summary(client, 'prompt', 'confidential text')
+        self.assertNotIn('confidential', str(logs.output))
+        self.assertEqual(result['transcription_error'], 'Summary failed (ValueError)')
+
+
+@tagged('post_install', '-at_install')
+class TestMediaProxy(HttpCase):
+
+    def test_partial_playback_does_not_expose_provider_url(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'media_url': 'https://storage.example.test/private/audio.mp3?signature=test-only',
+        })
+        self.authenticate('admin', 'admin')
+        with patch('requests.get') as fetch:
+            fetch.return_value.status_code = 200
+            fetch.return_value.headers = {'Content-Type': 'audio/mpeg'}
+            fetch.return_value.content = b'abcdefgh'
+            res = self.url_open('/connect/recording/%d' % recording.id,
+                                headers={'Range': 'bytes=2-5'})
+        self.assertEqual(res.status_code, 206)
+        self.assertEqual(res.content, b'cdef')
+        self.assertEqual(res.headers['Content-Range'], 'bytes 2-5/8')
+        self.assertEqual(res.headers['Cache-Control'], 'private, no-store')
+        self.assertEqual(res.headers['X-Content-Type-Options'], 'nosniff')
+        self.assertEqual(res.headers['Content-Type'], 'audio/mpeg')
+        self.assertNotIn('private/audio', str(res.headers))
+        self.assertNotIn('test-only', str(res.headers))
+
+    def test_provider_exception_does_not_log_credentials(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'media_url': 'https://storage.example.test/recording?signature=test-only',
+        })
+        self.authenticate('admin', 'admin')
+        with patch('requests.get', side_effect=ValueError(recording.media_url)), \
+                self.assertLogs('odoo.addons.connect.controllers.main', level='WARNING') as logs:
+            res = self.url_open('/connect/recording/%d' % recording.id)
+        self.assertEqual(res.status_code, 502)
+        self.assertNotIn('test-only', str(logs.output))

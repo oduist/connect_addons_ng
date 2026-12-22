@@ -9,7 +9,7 @@
 - Reconciliation is manual, via the settings buttons (**SYNC**, **SYNC TOOLS**,
   **REGENERATE PROMPTS**, **UNBIND ACCOUNT**).
 
-## Recordings & transcription
+## Recordings and transcription
 
 When enabled and **Transcript Provider** is set to **ElevenLabs**, `connect.recording`'s
 `transcribe_recording` override downloads the recording media and transcribes it
@@ -71,3 +71,13 @@ and private Twilio S3 recordings.
   transfer TwiML.
 - **ElevenLabs dashboard ▸ Conversational AI** — the authoritative record of what
   ElevenLabs sent and received, including webhook delivery status.
+
+## Upgrading an existing knowledge base
+
+Back up the database and filestore together. Update the Apps list and upgrade
+**Connect ElevenLabs**. This also upgrades the former Knowledge extension
+when installed. Do not uninstall the old extension or upgrade it on its own.
+
+Open **ElevenLabs → Knowledge** and verify a linked agent, a file attachment
+and a document ID before resuming synchronization. This transition keeps
+documents in place and requires no API calls or Enterprise Knowledge app.

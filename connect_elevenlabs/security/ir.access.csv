@@ -1,0 +1,3 @@
+id,name,model_id/id,group_id/id,operation,domain
+connect_elevenlabs_knowledge_admin,connect_elevenlabs_knowledge_admin,model_connect_elevenlabs_knowledge,connect.group_admin,crud,
+connect_elevenlabs_knowledge_user,connect_elevenlabs_knowledge_user,model_connect_elevenlabs_knowledge,connect.group_user,r,

@@ -20,19 +20,58 @@
                                             <a href="https://portal.telnyx.com/" target="_blank">your Mission Control Portal</a>
                                         </strong></small>
                                     </div>
-                                    <field name="telnyx_auto_sync" groups="base.group_no_one"/>
                                     <field name="display_telnyx_api_key" string="API Key" password="1"/>
                                     <field name="telnyx_public_key" string="Public Key"
                                            help="The Ed25519 public key from Mission Control (Account &gt; Keys &amp; Credentials &gt; Public Key), used to verify webhook signatures."/>
                                     <field name="telnyx_account_sid" string="Account SID"
                                            help="The TeXML Account SID (your Telnyx account ID) from Mission Control. Required for click-to-call."/>
-                                    <button colspan="2" name="telnyx_sync" type="object"
-                                            string="SYNC TELNYX ACCOUNT" class="btn btn-primary"/>
+                                    <field name="telnyx_installation_state" string="Provisioning"/>
+                                    <field name="telnyx_auto_sync" string="Sync carrier changes on save"
+                                           readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_allow_orders" readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_allow_reservations" readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_allow_ports" readonly="telnyx_installation_state != 'ready' or not telnyx_allow_orders"/>
+                                    <button colspan="2" name="action_telnyx_review_sync" type="object"
+                                            string="Review and sync account" class="btn btn-primary"/>
+                                    <separator string="Number orders" colspan="2"/>
+                                    <field name="telnyx_order_webhook" widget="CopyClipboardChar"
+                                           invisible="telnyx_installation_state != 'ready'"/>
+                                    <button name="action_telnyx_check_order_notifications" type="object"
+                                            class="btn btn-secondary" string="Check order notifications"
+                                            colspan="2" invisible="telnyx_installation_state != 'ready'"/>
+                                    <small class="text-muted" colspan="2">
+                                        Configure the webhook in Mission Control. This check reads the current subscriptions.
+                                    </small>
                                 </group>
-                                <group string="Balance">
-                                    <field name="telnyx_balance" string="Current Balance" readonly="1"/>
-                                    <button class="btn btn-info" colspan="2" name="get_telnyx_balance"
-                                            type="object" string="GET TELNYX BALANCE"/>
+                                <group string="Account checks" groups="connect.group_admin">
+                                    <field name="telnyx_checked_at"/>
+                                    <field name="telnyx_balance" string="Account balance"/>
+                                    <field name="telnyx_available_credit"/>
+                                    <field name="telnyx_minimum_credit"/>
+                                    <field name="telnyx_monitor_account" readonly="telnyx_installation_state != 'ready'"/>
+                                    <div class="alert alert-warning mb-0" role="alert" colspan="2"
+                                         invisible="telnyx_installation_state == 'ready'">
+                                        Review the account and authorize this installation before checking it.
+                                    </div>
+                                    <div class="alert alert-warning mb-0" role="alert" colspan="2"
+                                         invisible="not telnyx_issues or telnyx_installation_state != 'ready'">
+                                        <field name="telnyx_issues" nolabel="1"/>
+                                    </div>
+                                    <div class="text-success" colspan="2"
+                                         invisible="not telnyx_checked_at or telnyx_issues or telnyx_installation_state != 'ready'">
+                                        <i class="fa fa-check me-1" title="Checked"/> No issues at the last check.
+                                    </div>
+                                    <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_account"
+                                            type="object" string="Check balance and routes"
+                                            invisible="telnyx_installation_state != 'ready'"/>
+                                    <button class="btn btn-secondary" colspan="2" name="action_telnyx_check_pay_connectors"
+                                            type="object" string="Check Pay connectors" groups="connect.group_admin"
+                                            invisible="telnyx_installation_state != 'ready'"
+                                            help="Check for test and live connectors. No payment or processor test is started."/>
+                                    <small class="text-muted" colspan="2">
+                                        Checks are read-only. Alerts appear in Odoo for Connect administrators.
+                                        The threshold uses the account currency.
+                                    </small>
                                 </group>
                             </group>
                             <group>
@@ -45,6 +84,15 @@
                                             string="REFRESH VOICES" class="btn btn-secondary"/>
                                 </group>
                                 <group string="Calls">
+                                    <field name="telnyx_device_limit"/>
+                                    <field name="telnyx_recording_policy"/>
+                                    <field name="telnyx_recording_redaction"/>
+                                    <div colspan="2" class="alert alert-warning" role="alert"
+                                         invisible="not telnyx_recording_redaction or telnyx_recording_redaction == 'off'">
+                                        English speech only. Extra transcription charges apply. Telnyx may miss
+                                        details. Protected phone recordings skip captions, summaries and archive
+                                        copies. Configure each AI assistant separately.
+                                    </div>
                                     <field name="telnyx_fetch_call_prices"/>
                                     <field name="telnyx_outbound_destinations"
                                            placeholder="PL, DE, US — empty allows every destination"/>
@@ -54,6 +102,53 @@
                                 </group>
                                 <group string="Messaging" colspan="2">
                                     <field name="telnyx_messaging_profile_id" readonly="1"/>
+                                    <field name="display_telnyx_meta_access_token" password="1"
+                                           groups="base.group_system"
+                                           help="Optional Meta Graph token used only to verify the WhatsApp business number and permission to call. Never enter the Telnyx API key here."/>
+                                    <field name="telnyx_meta_version" groups="base.group_system"
+                                           invisible="not display_telnyx_meta_access_token"/>
+                                </group>
+                                <group string="Scheduled calls and SMS" colspan="2" groups="connect.group_admin">
+                                    <field name="telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_limit" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_voice" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_sms" invisible="not telnyx_outreach_budget"/>
+                                    <field name="telnyx_outreach_reserved" invisible="not telnyx_outreach_budget"/>
+                                    <div class="text-muted" colspan="2">
+                                        Plan new assistant events for this company. Count every allowed voice attempt
+                                        in the first scheduled UTC month. Set a channel to zero to pause it.
+                                        Telnyx bills actual usage separately. Existing schedules keep running.
+                                    </div>
+                                </group>
+                                <group string="Number lookup" colspan="2">
+                                    <field name="telnyx_lookup_access"
+                                           readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_lookup_cnam" invisible="telnyx_lookup_access not in ['admin', 'user']"
+                                           readonly="telnyx_installation_state != 'ready'"/>
+                                    <field name="telnyx_lookup_limit" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
+                                    <field name="telnyx_lookup_usage" invisible="telnyx_lookup_access not in ['admin', 'user']"/>
+                                    <div class="text-muted" colspan="2">
+                                        Each check shares a saved number with Telnyx and may incur a charge.
+                                        Carrier results are shared until midnight UTC. A separate caller name
+                                        check uses one more attempt and shows the name only to the requester.
+                                    </div>
+                                </group>
+                                <group string="Caller verification" colspan="2">
+                                    <field name="telnyx_verify_profile" placeholder="Existing Verify profile ID"/>
+                                    <field name="telnyx_verify_documents"/>
+                                    <field name="telnyx_verify_channels" invisible="not telnyx_verify_documents"
+                                           required="telnyx_verify_documents"/>
+                                    <field name="telnyx_verify_page" invisible="not telnyx_verify_documents"/>
+                                    <div class="alert alert-warning" role="alert" colspan="2"
+                                         invisible="not telnyx_verify_documents or telnyx_verify_profile">
+                                        Opening related records in the phone is blocked until a Verify profile is set.
+                                    </div>
+                                    <div colspan="2" class="text-muted">
+                                        Only the answering employee may request a paid code with the caller's consent.
+                                        Use an approved country list and at least six digits for each method, plus a
+                                        daily budget. Voice requires a separate private call. The caller enters the
+                                        code on the page above. Other Odoo entry points keep their usual access rules.
+                                    </div>
                                 </group>
                                 <group string="AI Assistants" colspan="2">
                                     <label for="telnyx_ai_summary_instructions"/>
@@ -69,6 +164,45 @@
                                     <field name="telnyx_ai_summary_group_id" readonly="1"
                                            groups="base.group_no_one"/>
                                 </group>
+                            </group>
+                        </page>
+                        <page string="Recordings" name="telnyx_recordings" groups="connect.group_admin">
+                            <group string="Transcription and summaries">
+                                <group>
+                                    <field name="telnyx_archive_company_id" options="{'no_open': True}"/>
+                                    <field name="telnyx_analysis_mode" required="1"/>
+                                    <field name="telnyx_private_analysis"/>
+                                </group>
+                                <div class="text-muted">
+                                    <p>This policy controls OpenAI requests. Telnyx assistant transcripts
+                                       and insights are still imported. Existing text is never transcribed again.</p>
+                                    <p>Private results stay on new recordings. They are visible to recording
+                                       owners and administrators. Earlier results already shared with a call
+                                       or business document keep their original permissions.</p>
+                                </div>
+                            </group>
+                            <group string="Private archive">
+                                <group>
+                                    <field name="telnyx_archive_project" readonly="telnyx_archive_enabled"
+                                           placeholder="my-google-project"/>
+                                    <field name="telnyx_archive_bucket" readonly="telnyx_archive_enabled"
+                                           placeholder="private-calls-bucket"/>
+                                    <field name="telnyx_archive_verified"/>
+                                    <button name="action_telnyx_verify_archive" type="object" class="btn-secondary"
+                                            string="Verify bucket" colspan="2"
+                                            confirm="Create, read and delete a small test file in this bucket? The file contains no call audio."/>
+                                    <field name="telnyx_archive_enabled"
+                                           readonly="not telnyx_archive_verified and not telnyx_archive_enabled"/>
+                                    <field name="telnyx_archive_cleanup" invisible="not telnyx_archive_enabled"/>
+                                </group>
+                                <div class="text-muted">
+                                    <p>Telnyx keeps the original recording. Optionally copy new conversations from this company
+                                       to a private Google Cloud Storage bucket.</p>
+                                    <p>Configure Application Default Credentials on the Odoo workers. Verify the destination
+                                       before enabling the archive. Existing copies stay in their original bucket.</p>
+                                    <p>Archived recordings are retained unless both automatic deletion after transcription
+                                       in Connect and deletion of archived copies here are enabled.</p>
+                                </div>
                             </group>
                         </page>
                         <page string="Development" groups="base.group_no_one" name="telnyx_dev">

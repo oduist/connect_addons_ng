@@ -16,8 +16,10 @@
     <t t-name="connect_twilio.contacts" owl="1">
         <div t-if="this.state.isContactMode" class="o_csp_search">
             <t t-call="connect_twilio.icon_search"/>
-            <input t-ref="this.contactInput" placeholder="Name, number or extension" autocomplete="off" t-on-keyup="this._onSearchContact"/>
-            <button t-if="this.searchQuery" class="o_csp_rowbtn" aria-label="Clear" title="Clear" t-on-click="this._onClickClearSearchContact">
+            <input t-ref="this.contactInput" placeholder="Name, number or extension"
+                   autocomplete="off" t-on-keyup="this._onSearchContact"/>
+            <button t-if="this.searchQuery" class="o_csp_rowbtn" aria-label="Clear" title="Clear"
+                    t-on-click="this._onClickClearSearchContact">
                 <t t-call="connect_twilio.icon_close"/>
             </button>
         </div>
@@ -29,8 +31,10 @@
                     Colleagues <span class="o_csp_count" t-out="this.state.users.length"/>
                 </div>
                 <t t-foreach="this.state.users" t-as="pbxUser" t-key="pbxUser.id">
-                    <div class="o_csp_row" t-attf-title="{{ this.actionLabel }} {{ pbxUser.exten_number }}" t-on-click="() =&gt; this._onClickContact(pbxUser.exten_number)">
-                        <img class="o_csp_av" alt="Avatar" t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ pbxUser.user_id }}"/>
+                    <div class="o_csp_row" t-attf-title="{{ this.actionLabel }} {{ pbxUser.exten_number }}"
+                         t-on-click="() => this._onClickContact(pbxUser.exten_number)">
+                        <img class="o_csp_av" alt="Avatar"
+                             t-attf-src="/web/image?model=res.users&amp;field=avatar_128&amp;id={{ pbxUser.user_id }}"/>
                         <div class="o_csp_rowmain">
                             <div class="o_csp_n">
                                 <t t-foreach="this.highlight(pbxUser.name)" t-as="part" t-key="part_index">
@@ -57,8 +61,11 @@
                 </div>
                 <t t-foreach="this.state.partners" t-as="partner" t-key="partner.id">
                     <t t-set="number" t-value="this.partnerNumber(partner)"/>
-                    <div class="o_csp_row" t-attf-title="{{ this.actionLabel }} {{ number }}" t-on-click="() =&gt; this._onClickContact(number)">
-                        <img class="o_csp_av" alt="Avatar" title="Open the contact" t-attf-src="/web/image?model=res.partner&amp;field=avatar_128&amp;id={{ partner.id }}" t-on-click="(ev) =&gt; this._onClickOpenPartner(ev, partner.id)"/>
+                    <div class="o_csp_row" t-attf-title="{{ this.actionLabel }} {{ number }}"
+                         t-on-click="() => this._onClickContact(number)">
+                        <img class="o_csp_av" alt="Avatar" title="Open the contact"
+                             t-attf-src="/web/image?model=res.partner&amp;field=avatar_128&amp;id={{ partner.id }}"
+                             t-on-click="(ev) => this._onClickOpenPartner(ev, partner.id)"/>
                         <div class="o_csp_rowmain">
                             <div class="o_csp_n">
                                 <t t-foreach="this.highlight(partner.name)" t-as="part" t-key="part_index">
@@ -69,7 +76,8 @@
                             <div t-if="number" class="o_csp_m" t-out="number"/>
                             <div t-else="" class="o_csp_m">No phone number</div>
                         </div>
-                        <button t-if="number" class="o_csp_callbtn" t-attf-aria-label="{{ this.actionLabel }} {{ partner.name }}">
+                        <button t-if="number" class="o_csp_callbtn"
+                                t-attf-aria-label="{{ this.actionLabel }} {{ partner.name }}">
                             <t t-if="this.isForward" t-call="connect_twilio.icon_arrow_right"/>
                             <t t-else="" t-call="connect_twilio.icon_phone"/>
                         </button>
@@ -89,9 +97,9 @@
                 </div>
             </t>
 
-            <div t-if="!this.state.users.length &amp;&amp; !this.state.partners.length &amp;&amp; !this.isForward" class="o_csp_empty">
+            <div t-if="!this.state.users.length and !this.state.partners.length and !this.isForward" class="o_csp_empty">
                 <t t-if="this.searchQuery">
-                    Nobody matches “<t t-out="this.searchQuery"/>”. Press the green button to dial it anyway.
+                    Nobody matches “<t t-out="this.searchQuery"/>”.
                 </t>
                 <t t-else="">Type a name, a number or an extension.</t>
             </div>

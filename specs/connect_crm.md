@@ -122,15 +122,15 @@ Associates UTM sources with phone numbers for call attribution.
 
 ---
 
-### 5. Message configuration extension — moved to `connect_crm_twilio` (ADR-031)
+### 5. Message configuration extension — moved to `connect_twilio_crm` (ADR-031)
 
 The message-routing model became Twilio-owned
 (`connect.twilio.message_configuration`), so its CRM extension lives in the
-**auto-installed bridge module `connect_crm_twilio`**
+**auto-installed bridge module `connect_twilio_crm`**
 (`depends: ['connect_crm', 'connect_twilio']`, `auto_install: True`), keeping
 `connect_crm` itself provider-agnostic.
 
-**Changes (in connect_crm_twilio/models/message_configuration.py):**
+**Changes (in connect_twilio_crm/models/message_configuration.py):**
 - `_inherit = 'connect.twilio.message_configuration'`
 - `destination` field: `selection_add = [('crm.lead', 'CRM Lead')]`
 
@@ -200,7 +200,7 @@ behaviour) remains a possible future addition:
 | `connect.call.get_widget_fields()` | Override — exposes `lead` in active calls widget |
 | `connect.call.register_summary_to_rec()` | Called by core `register_call_summary()` for each registration record, including this module's to post summary to lead |
 | `connect.settings.get_param()` | Read CRM auto-create config values |
-| `connect.twilio.message_configuration` | `crm.lead` routing destination added by the `connect_crm_twilio` bridge (auto-installed with connect_twilio) |
+| `connect.twilio.message_configuration` | `crm.lead` routing destination added by the `connect_twilio_crm` bridge (auto-installed with connect_twilio) |
 | `connect.group_webhook` | Security group for webhook-triggered lead creation |
 
 ## Prerequisites in Core `connect`

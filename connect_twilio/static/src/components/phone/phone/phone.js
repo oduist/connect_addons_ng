@@ -216,10 +216,6 @@ export class Phone extends Component {
             const phoneRoot = this.phoneRoot()
             this.phoneHeader().addEventListener("mousedown", function (e) {
                 self.isDown = true
-                // Measured, not read off offsetLeft: the panel is zoomed, so
-                // its own coordinates and the pointer's are not the same
-                // scale, and the two only agree at the start of a drag by
-                // accident.
                 const rect = phoneRoot.getBoundingClientRect()
                 self.offset = [rect.left - e.clientX, rect.top - e.clientY]
             }, true)
@@ -424,18 +420,13 @@ export class Phone extends Component {
     }
 
     /**
-     * Move the panel to a position measured on screen.
-     *
-     * `left`/`top` resolve in the panel's own coordinates, which the zoom
-     * scales afterwards, so the zoom has to be divided back out -- otherwise
-     * the panel lands short of the pointer, by more the further it is dragged.
+     * Position the panel in viewport coordinates.
      */
     _moveTo(left, top) {
         const el = this.phoneRoot()
         const [x, y] = this._clampToViewport(left, top)
-        const zoom = parseFloat(getComputedStyle(el).zoom) || 1
-        el.style.left = (x / zoom) + "px"
-        el.style.top = (y / zoom) + "px"
+        el.style.left = x + "px"
+        el.style.top = y + "px"
     }
 
     /**
@@ -487,6 +478,11 @@ export class Phone extends Component {
     get showDialField() {
         const screen = this.screen
         return screen === 'keypad' || screen === 'contacts' || screen === 'dtmf'
+    }
+
+    get showDialActions() {
+        return this.screen === 'keypad' ||
+            (this.screen === 'contacts' && /^[+0-9*#().\s-]+$/.test(this.state.phoneNumber.trim()))
     }
 
     /** The two screens the search results belong to. */

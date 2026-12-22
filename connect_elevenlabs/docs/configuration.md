@@ -83,4 +83,4 @@ Enabling the integration also adds **ElevenLabs** as an option on the core
 **Transcript Provider** setting. When set to `elevenlabs`, recording
 transcription uses ElevenLabs Speech-to-Text (`scribe_v1`) with an OpenAI-written
 summary; otherwise the core provider is used. See
-[Maintenance ▸ Transcription](maintenance.md#recordings-transcription).
+[Maintenance ▸ Transcription](maintenance.md#recordings-and-transcription).

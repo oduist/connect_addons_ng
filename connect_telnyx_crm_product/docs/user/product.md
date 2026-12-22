@@ -1,0 +1,27 @@
+# Share products from CRM
+
+In an active lead or opportunity for the current company, open **Product offers → Share products by RCS**.
+Verify the customer number and select an enabled agent, a product variant and a short note.
+The preview shows the public catalog name, variant price and currency. It does not apply the customer's
+pricelist, discounts or tax rules. Use a quotation for an agreed price.
+
+Use **More variants** to add up to nine other products. Your first choice
+appears first. The remaining items follow in alphabetical order. Check
+every photo, label and price. Your note applies to the whole selection.
+
+- Choose **Check Device** to send the number to Telnyx for a capability check. A card includes the
+  catalog photo and three replies. A text-only RCS phone receives the name, price and note.
+- With two to ten products, a compatible phone receives one swipeable carousel.
+  If it supports only single cards, review the numbered text version. All
+  variants travel together. The complete text can contain up to 1,600 characters.
+- **SMS Fallback** is optional. Only enable it with permission for SMS and a verified sender.
+  If the check explicitly finds no RCS, the wizard offers SMS only. An inconclusive result blocks sending.
+- Review the channel, confirm permission and send within five minutes. Check again after edits.
+  Carrier charges may apply, especially for multi-part SMS.
+
+Refresh **Product offers** to see the receipt and the first button reply
+beside each product. On a phone, each offer has a card with the channel,
+delivery status, prices and replies. A customer can ask for details of one item and show
+interest in another. **Interested**, **Need details**
+and **Not now** are customer preferences. No order or stage change follows. A typed answer arrives as
+an ordinary message. For an **unconfirmed** receipt, check delivery in Telnyx before sending again.
