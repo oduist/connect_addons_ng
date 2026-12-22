@@ -19,5 +19,6 @@ Start with [installation](installation.md) and [account setup](configuration.md)
 | Check the result of a call | [Conversations](user/conversations.md) |
 | Transcribe a recording or generate a greeting | [Speech and prompts](speech.md) |
 | Configure delivery and retention | [Webhooks and security](webhooks-security.md) |
+| Manage a front desk, tickets or hold audio | [Reception and Customer Support](business.md) |
 | Run advanced API operations | [API catalog](api-catalog.md) |
 | Check an existing setup | [Maintenance](maintenance.md) |

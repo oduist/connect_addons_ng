@@ -43,6 +43,8 @@ class TestContract(TransactionCase):
         catalog = operations()
         self.assertEqual(Counter(row['area'] for row in catalog.values()), {
             'account': 34, 'history': 27, 'tools': 69, 'quality': 72, 'channels': 67, 'speech': 79,
+            'reception': 69, 'reseller': 31, 'support': 14, 'hold': 1,
+            'training': 30, 'dubbing': 17, 'governance': 17,
         })
         client = Client('  test-data  ')
         for operation, spec in catalog.items():
@@ -51,7 +53,8 @@ class TestContract(TransactionCase):
                         httpx, 'stream', return_value=response(200, {'ok': True})) as stream:
                     result = client.request(operation, required(spec.get('path_params', {})),
                                             required(spec.get('query_params', {})),
-                                            required(form) if form is not None else None)
+                                            required(form) if form is not None else None,
+                                            headers=required(spec.get('header_params', {})))
                     self.assertTrue((result[0] if isinstance(result, list) else result)['ok'])
                     args, kwargs = stream.call_args
                     self.assertEqual(args[0], spec['method'])
@@ -59,6 +62,7 @@ class TestContract(TransactionCase):
                     self.assertNotIn('{', args[1])
                     self.assertFalse(kwargs['follow_redirects'])
                     self.assertEqual(kwargs['headers']['xi-api-key'], 'test-data')
+                    self.assertEqual('xi-workspace-id' in kwargs['headers'], spec['area'] == 'reception')
                     self.assertEqual('files' in kwargs, bool(spec.get('multipart')))
 
     def test_route_and_type_boundaries(self):
@@ -85,9 +89,35 @@ class TestContract(TransactionCase):
             with self.subTest(operation=operation), patch.object(
                     httpx, 'stream', return_value=nullcontext(httpx.Response(204))) as request:
                 result = Client('test').request(operation, required(spec.get('path_params', {})),
-                                                required(spec.get('query_params', {})))
+                                                required(spec.get('query_params', {})),
+                                                headers=required(spec.get('header_params', {})))
                 self.assertEqual(result, {})
                 request.assert_called_once()
+
+    def test_only_instrumental_hold_music_and_no_creative_endpoints(self):
+        body = {'prompt': 'Calm piano', 'force_instrumental': True, 'model_id': 'music_v2', 'music_length_ms': 30000}
+        query = {'output_format': 'mp3_48000_128'}
+        method, url, kwargs = prepare('generate', query=query, body=body)
+        self.assertEqual((method, url, kwargs['json']), ('POST', BASE + '/v1/music', body))
+        for bad in ({'lyrics_text': 'test'}, {'force_instrumental': False}, {'model_id': 'music_v1'},
+                    {'music_length_ms': 180001}, {'music_length_ms': 2999}, {'composition_plan': {}}):
+            with self.subTest(bad=bad), self.assertRaises(ValidationError):
+                prepare('generate', query=query, body=dict(body, **bad))
+        for name in ('create_podcast', 'compose_plan', 'stream_compose', 'create_finetune', 'video_to_music',
+                     'create_image_generation', 'create_video_generation', 'create_auth_connection',
+                     'public_submit_order', 'create_service_account_api_key', 'sound_generation'):
+            with self.subTest(operation=name), self.assertRaises(ValidationError):
+                prepare(name)
+
+    def test_reception_header_and_localization_input_validation(self):
+        for headers in ({}, {'xi-workspace-id': ''}, {'xi-workspace-id': 'a\nb'}, {'xi-workspace-id': ' a'}):
+            with self.subTest(headers=headers), self.assertRaises(ValidationError):
+                prepare('smb_list_products', headers=headers)
+        with self.assertRaises(ValidationError):
+            prepare('dubbing_target_transcript_segments_update', {'project_id': 'p', 'language_id': 'l'},
+                    body={'segments': {}})
+        with self.assertRaises(ValidationError):
+            prepare('smb_create_service', headers={'xi-workspace-id': 'customer'}, body={'name': 'x'})
 
     def test_errors_are_safe_and_writes_never_retry(self):
         for code in (401, 403, 404, 409, 422, 429, 500, 503):

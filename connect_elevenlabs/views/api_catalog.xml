@@ -5,4 +5,46 @@
     </record>
     <menuitem id="api_catalog_menu" parent="menu_connect_elevenlabs_config" name="API catalog"
               action="api_catalog" sequence="50" groups="connect.group_admin"/>
+
+    <record id="action_reception" model="ir.actions.client">
+        <field name="name">Reception</field>
+        <field name="tag">connect_elevenlabs.api_catalog</field>
+        <field name="params" eval="{'area': 'reception', 'operation': 'smb_get_agent_info'}"/>
+    </record>
+    <menuitem id="menu_reception" name="Reception" parent="menu_connect_elevenlabs"
+              action="action_reception" sequence="64" groups="connect.group_admin"/>
+
+    <record id="action_support" model="ir.actions.client">
+        <field name="name">Customer Support</field>
+        <field name="tag">connect_elevenlabs.api_catalog</field>
+        <field name="params" eval="{'area': 'support', 'operation': 'list_tickets'}"/>
+    </record>
+    <menuitem id="menu_support" name="Customer Support" parent="menu_connect_elevenlabs"
+              action="action_support" sequence="65" groups="connect.group_admin"/>
+
+    <record id="action_hold" model="ir.actions.client">
+        <field name="name">Music on Hold</field>
+        <field name="tag">connect_elevenlabs.api_catalog</field>
+        <field name="params" eval="{'area': 'hold', 'operation': 'generate'}"/>
+    </record>
+    <menuitem id="menu_hold" name="Music on Hold" parent="menu_connect_elevenlabs"
+              action="action_hold" sequence="66" groups="connect.group_admin"/>
+
+    <record id="action_training" model="ir.actions.client">
+        <field name="name">Narration and dubbing</field>
+        <field name="tag">connect_elevenlabs.api_catalog</field>
+        <field name="params" eval="{'area': 'training', 'operation': 'get_projects'}"/>
+    </record>
+    <menuitem id="menu_training" name="Narration and dubbing" parent="menu_connect_elevenlabs"
+              action="action_training" sequence="67" groups="connect.group_admin"/>
+
+    <record id="action_contact_support" model="ir.actions.server">
+        <field name="name">Prepare ElevenLabs support ticket</field>
+        <field name="model_id" ref="base.model_res_partner"/>
+        <field name="binding_model_id" ref="base.model_res_partner"/>
+        <field name="binding_view_types">form</field>
+        <field name="group_ids" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="state">code</field>
+        <field name="code">action = record.action_elevenlabs_support()</field>
+    </record>
 </odoo>

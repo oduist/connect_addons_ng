@@ -14,6 +14,10 @@ you have installed.
 
 ### Added
 
+- **ElevenLabs** adds Reception, Customer Support, instrumental hold
+  audio, narration, localization and workspace usage controls. Product and
+  Helpdesk forms can prepare reviewed requests. Newly recovered calls and
+  recordings keep their original start time when supplied.
 - **ElevenLabs** adds browser voice and text sessions, conversation history,
   outbound campaigns, agent tests and version controls. Administrators can
   review local changes before publication, recover missed conversations

@@ -19,3 +19,4 @@ from . import campaign, channels
 from . import speech
 from . import api_catalog
 from . import memory
+from . import erp

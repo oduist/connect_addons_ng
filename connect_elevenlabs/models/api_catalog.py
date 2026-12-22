@@ -13,12 +13,14 @@ from odoo.tools.misc import hmac as auth_mac
 
 from ..api.changes import digest, redact
 from ..api.client import MAX_BYTES, ProviderError, operations, prepare
+from ..api.erp import check_inputs, followups, receipt_id
 from ..api.policy import CREATES, MANAGED, REMOVES, policy
 
 LIFETIME = 300
 MEDIA = {
     'audio/mpeg': ('audio/mpeg', 'mp3'), 'image/png': ('image/png', 'png'),
     'application/zip': ('application/zip', 'zip'), 'text/plain': ('text/plain', 'txt'),
+    'application/x-zip': ('application/zip', 'zip'),
     'text/html': ('text/plain', 'txt'), 'text/csv': ('text/plain', 'csv'),
     'audio/*': ('application/octet-stream', 'bin'),
     'application/octet-stream': ('application/octet-stream', 'bin'),
@@ -112,15 +114,52 @@ class Catalog(models.Model):
     @api.model
     def elevenlabs_api_catalog(self):
         self._check_elevenlabs_admin()
+        settings = self._elevenlabs_settings()
         result = []
         for name, spec in operations().items():
             options = policy(name)
             if options:
                 item = dict(spec, name=name, **options)
+                if spec['area'] == 'reception':
+                    item['target'] = settings.elevenlabs_reception_workspace or ''
+                if options.get('system') and not self._catalog_system():
+                    item['blocked'] = 'This operation also requires Odoo Settings access.'
+                elif spec['area'] == 'reseller' and not settings.elevenlabs_reseller_enabled:
+                    item['blocked'] = 'Enable reseller administration in ElevenLabs settings for this company.'
                 if 'token' in spec.get('query_params', {}):
                     item['query_params'] = {k: v for k, v in spec['query_params'].items() if k != 'token'}
                 result.append(item)
         return result
+
+    def _catalog_system(self):
+        return self.env.su or self.env.user.has_group('base.group_system')
+
+    def _catalog_headers(self, operation):
+        area = operations()[operation]['area']
+        if area == 'reception':
+            target = self._elevenlabs_settings().elevenlabs_reception_workspace
+            if not target:
+                raise ValidationError('Set the Reception customer workspace for the current company first.')
+            return {'xi-workspace-id': target}
+        if area == 'reseller' and not self._elevenlabs_settings().elevenlabs_reseller_enabled:
+            raise AccessError('Reseller administration is disabled for this company.')
+        return {}
+
+    def _catalog_owned(self, operation, kind, uid, path, **changes):
+        # Child identifiers can recur across projects, agents or customer tenants.
+        area = operations()[operation]['area']
+        if area in ('reception', 'reseller', 'training', 'dubbing'):
+            settings = self._elevenlabs_settings()
+            workspace = settings.elevenlabs_workspace or digest(settings._elevenlabs_key())
+            parent = path.get('agent_id') if area == 'reception' else (
+                path.get('project_id') if kind in ('language', 'chapter') else None)
+            scope = [workspace, self.env.company.id, self._catalog_headers(operation), parent]
+            kind = f'{kind}:{digest(scope)}'
+        return self._elevenlabs_owned(kind, uid, **changes)
+
+    def _catalog_local_action(self, operation, result):
+        """Extensions can offer a local form after a successful provider read."""
+        return None
 
     @api.model
     def _catalog_check(self, operation, params, consent):
@@ -132,28 +171,37 @@ class Catalog(models.Model):
             raise AccessError('Use the dedicated workflow for this operation.')
         if not isinstance(params, dict) or params.keys() - {'path', 'query', 'body'}:
             raise ValidationError('Provide only path, query and body parameters.')
-        allowed = {key for key in ('voice', 'memory') if options[key]}
+        if options['system'] and not self._catalog_system():
+            raise AccessError('This operation also requires Odoo Settings access.')
+        prompts = {
+            'voice': 'Confirm that you have permission to use these voice samples.',
+            'memory': 'Confirm the data subject and your authority to access this memory.',
+            'contact': 'Verify the intended recipients and your permission to contact them.',
+            'media_rights': 'Confirm your rights to use and share this material.',
+            'impact': 'Confirm the effect on access, service or charges.',
+        }
+        allowed = {key for key in prompts if options[key]}
         if not isinstance(consent, dict) or consent.keys() - allowed:
             raise ValidationError('Unexpected consent fields.')
-        if options['voice'] and consent.get('voice') is not True:
-            raise ValidationError('Confirm that you have permission to use these voice samples.')
-        if options['memory'] and consent.get('memory') is not True:
-            raise ValidationError('Confirm the data subject and your authority to access this memory.')
+        for key in allowed:
+            if consent.get(key) is not True:
+                raise ValidationError(prompts[key])
         try:
             size = len(json.dumps(params, allow_nan=False, ensure_ascii=False).encode())
         except (ValueError, RecursionError, TypeError):
             raise ValidationError('Invalid request parameters.') from None
         if size > MAX_BYTES * 4 // 3 + 65536:
             raise ValidationError('Reduce the request to 32 MiB or less.')
-        prepare(operation, **params)
+        prepare(operation, **params, headers=self._catalog_headers(operation))
         path, query, body = (params.get(k) or {} for k in ('path', 'query', 'body'))
+        check_inputs(operation, body)
         if 'token' in query:
             raise ValidationError('The API catalog uses the configured server credentials.')
         if query.get('force') or body.get('force'):
             raise ValidationError('Resolve resource dependencies first.')
         if operation in MANAGED:
             kind, field = MANAGED[operation]
-            if not self._elevenlabs_owned(kind, path.get(field)):
+            if not self._catalog_owned(operation, kind, path.get(field), path):
                 raise AccessError('This database does not manage that resource.')
         if operation == 'update_branch_route' and body.keys() - {'name', 'description'}:
             raise AccessError('Only branch labels and descriptions can be changed here.')
@@ -199,7 +247,10 @@ class Catalog(models.Model):
         try:
             workspace = rec.elevenlabs_workspace or digest(rec._elevenlabs_key())
             query = {key: value for key, value in (params.get('query') or {}).items() if value is not None}
-            value = digest([workspace, operation, params.get('path') or {}, query, params.get('body') or {}, consent])
+            parts = [workspace, operation, params.get('path') or {}, query, params.get('body') or {}, consent]
+            if headers := self._catalog_headers(operation):
+                parts.append(headers)
+            value = digest(parts)
         except (ValueError, RecursionError, TypeError):
             raise ValidationError('Invalid request parameters.') from None
         return auth_mac(self.sudo().env, 'connect.elevenlabs.api', value)
@@ -216,9 +267,16 @@ class Catalog(models.Model):
             raise ValidationError('This operation can be read directly.')
         fingerprint = self._catalog_hash(operation, params, consent)
         prefix = '%s.%s' % (int(time.time()), secrets.token_hex(16))
+        shown = preview(params)
+        if target := self._catalog_headers(operation).get('xi-workspace-id'):
+            shown = {'company': self.env.company.display_name, 'customer_workspace': target, **shown}
+        if operation == 'create_ticket':
+            requester = params['body'].get('requester')
+            if requester and requester.get('type') in ('user_id', 'email'):
+                shown['body']['requester']['value'] = requester.get('value')
         return {
             'ticket': prefix + '.' + self._review_signature(fingerprint, prefix),
-            'preview': preview(params),
+            'preview': shown,
         }
 
     @api.model
@@ -264,6 +322,10 @@ class Catalog(models.Model):
 
     @api.model
     def _catalog_guard_remote(self, client, operation, params):
+        if operation in ('smb_create_product', 'smb_update_product') and (params.get('body') or {}).get('price') is not None:
+            info = client.request('smb_get_agent_info', headers=self._catalog_headers(operation))
+            if info.get('currency') != self.env.company.currency_id.name:
+                raise ValidationError('Check that the Reception and company currencies match before sending prices.')
         if 'mcp_' in operation and not client.request('get_settings_route').get('can_use_mcp_servers'):
             raise ValidationError('MCP is disabled in this workspace.')
         path = params.get('path') or {}
@@ -283,15 +345,23 @@ class Catalog(models.Model):
             receipt = self._catalog_claim(operation, self._catalog_hash(operation, params, consent), ticket)
         spec = operations()[operation]
         try:
-            result = client.request(operation, **params, binary=spec.get('response') in MEDIA)
+            request = dict(params)
+            if headers := self._catalog_headers(operation):
+                request['headers'] = headers
+            result = client.request(operation, **request, binary=spec.get('response') in MEDIA)
+            path = params.get('path') or {}
             if operation in CREATES:
                 kind, field = CREATES[operation]
-                if isinstance(result, dict) and result.get(field):
-                    self._elevenlabs_owned(kind, result[field], add=True)
+                if uid := receipt_id(result, field):
+                    self._catalog_owned(operation, kind, uid, path, add=True)
             if operation in REMOVES:
                 kind, field = REMOVES[operation]
-                self._elevenlabs_owned(kind, params['path'][field], remove=True)
+                self._catalog_owned(operation, kind, path[field], path, remove=True)
             response = format_result(result, spec, params.get('query') or {})
+            if actions := list(followups(operation, result)):
+                response['followups'] = actions
+            if local := self._catalog_local_action(operation, result):
+                response['local_action'] = local
         except ProviderError as error:
             if receipt:
                 self._catalog_finish(receipt, 'unknown' if error.uncertain else 'rejected', str(error))

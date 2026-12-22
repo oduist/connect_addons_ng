@@ -43,3 +43,16 @@ The controller performs the operation with elevated rights after verifying
 the token, call and customer. The separate `connect.group_webhook` access
 rules allow ticket creation, reading and updates, and read access to teams
 and stages. This add-on adds no permissions to regular Connect users.
+
+## Link a Customer Support ticket
+
+A Connect administrator with Helpdesk access can enter the **ElevenLabs
+support ticket ID** on a ticket. Choose **Actions → ElevenLabs Customer
+Support** to open its provider request. Without an ID this prepares a new
+request from the customer email, subject, description and priority. Check
+the draft before confirming, then save the returned ID on the original
+ticket. To bring a remote ticket into Odoo, read it in Customer Support and
+choose **Prepare a Helpdesk ticket**. Check the team and customer and save
+the draft. Existing links open the corresponding readable ticket. The
+customer, followers and private discussion are never inferred from the
+remote ticket.

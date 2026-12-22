@@ -17,6 +17,7 @@
     'data': [
         'security/webhook.xml',
         'data/tools.xml',
+        'views/support.xml',
         'data/agent_templates.xml',
     ],
     'demo': [

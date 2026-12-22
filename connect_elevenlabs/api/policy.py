@@ -32,6 +32,13 @@ NATIVE = {op: name for name, items in WORKFLOWS.items() for op in items.split()}
 # make them an RPC fallback in place of a business process or a media client.
 SERVER = {
     op: reason for reason, verbs in {
+        'A bulk change requires an external per-recipient approval process.': """
+            invite_users_bulk smb_reseller_create_bulk_operation
+        """,
+        'No verifiable creation receipt identifies the membership, invitation or subscription.': """
+            delete_invite smb_cancel_team_invite smb_remove_team_member smb_reseller_remove_workspace_member
+            smb_reseller_revoke_workspace_invite smb_unassign_reseller_tier
+        """,
         'ElevenLabs marks this compiler as legacy. Save an agent draft to compile procedures.': 'compile_procedures_route',
         'Use the authenticated browser or an external realtime client.': """
             get_livekit_token get_single_use_token create_realtime_session
@@ -58,6 +65,23 @@ SERVER = {
 # These provider responses are authoritative creation receipts. Never take
 # the ID from user input or from an arbitrary GET to claim ownership.
 CREATES = {
+    'add_chapter': ('chapter', 'chapter.chapter_id'),
+    'add_project': ('studio', 'project.project_id'),
+    'dubbing_language_create': ('language', 'language_id'),
+    'dubbing_project_create': ('dubbing', 'project_id'),
+    'smb_add_agent_procedure': ('reception_procedure', 'id'),
+    'smb_add_agent_rule': ('rule', 'id'),
+    'smb_add_transfer_rule': ('transfer_rule', 'id'),
+    'smb_add_url_source': ('source', 'id'),
+    'smb_assign_phone_number': ('assignment', 'id'),
+    'smb_create_asset': ('asset', 'id'),
+    'smb_create_holiday': ('holiday', 'id'),
+    'smb_create_location': ('location', 'id'),
+    'smb_create_product': ('product', 'id'),
+    'smb_create_service': ('service', 'id'),
+    'smb_create_staff_member': ('staff', 'id'),
+    'smb_reseller_provision_workspace': ('workspace', 'workspace_id'),
+    'smb_upload_knowledge_source': ('source', 'id'),
     'create_environment': ('environment', 'name'),
     'create_environment_variable': ('variable', 'id'),
     'create_secret_route': ('secret', 'secret_id'),
@@ -87,6 +111,22 @@ CREATES = {
 # Destructive operations are scoped to a recorded parent resource. A force
 # flag, even if supported remotely, must not bypass dependency checks.
 REMOVES = {
+    'delete_chapter_endpoint': ('chapter', 'chapter_id'),
+    'delete_project': ('studio', 'project_id'),
+    'dubbing_language_delete': ('language', 'language_id'),
+    'dubbing_project_delete': ('dubbing', 'project_id'),
+    'smb_delete_agent_procedure': ('reception_procedure', 'procedure_id'),
+    'smb_delete_agent_rule': ('rule', 'rule_id'),
+    'smb_delete_asset': ('asset', 'asset_id'),
+    'smb_delete_holiday': ('holiday', 'holiday_id'),
+    'smb_delete_knowledge_source': ('source', 'source_id'),
+    'smb_delete_location': ('location', 'location_id'),
+    'smb_delete_product': ('product', 'product_id'),
+    'smb_delete_service': ('service', 'service_id'),
+    'smb_delete_staff_member': ('staff', 'staff_id'),
+    'smb_delete_transfer_rule': ('transfer_rule', 'rule_id'),
+    'smb_release_phone_assignment': ('assignment', 'phone_assignment_id'),
+    'smb_reseller_soft_delete_workspace': ('workspace', 'workspace_id'),
     'delete_environment': ('environment', 'environment'),
     'delete_environment_variable': ('variable', 'env_var_id'),
     'delete_secret_route': ('secret', 'secret_id'),
@@ -106,6 +146,7 @@ REMOVES = {
     'delete_user_voice_collection': ('collection', 'collection_id'),
 }
 MANAGED = {**REMOVES,
+    'dubbing_transcript_segment_delete': ('dubbing', 'project_id'),
     'delete_agent_hold_audio_route': ('agent', 'agent_id'),
     'delete_agent_draft_route': ('agent', 'agent_id'),
     'delete_procedure_draft_route': ('procedure', 'procedure_id'),
@@ -139,6 +180,25 @@ MEMORY = set("""
 """.split())
 
 READ = set("""
+    dubbing_language_get dubbing_language_list dubbing_project_get dubbing_project_list
+    dubbing_target_transcript_get dubbing_transcript_get get_audio_native_project_settings_endpoint
+    get_chapter_by_id_endpoint get_chapter_snapshot_endpoint get_chapter_snapshots get_chapters
+    get_groups_endpoint get_project_by_id get_project_muted_tracks_endpoint get_project_snapshot_endpoint
+    get_project_snapshots get_projects get_resource_metadata get_text_to_speech_generation get_ticket
+    get_ticket_sla_policy get_workspace_audit_logs get_workspace_member_usage_limit get_workspace_members
+    get_workspace_service_accounts list_requesters list_text_to_speech_generations list_ticket_sla_policies
+    list_ticket_tags list_tickets reception_get_conversation reception_get_conversation_recording
+    reception_list_conversations reception_list_receptionist_conversations search_groups smb_get_agent_info
+    smb_get_asset smb_get_holiday smb_get_knowledge_source smb_get_location smb_get_product
+    smb_get_pronunciation_rules smb_get_reseller_email_branding smb_get_reseller_invoice
+    smb_get_reseller_welcome_email smb_get_reseller_workspace_billing_periods smb_get_reseller_workspace_usage
+    smb_get_service smb_get_staff_member smb_list_agent_procedures smb_list_assets
+    smb_list_customer_facing_agents smb_list_holidays smb_list_knowledge_sources smb_list_locations
+    smb_list_products smb_list_reseller_invoices smb_list_reseller_tier_ladder
+    smb_list_reseller_upcoming_payments smb_list_reseller_workspaces
+    smb_list_reseller_workspaces_billing_periods smb_list_reseller_workspaces_usage smb_list_services
+    smb_list_staff smb_list_team_invites smb_list_team_members smb_list_workspace_phone_assignments
+    smb_reseller_get_bulk_operation smb_reseller_get_workspace_team smb_reseller_list_bulk_operations
     export_batch_call export_campaign get_agent_issue_assignable_users_route get_agent_issue_route
     get_agent_knowledge_base_size get_agent_knowledge_base_summaries_route get_agent_link_route
     get_agent_response_test_route get_agent_route get_agent_scoped_route get_agent_subagent_dependents_route
@@ -180,6 +240,26 @@ READ = set("""
 """.split())
 
 CHANGE = set("""
+    add_member audio_native_project_update_content_endpoint audio_native_update_content_from_url
+    check_content_provenance_watermark convert_chapter_endpoint convert_project_endpoint
+    create_audio_native_project create_text_to_speech_generation create_ticket create_ticket_message
+    create_ticket_sla_policy create_ticket_tag dubbing_target_transcript_regenerate
+    dubbing_target_transcript_segment_update dubbing_target_transcript_segments_update
+    dubbing_transcript_segment_add dubbing_transcript_segment_update dubbing_transcript_segments_update
+    edit_chapter edit_project edit_project_content generate invite_user remove_member share_resource_endpoint
+    smb_activate_customer_facing_agent smb_adjust_product_stock smb_assign_reseller_tier
+    smb_cancel_reseller_pending_downgrade smb_change_reseller_tier smb_confirm_service_update
+    smb_invite_team_member smb_reassign_phone_to_agent smb_reseller_complete_workspace_onboarding
+    smb_reseller_invite_workspace_member smb_reseller_resend_workspace_invite smb_reseller_update_workspace
+    smb_reset_reseller_welcome_email smb_restore_reseller_subscription smb_set_pronunciation_rules
+    smb_update_agent_info smb_update_agent_procedure smb_update_agent_rule smb_update_asset
+    smb_update_customer_facing_agent smb_update_holiday smb_update_location smb_update_product
+    smb_update_product_stock smb_update_reseller_email_branding smb_update_reseller_welcome_email
+    smb_update_service smb_update_staff_member smb_update_team_member_role smb_update_transfer_rule
+    stream_chapter_snapshot_audio stream_project_snapshot_archive_endpoint
+    stream_project_snapshot_audio_endpoint sync_slack_requesters unshare_resource_endpoint
+    update_pronunciation_dictionaries update_ticket update_ticket_sla_policy update_ticket_tag
+    update_workspace_group_usage_limit update_workspace_member update_workspace_member_usage_limit
     add_agent_issue_comment_route add_agent_issue_turn_comment_route add_mcp_server_tool_approval_route
     add_mcp_tool_config_override_route add_merge_proposal_comment_route add_pvc_voice_samples add_rules
     add_sharing_voice add_voice_to_user_voice_collection agent_testing_bulk_move_route audio_isolation
@@ -208,6 +288,42 @@ CHANGE = set("""
     verify_pvc_voice_captcha workspace_usage
 """.split())
 
+
+# Cross-workspace, access and billing operations also require Odoo Settings access.
+SYSTEM = set("""
+    add_member delete_invite get_groups_endpoint get_resource_metadata get_workspace_audit_logs
+    get_workspace_member_usage_limit get_workspace_members get_workspace_service_accounts invite_user
+    invite_users_bulk remove_member search_groups share_resource_endpoint smb_assign_reseller_tier
+    smb_cancel_reseller_pending_downgrade smb_cancel_team_invite smb_change_reseller_tier
+    smb_get_reseller_email_branding smb_get_reseller_invoice smb_get_reseller_welcome_email
+    smb_get_reseller_workspace_billing_periods smb_get_reseller_workspace_usage smb_invite_team_member
+    smb_list_reseller_invoices smb_list_reseller_tier_ladder smb_list_reseller_upcoming_payments
+    smb_list_reseller_workspaces smb_list_reseller_workspaces_billing_periods
+    smb_list_reseller_workspaces_usage smb_list_team_invites smb_list_team_members smb_remove_team_member
+    smb_reseller_complete_workspace_onboarding smb_reseller_create_bulk_operation
+    smb_reseller_get_bulk_operation smb_reseller_get_workspace_team smb_reseller_invite_workspace_member
+    smb_reseller_list_bulk_operations smb_reseller_provision_workspace smb_reseller_remove_workspace_member
+    smb_reseller_resend_workspace_invite smb_reseller_revoke_workspace_invite
+    smb_reseller_soft_delete_workspace smb_reseller_update_workspace smb_reset_reseller_welcome_email
+    smb_restore_reseller_subscription smb_unassign_reseller_tier smb_update_reseller_email_branding
+    smb_update_reseller_welcome_email smb_update_team_member_role unshare_resource_endpoint
+    update_workspace_group_usage_limit update_workspace_member update_workspace_member_usage_limit
+""".split())
+SENSITIVE_READS = set("""
+    reception_get_conversation_recording reception_get_conversation get_ticket
+    get_workspace_audit_logs smb_get_reseller_invoice
+""".split())
+CONTACT = set("""
+    create_ticket create_ticket_message sync_slack_requesters smb_invite_team_member
+    invite_user smb_reseller_invite_workspace_member smb_reseller_resend_workspace_invite
+""".split())
+MEDIA_RIGHTS = set("""
+    add_project edit_project_content add_chapter edit_chapter dubbing_project_create
+    create_audio_native_project audio_native_project_update_content_endpoint
+    audio_native_update_content_from_url check_content_provenance_watermark create_text_to_speech_generation
+""".split())
+
+
 def policy(operation):
     if operation in NATIVE:
         return {'mode': 'form', 'action': 'connect_elevenlabs.' + NATIVE[operation]}
@@ -216,7 +332,15 @@ def policy(operation):
     if operation not in READ | CHANGE | CREATES.keys() | MANAGED.keys():
         return None
     return {
-        'mode': 'catalog', 'review': operation not in READ or operation in VOICE_RIGHTS or operation in MEMORY,
+        'mode': 'catalog',
+        'review': operation not in READ or operation in VOICE_RIGHTS | MEMORY | SENSITIVE_READS,
+        'system': operation in SYSTEM,
+        'contact': operation in CONTACT,
+        'media_rights': operation in MEDIA_RIGHTS,
+        'impact': operation in SYSTEM and operation not in READ or operation in {
+            'smb_assign_phone_number', 'smb_release_phone_assignment', 'smb_reassign_phone_to_agent',
+            'smb_activate_customer_facing_agent', 'smb_confirm_service_update', 'generate',
+        },
         'voice': operation in VOICE_RIGHTS, 'memory': operation in MEMORY, 'mcp': 'mcp_' in operation,
         'managed': (MANAGED.get(operation) or [None])[0],
     }

@@ -61,6 +61,7 @@
             'connect_elevenlabs/static/src/session/session.js',
             'connect_elevenlabs/static/src/session/session.xml',
             'connect_elevenlabs/static/src/session/session.scss',
+            'connect_elevenlabs/static/src/catalog/hold.js',
             'connect_elevenlabs/static/src/catalog/catalog.js',
             'connect_elevenlabs/static/src/catalog/catalog.xml',
             'connect_elevenlabs/static/src/catalog/catalog.scss',

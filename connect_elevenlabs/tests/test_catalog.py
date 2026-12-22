@@ -198,3 +198,176 @@ class TestCatalog(TransactionCase):
         with self.assertRaises(ValidationError):
             self.review('text_to_voice_design', params, {})
         self.assertNotIn('YXVkaW8=', str(self.review('text_to_voice_design', params, {'voice': True})))
+
+    def test_company_workspace_and_ownership_cannot_be_substituted(self):
+        with self.assertRaises(ValidationError):
+            self.run_operation('smb_list_products', {}, {})
+        self.settings.elevenlabs_reception_workspace = 'front-a'
+        with self.assertRaises(ValidationError):
+            self.run_operation('smb_list_products', {'headers': {'xi-workspace-id': 'front-b'}}, {})
+        partner_company = self.env['res.company'].create({'name': 'Different Reception company'})
+        self.assertFalse(self.settings.with_company(partner_company).elevenlabs_reception_workspace)
+        params = {'body': {'name': 'Retail item', 'orderable': False}}
+        review = self.review('smb_create_product', params, {})
+        self.assertEqual(review['preview']['customer_workspace'], 'front-a')
+        self.settings.elevenlabs_reception_workspace = 'front-b'
+        with self.assertRaises(ValidationError):
+            self.run_operation('smb_create_product', params, {}, review['ticket'])
+        self.client.request.assert_not_called()
+        self.settings.elevenlabs_reception_workspace = 'front-a'
+        self.client.request.return_value = {'id': 'prod', 'name': 'Retail item'}
+        self.run_operation('smb_create_product', params, {}, review['ticket'])
+        self.client.request.assert_called_once_with(
+            'smb_create_product', body=params['body'], headers={'xi-workspace-id': 'front-a'}, binary=False)
+        path = {'path': {'product_id': 'prod'}}
+        self.settings.elevenlabs_reception_workspace = 'front-b'
+        with self.assertRaises(AccessError):
+            self.review('smb_delete_product', path, {})
+        self.settings.elevenlabs_reception_workspace = 'front-a'
+        delete = self.review('smb_delete_product', path, {})
+        self.client.request.return_value = {}
+        self.run_operation('smb_delete_product', path, {}, delete['ticket'])
+        with self.assertRaises(AccessError):
+            self.review('smb_delete_product', path, {})
+
+    def test_reception_rules_scoped_to_their_receptionist(self):
+        self.settings.elevenlabs_reception_workspace = 'front'
+        create = {'path': {'agent_id': 'one'}, 'body': {'title': 'Office hours', 'description': 'Check holidays.'}}
+        ticket = self.review('smb_add_agent_rule', create, {})['ticket']
+        self.client.request.return_value = {'id': 'rule'}
+        self.run_operation('smb_add_agent_rule', create, {}, ticket)
+        with self.assertRaises(AccessError):
+            self.review('smb_delete_agent_rule', {'path': {'agent_id': 'two', 'rule_id': 'rule'}}, {})
+        self.assertTrue(self.review('smb_delete_agent_rule', {'path': {'agent_id': 'one', 'rule_id': 'rule'}}, {}))
+
+    def test_reception_prices_stock_and_holidays(self):
+        self.settings.elevenlabs_reception_workspace = 'business'
+        params = {'body': {'name': 'Retail item', 'price': 12.5}}
+        ticket = self.review('smb_create_product', params, {})['ticket']
+        self.client.request.return_value = {'currency': 'other'}
+        with self.assertRaises(ValidationError):
+            self.run_operation('smb_create_product', params, {}, ticket)
+        self.client.request.assert_called_once_with('smb_get_agent_info', headers={'xi-workspace-id': 'business'})
+        self.client.request.side_effect = [
+            {'currency': self.env.company.currency_id.name},
+            {'id': 'p', 'name': 'Retail item', 'stock': {'branch': 0}},
+        ]
+        result = self.run_operation('smb_create_product', params, {}, ticket)
+        adjust = next(row for row in result['followups'] if row['operation'] == 'smb_update_product_stock')
+        self.assertEqual(adjust['path'], {'product_id': 'p'})
+        self.assertEqual(adjust['body'], {'location_id': 'branch', 'expected_on_hand': 0})
+        request = {'path': adjust['path'], 'body': dict(adjust['body'], on_hand=7)}
+        ticket = self.review('smb_update_product_stock', request, {})['ticket']
+        self.client.request.side_effect = ProviderError('smb_update_product_stock', 409)
+        with self.assertRaisesRegex(ProviderError, 'Stock changed'):
+            self.run_operation('smb_update_product_stock', request, {}, ticket)
+        for day in (0, 29):
+            holiday = {'start_date': {'day': day, 'month': 2, 'year': 2024},
+                       'end_date': {'day': 28, 'month': 2, 'year': 2024}}
+            with self.assertRaises(ValidationError):
+                self.review('smb_update_holiday', {'path': {'holiday_id': 'h'}, 'body': holiday}, {})
+
+    def test_workspace_admin_and_reseller_opt_in(self):
+        admin = new_test_user(self.env, login='el_front_admin', groups='connect.group_admin')
+        self.settings.elevenlabs_reception_workspace = 'front'
+        ordinary = self.settings.with_user(admin)
+        with self.assertRaises(AccessError):
+            self.run_operation('smb_list_reseller_workspaces', {}, {})
+        self.settings.elevenlabs_reseller_enabled = True
+        for op in ('smb_list_reseller_workspaces', 'get_workspace_members', 'smb_list_team_members'):
+            with self.subTest(operation=op), self.assertRaises(AccessError):
+                ordinary.elevenlabs_api_run(op, {}, {})
+        with self.assertRaises(ValidationError):
+            self.review('smb_reseller_provision_workspace', {'body': {'business_name': 'Company'}}, {})
+        with self.assertRaises(AccessError):
+            self.review('invite_users_bulk', {}, {})
+        self.client.request.assert_not_called()
+        self.client.request.return_value = {'workspaces': [{'workspace_id': 'ws', 'business_name': 'Office'}]}
+        page = self.run_operation('smb_list_reseller_workspaces', {}, {})
+        self.assertEqual(page['followups'][0]['path'], {'workspace_id': 'ws'})
+        self.client.request.assert_called_once_with('smb_list_reseller_workspaces', binary=False)
+
+    def test_ticket_draft_review_and_reply(self):
+        partner = self.env['res.partner'].create({'name': 'Buyer', 'email': 'buyer@example.invalid'})
+        settings = self.settings
+        action = partner.sudo().action_elevenlabs_support()
+        self.assertEqual(action['params']['operation'], 'create_ticket')
+        body = dict(action['params']['body'], subject='Replacement part')
+        contact = {'contact': True}
+        with self.assertRaises(ValidationError):
+            self.review('create_ticket', {'body': body}, {})
+        with self.assertRaises(ValidationError):
+            self.review('create_ticket', {'body': dict(body, author={'type': 'requester'})}, contact)
+        review = self.review('create_ticket', {'body': body}, contact)
+        self.assertEqual(review['preview']['body']['requester']['value'], partner.email)
+        self.client.request.assert_not_called()
+        self.client.request.return_value = {'id': 'case-1', 'subject': 'Replacement part'}
+        result = self.run_operation('create_ticket', {'body': body}, contact, review['ticket'])
+        reply = result['followups'][0]
+        self.assertEqual(reply['path'], {'ticket_id': 'case-1'})
+        self.assertEqual(reply['body']['visibility'], 'internal')
+        data = {'path': reply['path'], 'body': dict(reply['body'], author={'type': 'human_agent'}, body='Checking')}
+        note = self.review(reply['operation'], data, contact)
+        data['body']['visibility'] = 'public'
+        with self.assertRaises(ValidationError):
+            settings.elevenlabs_api_run(reply['operation'], data, contact, note['ticket'])
+        self.client.request.assert_called_once()
+        user = new_test_user(self.env, login='el_support_reader', groups='connect.group_user')
+        with self.assertRaises(AccessError):
+            partner.with_user(user).action_elevenlabs_support()
+
+    def test_support_list_and_sensitive_reads(self):
+        self.client.request.return_value = {
+            'results': [{'id': 't', 'subject': 'Repair', 'status': 'open', 'priority': 'high'}],
+            'next_cursor': 'c2', 'has_more': True,
+        }
+        page = self.run_operation('list_tickets', {}, {})
+        self.assertEqual(page['next'], {'name': 'cursor', 'value': 'c2'})
+        action = page['followups'][0]
+        self.assertEqual(action['operation'], 'get_ticket')
+        self.assertEqual(action['path'], {'ticket_id': 't'})
+        with self.assertRaises(ValidationError):
+            self.run_operation('get_ticket', {'path': action['path']}, {})
+        self.client.request.assert_called_once()
+
+    def test_music_preview_has_no_agent_side_effect(self):
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({'name': 'Queue', 'agent_uid': 'queue-one'})
+        action = agent.action_elevenlabs_hold()
+        self.assertEqual(action['params']['agent'], 'queue-one')
+        self.assertEqual(action['params']['operation'], 'generate')
+        data = {'query': {'output_format': 'mp3_48000_128'}, 'body': {
+            'prompt': 'Calm piano', 'force_instrumental': True, 'model_id': 'music_v2', 'music_length_ms': 30000}}
+        with self.assertRaises(ValidationError):
+            self.review('generate', data, {})
+        consent = {'impact': True}
+        ticket = self.review('generate', data, consent)['ticket']
+        self.client.request.assert_not_called()
+        self.client.request.return_value = b'ID3'
+        music = self.run_operation('generate', data, consent, ticket)
+        self.assertEqual(music['download'], {'type': 'audio/mpeg', 'extension': 'mp3', 'data': 'SUQz'})
+        self.client.request.assert_called_once_with('generate', **data, binary=True)
+        upload = {'path': {'agent_id': 'queue-one'}, 'body': {
+            'hold_audio_file': {'filename': 'queue.mp3', 'data': music['download']['data']}}}
+        with self.assertRaises(ValidationError):
+            self.run_operation('post_agent_hold_audio_route', upload, {}, ticket)
+        self.client.request.assert_called_once()
+        reviewed = self.review('post_agent_hold_audio_route', upload, {})
+        self.assertNotIn('SUQz', str(reviewed))
+        self.assertIn('queue.mp3', str(reviewed))
+
+    def test_training_nested_receipts_and_rights(self):
+        data = {'body': {'name': 'Installation guide'}}
+        with self.assertRaises(ValidationError):
+            self.review('add_project', data, {})
+        rights = {'media_rights': True}
+        ticket = self.review('add_project', data, rights)['ticket']
+        self.client.request.return_value = {'project': {'project_id': 'guide'}}
+        self.run_operation('add_project', data, rights, ticket)
+        self.assertTrue(self.review('delete_project', {'path': {'project_id': 'guide'}}, {}))
+        with self.assertRaises(AccessError):
+            self.review('delete_project', {'path': {'project_id': 'other'}}, {})
+        with self.assertRaises(ValidationError):
+            self.review('dubbing_project_create', {'body': {}}, rights)
+        with self.assertRaises(ValidationError):
+            self.review('dubbing_project_create', {'body': {'source_url': 'https://u:p@example.org/clip'}}, rights)
+        self.assertEqual(format_result(b'zip', {'response': 'application/x-zip'}, {})['download']['extension'], 'zip')

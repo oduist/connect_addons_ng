@@ -33,6 +33,12 @@ class ElevenLabsSettings(models.Model):
     elevenlabs_enabled = fields.Boolean(string='Enable ElevenLabs')
     elevenlabs_voice = fields.Many2one('connect.elevenlabs_voice', ondelete='set null', string='Default voice')
     elevenlabs_workspace = fields.Char(readonly=True, groups=ADMIN, copy=False)
+    elevenlabs_reception_workspace = fields.Char(
+        string='Reception customer workspace', company_dependent=True, copy=False, groups='base.group_system',
+        help='Customer workspace for the current company. Requires an ElevenLabs reseller key.')
+    elevenlabs_reseller_enabled = fields.Boolean(
+        string='Manage reseller accounts', company_dependent=True, copy=False, groups='base.group_system',
+        help='Allow system administrators to manage reseller customers, subscriptions and billing.')
     elevenlabs_checked_key = fields.Char(readonly=True, groups=SECRET, copy=False)
     elevenlabs_subscription = fields.Char(readonly=True, groups=ADMIN)
     elevenlabs_environments = fields.Char(readonly=True, groups=ADMIN)

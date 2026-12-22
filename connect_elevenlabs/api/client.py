@@ -42,6 +42,8 @@ class ProviderError(ValidationError):
         elif operation == 'get_agent_response_test_route':
             advice[404] = ('Check the test ID and workspace. If the test was archived, '
                            'replace it in the required tests and run the suite again.')
+        elif operation == 'smb_update_product_stock':
+            advice[409] = 'Stock changed. Read the product again before reviewing the new quantity.'
         code = f'HTTP {status_code}' if status_code else 'connection or response error'
         hint = 'Check the result in ElevenLabs before submitting again.' if self.uncertain else ''
         super().__init__(f'ElevenLabs {operation} ({code}). {advice.get(status_code, hint)}'.strip())
@@ -76,8 +78,8 @@ def _check(values, fields):
                     or value <= spec.get('exclusiveMinimum', -math.inf)
                     or value >= spec.get('exclusiveMaximum', math.inf)):
                 raise ValidationError('Value out of range for %s.' % key)
-        if kind in ('array', 'string'):
-            size = 'Items' if kind == 'array' else 'Length'
+        if kind in ('array', 'string', 'object'):
+            size = {'array': 'Items', 'string': 'Length', 'object': 'Properties'}[kind]
             if not spec.get('min' + size, 0) <= len(value) <= spec.get('max' + size, math.inf):
                 raise ValidationError('Invalid length for %s.' % key)
 
@@ -135,7 +137,8 @@ def prepare(operation, path=None, query=None, body=None, headers=None):
     headers = {} if headers is None else headers
     for name, params in [('path', path), ('query', query), ('header', headers)]:
         _check(params, spec.get(name + '_params', {}))
-    if any(not isinstance(value, str) or not value.isprintable() for value in headers.values()):
+    if any(not isinstance(value, str) or not value.isascii() or not value.isprintable()
+           or not value.strip() or value != value.strip() for value in headers.values()):
         raise ValidationError('Invalid ElevenLabs header.')
     for value in path.values():
         if (not isinstance(value, str) or not value or not value.isprintable() or value.strip() != value or value in ('.', '..')

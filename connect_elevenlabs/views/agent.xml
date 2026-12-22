@@ -123,6 +123,8 @@
                                             confirm="Remove this number's agent assignment in ElevenLabs?"/>
                                 </group>
                             </group>
+                            <button name="action_elevenlabs_hold" string="Prepare hold music" type="object"
+                                    class="btn-secondary" groups="connect.group_admin" icon="fa-music"/>
                             <field name="channel_inventory" nolabel="1" class="font-monospace"/>
                         </page>
                         <page name="llm" string="LLM / TTS">

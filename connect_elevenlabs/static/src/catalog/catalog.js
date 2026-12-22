@@ -4,6 +4,7 @@ import { Component, onWillStart, onWillUnmount, useRef, useState } from "@odoo/o
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
+import { telephoneWav } from "./hold";
 
 const FILE_LIMIT = 32 * 1024 * 1024;
 const AREA = [
@@ -11,7 +12,21 @@ const AREA = [
     ["history", _t("Conversations")], ["tools", _t("Tools & knowledge")],
     ["quality", _t("Versions & tests")], ["channels", _t("Channels & campaigns")],
     ["speech", _t("Speech & voices")],
+    ["reception", _t("Reception")], ["support", _t("Customer Support")],
+    ["hold", _t("Music on Hold")], ["training", _t("Narration & instructions")],
+    ["dubbing", _t("Dubbing & localization")], ["governance", _t("Workspace & limits")],
+    ["reseller", _t("Reception reseller")],
 ];
+const SHORTCUTS = {
+    reception: ["smb_get_agent_info", "smb_list_products", "smb_list_services", "smb_list_locations",
+        "smb_list_staff", "smb_list_customer_facing_agents", "reception_list_conversations"],
+    support: ["list_tickets", "create_ticket", "get_ticket", "list_ticket_tags", "list_ticket_sla_policies"],
+    training: ["get_projects", "add_project", "create_text_to_speech_generation", "dubbing_project_list"],
+    dubbing: ["dubbing_project_list", "dubbing_project_create", "get_projects"],
+    hold: ["post_agent_hold_audio_route"],
+    reseller: ["smb_list_reseller_workspaces", "smb_list_reseller_workspaces_usage", "smb_list_reseller_invoices"],
+    governance: ["get_workspace_members", "get_groups_endpoint", "get_workspace_audit_logs"],
+};
 const GROUPS = [["path", _t("Resource")], ["query", _t("Options")], ["body", _t("Request body")]];
 
 async function readFile(file) {
@@ -33,6 +48,9 @@ function typed(field, raw) {
     const kinds = field.type.split("|");
     if (field.file) {
         return raw;
+    }
+    if (field.seconds) {
+        return Math.round(Number(raw) * 1000);
     }
     if (kinds.includes("string") && !(field.json && /^[\s]*[{[]/.test(raw))) {
         return raw;
@@ -63,10 +81,65 @@ export class ApiCatalog extends Component {
         onWillStart(async () => {
             this.catalog = await this.orm.call("connect.settings", "elevenlabs_api_catalog", []);
             this.catalog.sort((a, b) => a.title.localeCompare(b.title));
-            const initial = this.props.action.params?.operation || "get_models";
-            this.select(this.catalog.find(op => op.name === initial) || this.catalog[0]);
+            const initial = this.props.action.params || {};
+            this.state.area = initial.area || "";
+            this.select(this.catalog.find(op => op.name === (initial.operation || "get_models")) || this.catalog[0],
+                0, initial);
         });
         onWillUnmount(() => this.resetBlob());
+    }
+
+    get shortcuts() {
+        return (SHORTCUTS[this.state.op.area] || [])
+            .map(name => this.catalog.find(item => item.name === name))
+            .filter(item => item && item.name !== this.state.op.name);
+    }
+
+    follow(entry) {
+        const op = this.catalog.find(item => item.name === entry.operation);
+        if (!op || this.state.busy) {
+            return;
+        }
+        this.state.area = op.area;
+        this.state.search = this.state.mode = "";
+        this.select(op, 0, entry);
+    }
+
+    useHold() {
+        this.follow({
+            operation: "post_agent_hold_audio_route",
+            path: { agent_id: this.props.action.params?.agent },
+            body: { hold_audio_file: this.state.result.hold },
+        });
+    }
+
+    async downloadWav() {
+        const result = this.state.result;
+        if (this.state.busy || !result?.hold) {
+            return;
+        }
+        this.state.busy = true;
+        try {
+            if (!result.wav) {
+                // decodeAudioData resamples to the context rate without playing the file.
+                const context = new OfflineAudioContext(1, 1, 8000);
+                const bytes = Uint8Array.from(atob(result.hold.data), c => c.charCodeAt(0));
+                const decoded = await context.decodeAudioData(bytes.buffer);
+                if (this.state.result !== result) {
+                    return;
+                }
+                result.wav = URL.createObjectURL(new Blob([telephoneWav(decoded)], { type: "audio/wav" }));
+                this.blobURLs.push(result.wav);
+            }
+            const link = document.createElement("a");
+            link.href = result.wav;
+            link.download = "hold-music-8000.wav";
+            link.click();
+        } catch {
+            this.state.error = _t("Cannot decode this clip in your browser. Download the MP3 instead.");
+        } finally {
+            this.state.busy = false;
+        }
     }
 
     get filtered() {
@@ -88,7 +161,10 @@ export class ApiCatalog extends Component {
                 const options = meta.enum || (kinds.includes("boolean") ? ["true", "false"] : null);
                 const secret = /(?:token|secret|password|api_key|^value$|^values$|reference_audio_base64)/i.test(name)
                     && !/(_id|next_page_token)$/.test(name);
-                return { ...meta, group, name, key: group + "." + name, json, file, options, secret,
+                const seconds = op.name === "generate" && name === "music_length_ms";
+                const fixed = (op.name === "generate" && meta.const !== undefined) ||
+                    (["create_ticket", "create_ticket_message"].includes(op.name) && name === "author");
+                return { ...meta, group, name, key: group + "." + name, json, file, options, secret, seconds, fixed,
                     multiple: kinds.includes("files"),
                     nullable: group === "body" && kinds.includes("null") && !file && !op.multipart,
                     example: json ? JSON.stringify(meta.example ?? {}) : meta.type,
@@ -104,10 +180,11 @@ export class ApiCatalog extends Component {
 
     get allowed() {
         const { op, consent } = this.state;
-        return (!op.voice || consent.voice) && (!op.memory || consent.memory);
+        return !op.blocked && (op.area !== "reception" || Boolean(op.target)) &&
+            ["voice", "memory", "media_rights", "contact", "impact"].every(key => !op[key] || consent[key]);
     }
 
-    select(op, variant = 0) {
+    select(op, variant = 0, defaults = {}) {
         if (this.state.busy || !op) {
             return;
         }
@@ -120,8 +197,22 @@ export class ApiCatalog extends Component {
         this.state.version++;
         for (const { fields } of this.groups) {
             for (const field of fields) {
+                const preset = defaults[field.group]?.[field.name];
                 if (field.const !== undefined) {
                     this.state.values[field.key] = String(field.const);
+                } else if (field.fixed) {
+                    this.state.values[field.key] = JSON.stringify({ type: "human_agent" });
+                } else if (preset !== undefined && preset !== null) {
+                    this.state.values[field.key] = field.file ? preset :
+                        (typeof preset === "object" ? JSON.stringify(preset, null, 2) : String(preset));
+                } else if (field.seconds) {
+                    this.state.values[field.key] = "30";
+                } else if (op.name === "create_ticket_message" && field.name === "visibility") {
+                    this.state.values[field.key] = "internal";
+                } else if (op.name === "create_ticket" && field.name === "requester") {
+                    this.state.values[field.key] = JSON.stringify({ type: "email", value: "" }, null, 2);
+                } else if (op.name === "post_agent_hold_audio_route" && field.name === "agent_id") {
+                    this.state.values[field.key] = this.props.action.params?.agent || "";
                 }
             }
         }
@@ -219,9 +310,12 @@ export class ApiCatalog extends Component {
             } else {
                 const data = await this.orm.call("connect.settings", "elevenlabs_api_run",
                     [...args, review?.ticket || null]);
-                const result = { next: data.next };
+                const result = { next: data.next, followups: data.followups || [], localAction: data.local_action };
                 if (data.download) {
-                    result.file = op.name + "." + data.download.extension;
+                    result.file = (op.name === "generate" ? "hold-music" : op.name) + "." + data.download.extension;
+                    if (op.name === "generate" && data.download.data) {
+                        result.hold = { filename: result.file, data: data.download.data };
+                    }
                     result.url = this.mediaURL(data.download);
                     result.audio = data.download.type.startsWith("audio/");
                     result.image = data.download.type === "image/png";

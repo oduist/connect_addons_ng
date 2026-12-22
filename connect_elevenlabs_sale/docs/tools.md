@@ -39,3 +39,13 @@ the quotation price from the customer's pricelist, currency and quantity.
 
 If a creation request times out, check existing quotations before repeating
 it. Each successful creation prepares a new quotation.
+
+## Prepare a Reception listing
+
+Connect administrators can open an active saleable product and choose
+**Actions → Prepare ElevenLabs Reception listing**. Select a specific
+variant if the template has several. Review the name, customer description
+and price. Internal notes, cost and Odoo inventory are excluded. The initial
+draft keeps the item inactive. Services use quote mode. Use the Reception
+product readback to check location stock separately. Sending a price
+requires matching company and Reception currencies.

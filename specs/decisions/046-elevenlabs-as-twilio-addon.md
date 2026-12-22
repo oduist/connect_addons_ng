@@ -186,3 +186,32 @@ admin delivery log before sending a request. Separate transactions keep
 that receipt visible even if the form's transaction is retried or rolls back.
 Record an operation name and a keyed digest only. Never retain the console
 payload, customer memory exports, uploaded samples or responses in the log.
+
+## ERP integrations and hold music
+
+Select additional operations by the work they support in Connect. Reception
+can quote a product, manage staff and services or route a caller. Customer
+Support handles cases and responses. Keep their provider records remote.
+Use the existing administrator catalog for access, preview, confirmation
+and receipts. Add entry points from Sales and Helpdesk in the extensions
+that already own those dependencies. A preview must never publish an Odoo
+record automatically. No new ledger, scheduled export or copy of a remote
+inbox is needed.
+
+Reception is a reseller API. Its required xi-workspace-id comes from the
+active company's configured customer workspace. Never accept that header
+from RPC or substitute the API key owner's workspace. Scope confirmations
+and creation receipts to the target. Cross-customer reseller operations
+and workspace administration require both Connect administration and
+Odoo Settings access. Require explicit reseller enablement. Keep bulk
+changes and removals without a trustworthy ownership receipt outside
+generic RPC. Do not manage API keys from the catalog.
+
+Only generate instrumental hold audio. ElevenAgents can loop an uploaded
+clip when its concurrent call limit is reached. FreeSWITCH queues accept
+their own sound source. Return a private preview and a downloadable file,
+then require a separate reviewed upload for an agent. The existing public
+IVR cache, other providers' configurations and their files stay untouched.
+Keep speech for instructions, localization, accessible portal content and
+audit of costs within scope. Re-evaluate the other media and production
+tools only when Connect has a concrete consumer.

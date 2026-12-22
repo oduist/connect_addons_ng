@@ -16,6 +16,7 @@
     "depends": ['connect_elevenlabs', 'sale_management', 'website_sale'],
     'data': [
         'data/tools.xml',
+        'views/reception.xml',
     ],
     'demo': [
     ],

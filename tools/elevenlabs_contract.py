@@ -19,7 +19,29 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'connect_elevenlabs/api/operations.json'
 COVERAGE = ROOT / 'specs/elevenlabs_api.csv'
 PHASES = ('account', 'history', 'tools', 'quality', 'channels', 'speech')
+ERP_SCOPE = ROOT / 'specs/elevenlabs_erp_scope.csv'
+ERP_AREAS = ('reception', 'support', 'hold', 'training', 'dubbing', 'governance', 'reseller')
+PATTERN_VALUES = {
+    '^[1-9][0-9]*$': '1',
+    '^[0-9*#wW]*$': '1',
+    '^#[0-9A-Fa-f]{6}$': '#163956',
+    '^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$': '#163956',
+    r'^\d{4}-\d{2}-\d{2}$|^\d{4}$': '2026-01-15',
+}
 LABELS = {
+    'generate': 'Create instrumental hold music',
+    'smb_list_assets': 'List bookable assets',
+    'smb_list_products': 'List products and stock',
+    'smb_list_customer_facing_agents': 'List receptionists',
+    'smb_list_agent_procedures': 'List receptionist procedures',
+    'smb_list_workspace_phone_assignments': 'List Reception phone assignments',
+    'smb_get_agent_info': 'Get business profile and currency',
+    'smb_assign_phone_number': 'Assign or acquire a phone number',
+    'smb_update_product_stock': 'Set stock after checking quantity',
+    'smb_adjust_product_stock': 'Adjust stock at a location',
+    'get_ticket': 'Open a support ticket',
+    'create_ticket_message': 'Reply to a support ticket',
+    'post_agent_hold_audio_route': 'Replace agent hold audio',
     'add_from_file': 'Add a pronunciation dictionary from a file',
     'add_from_rules': 'Add a pronunciation dictionary from rules',
     'get_knowledge_base_dependent_agents': 'List agents using a document',
@@ -110,7 +132,8 @@ def coverage(schema, operations, observed):
                      'client_http_2026_12_22', 'response_schema_2026_12_22', 'openapi_sha256_prefix'])
     if not observed.keys() <= operations.keys():
         raise ValueError('Review the dated observations before removing an operation.')
-    for name in sorted(operations, key=lambda op: (PHASES.index(operations[op]['area']), op)):
+    order = PHASES + ERP_AREAS
+    for name in sorted(operations, key=lambda op: (order.index(operations[op]['area']), op)):
         spec = operations[name]
         options = rules['policy'](name)
         if not options:
@@ -134,6 +157,18 @@ def coverage(schema, operations, observed):
                 controls.append('Identity and authority')
             if options['mcp']:
                 controls.append('Workspace MCP')
+            if options['system']:
+                access = 'Connect Admin + Settings'
+            if options['contact']:
+                controls.append('Recipients')
+            if options['media_rights']:
+                controls.append('Media rights')
+            if options['impact']:
+                controls.append('Access or cost')
+            if spec['area'] == 'reception':
+                controls.append('Company workspace')
+            if spec['area'] == 'reseller':
+                controls.append('Reseller enabled')
             notes = ' / '.join(controls)
         elif mode == 'form':
             notes = options['action']
@@ -142,7 +177,8 @@ def coverage(schema, operations, observed):
             access = 'Private Python only'
             if name == 'register_twilio_call':
                 access = 'Verified Twilio webhook'
-        writer.writerow([PHASES.index(spec['area']) + 1, spec['area'], name, spec['method'], spec['path'],
+        phase = 7 if spec['area'] in ERP_AREAS else PHASES.index(spec['area']) + 1
+        writer.writerow([phase, spec['area'], name, spec['method'], spec['path'],
                          'Client.request / Client.stream', access, mode, notes,
                          'test_contract.TestContract.test_all_reviewed_operations',
                          observation.get('preflight', 'Not run'),
@@ -195,15 +231,33 @@ def area(path, method):
     raise ValueError(f'Classify {method} {path} before regenerating the contract')
 
 
+def erp_scope():
+    """Keep the inclusion and exclusion decisions reviewable by method and path."""
+    rows = {}
+    with ERP_SCOPE.open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream):
+            name = row['operation_id']
+            if name in rows or not row['reason'] or row['area'] not in (*ERP_AREAS, 'excluded'):
+                raise ValueError(f'Invalid ERP scope for {name}.')
+            rows[name] = row
+    return rows
+
+
 def generate(schema):
     models = schema['components']['schemas']
+    scope = erp_scope()
 
     def resolve(spec):
-        return models[spec['$ref'].split('/')[-1]] if '$ref' in spec else spec
+        if '$ref' not in spec:
+            return spec
+        # OpenAPI 3.1 applies sibling constraints (e.g. minimum name length)
+        # in addition to the referenced definition.
+        return {**models[spec['$ref'].split('/')[-1]], **spec}
 
     def variants(spec):
         spec = resolve(spec)
-        return [resolve(item) for item in spec.get('oneOf', spec.get('anyOf', [spec]))]
+        choices = spec.get('oneOf') or spec.get('anyOf')
+        return [part for item in choices for part in variants(item)] if choices else [spec]
 
     def example(spec, depth=0):
         # Expand required children and discriminator constants. Avoid copying
@@ -214,6 +268,8 @@ def generate(schema):
             return props['const']
         if 'enum' in props:
             return props['enum'][0]
+        if props.get('pattern') in PATTERN_VALUES:
+            return PATTERN_VALUES[props['pattern']]
         if props.get('default') is not None and not isinstance(props['default'], (dict, list)):
             return props['default']
         if props.get('type') == 'array':
@@ -224,6 +280,8 @@ def generate(schema):
             if depth >= 9:
                 return {}
             fields = props.get('properties', {})
+            if not fields and props.get('minProperties') and isinstance(props.get('additionalProperties'), dict):
+                return {'segment_id': example(props['additionalProperties'], depth + 1)}
             required = props.get('required', [])
             keys = [k for k, item in fields.items() if k in required or 'const' in item]
             if not keys and depth < 2:
@@ -253,7 +311,7 @@ def generate(schema):
         if len(non_null) == 1:
             props = non_null[0]
             for key in ('minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minItems', 'maxItems',
-                        'minLength', 'maxLength', 'pattern', 'const'):
+                        'minLength', 'maxLength', 'minProperties', 'maxProperties', 'pattern', 'const'):
                 if key in props:
                     details[key] = props[key]
         if spec.get('enum'):
@@ -272,9 +330,17 @@ def generate(schema):
             continue
         for verb, spec in methods.items():
             method = verb.upper()
-            if spec.get('deprecated') or not (section := area(path, method)):
+            if spec.get('deprecated'):
                 continue
             operation = spec['operationId']
+            section = area(path, method)
+            if not section:
+                row = scope.pop(operation, None)
+                if not row or (method, path) != (row['method'], row['path']):
+                    raise ValueError(f'Review the ERP scope for {method} {path}.')
+                section = row['area']
+                if section == 'excluded':
+                    continue
             if operation in operations:
                 raise ValueError(f'Duplicate operation {operation}')
             title = ' '.join(ACRONYMS.get(word, word) for word in spec.get('summary', operation).split())
@@ -285,6 +351,8 @@ def generate(schema):
                 entry['response'] = mime
             if operation in ('text_to_speech_stream_with_timestamps', 'text_to_dialogue_stream_with_timestamps'):
                 entry['response'] = 'application/x-ndjson'
+            if operation == 'stream_project_snapshot_audio_endpoint':
+                entry['response'] = 'audio/mpeg'
             for param in spec.get('parameters', []):
                 if param['name'] == 'xi-api-key':
                     continue
@@ -309,7 +377,25 @@ def generate(schema):
                     entry['body'].append(form)
                 if request.get('required'):
                     entry['required'] = True
+            if operation == 'generate':
+                # Connect only consumes instrumental queue audio, never lyrics,
+                # song plans, references, stems or custom music models.
+                form, = entry['body']
+                entry['body'] = [{
+                    'prompt': dict(form['prompt'], type='string', minLength=1, required=True),
+                    # The receiving agent's hold-audio upload accepts at most three minutes.
+                    'music_length_ms': dict(form['music_length_ms'], type='integer', maximum=180000, required=True),
+                    'model_id': {'type': 'string', 'const': 'music_v2', 'required': True},
+                    'force_instrumental': {'type': 'boolean', 'const': True, 'required': True},
+                }]
+                entry['query_params']['output_format'] = {
+                    'type': 'string', 'const': 'mp3_48000_128', 'required': True,
+                }
+                entry['required'] = True
+                entry['response'] = 'audio/mpeg'
             operations[operation] = entry
+    if scope:
+        raise ValueError(f'Review removed or reclassified operations: {sorted(scope)}')
     return operations
 
 
@@ -327,8 +413,8 @@ def validate(schema, operations):
             return field['const']
         if 'example' in field:
             return field['example']
-        if field.get('pattern') == '^[1-9][0-9]*$':
-            return '1'
+        if field.get('pattern') in PATTERN_VALUES:
+            return PATTERN_VALUES[field['pattern']]
         return {
             'integer': max(int(field.get('minimum', 1)), int(field.get('exclusiveMinimum', 0)) + 1),
             'number': field.get('minimum', 1), 'string': 'x' * max(1, field.get('minLength', 1)),

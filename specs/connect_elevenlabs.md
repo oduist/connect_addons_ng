@@ -20,8 +20,8 @@ or False. Sales tools report "No extension" when unavailable.
 ## API contract
 
 Pin the Python SDK in requirements.txt. The private `api.client.Client`
-supplements it with the fixed HTTPS origin and 348 reviewed operation IDs
-covering the six approved areas. Generate `api/operations.json` with
+supplements it with the fixed HTTPS origin and 527 reviewed operation IDs
+across the six original areas and the ERP scope. Generate `api/operations.json` with
 `tools/elevenlabs_contract.py` from the official OpenAPI file. Run with
 `--check` to detect drift. Missing or extra fields, invalid parameter types,
 unsupported methods and injected path components fail before transport.
@@ -52,7 +52,7 @@ the live model catalog.
 The [temporary resource checks](elevenlabs_write_2026_12_22.csv) cover 70
 distinct writes and 42 reads, of which 19 overlap the read-only run. Across
 both runs, 162 of 163 distinct operations returned a 2xx response. The
-remaining 185 have transport tests only. A successful operation can also
+remaining 185 in that original selection had transport tests only. A successful operation can also
 have failed attempts. The temporary resource log includes nine HTTP 400
 responses during input validation and one timeout. No write was retried
 automatically. The Odoo shell exercised 38 of the operations, including
@@ -68,8 +68,8 @@ An HTTP 204 with no body is a successful result even on the six DELETE
 routes that documented HTTP 200. Scoped PATCH and the two scoped branch
 previews showed the same response type deviation as the scoped agent GET.
 
-Of 348 operations, 276 have a catalog form, 46 open a dedicated workflow
-and 26 have no generic UI. One of the latter runs in the Twilio bridge.
+Of 527 operations, 447 have a catalog form, 46 open a dedicated workflow
+and 34 have no generic UI. One of the latter runs in the Twilio bridge.
 The SHA-256 prefix covers each OpenAPI operation and all of its reachable
 schemas, including nested inputs and responses. Refresh with
 
@@ -79,8 +79,8 @@ python3 tools/elevenlabs_contract.py /tmp/elevenlabs.json --check
 ```
 
 Run the same command with `--validate` and the development-only Python
-package `jsonschema` for offline checks of all 774 parameters and the
-minimal and fully populated examples of each of the 161 request body
+package `jsonschema` for offline checks of all 1,074 parameters and the
+minimal and fully populated examples of each of the 244 request body
 variants. This tests schema structure. Examples use synthetic resources
 and never contact the provider.
 
@@ -430,3 +430,41 @@ identity source. Authenticated text chats can supply a pseudonymous
 company-scoped Odoo user ID. No telephone identity is elevated to backend
 verification. Provider memory retention is an explicit, independent
 workspace action. Lookup and exports use the administrator catalog.
+
+## ERP scope and entry points
+
+The [scope table](elevenlabs_erp_scope.csv) accounts for 234 additional
+operations by ID, verb and route. Phase 7 selects 179. The remaining 55
+have no runtime entry. The generator rejects unclassified method/path
+pairs, retired operations and drift. The earlier dated run remains evidence
+for its original contracts. The refreshed LLM and pricing schemas changed
+18 observed contracts, so those rows require fresh verification.
+
+- Reception uses 69 operations scoped by the current company's
+  elevenlabs_reception_workspace. The API client requires xi-workspace-id.
+  The catalog supplies it on the server and binds it to the preview and
+  creation receipt. No arbitrary request header can be supplied from RPC.
+  The 31 cross-customer reseller operations require a separate company
+  opt-in (elevenlabs_reseller_enabled) and system administration. Team
+  administration and the 17 workspace operations need system access too.
+- Customer Support exposes 14 operations including SLA, tags, requesters,
+  ticket messages and updates. res.partner.action_elevenlabs_support
+  prepares a human-authored request. The optional Helpdesk extension
+  adds a unique provider ID and unsaved draft handoff. The optional Sales
+  extension prepares inactive product or service listings from a selected
+  variant without writing stock. The business currency is checked for
+  prices and stock updates require expected_on_hand.
+- The hold workflow limits POST /v1/music to instrumental MP3, music_v2,
+  3–180 seconds. The browser can resample it to a mono 8 kHz PCM WAV.
+  Uploading to a linked agent is a separately reviewed operation. There
+  is no FreeSWITCH dependency or automatic queue change.
+- The remaining 47 operations cover spoken instructions, chapters, portal
+  content, asynchronous speech, watermark checks, translation and edits.
+  Nested Studio receipts use IDs in the provider response. Child receipts
+  also bind the parent project or receptionist.
+- Administration remains under Connect Admin. System operations require
+  base.group_system in addition. The optional company settings can only be
+  changed by Settings administrators. Review is required for all mutations,
+  sensitive case and recording reads, cross-account costs and messaging.
+  Eight ERP operations have private Python transport only. No new business
+  model or operator access is introduced.

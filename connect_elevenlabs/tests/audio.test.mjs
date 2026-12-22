@@ -4,6 +4,24 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { correctResponse, decodeFrame, encodeFrame, parseFormat } from "../static/src/session/audio.js";
+import { telephoneWav } from "../static/src/catalog/hold.js";
+
+test("queue export writes an 8 kHz mono PCM WAV and mixes both channels", () => {
+    const channels = [[-1, 0, 0.75, 1], [-1, 0.5, -0.75, 1]];
+    const data = Buffer.from(telephoneWav({
+        numberOfChannels: 2, sampleRate: 8000, length: 4, getChannelData: i => channels[i],
+    }));
+    assert.equal(data.toString("ascii", 0, 4), "RIFF");
+    assert.equal(data.readUInt32LE(4), data.length - 8);
+    assert.equal(data.toString("ascii", 8, 16), "WAVEfmt ");
+    assert.equal(data.readUInt16LE(20), 1);
+    assert.equal(data.readUInt16LE(22), 1);
+    assert.equal(data.readUInt32LE(24), 8000);
+    assert.equal(data.readUInt16LE(34), 16);
+    assert.equal(data.readUInt32LE(40), 8);
+    assert.deepEqual([44, 46, 48, 50].map(i => data.readInt16LE(i)), [-32768, 8192, 0, 32767]);
+    assert.throws(() => telephoneWav({ sampleRate: 44100, length: 10, numberOfChannels: 1 }));
+});
 
 
 test("the microphone worklet keeps partial blocks and emits exact 20 ms frames", () => {

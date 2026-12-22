@@ -41,6 +41,16 @@
             </group>
           </group>
           <notebook invisible="not elevenlabs_enabled">
+            <page name="elevenlabs_reception" string="Reception" groups="base.group_system">
+              <p>Set the customer workspace for the current company. The reseller key identifies
+                 your account. The customer workspace selects whose business data you manage.</p>
+              <group>
+                <field name="elevenlabs_reception_workspace"/>
+                <field name="elevenlabs_reseller_enabled"/>
+              </group>
+              <p>Enable reseller administration only for cross-customer onboarding,
+                 subscriptions, usage and invoices. You can manage a single front desk without it.</p>
+            </page>
             <page name="elevenlabs_api" string="Import">
               <p>Import reads ElevenLabs. Drafts and remote settings are preserved.</p>
               <group>

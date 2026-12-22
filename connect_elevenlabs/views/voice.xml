@@ -57,10 +57,11 @@
         <field name="name">connect.elevenlabs.file.list</field>
         <field name="model">connect.elevenlabs_file</field>
         <field name="arch" type="xml">
-            <list create="false" delete="false" decoration-warning="state == 'unknown'" decoration-danger="state == 'failed'">
+            <list create="false" delete="false">
                 <field name="text"/>
                 <field name="preview_audio" widget="html"/>
-                <field name="state"/>
+                <field name="state" groups="connect.group_admin" widget="badge"
+                       decoration-warning="state == 'unknown'" decoration-danger="state == 'failed'"/>
                 <field name="submitted"/>
                 <field name="problem"/>
                 <button name="action_retry" type="object" string="Queue again" groups="connect.group_admin"
