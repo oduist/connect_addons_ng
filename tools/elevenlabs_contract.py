@@ -30,6 +30,7 @@ ACRONYMS = {name.title(): name for name in (
 )}
 
 OBSERVATIONS = ROOT / 'specs/elevenlabs_live_2026_12_22.csv'
+LIFECYCLES = ROOT / 'specs/elevenlabs_write_2026_12_22.csv'
 
 
 def observations():
@@ -48,6 +49,31 @@ def observations():
                     ('200', 'Match'), ('200', 'Difference'), ('404', 'Error response')}:
                 raise ValueError(f'Unexpected live result for {name}.')
             by_name[name] = row
+    # Lifecycle checks also read back the objects they create. Keep each route
+    # once, and never replace the original preflight evidence on overlapping reads.
+    seen = set()
+    with LIFECYCLES.open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream):
+            name = row['operation_id']
+            if name in seen:
+                raise ValueError(f'Duplicate lifecycle observation for {name}.')
+            seen.add(name)
+            # The only non-mutating POSTs in this run were also in the read-only run.
+            read = row['method'] == 'GET' or name in by_name
+            if (row['method'] not in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE')
+                    or row['effect'] != ('Read' if read else 'Write')):
+                raise ValueError(f'Unexpected lifecycle method or effect for {name}.')
+            if (int(row['successful_requests']) < 1 or min(int(row['http_400']), int(row['timeout'])) < 0
+                    or row['odoo_shell'] not in ('Yes', 'No')):
+                raise ValueError(f'Invalid lifecycle evidence for {name}.')
+            if (row['client_http'], row['response_schema']) not in {
+                    ('200', 'Match'), ('201', 'Match'), ('200', 'Difference'), ('200', 'Open schema'),
+                    ('200', 'Bytes'), ('200', 'No content'), ('204', 'No content'), ('204', 'Status difference')}:
+                raise ValueError(f'Unexpected lifecycle result for {name}.')
+            if name in by_name and any(by_name[name][key] != row[key] for key in (
+                    'method', 'path', 'client_http', 'response_schema', 'openapi_sha256_prefix')):
+                raise ValueError(f'Reconcile conflicting observations for {name}.')
+            by_name.setdefault(name, row)
     return by_name
 
 
@@ -354,4 +380,5 @@ if __name__ == '__main__':
                 raise SystemExit(f'ElevenLabs contract or policy changed. Review {path.name}.')
         else:
             path.write_text(data, encoding='utf-8')
-    print(f'{len(ops)} active operations, {len(observed)} dated read-only observations')
+    writes = sum(row.get('effect') == 'Write' for row in observed.values())
+    print(f'{len(ops)} active operations, {len(observed)} distinct dated observations including {writes} writes')

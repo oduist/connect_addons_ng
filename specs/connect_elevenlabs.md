@@ -38,7 +38,7 @@ and path pairs count. Unobserved operations remain unverified on a live
 account. A changed method, path or schema clears the corresponding live result
 in the generated matrix until it is verified again.
 
-Of the 70 observed operations, 69 returned HTTP 200. The outbound campaign
+Of the 70 read-only operations, 69 returned HTTP 200. The outbound campaign
 configuration GET returned HTTP 404 with `outbound_campaign_config_not_found`
 even though the campaign list succeeded. Retain the HTTP status, give a
 setup hint and never create a configuration implicitly. Of the 69 successes,
@@ -48,6 +48,25 @@ All three LLM estimates included additional model identifiers. Preserve
 these results in the catalog while continuing to redact sensitive fields.
 The agent importer uses the regular agent route and release validation uses
 the live model catalog.
+
+The [temporary resource checks](elevenlabs_write_2026_12_22.csv) cover 70
+distinct writes and 42 reads, of which 19 overlap the read-only run. Across
+both runs, 162 of 163 distinct operations returned a 2xx response. The
+remaining 185 have transport tests only. A successful operation can also
+have failed attempts. The temporary resource log includes nine HTTP 400
+responses during input validation and one timeout. No write was retried
+automatically. The Odoo shell exercised 38 of the operations, including
+readback. The server produced the requests and consumed real responses
+through a local transport relay. The key stayed outside the Odoo database.
+
+The 57 top-level creation receipts were reconciled twice with HTTP 404
+after cleanup. Nested configurations were scoped to their disposable
+parents. Those negative checks and usage checks do not count as additional
+operation coverage. No calls, messages, paid generation or changes to
+existing resources were part of the run. The character counter was unchanged.
+An HTTP 204 with no body is a successful result even on the six DELETE
+routes that documented HTTP 200. Scoped PATCH and the two scoped branch
+previews showed the same response type deviation as the scoped agent GET.
 
 Of 348 operations, 276 have a catalog form, 46 open a dedicated workflow
 and 26 have no generic UI. One of the latter runs in the Twilio bridge.
