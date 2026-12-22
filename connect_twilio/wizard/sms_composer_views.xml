@@ -9,9 +9,11 @@
                 <field name="twilio_can_send_sms" invisible="1"/>
                 <group invisible="not twilio_can_send_sms">
                     <field name="outgoing_callerid" string="From" placeholder="Your caller ID"/>
-                    <field name="twilio_upload_ids" widget="many2many_binary" invisible="twilio_send_at or twilio_feedback"
+                    <field name="twilio_can_upload" invisible="1"/>
+                    <field name="twilio_can_schedule" invisible="1"/>
+                    <field name="twilio_upload_ids" widget="many2many_binary" invisible="not twilio_can_upload or twilio_send_at or twilio_feedback"
                            options="{'number_of_files': 10}"/>
-                    <field name="twilio_send_at" invisible="twilio_upload_ids or twilio_feedback"/>
+                    <field name="twilio_send_at" invisible="not twilio_can_schedule or twilio_upload_ids or twilio_feedback"/>
                     <field name="twilio_feedback" invisible="twilio_upload_ids or twilio_send_at"/>
                 </group>
             </xpath>

@@ -148,6 +148,12 @@ A repeated recovery opens the existing receipt. Review messages marked
 **Needs routing review** before sharing them. An ambiguous reply does not
 create a chatter post or select a document automatically.
 
+If a file send is **unconfirmed**, look up the receipt in Twilio before
+resending. Compare the recipient, sender, creation time, file count and
+text. Enter the matching **Candidate Message SID** on the Odoo receipt
+and choose **Match existing send**. This links the existing entry and
+applies any pending delivery events without sending a second message.
+
 **Refresh from Twilio** updates the existing status. **Check media** reads
 the provider inventory without replacing local files. The minute job
 **Download Twilio message attachments** checks file metadata and downloads

@@ -20,6 +20,46 @@
                 <field name="twilio_external_user_id" invisible="not twilio_external_user_id"/>
                 <field name="twilio_call_permission" invisible="not twilio_call_permission"/>
             </xpath>
+            <xpath expr="//field[@name='message_sid']" position="attributes">
+                <attribute name="readonly">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='from_number']" position="attributes">
+                <attribute name="readonly">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='to_number']" position="attributes">
+                <attribute name="readonly">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='partner']" position="attributes">
+                <attribute name="readonly">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='parent_message']" position="attributes">
+                <attribute name="invisible">account_sid and not parent_message</attribute>
+            </xpath>
+            <xpath expr="//field[@name='sender_user']" position="attributes">
+                <attribute name="invisible">account_sid and not sender_user</attribute>
+            </xpath>
+            <xpath expr="//field[@name='partner']" position="attributes">
+                <attribute name="invisible">account_sid and not partner</attribute>
+            </xpath>
+            <xpath expr="//field[@name='ref']" position="attributes">
+                <attribute name="invisible">account_sid and not ref</attribute>
+            </xpath>
+            <xpath expr="//field[@name='body']/.." position="attributes">
+                <attribute name="invisible">account_sid != False</attribute>
+            </xpath>
+            <xpath expr="//field[@name='from_city']/.." position="attributes">
+                <attribute name="invisible">account_sid and not (from_city or from_state or from_zip or from_country)</attribute>
+            </xpath>
+            <xpath expr="//field[@name='from_city']/.." position="before">
+                <group invisible="not account_sid">
+                    <group string="Message" invisible="not body" colspan="2">
+                        <field name="body" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                    <group invisible="not twilio_files" string="Attachments" colspan="2">
+                        <field name="twilio_files" widget="html" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                </group>
+            </xpath>
             <xpath expr="//header" position="inside">
                 <button name="action_twilio_refresh" type="object" string="Refresh from Twilio"
                         invisible="not account_sid or not message_sid or twilio_deleted"/>
@@ -33,10 +73,11 @@
                         invisible="direction != 'incoming' or message_type != 'WhatsApp' or not account_sid"/>
             </xpath>
             <xpath expr="//sheet" position="inside">
-                <group invisible="not twilio_files" string="Attachments">
-                    <field name="twilio_files" widget="html" nolabel="1" colspan="2" readonly="1"/>
-                </group>
                 <group invisible="not account_sid" groups="connect.group_admin" string="Twilio account">
+                    <field name="twilio_candidate_sid" invisible="status != 'unconfirmed' or message_sid"/>
+                    <button name="action_twilio_match_send" type="object" string="Match existing send"
+                            invisible="status != 'unconfirmed' or message_sid"
+                            confirm="Link this receipt to the existing Twilio send without resending the message?"/>
                     <field name="twilio_unmatched" invisible="not twilio_unmatched"/>
                     <field name="twilio_received_at" invisible="not twilio_received_at"/>
                     <div class="d-flex flex-wrap gap-2" colspan="2" invisible="twilio_deleted or not message_sid">

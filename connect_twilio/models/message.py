@@ -238,7 +238,7 @@ class ConnectMessage(models.Model):
         account = self.env['connect.settings'].get_param('account_sid')
         if self.account_sid and account and self.account_sid != account:
             raise ValidationError('Select the original Twilio account before retrying.')
-        if self.twilio_deleted or not self._twilio_can_read_files() and self.account_sid:
+        if self.twilio_deleted or (self.account_sid and not self._twilio_can_read_files()):
             raise ValidationError('Check the message and its linked document before retrying.')
         if self.direction != 'outgoing' or (self.num_media and not self.twilio_content_sid):
             raise ValidationError('Only outgoing text and template messages can be retried here.')

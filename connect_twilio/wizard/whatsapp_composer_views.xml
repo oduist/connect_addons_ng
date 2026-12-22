@@ -24,9 +24,11 @@
                         <field name="content_variables" placeholder='{"name": "Max"}' invisible="not content_template_id"/>
                         <field name="body" widget="text" nolabel="0" placeholder="Type your message..."
                                readonly="content_template_id != False" required="not content_template_id and not twilio_upload_ids"/>
-                        <field name="twilio_upload_ids" widget="many2many_binary" invisible="content_template_id"
+                        <field name="twilio_can_upload" invisible="1"/>
+                        <field name="twilio_can_schedule" invisible="1"/>
+                        <field name="twilio_upload_ids" widget="many2many_binary" invisible="not twilio_can_upload or content_template_id"
                                options="{'number_of_files': 1}"/>
-                        <field name="twilio_send_at" invisible="not content_template_id"/>
+                        <field name="twilio_send_at" invisible="not twilio_can_schedule or not content_template_id"/>
                     </group>
                 </sheet>
                 <footer>

@@ -1,6 +1,6 @@
 """Read, recover and manage the remote copy of a Twilio message."""
 
-from datetime import timezone
+from datetime import timedelta, timezone
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -112,6 +112,7 @@ class MessagingSettings(models.Model):
 class MessageApi(models.Model):
     _inherit = 'connect.message'
 
+    twilio_candidate_sid = fields.Char('Candidate Message SID', groups=ADMIN, copy=False)
     twilio_checked = fields.Datetime('Last Twilio check', readonly=True, copy=False)
     twilio_redacted = fields.Boolean('Text cleared in Twilio', readonly=True, copy=False)
     twilio_deleted = fields.Boolean('Deleted in Twilio', readonly=True, copy=False)
@@ -173,6 +174,34 @@ class MessageApi(models.Model):
             self.messaging_service_sid = row.messaging_service_sid
         if self.direction == 'outgoing' and (row.status in ORDER or row.status in TERMINAL):
             self._apply_twilio_status(row.status, row.error_code, row.error_message)
+
+    def action_twilio_match_send(self):
+        require_admin(self)
+        self._twilio_lock()
+        sid = self.twilio_candidate_sid
+        account = account_sid(self.env)
+        if (self.status != 'unconfirmed' or self.message_sid or self.direction != 'outgoing'
+                or not self.twilio_media_ids.filtered('upload') or not self._twilio_can_read_files()
+                or account != self.account_sid or not valid_sid(sid, MESSAGE)):
+            raise ValidationError('Enter the SID of an unconfirmed file send from this account.')
+        if self.sudo().search_count([('message_sid', '=', sid), ('account_sid', 'in', [False, account])], limit=1):
+            raise UserError('This SID already has an Odoo receipt.')
+        ref = self.env['connect.settings'].get_client().messages(sid)
+        row = checked_message(request('unconfirmed message lookup', ref.fetch), account, sid)
+        created = utc_naive(row.date_created)
+        if (row.direction != 'outbound-api' or not created or row.status not in (*ORDER, *TERMINAL)
+                or created < self.create_date - timedelta(minutes=2)
+                or created > self.create_date + timedelta(minutes=15)
+                or int(row.num_media or 0) != self.num_media or (row.body or '') != (self.body or '')):
+            raise UserError('Check the time, text and attachment count of the selected Twilio message.')
+        self._twilio_checked(row)
+        self.write({'message_sid': sid, 'twilio_candidate_sid': False})
+        self._twilio_snapshot(row)
+        self._twilio_post()
+        self.env['connect.twilio.message.event'].sudo().search([
+            ('account_sid', '=', account), ('message_sid', '=', sid), ('processed', '=', False),
+        ])._apply()
+        return reload_form()
 
     def action_twilio_refresh(self):
         msg, _, row = self._twilio_action()

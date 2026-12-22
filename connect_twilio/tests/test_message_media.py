@@ -1,7 +1,8 @@
 """Message and media behavior through the real Twilio client with a local transport."""
 
 import base64
-from datetime import timedelta
+from datetime import timedelta, timezone
+from email.utils import format_datetime
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -422,6 +423,58 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(len(self.api.requests), 1)
         self.assertFalse(msg.message_sid)
         self.assertNotIn('/fetch/', msg.error_message)
+
+    def test_unconfirmed_lookup_does_not_send_and_recovers_early_receipts(self):
+        wizard, _ = self._wizard()
+        msg, payload = self._stage(wizard)
+        msg = msg.with_user(self.env.user)
+        sid = key('MM')
+        row = self.api.rows[sid] = {
+            'account_sid': self.account, 'from': BUSINESS, 'to': CUSTOMER, 'direction': 'outbound-api',
+            'status': 'queued', 'sid': sid, 'body': 'other message', 'num_media': '2',
+            'date_created': format_datetime(msg.create_date.replace(tzinfo=timezone.utc))}
+        msg.twilio_candidate_sid = sid
+        with self.assertRaises(AccessError):
+            msg.with_user(self.alice).action_twilio_match_send()
+        with self.assertRaises(UserError):
+            msg.action_twilio_match_send()
+        self.assertFalse(msg.message_sid)
+        row['body'] = 'Test'
+        self.messages.receive(dict(AccountSid=self.account, MessageSid=sid, MessageStatus='delivered'))
+        msg.action_twilio_match_send()
+        self.assertEqual(msg.message_sid, sid)
+        self.assertEqual(msg.status, 'delivered')
+        msg._twilio_submit_files(payload)
+        self.assertTrue(all(call[0] == 'GET' for call in self.api.requests))
+
+    def test_whatsapp_media_only_in_window_and_scheduled_template(self):
+        sender = self.env['connect.whatsapp_sender'].create({'number': BUSINESS, 'status': 'ONLINE'})
+        wizard = self.env['connect.whatsapp_composer'].with_user(self.alice).create({
+            'whatsapp_sender_id': sender.id, 'phone': CUSTOMER})
+        item = self.env['ir.attachment'].with_user(self.alice).create({
+            'name': 'invoice.pdf', 'raw': PDF, 'res_model': wizard._name, 'res_id': 0})
+        wizard.twilio_upload_ids = item
+        with self.assertRaisesRegex(ValidationError, '24-hour'):
+            wizard.action_send_whatsapp()
+        self.messages._receive_twilio(dict(inbound(self.account, key('SM')),
+            From='whatsapp:' + CUSTOMER, To='whatsapp:' + BUSINESS), verified=True)
+        with patch.object(type(self.messages), '_twilio_after_commit', autospec=True) as staged:
+            wizard.action_send_whatsapp()
+        msg, payload = staged.call_args.args
+        self.assertEqual(payload['from_'], 'whatsapp:' + BUSINESS)
+        self.assertEqual(payload['to'], 'whatsapp:' + CUSTOMER)
+        self.assertNotIn('body', payload)
+        self.assertEqual(len(payload['media_url']), 1)
+        msg._twilio_submit_files(payload)
+        self.assertEqual(msg.status, 'queued')
+        template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
+            'sid': key('HX'), 'friendly_name': 'notification', 'language': self.env.ref('base.lang_en').id,
+            'content_type': 'twilio/text', 'body': 'Hello', 'status': 'approved'})
+        scheduled = sender.send_whatsapp(CUSTOMER, 'Hello', content_sid=template.sid,
+            send_at=fields.Datetime.now() + timedelta(days=1))
+        self.assertEqual(scheduled.status, 'scheduled')
+        self.assertEqual(self.api.requests[-1][2]['ContentSid'], template.sid)
+        self.assertNotIn('Body', self.api.requests[-1][2])
 
     def test_uploads_reject_wrong_owner_size_and_template(self):
         wizard, files = self._wizard(1)

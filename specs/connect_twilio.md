@@ -269,7 +269,9 @@ actions. Scheduling uses a fixed UTC instant with a pre-existing service.
 `message_delivery.py` accepts immediate uploads from the sender's private
 composer. It commits the receipt with status unconfirmed before the paid
 POST. The normal receipt inbox reconciles an early callback. Never retry
-an unconfirmed send automatically.
+an unconfirmed send automatically. Admin-only action_twilio_match_send can
+bind a previously unused SID after checking the account, direction, time,
+addresses, text and file count. Reconcile early receipts in that transaction.
 
 `connect.twilio.message.media` is admin-only. Unique slots and remote SIDs
 are scoped by message. A signed inbound webhook or explicit inventory check

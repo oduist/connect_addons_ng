@@ -11,6 +11,8 @@ class SendSMS(models.TransientModel):
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
     twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_sms_file_rel', 'composer', 'attachment',
                                          string='MMS files', copy=False)
+    twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
+    twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
     twilio_feedback = fields.Boolean('Track customer action', copy=False,
         help='Use for an SMS with a measurable action. Confirm it on the receipt after the customer acts.')
@@ -23,6 +25,11 @@ class SendSMS(models.TransientModel):
         except UserError:
             selected = False
         self.twilio_can_send_sms = selected == 'twilio'
+
+    def _compute_twilio_options(self):
+        settings = self.env['connect.settings'].sudo()
+        self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
+        self.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid'))
 
     @api.model
     def _list_all_numbers(self):

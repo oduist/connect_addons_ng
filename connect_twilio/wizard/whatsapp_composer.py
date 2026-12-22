@@ -22,7 +22,14 @@ class ConnectWhatsappComposer(models.TransientModel):
     body = fields.Text(string='Message')
     twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_whatsapp_file_rel', 'composer', 'attachment',
                                          string='File', copy=False)
+    twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
+    twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
+
+    def _compute_twilio_options(self):
+        settings = self.env['connect.settings'].sudo()
+        self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
+        self.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid'))
 
     @api.model
     def default_get(self, fields_list):

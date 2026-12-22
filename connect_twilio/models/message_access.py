@@ -19,6 +19,15 @@ class MessageAccess(models.Model):
     twilio_unmatched = fields.Boolean('Needs routing review', readonly=True, copy=False)
     twilio_received_at = fields.Datetime('Received by Twilio', readonly=True, copy=False)
 
+    @api.depends('status', 'account_sid')
+    def _compute_status_display(self):
+        super()._compute_status_display()
+        icons = {'scheduled': 'clock-o', 'accepted': 'clock-o', 'undelivered': 'times-circle',
+                 'canceled': 'ban', 'unconfirmed': 'question-circle'}
+        for msg in self:
+            if msg.account_sid and msg.status in icons:
+                msg.status_display = '<span class="fa fa-%s" title="%s"/>' % (icons[msg.status], msg.status)
+
     @api.model_create_multi
     def create(self, vals_list):
         records = super().create(vals_list)
