@@ -19,57 +19,69 @@
     <field name="type">form</field>
     <field name="arch" type="xml">
       <form create="false" delete="false">
-      <sheet>
-        <notebook>
-          <page name="elevenlabs_api" string="API">
-            <group>
+        <header>
+          <button name="elevenlabs_check" type="object" string="Test connection" class="btn-primary"
+                  invisible="not elevenlabs_enabled"/>
+          <button name="elevenlabs_sync" type="object" string="Import all" invisible="not elevenlabs_enabled"/>
+        </header>
+        <sheet>
+          <div class="oe_title"><h1>ElevenLabs</h1></div>
+          <group>
+            <group string="Connection">
+              <field name="elevenlabs_enabled"/>
+              <field name="display_elevenlabs_api_key" password="1" string="API key"
+                     invisible="not elevenlabs_enabled" required="elevenlabs_enabled"/>
+              <field name="elevenlabs_voice" invisible="not elevenlabs_enabled"
+                     options="{'no_create':True}" domain="[('available', '=', True)]"/>
+            </group>
+            <group string="Account" invisible="not elevenlabs_enabled">
+              <field name="elevenlabs_workspace" string="Workspace"/>
+              <field name="elevenlabs_subscription" string="Plan and usage"/>
+              <field name="elevenlabs_environments" string="Environments"/>
+            </group>
+          </group>
+          <notebook invisible="not elevenlabs_enabled">
+            <page name="elevenlabs_api" string="Import">
+              <p>Import reads ElevenLabs. Drafts and remote settings are preserved.</p>
               <group>
-                <a invisible="display_elevenlabs_api_key" class="btn btn-info" role="button"
-                  colspan="2" target="_new" href="https://try.elevenlabs.io/connect">OPEN A NEW ELEVENLABS ACCOUNT HERE</a>
-                <field name="elevenlabs_enabled"/>
-                <field name="display_elevenlabs_api_key" password="1" string="API Key"
-                       invisible="not elevenlabs_enabled"
-                       required="elevenlabs_enabled"/>
-                <field name="elevenlabs_voice"
-                       invisible="not elevenlabs_enabled"/>
-                <div class="d-flex flex-row" colspan="2">
-                  <button name="elevenlabs_sync" type="object" string="SYNC" class="btn btn-secondary me-1"
-                          invisible="not elevenlabs_enabled"/>
-                   <button name="elevenlabs_unbind_account" type="object" string="UNBIND ACCOUNT" class="btn btn-warning me-1"
-                           invisible="not elevenlabs_enabled"
-                           confirm="Are you sure you want to unbind your ElevenLabs account? This will clear all agent and tool IDs."/>
-                  <button name="elevenlabs_sync_tools" type="object" string="SYNC TOOLS" class="btn btn-secondary me-1"
-                          invisible="not elevenlabs_enabled"/>
-                </div>
-                <a invisible="not elevenlabs_enabled"
-                  colspan="2" target="_new" href="https://elevenlabs.io/app/voice-library?">Add shared voices</a>
+                <field name="elevenlabs_import_ids" placeholder="All active agents, or comma-separated IDs"/>
               </group>
-            </group>
-          </page>
-          <page name="webhook" string="Webhook"
-              invisible="not elevenlabs_enabled or not display_elevenlabs_api_key">
-            <group>
-                <field name="elevenlabs_conversation_initiation_webhook_url"
-                       string="Conversation Initiation Webhook URL"/>
+              <div class="d-flex flex-wrap gap-2 mb-3">
+                <button name="elevenlabs_get_models" type="object" string="Models"/>
+                <button name="elevenlabs_get_voices" type="object" string="Voices"/>
+                <button name="elevenlabs_get_dictionaries" type="object" string="Dictionaries"/>
+                <button name="elevenlabs_sync_tools" type="object" string="Tools"/>
+                <button name="elevenlabs_sync_ai_agents" type="object" string="Agents"/>
+              </div>
+              <group string="Access checked by Test connection">
+                <field name="elevenlabs_permissions" string="Read access" nolabel="1" colspan="2"/>
+              </group>
+            </page>
+            <page name="webhook" string="Delivery">
+              <group string="Signed webhooks">
+                <field name="elevenlabs_conversation_initiation_webhook_url" string="Initiation URL"/>
+                <field name="elevenlabs_post_call_url" string="Post-call URL"/>
+                <field name="elevenlabs_post_call_webhook_id" string="Endpoint ID"/>
+                <field name="elevenlabs_store_audio"/>
+              </group>
+              <p>Register the endpoint once, then select delivery from each agent. Workspace defaults affect other agents too.</p>
+              <button name="elevenlabs_prepare_webhook" type="object" string="Register or verify endpoint"
+                      confirm="Register a signed endpoint if this URL is missing?"/>
+              <button name="elevenlabs_set_workspace_hooks" type="object" string="Replace workspace defaults"
+                      invisible="not elevenlabs_post_call_webhook_id" class="btn-warning"
+                      confirm="Change initiation and post-call delivery for all agents using workspace defaults?"/>
+              <group string="Tool authentication">
+                <field name="elevenlabs_previous_until" string="Previous token expires" invisible="not elevenlabs_previous_until"/>
                 <div colspan="2">
-                  <small class="text-muted">
-                    The Conversation Initiation Webhook URL is pushed to
-                    ElevenLabs workspace settings automatically on
-                    <strong>SYNC</strong>, together with a shared secret token
-                    that EL sends back as header
-                    <code>x-elevenlabs-agent-token</code> on every webhook
-                    (transfer, calendar tools, conversation initiation, server
-                    tools). To rotate the secret, run <strong>SYNC</strong> —
-                    it regenerates the token and re-pushes it to EL workspace
-                    settings and every server tool.
-                  </small>
+                  <button name="elevenlabs_reset_token" type="object" string="Rotate token"
+                          confirm="Issue a new token? Publish internal tools and update webhooks within 24 hours."/>
+                  <button name="elevenlabs_finish_rotation" type="object" string="Revoke previous token"
+                          invisible="not elevenlabs_previous_until" confirm="Reject the previous token immediately?"/>
                 </div>
-            </group>
-            <group>
-            </group>
-          </page>
-        </notebook>
-      </sheet>
+              </group>
+            </page>
+          </notebook>
+        </sheet>
       </form>
     </field>
   </record>

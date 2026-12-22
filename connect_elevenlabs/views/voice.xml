@@ -33,6 +33,8 @@
             <list string="Elevenlabs Voice" create="false" duplicate="false">
                 <field name="preview_audio" widget="html" optional="show"/>
                 <field name="voice_id" optional="hide"/>
+                <field name="available"/>
+                <field name="category" optional="show"/>
                 <field name="name" optional="show"/>
                 <field name="language" optional="show"/>
                 <field name="accent" optional="show"/>

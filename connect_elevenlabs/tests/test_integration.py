@@ -54,18 +54,21 @@ class TestIntegration(TransactionCase):
                  })]},
                 {'name': 'batch_system', 'description': 'System', 'tool_type': 'system'},
             ])
-        sync.assert_called_once()
+        sync.assert_not_called()
         schema = tools[0]._compute_agent_tools_config()['api_schema']
         self.assertEqual(schema['request_body_schema']['properties']['count']['constant_value'], 42)
 
-    def test_failed_initiation_update_rolls_back_token(self):
-        self.settings.set_param('elevenlabs_enabled', True)
+    def test_token_rotation_is_local_and_reversible_during_grace(self):
         settings = self.settings.search([], limit=1)
-        with patch.object(type(settings), 'get_elevenlabs_client') as client:
-            client.return_value.conversational_ai.settings.update.side_effect = RuntimeError('offline')
-            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+        with patch.object(type(settings), '_elevenlabs_api') as client:
+            settings.elevenlabs_reset_token()
+            self.assertNotEqual(settings.elevenlabs_agent_token, 'test-token')
+            self.assertEqual(settings.elevenlabs_previous_token, 'test-token')
+            with self.assertRaises(ValidationError):
                 settings.elevenlabs_reset_token()
-        self.assertEqual(settings.elevenlabs_agent_token, 'test-token')
+            settings.elevenlabs_finish_rotation()
+            self.assertFalse(settings.elevenlabs_previous_token)
+            client.assert_not_called()
 
     def test_transcription_uses_storage_and_respects_the_switch(self):
         self.settings.set_param('transcript_provider', 'elevenlabs')

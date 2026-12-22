@@ -14,10 +14,22 @@ The upgrade retains legacy XML IDs and the same fields and table rows.
 `_manager_extension(user)` returns a published extension with the bridge
 or False. Sales tools report "No extension" when unavailable.
 
+## API contract
+
+Pin the Python SDK in requirements.txt. The private `api.client.Client`
+supplements it with the fixed HTTPS origin and 348 reviewed operation IDs
+covering the six approved areas. Generate `api/operations.json` with
+`tools/elevenlabs_contract.py` from the official OpenAPI file. Run with
+`--check` to detect drift. Missing or extra fields, invalid parameter types,
+unsupported methods and injected path components fail before transport.
+Nested objects use the provider schema. The transport tests mock HTTP for
+each route and request variant. They do not establish live entitlements.
+Only safe reads retry. No paid operation may be retried on a network timeout.
+
 ## Models (owned)
 
 - `connect.elevenlabs_agent` — the agent record. Fields: name, `voice`
-  (M2O `connect.elevenlabs_voice`, required), `first_message` (translatable),
+  (M2O `connect.elevenlabs_voice`, required for voice publication), `first_message` (translatable),
   `prompt` + prompt-version history (`connect.elevenlabs_agent_prompt`,
   `active_prompt_version`), `language` + `additional_languages` (M2M res.lang),
   `tools` (M2M `connect.elevenlabs_agent_tool`), `llm`, `temperature`,
@@ -25,18 +37,21 @@ or False. Sales tools report "No extension" when unavailable.
   `agent_uid` (EL agent id), `exten` (M2O `connect.twilio.exten`),
   `el_virtual_number_uid` / `el_inbound_allowed_ips` (SIP routing),
   `template` (M2O `connect.elevenlabs_agent_template`), `transfer_to_agent`
-  (`connect.elevenlabs_agent_transfer`). CRUD syncs to ElevenLabs
-  (`conversational_ai.agents.create/update/delete`) and registers a virtual SIP
-  phone-number (`conversational_ai.phone_numbers`). Key methods:
+  (`connect.elevenlabs_agent_transfer`). Saving is local. Review computes a
+  three-way comparison with the last import. Publication reads again and
+  checks the reviewed digest before sending a minimal update. Unchanged
+  remote properties and third-party tool/document IDs survive. Explicit
+  SIP registration creates the virtual number. Bridge methods include
   `render(request)` → `<Dial><Sip>` to `sip.rtc.elevenlabs.io`;
   `transfer(channel_sid, exten)` via the Twilio client; `build_initiation_payload(...)`
   (dynamic variables for the conversation-initiation webhook — partner, history,
   users directory, published extensions).
 - `connect.elevenlabs_agent_tool` + `connect.agent_tool_params` — tool registry
-  (system / webhook / client), synced via `conversational_ai.tools`.
+  (system / webhook / client / linked). Remote imports store references only.
 - `connect.elevenlabs_agent_prompt`, `connect.elevenlabs_agent_template`,
   `connect.elevenlabs_agent_transfer` — prompt versions, templates, transfer rules.
-- `connect.elevenlabs_voice` — voices synced from `voices.get_all()`.
+- `connect.elevenlabs_voice` — paged v2 voice import.
+- `connect.elevenlabs_model` stores model and dictionary metadata. Connect users read only.
 - `connect.elevenlabs_file` — TTS audio (`text_to_speech.convert`), public-read
   for `<Play>` playback of callflow prompts.
 
@@ -44,8 +59,8 @@ or False. Sales tools report "No extension" when unavailable.
 
 - `connect.settings` — ElevenLabs credentials (`elevenlabs_api_key` masked via
   `display_*` + `PROTECTED_FIELDS`), `elevenlabs_agent_token`, workspace webhook
-  wiring (`_push_elevenlabs_initiation_webhook`, `_push_elevenlabs_post_call_webhook`,
-  HMAC secret), `get_elevenlabs_client()`, sync helpers, `transcript_provider`
+  wiring (signed endpoint registration, per-agent overrides and optional
+  explicit workspace defaults), `get_elevenlabs_client()`, sync helpers, `transcript_provider`
   `selection_add('elevenlabs')`.
 - `connect.call` — `elevenlabs_agent` / `elevenlabs_summary` /
   `elevenlabs_conversation_id` / transcript widgets; `create_from_elevenlabs_inbound`
@@ -92,8 +107,10 @@ Remote operations require Connect admin rights or a privileged internal caller.
 The transfer, initiation and ingestion model methods require a privileged
 environment after controller authentication. Signed post-call processing uses
 the original ledger contact and external number before any partner lookup.
-A failed initiation webhook update aborts SYNC and rolls back the local token.
-Run SYNC after upgrading to refresh credentials and tool schemas.
+Import is read only upstream. A separate local rotation permits the previous
+token for at most 24 hours. Revoke it after explicit tool and webhook updates.
+A server-side registry keyed by database UUID and resource type restricts
+remote deletion to locally created objects.
 
 The agent UID identifies the virtual SIP route for every DID and extension.
 A duplicate starts without the original agent UID, virtual number or extension.

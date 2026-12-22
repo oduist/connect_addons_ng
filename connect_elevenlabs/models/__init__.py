@@ -1,3 +1,4 @@
+from . import catalog
 from . import agent
 from . import agent_prompt
 from . import agent_tool
@@ -9,3 +10,4 @@ from . import settings
 from . import voice
 from . import recording
 from . import knowledge, agent_knowledge, knowledge_settings
+from . import agent_sync

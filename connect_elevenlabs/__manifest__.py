@@ -23,10 +23,12 @@
         'data/agent_templates.xml',
         # Security
         'security/admin.xml',
+        'security/ir.model.access.csv',
         'security/user.xml',
         'security/webhook.xml',
         # Views
         'views/menu.xml',
+        'views/catalog.xml',
         'views/call.xml',
         'views/settings.xml',
         'views/voice.xml',

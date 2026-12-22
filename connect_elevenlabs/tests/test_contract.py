@@ -1,0 +1,94 @@
+from collections import Counter
+from contextlib import contextmanager
+from unittest.mock import patch
+
+import httpx
+
+from odoo.exceptions import ValidationError
+from odoo.tests import TransactionCase
+
+from ..api.client import BASE, Client, ProviderError, operations, prepare
+
+
+def example(spec):
+    """Minimal values for transport tests. The provider owns nested semantics."""
+    if 'enum' in spec:
+        return spec['enum'][0]
+    if 'const' in spec:
+        return spec['const']
+    file = {'filename': 'sample.wav', 'data': 'YXVkaW8='}
+    return {
+        'integer': spec.get('minimum', 1), 'number': spec.get('minimum', 1),
+        'string': 'x' * max(1, spec.get('minLength', 1)), 'array': ['x'] * max(1, spec.get('minItems', 1)),
+        'object': {}, 'boolean': True, 'file': file, 'files': [file], 'any': 'example', 'null': None,
+    }[spec['type'].split('|')[0]]
+
+
+def required(form):
+    return {key: example(field) for key, field in form.items() if field.get('required')}
+
+
+@contextmanager
+def response(code, payload=None):
+    yield httpx.Response(code, json=payload or {'detail': 'never expose this'}, headers={'Retry-After': '0'})
+
+
+class TestContract(TransactionCase):
+    def test_all_reviewed_operations(self):
+        catalog = operations()
+        self.assertEqual(Counter(row['area'] for row in catalog.values()), {
+            'account': 34, 'history': 27, 'tools': 69, 'quality': 72, 'channels': 67, 'speech': 79,
+        })
+        client = Client('  test-data  ')
+        for operation, spec in catalog.items():
+            for form in spec.get('body', [None]):
+                with self.subTest(operation=operation), patch.object(
+                        httpx, 'stream', return_value=response(200, {'ok': True})) as stream:
+                    result = client.request(operation, required(spec.get('path_params', {})),
+                                            required(spec.get('query_params', {})),
+                                            required(form) if form is not None else None)
+                    self.assertTrue(result['ok'])
+                    args, kwargs = stream.call_args
+                    self.assertEqual(args[0], spec['method'])
+                    self.assertTrue(args[1].startswith(BASE + '/v'))
+                    self.assertNotIn('{', args[1])
+                    self.assertFalse(kwargs['follow_redirects'])
+                    self.assertEqual(kwargs['headers']['xi-api-key'], 'test-data')
+                    self.assertEqual('files' in kwargs, bool(spec.get('multipart')))
+
+    def test_route_and_type_boundaries(self):
+        for path in ('..', '../settings', 'x?a=b', '/url', '%2f', 'trailing ', 'a\\b', ''):
+            with self.assertRaises(ValidationError):
+                prepare('get_agent_route', {'agent_id': path})
+        for operation, args in [
+            ('https://untrusted.example', {}), ('get_agents_route', {'query': {'page_size': True}}),
+            ('get_agents_route', {'query': {'page_size': 101}}), ('get_models', {'body': {}}),
+            ('get_agents_route', {'headers': {'xi-api-key': 'other'}}),
+            ('create_agent_route', {'body': {}}), ('get_agent_route', {'path': {'wrong': 'a'}}),
+        ]:
+            with self.assertRaises(ValidationError):
+                prepare(operation, **args)
+
+    def test_errors_are_safe_and_writes_never_retry(self):
+        for code in (401, 403, 404, 409, 422, 429, 500, 503):
+            with patch.object(httpx, 'stream', return_value=response(code)) as request:
+                with self.assertRaises(ProviderError) as err:
+                    Client('test').request('create_agent_route', body={'conversation_config': {}})
+                self.assertEqual(err.exception.status_code, code)
+                self.assertNotIn('never expose', str(err.exception))
+                request.assert_called_once()
+        with patch.object(httpx, 'stream', side_effect=httpx.ReadTimeout('sensitive')) as request:
+            with self.assertRaises(ProviderError) as err:
+                Client('test').request('delete_agent_route', {'agent_id': 'a'})
+            self.assertTrue(err.exception.uncertain)
+            request.assert_called_once()
+
+    def test_retry_and_incomplete_page(self):
+        client = Client('test')
+        with patch.object(httpx, 'stream', side_effect=[response(429), response(200, {'ok': True})]):
+            self.assertTrue(client.request('get_models')['ok'])
+        for cursor in (None, 'repeat'):
+            with patch.object(client, 'request', return_value={
+                    'agents': [], 'has_more': True, 'next_cursor': cursor}):
+                with self.assertRaises(ValidationError):
+                    list(client.pages('get_agents_route', 'agents'))

@@ -1,0 +1,136 @@
+"""Three-way comparison for partial agent updates.
+
+Each snapshot describes the *projection* Odoo edited, plus digests of the
+matching remote fields. Server defaults need not equal Odoo defaults.
+"""
+import hashlib
+import json
+import re
+from copy import deepcopy
+
+from odoo.exceptions import ValidationError
+
+SENSITIVE = re.compile(
+    r'(?:^|[_-])(?:authorization|token|key|password|credential|credentials|secret|headers|cookie|signature)(?:$|[_-])',
+    re.I,
+)
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def redact(value):
+    if isinstance(value, dict):
+        return {key: '[redacted]' if SENSITIVE.search(key) else redact(item)
+                for key, item in value.items()}
+    if isinstance(value, list):
+        return [redact(item) for item in value]
+    if isinstance(value, str):
+        value = re.sub(r'(https?|wss)://[^\s?]+\?[^\s]+', '[private link]', value)
+        return re.sub(r'(?i)\b(?:sk_[a-z0-9_-]{10,}|bearer\s+\S+)', '[redacted]', value)
+    return value
+
+
+def parse_object(text):
+    if not text:
+        return {}
+    try:
+        value = json.loads(text)
+        if isinstance(value, dict):
+            digest(value)
+            return value
+    except (ValueError, RecursionError):
+        pass
+    raise ValidationError('Enter a JSON object with valid property names and values.')
+
+
+def merge(base, changes):
+    """Apply a nested partial configuration without replacing sibling fields."""
+    result = deepcopy(base)
+    for name, value in changes.items():
+        if isinstance(value, dict) and isinstance(result.get(name), dict):
+            value = merge(result[name], value)
+        result[name] = value
+    return result
+
+
+def _leaves(data, path=()):
+    for key, value in data.items():
+        child = path + (key,)
+        if isinstance(value, dict) and key not in ('workflow', 'backup_llm_config', 'dtmf_input_settings'):
+            yield from _leaves(value, child)
+        else:
+            yield child, value
+
+
+def _get(data, path):
+    for name in path:
+        if not isinstance(data, dict):
+            return None
+        data = data.get(name)
+    return data
+
+
+def _put(data, path, value):
+    for key in path[:-1]:
+        data = data.setdefault(key, {})
+    data[path[-1]] = value
+
+
+def _hashes(data):
+    return {json.dumps(path): digest(value) for path, value in _leaves(data)}
+
+
+def snapshot(local, remote):
+    return {'local': local, 'remote': _hashes(remote)}
+
+
+def _references(path, previous, local, remote):
+    """Retain unknown IDs, concurrent additions and remote per-document options."""
+    identify = (lambda x: x['id']) if path[-1] == 'knowledge_base' else (lambda x: x)
+    old_ids = set(map(identify, previous or []))
+    new_ids = set(map(identify, local or []))
+    kept = [v for v in remote or [] if identify(v) not in old_ids - new_ids]
+    remote_ids = set(map(identify, kept))
+    return kept + [v for v in local or [] if identify(v) not in old_ids | remote_ids]
+
+
+def compare(baseline, local, remote):
+    """Return a minimal PATCH, display text and the conflicting paths."""
+    previous = dict(_leaves(baseline['local']))
+    current = dict(_leaves(local))
+    patch, lines, conflicts = {}, [], []
+    for path in sorted(previous.keys() | current.keys()):
+        old = previous.get(path)
+        desired = current.get(path)
+        live = _get(remote, path)
+        changed = baseline['remote'].get(json.dumps(path), digest(None)) != digest(live)
+        label = '.'.join(path)
+        if path not in current and 'built_in_tools' in path:
+            # Remove an entire optional system tool, never each of its child fields.
+            tool_path = path[:path.index('built_in_tools') + 2]
+            if _get(local, tool_path) is None:
+                if changed and live is not None:
+                    conflicts.append(label)
+                _put(patch, tool_path, None)
+                continue
+        if desired == old:
+            if changed and desired != live:
+                lines.append('Keep remote · ' + label)
+            continue
+        if path[-1] in ('tool_ids', 'knowledge_base'):
+            desired = _references(path, old, desired, live)
+        elif changed and desired != live:
+            conflicts.append(label)
+        if desired != live:
+            _put(patch, path, desired)
+            lines.append('%s · %s → %s' % (label, _summary(live), _summary(desired)))
+    if conflicts:
+        lines.insert(0, 'Conflict · ' + ', '.join(conflicts))
+    return patch, '\n'.join(lines) or 'No pending changes.', conflicts
+
+
+def _summary(value):
+    return json.dumps(redact(value), ensure_ascii=False)[:500]

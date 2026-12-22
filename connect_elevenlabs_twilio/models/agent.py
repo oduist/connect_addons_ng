@@ -29,9 +29,6 @@ class ElevenLabsAgent(models.Model):
     exten_number = fields.Char(related="exten.number")
     el_inbound_allowed_ips = fields.Text(default="\n".join(TWILIO_SIP_SIGNALING_IPS))
 
-    def _local_fields(self):
-        return super()._local_fields() | {"exten"}
-
     def _transfer_instructions(self):
         return "\n\nCALL TRANSFER INFORMATION\n- Available extensions: {{available_extensions}}"
 

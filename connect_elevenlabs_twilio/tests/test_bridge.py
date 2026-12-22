@@ -49,11 +49,9 @@ class TestBridge(TransactionCase):
         dyn = agent.build_initiation_payload(call_ref=call.id, call_sid='CAchild')['dynamic_variables']
         self.assertEqual(dyn['sip_connect_channel_sid'], leg.sid)
         self.assertEqual(dyn['sip_connect_call_ref'], str(call.id))
-        with patch('odoo.addons.connect_elevenlabs.models.agent.ConversationalConfig',
-                   side_effect=lambda **kw: kw):
-            config = agent._build_conversational_config()
+        config = agent._build_conversational_config()
         self.assertEqual(config['tts']['model_id'], agent.model)
-        self.assertEqual(config['turn'], {'turn_timeout': 5, 'silence_end_call_timeout': 20})
+        self.assertEqual(config['turn'], {'turn_timeout': 5, 'silence_end_call_timeout': 20, 'turn_eagerness': 'normal'})
         exten = self.env['connect.twilio.exten'].create({'number': '7983'})
         with patch.object(type(self.settings), 'get_client') as client:
             agent.transfer(leg.sid, exten.number)

@@ -7,7 +7,7 @@ import time
 
 from werkzeug.exceptions import Unauthorized
 
-from odoo import http
+from odoo import fields, http
 
 logger = logging.getLogger(__name__)
 
@@ -21,17 +21,14 @@ class ConnectElevenlabsController(http.Controller):
     def check_tool_token():
         token = http.request.httprequest.headers.get('x-elevenlabs-agent-token')
         if not token:
-            logger.warning('Tool token check failed: no x-elevenlabs-agent-token header in request')
             return False
-        expected_token = http.request.env['connect.settings'].sudo().get_param('elevenlabs_agent_token')
-        if not expected_token:
-            logger.warning('Tool token check failed: elevenlabs_agent_token is not configured in settings')
+        settings = http.request.env['connect.settings'].sudo()
+        if not settings.get_param('elevenlabs_enabled'):
             return False
-        if not hmac.compare_digest(token.encode(), expected_token.encode()):
-            logger.warning('Tool token check failed: token mismatch')
-            return False
-        logger.info('Tool token check passed')
-        return True
+        current = settings.get_param('elevenlabs_agent_token')
+        until = settings.get_param('elevenlabs_previous_until')
+        previous = until and until > fields.Datetime.now() and settings.get_param('elevenlabs_previous_token')
+        return any(hmac.compare_digest(token.encode(), key.encode()) for key in (current, previous) if key)
 
     def _verify_post_call_signature(self, raw_body):
         """Verify EL's ElevenLabs-Signature HMAC over the post-call body.
@@ -71,7 +68,6 @@ class ConnectElevenlabsController(http.Controller):
         if not self.check_tool_token():
             raise Unauthorized()
         data = json.loads(http.request.httprequest.get_data(as_text=True))
-        logger.info('Agent data: %s', data)
         call = http.request.env['connect.call'].sudo().browse(int(data['call_id']))
         if call.direction == 'outgoing':
             data['partner_phone'] = call.called
@@ -82,7 +78,6 @@ class ConnectElevenlabsController(http.Controller):
                 'name': data['name'],
                 'phone': data.get('partner_phone')
             })
-        logger.info('Partner %s (%s) has been created: ', partner.name, partner.id)
         # Now assign partner to the call.
         call.partner = partner.id
         return http.request.make_json_response({
@@ -103,8 +98,7 @@ class ConnectElevenlabsController(http.Controller):
             raise Unauthorized()
         try:
             data = json.loads(http.request.httprequest.get_data(as_text=True) or '{}')
-        except Exception as e:
-            logger.warning('Conversation initiation: bad JSON body: %s', e)
+        except ValueError:
             data = {}
         try:
             sip_headers = data.get('sip_headers') or {}
@@ -115,8 +109,8 @@ class ConnectElevenlabsController(http.Controller):
                 call_sid=data.get('call_sid') or '',
                 call_ref=sip_headers.get('X-Connect-Call-Ref') or '',
             )
-        except Exception as e:
-            logger.exception('Conversation initiation payload build failed: %s', e)
+        except Exception:
+            logger.warning('Conversation initiation context unavailable')
             payload = {"type": "conversation_initiation_client_data",
                        "dynamic_variables": {}}
         return json.dumps(payload)
