@@ -25,7 +25,7 @@ class TestTelnyxBooking(TransactionCase):
         cls.calendar = cls.env['resource.calendar'].create({
             'name': 'Workshop',
             'attendance_ids': [(0, 0, {
-                'name': 'Service desk', 'dayofweek': str(cls.day.weekday()),
+                'dayofweek': str(cls.day.weekday()),
                 'day_period': 'morning', 'hour_from': 9, 'hour_to': 12,
             })],
         })
@@ -89,10 +89,10 @@ class TestTelnyxBooking(TransactionCase):
         self.schedule.tz = 'Europe/Warsaw'
         self.calendar.write({
             'attendance_ids': [(5, 0, 0), (0, 0, {
-                'name': 'Late shift', 'dayofweek': '5', 'day_period': 'afternoon',
+                'dayofweek': '5', 'day_period': 'afternoon',
                 'hour_from': 22, 'hour_to': 24,
             }), (0, 0, {
-                'name': 'Early shift', 'dayofweek': '6', 'day_period': 'morning',
+                'dayofweek': '6', 'day_period': 'morning',
                 'hour_from': 0, 'hour_to': 4,
             })],
         })

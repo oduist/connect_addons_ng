@@ -121,10 +121,10 @@ class TestTelnyxCRMIntake(TransactionCase):
             return
         day = fields.Date.today() + timedelta(days=8)
         calendar = self.env['resource.calendar'].create({
-            'name': 'Repair hours', 'tz': 'UTC', 'attendance_ids': [(0, 0, {
-                'name': 'Workshop', 'dayofweek': str(day.weekday()), 'day_period': 'morning',
+            'name': 'Repair hours', 'attendance_ids': [(0, 0, {
+                'dayofweek': str(day.weekday()), 'day_period': 'morning',
                 'hour_from': 9, 'hour_to': 12})]})
-        schedule = self.env['connect.schedule'].create({'name': 'Workshop', 'calendar_id': calendar.id})
+        schedule = self.env['connect.schedule'].create({'name': 'Workshop', 'tz': 'UTC', 'calendar_id': calendar.id})
         self.assistant.with_context(skip_telnyx_ai_sync=True).write({
             'booking_enabled': True, 'booking_schedule': schedule.id, 'booking_company': self.env.company.id,
             'booking_employee': self._staff(self.owner).id})

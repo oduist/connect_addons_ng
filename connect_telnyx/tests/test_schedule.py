@@ -20,9 +20,9 @@ class TestTelnyxSchedule(TelnyxTestCommon):
         cls.calendar = cls.env['resource.calendar'].create({
             'name': 'Night shift',
             'attendance_ids': [
-                (0, 0, {'name': 'Evening', 'dayofweek': '6', 'day_period': 'afternoon',
+                (0, 0, {'dayofweek': '6', 'day_period': 'afternoon',
                         'hour_from': 22, 'hour_to': 24}),
-                (0, 0, {'name': 'Morning', 'dayofweek': '0', 'day_period': 'morning',
+                (0, 0, {'dayofweek': '0', 'day_period': 'morning',
                         'hour_from': 0, 'hour_to': 8}),
             ],
         })

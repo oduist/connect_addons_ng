@@ -1,4 +1,3 @@
-import base64
 import hashlib
 import logging
 import math
@@ -196,7 +195,7 @@ class Offer(models.TransientModel):
         size = 0
         for item in items:
             product = self.env['product.product'].browse(item['id']).with_context(bin_size=False)
-            raw = base64.b64decode(product.image_1024 or b'')
+            raw = product.image_1024.content if product.image_1024 else b''
             size += len(raw)
             if size > MAX_BYTES:
                 raise ValidationError('Keep product photos within 5 MiB combined.')

@@ -30,7 +30,7 @@ class TestTelnyxOffers(TransactionCase):
         Image.new('RGB', (32, 32), 'navy').save(image, format='PNG')
         cls.product = cls.env['product.product'].create({
             'name': 'Travel lamp', 'default_code': 'INTERNAL', 'list_price': 49.50,
-            'image_1920': base64.b64encode(image.getvalue())})
+            'image_1920': base64.b64encode(image.getvalue()).decode()})
         cls.agent = cls.env['connect.telnyx.rcs_agent'].create({
             'agent_id': 'travel@rbm.goog', 'agent_name': 'Travel', 'enabled': True, 'profile_id': 'catalog-1'})
         cls.messages = cls.env['connect.message'].with_user(cls.user)

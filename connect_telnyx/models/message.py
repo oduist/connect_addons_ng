@@ -144,7 +144,10 @@ class ConnectMessage(models.Model):
         if not document or not document.has_access('read'):
             raise AccessError('Select an accessible document for this message.')
         if require_write or (post and hasattr(document, 'message_post')):
-            document.check_access('write' if require_write else getattr(document, '_mail_post_access', 'write'))
+            # Odoo 20 permits chatter posts on read-only contacts. Keep the
+            # existing write requirement for external messages on contacts.
+            operation = 'write' if require_write or model == 'res.partner' else document._mail_post_access
+            document.check_access(operation)
         return document
 
     @api.depends('status', 'message_type')

@@ -46,11 +46,11 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         cls.sound = cls.env['connect.telnyx.sound'].create({
             'name': 'Announcement', 'audio': base64.b64encode(wav_data()).decode()})
         cls.calendar = cls.env['resource.calendar'].create({
-            'name': 'Night shift', 'tz': 'Europe/Zurich',
-            'attendance_ids': [(0, 0, {'name': 'Evening', 'dayofweek': '6', 'day_period': 'afternoon',
+            'name': 'Night shift',
+            'attendance_ids': [(0, 0, {'dayofweek': '6', 'day_period': 'afternoon',
                                       'hour_from': 22, 'hour_to': 24})]})
         cls.hours = cls.env['connect.schedule'].create({
-            'name': 'Hours', 'calendar_id': cls.calendar.id})
+            'name': 'Hours', 'tz': 'Europe/Zurich', 'calendar_id': cls.calendar.id})
 
     def signed(self, record):
         return record.with_user(self.webhook).sudo().with_context(telnyx_signed_domain=SIGNED_DOMAIN)

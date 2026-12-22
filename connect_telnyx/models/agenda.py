@@ -184,9 +184,11 @@ class Agenda(models.Model):
             for row in rows:
                 by_model[row['model']].add(row['res_id'])
             for model, ids in by_model.items():
-                eligible = self.env['mail.message']._filter_records_for_message_operation(
-                    model, list(ids), 'create')
-                allowed.update((model, key) for key in eligible.ids)
+                documents = self.env[model].browse(ids)
+                for domain, operation in documents._mail_get_operation_for_mail_message_operation('create'):
+                    matching = documents.sudo().filtered_domain(domain).with_env(self.env)
+                    allowed.update((model, key) for key in matching._filtered_access(operation).ids)
+                    documents -= matching
         return allowed
 
     @api.model
