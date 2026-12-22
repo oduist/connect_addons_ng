@@ -119,6 +119,9 @@ class Number(models.Model):
                 if field != vals['destination']:
                     vals.update({field: None})
         res = super().write(vals)
+        if set(vals) == {'twilio_conference'}:
+            # This switch affects only the TwiML returned on a future call.
+            return res
         if not self.env["connect.settings"].get_param(
             "twilio_auto_sync"
         ):

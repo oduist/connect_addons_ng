@@ -37,9 +37,9 @@ class Conference(models.Model):
     root_id = fields.Many2one('connect.channel', required=True, groups=ADMIN, ondelete='cascade')
     leg_ids = fields.One2many('connect.channel', 'twilio_room_id', groups=ADMIN)
     customer_id = fields.Many2one('connect.channel', groups=ADMIN)
-    operator_id = fields.Many2one('connect.channel', groups=ADMIN)
+    operator_id = fields.Many2one('connect.channel', string='Operator channel', groups=ADMIN)
     consult_id = fields.Many2one('connect.channel', groups=ADMIN)
-    supervisor_id = fields.Many2one('connect.channel', groups=ADMIN)
+    supervisor_id = fields.Many2one('connect.channel', string='Supervisor channel', groups=ADMIN)
     active_user_ids = fields.Many2many('res.users', 'connect_twilio_conference_user_rel',
         'room_id', 'user_id', string='Joined users', groups=ADMIN, copy=False)
     operator_user = fields.Many2one('res.users', related='operator_id.twilio_member_user', string='Operator', groups='connect.group_user')

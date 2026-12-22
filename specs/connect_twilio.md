@@ -301,7 +301,8 @@ agent leaves. End-of-call registration runs once at room end. Ordinary
 Dial, blind transfer, recording controls and queue behavior are separate.
 
 `twilio_conferences` and a direct user number's `twilio_conference` flag
-enable inbound routing. Outbound external click-to-call additionally
+enable inbound routing. Changing this flag alone does not publish number
+settings to Twilio. Outbound external click-to-call additionally
 requires `twilio_conference_outbound`. Only a signed first join starts
 the next reserved invitation. Post-commit invitations are never retried
 on uncertain outcomes. Participant labels identify a reserved leg when

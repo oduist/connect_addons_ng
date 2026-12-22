@@ -226,6 +226,22 @@ class TestConference(TwilioTestCommon):
         with self.assertRaises(UserError):
             alice.action_hold()
 
+    def test_admin_can_reconcile_and_close_without_participating(self):
+        self._live()
+        admin = self.room.with_user(self.boss.user)
+        admin.action_refresh()
+        self.assertTrue(admin.last_check)
+        with self.assertRaises(AccessError):
+            admin.action_hold()
+        admin.action_end()
+        self.assertEqual(self.room.state, 'completed')
+
+    def test_route_switch_is_local_with_auto_sync(self):
+        self.settings.set_param('twilio_auto_sync', True)
+        self.number.twilio_conference = False
+        self.number.twilio_conference = True
+        self.assertFalse(self.api.sent)
+
     def test_only_own_mute_and_safe_hold(self):
         alice = self._live()
         alice.action_mute()

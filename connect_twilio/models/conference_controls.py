@@ -2,7 +2,7 @@
 
 import re
 
-from odoo import api, fields, models
+from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
@@ -336,14 +336,14 @@ class ConferenceControl(models.Model):
             self._reload()
 
     def action_end(self):
-        admin = self.env.user.has_group(ADMIN)
+        admin = self.env.uid == SUPERUSER_ID or self.env.user.has_group(ADMIN)
         room = self._control_room(operator=not admin, admin=admin, closing=True)
         room._end()
         return room._open_call()
 
     def action_refresh(self):
         """Reconcile a known room by account, exact friendly name and label."""
-        admin = self.env.user.has_group(ADMIN)
+        admin = self.env.uid == SUPERUSER_ID or self.env.user.has_group(ADMIN)
         room = self._control_room(admin=admin, closing=True)
         if not room.sid:
             client = self.env['connect.settings'].get_client()

@@ -12,7 +12,8 @@ participant and recording. All switches start off.
 2. Open **Twilio → Settings → Conferences** and select **Enable conferences**.
 3. For incoming calls, open **Twilio → Numbers**, choose **User** as the
    destination, select an operator and check **Use a conference**. This
-   route rings one enabled Twilio browser or SIP phone in priority order.
+   flag alone makes no remote number changes. The route rings one enabled
+   Twilio browser or SIP phone in priority order.
    It bypasses the operator's usual follow-me stages and voicemail. Choose
    a test number first. If the operator does not answer, the room closes.
 4. For external calls initiated from Odoo, enable **External click-to-call**.
