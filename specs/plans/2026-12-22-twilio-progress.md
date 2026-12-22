@@ -86,4 +86,4 @@ Odoo может повторно вызвать отправку после ко
 сохраняется карточка с предупреждением. У старых карточек после смены
 аккаунта остаются локальные файлы с проверкой прав. Проверки находятся
 в `tests/test_paid_request.py`, `tests/test_message_media.py`,
-`tests/test_voice_routing.py` и `tests/test_whatsapp_identity.py`.
+`tests/test_voice_routing.py`, `tests/test_voice_control.py` и `tests/test_whatsapp_identity.py`.

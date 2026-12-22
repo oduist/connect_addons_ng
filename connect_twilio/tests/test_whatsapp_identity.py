@@ -125,8 +125,10 @@ class TestWhatsAppIdentity(TwilioTestCommon):
                 msg.with_user(self.user).action_twilio_reply()
 
     def test_contact_request_is_reviewed_and_cannot_grant_voice(self):
+        domain = [('account_sid', '=', self.account)]
+        existing = self.permissions.search(domain)
         msg = self.receive('SMopaque', self.external, Body='VOICE_CALL_REQUEST', ButtonPayload='ACCEPTED')
-        self.assertFalse(self.permissions.search_count([('account_sid', '=', self.account)]))
+        self.assertEqual(self.permissions.search(domain), existing)
         ctx = msg.with_user(self.user).action_twilio_request_contact()['context']
         self.assertIn('phone number', ctx['default_body'])
         self.assertNotIn('default_content_template_id', ctx)
