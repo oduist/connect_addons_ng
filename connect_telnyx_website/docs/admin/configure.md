@@ -46,6 +46,11 @@ The widget and settings include English, Polish and Russian. Install the
 desired languages and enable them on the website. Use an empty button
 label for the built-in translation of **Call us**.
 
+After adding a block in the site's default language, check each translated
+page as a visitor. If a translation still shows the previous layout, open
+that page in the website editor, choose **Edit → Translate**, review it
+and click **Save**. Odoo can keep layout changes pending for each language.
+
 ## Troubleshooting
 
 If the phone link works but browser calls fail, verify the guest connection

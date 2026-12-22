@@ -255,9 +255,6 @@ connect.freeswitch.number gains (ADR-037): schedule_enabled, schedule_id
 (→ connect.schedule), closed_* after-hours destination fields,
 schedule_prompt_language. connect_freeswitch_website (separate module,
 depends website) adds the public snippets/endpoints on top.
-The optional connect_telnyx_website bridge adds guest browser calls to
-company-owned Telnyx numbers (ADR-105). Website dependencies belong to
-these two bridges.
 ```
 
 ### Asterisk models (`connect_asterisk`)
@@ -299,6 +296,10 @@ owns `connect.telnyx.booking` and extends the assistant with calendar tools.
 [Sales](connect_telnyx_sale.md) adds live prices and portal-approved order status on signed voice calls.
 [Sales Inventory](connect_telnyx_sale.md#inventory-extension) adds warehouse
 availability and delivery progress without adding a stock dependency to Sales.
+[Website](connect_telnyx_website.md) routes anonymous browser calls through a
+company-owned number and owns the admin-only `connect.telnyx.website.session`
+model (ADR-105). Only the Telnyx and FreeSWITCH website bridges depend on
+`website`.
 
 ### Bird models (`connect_bird`, ADR-038)
 
@@ -608,6 +609,13 @@ connect_telnyx/                       # Telnyx integration (TeXML-first, ADR-032
   controllers/
     telnyx_webhooks.py                # /telnyx/webhook/* (Ed25519 validation)
   static/src/                         # @telnyx/webrtc phone widget
+
+connect_telnyx_website/               # Optional website calls (ADR-105)
+  models/
+    session.py                        # Guest credentials and call routing
+    settings.py / website.py / call.py
+  controllers/main.py                 # Guest requests and signed callbacks
+  static/src/widget/                  # Floating and inline call controls
 
 connect_bird/                         # Bird.com (MessageBird) integration
   models/
