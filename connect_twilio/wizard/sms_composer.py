@@ -14,6 +14,8 @@ class SendSMS(models.TransientModel):
     twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
     twilio_service_label = fields.Char('Messaging Service', compute='_compute_twilio_options')
     twilio_auto_sender = fields.Boolean(compute='_compute_twilio_options')
+    twilio_can_shorten = fields.Boolean(compute='_compute_twilio_options')
+    twilio_shorten_urls = fields.Boolean('Shorten links and track clicks', copy=False)
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
     twilio_feedback = fields.Boolean('Track customer action', copy=False,
@@ -35,6 +37,7 @@ class SendSMS(models.TransientModel):
         self.twilio_service_label = service.friendly_name if service else False
         self.twilio_auto_sender = bool(service and settings.get_param('twilio_sms_policy') != 'caller')
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
+        self.twilio_can_shorten = bool(service and service.link_enabled and service._shortening_ready())
         self.twilio_can_schedule = bool(service or settings.get_param('twilio_message_service_sid'))
 
     @api.model
@@ -53,6 +56,8 @@ class SendSMS(models.TransientModel):
             options['twilio_composer_id'] = self.id
         if self.twilio_send_at:
             options['twilio_send_at'] = self.twilio_send_at
+        if self.twilio_shorten_urls:
+            options['twilio_shorten_urls'] = True
         if self.twilio_feedback:
             options['twilio_feedback'] = True
         self.env['connect.message'].send(

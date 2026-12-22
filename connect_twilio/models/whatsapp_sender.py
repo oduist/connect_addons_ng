@@ -155,7 +155,7 @@ class ConnectWhatsappSender(models.Model):
         return self.search(available_domain, limit=1)
 
     def send_whatsapp(self, recipient, body, res_model=None, res_id=None, raise_on_error=True,
-                      content_sid=None, content_variables=None, composer_id=None, send_at=None):
+                      content_sid=None, content_variables=None, composer_id=None, send_at=None, shorten=False):
         self.ensure_one()
         self.check_access('read')
         recipient = address(recipient)
@@ -207,7 +207,7 @@ class ConnectWhatsappSender(models.Model):
                                          whatsapp=True, content_sid=content_sid,
                                          content_variables=content_variables,
                                          call_request=bool(template.is_call_request),
-                                         composer_id=composer_id, send_at=send_at)
+                                         composer_id=composer_id, send_at=send_at, shorten=shorten)
         except ValidationError:
             if raise_on_error:
                 raise

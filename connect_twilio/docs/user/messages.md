@@ -86,3 +86,16 @@ An accepted or scheduled message can still be waiting for this address.
 Use **Refresh from Twilio** if the delivery update did not arrive.
 Do not resend to find out which sender was used. When settings change,
 review the new route before creating a new message.
+
+## Short links
+
+When enabled for your company, select **Shorten links and track clicks**
+for a message containing an HTTP or HTTPS link. Use it only with permission
+to track engagement. It works with SMS and MMS text and in-window WhatsApp
+text. Templates are excluded. Your Odoo message keeps the original text.
+
+The receipt indicates that shortening was requested. Your company may
+allow the original link if shortening fails. If click reporting is routed to
+Connect, **First link preview** records an automatic preview and **First
+link click** records a click. Neither is proof of a purchase or another
+business action. Record that separately through Feedback.

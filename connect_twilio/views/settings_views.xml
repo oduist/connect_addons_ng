@@ -187,6 +187,7 @@
                                 </group>
                                 <group name="service_admin" string="Management">
                                     <field name="twilio_manage_services"/>
+                                    <field name="twilio_manage_links" invisible="not twilio_manage_services"/>
                                     <div colspan="2" class="text-muted">
                                         Keep this off for read-only access. Publishing inbound routes also requires
                                         verified callbacks and permission to change routing.

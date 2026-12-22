@@ -26,7 +26,7 @@ class MessageDelivery(models.Model):
     @api.model
     def _twilio_send(self, recipient, sender, body, res_model, res_id, whatsapp=False,
                      content_sid=None, content_variables=None, call_request=False, composer_id=None,
-                     send_at=None, feedback=False):
+                     send_at=None, feedback=False, shorten=False):
         self.check_access('create')
         target = self._twilio_document(res_model, res_id)
         company = target and 'company_id' in target and target.company_id or self.env.company
@@ -54,6 +54,10 @@ class MessageDelivery(models.Model):
             payload['from_'] = prefix + sender
         if service:
             payload['messaging_service_sid'] = service
+        domain = False
+        if shorten:
+            domain = self._check_shortening(company, whatsapp, service, body, content_sid)
+            payload['shorten_urls'] = True
         if content_sid:
             payload['content_sid'] = content_sid
             if content_variables:
@@ -90,6 +94,7 @@ class MessageDelivery(models.Model):
             'twilio_feedback': 'pending' if feedback else False,
             'twilio_content_sid': content_sid, 'twilio_content_variables': content_variables,
             'twilio_call_request': call_request,
+            'twilio_shorten_urls': bool(domain), 'twilio_link_domain_sid': domain,
         }
         client = settings.get_client()
         ledger = self.sudo().with_context({}, allowed_company_ids=[company.id])
@@ -192,6 +197,10 @@ class MessageDelivery(models.Model):
         if (sid != self.messaging_service_sid or policy != self.twilio_sender_policy
                 or sender and sender != self.from_number):
             return
+        if self.twilio_shorten_urls:
+            domain = self._check_shortening(self.twilio_company_id, whatsapp, sid, self.body, False)
+            if domain != self.twilio_link_domain_sid or not payload.get('shorten_urls'):
+                return
         self.twilio_upload_attempted = True
         try:
             values = self._twilio_submit(settings.get_client(), payload, self.account_sid)

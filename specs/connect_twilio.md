@@ -1390,3 +1390,21 @@ or a signed callback identifies the sender. Receipt events retain the
 address pair until matched, then discard it. Matching guards the
 account, recipient, service and already confirmed sender. Check the
 same choice again at file submission and manual retry.
+
+### Short links
+
+`models/link_domain.py` extends the Messaging Service. Link domain reads
+check DNS, v2 TLS metadata and per-service configuration. Reviewed writes
+require management switches and domain-level acknowledgement. The
+customer-managed deletion path checks both v1 and v2 certificate identities.
+A supplied PEM is restricted to the matching worker secret. See ADR-111.
+
+`twilio_shorten_urls` sends ShortenUrls only with the verified company
+service and an explicit text link. The message holds the requested domain
+SID (admin), first preview and first click. Signed JSON
+`POST /twilio/webhook/link_event` accepts event_type, sms_sid,
+account_sid, messaging_service_sid, from, to and click_time. It validates
+the original body through the same signature path as Voice SDK messages.
+The existing event claim stores a separate status per event type, with
+link_time. Reconciliation checks the account, message, service and both
+addresses without advancing delivery status or confirming Feedback.

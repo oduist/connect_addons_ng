@@ -375,3 +375,48 @@ class TestWebhookSignature(HttpCase):
                 call.invalidate_recordset()
                 self.assertEqual(call.voicemail_url, expected)
         self.assertEqual(call.voicemail_duration, 31)
+
+    def test_signed_json_link_events_require_the_requested_service(self):
+        import json
+        from uuid import uuid4
+
+        from odoo import fields
+
+        settings = self.env['connect.settings'].sudo()
+        account = 'AC' + uuid4().hex
+        service = 'MG' + uuid4().hex
+        settings.set_param('account_sid', account)
+        msg = self.env['connect.message'].sudo().create({
+            'sender_user': self.env.uid, 'account_sid': account, 'message_sid': 'SM' + uuid4().hex,
+            'messaging_service_sid': service, 'twilio_sender_policy': 'pool', 'status': 'sent',
+            'from_number': 'Awaiting sender', 'to_number': '+12025550129', 'twilio_shorten_urls': True,
+            'twilio_link_domain_sid': 'DN' + uuid4().hex})
+        data = {'sms_sid': msg.message_sid, 'account_sid': account, 'messaging_service_sid': service,
+                'event_type': 'preview', 'from': '+12025550128', 'to': msg.to_number,
+                'link': 'https://site.example.org/private', 'click_time': fields.Datetime.now().isoformat() + 'Z'}
+
+        def post(body, tamper=False):
+            raw = json.dumps(body, indent=2)
+            validator = RequestValidator(AUTH_TOKEN)
+            url = self.base_url() + '/twilio/webhook/link_event?bodySHA256=' + validator.compute_hash(raw)
+            signature = validator.compute_signature(url.replace('http:', 'https:'), {})
+            return self.url_open(url, data=raw + (' ' if tamper else ''), headers={
+                'Content-Type': 'application/json', 'X-Twilio-Signature': signature})
+
+        self.assertEqual(post(data, tamper=True).status_code, 403)
+        self.assertEqual(post(dict(data, account_sid='ACother')).status_code, 403)
+        self.assertEqual(post(dict(data, click_time='invalid')).status_code, 400)
+        self.assertEqual(post(dict(data, event_type='open')).status_code, 400)
+        self.assertEqual(post(dict(data, messaging_service_sid='MG' + uuid4().hex)).status_code, 200)
+        msg.invalidate_recordset()
+        self.assertFalse(msg.twilio_link_previewed)
+        self.assertEqual(post(data).status_code, 200)
+        msg.invalidate_recordset()
+        self.assertTrue(msg.twilio_link_previewed)
+        self.assertFalse(msg.twilio_link_clicked)
+        for _ in range(2):
+            self.assertEqual(post(dict(data, event_type='click')).status_code, 200)
+        msg.invalidate_recordset()
+        self.assertTrue(msg.twilio_link_clicked)
+        self.assertEqual(msg.status, 'sent')
+        self.assertEqual(msg.twilio_actual_sender, data['from'])

@@ -27,6 +27,8 @@ class ConnectWhatsappComposer(models.TransientModel):
     twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
     twilio_request = fields.Boolean(compute='_compute_twilio_options')
     twilio_service_label = fields.Char('Messaging Service', compute='_compute_twilio_options')
+    twilio_can_shorten = fields.Boolean(compute='_compute_twilio_options')
+    twilio_shorten_urls = fields.Boolean('Shorten links and track clicks', copy=False)
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
 
@@ -34,6 +36,7 @@ class ConnectWhatsappComposer(models.TransientModel):
     def _compute_twilio_options(self):
         settings = self.env['connect.settings'].sudo()
         service = settings._delivery_service(True)
+        self.twilio_can_shorten = bool(service and service.link_enabled and service._shortening_ready())
         self.twilio_service_label = service.friendly_name if service else False
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
         for wizard in self:
@@ -79,6 +82,7 @@ class ConnectWhatsappComposer(models.TransientModel):
 
     @api.onchange('content_template_id')
     def _onchange_content_template(self):
+        self.twilio_shorten_urls = False
         if not self.content_template_id or self.content_template_id.status != 'approved' or (
                 self.content_template_id.is_call_request or self.content_template_id.is_contact_request):
             self.twilio_send_at = False
@@ -136,6 +140,8 @@ class ConnectWhatsappComposer(models.TransientModel):
         kwargs = {}
         if self.twilio_upload_ids:
             kwargs['composer_id'] = self.id
+        if self.twilio_shorten_urls:
+            kwargs['shorten'] = True
         if self.twilio_send_at:
             kwargs['send_at'] = self.twilio_send_at
         body_to_send = self.body

@@ -98,6 +98,9 @@ class MessageEvent(models.Model):
             if not message:
                 # The sending transaction may still be open.
                 continue
+            if event.status in ('link-preview', 'link-click'):
+                event._apply_link(message)
+                continue
             if message.twilio_sender_policy and not event.verified and message.twilio_sender_policy != 'schedule':
                 event.unlink()
                 continue
@@ -121,7 +124,7 @@ class MessageEvent(models.Model):
                               order='write_date, id', limit=200)
         pending._apply()
         # Round-robin unknown SIDs so they cannot starve the next batch.
-        pending.filtered(lambda e: not e.processed).write({'processed': False})
+        pending.exists().filtered(lambda e: not e.processed).write({'processed': False})
 
 
 class WhatsAppPermission(models.Model):

@@ -72,3 +72,52 @@ callback supplies that address. Use **Refresh from Twilio** on the
 message to recover from a missed update. A signed inbound message with
 a linked MG SID uses that company's routing. Confirm the sender, recipient
 and company in each test conversation before enabling the service for staff.
+
+## Short links and certificates
+
+[Twilio Link Shortening](https://www.twilio.com/docs/messaging/features/link-shortening)
+is an optional Engagement Suite feature. Check availability, tracking consent
+and pricing first. Set up a domain that your organization owns and configure
+its DNS following the [onboarding guide](https://www.twilio.com/docs/messaging/features/link-shortening/onboarding-guide).
+Use the account Auth Token for the APIs that omit the account identifier.
+
+1. On a linked Messaging Service, select **Short links and domain**.
+   **Read Domain and DNS** finds the associated domain. For a new association,
+   enter the onboarded DN SID first. Check DNS, TLS expiration, fallback and
+   the existing callback host.
+2. To publish changes, enable both management switches in **Messaging
+   Services**. The domain may be shared across services and accounts.
+   Check its other uses before confirming any domain-wide change.
+3. For a domain without a certificate, request a Twilio-managed certificate
+   or supply your own. Review the proposed change and apply. Read the
+   domain again after validation. Connect never purchases a domain or
+   changes DNS records.
+4. Configure the fallback URL for expired links. To report clicks to
+   Connect, enable verified webhooks, allow routing changes and select
+   **Route link events to Connect**. Leaving this unchecked preserves the
+   current callback. Decide whether messages may use original links
+   if shortening fails. Connect requests HTTPS links.
+5. Associate the domain with the service. Read the domain again to verify
+   the service configuration and certificate. Select **Offer shortening
+   in the composers** and save. Shortening is off for each new message
+   until the author chooses it. Only a selected company service is eligible.
+6. Review a new send with a test recipient and URL. Separate preview events
+   from actual clicks. Check signature handling with your Twilio account
+   before relying on click data.
+
+### Customer-managed certificates
+
+For **Upload a certificate from the server secret**, the Odoo worker
+processes need a secret named `CONNECT_TWILIO_TLS_<AccountSid>_<DomainSid>`.
+Substitute the full AC and DN identifiers. Provide the full PEM certificate
+chain followed by the corresponding unencrypted PKCS#8 private key through
+the deployment's secret manager. Keep the same secret on all workers until
+the request has finished. Do not enter a key in Odoo, commit it or put it
+in shell history. The review and submission check that the secret is
+unchanged. Twilio performs certificate validation.
+
+To replace or remove a customer-managed certificate, confirm the current
+CW SID. Removal requires detaching the domain from this service first.
+Other accounts and previously sent links can still depend on that
+certificate. Check the organization before proceeding. Managed certificates
+cannot be removed through this action.

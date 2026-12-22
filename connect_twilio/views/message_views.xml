@@ -25,6 +25,9 @@
                 <field name="twilio_redacted" invisible="not twilio_redacted"/>
                 <field name="twilio_send_at" invisible="not twilio_send_at"/>
                 <field name="twilio_feedback" invisible="not twilio_feedback"/>
+                <field name="twilio_shorten_urls" invisible="not twilio_shorten_urls"/>
+                <field name="twilio_link_previewed" invisible="not twilio_link_previewed"/>
+                <field name="twilio_link_clicked" invisible="not twilio_link_clicked"/>
                 <field name="twilio_checked" invisible="not twilio_checked"/>
                 <field name="twilio_content_sid" invisible="not twilio_content_sid"/>
                 <field name="twilio_wa_hidden" invisible="1"/>

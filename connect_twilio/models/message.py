@@ -213,11 +213,13 @@ class ConnectMessage(models.Model):
             return sender.send_whatsapp(recipient, body, res_model=res_model, res_id=res_id,
                                         content_sid=kwargs.get('content_sid'),
                                         content_variables=kwargs.get('content_variables'),
-                                        composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'))
+                                        composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'),
+                                        shorten=kwargs.get('twilio_shorten_urls', False))
         sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
         return self._twilio_send(
             recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
-            send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False))
+            send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False),
+            shorten=kwargs.get('twilio_shorten_urls', False))
 
     def _twilio_reply_sender(self):
         self.ensure_one()
@@ -298,7 +300,7 @@ class ConnectMessage(models.Model):
     def _check_composer_provider(self, wizard, provider):
         super()._check_composer_provider(wizard, provider)
         if (provider != 'twilio' and
-                (wizard.twilio_upload_ids or wizard.twilio_feedback or wizard.twilio_send_at)):
+                (wizard.twilio_upload_ids or wizard.twilio_feedback or wizard.twilio_send_at or wizard.twilio_shorten_urls)):
             raise ValidationError('Reopen the composer before changing messaging providers.')
 
     def _check_retry_provider(self, provider):
@@ -333,7 +335,8 @@ class ConnectMessage(models.Model):
             recipient=self.to_number, body=self.body or '', res_id=self.res_id or None,
             res_model=self.res_model or None, outgoing_callerid=self.from_number,
             whatsapp=self.message_type == 'WhatsApp', content_sid=self.twilio_content_sid,
-            content_variables=self.twilio_content_variables, twilio_feedback=bool(self.twilio_feedback))
+            content_variables=self.twilio_content_variables, twilio_feedback=bool(self.twilio_feedback),
+            twilio_shorten_urls=bool(self.twilio_shorten_urls))
         if self.account_sid:
             self.sudo().twilio_retried = True
         return True
