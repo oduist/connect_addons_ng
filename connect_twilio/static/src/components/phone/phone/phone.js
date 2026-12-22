@@ -9,6 +9,7 @@ import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/j
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
 import {user} from "@web/core/user"
 import {listenForVoiceNotes} from "./voice_notes"
+import {prepareWhatsappDial} from "./whatsapp_dial"
 
 const uid = user.userId
 
@@ -1420,16 +1421,14 @@ export class Phone extends Component {
 
     async _onClickWhatsappCall() {
         if (this.state.inCall || this.checkingWhatsapp) return
-        const phone = this.state.phoneNumber.replace(/[()\s-]/g, "")
-        const target = phone.startsWith("+") ? phone : "+" + phone
         this.checkingWhatsapp = true
         try {
-            const params = await this.orm.call("connect.twilio.domain", "prepare_whatsapp_call", [target])
-            if (this.state.inCall || this.state.phoneNumber.replace(/[()\s-]/g, "") !== phone) return
+            const dial = await prepareWhatsappDial(this.orm, this.state)
+            if (!dial) return
             this.state.phoneNumber = ""
             this.state.dialMatch = null
             if (this.phoneInput.el) this.phoneInput.el.value = ""
-            await this.prepareCall({phone: target, whatsappParams: params})
+            await this.prepareCall(dial)
         } finally {
             this.checkingWhatsapp = false
         }

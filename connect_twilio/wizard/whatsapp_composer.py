@@ -25,6 +25,7 @@ class ConnectWhatsappComposer(models.TransientModel):
     twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_whatsapp_file_rel', 'composer', 'attachment',
                                          string='File', copy=False)
     twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
+    twilio_request = fields.Boolean(compute='_compute_twilio_options')
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
 
@@ -33,10 +34,10 @@ class ConnectWhatsappComposer(models.TransientModel):
         settings = self.env['connect.settings'].sudo()
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
         for wizard in self:
+            template = wizard.content_template_id
+            wizard.twilio_request = template.is_contact_request or template.is_call_request
             wizard.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid')
-                                              and wizard.content_template_id.status == 'approved'
-                                              and not wizard.content_template_id.is_contact_request
-                                              and not wizard.content_template_id.is_call_request)
+                                              and template.status == 'approved' and not wizard.twilio_request)
 
     @api.model
     def default_get(self, fields_list):
@@ -99,7 +100,9 @@ class ConnectWhatsappComposer(models.TransientModel):
             self.body = self._render_preview(self.content_template_id.body, self.content_variables)
         else:
             self.content_variables = False
-            self.body = False
+            # The first onchange also runs for a plain contact request draft.
+            self.body = (self.env.context.get('default_body') if not self.env.context.get(
+                'default_content_template_id') else False)
 
     def _render_preview(self, template_body, variables_json):
         if not template_body:

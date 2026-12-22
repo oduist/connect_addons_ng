@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 from odoo import fields, release
 from odoo.exceptions import AccessError, ValidationError
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 
 from .common import TwilioTestCommon
 
@@ -129,6 +129,9 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         ctx = msg.with_user(self.user).action_twilio_request_contact()['context']
         self.assertIn('phone number', ctx['default_body'])
         self.assertNotIn('default_content_template_id', ctx)
+        form = Form(self.env['connect.whatsapp_composer'].with_user(self.user).with_context(**ctx))
+        self.assertEqual(form.body, ctx['default_body'])
+        self.assertEqual(form.phone, self.external)
         self.contact.sid = 'HXcontact'
         ctx = msg.with_user(self.user).action_twilio_request_contact()['context']
         self.assertEqual(ctx['default_content_template_id'], self.contact.id)
