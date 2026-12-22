@@ -29,8 +29,10 @@ send should be checked in Twilio before you send another copy.
 ### WhatsApp senders
 
 Manage under **Connect ▸ Twilio ▸ Messages ▸ WhatsApp Senders**
-(`connect.whatsapp_sender`, admin-only). Click **Sync** to import senders from
-your Twilio account.
+(`connect.whatsapp_sender`). Administrators can use **Settings → Import →
+WhatsApp senders** to review and import senders. Use **Settings → Routing**
+to publish the messaging callbacks or voice application independently.
+The sender must be online and available in the active Twilio account.
 
 ![WhatsApp sender form](images/whatsapp-sender-form.png)
 
@@ -53,9 +55,18 @@ Assign a sender to a user via the **WhatsApp Sender** field on the user form
 ### WhatsApp content templates
 
 Manage under **Connect ▸ Twilio ▸ Messages ▸ WhatsApp Templates**
-(`connect.message_content_template`, admin-only). WhatsApp requires templates to
-be approved before they can be used for outbound (business-initiated) messaging.
-Use **Sync** to import them from Twilio.
+(`connect.message_content_template`). For existing templates choose
+**Settings → Import → Content templates**. Import refreshes approval metadata
+and leaves local content and drafts in place. Activate the corresponding
+Odoo language before importing an unavailable language.
+
+Save a local draft, then use **Create in Twilio**. For business-initiated
+messages use **Submit for approval** and refresh the approval status.
+In-session contact and voice permission requests only need creation.
+Editing the content of a rejected or unsubmitted template starts a new
+draft and keeps the original in Twilio. Removing a local row leaves
+Twilio unchanged. Removing content in Twilio requires the remote removal
+option and explicit confirmation. Check any use outside Odoo first.
 
 | Field | Description |
 |-------|-------------|

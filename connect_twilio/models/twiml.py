@@ -168,7 +168,8 @@ class TwiML(models.Model):
             raise AccessError('Use Link Application to select an existing Twilio SID.')
         records = super().create(vals_list)
         settings = self.env['connect.settings']
-        if settings.get_param('twilio_auto_sync') and settings.get_param('account_sid'):
+        if (not self.env.context.get('twilio_local_draft') and settings.get_param('twilio_auto_sync')
+                and settings.get_param('account_sid')):
             client = settings.get_client()
             for rec in records:
                 rec.create_twilio_app(client)
@@ -234,9 +235,8 @@ class TwiML(models.Model):
     @api.model
     def sync(self):
         require_admin(self)
-        client = self.env['connect.settings'].get_client()
-        for rec in self.search([('twilio_linked', '=', False)]):
-            rec.update_twilio_app(client)
+        settings = self.env['connect.settings'].search([], limit=1)
+        return settings.action_twilio_list_apps()
 
     def action_twilio_compare(self):
         self.ensure_one()

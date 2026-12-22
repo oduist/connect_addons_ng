@@ -74,7 +74,7 @@ Extends core settings with Twilio API credentials, client management, and sync.
 | `twilio_balance` | Char | Readonly |
 | `twilio_region` | Selection | `us1`, `ie1`, `au1` |
 | `twilio_edge` | Selection | Twilio edge location |
-| `twilio_auto_sync` | Boolean | Default: True |
+| `twilio_auto_sync` | Boolean | Off for new installations. Existing managed app, caller name and SIP password updates retain their opt-in |
 | `twilio_verify_requests` | Boolean | Default: True |
 | `fetch_call_prices` | Boolean | |
 
@@ -84,7 +84,7 @@ Extends core settings with Twilio API credentials, client management, and sync.
 |--------|-------------|
 | `get_client()` | Account token or key pair with account SID, 15-second timeout |
 | `action_twilio_preview()` | Admin-only bounded reads of numbers, SIP domains, apps, caller IDs, services, senders and templates |
-| `sync()` | Full sync of all Twilio resources (numbers, callerIDs, domains, etc.) |
+| `sync()` | Open and preview all four local import categories |
 | `get_media_auth(media_url)` | `(account_sid, auth_token)` for `*.twilio.com` media, `None` for anything else — an External Storage bucket must not receive the Twilio token (ADR-060) |
 | `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API. The `From` of an internal originate comes from `connect.user.twilio_caller_id()` (ADR-058). With `whatsapp_call=True` the WhatsApp identity goes on the inner `<Dial callerId="whatsapp:…"><WhatsApp>`, never on the outer leg's `From` — Twilio accepts the create, reports `From=None` and ends the call as busy in the same second, so the `<WhatsApp>` verb never runs. The channel it creates records `call_type` (`whatsapp`/`phone`) explicitly, because nothing on that leg lets the status webhook infer it |
 | `get_external_call_route()` | Return TwiML route for external calls |
@@ -476,10 +476,10 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 
 | Method | Description |
 |--------|-------------|
-| `_create_sip_account()` | Create SIP credential on Twilio |
-| `_import_existing_sip_credential()` | Import existing credential from Twilio |
-| `_update_sip_password()` | Update SIP password on Twilio |
-| `delete_sip_account()` | Delete SIP credential from Twilio |
+| `_save_sip_password()` | Explicit managed provisioning or password update after verifying the current binding |
+| `action_twilio_link_credential()` | Link one exact username on a bound domain without password changes |
+| `_validate_sip_credential()` | Check account, list, username and credential SID |
+| `delete_sip_account()` | Only managed credentials, explicit administrator action |
 | `generate_twilio_password()` | Generate strong random password |
 | `render()` | Main TwiML rendering: dispatches to client/sip/voicemail. With a ledger call it walks the callflows through `connect.twilio.user_callflow_call`; without one (click-to-call, rendered before the channel exists) it emits a single `<Dial>` and carries the already-dialed ids in the action URL |
 | `render_client()` | Generate TwiML `<Dial><Client>`; for a bare extension caller ID it adds a `From` `<Parameter>` (Twilio hands the callee `+101`; the web phone prefers the parameter). Other caller IDs reach the browser as Twilio's own `From` (ADR-058) |
@@ -495,7 +495,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `_manage_voicemail_enabled()` | Constrains: create/remove the `voicemail` user-callflow step when `voicemail_enabled` changes |
 | `_manage_channel_callflow()` | Shared helper: create/update/remove the SIP or client user-callflow step for the channel priority |
 | `_restrict_sip_domain_change()` | Onchange: forbid changing the SIP domain while a SIP account (SID) exists — disable SIP first |
-| `create()` | Override: when `sip_enabled` with a password, creates the SIP **credential** on Twilio and masks the password. It does **NOT** create an extension — extensions come from the manual `create_twilio_extension()` button |
+| `create()` | Store a masked password. Managed SIP provisioning requires a username, bound domain and explicit password. Extension creation is separate |
 | `create_twilio_extension()` | Manual action (the **Twilio Extension** button on the user form): create/edit this user's `connect.twilio.exten` |
 | `render_voicemail_prompt()` | Render the user's `voicemail_prompt` as a Jinja2 template (`{'user': self}` context) |
 | `get_user_by_uri()` | Lookup `connect.user` by a `sip:`/`client:` URI's username; falls through to `super()` when nothing matches |
@@ -503,7 +503,7 @@ Extends core user with Twilio SIP credentials, client tokens, and TwiML renderin
 | `_get_caller_id()` | Caller ID for a rendered dialplan: `twilio_caller_id()` of the calling user, or the raw `Caller` when it maps to no PBX user |
 | `_get_caller_name()` | Caller name for the web-phone `<Client>` parameter: the calling PBX user's name, else the `CallerName` param |
 | `write()` | Override: handle SIP credential updates |
-| `unlink()` | Override: cleanup SIP account on Twilio |
+| `_unlink_if_sip_managed()` | Block local employee deletion until the managed credential has been removed. Keep imported credentials untouched |
 | `on_call_action()` | `<Dial>` action webhook: records the dialed callflows, stops on a leg that was answered/canceled (`DialCallStatus`), otherwise renders the next device |
 | `_is_call_action_final()` | Whether the callflow walk must stop at this `<Dial>` action callback: terminal parent `CallStatus`, or a `DialCallStatus` other than busy/no-answer/failed |
 | `_get_dial_action_url()` / `_parse_done_callflows()` | Build/read the `done_callflows=` marker the action URL carries |
@@ -539,10 +539,10 @@ extension) with Twilio SID, webhook URLs, sync and call routing.
 
 | Method | Description |
 |--------|-------------|
-| `sync()` | Sync phone numbers from Twilio API |
-| `update_twilio_number()` | Push webhook configuration to Twilio |
+| `sync()` | Review number and DID caller ID imports in settings |
+| `twilio_account_sid` | Bound by reviewed import and checked during inbound resolution |
 | `_get_twilio_urls()` | Compute webhook URLs for this number |
-| `write()` | Override: push changes to Twilio on save |
+| `write()` | Clear unused destinations. No network activity |
 | `render()` / `route_call()` | Route inbound call to the destination (TwiML response) |
 
 ---
@@ -570,14 +570,14 @@ Outbound caller IDs — full standalone model (formerly a
 
 | Method | Description |
 |--------|-------------|
-| `sync()` | Sync both batches: `sync_outgoing_callerid('outgoing_callerid')` then `sync_outgoing_callerid('number')` |
-| `sync_outgoing_callerid(callerid_type)` | Sync one `callerid_type` **batch** from the matching Twilio list (`outgoing_caller_ids` vs `incoming_phone_numbers`): create/update local rows, push friendly-name changes back, and remove local rows of that type whose SID is gone from Twilio |
-| `validate()` | Initiate Twilio phone validation for an `outgoing_callerid`-type record. **Requires `twilio_region == 'us1'`** — Twilio supports outgoing caller IDs in US1 only; an already-verified number is re-imported via `sync()` |
+| `sync()` | Review the verified caller ID catalog |
+| `sync_outgoing_callerid(callerid_type)` | Open the selected caller ID import review |
+| `validate()` | Explicit US1 external caller validation with account-bound callbacks |
 | `update_status()` | Webhook: validation status callback — matches the number against `callerid_type = 'outgoing_callerid'` records only and sets `validated`/`validation failed` |
 | `_check_default()` | Constrains: `is_default` on an `outgoing_callerid`-type record requires `status == 'validated'` |
 | `_change_number_friendly_name()` | Constrains: push the friendly name to Twilio (`outgoing_caller_ids` for `outgoing_callerid` type, the linked `connect.twilio.number` for `number` type) |
 | `create()` | Override: new `outgoing_callerid`-type records start at `status = 'not validated'` (skipped with `skip_validation` context, e.g. during sync) |
-| `unlink()` | Override (only when `twilio_auto_sync` is on): deleting a `callerid_type = 'number'` record **raises** — Twilio numbers must be removed in the Twilio Console and re-synced; `outgoing_callerid`-type records are also deleted from Twilio |
+| `action_twilio_remove_caller()` | Recheck the unused external caller ID before removal with routing enabled. Local unlink never revokes a verified number |
 
 ---
 
@@ -722,7 +722,7 @@ TwiML application management. Stores TwiML code or Python code that generates Tw
 |--------|-------------|
 | `create_twilio_app()` | Create Twilio Application via API |
 | `update_twilio_app()` | Update Twilio Application webhook URLs |
-| `sync()` | Publish managed applications in the configured account. Skip linked apps |
+| `sync()` | Read-only application inventory. Use explicit publish actions for remote updates |
 | `action_twilio_compare()` / `action_twilio_publish()` | Check selected remote fields and local targets before an explicit update |
 | `action_twilio_detach()` / `action_twilio_delete_application()` | Separate local detachment and guarded remote removal |
 | `render()` | Main render: dispatch to twiml/twipy/model_method |
@@ -771,13 +771,11 @@ Twilio SIP domain management for SIP trunking.
 
 | Method | Description |
 |--------|-------------|
-| `create_twilio_sip_domain()` | Create SIP domain on Twilio |
-| `_create_user_credentials_for_domain()` | Create credential list and add users |
-| `_import_existing_domain_by_name()` | Import existing Twilio domain |
-| `_import_sip_credentials_from_twilio()` | Import existing credentials |
-| `create_domain()` | High-level domain creation workflow |
-| `update_twilio_domain()` | Push domain config to Twilio |
-| `sync()` | Sync SIP domains from Twilio API |
+| `get_domain_app()` | Find the domain handler or create a local draft |
+| `action_twilio_create_domain()` | Explicit provisioning of the domain, empty list and REGISTER and INVITE mappings |
+| `action_twilio_link_domain()` | Link an exact name and SD SID, verify a single common CL and bind matching enabled users |
+| `action_twilio_retire_domain()` | Remove only an unused, unprotected Connect-created domain and mappings. Optional empty list cleanup in an isolated account |
+| `sync()` | Show the read-only account probe. Local saves and unlink never provision or remove remote domains |
 | `route_call()` | Route incoming SIP call to user extension; inbound WhatsApp falls back to `connect.twilio.number` |
 | `originate_external_call()` | Originate outbound call via SIP domain |
 | `prepare_whatsapp_call()` | Authorize the current employee before Device.connect. Pin the selected sender as ConnectWaSender |
@@ -789,7 +787,6 @@ the sender through `twilio_message_id` and checks the calling provider.
 Domain and TwiML app POSTs require the configured AccountSid when verification
 is enabled. A SIP employee starts outbound WhatsApp through click-to-call.
 Inbound WhatsApp skips number-level conference mode.
-| `get_domain_app()` | Get or create the domain's TwiML application |
 
 `route_call()` resolves the dialled value to `found_num` and looks it up in
 `connect.twilio.exten`. The meaning of `found_num` differs per path: on the SIP
@@ -836,7 +833,7 @@ Twilio WhatsApp sender/business account management.
 
 | Method | Description |
 |--------|-------------|
-| `sync()` | Sync WhatsApp senders from Twilio messaging API |
+| `sync()` | Open the WhatsApp sender import review. Preserve custom voice applications |
 | `action_sync()` | UI button wrapper around `sync()` |
 | `get_default_sender()` | Return an `ONLINE`, synchronized sender in user preference → global default → fallback order; unavailable preferences/defaults are skipped |
 | `send_whatsapp()` | Send WhatsApp message via Twilio API |
@@ -848,7 +845,12 @@ Twilio WhatsApp sender/business account management.
 
 ### 16. message_content_template.py - `connect.message_content_template` (100% Twilio)
 
-Twilio WhatsApp content/message templates. Pre-approved templates for WhatsApp Business API.
+WhatsApp drafts use explicit `create_in_twilio()`, `action_approve()`,
+`action_fetch_approval_status()` and `delete_in_twilio()`. All use Content
+v1 SDK resources derived from an HX SID. Imported approval URLs are inert.
+`sync()` opens the Content and Approvals catalog review. Editing unpublished
+or rejected content detaches its remote version. Local unlink never sends
+a DELETE. In-session contact and call requests skip approval.
 
 ---
 
@@ -876,13 +878,17 @@ All routes under `/twilio/webhook/` with Twilio request signature validation.
 | `/twilio/webhook/callflow/<int:flow_id>/gather` | POST | Callflow gather result → `connect.twilio.callflow.gather_action()` |
 | `/twilio/webhook/domain` | POST | Inbound SIP-domain call → `connect.twilio.domain.route_call()` |
 
-**Signature validation:** All webhook routes validate the `X-Twilio-Signature` header
-using `twilio.request_validator.RequestValidator` when `twilio_verify_requests` is enabled
-in settings. `check_signature()` takes no arguments and validates against
-`request.httprequest.form` — the POST body only. Twilio signs the request URL
-(query string included) **plus** the POST parameters, and Odoo merges the query
-string into the route kwargs, so validating with those counts a query parameter
-twice and no URL carrying one can validate (ADR-059).
+**Signature validation.** `_validate` uses the SDK against the HTTPS URL
+with its original query string and the unmerged POST form. A verified form
+must contain the active AccountSid. Duplicate form values and collisions
+with query parameters fail before dispatch. Invalid requests return 403.
+The JSON receipt route verifies the body hash and signed URL before parsing.
+`twilio_signature_mode` selects account Auth Token (default), mixed migration
+or shared keys only. `twilio_signature_algorithm` pins HMAC_SHA256 (default)
+or HMAC_SHA1. Only a missing `X-Twilio-Webhooks-Signature-Settings` permits
+legacy verification in mixed mode. Primary and rotation secrets have
+ERP-manager field access and masked admin inputs. Shared keys are
+configured separately in Twilio. See [ADR-110](decisions/110-twilio-account-sync.md).
 
 ---
 
@@ -1266,11 +1272,30 @@ connect_twilio
 
 ### Synchronization and routing safeguards
 
-The SIP credential is provisioned after writing the new account details.
-Unmapped remote credentials require manual association. Referenced domains
-cannot be deleted. Region updates exclude ignored numbers, and sync removes
-released caller IDs locally. Click-to-call uses the PBX user's priority.
-Media credentials require an internal elevated call and HTTPS. Duplicate
-message and recording callbacks reuse the existing SID. SMS stays on SMS
-unless WhatsApp is explicitly requested. Sender sync retrieves all pages and
-preserves custom applications. Edited drafts receive a new SID on approval.
+See [ADR-110](decisions/110-twilio-account-sync.md). The settings singleton
+has admin-only review fields, signed-off user and timestamp for each of the
+catalog and route actions. `action_twilio_preview()` checks seven first pages.
+`action_twilio_review_catalog()` and `action_twilio_import_catalog()` share
+the ephemeral `Catalog` diff. It loads numbers with caller IDs, external
+verified IDs, WhatsApp senders and Content with approval metadata. Pagination
+uses the original SDK resource and filters, validated cursors, 20 pages
+of 50 rows per list and a 30-second budget for starting reads. The
+transport allows known Twilio HTTPS service hosts and disables redirects.
+Sender reads require account authentication. No raw export is stored.
+The import checks the complete revision again and applies the changes
+locally under one savepoint without remote hooks. Nothing is pruned.
+
+`action_twilio_compare_route()` and `action_twilio_publish_route()` share
+`RouteChange`. Select one voice, SMS, sender webhook, WhatsApp voice app,
+SIP voice or inbound regional change. Recheck account, identity, capabilities,
+application/trunk conflicts and exact change digest. Publication requires
+`twilio_allow_routing` and configured callback verification. Reviews expire
+after 15 minutes and are bound to their author. A timeout is ambiguous.
+Compare again before retrying.
+
+Click-to-call uses the PBX user's priority. Media credentials require an
+internal elevated call and HTTPS. Duplicate message and recording callbacks
+reuse the existing SID. SMS stays on SMS unless WhatsApp is explicitly
+requested. Imported senders, templates, numbers, SIP domains and caller IDs
+carry their owning `twilio_account_sid`. Legacy rows remain usable until
+an explicit review binds them.

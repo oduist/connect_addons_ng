@@ -6,6 +6,9 @@ its linked document in an active company. Each file has its own status.
 A pending download does not change delivery. A blocked or failed file may
 need administrator review.
 
+Select an online sender from the active account. If an administrator
+changes accounts, check the sender again before retrying an older message.
+
 ## Replying and calling on WhatsApp
 
 Open the incoming message or use **WhatsApp Reply** in its discussion.

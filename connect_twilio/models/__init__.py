@@ -31,3 +31,5 @@ from . import conference
 from . import conference_controls
 from . import conference_routes
 from . import conference_recording
+from . import catalog
+from . import routing

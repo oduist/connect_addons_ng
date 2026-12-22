@@ -13,6 +13,7 @@ from odoo.tests import HttpCase, tagged, new_test_user
 
 AUTH_TOKEN = 'sig_test_auth_token'
 PAYLOAD = {
+    'AccountSid': 'ACtest',
     'CallSid': 'CAsignaturetest',
     'CallStatus': 'in-progress',
     'DialCallStatus': 'busy',
@@ -27,6 +28,7 @@ class TestWebhookSignature(HttpCase):
         super().setUpClass()
         settings = cls.env['connect.settings'].sudo()
         settings.set_param('auth_token', AUTH_TOKEN)
+        settings.set_param('account_sid', 'ACtest')
         settings.set_param('twilio_verify_requests', True)
         odoo_user = new_test_user(cls.env, login='sig_test_user')
         cls.pbx_user = cls.env['connect.user'].with_context(
@@ -266,3 +268,76 @@ class TestWebhookSignature(HttpCase):
             self.assertEqual(dial.find('WhatsApp').text, target)
         grant.decision = 'rejected'
         self.assertNotIn('<Dial', post('domain').text)
+
+    def test_signed_callbacks_pin_account_and_deny_ambiguous_identity(self):
+        for path in ('message', 'message_status', 'domain', 'recordingstatus', 'outgoing_callerid',
+                     'callaction', 'callstatus', 'number', 'twiml/1', 'vm_recordingstatus',
+                     'connect.user/call_action/%s' % self.pbx_user.id):
+            url = self.base_url() + '/twilio/webhook/' + path
+            for values in ({'CallSid': 'CAunknown'}, dict(PAYLOAD, AccountSid='ACforeign')):
+                signature = RequestValidator(AUTH_TOKEN).compute_signature(url.replace('http:', 'https:'), values)
+                result = self.url_open(url, data=values, headers={'X-Twilio-Signature': signature})
+                self.assertEqual(result.status_code, 403, path)
+        path = '/twilio/webhook/connect.user/call_action/%s' % self.pbx_user.id
+        self.assertEqual(self._post(path + '?AccountSid=ACtest').status_code, 403)
+        self.assertEqual(self._post(path + '?CallSid=CAother').status_code, 403)
+        self.assertEqual(self._post(path + '?done_callflows=1%2C2&tag=%2B').status_code, 200)
+        result = self._post('/twilio/webhook/res.users/call_action/1')
+        self.assertIn('Hangup', result.text)
+
+    def test_webhook_keys_pin_algorithm_and_support_overlap(self):
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.write({'twilio_webhook_key': 'webhooks_sharedkey_first',
+                        'display_twilio_webhook_secret': 'test_primary',
+                        'twilio_webhook_next_key': 'webhooks_sharedkey_second',
+                        'display_twilio_webhook_next_secret': 'test_rotation',
+                        'twilio_signature_algorithm': 'HMAC_SHA256', 'twilio_signature_mode': 'mixed'})
+        path = '/twilio/webhook/connect.user/call_action/%s?done_callflows=1' % self.pbx_user.id
+        url = self.base_url() + path
+
+        def post(header, secret='test_primary', algorithm='HMAC_SHA256'):
+            signature = RequestValidator(secret).compute_signature(url.replace('http:', 'https:'), PAYLOAD,
+                                                                    algorithm=algorithm)
+            return self.url_open(url, data=PAYLOAD, headers={'X-Twilio-Signature': signature,
+                                 'X-Twilio-Webhooks-Signature-Settings': header}).status_code
+
+        first = 'key=webhooks_sharedkey_first,algorithm=HMAC_SHA256'
+        second = 'algorithm=HMAC_SHA256, key=webhooks_sharedkey_second'
+        self.assertEqual(post(first), 200)
+        self.assertEqual(post(second, 'test_rotation'), 200)
+        self.assertEqual(post(second), 403)
+        self.assertEqual(post(first, algorithm='HMAC_SHA1'), 403)
+        self.assertEqual(post(first.replace('SHA256', 'SHA1'), algorithm='HMAC_SHA1'), 403)
+        for header in (first + ',key=ignored', first + ',other=bad', first.split(',')[0],
+                       first.replace('first', 'unconfigured'), first.replace('HMAC_SHA256', 'unknown')):
+            self.assertEqual(post(header), 403)
+            self.assertEqual(post(header, AUTH_TOKEN, 'HMAC_SHA1'), 403)
+        self.assertEqual(self._post(path).status_code, 200)
+        settings.twilio_signature_mode = 'shared'
+        self.assertEqual(self._post(path).status_code, 403)
+        self.assertEqual(post(first), 200)
+        settings.twilio_signature_algorithm = 'HMAC_SHA1'
+        self.assertEqual(post(first), 403)
+        self.assertEqual(post(first.replace('SHA256', 'SHA1'), algorithm='HMAC_SHA1'), 200)
+        settings.twilio_signature_mode = 'token'
+        self.assertEqual(post(first.replace('SHA256', 'SHA1'), algorithm='HMAC_SHA1'), 403)
+        self.assertEqual(self._post(path).status_code, 200)
+
+    def test_shared_key_validates_json_bytes_on_sdk_receipts(self):
+        import json
+        settings = self.env['connect.settings'].sudo().search([], limit=1)
+        settings.write({'twilio_signature_mode': 'shared', 'twilio_sdk_messages': True,
+                        'twilio_webhook_key': 'webhooks_sharedkey_sdk',
+                        'display_twilio_webhook_secret': 'sdk_test', 'twilio_signature_algorithm': 'HMAC_SHA256'})
+        validator = RequestValidator('sdk_test')
+        body = json.dumps({'AccountSid': 'ACtest'})
+        path = '/twilio/webhook/voice_message?bodySHA256=' + validator.compute_hash(body)
+        url = self.base_url() + path
+        headers = {'Content-Type': 'application/json',
+                   'X-Twilio-Webhooks-Signature-Settings': 'key=webhooks_sharedkey_sdk,algorithm=HMAC_SHA256',
+                   'X-Twilio-Signature': validator.compute_signature(url.replace('http:', 'https:'), {},
+                                                                    algorithm='HMAC_SHA256')}
+        result = self.url_open(url, data=body, headers=headers)
+        self.assertEqual(result.status_code, 400)
+        self.assertIn('Invalid SDK acknowledgement', result.text)
+        self.assertEqual(self.url_open(url, data=body + ' ', headers=headers).status_code, 403)

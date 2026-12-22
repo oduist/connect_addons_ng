@@ -50,22 +50,30 @@ fail verification. Both message endpoints accept delivery status events.
 
 ## Signature validation
 
-Every webhook first runs `check_signature()`:
+Open **Twilio → Settings → Webhooks**. Keep **Verify Twilio Requests**
+enabled. Connect checks the configured account and verifies
+`X-Twilio-Signature` with the Twilio Python SDK. The signed URL includes
+the original query string over HTTPS. The form body is checked separately.
+Keep query parameters distinct from form fields. A failed signature,
+an ambiguous account or another Account SID returns HTTP 403 before
+processing. Voice SDK messages use the raw JSON body with `bodySHA256`.
 
-- When **Verify Twilio Requests** (`twilio_verify_requests`) is **on** (the
-  default), the controller validates the `X-Twilio-Signature` header with
-  `twilio.request_validator.RequestValidator`, using the **Auth Token** read via
-  `sudo()`. The request URL is forced to `https:` for the signature computation.
-- `check_signature()` validates against the **POST form body only**
-  (`request.httprequest.form`), never the merged route kwargs: Twilio signs the
-  full URL (query string included) plus the POST parameters, and Odoo folds the
-  query string into the kwargs, so validating with those would count every query
-  parameter twice and reject any webhook URL that carries one.
-- When validation fails, voice endpoints return `<Response><Say>Invalid Twilio
-  request!</Say></Response>` and status endpoints return `False`; nothing is
-  processed.
-- When the option is **off**, validation is skipped (development only — keep it
-  **on** in production).
+**Account Auth Token** is the default. For accounts using [Twilio shared
+keys](https://www.twilio.com/docs/usage/webhooks/webhooks-security),
+configure a matching key ID, secret and algorithm. The
+[webhook configuration feature](https://www.twilio.com/docs/usage/webhooks/webhook-configuration)
+is a public beta. Keep it outside HIPAA and PCI workflows.
+
+1. Choose **Auth Token and shared keys** during migration. The Auth Token
+   is used only when the signature settings header is absent.
+2. Verify each covered webhook in the Twilio Console before selecting
+   **Shared keys only**. Requests without that header will then fail.
+3. For rotation enter the second ID and secret before switching in Twilio.
+   Once all traffic uses the new ID, replace the primary pair and clear
+   both rotation fields in the same save. Use the same algorithm for both.
+
+Unknown key IDs, malformed headers and algorithm mismatches are rejected.
+Connect never creates keys or changes signing rules in Twilio.
 
 !!! danger "Do not disable verification in production"
     With verification off, anyone who can reach the public webhook URLs can

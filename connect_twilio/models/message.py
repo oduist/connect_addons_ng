@@ -219,7 +219,8 @@ class ConnectMessage(models.Model):
                 or self.account_sid != self.env['connect.settings'].get_param('account_sid')):
             raise ValidationError('Open an incoming WhatsApp message from the current Twilio account.')
         sender = self.env['connect.whatsapp_sender'].search([
-            ('number', '=', self.to_number), ('no_sync', '=', False), ('status', '=', 'ONLINE')], limit=1)
+            ('number', '=', self.to_number), ('twilio_account_sid', 'in', [False, self.account_sid]),
+            ('no_sync', '=', False), ('status', '=', 'ONLINE')], limit=1)
         if not sender:
             raise ValidationError('The original WhatsApp sender is unavailable.')
         return sender
@@ -259,7 +260,7 @@ class ConnectMessage(models.Model):
         kind = 'is_contact_request' if contact else 'is_call_request'
         ctx = action['context']
         choices = self.env['connect.message_content_template'].search([
-            (kind, '=', True), ('sid', '!=', False), ('status', 'in', ['unsubmitted', 'approved']),
+            (kind, '=', True), ('twilio_account_sid', 'in', [False, self.account_sid]), ('sid', '!=', False), ('status', 'in', ['unsubmitted', 'approved']),
             ('sender_id', 'in', [False, ctx['default_whatsapp_sender_id']]),
             ('model_name', 'in', [False, self.res_model])], order='sender_id desc, id')
         name = 'request_contact_info' if contact else 'voice_call_request'

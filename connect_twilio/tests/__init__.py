@@ -29,3 +29,4 @@ from . import test_twiml_apps
 from . import test_voice_tools
 from . import test_message_media
 from . import test_whatsapp_identity
+from . import test_catalog

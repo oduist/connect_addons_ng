@@ -123,6 +123,6 @@ class TestMessageEvents(TwilioTestCommon):
                 self.settings.search([], limit=1).action_twilio_preview()
             self.assertEqual(client.edge, None if region == 'us1' else 'dublin')
             self.assertEqual(client.region, None if region == 'us1' else 'ie1')
-            client.messaging.v2.channels_senders.list.assert_called_once_with(
-                limit=51, page_size=51, channel='whatsapp')
+            client.messaging.v2.channels_senders.page.assert_called_once_with(
+                page_size=50, channel='whatsapp')
             client.messages.create.assert_not_called()

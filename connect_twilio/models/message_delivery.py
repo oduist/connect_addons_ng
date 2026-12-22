@@ -31,6 +31,9 @@ class MessageDelivery(models.Model):
         company = target and 'company_id' in target and target.company_id or self.env.company
         settings = self.env['connect.settings'].sudo()
         account = account_sid(self.env)
+        if not whatsapp and self.env['connect.twilio.outgoing_callerid'].sudo().search_count([
+                ('number', '=', sender), ('twilio_account_sid', 'not in', [False, account])]):
+            raise ValidationError('Select an SMS sender from the active Twilio account.')
         if not sender or not recipient or not (body or content_sid or composer_id):
             raise ValidationError('Enter sender, recipient and message content.')
         if composer_id and (send_at or content_sid):

@@ -68,12 +68,16 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_submit_missing" type="object" string="Submit" class="btn btn-secondary" invisible="status != 'missing'"/>
-                    <button name="action_fetch_approval_status" type="object" string="Fetch approval status" class="btn btn-secondary"/>
                     <field name="is_call_request" invisible="1"/>
                     <field name="is_contact_request" invisible="1"/>
-                    <button name="action_approve" type="object" string="Create in Twilio" class="btn btn-primary" invisible="not (is_call_request or is_contact_request) or sid"/>
-                    <button name="action_approve" type="object" string="Approve" class="btn btn-primary" invisible="is_call_request or is_contact_request or not (status == 'unsubmitted' or status == 'rejected')"/>
+                    <button name="create_in_twilio" type="object" string="Create in Twilio" class="btn-primary"
+                            confirm="Create this Content template in the current Twilio account?" invisible="sid"/>
+                    <button name="action_approve" type="object" string="Submit for approval" class="btn-primary"
+                            invisible="not sid or is_call_request or is_contact_request or status != 'unsubmitted'"/>
+                    <button name="action_fetch_approval_status" type="object" string="Fetch approval status"
+                            invisible="not sid or is_call_request or is_contact_request"/>
+                    <button name="delete_in_twilio" type="object" string="Delete in Twilio" invisible="not sid"
+                            confirm="Permanently remove this Content template from Twilio? The local draft will stay."/>
                 </header>
                 <sheet>
                     <div class="oe_title">

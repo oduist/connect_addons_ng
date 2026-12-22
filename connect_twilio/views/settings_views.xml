@@ -29,9 +29,10 @@
                                     <field name="twilio_edge" string="Edge"/>
                                     <button colspan="2" name="action_twilio_preview" type="object"
                                             string="Preview account" class="btn-secondary"/>
-                                    <button colspan="2" name="sync" type="object"
-                                            confirm="Sync can replace Twilio webhook URLs and regional routing, and remove missing local records. Continue?"
-                                            string="SYNC TWILIO ACCOUNT" class="btn btn-primary"/>
+                                    <small colspan="2" class="text-muted">
+                                        Check access here. Review local changes on Import.
+                                        Publish an individual route on Routing.
+                                    </small>
                                 </group>
                                 <group string="Balance">
                                     <field name="twilio_balance" string="Current Balance" readonly="1"/>
@@ -54,10 +55,83 @@
                                 </group>
                             </group>
                         </page>
-                        <page string="Development" groups="base.group_no_one" name="twilio_dev">
+                        <page string="Import" name="twilio_catalog" groups="connect.group_admin">
                             <group>
-                                <group>
+                                <group string="Twilio catalog">
+                                    <field name="twilio_catalog_scope"/>
+                                    <field name="twilio_catalog_revision" invisible="1"/>
+                                    <div class="d-flex flex-wrap gap-2" colspan="2">
+                                        <button name="action_twilio_review_catalog" type="object" string="Preview import"
+                                                class="btn-secondary"/>
+                                        <button name="action_twilio_import_catalog" type="object" string="Import into Odoo"
+                                                class="btn-primary" invisible="not twilio_catalog_revision"
+                                                confirm="Apply the reviewed additions and metadata updates in Odoo? No remote changes or deletions."/>
+                                    </div>
+                                </group>
+                                <group string="Local changes only">
+                                    <div colspan="2">
+                                        Existing routes, local labels and defaults stay in place.
+                                        Missing, ignored and conflicting records are kept for review.
+                                        Preview again after 15 minutes or if another administrator reviews the account.
+                                    </div>
+                                    <field name="twilio_catalog_checked" invisible="not twilio_catalog_checked"/>
+                                    <field name="twilio_catalog_reviewer" invisible="not twilio_catalog_reviewer"/>
+                                </group>
+                            </group>
+                            <field name="twilio_catalog_preview" nolabel="1" invisible="not twilio_catalog_preview"/>
+                        </page>
+                        <page string="Routing" name="twilio_routing" groups="connect.group_admin">
+                            <group>
+                                <group string="Compare one route">
+                                    <field name="twilio_route_kind"/>
+                                    <field name="twilio_route_number" options="{'no_create':True}"
+                                           domain="[('sid','!=',False), ('is_ignored','=',False)]"
+                                           invisible="twilio_route_kind not in ('voice','sms','number_region')"/>
+                                    <field name="twilio_route_sender" options="{'no_create':True}"
+                                           domain="[('sid','!=',False), ('no_sync','=',False)]"
+                                           invisible="twilio_route_kind not in ('sender','application')"/>
+                                    <field name="twilio_route_domain" options="{'no_create':True}"
+                                           domain="[('sid','!=',False)]"
+                                           invisible="twilio_route_kind not in ('domain','domain_region')"/>
+                                    <field name="twilio_route_revision" invisible="1"/>
+                                    <button name="action_twilio_compare_route" type="object" string="Compare route"
+                                            class="btn-secondary" colspan="2"/>
+                                </group>
+                                <group string="Publication">
+                                    <field name="twilio_allow_routing"/>
+                                    <field name="twilio_route_checked" invisible="not twilio_route_checked"/>
+                                    <field name="twilio_route_reviewer" invisible="not twilio_route_reviewer"/>
+                                    <div colspan="2">
+                                        Save the current configuration in Twilio before publishing.
+                                        Only the previous host is shown for existing URLs. Publishing can redirect live traffic.
+                                    </div>
+                                    <button name="action_twilio_publish_route" type="object"
+                                            string="Apply route in Twilio" class="btn-primary" colspan="2"
+                                            invisible="not twilio_allow_routing or not twilio_route_revision"
+                                            confirm="Update this route in Twilio now? This can redirect live traffic."/>
+                                </group>
+                            </group>
+                            <field name="twilio_route_preview" nolabel="1" invisible="not twilio_route_preview"/>
+                        </page>
+                        <page string="Webhooks" name="twilio_webhooks" groups="connect.group_admin">
+                            <group>
+                                <group string="Request verification">
                                     <field name="twilio_verify_requests"/>
+                                    <field name="twilio_signature_mode"/>
+                                    <field name="twilio_signature_algorithm" invisible="twilio_signature_mode == 'token'"/>
+                                    <div colspan="2" class="text-warning" invisible="twilio_verify_requests">
+                                        Unverified requests can create records. Enable verification before publishing routes.
+                                    </div>
+                                </group>
+                                <group string="Shared keys" invisible="twilio_signature_mode == 'token'">
+                                    <field name="twilio_webhook_key" placeholder="webhooks_sharedkey_…"/>
+                                    <field name="display_twilio_webhook_secret" password="1"/>
+                                    <field name="twilio_webhook_next_key"/>
+                                    <field name="display_twilio_webhook_next_secret" password="1"/>
+                                    <div colspan="2" class="text-muted">
+                                        Use the key IDs and signing algorithm configured in Twilio.
+                                        Add a second key during rotation. Twilio configuration stays unchanged.
+                                    </div>
                                 </group>
                             </group>
                         </page>

@@ -1,20 +1,15 @@
 # -*- coding: utf-8 -*-
 import json
-import logging
 from datetime import timedelta
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin
 
-import requests
 
 from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
-from odoo.addons.connect.models.settings import debug
 from .whatsapp import address, is_bsuid, is_phone
-
-logger = logging.getLogger(__name__)
 
 
 class ConnectWhatsappSender(models.Model):
@@ -22,6 +17,8 @@ class ConnectWhatsappSender(models.Model):
     _description = 'Twilio WhatsApp Sender'
     _rec_name = 'number'
     _order = 'number'
+
+    twilio_account_sid = fields.Char(readonly=True, copy=False)
 
     # Core identifiers
     sid = fields.Char(string='SID', index=True, readonly=True)
@@ -81,6 +78,8 @@ class ConnectWhatsappSender(models.Model):
     def _prepare_vals_from_api(self, data):
         profile = data.get('profile') or {}
         properties = data.get('properties') or {}
+        if not isinstance(profile, dict) or not isinstance(properties, dict):
+            raise ValidationError('Unexpected WhatsApp sender profile or properties.')
         vals = {
             'sid': data.get('sid'),
             'status': data.get('status'),
@@ -113,98 +112,10 @@ class ConnectWhatsappSender(models.Model):
 
     @api.model
     def sync(self):
-        if release.version_info[0] >= 18:
-            self.check_access('write')
-        else:
-            self.check_access_rights('write')
-        settings = self.env['connect.settings'].sudo()
-        account_sid = settings.get_param('account_sid')
-        auth_token = settings.get_param('auth_token')
-        if not account_sid or not auth_token:
-            raise ValidationError('Twilio credentials are not configured.')
-        url = 'https://messaging.twilio.com/v2/Channels/Senders'
-        try:
-            items, visited = [], set()
-            params = {'Channel': 'whatsapp'}
-            while url:
-                parsed = urlparse(url)
-                if (url in visited or parsed.scheme != 'https'
-                        or parsed.hostname != 'messaging.twilio.com'):
-                    raise ValidationError('Invalid WhatsApp sender pagination URL.')
-                visited.add(url)
-                resp = requests.get(url, params=params, auth=(account_sid, auth_token), timeout=30)
-                resp.raise_for_status()
-                data = resp.json()
-                items.extend(data['senders'])
-                next_page = (data.get('meta') or {}).get('next_page_url')
-                url = urljoin(url, next_page) if next_page else None
-                params = None
-            twilio_sids = set()
-            for item in items:
-                if item.get('sid'):
-                    twilio_sids.add(item.get('sid'))
-                vals = self._prepare_vals_from_api(item)
-                # Upsert by sid if present, else by number
-                rec = self.search([('sid', '=', vals.get('sid'))]) if vals.get('sid') else self.browse()
-                if not rec and vals.get('number'):
-                    rec = self.search([('number', '=', vals['number'])])
-                # Set default voice_application if not already set
-                if not rec.voice_application and not vals.get('voice_application'):
-                    domain_app = self.env['connect.twilio.domain'].get_domain_app()
-                    if domain_app:
-                        vals['voice_application'] = domain_app.id
-                if rec:
-                    # Respect local no_sync flag: skip updating this record from Twilio
-                    if rec.no_sync:
-                        continue
-                    rec.write(vals)
-                    debug(self, 'Updated a Whatsapp sender {}'.format(rec.number))
-                else:
-                    rec = self.create([vals])[0]
-                    debug(self, 'Created a Whatsapp sender {}'.format(rec.number))
-                # Update sender webhook endpoints in Twilio
-                try:
-                    sid = rec.sid or item.get('sid')
-                    if sid:
-                        debug(self, 'Update Whatsapp Sender Webhook in Twilio for sid {}'.format(sid))
-                        update_url = f'https://messaging.twilio.com/v2/Channels/Senders/{sid}'
-                        payload = {
-                            'webhook': {
-                                'callback_method': 'POST',
-                                'callback_url': rec.callback_url,
-                                'status_callback_method': 'POST',
-                                'status_callback_url': rec.status_callback_url,
-                            }
-                        }
-                        # Pass voice_application_sid when configured
-                        if rec.voice_application and rec.voice_application.sid:
-                            payload['configuration'] = {
-                                'voice_application_sid': rec.voice_application.sid
-                            }
-                        resp_u = requests.post(update_url, auth=(account_sid, auth_token), json=payload, timeout=30)
-                        if resp_u.status_code >= 400:
-                            debug(self, 'Failed to update sender: {}: {} {}'.format(sid, resp_u.status_code, resp_u.text))
-                            logger.warning('Failed to update sender %s: %s %s', sid, resp_u.status_code, resp_u.text)
-                        else:
-                            debug(self, 'Sender webhook updated.')
-                    else:
-                        debug(self, 'Cannot update Twilio Webhooks, no sid for Sender ID {}'.format(rec.id))
-                except Exception as e:
-                    logger.exception('Sender webhook update error: %s', e)
-            # Remove local senders missing in Twilio (by sid)
-            if twilio_sids:
-                missing = self.search([('no_sync', '=', False), ('sid', '!=', False), ('sid', 'not in', list(twilio_sids))])
-                if missing:
-                    debug(self, 'Removing missing Whatsapp Senders: {}'.format(', '.join(
-                        [k.number for k in missing])))
-                    missing.unlink()
-            settings.connect_notify('WhatsApp Senders synced')
-        except Exception as e:
-            raise ValidationError("Failed to sync WhatsApp Senders: {}".format(e))
+        return self.env['connect.settings']._twilio_open_catalog('senders')
 
     def action_sync(self):
-        self.sync()
-        return True
+        return self.sync()
 
     @api.model
     def get_default_sender(self, user=None):
@@ -215,7 +126,9 @@ class ConnectWhatsappSender(models.Model):
         - Online sender with is_default = True
         - Any online sender
         """
+        account = self.env['connect.settings'].get_param('account_sid')
         available_domain = [
+            ('twilio_account_sid', 'in', [False, account]),
             ('no_sync', '=', False),
             ('status', '=', 'ONLINE'),
         ]
@@ -233,6 +146,7 @@ class ConnectWhatsappSender(models.Model):
         preferred = connect_user.whatsapp_sender_id if connect_user else False
         if (
             preferred
+            and (not preferred.twilio_account_sid or preferred.twilio_account_sid == account)
             and not preferred.no_sync
             and preferred.status == 'ONLINE'
         ):
@@ -257,10 +171,12 @@ class ConnectWhatsappSender(models.Model):
         if not is_phone(self.number) or self.no_sync or self.status != 'ONLINE':
             raise ValidationError('Select an online WhatsApp sender.')
         account = self.env['connect.settings'].get_param('account_sid')
+        if self.twilio_account_sid and self.twilio_account_sid != account:
+            raise ValidationError('Select a WhatsApp sender from the active account.')
         template = self.env['connect.message_content_template']
         if content_sid:
-            template = template.search([('sid', '=', content_sid)], limit=1)
-            if not template or (template.sender_id and template.sender_id != self):
+            template = template.search([('sid', '=', content_sid), ('twilio_account_sid', 'in', [False, account])], limit=2)
+            if len(template) != 1 or (template.sender_id and template.sender_id != self):
                 raise ValidationError('Select a template available for this sender.')
             if template.model_id and template.model_name != res_model:
                 raise ValidationError('Choose a template for this document type.')
