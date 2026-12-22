@@ -3,7 +3,8 @@ import asyncio
 import hashlib
 import json
 import time
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
@@ -229,6 +230,38 @@ async def test_delivery_is_reserved_before_originate_even_on_timeout_and_restart
     await announcement.deliver(ami, client, policy, dict(job, ref='d' * 32), job['nonce'])
     assert ami.action.await_count == 3 and client.outbox_depth() == 1
     await client.close()
+
+
+async def test_announcement_minimum_gap_measured_after_ami(monkeypatch, tmp_path):
+    clock = 50.0
+    monkeypatch.setattr(pbx, 'time', SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(pbx, 'HOME', tmp_path)
+    monkeypatch.setattr(pbx, 'MAIL', tmp_path)
+    monkeypatch.setattr(pbx, 'cli', lambda op: '0 active channels' if op == 'calls' else '')
+    agent = pbx.Publisher()
+    agent.revision = 1
+    agent.announcements = announcement.permissions(Snapshot(**notice_plan()))
+    ami = AsyncMock()
+    ami.action.return_value = []
+    client = MagicMock()
+    client.outbox_depth.return_value = 0
+    client.post = AsyncMock(return_value={'announcement': notice_command()})
+
+    async def delayed_reply(*args):
+        nonlocal clock
+        clock += 5
+
+    deliver = AsyncMock(side_effect=delayed_reply)
+    monkeypatch.setattr(announcement, 'deliver', deliver)
+    await agent.sync(client, 1, ami)
+    assert deliver.await_count == 1
+    clock = 84.99
+    await agent.sync(client, 1, ami)
+    assert client.post.call_args.args[1]['announcement_nonce'] is None
+    assert deliver.await_count == 1
+    clock = 85.0
+    await agent.sync(client, 1, ami)
+    assert deliver.await_count == 2
 
 
 def test_announcement_events_are_minimal():

@@ -746,7 +746,10 @@ suppression, explicit review and a second action to start. One active
 campaign per database. Bind it to the acknowledged revision, contact
 list, route, agent session and a 15-minute window. A locked claim on
 the managed heartbeat returns at most one eligible attempt, no more
-often than every 30 seconds. No number list in the publication.
+often than every 30 seconds. Odoo excludes the entire final second of
+the preceding interval. The PBX also waits 30 monotonic seconds after
+the AMI request completes before offering another poll nonce. No
+number list in the publication.
 
 Agent and Odoo check first-match routing and the original E.164 digits.
 The response carries only the contact number, opaque reference, poll

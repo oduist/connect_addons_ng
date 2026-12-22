@@ -113,10 +113,12 @@
                     <group string="Delivery log" invisible="state == 'draft'">
                         <field name="attempt_ids" nolabel="1" colspan="2" readonly="1">
                             <list create="false" edit="false" delete="false" open_form_view="false">
-                                <field name="contact_id"/><field name="target"/>
-                                <field name="state" widget="badge" decoration-danger="state in ('failed','refused','unknown')"
+                                <field name="contact_id"/><field name="target" optional="show"/>
+                                <field name="state" widget="badge" width="146px" decoration-danger="state in ('failed','refused','unknown')"
                                        decoration-success="state == 'confirmed'" decoration-info="state in ('calling','answered')"/>
-                                <field name="sent_at"/><field name="answered_at"/><field name="finished_at"/>
+                                <field name="sent_at" options="{'show_seconds':True}"/>
+                                <field name="answered_at" options="{'show_seconds':True}" optional="show"/>
+                                <field name="finished_at" options="{'show_seconds':True}"/>
                             </list>
                         </field>
                     </group>

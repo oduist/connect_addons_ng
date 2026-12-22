@@ -276,8 +276,9 @@ class Announcement(models.Model):
         if not job:
             batch._transition(state='finished', slot=False, note=False)
             return None
+        # Odoo datetimes truncate fractions. Equal whole seconds can be less than 30 s apart.
         if (not isinstance(nonce, str) or not re.fullmatch(TOKEN, nonce)
-                or log.search_count([('sent_at', '>', now - timedelta(seconds=30))])):
+                or log.search_count([('sent_at', '>=', now - timedelta(seconds=30))], limit=1)):
             return None
         self.env.cr.execute('SELECT id FROM connect_asterisk_announcement_contact WHERE id = %s FOR UPDATE SKIP LOCKED',
                             (job.contact_id.id,))

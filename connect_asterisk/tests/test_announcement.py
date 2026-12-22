@@ -1,5 +1,6 @@
 from datetime import timedelta
 import json
+from unittest.mock import patch
 
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
@@ -96,8 +97,11 @@ class TestVoiceAnnouncement(AsteriskTestCommon):
         with self.assertRaises(ValidationError):
             self.contact.action_confirm()
         self.assertFalse(self._offer())
-        batch.attempt_ids[0].sudo().sent_at -= timedelta(seconds=31)
-        next_cmd = self._offer()
+        sent = batch.attempt_ids[0].sent_at
+        with patch.object(fields.Datetime, 'now', return_value=sent + timedelta(seconds=30)):
+            self.assertFalse(self._offer())
+        with patch.object(fields.Datetime, 'now', return_value=sent + timedelta(seconds=31)):
+            next_cmd = self._offer()
         self.assertEqual(next_cmd['number'], self.other.number)
         self.jobs._observe(dict(Ref=next_cmd['ref'], State='confirmed'))
         self.jobs._observe(dict(Ref=next_cmd['ref'], State='failed'))

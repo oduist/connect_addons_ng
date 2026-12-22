@@ -139,6 +139,7 @@ class Publisher:
         self.capture = Capture()
         self.session = secrets.token_hex(16)
         self.announcements = {}
+        self.next_announcement = 0.0
         self.warming_until = time.monotonic() + 20
         meta = HOME / 'stable' / 'checks.json'
         if meta.exists():
@@ -231,6 +232,7 @@ class Publisher:
         calls = await asyncio.to_thread(cli, 'calls')
         nonce = None
         if (self.announcements and ami and ami.is_connected and not self.blocked
+                and time.monotonic() >= self.next_announcement
                 and re.search(r'^0 active channels', calls, re.M) and not odoo.outbox_depth()):
             nonce = secrets.token_hex(16)
         reply = await odoo.post('/asterisk/webhook/pbx', {
@@ -250,7 +252,11 @@ class Publisher:
         self.capture.offer(odoo, reply)
         if isinstance(reply, dict):
             if nonce and reply.get('announcement'):
-                await announcement.deliver(ami, odoo, self.announcements, reply['announcement'], nonce)
+                try:
+                    await announcement.deliver(ami, odoo, self.announcements, reply['announcement'], nonce)
+                finally:
+                    # Measure from the end of the AMI request, independently of server time.
+                    self.next_announcement = time.monotonic() + 30
             await queue_status.reconcile(ami, queues, reply.get('queue_pauses'))
 
 

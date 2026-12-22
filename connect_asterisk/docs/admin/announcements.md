@@ -40,8 +40,10 @@ calls are unaffected.
 2. Check the revision, caller ID, destinations, local time at the
    recipients and expected charges. **Start calls** requires a
    separate confirmation. One campaign can run at a time.
-3. Use **Refresh** to monitor results. While idle, the PBX places at
-   most one attempt at a time, at least 30 seconds apart. A sending
+3. Use **Refresh** to monitor results. The delivery log shows dispatch,
+   answer and finish times to the second. While idle, the PBX places at
+   most one attempt at a time, at least 30 seconds apart. The PBX also
+   enforces the delay locally when the server clock changes. A sending
    window lasts 15 minutes. **Pause** keeps pending entries.
    **Cancel campaign** skips them. An attempt already dispatched may
    finish in either case. No entry is dialed again automatically.
