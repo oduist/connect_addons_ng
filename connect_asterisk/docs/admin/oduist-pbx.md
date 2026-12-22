@@ -61,12 +61,20 @@ both approval fields to withdraw permission, then publish again.
    in a private Odoo shell. Store the value as `ASTERISK_AGENT_TOKEN` in
    your deployment secret store. Set `ODOO_URL` to the HTTPS origin that
    selects this database. Never put the token in a URL.
-3. On a dedicated Linux host, build and start the service from the repository root.
+3. Use `oduist/pbx:2.2.0-r2` on a dedicated Linux AMD64 or ARM64 host.
+   The standard image runs Asterisk and the AMI agent as the PBX user.
+   Run these commands from the repository root.
 
 ```bash
-docker compose -f connect_asterisk/deploy/pbx/compose.yml up -d --build
+docker compose -f connect_asterisk/deploy/pbx/compose.yml pull pbx
+docker compose -f connect_asterisk/deploy/pbx/compose.yml up -d --no-build
 docker compose -f connect_asterisk/deploy/pbx/compose.yml exec pbx asterisk -rx 'core show version'
 ```
+
+For a local source build, replace the pull and startup commands with
+`docker compose -f connect_asterisk/deploy/pbx/compose.yml up -d --build`.
+Upgrade the module and image together. The
+[bridge firewall deployment](sip-firewall.md) requires its own image.
 
 The example uses host networking. Reserve UDP and TCP 5060 for SIP,
 optional TCP 5061 for SIP TLS and

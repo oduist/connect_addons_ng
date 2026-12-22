@@ -1,7 +1,7 @@
 name: oduist-pbx
 services:
   pbx:
-    image: oduist/pbx:2.2.0-r1
+    image: oduist/pbx:2.2.0-r2
     build:
       context: ..
       dockerfile: pbx/Dockerfile

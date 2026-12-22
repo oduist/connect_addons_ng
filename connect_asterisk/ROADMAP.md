@@ -11,6 +11,11 @@ operations and security, P1 covers call handling and storage, and P2
 covers optional integrations. The [MikoPBX 2026.11.1 comparison](https://github.com/mikopbx/Core/releases/tag/2026.11.1)
 is a feature reference only. Keep the implementation independent.
 
+PBX image `oduist/pbx:2.2.0-r2` includes the managed agent for the
+scheduled milestones through 3.0 on Linux AMD64 and ARM64. Upgrade
+the Odoo module alongside it. Firewall and backup workers are optional
+separate deployments.
+
 ## Baseline (2.2.0, PBX image 2.2.0-r1)
 
 - [x] Asterisk 24 LTS, AMI agent, fixed local CLI operations, configuration
@@ -81,8 +86,9 @@ is a feature reference only. Keep the implementation independent.
 
 ## 3.0.0 • Provisioning (P2)
 
-- [ ] Discover supported desk phones and securely provision their SIP
-  configuration from Odoo.
+- [x] [Discover supported desk phones and provision their SIP configuration
+  from Odoo](docs/admin/provisioning.md). Tested with simulated Yealink
+  HTTPS requests and a SIP client registering against Asterisk.
 
 ## Additional candidates (P2, unscheduled)
 

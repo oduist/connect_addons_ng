@@ -19,6 +19,10 @@ procedure **sets account 1** on the phone. Check that you can replace it.
    trusted proxy. Disable caching and never log Authorization headers
    or response bodies. Use the phone's standard Yealink User-Agent
    and [common and MAC-specific CFG files](https://support.yealink.com/docs/sip-t53w/manage-configuration-files/0c40799993a44a8788afa29b7bf99588).
+   With a trusted TLS proxy, enable Odoo proxy mode and restrict direct
+   access to the Odoo port. Verify the device URL without credentials.
+   HTTPS should return 401 with a Basic challenge. HTTP must never
+   serve a configuration.
 
 ## Enroll
 
