@@ -105,7 +105,9 @@ class Number(models.Model):
     @api.model
     def sync(self):
         client = self.env['connect.settings'].get_voicetel_client()
-        numbers = client.incoming_phone_numbers.iter()
+        # A list, not the SDK's single-use generator: it is walked again
+        # below to find the numbers that exist only in Odoo.
+        numbers = list(client.incoming_phone_numbers.iter())
         for number in numbers:
             rec = self.search([('sid', '=', number.sid)])
             if not rec:

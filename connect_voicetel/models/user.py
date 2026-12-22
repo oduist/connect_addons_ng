@@ -5,7 +5,7 @@ import random
 import re
 import string
 
-from voiceml.exceptions import ApiError
+from voiceml.exceptions import ApiError, NotFoundError
 
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
@@ -19,7 +19,22 @@ from .voiceml import pretty_xml
 
 logger = logging.getLogger(__name__)
 
-RE_SIP_URI = re.compile(r'^(?:sips?:)?([^@]+)@([^;>?]+)')
+# The host group stops at a port as well: sip:alice@acme.vml.voice.tel:5060
+# must still match the domain by name.
+RE_SIP_URI = re.compile(r'^(?:sips?:)?([^@]+)@([^:;>?]+)')
+
+
+def _credential_taken(error):
+    """VoiceML refused to create a SIP credential because the username exists.
+
+    The typed error carries the status and the VoiceML code; str(error) is
+    only the server's message, which is kept as a fallback for a 400 answer.
+    """
+    if isinstance(error, ApiError) and (
+            error.status_code == 409 or error.code == 21632):
+        return True
+    text = str(error)
+    return 'already exists' in text or 'already in use' in text
 
 
 class User(models.Model):
@@ -46,7 +61,7 @@ class User(models.Model):
             if rec.voicetel_username and not rec.voicetel_username.isalnum():
                 raise ValidationError('VoiceTel username must be alphanumeric!')
 
-    @api.constrains('voicetel_sip_enabled', 'voicetel_username', 'voicetel_domain', 'voicetel_domain.domain_name')
+    @api.constrains('voicetel_sip_enabled', 'voicetel_username', 'voicetel_domain')
     def _check_voicetel_account(self):
         for rec in self:
             if rec.voicetel_sip_enabled and not (
@@ -144,10 +159,14 @@ class User(models.Model):
         string='VoiceTel SIP Password',
         groups="connect.group_admin,connect.group_user",
     )
+    # set null, never cascade: connect.user is the shared core record that
+    # every other provider hangs its settings on, and new users get the
+    # first domain by default whether or not they use VoiceTel. Deleting a
+    # domain switches its users' SIP phone off (domain.unlink()).
     voicetel_domain = fields.Many2one(
         'connect.voicetel.domain',
         string='VoiceTel SIP Domain',
-        ondelete='cascade',
+        ondelete='set null',
         default=lambda self: self._default_voicetel_domain(),
     )
 
@@ -201,8 +220,7 @@ class User(models.Model):
                 raise ValidationError('Cannot create a SIP user!')
             return credential.sid
         except Exception as e:
-            if ('already exists' in str(e) or '409' in str(e)
-                    or 'already in use' in str(e) or '21632' in str(e)):
+            if _credential_taken(e):
                 debug(
                     self,
                     'SIP credential {} already exists in VoiceML - importing '
@@ -219,9 +237,9 @@ class User(models.Model):
         self.ensure_one()
         client = client or self.env['connect.settings'].get_voicetel_client()
         try:
-            credentials = client.sip.credential_lists.credentials(
-                self.voicetel_domain.cred_list_sid
-            ).iter()
+            credentials = self.env['connect.settings'] \
+                ._voicetel_list_sip_credentials(
+                    client, self.voicetel_domain.cred_list_sid)
             for credential in credentials:
                 if credential.username == username:
                     debug(
@@ -264,7 +282,7 @@ class User(models.Model):
                 self.voicetel_domain.cred_list_sid
             ).update(self.voicetel_sid, password=password)
         except Exception as e:
-            if 'not found' in str(e):
+            if isinstance(e, NotFoundError):
                 debug(
                     self,
                     'SIP cred {} SID {} not found in VoiceML'.format(
@@ -296,7 +314,7 @@ class User(models.Model):
             )
             return True
         except Exception as e:
-            if 'not found' in str(e):
+            if isinstance(e, NotFoundError):
                 logger.warning(
                     'SIP account %s was not present in VoiceML.',
                     self.voicetel_username,

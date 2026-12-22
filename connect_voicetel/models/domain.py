@@ -3,7 +3,7 @@
 import logging
 import re
 
-from voiceml.exceptions import ApiError
+from voiceml.exceptions import ApiError, NotFoundError
 
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
@@ -18,8 +18,6 @@ from .voiceml import pretty_xml
 
 logger = logging.getLogger(__name__)
 
-# VoiceML answers a SIP domain name already held by another tenant with
-# 409 / code 21631; the helper library surfaces both in the exception text.
 def _domain_taken(error):
     # VoiceML answers a taken domain name with 409 / code 21631.
     return isinstance(error, ApiError) and (
@@ -230,8 +228,9 @@ class Domain(models.Model):
         """
         self.ensure_one()
         try:
-            credentials = client.sip.credential_lists.credentials(
-                cred_list_sid).iter()
+            # A list: it is walked twice below.
+            credentials = self.env['connect.settings'] \
+                ._voicetel_list_sip_credentials(client, cred_list_sid)
             domain_users = self.env['connect.user'].sudo().search(
                 [('voicetel_domain', '=', self.id)])
             sip_enabled_users = domain_users.filtered(lambda u: u.voicetel_sip_enabled)
@@ -303,6 +302,7 @@ class Domain(models.Model):
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
         if not self.env["connect.settings"].get_param("voicetel_auto_sync"):
+            self._voicetel_release_users()
             return super().unlink()
         client = self.env["connect.settings"].get_voicetel_client()
         for rec in self:
@@ -317,12 +317,30 @@ class Domain(models.Model):
                     client.sip.credential_lists.delete(rec.cred_list_sid)
                 client.sip.domains.delete(rec.sid)
                 debug(self, "Domain removed.")
+            except NotFoundError:
+                # Already gone on the account.
+                pass
             except Exception as e:
-                if "not found" in str(e):
-                    pass
-                else:
-                    raise ValidationError(format_connect_response(e))
+                raise ValidationError(format_connect_response(e))
+        self._voicetel_release_users()
         return super().unlink()
+
+    def _voicetel_release_users(self):
+        """Switch the SIP phone off for the users of a domain being deleted.
+
+        The users are shared Connect people (other providers hang their own
+        settings on the same record), so they outlive the domain: only the
+        VoiceTel SIP account goes, and the credential went with the
+        credential list.
+        """
+        users = self.env['connect.user'].sudo().search(
+            [('voicetel_domain', 'in', self.ids)])
+        if users:
+            users.with_context(skip_voicetel_sync=True).write({
+                'voicetel_sip_enabled': False,
+                'voicetel_sid': False,
+                'voicetel_domain': False,
+            })
 
     def update_voicetel_domain(self, client):
         self.ensure_one()
@@ -336,7 +354,7 @@ class Domain(models.Model):
             )
             debug(self, "Domain {} updated".format(self.friendly_name))
         except Exception as e:
-            if "not found" in str(e):
+            if isinstance(e, NotFoundError):
                 logger.warning(
                     "VoiceML domain %s not found, creating.", self.friendly_name
                 )

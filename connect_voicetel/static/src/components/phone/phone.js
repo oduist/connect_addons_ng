@@ -420,7 +420,7 @@ export class Phone extends Component {
         } else {
             this.bc.postMessage({event: "bcTransfer", params: {phoneNumber}})
         }
-        this.state.phone_status = self.status.ended
+        this.state.phone_status = this.status.ended
         await this.endCall()
     }
 

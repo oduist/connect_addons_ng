@@ -21,8 +21,11 @@ export const phoneService = {
 
             if (config && config.user_config) {
                 let bus = new EventBus()
-                registry.category("systray").add('phoneSysTray', {Component: PhoneSysTray, props: {bus}})
-                registry.category("main_components").add('mainPhone', {Component: Phone, props: {bus}})
+                // Module-specific keys: connect_asterisk registers its own
+                // JsSIP phone as 'phoneSysTray' / 'mainPhone', and a
+                // duplicate registry key throws at web client start.
+                registry.category("systray").add('voicetelPhoneSysTray', {Component: PhoneSysTray, props: {bus}})
+                registry.category("main_components").add('voicetelMainPhone', {Component: Phone, props: {bus}})
             }
         } else {
             console.log(`[Phone] Doesn't work on path: ${pathname}`)

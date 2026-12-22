@@ -23,8 +23,8 @@ VOICETEL_PROTECTED_FIELDS = [
     "display_voicetel_api_key",
 ]
 
-# VoiceML's public hostnames. The helper library builds every URL on the
-# Twilio hosts; the HTTP client below rewrites them to the configured host.
+# VoiceML's public API hostname; the voiceml SDK client is built on the
+# configured host (base_url).
 DEFAULT_VOICETEL_API_HOST = 'voiceml.voicetel.com'
 # Tenant SIP domains live under this suffix: the registrar only
 # authenticates *.vml.voice.tel names (ADR-066 decision 9).
@@ -286,7 +286,9 @@ class Settings(models.Model):
         channel = client.calls.create(CreateCallRequest(
             To=to,
             From=callerId,
-            Twiml=voiceml,
+            # A callflow destination renders to a response object, a user
+            # or VoiceML app to a string; the request model takes a string.
+            Twiml=str(voiceml),
             StatusCallback=status_url,
             Record=record,
             RecordingChannels="dual",
@@ -340,9 +342,39 @@ class Settings(models.Model):
             self.connect_notify(error_msg, title="Balance Error", warning=True)
             raise ValidationError(error_msg)
 
+    @api.model
+    def _voicetel_list_sip_credentials(self, client, cred_list_sid):
+        """Every credential of a credential list, as a list.
+
+        The SDK has no iter() on this sub-resource: the first page is
+        fetched with list() and the rest through client.paginate().
+        """
+        return list(client.paginate(
+            client.sip.credential_lists.credentials(cred_list_sid).list()))
+
+    def _voicetel_check_sip_suffix_change(self, vals):
+        """The suffix is part of every existing domain's name on VoiceML.
+
+        connect.voicetel.domain stores <label>.<suffix> and the SIP domain is
+        created remotely under that name, which VoiceML does not let a client
+        rename; changing the suffix afterwards would leave Odoo and the
+        account pointing at different domains.
+        """
+        if 'voicetel_sip_suffix' not in vals:
+            return
+        new = (vals.get('voicetel_sip_suffix') or '').strip('.')
+        current = (self.sudo().get_param('voicetel_sip_suffix')
+                   or DEFAULT_VOICETEL_SIP_SUFFIX).strip('.')
+        if new != current and self.env[
+                'connect.voicetel.domain'].sudo().search_count([]):
+            raise ValidationError(
+                'The SIP domain suffix cannot be changed while VoiceTel SIP '
+                'domains exist. Delete the domains first!')
+
     def write(self, vals):
         if self.env.context.get("skip_protected_fields"):
             return super(Settings, self).write(vals)
+        self._voicetel_check_sip_suffix_change(vals)
         res = super(Settings, self).write(vals)
         changed_fields = {}
         for field_name in VOICETEL_PROTECTED_FIELDS:

@@ -5,6 +5,7 @@ import uuid
 from datetime import timedelta
 
 from odoo import fields, models, api
+from voiceml.models import UpdateCallRequest
 
 from .voiceml_response import VoiceResponse, Dial
 
@@ -216,16 +217,13 @@ class Call(models.Model):
         client = self.env['connect.settings'].get_voicetel_client()
         room = 'user-{}-{}'.format(user.id, uuid.uuid4().hex)
 
-        response = VoiceResponse()
-        response.say('Transfer')
-        dial = Dial()
-        dial.sip('sip:{}'.format(user.voicetel_uri))
-        response.append(dial)
-        client.calls.update(user_channel.sid, UpdateCallRequest(Twiml=str(response)))
-
-        response = VoiceResponse()
-        response.say('Transfer')
-        dial = Dial()
-        dial.conference(room)
-        response.append(dial)
-        client.calls.update(other_channel.sid, UpdateCallRequest(Twiml=str(response)))
+        # Both legs are redirected into the same room: the user stays with
+        # the other party there while the transfer target is brought in.
+        for channel in (user_channel, other_channel):
+            response = VoiceResponse()
+            response.say('Transfer')
+            dial = Dial()
+            dial.conference(room)
+            response.append(dial)
+            client.calls.update(
+                channel.sid, UpdateCallRequest(Twiml=str(response)))

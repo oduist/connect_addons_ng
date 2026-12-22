@@ -18,7 +18,8 @@ A domain whose name is already held by the account is adopted rather than
 duplicated. A name held by another tenant is refused.
 
 Domains carry **delete protection**; deleting a domain removes its
-credential list and mappings from the account.
+credential list and mappings from the account. The domain's users are kept:
+their SIP phone is switched off and can be enabled again on another domain.
 
 ## Per-user SIP account
 

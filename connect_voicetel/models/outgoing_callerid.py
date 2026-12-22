@@ -72,10 +72,13 @@ class OutgoingCallerID(models.Model):
 
     def sync_outgoing_callerid(self, callerid_type):
         client = self.env['connect.settings'].get_voicetel_client()
+        # The SDK's iter() is a single-use generator and the list is walked
+        # twice (upsert, then cleanup): an exhausted generator would make the
+        # cleanup domain match -- and delete -- every record.
         if callerid_type == 'outgoing_callerid':
-            numbers = client.outgoing_caller_ids.iter()
+            numbers = list(client.outgoing_caller_ids.iter())
         elif callerid_type == 'number':
-            numbers = client.incoming_phone_numbers.iter()
+            numbers = list(client.incoming_phone_numbers.iter())
         else:
             numbers = []
         for number in numbers:
@@ -110,10 +113,16 @@ class OutgoingCallerID(models.Model):
                     # An owned number's friendly_name is derived server-side
                     # from the number itself and cannot be set (SDK 0.9.3+).
 
-        recs_to_remove = self.env[self._name].search(
-            [('sid', 'not in', [k.sid for k in numbers]), ('callerid_type', '=', callerid_type)])
+        # Records without a SID are caller IDs still waiting for their
+        # verification call; they are not on the account yet and must survive.
+        recs_to_remove = self.env[self._name].search([
+            ('sid', 'not in', [k.sid for k in numbers]),
+            ('sid', '!=', False),
+            ('callerid_type', '=', callerid_type),
+        ])
         debug(self, 'Removing {} CallerIds: {}'.format(callerid_type, [k.number for k in recs_to_remove]))
-        recs_to_remove.unlink()
+        # Already gone on the account: drop the Odoo rows only.
+        recs_to_remove.with_context(skip_voicetel_sync=True).unlink()
 
     @api.model
     def sync(self):
@@ -185,7 +194,8 @@ class OutgoingCallerID(models.Model):
                 number.friendly_name = rec.friendly_name
 
     def unlink(self):
-        if not self.env["connect.settings"].get_param("voicetel_auto_sync"):
+        if self.env.context.get('skip_voicetel_sync') or not self.env[
+                "connect.settings"].get_param("voicetel_auto_sync"):
             return super().unlink()
         sids = {}
         for rec in self:

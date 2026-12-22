@@ -165,8 +165,8 @@ class Channel(models.Model):
                     'RecordingStatusCallback': callback_url,
                     'RecordingStatusCallbackEvent': ['completed'],
                 })
-            recording = settings.get_voicetel_client().calls(
-                channel.sid).recordings.create(**kwargs)
+            recording = settings.get_voicetel_client().calls.start_recording(
+                channel.sid, StartRecordingRequest(**kwargs))
             channel.sudo().write({
                 'recording_state': 'on',
                 'recording_control_ref': getattr(recording, 'sid', '') or '',

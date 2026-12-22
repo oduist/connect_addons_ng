@@ -85,7 +85,8 @@ Fields: `voicetel_username` (UNIQUE, alphanumeric), `originate_provider` /
 `voicetel_exten` (M2O `connect.voicetel.exten`), `voicetel_exten_number`
 (related, stored, in `_pbx_number_fields()`), `voicetel_outgoing_callerid`,
 `voicetel_sid` (credential SID), `voicetel_password` (groups admin + user,
-never masked), `voicetel_domain` (M2O domain, cascade), `voicetel_sip_enabled`,
+never masked), `voicetel_domain` (M2O domain, `set null` — the shared
+`connect.user` outlives a deleted domain), `voicetel_sip_enabled`,
 `voicetel_ring_timeout`, `voicetel_phone_enabled`, `voicetel_ring_volume`,
 `voicetel_mask_call_number`, `voicetel_call_popup_is_enabled`,
 `voicetel_call_popup_is_sticky`, `voicetel_uri` (computed
@@ -135,7 +136,13 @@ already holds; refuses one held by another tenant),
 `update_voicetel_domain()`, `sync()`, `route_call(request, params)`
 (exten → `exten.render()`, `+E164` → `originate_external_call()`),
 `originate_external_call()`. A 409 / 21631 "domain taken" answer is handled
-like "already exists" and never re-creates.
+like "already exists" and never re-creates. Missing resources are recognised
+by the SDK's typed `NotFoundError`, not by message text. `unlink()` switches
+the SIP phone off for the domain's users (`_voicetel_release_users()`:
+clears `voicetel_sip_enabled`, `voicetel_sid`, `voicetel_domain`) instead of
+deleting them. `voicetel_sip_suffix` cannot be changed while domains exist
+(`connect.settings._voicetel_check_sip_suffix_change()`): the suffix is part
+of each domain's name on VoiceML.
 
 ### voiceml.py — `connect.voicetel.voiceml`
 
@@ -197,7 +204,8 @@ Fields: `voicetel_call_sid`, `voicetel_price`, `voicetel_price_unit`,
 (channel adapter → `process_call_event`, error data, incoming-call
 notification, price marking), `on_voicetel_vm_recording_status()`,
 `on_voicetel_call_action()`, `voicetel_fetch_call_prices_batch()` (cron),
-`voicetel_transfer()` (conference-based attended transfer).
+`voicetel_transfer()` (conference-based attended transfer: both legs of
+the call are redirected into one conference room).
 
 ### channel.py — `connect.channel` (inherit)
 
@@ -219,9 +227,12 @@ status callback), `action_retry()`, `_compute_direction()` override.
 ### recording.py — `connect.recording` (inherit)
 
 `on_voicetel_recording_status(params)` (completed only; upserts by SID,
-then `voicetel_download()`), `voicetel_download()` (Basic auth, 30 s
-timeout, stores `recording_attachment` + `recording_filename`; failures keep
-`media_url`), `_voicetel_media_url()`, `prepare_voicetel_data()`.
+then `voicetel_download()`; callable by the webhook user or system code
+only — any other RPC caller gets `AccessError`), `voicetel_download()`
+(Basic auth, 30 s timeout, stores `recording_attachment` +
+`recording_filename`; failures keep `media_url`; requests **only** URLs on
+the configured VoiceML API host, `_voicetel_is_api_url()`),
+`_voicetel_media_url()`, `prepare_voicetel_data()`.
 
 ---
 
@@ -251,7 +262,10 @@ POST form; toggle `voicetel_verify_requests`):
 ## Wizard
 
 `sms.composer` (inherit): `outgoing_callerid` selection over
-`connect_voicetel_number`; `_action_send_sms()` calls `connect.message.send()`.
+`connect_voicetel_number`, appended to the numbers of the messaging
+providers loaded before (`_list_all_numbers()` chains `super()`, the
+connect_bird precedent) so a co-installed provider keeps its senders;
+`_action_send_sms()` calls `connect.message.send()`.
 
 ---
 
@@ -296,9 +310,13 @@ components when `connect.settings.voicetel_get_phone_settings().phone_enabled`
 and `res.users.get_voicetel_sip_user_config(uid)` answer. The UA registers to
 `phone_websocket` (`wss://<domain_name>:8443`, the fixed `VOICETEL_WSS_PORT`) with
 `sip:<sip_user>@<phone_sip_proxy>` and the SIP password. Transfer and
-forward use SIP REFER (no DTMF feature codes). `widgets/phone_field` prefers
-the browser phone for click-to-call and falls back to
-`connect.settings.originate_call`.
+forward use SIP REFER (no DTMF feature codes). `widgets/phone_field`:
+`phone_field.xml` binds the **Call** link of `web.FormPhoneField` (and adds
+one in read-only mode) to `_onClickCallButton`; the handler prefers the
+browser phone, else defers to a handler patched in by another telephony
+module, else falls back to `connect.settings.originate_call`. The phone
+registers in the web client registries as `voicetelPhoneSysTray` /
+`voicetelMainPhone` (connect_asterisk owns `phoneSysTray` / `mainPhone`).
 
 ---
 

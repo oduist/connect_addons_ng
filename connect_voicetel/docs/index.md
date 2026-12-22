@@ -3,8 +3,9 @@
 `connect_voicetel` integrates **VoiceTel VoiceML** with the Oduist Connect
 telephony platform for Odoo. VoiceML is VoiceTel's Twilio-compatible voice and
 messaging platform: the REST API, the VoiceML call markup and the webhooks
-follow the Twilio contract, so the module drives it with the Twilio helper
-library pointed at the VoiceML host (ADR-066).
+follow the Twilio contract. The module drives it with VoiceTel's own
+`voiceml` SDK pointed at the VoiceML host (ADR-066); the `twilio` package is
+not required.
 
 The module extends the shared Connect ledger (`connect.call`, `connect.channel`,
 `connect.message`, `connect.recording`, `connect.user`, `connect.settings`) and

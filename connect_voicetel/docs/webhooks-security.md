@@ -23,9 +23,11 @@ dedicated webhook user (`connect.user_connect_webhook`):
 VoiceML signs every callback and every voice URL fetch with the
 `X-Twilio-Signature` header: an HMAC-SHA1 of the URL as transmitted plus the
 sorted POST parameters, keyed with the account **API key**. The module
-validates it with the Twilio helper's `RequestValidator` while **Verify
-VoiceTel Requests** is on (default). Requests that fail validation are
-answered with a spoken "Invalid VoiceTel request" and are not processed.
+validates it with the VoiceML SDK's `RequestValidator` while **Verify
+VoiceTel Requests** is on (default). Requests that fail validation are not
+processed: a voice URL answers with a spoken "Invalid VoiceTel request", a
+status callback (call status, recording status, caller-ID verification)
+with HTTP 403.
 
 The validated URL is the HTTPS form of the request URL, query string
 included. Keep the Connect **API URL** equal to the public address VoiceML
@@ -38,6 +40,9 @@ account credentials: VoiceML keeps the file only until it is archived to
 the tenant's own bucket or cleaned up. A recording that could not be
 fetched in time keeps its URL and is proxied with the credentials for as
 long as VoiceML serves it. The API key is never sent to a bucket URL.
+
+Odoo downloads a recording only from the configured **API Host**; a
+callback that names any other address is stored without fetching it.
 
 ## Access groups
 

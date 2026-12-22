@@ -5,8 +5,10 @@ The credential is created in the domain's credential list when the SIP
 phone is enabled; the password stays readable by its owner because the
 browser registers with it (ADR-066 decisions 4 and 5).
 """
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged, new_test_user
 
 from .common import VoiceTelTestCommon
@@ -102,7 +104,6 @@ class TestUserSipAccount(VoiceTelTestCommon):
             [('user', '=', pbx_user.id), ('callflow_type', '=', 'sip')]))
 
     def test_sip_phone_requires_username_and_domain(self):
-        from odoo.exceptions import ValidationError
         odoo_user = new_test_user(self.env, login='vtsip6')
         with self.assertRaises(ValidationError):
             self.env['connect.user'].with_context(
@@ -111,3 +112,50 @@ class TestUserSipAccount(VoiceTelTestCommon):
                     'voicetel_sip_enabled': True,
                     'voicetel_domain': False,
                 })
+
+    def test_a_sip_uri_with_a_port_still_resolves_the_user(self):
+        odoo_user, pbx_user, _ = self._user('vtsip7')
+
+        found = self.env['connect.user'].get_user_by_uri(
+            'sip:vtsip7@{}:5060'.format(self.domain.domain_name))
+
+        self.assertEqual(found, pbx_user)
+
+    def test_an_existing_credential_is_adopted_through_the_sdk_listing(self):
+        """credentials() has list() only; the pages come from paginate()."""
+        odoo_user, pbx_user, _ = self._user('vtsip8')
+        page = object()
+        client = MagicMock()
+        client.sip.credential_lists.credentials.return_value.list.return_value = page
+        client.paginate.return_value = iter([
+            SimpleNamespace(username='someoneelse', sid='CRother'),
+            SimpleNamespace(username='vtsip8', sid='CRadopted'),
+        ])
+
+        sid = pbx_user._voicetel_import_existing_sip_credential('vtsip8', client)
+
+        self.assertEqual(sid, 'CRadopted')
+        client.sip.credential_lists.credentials.assert_called_once_with(
+            self.domain.cred_list_sid)
+        client.paginate.assert_called_once_with(page)
+
+    def test_deleting_a_domain_keeps_its_users(self):
+        """connect.user is shared with every other provider: only the
+        VoiceTel SIP account goes with the domain."""
+        odoo_user, pbx_user, _ = self._user('vtsip9')
+        Settings = type(self.env['connect.settings'])
+        with patch.object(
+                Settings, 'get_voicetel_client', return_value=MagicMock()):
+            self.domain.with_context(force_delete=True).unlink()
+
+        self.assertTrue(pbx_user.exists())
+        self.assertFalse(pbx_user.voicetel_domain)
+        self.assertFalse(pbx_user.voicetel_sip_enabled)
+        self.assertFalse(pbx_user.voicetel_sid)
+
+    def test_the_sip_suffix_is_locked_while_domains_exist(self):
+        settings = self.env['connect.settings'].sudo()
+        with self.assertRaises(ValidationError):
+            settings.set_param('voicetel_sip_suffix', 'sip.example.com')
+        # Saving the unchanged value (the settings form does) is fine.
+        settings.set_param('voicetel_sip_suffix', 'vml.voice.tel')

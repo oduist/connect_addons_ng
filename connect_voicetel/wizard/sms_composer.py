@@ -10,11 +10,24 @@ class SendSMS(models.TransientModel):
 
     @api.model
     def _list_all_numbers(self):
+        # Every messaging provider defines this selection method on the same
+        # composer; chain to the ones loaded before so a co-installed
+        # provider's sender numbers stay selectable instead of being
+        # replaced by VoiceTel's (the connect_bird precedent).
+        parent = super()
+        numbers = list(
+            parent._list_all_numbers()
+            if hasattr(parent, '_list_all_numbers') else [])
+        existing = {number[0] for number in numbers}
         self._cr.execute(
-            "SELECT phone_number, COALESCE(phone_number, phone_number) "
-            "FROM connect_voicetel_number ORDER BY 2"
+            "SELECT phone_number, phone_number "
+            "FROM connect_voicetel_number "
+            "WHERE phone_number IS NOT NULL ORDER BY 2"
         )
-        return self._cr.fetchall()
+        numbers += [
+            tuple(row) for row in self._cr.fetchall()
+            if row[0] not in existing]
+        return numbers
 
     def _action_send_sms(self):
         number = self.recipient_single_number or self.recipient_single_number_itf

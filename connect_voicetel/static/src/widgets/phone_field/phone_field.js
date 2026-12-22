@@ -6,24 +6,27 @@ import {PhoneField} from "@web/views/fields/phone/phone_field"
 import {registry} from "@web/core/registry"
 
 patch(PhoneField.prototype, {
-    setup() {
-        super.setup()
-        this.mainPhone = registry.category("main_components").get('mainPhone', null)
-    },
-
     _onClickCallButton(e) {
         e.preventDefault()
         const {resModel, resId} = this.props.record.model.config
         const phone = this.props.record.data[this.props.name]
-        if (this.mainPhone) {
+        // Looked up on click, not in setup(): the phone service registers
+        // the web phone only after its settings RPCs return, which can be
+        // after the first form has rendered.
+        const mainPhone = registry.category("main_components").get('voicetelMainPhone', null)
+        if (mainPhone) {
             // The JsSIP web phone is active: place the call from the
             // browser (SIP over WSS directly to VoiceTel).
-            this.mainPhone.props.bus.trigger('busPhoneMakeCall', {
+            mainPhone.props.bus.trigger('busPhoneMakeCall', {
                 phone, resModel, resId,
             })
+        } else if (super._onClickCallButton) {
+            // Another telephony module patched the field before this one
+            // and may have its own web phone for this user: let it decide.
+            return super._onClickCallButton(e)
         } else {
-            // No web phone: server-side click-to-call via AMI Originate
-            // (rings the user's desk phone first).
+            // No web phone: server-side click-to-call through the VoiceML
+            // REST API (rings the user's registered devices first).
             this.env.model.orm.call(
                 "connect.settings", "originate_call",
                 [phone, resModel, resId], {})

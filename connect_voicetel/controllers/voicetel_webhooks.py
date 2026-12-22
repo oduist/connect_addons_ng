@@ -9,6 +9,15 @@ logger = logging.getLogger(__name__)
 INVALID = '<Response><Say>Invalid VoiceTel request!</Say></Response>'
 
 
+def _forbidden():
+    """Answer of a status callback whose signature did not validate.
+
+    These routes return no VoiceML, so there is nothing to say to a caller:
+    a plain 403 (returning False made Odoo answer 500 with a traceback).
+    """
+    return request.make_response('', status=403)
+
+
 def _webhook_env(model):
     return request.env[model].with_user(
         request.env.ref("connect.user_connect_webhook"))
@@ -57,7 +66,7 @@ class ConnectVoiceTelController(Controller):
     @route('/voicetel/webhook/callstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
-            return False
+            return _forbidden()
         res = _webhook_env('connect.call').on_voicetel_call_status(kw)
         return f'{res}'
 
@@ -71,7 +80,7 @@ class ConnectVoiceTelController(Controller):
     @route('/voicetel/webhook/outgoing_callerid', methods=['POST'], type='http', auth='public', csrf=False)
     def outgoing_callerid_webhook(self, **kw):
         if not self.check_signature():
-            return False
+            return _forbidden()
         res = _webhook_env('connect.voicetel.outgoing_callerid').update_status(kw)
         return f'{res}'
 
@@ -101,7 +110,7 @@ class ConnectVoiceTelController(Controller):
     @route('/voicetel/webhook/recordingstatus', methods=['POST'], type='http', auth='public', csrf=False)
     def recording_status_webhook(self, **kw):
         if not self.check_signature():
-            return False
+            return _forbidden()
         res = _webhook_env('connect.recording').on_voicetel_recording_status(kw)
         return f'{res}'
 

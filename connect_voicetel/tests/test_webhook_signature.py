@@ -73,3 +73,14 @@ class TestWebhookSignature(HttpCase):
         )
 
         self.assertIn('Invalid VoiceTel request', response.text)
+
+    def test_a_forged_status_callback_is_rejected_with_403(self):
+        """Status callbacks return no VoiceML; a bad signature used to make
+        the route return False, which Odoo answers with a 500."""
+        for path in ('/voicetel/webhook/callstatus',
+                     '/voicetel/webhook/recordingstatus',
+                     '/voicetel/webhook/outgoing_callerid'):
+            response = self.url_open(
+                self.base_url() + path, data=PAYLOAD,
+                headers={'X-Twilio-Signature': 'forged'})
+            self.assertEqual(response.status_code, 403, path)

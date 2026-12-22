@@ -3,9 +3,12 @@ import base64
 import json
 import logging
 
+from urllib.parse import urlparse
+
 import requests
 
 from odoo import models, api
+from odoo.exceptions import AccessError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -57,16 +60,33 @@ class Recording(models.Model):
                 self.env['connect.settings']._voicetel_api_host(), url.lstrip('/'))
         return url
 
+    @api.model
+    def _voicetel_is_api_url(self, url):
+        """Whether the URL points at the configured VoiceML API host."""
+        parsed = urlparse(url or '')
+        return parsed.scheme in ('http', 'https') and (
+            (parsed.hostname or '').lower()
+            == self.env['connect.settings']._voicetel_api_host())
+
     def voicetel_download(self):
         """Pull the audio into the record while VoiceML still serves it.
 
         A failure is logged and the media URL is kept: the proxy then fetches
         the audio with the account credentials for as long as VoiceML keeps
         the file (or redirects to the tenant's bucket).
+
+        Only the VoiceML API host is ever requested: the URL comes from a
+        callback, and with signature validation switched off a forged one
+        would otherwise make the server fetch any address it can reach.
         """
         settings = self.env['connect.settings'].sudo()
         for rec in self:
             if rec.recording_attachment or not rec.media_url:
+                continue
+            if not self._voicetel_is_api_url(rec.media_url):
+                logger.warning(
+                    'Not downloading VoiceML recording %s: %s is not on the '
+                    'VoiceML API host', rec.sid, rec.media_url)
                 continue
             try:
                 response = requests.get(
@@ -95,6 +115,14 @@ class Recording(models.Model):
 
     @api.model
     def on_voicetel_recording_status(self, params):
+        # A public model method is reachable over RPC by any logged-in user,
+        # and this one works in sudo and fetches a URL taken from its
+        # parameters. Only the webhook controller (signature already checked)
+        # and system code may report a recording.
+        if not (self.env.su
+                or self.env.user.has_group('connect.group_webhook')):
+            raise AccessError(
+                'Recording callbacks are accepted from VoiceML only.')
         self = self.sudo()
         debug(
             self,
