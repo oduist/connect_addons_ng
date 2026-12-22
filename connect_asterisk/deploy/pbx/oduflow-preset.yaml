@@ -1,5 +1,5 @@
 name: oduist-pbx
-image: oduist/pbx:2.2.0-r2
+image: oduist/pbx:2.2.0-r3
 network_mode: host
 environment:
   ODOO_URL: ${ODOO_URL}

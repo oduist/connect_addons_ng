@@ -79,7 +79,8 @@ media statistics after 30 days. Call history and recordings are separate.
 2. Wait for **Capturing** and reproduce the call. Select **Refresh** to
    check the result. If necessary, **Stop and discard** cancels the request
    and rejects the result even if the agent has gone offline.
-3. When **Ready**, download the sanitized PCAP. Select a matched message
+3. When **Ready**, check the **Packets** count and download the sanitized
+   PCAP. Select a matched message
    to inspect its channel. From the call, **PBX Diagnostics → SIP** shows
    the same sequence of requests and responses.
 4. Use **Delete capture** to erase the data early. The file stops being

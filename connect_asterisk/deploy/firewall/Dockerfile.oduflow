@@ -1,5 +1,5 @@
 # Oduflow bridge mode only. Keep the PBX and firewall in one network namespace.
-FROM oduist/pbx:2.2.0-r2@sha256:724f9924c364bfd44e63d65c9a0b94c04aaafcd8901780cc1b2f5f9221a09a1f
+FROM oduist/pbx:2.2.0-r3@sha256:3376ba77ec0704483a9a4609d990497972c305f1c655ac03174274a149a9a387
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends ipset iptables nftables \
     && rm -rf /var/lib/apt/lists/* && mkdir -p /var/lib/oduist-firewall

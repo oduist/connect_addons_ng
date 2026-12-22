@@ -11,10 +11,10 @@ operations and security, P1 covers call handling and storage, and P2
 covers optional integrations. The [MikoPBX 2026.11.1 comparison](https://github.com/mikopbx/Core/releases/tag/2026.11.1)
 is a feature reference only. Keep the implementation independent.
 
-PBX image `oduist/pbx:2.2.0-r2` includes the managed agent for the
-scheduled milestones through 3.0 on Linux AMD64 and ARM64. Upgrade
-the Odoo module alongside it. Firewall and backup workers are optional
-separate deployments.
+PBX image `oduist/pbx:2.2.0-r3` includes the managed agent for all
+scheduled milestones through 3.0, call applications and opt-in
+announcements on Linux AMD64 and ARM64. Upgrade the Odoo module
+alongside it. Firewall and backup workers are optional deployments.
 
 ## Baseline (2.2.0, PBX image 2.2.0-r1)
 
@@ -97,7 +97,8 @@ separate deployments.
 - [x] [Constrained dialplan application editor](docs/admin/oduist-pbx.md#build-a-call-application)
   with validated steps and internal destinations.
 - [x] [Outbound voice announcements](docs/admin/announcements.md) with
-  opt-in review, a delivery log and recipient opt-out.
+  opt-in review, a delivery log and recipient opt-out. Verified against
+  an isolated SIP peer with acknowledgement, opt-out and no key pressed.
 
 ## Additional candidates (P2, unscheduled)
 

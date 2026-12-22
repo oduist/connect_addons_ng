@@ -85,7 +85,7 @@ class Capture(models.Model):
     packet_count = fields.Integer(string='Packets')
     skipped = fields.Integer(string='Unsupported packets')
     truncated = fields.Boolean(string='Limit reached')
-    packets = fields.Json(groups=ADMIN)
+    packets = fields.Json(string='Sanitized SIP packets', groups=ADMIN)
     filename = fields.Char(required=True)
     pcap = fields.Binary(attachment=False, compute='_compute_pcap', groups=ADMIN)
     trace_ids = fields.One2many(TRACE, 'capture_id', string='Matched SIP messages')

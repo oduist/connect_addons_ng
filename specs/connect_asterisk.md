@@ -552,7 +552,8 @@ that slot. The result window is 120 seconds. Check never extends it.
 On Linux the managed agent uses the local PJSIP logger with verbose disabled
 and a 4 MiB growth-sealed memfd. A local thread stops logging after 30 seconds.
 Only typed IPv4 metadata and a truncated SHA-256 dialog fingerprint leave the
-agent. Odoo validates the report and builds a sanitized PCAP on demand,
+agent. Odoo validates the report, stores the sanitized rows in `packets`
+and shows their `packet_count` separately. It builds the PCAP on demand
 without attachments. The SIP trace matches dialog fingerprints in either
 delivery order. Expiration runs alongside the minute health check. Clear
 the data and related SIP rows after 24 hours, retaining request metadata for
