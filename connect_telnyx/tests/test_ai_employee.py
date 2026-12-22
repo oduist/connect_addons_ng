@@ -1,0 +1,82 @@
+from unittest.mock import patch
+
+from odoo.exceptions import AccessError
+from odoo.tests import tagged
+
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestEmployeeAssistant(TelnyxTestCommon):
+    def setUp(self):
+        super().setUp()
+        self.phone = '+12025550144'
+        self.agent = self._create_connect_user('employee-voice', telnyx_employee_phone=self.phone)
+        self._grant_group(self.agent.user, 'connect.group_user')
+        self.profile = '4945ff81-d9f1-44ed-a20d-ecaf7e743a3a'
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_verify_requests', True)
+        self.assistant = self.env['connect.telnyx.ai_assistant'].sudo().create({
+            'name': 'Staff', 'sid': 'staff', 'receptionist_mode': 'employee', 'transfer_enabled': False,
+            'employee_company_id': self.env.company.id, 'employee_profile': self.profile,
+            'employee_ids': [(4, self.agent.id)]})
+        self.call = self.env['connect.call'].create({
+            'caller': self.phone, 'called': '+12025550145', 'direction': 'incoming',
+            'status': 'in-progress', 'routing_company_id': self.env.company.id,
+            'telnyx_ai_assistant': self.assistant.id, 'telnyx_logged': True})
+        self.leg = self.env['connect.channel'].sudo().create({
+            'sid': 'v3:employee', 'call': self.call.id, 'technical_direction': 'inbound',
+            'caller': self.phone, 'called': self.call.called,
+            'status': 'in-progress', 'telnyx_capture_verified': True})
+        self.provider = self.startPatcher(patch.object(type(settings), '_telnyx_api_request', side_effect=self.api))
+
+    def api(self, method, path, payload=None, **kw):
+        if method == 'GET':
+            return {'data': {'id': self.profile, 'daily_spend_limit_enabled': True, 'daily_spend_limit': 2,
+                             'sms': {'code_length': 6, 'whitelisted_destinations': ['US']}}}
+        if path == 'verifications/sms':
+            self.assertEqual(payload['phone_number'], self.phone)
+            return {'data': dict(payload, id=self.profile, status='pending', type='sms')}
+        self.assertEqual(path, 'verifications/%s/actions/verify' % self.profile)
+        return {'data': {'response_code': 'accepted' if payload['code'] == '019358' else 'rejected',
+                         'phone_number': self.phone}}
+
+    def tool(self, name, **values):
+        return self.assistant._employee_dispatch(name, values, self.leg.sid)
+
+    def test_only_employee_tools_and_single_sign_in(self):
+        remote = self.assistant._remote_payload()
+        self.assertEqual({t['webhook']['name'] for t in remote['tools'] if t['type'] == 'webhook'},
+                         {'get_employee_session', 'request_employee_verification', 'verify_employee_code'})
+        self.assertFalse(self.tool('request_employee_verification', phone=self.phone)['ok'])
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        self.assertTrue(self.tool('verify_employee_code', code='019358')['ok'])
+        self.assertFalse(self.tool('verify_employee_code', code='019358')['ok'])
+        self.assertFalse(self.tool('lookup_contact')['ok'])
+        self.assertTrue(self.tool('get_employee_session')['authenticated'])
+        self.assertNotIn('019358', self.call.telnyx_employee_audit)
+        self.assistant.employee_ids = False
+        self.assertFalse(self.tool('get_employee_session')['ok'])
+
+    def test_lockout_and_unverified_channel(self):
+        self.leg.telnyx_capture_verified = False
+        self.assertFalse(self.tool('request_employee_verification')['ok'])
+        self.provider.assert_not_called()
+        self.leg.telnyx_capture_verified = True
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
+        for code in ('111111', '111112', '111113', '019358'):
+            self.assertFalse(self.tool('verify_employee_code', code=code)['ok'])
+        self.assertEqual(self.provider.call_count, 5)
+        with self.assertRaises(AccessError):
+            self.call.write({'telnyx_employee_session': {'expires': 'Z'}})
+
+    def test_expiry_and_call_end(self):
+        self.tool('request_employee_verification')
+        state = self.call.sudo().telnyx_employee_session
+        state['challenge']['until'] = '2000-01-01 00:00:00'
+        self.call.sudo()._store_voice_state(telnyx_employee_session=state)
+        self.assertFalse(self.tool('verify_employee_code', code='019358')['ok'])
+        self.assertFalse(self.tool('request_employee_verification')['ok'])
+        self.call.status = 'completed'
+        self.assertFalse(self.tool('get_employee_session')['ok'])
+        self.assertNotIn('challenge', self.call.sudo().telnyx_employee_session)

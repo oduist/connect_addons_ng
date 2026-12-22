@@ -335,7 +335,8 @@ class TelnyxAIAssistant(models.Model):
     )
     receptionist_mode = fields.Selection(
         [("personal", "Personal Receptionist"),
-         ("company", "Company Receptionist")],
+         ("company", "Company Receptionist"),
+         ("employee", "Employee Assistant")],
         groups=ASSISTANT_CONFIG,
         required=True, default="personal",
     )
