@@ -33,6 +33,15 @@ reachable from Odoo through a private network or HTTPS proxy. Keep AMI
 The agent polls Odoo even when Odoo cannot reach the agent directly.
 Click-to-call from a desk phone and status checks require the reverse path.
 
+## Oduflow service
+
+Use `deploy/pbx/oduflow-preset.yaml` as a service template. First make
+the tagged image available on the target host. Resolve the environment
+placeholders from that installation and omit the TLS volume when using
+a reverse proxy. Keep both data volumes across service updates. Route
+the Odoo agent URL privately to port 8082. A host running another PBX
+on the same SIP or RTP ports needs a dedicated server.
+
 ## Configure Odoo
 
 1. Open **Connect → Asterisk → Configuration → Settings**. Enable
@@ -67,7 +76,8 @@ Click-to-call from a desk phone and status checks require the reverse path.
 7. Open **Status and Publication → Oduist PBX**. Choose default hold music
    for transfers and parking if needed. Select **Check and preview**.
    Review the destinations. Select **Apply configuration**. Wait until the
-   active revision matches the publication. Inspect registrations and queues.
+   active revision matches the number after # in **Published**. Inspect
+   registrations and queues.
    Make a test call before admitting external traffic.
 
 ## Operations

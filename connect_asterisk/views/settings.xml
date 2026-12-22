@@ -96,7 +96,10 @@
                             </group>
                             <field name="asterisk_pbx_preview" nolabel="1"/>
                             <separator string="Phones, providers and queues"/>
-                            <field name="asterisk_pbx_diagnostics" nolabel="1"/>
+                            <div class="overflow-auto">
+                                <field name="asterisk_pbx_diagnostics" nolabel="1"
+                                       class="font-monospace" style="white-space: pre"/>
+                            </div>
                         </page>
                     </notebook>
                 </sheet>

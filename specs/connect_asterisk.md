@@ -61,7 +61,8 @@ requires the Asterisk Bearer token and both Asterisk flags on every PBX
 endpoint. External agents keep their existing contract.
 
 1. Preview validates the graph and shows routes without secrets. Apply creates
-   a revision from the drafts. The standard config response then includes
+   a revision from the drafts. Its display name starts with the revision ID
+   for comparison with the active version. The standard config response includes
    **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
 2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
    Its typed JSON contains protocol, revision, record, destinations, trunks,

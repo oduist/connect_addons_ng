@@ -299,6 +299,11 @@ class Revision(models.Model):
     digest = fields.Char(copy=False)
     calendar_ids = fields.Json(groups=ADMIN, copy=False)
 
+    @api.depends('name')
+    def _compute_display_name(self):
+        for rec in self:
+            rec.display_name = f'#{rec.id} · {rec.name}' if rec.id else rec.name
+
     @api.model
     def _publish(self, spec, calendars, name):
         require_admin(self.env)

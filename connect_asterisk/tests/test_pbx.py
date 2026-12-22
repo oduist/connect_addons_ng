@@ -21,6 +21,7 @@ class TestOduistPBX(AsteriskTestCommon):
         self.settings.asterisk_managed = True
         self.settings.action_pbx_apply()
         first = self.settings.asterisk_pbx_revision_id
+        self.assertIn(f'#{first.id} ', first.display_name)
         self.ext.timeout = 9
         self.assertEqual(json.loads(first.snapshot)['destinations'][0]['timeout'], 25)
         self.settings.action_pbx_apply()
