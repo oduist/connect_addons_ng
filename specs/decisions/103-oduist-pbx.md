@@ -168,3 +168,22 @@ environment, in-memory input, fixed demuxers, disabled URL protocols, a
 short deadline and CPU, memory and output limits. A decoding failure leaves
 the active publication intact. No converter is required in Odoo or on an
 existing customer's AMI sidecar.
+
+### Queue operations and callback ownership
+
+Keep routing, announcements, in-call policy and escalation in the published
+dialplan. Runtime agent availability changes separately. Each managed
+heartbeat exchanges structured QueueStatus readings and desired pauses.
+Resolve the queue and member against the last applied publication. Resolve
+the interface again against the PBX's own AMI readings. The HTTP action
+endpoint cannot submit a QueuePause command. Calls and queue timers remain
+local during an Odoo outage.
+
+Connect Admin controls the queue and chooses an optional callback owner
+from its members. Publish that binding and tag the call with the queue
+and revision so replayed AMI events honor the original assignment. Keep
+one open task per queue and normalized caller. Repeated missed calls update
+that task. Only an explicit operator action starts an outbound call, using
+the existing Asterisk click-to-call checks. An answered return visit resolves
+the open request. Operators can read and act only on their own availability
+and assigned tasks. Rules, journal data and aggregate state stay admin-only.

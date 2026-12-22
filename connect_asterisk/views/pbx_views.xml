@@ -52,8 +52,16 @@
                         <field name="member_ids" widget="many2many_tags" options="{'no_create':True}"/>
                         <field name="strategy"/>
                         <field name="ring"/>
+                        <field name="wrap_time"/>
+                        <field name="ring_in_use"/>
                         <field name="music_id"/>
                         <field name="announce"/>
+                        <field name="estimate_wait"/>
+                        <field name="periodic_id"/>
+                        <field name="prompt_interval" invisible="not periodic_id and not prompt_interval"/>
+                        <field name="escalate_after"/>
+                        <field name="escalation_id" invisible="not escalate_after and not escalation_id"/>
+                        <field name="callback_member_id" domain="[('id', 'in', member_ids)]" options="{'no_create':True}"/>
                     </group>
                     <group groups="connect.group_admin" invisible="kind != 'ivr'" string="Menu keys">
                         <field name="ivr_extensions"/>

@@ -11,6 +11,33 @@ dialed number and the caller ID selected by the outbound route. The
 dialplan channel ending in `;2` owns the recording. Keep `/n` to retain
 the Local channel through the call.
 
+## Manage queues
+
+Select **Call queue** under **Extensions**. Set **Wrap-up** to the time an
+operator needs after a conversation (0–3600 seconds). Leave **Ring busy
+phones** off to skip busy devices. For estimated wait announcements select
+hold music, enable position announcements and enable the estimate. An
+estimate depends on the queue's recent answered calls. A periodic prompt
+uses a separate sound and interval (1–3600 seconds).
+
+To escalate an unanswered call, choose a destination and 1–50 ringing
+rounds. A round follows the selected strategy. After each failed round
+the caller re-enters the queue, so their position may change. The total
+timeout still applies. Zero keeps normal queuing. An intermediate inbound
+cascade step follows the next matching rule instead.
+
+For manual callbacks, choose a **Missed call owner** from the members.
+After publication, missed incoming provider calls with a numeric caller
+ID (7–15 digits) create one pending task per queue and number. A new missed
+call increases the count. The next answered incoming call through that
+queue resolves the open request. Clearing the owner disables new tasks
+after publication. Administrators may reassign open tasks.
+
+Check **Queue Availability** and **Queue Callbacks** under **Oduist PBX**.
+The agent reconciles desired pauses on its next heartbeat. A paused
+operator finishes an existing call. Check **Last Seen** if the phone
+status is stale. An Odoo outage leaves local queue routing in place.
+
 ## Approve a mobile fallback
 
 Select an employee under **Extensions**. Enter the mobile number in E.164

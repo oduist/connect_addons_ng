@@ -92,6 +92,8 @@ All new models have the *connect.asterisk.* prefix.
 | trunk | IP or registered PJSIP provider, optional login in From and caller ID in P-Asserted-Identity | None |
 | route | Ordered inbound DID, greeting, timeout and cascade or outbound prefix and length rule | None |
 | revision | Published JSON, SHA-256 digest and calendar references | None |
+| queue.agent | Requested and observed availability per queue, extension and owner | Read own active assignments, change requested status via guarded actions |
+| callback | Assigned request, caller, queue, request count, attempts, last dial and outcome | Read own tasks and use guarded call, complete and cancel actions |
 
 Connect Admin manages these models. Expose no revision or credential fields
 to the directory. Use existing endpoint and user records for physical and
@@ -126,6 +128,21 @@ revisions start with the original defaults. Per-employee `pickup_group`
 sets both PJSIP group fields. Web phone settings and pickup attribution use
 `revision.feature_codes` for the last acknowledged revision. External PBXs
 keep reading the existing settings.
+
+Queues support wrap-up, ring-in-use policy, periodic prompts, estimated
+wait, a bounded number of ringing rounds and an escalation destination.
+Published user destinations bind an Odoo owner to their devices.
+`revision.queue_plan` retains those bindings and the optional callback
+member. Managed heartbeats send `queue_status` from local AMI QueueStatus
+and return `queue_pauses` for the acknowledged revision. Only a static
+PJSIP interface observed on the same queue can be paused via QueuePause.
+No new command is accepted by the HTTP AMI endpoint. A
+`PBX_QUEUE_INFO` VarSet associates calls with the queue and revision.
+Only incoming provider roots can create tasks. A unique nullable
+queue/number key prevents duplicate pending tasks. A human-triggered call
+uses Asterisk click-to-call and a 60-second retry interval. Agent status
+and callback ACLs restrict Connect User to reading their own rows. Each
+action verifies ownership and access before updating the row.
 
 ### Agent protocol version 1
 

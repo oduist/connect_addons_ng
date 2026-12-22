@@ -25,6 +25,16 @@ If you see **Try my approved mobile after my phones**, you can turn it on
 for direct calls. If the mobile also goes unanswered your usual internal
 forward applies. Ask a Connect administrator to change the mobile number.
 
+Under **Queue Availability**, choose **Available**, **Break** or **Sign out**
+for each assigned queue. Wait for the phone status to reflect the change.
+Break and sign-out pause new queue offers. They keep your current call.
+
+Under **Queue Callbacks**, you see your assigned pending requests. Check
+the last request time and the number of missed calls. **Call** rings your
+phone first. Answer to dial the caller. Wait a minute before retrying.
+Choose **Complete** when finished or **Cancel** when no callback is needed.
+Remove the Pending filter to see resolved requests.
+
 Open **Voicemail** to download your messages. A message can arrive after
 the call appears in the journal. **Connect → Calls** shows the call and
 any conversation recording. The channel details show the route and queue

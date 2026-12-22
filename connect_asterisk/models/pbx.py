@@ -104,6 +104,15 @@ class Extension(models.Model):
     choice_ids = fields.One2many('connect.asterisk.choice', 'menu_id', groups=ADMIN)
     timeout = fields.Integer(default=25, required=True, groups=ADMIN)
     ring = fields.Integer(default=15, required=True, groups=ADMIN, string='Agent ring time')
+    wrap_time = fields.Integer(string='Wrap-up (s)', default=0, groups=ADMIN)
+    ring_in_use = fields.Boolean(string='Ring busy phones', groups=ADMIN)
+    estimate_wait = fields.Boolean(string='Announce estimated wait', groups=ADMIN)
+    periodic_id = fields.Many2one(SOUND, string='Periodic prompt', ondelete='restrict', groups=ADMIN)
+    prompt_interval = fields.Integer(string='Prompt interval (s)', default=0, groups=ADMIN)
+    escalate_after = fields.Integer(string='Escalate after rounds', default=0, groups=ADMIN)
+    escalation_id = fields.Many2one(EXT, string='Escalate to', ondelete='restrict', groups=ADMIN)
+    callback_member_id = fields.Many2one(EXT, string='Missed call owner', ondelete='restrict', groups=ADMIN,
+                                          help='Leave blank to disable callback tasks for this queue.')
     announce = fields.Integer(string='Announce position every (s)', default=0, groups=ADMIN,
                               help='Use zero to disable queue position announcements.')
     strategy = fields.Selection([(x, y) for x, y in (
@@ -214,13 +223,24 @@ class Extension(models.Model):
                     raise ValidationError(f'Check PJSIP device {p.name}.')
                 peers.append(dict(login=p.asterisk_sip_user, password=p.asterisk_sip_password,
                                   transport=p.asterisk_sip_transport, options=p._sip_options()))
-            data.update(peers=peers, busy=d.busy_id.number or None, pickup_group=d.pickup_group)
+            data.update(peers=peers, busy=d.busy_id.number or None, pickup_group=d.pickup_group,
+                        owner=d.user_id.user.id or None)
         if d.kind == 'queue':
             if not d.member_ids or any(m.kind != 'user' for m in d.member_ids):
                 raise ValidationError(f'Add employees to queue {d.number}.')
             if d.announce and not d.music_id:
                 raise ValidationError(f'Select music on hold for announcements in queue {d.number}.')
+            if (not 0 <= d.wrap_time <= 3600 or not 0 <= d.prompt_interval <= 3600
+                    or not 0 <= d.escalate_after <= 50 or bool(d.periodic_id) != bool(d.prompt_interval)
+                    or bool(d.escalation_id) != bool(d.escalate_after) or (d.estimate_wait and not d.announce)):
+                raise ValidationError(f'Check wrap-up, prompt interval, wait announcements and escalation on {d.number}.')
+            if d.callback_member_id and (d.callback_member_id not in d.member_ids
+                                         or not d.callback_member_id.user_id.user):
+                raise ValidationError(f'Assign callbacks to a member of queue {d.number} with an Odoo login.')
             data.update(members=sorted(d.member_ids.mapped('number')), ring=d.ring, announce=d.announce,
+                        wrap=d.wrap_time, ring_in_use=d.ring_in_use, estimate=d.estimate_wait,
+                        periodic=d.periodic_id.id or None, frequency=d.prompt_interval, rounds=d.escalate_after,
+                        escalation=d.escalation_id.number or None, callback=d.callback_member_id.number or None,
                         strategy=d.strategy, music=d.music_id.id or None)
         if d.kind in ('user', 'queue'):
             data['unavailable'] = d.unavailable_id.number or None
@@ -400,7 +420,8 @@ class Revision(models.Model):
     @api.model
     def _publish(self, spec, calendars, name):
         require_admin(self.env)
-        version = self.create({'name': name, 'calendar_ids': calendars, 'feature_codes': spec.get('features', {})})
+        version = self.create({'name': name, 'calendar_ids': calendars, 'feature_codes': spec.get('features', {}),
+                               'queue_plan': self._queue_plan(spec)})
         spec['revision'] = version.id
         payload = json.dumps(spec, separators=(',', ':'), sort_keys=True)
         version.write({'snapshot': payload, 'digest': hashlib.sha256(payload.encode()).hexdigest()})
@@ -475,7 +496,7 @@ class Settings(models.Model):
             if number in path or number not in destinations:
                 raise ValidationError('Invalid forwarding path: ' + ' → '.join(path + [number]))
             dest = destinations[number]
-            for ref in [dest.get(key) for key in ('fallback', 'busy', 'unavailable')] + list(
+            for ref in [dest.get(key) for key in ('fallback', 'busy', 'unavailable', 'escalation')] + list(
                     dest.get('choices', {}).values()):
                 validate(ref, path + [number])
             checked.add(number)
@@ -492,7 +513,8 @@ class Settings(models.Model):
                        and (not r.number_id or not route.number_id or r.number_id == route.number_id)
                        for r in routes[index + 1:]):
                 raise ValidationError(f'Add a later matching inbound rule after {route.name}.')
-        audio = extensions.sound_id | extensions.music_id | self.asterisk_pbx_music_id | routes.greeting_id
+        audio = (extensions.sound_id | extensions.music_id | extensions.periodic_id
+                 | self.asterisk_pbx_music_id | routes.greeting_id)
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
                     features=self._pbx_features(extensions),
                     music=self.asterisk_pbx_music_id.id or None,

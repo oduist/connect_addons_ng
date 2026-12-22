@@ -41,6 +41,9 @@ class Channel(models.Model):
     asterisk_transferred_at = fields.Datetime(readonly=True, string='Transferred At')
     asterisk_route = fields.Char(readonly=True, string='PBX Route')
     asterisk_queue_result = fields.Char(readonly=True, string='Queue Result')
+    asterisk_queue_number = fields.Char(readonly=True, groups='connect.group_admin')
+    asterisk_queue_revision = fields.Many2one('connect.asterisk.revision', readonly=True,
+                                               groups='connect.group_admin', ondelete='set null')
     asterisk_queue_at = fields.Datetime(readonly=True, string='Entered Queue')
     asterisk_wait = fields.Integer(readonly=True, string='Queue Wait (s)')
     asterisk_channel = fields.Char(
@@ -355,6 +358,8 @@ class Channel(models.Model):
             self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
+        if channel.sudo().asterisk_queue_number and channel.sudo().asterisk_queue_revision:
+            self.env['connect.asterisk.callback'].sudo()._finish(channel.sudo())
         return channel.id
 
     @api.model
@@ -390,6 +395,17 @@ class Channel(models.Model):
     @api.model
     def _on_ami_var_set(self, event):
         """Track routing and the recording path for this channel."""
+        if (event.get('Variable') == 'PBX_QUEUE_INFO'
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            match = re.fullmatch(r'([1-9][0-9]{0,9})-([0-9]{1,15})', event.get('Value') or '')
+            channel = self._asterisk_get(event.get('Uniqueid'))
+            if not match or not channel or channel.status in CALL_END_STATUSES:
+                return False
+            revision = self.env['connect.asterisk.revision'].sudo().browse(int(match[1])).exists()
+            if not revision or match[2] not in (revision.queue_plan or {}):
+                return False
+            channel.sudo().write({'asterisk_queue_number': match[2], 'asterisk_queue_revision': revision.id})
+            return channel.id
         if (event.get('Variable') in ('PBX_DID', 'PBX_CALLER')
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             number = event.get('Value') or ''

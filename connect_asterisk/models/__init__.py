@@ -13,3 +13,4 @@ from . import trace
 from . import capture
 from . import sip
 from . import features
+from . import queue

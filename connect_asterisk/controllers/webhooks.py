@@ -278,7 +278,9 @@ class AsteriskWebhooksController(http.Controller):
                         'asterisk_pbx_status': str(data.get('status') or '')[:128],
                         'asterisk_pbx_diagnostics': details})
         capture = request.env['connect.asterisk.capture'].sudo()._pending()
-        reply = self._json({'ok': True, 'capture': capture or None})
+        pauses = request.env['connect.asterisk.queue.agent'].sudo()._report(
+            settings, revision, data.get('queue_status'))
+        reply = self._json({'ok': True, 'capture': capture or None, 'queue_pauses': pauses})
         reply.headers['Cache-Control'] = 'no-store'
         return reply
 

@@ -83,6 +83,14 @@ class Destination(Spec):
     sound: Id | None = None
     music: Id | None = None
     announce: Annotated[int, Field(ge=0, le=3600)] = 0
+    wrap: Annotated[int, Field(ge=0, le=3600)] = 0
+    ring_in_use: bool = False
+    estimate: bool = False
+    periodic: Id | None = None
+    frequency: Annotated[int, Field(ge=0, le=3600)] = 0
+    rounds: Annotated[int, Field(ge=0, le=50)] = 0
+    escalation: Number | None = None
+    callback: Number | None = None
     fallback: Number | None = None
     busy: Number | None = None
     unavailable: Number | None = None
@@ -161,6 +169,9 @@ class Snapshot(Spec):
                 raise ValueError('Incomplete IVR')
             if d.kind == 'queue' and not d.members:
                 raise ValueError('Empty queue')
+            if (bool(d.periodic) != bool(d.frequency) or bool(d.rounds) != bool(d.escalation)
+                    or (d.estimate and not d.announce) or (d.callback and d.callback not in d.members)):
+                raise ValueError('Incomplete queue settings')
             if any(m not in plan or plan[m].kind != 'user' for m in d.members):
                 raise ValueError('Invalid member')
             for peer in d.peers:
@@ -168,7 +179,7 @@ class Snapshot(Spec):
                     raise ValueError('Duplicate or reserved peer')
                 peer.options.validate_for(peer.transport)
                 logins.add(peer.login)
-            for key in (d.music, d.sound):
+            for key in (d.music, d.sound, d.periodic):
                 if key and str(key) not in self.media:
                     raise ValueError('Missing audio')
         visited = set()
@@ -179,7 +190,7 @@ class Snapshot(Spec):
             if number in path or number not in plan:
                 raise ValueError('Cyclic or missing destination')
             d = plan[number]
-            for ref in (d.fallback, d.busy, d.unavailable, *d.choices.values()):
+            for ref in (d.fallback, d.busy, d.unavailable, d.escalation, *d.choices.values()):
                 walk(ref, path | {number})
             visited.add(number)
 
@@ -256,14 +267,35 @@ def jump(number):
     return f'Goto(pbx,{number},1)' if number else 'Hangup()'
 
 
-def attempt(d, users, timeout):
+def queue_call(d, limit, once=False):
+    flags = 't' if d.music or d.announce or d.periodic else 'tr'
+    if once:
+        flags += 'n'
+    return f'Queue(q{d.number},{flags}b(pbx-trace^s^1),,,{limit})'
+
+
+def queue_rounds(d):
+    # One Asterisk ringing round per pass. The original total deadline still wins.
+    return [f'[rounds-{d.number}]', 'exten => s,1,Set(PBX_END=$[${EPOCH}+${ARG1}])',
+            'same => n,Set(PBX_ROUNDS=0)', 'same => n(next),Set(PBX_LEFT=$[${PBX_END}-${EPOCH}])',
+            'same => n,GotoIf($[${PBX_LEFT}<=0]?done)',
+            'same => n,' + queue_call(d, '${PBX_LEFT}', once=True),
+            'same => n,GotoIf($["${QUEUESTATUS}"!="TIMEOUT"]?done)',
+            'same => n,Set(PBX_ROUNDS=$[${PBX_ROUNDS}+1])',
+            'same => n,GotoIf($[${PBX_ROUNDS}<' + str(d.rounds) + ']?retry)',
+            'same => n,Set(QUEUESTATUS=ESCALATED)', 'same => n,Goto(done)',
+            'same => n(retry),Wait(0.5)', 'same => n,Goto(next)', 'same => n(done),Return()']
+
+
+def attempt(d, users, timeout, revision, cascade=False):
     n = d.number
     body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
         body += [f'Dial({users[n]},{timeout},tb(pbx-trace^s^1)' + '${PBX_TRANSFER})']
     else:
-        body += ['Answer()', f'Set(PBX_QUEUE={n})',
-                 f'Queue(q{n},{"t" if d.music or d.announce else "tr"}b(pbx-trace^s^1),,,{timeout})',
+        action = (f'Gosub(rounds-{n},s,1({timeout}))'
+                  if d.rounds and not cascade else queue_call(d, timeout))
+        body += [f'Set(PBX_QUEUE_INFO={revision}-{n})', 'Answer()', f'Set(PBX_QUEUE={n})', action,
                  'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})']
     return body
 
@@ -289,23 +321,26 @@ def mobile_attempt(d, rules):
         'Set(DIALSTATUS=${PBX_DESK_STATUS})']
 
 
-def destination(d, users, rules):
+def destination(d, users, snapshot):
     n = d.number
     if d.kind in ('user', 'queue'):
         limit = '${IF($["${PBX_LIMIT}"=""]?' + str(d.timeout) + ':${PBX_LIMIT})}'
-        body = attempt(d, users, limit) + ['Set(PBX_LIMIT=)']
+        body = attempt(d, users, limit, snapshot.revision) + ['Set(PBX_LIMIT=)']
     else:
         body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
         if d.mobile:
-            body += mobile_attempt(d, rules)
+            body += mobile_attempt(d, snapshot.routes)
         for status, target in [('BUSY', d.busy), ('CHANUNAVAIL', d.unavailable)]:
             if target:
                 body.append('ExecIf($["${DIALSTATUS}"="' + status + '"]?' + jump(target) + ')')
         body += ['GotoIf($["${DIALSTATUS}"="ANSWER"]?done)']
     elif d.kind == 'queue':
+        if d.escalation:
+            body += ['ExecIf($["${QUEUESTATUS}"="ESCALATED"]?' + jump(d.escalation) + ')']
         if d.unavailable:
-            body += ['ExecIf($["${QUEUESTATUS}"="JOINEMPTY" | "${QUEUESTATUS}"="LEAVEEMPTY"]?'
+            body += ['ExecIf($["${QUEUESTATUS}"="JOINEMPTY" | "${QUEUESTATUS}"="LEAVEEMPTY"'
+                     ' | "${QUEUESTATUS}"="JOINUNAVAIL" | "${QUEUESTATUS}"="LEAVEUNAVAIL"]?'
                      + jump(d.unavailable) + ')']
     elif d.kind == 'ivr':
         body += ['Answer()', 'Set(TRIES=0)',
@@ -352,7 +387,7 @@ def routes(s, start, users):
             lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,Tb(pbx-trace^s^1)))')
         lines += ['same => n,Hangup()', f'same => n(next{i}),NoOp()']
     lines += ['same => n(blocked),Hangup(21)']
-    lines += inbound_routes(s, start, lambda d, limit: attempt(d, users, limit))
+    lines += inbound_routes(s, start, lambda d, limit: attempt(d, users, limit, s.revision, cascade=True))
     return lines
 
 
@@ -401,21 +436,28 @@ def generate(s, directory):
     if s.music:
         add_music('default', s.music)
     for d in s.destinations:
-        lines += destination(d, users, s.routes)
+        lines += destination(d, users, s)
         if d.kind != 'queue':
             continue
         queue += [f'[q{d.number}]', f'strategy={d.strategy}', f'timeout={d.ring}',
                   'retry=1', 'joinempty=unavailable,invalid,paused',
-                  'leavewhenempty=unavailable,invalid,paused', 'ringinuse=no']
+                  'leavewhenempty=unavailable,invalid,paused', 'timeoutpriority=app',
+                  f'wrapuptime={d.wrap}', 'ringinuse=' + ('yes' if d.ring_in_use else 'no')]
         for m in d.members:
             for device in users[m].split('&'):
                 queue.append(f'member => {device},0,{m}')
         if d.announce:
-            queue += [f'announce-frequency={d.announce}', 'announce-position=yes']
+            queue += [f'announce-frequency={d.announce}', 'announce-position=yes',
+                      'announce-holdtime=' + ('yes' if d.estimate else 'no')]
+        if d.periodic:
+            queue += [f'periodic-announce={ROOT}/sound-{d.periodic}',
+                      f'periodic-announce-frequency={d.frequency}']
         if d.music:
             add_music(f'q{d.number}', d.music)
             queue += [f'musicclass=q{d.number}']
     for d in s.destinations:
+        if d.kind == 'queue' and d.rounds:
+            lines += queue_rounds(d)
         if d.kind == 'ivr':
             # ReadExten resolves prefix overlaps only within this finite menu.
             lines += [f'[menu-{d.number}]'] + [f'exten => {key},1,NoOp()' for key in d.choices]

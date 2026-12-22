@@ -19,6 +19,7 @@ from .audio import InvalidAudio
 from .config import AgentSettings
 from .diagnostics import DiskUsage, peers
 from .features import Features
+from . import queue_status
 from .sip import check_sources
 from .dialplan import Snapshot, generate
 
@@ -74,7 +75,7 @@ def bootstrap(settings):
     (RUN / 'manager-local.conf').write_text(
         '[general]\nenabled=yes\nbindaddr=127.0.0.1\nport=5038\n'
         '[connect-agent]\nsecret=' + settings.ami_password + '\n'
-        'read=call,dialplan,user,agent,system\nwrite=originate,call,reporting\n')
+        'read=call,dialplan,user,agent,system\nwrite=originate,call,reporting,agent\n')
     http = '[general]\nenabled=yes\nbindaddr=0.0.0.0\nbindport=8088\n'
     if (CERT / 'fullchain.pem').is_file():
         http += ('tlsenable=yes\ntlsbindaddr=0.0.0.0:8089\n'
@@ -206,7 +207,7 @@ class Publisher:
             self.warming_until = 0
         return readings
 
-    async def sync(self, odoo, revision):
+    async def sync(self, odoo, revision, ami=None):
         if revision and revision != self.revision and not self.blocked:
             try:
                 data = await odoo.get('/asterisk/api/pbx')
@@ -219,7 +220,9 @@ class Publisher:
                 LOG.error('PBX update failed (%s)', self.status)
         contacts = await asyncio.to_thread(cli, 'contacts')
         registrations = await asyncio.to_thread(cli, 'registrations')
+        queues = await queue_status.observe(ami)
         reply = await odoo.post('/asterisk/webhook/pbx', {
+            'queue_status': queues,
             'revision': self.revision, 'status': self.status,
             'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),
             'media_free_mb': shutil.disk_usage(MAIL).free // (1024 * 1024),
@@ -231,6 +234,8 @@ class Publisher:
             'queues': re.sub(r'\x1b\[[0-9;]*m', '', await asyncio.to_thread(cli, 'members')),
         })
         self.capture.offer(odoo, reply)
+        if isinstance(reply, dict):
+            await queue_status.reconcile(ami, queues, reply.get('queue_pauses'))
 
 
 async def voicemail_worker(odoo):

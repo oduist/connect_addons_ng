@@ -8,6 +8,7 @@
     'data': [
         'security/access_rules.xml',
         'security/pbx.xml',
+        'security/queue.xml',
         'data/ast_templates.xml',
         'views/menu.xml',
         'views/ast_template_views.xml',
@@ -17,6 +18,7 @@
         'views/channel_views.xml',
         'views/settings.xml',
         'views/pbx_views.xml',
+        'views/queue.xml',
         'views/firewall.xml',
         'views/diagnostics.xml',
         'views/trace.xml',
