@@ -17,7 +17,9 @@ class TestCatalog(TransactionCase):
         # Receipt writers use an independent cursor. Keep their changes
         # inside the case's savepoint, including when a request fails.
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
+        if hasattr(self, 'registry_test_mode'):
+            self.enterContext(self.registry_test_mode())
+        elif hasattr(self, 'registry_enter_test_mode'):
             self.registry_enter_test_mode()
         else:
             self.registry.enter_test_mode(self.env.cr)
