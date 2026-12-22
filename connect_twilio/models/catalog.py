@@ -9,7 +9,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .message_content_template import CONTENT_TYPES, approval_values, utc
-from .twilio_api import account_sid, messaging_client, read_pages, reload_form, require_admin, revision, valid_sid
+from .twilio_api import account_sid, messaging_client, read_pages, require_admin, revision, valid_sid
 from .whatsapp import is_phone
 
 ADMIN = 'connect.group_admin'
@@ -280,7 +280,7 @@ class CatalogSettings(models.Model):
         settings = self.search([], limit=1)
         settings.twilio_catalog_scope = scope
         settings.action_twilio_review_catalog()
-        return self.open_settings_form('connect_twilio.connect_settings_form_twilio', 'Twilio settings')
+        return self.open_settings_form('connect_twilio.connect_settings_form_twilio_import', 'Twilio settings')
 
     def action_twilio_review_catalog(self):
         self.ensure_one()
@@ -288,7 +288,7 @@ class CatalogSettings(models.Model):
         plan = Catalog(self)
         digest, report = plan.build()
         super().write(review_values(self, 'twilio_catalog', digest if plan.changes else False, report))
-        return reload_form()
+        return True
 
     def action_twilio_import_catalog(self):
         check_review(self, 'twilio_catalog')
@@ -300,4 +300,4 @@ class CatalogSettings(models.Model):
             plan.apply()
             done = 'Imported into Odoo. No changes in Twilio.\n' + report
             super().write(review_values(self, 'twilio_catalog', False, done))
-        return reload_form()
+        return True

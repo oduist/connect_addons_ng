@@ -51,7 +51,7 @@ class Settings(models.Model):
         if len(rows) > 200:
             lines.append('More than 200 queues. Link other queues by exact SID.')
         self.twilio_queue_inventory = '\n'.join(lines) or 'No queues found.'
-        return reload_form()
+        return True
 
 
 class Queue(models.Model):

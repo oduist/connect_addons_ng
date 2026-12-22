@@ -64,7 +64,7 @@ class MessagingSettings(models.Model):
         if len(rows) > 50:
             lines.append('More results available. Narrow your filters.')
         self.twilio_search_result = '\n'.join(lines) or 'No messages found.'
-        return reload_form()
+        return True
 
     def action_twilio_recover_message(self):
         self.ensure_one()

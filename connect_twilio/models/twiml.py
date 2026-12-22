@@ -482,7 +482,7 @@ class Settings(models.Model):
         if len(found) > 200:
             lines.append('More than 200 results. Filter by exact name or link directly by SID.')
         self.twilio_app_inventory = '\n'.join(lines) or 'No matching applications.'
-        return reload_form()
+        return True
 
     def action_twilio_link_app(self):
         self.ensure_one()

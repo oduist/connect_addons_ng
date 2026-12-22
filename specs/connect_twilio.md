@@ -1279,6 +1279,8 @@ connect_twilio
 See [ADR-110](decisions/110-twilio-account-sync.md). The settings singleton
 has admin-only review fields, signed-off user and timestamp for each of the
 catalog and route actions. `action_twilio_preview()` checks seven first pages.
+Settings reports use a normal form refresh to preserve the active tab.
+The sender shortcut opens a primary inherited view focused on Import.
 `action_twilio_review_catalog()` and `action_twilio_import_catalog()` share
 the ephemeral `Catalog` diff. It loads numbers with caller IDs, external
 verified IDs, WhatsApp senders and Content with approval metadata. Pagination

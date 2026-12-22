@@ -317,7 +317,8 @@ class TestCatalog(TwilioTestCommon):
             with self.assertRaises(AccessError):
                 getattr(self.settings.with_user(self.operator), operation)()
         self.assertFalse(self.api.calls)
-        self.senders.action_sync()
+        action = self.senders.action_sync()
+        self.assertEqual(action['view_id'], self.env.ref('connect_twilio.connect_settings_form_twilio_import').id)
         self.assertEqual(self.settings.twilio_catalog_scope, 'senders')
         self.assertFalse(self.senders.search([('sid', '=', SENDER)]))
         self.assertFalse(self.api.changes)

@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import ADMIN, check_review, review_values
 from .twilio_api import (
-    JsonPayload, account_sid, callback_url, messaging_client, reload_form, request, require_admin,
+    JsonPayload, account_sid, callback_url, messaging_client, request, require_admin,
     revision, valid_sid, verified_callbacks,
 )
 from .whatsapp import is_phone
@@ -228,7 +228,7 @@ class RoutingSettings(models.Model):
         require_admin(self)
         digest, report = RouteChange(self).compare()
         super().write(review_values(self, 'twilio_route', digest, report))
-        return reload_form()
+        return True
 
     def action_twilio_publish_route(self):
         check_review(self, 'twilio_route')
@@ -242,4 +242,4 @@ class RoutingSettings(models.Model):
         change.publish()
         super().write(review_values(self, 'twilio_route', False,
                                     'Submitted to Twilio. Compare again to verify.\n' + report))
-        return reload_form()
+        return True

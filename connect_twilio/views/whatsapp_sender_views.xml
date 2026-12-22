@@ -36,7 +36,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_sync" type="object" string="Review sender import" class="btn btn-secondary"/>
+                    <button name="action_sync" type="object" string="Review sender import" groups="connect.group_admin" class="btn btn-secondary"/>
                 </header>
                 <sheet>
                     <group>

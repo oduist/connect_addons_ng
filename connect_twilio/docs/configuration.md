@@ -70,7 +70,9 @@ separately. Browser phones still require an API key pair.
 
 1. Open **Twilio → Settings → Import** and select numbers with their DID
    caller IDs, external verified caller IDs, WhatsApp senders, templates
-   or all four. Click **Preview import**.
+   or all four. Click **Preview import**. The report appears below the
+   controls. **Review sender import** on a WhatsApp sender opens the same
+   tab with the sender scope selected.
 2. Review **Add** and **Update**. **Keep local** means an object was absent
    from the remote list. Check conflicts and ignored records separately.
    Connect keeps your routes, local labels, defaults and template text.

@@ -244,6 +244,18 @@
         </field>
     </record>
 
+    <record id="connect_settings_form_twilio_import" model="ir.ui.view">
+        <field name="name">connect.settings.form.twilio.import</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="connect_settings_form_twilio"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='twilio_catalog']" position="attributes">
+                <attribute name="autofocus">autofocus</attribute>
+            </xpath>
+        </field>
+    </record>
+
     <record model="ir.actions.server" id="twilio_settings_action">
         <field name="type">ir.actions.server</field>
         <field name="name">Twilio Settings</field>
