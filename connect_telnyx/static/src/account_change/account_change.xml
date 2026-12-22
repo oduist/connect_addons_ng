@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.AccountChange">
+        <Dialog title.translate="Change Telnyx Account" size="'md'">
+            <t t-set="p" t-value="state.preview"/>
+            <t t-if="state.result">
+                <h4>Telnyx account updated</h4>
+                <p>Connected to <strong t-esc="p.target"/>.</p>
+                <p t-if="!p.numbers.length">This account has no phone numbers. Add a number in Telnyx and sync again before setting up number routing.</p>
+                <p t-if="p.switching">Auto Sync is off. Configure domains, phones and routing for the new account before enabling it again.</p>
+                <div t-if="state.result.warnings.length" class="alert alert-warning">
+                    Review these items in Telnyx Settings
+                    <ul class="mb-0">
+                        <li t-foreach="state.result.warnings" t-as="warning" t-key="warning" t-esc="warning"/>
+                    </ul>
+                </div>
+                <p>Confirm the public key by checking the next signed Telnyx webhook.</p>
+            </t>
+            <t t-elif="!p">
+                <p>Enter the keys from Telnyx Mission Control. Testing the connection leaves your current account unchanged.</p>
+                <label for="telnyx_candidate_key" class="form-label">API Key</label>
+                <input id="telnyx_candidate_key" class="form-control mb-3" type="password"
+                       autocomplete="new-password" t-model="state.key" t-att-disabled="state.busy"/>
+                <label for="telnyx_candidate_public" class="form-label">Public Key</label>
+                <input id="telnyx_candidate_public" class="form-control mb-2" type="text"
+                       autocomplete="off" spellcheck="false" t-model="state.publicKey" t-att-disabled="state.busy"/>
+            </t>
+            <t t-else="">
+                <div class="alert alert-success">API access verified. Public key format is valid. Webhook verification is pending.</div>
+                <dl class="row mb-2">
+                    <dt class="col-4">Current account</dt><dd class="col-8 text-break" t-esc="p.current || 'Unknown'"/>
+                    <dt class="col-4">Verified account</dt><dd class="col-8 text-break" t-esc="p.target"/>
+                    <dt class="col-4">Phone numbers</dt><dd class="col-8" t-esc="p.numbers.length"/>
+                </dl>
+                <p>Confirming authorizes <strong t-esc="p.plan.database"/> at <strong t-esc="p.plan.url"/>
+                    to apply these routes. A new authorization disables automatic sync and paid operations.</p>
+                <details open="open">
+                    <summary>Review changes in Telnyx</summary>
+                    <ul class="text-break">
+                        <li t-foreach="p.plan.services" t-as="item" t-key="item_index">
+                            <strong t-esc="item.name"/> — <t t-esc="item.before || 'New'"/> → <t t-esc="item.after"/>
+                            <div t-if="item.next_status">Status callback — <t t-esc="item.status || 'New'"/> → <t t-esc="item.next_status"/></div>
+                        </li>
+                        <li t-foreach="p.plan.rows" t-as="row" t-key="row_index">
+                            <strong t-esc="row.phone"/> — <t t-esc="row.action"/>
+                            <t t-if="row.after"> · Voice <t t-esc="row.before || 'None'"/> → <t t-esc="row.after"/>
+                                · Messaging <t t-esc="row.profile || 'None'"/> → <t t-esc="row.next_profile || 'None'"/></t>
+                        </li>
+                    </ul>
+                    <p t-if="p.plan.domains.length">Domains to sync — <t t-esc="p.plan.domains.join(', ')"/></p>
+                    <p t-if="p.plan.assistants.length">Assistants to sync — <t t-esc="p.plan.assistants.join(', ')"/></p>
+                </details>
+                <div t-if="!p.switching and p.missing.length" class="alert alert-warning text-break">
+                    These numbers will be archived because they are missing from the account.
+                    <strong t-esc="p.missing.join(', ')"/>
+                </div>
+                <t t-if="p.switching">
+                    <p t-if="p.stale_setup" class="alert alert-warning">
+                        The saved voice profile is missing and no saved numbers or routing apps match this account.
+                        Confirm below to reset the old setup even though the account ID matches.
+                    </p>
+                    <div class="alert alert-danger">
+                        <strong>This permanently erases the old Telnyx setup in Odoo.</strong>
+                        <p class="mt-1 mb-1">
+                            <t t-esc="p.erase.number"/> numbers, <t t-esc="p.erase.domain"/> domains,
+                            <t t-esc="p.erase.exten"/> extensions, <t t-esc="p.erase.callflow"/> call flows
+                            and <t t-esc="p.erase.ai_assistant"/> AI assistants will be removed.
+                        </p>
+                        This also clears user assignments, phone credentials, caller IDs, profiles,
+                        messaging rules, senders, templates and custom TeXML apps. Even matching numbers lose their routes.
+                    </div>
+                    <p>Odoo keeps users, communication history and audio already saved here. No audio is downloaded or deleted from Telnyx.</p>
+                    <p t-if="p.recordings || p.voicemails" class="alert alert-warning">
+                        Playback in Odoo will stop for audio stored only on the old account.
+                        Affected recordings: <t t-esc="p.recordings"/>. Affected voicemails: <t t-esc="p.voicemails"/>.
+                    </p>
+                    <p>Odoo will sync the new account once. Auto Sync will stay off.</p>
+                    <div class="form-check">
+                        <input id="telnyx_confirm_erase" class="form-check-input" type="checkbox"
+                               t-model="state.confirmed" t-att-disabled="state.busy"/>
+                        <label class="form-check-label" for="telnyx_confirm_erase">
+                            <strong>Are you sure?</strong> I understand that the old Telnyx setup will be erased from Odoo.
+                        </label>
+                    </div>
+                </t>
+                <p t-elif="p.missing_profile">Odoo will update the keys and replace the missing voice profile. Your routing setup will be kept.</p>
+                <p t-else="">Same account detected. Odoo will update the keys and sync without resetting profiles or credentials.</p>
+            </t>
+            <div t-if="state.error" role="alert" class="alert alert-danger mt-3 mb-0" t-esc="state.error"/>
+            <t t-set-slot="footer">
+                <button t-if="state.result" class="btn btn-primary" t-on-click="finish">Done</button>
+                <t t-else="">
+                    <button class="btn btn-primary" t-on-click="submit"
+                            t-att-disabled="state.busy || !state.key.trim() || !state.publicKey.trim() || (state.preview and state.preview.switching and !state.confirmed)">
+                        <t t-if="state.busy"><i class="fa fa-spinner fa-spin me-1"/>Working…</t>
+                        <t t-elif="!state.preview">Test Connection</t>
+                        <t t-elif="state.preview.switching">Switch and Sync</t>
+                        <t t-else="">Update Keys and Sync</t>
+                    </button>
+                    <button t-if="state.preview" class="btn btn-secondary" t-on-click="back" t-att-disabled="state.busy">Back</button>
+                    <button class="btn btn-secondary" t-on-click="props.close" t-att-disabled="state.busy">Cancel</button>
+                </t>
+            </t>
+        </Dialog>
+    </t>
+</templates>

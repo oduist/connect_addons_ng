@@ -302,7 +302,9 @@ Order: `create_date DESC`
 | `action_retry()` | Provider dispatch for failed messages. Selected adapters call the chained `_check_retry_provider(provider)` on the batch before sending. Core enforces ledger read access. |
 
 `composer_numbers` resolves the selected provider and reads its numbers
-through the caller's ORM permissions. `composer_recipient` formats the
+through the caller's ORM permissions. The 8x8 composer adds the default
+alphanumeric sender only for 8x8 users with number access.
+`composer_recipient` formats the
 editable number in the source record's country and does not restore a
 cleared single recipient. `_check_composer_provider` validates the chosen
 sender again at submission. The form and delivery remain in each adapter.

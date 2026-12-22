@@ -78,6 +78,20 @@ product offers use `check_message_destination` to validate returned addresses.
 
 ## Models (connect_telnyx/models/)
 
+### Account changes
+
+The administrator account wizard previews the candidate credentials using
+the same paginated inventory and installation review as account sync.
+Its signed five-minute preview binds the candidate keys, account, routes
+and local reset counts. Confirmation rechecks them under lock. A switch
+clears local mappings, retains communication history and local audio,
+and reauthorizes the reviewed installation (ADR-032).
+
+Assistant creation, updates and voice retries set
+`telephony_settings.default_texml_app_id` to the Number Calls application.
+Account sync repairs that application before publishing assistants, including
+when the number inventory is empty.
+
 ### ai_assistant.py — `connect.telnyx.ai_assistant`
 
 Manages Telnyx Voice AI Assistants through the v2 API. Odoo is authoritative:

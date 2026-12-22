@@ -26,6 +26,26 @@ To disable the key on the provider account, revoke it in the Telnyx portal.
 | **Public Key** | The Ed25519 public key from the Telnyx Portal (**Account → API Keys**). Not secret; required to verify webhook signatures. |
 | **Account SID** | The TeXML Account SID (your Telnyx account ID). Required for click-to-call and filled in by the account sync. |
 
+### Change Telnyx Account
+
+Open **Change Telnyx Account** and enter the new API and public keys.
+**Test Connection** verifies the account, checks the public key format and
+shows the phone numbers, applications and routes. Check the database and
+webhook addresses before authorizing the sync. The review expires after
+five minutes. The next signed webhook verifies the public key.
+
+For a key rotation, **Update Keys and Sync** keeps the routing setup. For a
+different account or stale settings with no matching numbers or applications,
+review the counts and check **Are you sure?** before **Switch and Sync**.
+This clears old routing and credentials in Odoo and leaves the old Telnyx
+account untouched. Odoo keeps calls, messages, voicemails, summaries and
+saved audio. Audio stored only on the old account stops playing in Odoo.
+Reauthorization turns off automatic sync and paid operations.
+
+Assistants reuse the **Number Calls** application and its outbound profile.
+**Review and sync account** restores a missing application even on accounts
+without numbers. This avoids a second profile request (Telnyx error 10039).
+
 ### Outbound destinations
 
 Telnyx only places calls to the countries whitelisted on the account's
