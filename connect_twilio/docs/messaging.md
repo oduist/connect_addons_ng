@@ -57,7 +57,7 @@ Assign a sender to a user via the **WhatsApp Sender** field on the user form
 
 ### WhatsApp content templates
 
-Manage under **Connect ▸ Twilio ▸ Messages ▸ WhatsApp Templates**
+Manage under **Connect ▸ Twilio ▸ Messages ▸ Content Templates**
 (`connect.message_content_template`). For existing templates choose
 **Settings → Import → Content templates**. Import refreshes approval metadata
 and leaves local content and drafts in place. Activate the corresponding
@@ -67,7 +67,9 @@ Save a local draft, then use **Create in Twilio**. For business-initiated
 messages use **Submit for approval** and refresh the approval status.
 In-session contact and voice permission requests only need creation.
 Editing the content of a rejected or unsubmitted template starts a new
-draft and keeps the original in Twilio. Removing a local row leaves
+draft and keeps the original in Twilio. See [Content templates](admin/content.md)
+for rich messages, search, optional draft replacement and Max Pricing.
+Removing a local row leaves
 Twilio unchanged. Removing content in Twilio requires the remote removal
 option and explicit confirmation. Connect checks the account and Content SID
 again before approval submission or deletion. Check any use outside Odoo first.

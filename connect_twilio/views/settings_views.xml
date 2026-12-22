@@ -81,6 +81,30 @@
                             </group>
                             <field name="twilio_catalog_preview" nolabel="1" invisible="not twilio_catalog_preview"/>
                         </page>
+                        <page string="Content" name="twilio_content" groups="connect.group_admin">
+                            <group>
+                                <group string="Find templates">
+                                    <field name="twilio_content_source"/>
+                                    <field name="twilio_content_name" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <field name="twilio_content_language" placeholder="en" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <field name="twilio_content_type" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <button name="action_twilio_find_content" type="object" string="Find Content"
+                                            class="btn-primary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        Search is read-only. To bring templates into Odoo use the Import tab.
+                                    </div>
+                                </group>
+                                <group string="Changes in Twilio">
+                                    <field name="twilio_allow_content_updates"/>
+                                    <field name="twilio_allow_max_pricing"/>
+                                    <div colspan="2" class="text-muted">
+                                        Max Pricing can affect the price of future marketing messages.
+                                        Enable only for an enrolled WhatsApp Business Account.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_content_matches" nolabel="1" invisible="not twilio_content_matches"/>
+                        </page>
                         <page string="Routing" name="twilio_routing" groups="connect.group_admin">
                             <group>
                                 <group string="Compare one route">

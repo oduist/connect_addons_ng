@@ -12,6 +12,7 @@ nav:
   - Conference Routing: admin/conferences.md
   - Messaging (SMS & WhatsApp): messaging.md
   - Messaging Services: admin/messaging-services.md
+  - Content Templates: admin/content.md
   - Webhooks & Security: webhooks-security.md
   - S3 Recording Storage: s3-recording-storage.md
   - S3 Storage Setup: s3-recording-storage-setup.md

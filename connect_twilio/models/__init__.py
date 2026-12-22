@@ -31,6 +31,7 @@ from . import conference_controls
 from . import conference_routes
 from . import conference_recording
 from . import catalog
+from . import content_admin
 from . import routing
 from . import messaging_service
 from . import messaging_sender

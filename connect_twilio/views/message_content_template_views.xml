@@ -2,13 +2,13 @@
 <odoo>
 
     <record id="action_connect_message_content_template" model="ir.actions.act_window">
-        <field name="name">WhatsApp Templates</field>
+        <field name="name">Content Templates</field>
         <field name="res_model">connect.message_content_template</field>
         <field name="view_mode">list,form</field>
     </record>
 
     <menuitem id="menu_connect_message_content_template"
-              name="WhatsApp Templates"
+              name="Content Templates"
               action="action_connect_message_content_template"
               sequence="40"
               parent="menu_twilio_messages"
@@ -91,6 +91,8 @@
                             <field name="model_id" string="Model"/>
                             <field name="sender_id"/>
                             <field name="language" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
+                            <field name="twilio_language_tag" placeholder="Use the language default"
+                                   readonly="status not in ['unsubmitted','rejected']"/>
                             <field name="content_type" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
                             <field name="category" readonly="not ((status == 'unsubmitted' or status == 'rejected') or (status == 'approved' and allow_category_change))"/>
                             <field name="variables" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
@@ -109,6 +111,50 @@
                             <field name="date_created"/>
                             <field name="date_updated"/>
                         </group>
+                    </group>
+                    <group string="Rich content" groups="connect.group_admin">
+                        <group>
+                            <field name="twilio_details" placeholder='{"title": "Order ready"}'
+                                   readonly="status not in ['unsubmitted','rejected']"/>
+                            <div colspan="2" class="text-muted">
+                                Use Body and Actions above. Enter the other properties of the selected type here.
+                            </div>
+                        </group>
+                        <group>
+                            <field name="twilio_alternatives" placeholder='{"twilio/text": {"body": "Order ready"}}'
+                                   readonly="status not in ['unsubmitted','rejected']"/>
+                            <div colspan="2" class="text-muted">
+                                Enter additional representations for the same Content SID, including the fallback
+                                text for an RCS card. They share the language and variables.
+                            </div>
+                        </group>
+                    </group>
+                    <group string="Update the original draft" groups="connect.group_admin"
+                           invisible="sid or not twilio_previous_sid">
+                        <field name="twilio_previous_sid"/>
+                        <div colspan="2" class="text-muted">
+                            Create in Twilio makes a new template. To replace the existing unsubmitted
+                            template under the same SID, review the replacement below.
+                        </div>
+                        <button name="action_twilio_review_content" type="object" string="Review Replacement"
+                                class="btn-secondary" colspan="2"/>
+                    </group>
+                    <group string="WhatsApp Max Pricing" groups="connect.group_admin"
+                           invisible="not sid or category != 'MARKETING' or status not in ['received','pending','approved']">
+                        <field name="twilio_bid_amount"/>
+                        <div colspan="2" class="text-muted">
+                            Enter the smallest unit of your WhatsApp Business Account currency per 1,000 deliveries.
+                        </div>
+                        <button name="action_twilio_review_content" type="object" string="Review Bid"
+                                class="btn-secondary" colspan="2" invisible="not twilio_bid_amount"/>
+                    </group>
+                    <group groups="connect.group_admin">
+                        <field name="twilio_content_revision" invisible="1"/>
+                        <field name="twilio_content_preview" nolabel="1" colspan="2" invisible="not twilio_content_preview"/>
+                        <button name="action_twilio_apply_content" type="object" string="Apply Reviewed Change"
+                                class="btn-primary" invisible="not twilio_content_revision"
+                                context="{'twilio_review_revision': twilio_content_revision}"
+                                confirm="Apply this change in Twilio for all applications using this Content SID?"/>
                     </group>
                 </sheet>
             </form>

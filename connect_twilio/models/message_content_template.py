@@ -6,6 +6,7 @@ from datetime import timezone
 from odoo import models, fields, api
 from odoo.exceptions import UserError, ValidationError
 
+from .content_types import CONSENT, CONTENT_TYPES, parsed, representations
 from .twilio_api import JsonPayload, account_sid, messaging_client, request, require_admin, valid_sid
 
 
@@ -31,22 +32,6 @@ def approval_values(whatsapp):
     }
 
 
-CONTENT_TYPES = [
-    ('twilio/text', 'twilio/text'),
-    ('twilio/media', 'twilio/media'),
-    ('twilio/location', 'twilio/location'),
-    ('twilio/list-picker', 'twilio/list-picker'),
-    ('twilio/call-to-action', 'twilio/call-to-action'),
-    ('twilio/quick-reply', 'twilio/quick-reply'),
-    ('twilio/card', 'twilio/card'),
-    ('twilio/carousel', 'twilio/carousel'),
-    ('twilio/catalog', 'twilio/catalog'),
-    ('twilio/pay', 'twilio/pay'),
-    ('twilio/flows', 'twilio/flows'),
-    ('whatsapp/authentication', 'whatsapp/authentication'),
-    ('whatsapp/card', 'whatsapp/card'),
-]
-
 WHATSAPP_STATUSES = [
     ('missing', 'Missing'),
     ('unsubmitted', 'Unsubmitted'),
@@ -67,7 +52,7 @@ WHATSAPP_CATEGORIES = [
 
 class ConnectMessageContentTemplate(models.Model):
     _name = 'connect.message_content_template'
-    _description = 'WhatsApp Content Template (Twilio Content API)'
+    _description = 'Twilio Content Template'
     _rec_name = 'friendly_name'
     _order = 'create_date desc'
 
@@ -81,6 +66,11 @@ class ConnectMessageContentTemplate(models.Model):
     content_type = fields.Selection(selection=CONTENT_TYPES, required=True)
     body = fields.Text(string='Body')
     actions = fields.Text(string='Actions (JSON)')
+    twilio_details = fields.Text('Type properties (JSON)', groups='connect.group_admin')
+    twilio_alternatives = fields.Text('Other representations (JSON)', groups='connect.group_admin')
+    twilio_language_tag = fields.Char('Content language code')
+    twilio_previous_sid = fields.Char('Previous draft SID', copy=False, readonly=True, groups='connect.group_admin')
+    twilio_previous_account = fields.Char(copy=False, readonly=True, groups='connect.group_admin')
     is_call_request = fields.Boolean(compute='_compute_call_request', store=True)
     is_contact_request = fields.Boolean(compute='_compute_call_request', store=True)
     # Twilio returned fields
@@ -109,6 +99,43 @@ class ConnectMessageContentTemplate(models.Model):
                     and isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict) else None)
             rec.is_call_request = kind == 'VOICE_CALL_REQUEST'
             rec.is_contact_request = kind == 'REQUEST_CONTACT_INFO'
+
+    @api.constrains('twilio_details', 'twilio_alternatives', 'content_type', 'actions')
+    def _check_type_json(self):
+        for rec in self:
+            parsed(rec.twilio_details, 'Type properties')
+            others = parsed(rec.twilio_alternatives, 'Other representations')
+            if others and (rec.content_type == 'whatsapp/authentication' or rec.is_contact_request
+                           or rec.is_call_request or 'whatsapp/authentication' in others):
+                raise ValidationError('Use consent and authentication without other representations.')
+            for name, value in others.items():
+                if name == rec.content_type or not isinstance(value, dict):
+                    raise ValidationError('Use one JSON object per additional content type.')
+                for action in parsed(json.dumps(value.get('actions') or []), 'Actions', list):
+                    if not isinstance(action, dict) or str(action.get('type')) in CONSENT:
+                        raise ValidationError('Use a contact or permission request as the sole content type.')
+
+    def _preview_body(self):
+        self.ensure_one()
+        self.check_access('read')
+        if self.body:
+            return self.body
+        # The operator needs the card title, never the complete action or payment data.
+        details = parsed(self.sudo().twilio_details, 'Type properties')
+        return details.get('title') or details.get('label') or self.friendly_name
+
+    def _content_payload(self):
+        self.ensure_one()
+        require_admin(self)
+        lang = (self.language.code or 'en').split('_')[0]
+        tag = self.twilio_language_tag or lang
+        if not re.fullmatch(r'[a-zA-Z]{2,3}(?:[-_][a-zA-Z0-9]{2,8})*', tag) or re.split('[-_]', tag)[0] != lang:
+            raise ValidationError('Choose a matching language code, for example en or pt_BR.')
+        variables = parsed(self.variables, 'Variables')
+        if any(not key.strip() or not isinstance(value, str) for key, value in variables.items()):
+            raise ValidationError('Use nonempty keys and text values for the sample variables.')
+        return JsonPayload(friendly_name=self.friendly_name, language=tag,
+                           variables=variables, types=representations(self))
 
     @api.constrains('variables')
     def _check_variables_json(self):
@@ -184,17 +211,14 @@ class ConnectMessageContentTemplate(models.Model):
             raise ValidationError('This template is already linked to Twilio.')
         account = account_sid(self.env)
         client = messaging_client(self.env['connect.settings'])
-        content = {'body': self.body or ''}
-        if self.actions:
-            content['actions'] = json.loads(self.actions)
-        payload = JsonPayload(friendly_name=self.friendly_name, language=(self.language.code or 'en').split('_')[0],
-                              variables=json.loads(self.variables or '{}'), types={self.content_type: content})
+        payload = self._content_payload()
         row = request('creating Content', client.content.v1.contents.create, content_create_request=payload)
         if row.account_sid != account or not valid_sid(row.sid, 'HX'):
             raise UserError('Could not confirm the new Content SID. Review the catalog before retrying.')
         self.write({'sid': row.sid, 'twilio_account_sid': account, 'date_created': utc(row.date_created),
                     'date_updated': utc(row.date_updated), 'status': 'unsubmitted', 'rejection_reason': False,
-                    'approval_create_link': False, 'approval_fetch': False})
+                    'approval_create_link': False, 'approval_fetch': False,
+                    'twilio_previous_sid': False, 'twilio_previous_account': False})
         return True
 
     def _find_lang_by_code(self, code):
@@ -256,7 +280,8 @@ class ConnectMessageContentTemplate(models.Model):
             return super().write(vals)
         # Prevent changing content unless status is unsubmitted or rejected.
         # Exception: allow changing 'category' when status is 'approved' AND allow_category_change is True.
-        content_fields = {'friendly_name', 'language', 'variables', 'content_type', 'body', 'actions', 'category'}
+        content_fields = {'friendly_name', 'language', 'variables', 'content_type', 'body', 'actions', 'category',
+                          'twilio_details', 'twilio_alternatives', 'twilio_language_tag'}
         if any(f in vals for f in content_fields):
             for rec in self:
                 # Non-category fields are always restricted to unsubmitted/rejected
@@ -272,10 +297,11 @@ class ConnectMessageContentTemplate(models.Model):
                     raise ValidationError('Category can be modified only when status is Unsubmitted/Rejected or when Approved with Allow Category Change.')
         result = super().write(vals)
         if (content_fields - {'category'}).intersection(vals) and 'sid' not in vals:
-            # Twilio content is immutable. Keep the remote draft intact
-            # and submit a fresh content resource for the edited version.
+            # Default to a new SID. Only a separate, reviewed operation can replace an unsubmitted original.
             for rec in self.filtered(lambda r: r.sid and r.status in ('unsubmitted', 'rejected')):
+                original = rec.status == 'unsubmitted' and rec.twilio_account_sid
                 rec.with_context(skip_check=True).write({
+                    'twilio_previous_sid': rec.sid if original else False, 'twilio_previous_account': original,
                     'sid': False, 'twilio_account_sid': False, 'status': 'unsubmitted', 'rejection_reason': False,
                     'date_created': False, 'date_updated': False, 'approval_create_link': False, 'approval_fetch': False,
                 })

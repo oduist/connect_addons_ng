@@ -1412,3 +1412,22 @@ the original body through the same signature path as Voice SDK messages.
 The existing event claim stores a separate status per event type, with
 link_time. Reconciliation checks the account, message, service and both
 addresses without advancing delivery status or confirming Feedback.
+
+### Content representations and approvals
+
+`connect.message_content_template` keeps the existing body and actions.
+`twilio_details` and `twilio_alternatives` are admin-only JSON text and
+`twilio_language_tag` preserves the imported tag. The v1 import keeps
+the richest supported primary representation, including session buttons,
+and the other variants. `models/content_types.py` validates publication
+for 15 schema types. The operator preview exposes a display title without
+providing raw type properties. Separate v1 inventory and legacy lookup,
+plus filtered v2 reads with or without approvals, leave the catalog alone.
+
+Edits detach the original. For an account-bound unsubmitted template the
+previous SID can be used in a reviewed PUT. A separate opt-in PATCH changes
+the marketing bid on an enrolled account. `models/content_admin.py`
+scopes both operations to the active account and reviewer, locks the row,
+checks the displayed revision within 15 minutes, fetches the resource and
+approval again and compares the response. The two switches are off by
+default. See [ADR-112](decisions/112-twilio-content.md).

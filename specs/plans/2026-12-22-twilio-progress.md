@@ -123,3 +123,20 @@ WhatsApp и проверки доступа используются локал�
 `tests/test_link_domain.py` и `tests/test_webhook_signature.py`.
 Для сетевой приёмки нужны выделенный домен, DNS, активная функция
 Link Shortening и проверка формата подписи на этом аккаунте.
+
+## M3 · Content · 19.0.2.19.0
+
+В коде есть обращения для 12 операций Content. Для одинаковых имён
+в v1 и v2 учитываем и спецификацию, и operationId.
+
+| Операции | Сценарий | Проверки |
+|---|---|---|
+| v1 ListContent, ListContentAndApprovals, ListLegacyContent | Инвентаризация, импорт, сопоставление прежних имён | `test_catalog.py`, `test_content.py` |
+| v2 ListContent, ListContentAndApprovals | Поиск по имени, языку и типу с согласованием или без | `test_content.py` |
+| v1 FetchContent, CreateContent, UpdateContent, DeleteContent | Публикация, замена без смены SID до подачи на согласование, удаление | `test_content.py`, `test_catalog.py` |
+| v1 CreateApprovalCreate, FetchApprovalFetch, UpdateApprovalCreate | Заявка, статус и отдельное изменение ставки Max Pricing | `test_catalog.py`, `test_content.py` |
+
+Для 15 типов из схемы есть положительная и отрицательная пробы структуры.
+Доступность каждого типа, доставка и списания требуют отдельной сетевой
+приёмки. Ставки по умолчанию выключены. Подробнее в
+[ADR-112](../decisions/112-twilio-content.md).

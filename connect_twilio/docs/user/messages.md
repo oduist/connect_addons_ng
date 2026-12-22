@@ -102,3 +102,10 @@ allow the original link if shortening fails. If click reporting is routed to
 Connect, **First link preview** records an automatic preview and **First
 link click** records a click. Neither is proof of a purchase or another
 business action. Record that separately through Feedback.
+
+## Template previews
+
+For a WhatsApp template the preview shows the primary text or card title.
+Check the sample variables and replace them with the intended values before
+sending. The recipient's app renders the actual buttons and media. Ask an
+administrator to check the template if the preview looks incomplete.
