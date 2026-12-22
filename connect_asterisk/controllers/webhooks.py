@@ -240,7 +240,7 @@ class AsteriskWebhooksController(http.Controller):
         response.headers['Cache-Control'] = 'no-store'
         return response
 
-    @http.route('/asterisk/webhook/pbx', type='http', auth='none', methods=['POST'], csrf=False)
+    @http.route('/asterisk/webhook/pbx', type='http', auth='none', methods=['POST'], csrf=False, readonly=False)
     def pbx_status(self):
         settings = self._managed()
         if not settings:

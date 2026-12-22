@@ -30,8 +30,8 @@ class TestDiagnostics(TransactionCase):
         self.settings.write(self.settings._pbx_health(self.sample))
 
     def test_loss_recovery_and_sampling(self):
-        admin = new_test_user(self.env, login='health-admin', groups='connect.group_admin')
-        employee = new_test_user(self.env, login='health-staff', groups='connect.group_user')
+        admin = new_test_user(self.env, login='health-admin', groups='base.group_user,connect.group_admin')
+        employee = new_test_user(self.env, login='health-staff', groups='base.group_user,connect.group_user')
         with patch.object(type(self.env['bus.bus']), '_sendone') as send:
             self.report()
             self.report()
@@ -67,7 +67,7 @@ class TestDiagnostics(TransactionCase):
         self.report()
         for malformed in (['bad'], [{'peer': '201', 'state': 'registered', 'latency_ms': float('nan')}],
                           [self.sample['peers'][0]] * 2):
-            with self.assertRaises((ValueError, KeyError)):
+            with self.assertRaises(ValueError):
                 self.settings._pbx_health(dict(self.sample, peers=malformed))
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.settings.asterisk_low_space = 0
