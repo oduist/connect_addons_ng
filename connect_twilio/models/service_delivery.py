@@ -28,6 +28,12 @@ def sender_address(value, whatsapp):
 class ServiceSelection(models.Model):
     _inherit = 'connect.settings'
 
+    twilio_service_company = fields.Many2one('res.company', compute='_compute_service_company', groups=ADMIN)
+
+    @api.depends_context('company')
+    def _compute_service_company(self):
+        self.twilio_service_company = self.env.company
+
     twilio_sms_service_id = fields.Many2one(SERVICE, 'SMS and MMS service', company_dependent=True,
                                             groups=ADMIN, ondelete='restrict', copy=False)
     twilio_sms_policy = fields.Selection(SMS_POLICIES, 'Sender selection', default='pool',
@@ -128,6 +134,15 @@ class ServiceReceipt(models.Model):
                                              ('schedule', 'Scheduling service')],
                                              string='Sender selection', readonly=True, copy=False)
     twilio_actual_sender = fields.Char('Confirmed sender', readonly=True, copy=False)
+
+    @api.depends('from_number', 'create_date', 'message_type', 'twilio_sender_policy',
+                 'twilio_actual_sender', 'twilio_service_name', 'status')
+    def _compute_name(self):
+        super()._compute_name()
+        for rec in self:
+            if rec.twilio_sender_policy == 'pool' and not rec.twilio_actual_sender:
+                rec.name = '%s via %s · %s' % ((rec.message_type or 'SMS').upper(),
+                                              rec.twilio_service_name or 'Messaging Service', rec.status)
 
     def _service_identity(self, service_sid, source, destination, *, signed=False):
         """Approve one sender binding for a known outgoing receipt."""

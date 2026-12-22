@@ -111,7 +111,7 @@ class MessagingSender(models.Model):
 class ServicePool(models.Model):
     _inherit = SERVICE
 
-    pool_filter = fields.Selection(KINDS, 'Read only', copy=False)
+    pool_filter = fields.Selection(KINDS, 'Sender type to read', copy=False)
     add_kind = fields.Selection(KINDS, 'Sender type', default='phone', copy=False)
     add_sid = fields.Char('Sender SID', copy=False)
     add_alpha = fields.Char('Sender text', size=11, copy=False)

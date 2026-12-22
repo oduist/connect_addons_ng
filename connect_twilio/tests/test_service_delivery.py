@@ -195,3 +195,25 @@ class TestServiceDelivery(ServiceCommon):
         with self.assertRaises(UserError):
             self.service.action_review_service()
         self.assertFalse(self.api.changes)
+
+    def test_sender_on_second_early_callback_is_retained(self):
+        def simulate(row):
+            self.receipt(row['sid'], From='')
+            self.receipt(row['sid'], From=PHONE)
+        self.api.on_send = simulate
+        msg = self.send()
+        self.assertIn('via Customer care', msg.name)
+        self.events._reconcile()
+        self.assertEqual(msg.twilio_actual_sender, PHONE)
+        self.assertEqual(msg.status, 'delivered')
+        self.assertEqual(self.events.search_count([('message_sid', '=', msg.message_sid)]), 1)
+
+    def test_pool_snapshot_rejects_mixed_rcs_until_explicit_selection(self):
+        self.api.members['ChannelSenders'].update(sender='rcs:registered', sender_type='RCS')
+        self.service.action_read_pool()
+        with self.assertRaises(ValidationError):
+            self.send()
+        self.settings.twilio_sms_policy = 'caller'
+        msg = self.send(outgoing_callerid=PHONE)
+        self.assertEqual(msg.twilio_actual_sender, PHONE)
+        self.assertEqual(len(self.api.changes), 1)

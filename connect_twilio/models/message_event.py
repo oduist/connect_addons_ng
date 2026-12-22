@@ -68,7 +68,17 @@ class MessageEvent(models.Model):
             msg = self.env['connect.message'].search([
                 ('account_sid', '=', account), ('message_sid', '=', sid), ('direction', '=', 'outgoing'),
                 ('twilio_sender_policy', '!=', False), ('twilio_actual_sender', '=', False)], limit=2)
-            if len(msg) == 1:
+            if not msg:
+                # The send may still be uncommitted. Enrich its earlier
+                # status-only event, without replacing an address already seen.
+                pending = self.search([('account_sid', '=', account), ('message_sid', '=', sid),
+                                       ('status', '=', status), ('processed', '=', False),
+                                       ('verified', '=', True), ('sender', '=', False)], limit=1)
+                if (pending and (not pending.recipient or pending.recipient == data.get('To'))
+                        and (not pending.service_sid or pending.service_sid == data.get('MessagingServiceSid'))):
+                    pending.write({'sender': data['From'], 'recipient': data.get('To'),
+                                   'service_sid': data.get('MessagingServiceSid')})
+            elif len(msg) == 1:
                 try:
                     binding = msg._service_identity(data.get('MessagingServiceSid'), data.get('From'),
                                                     data.get('To'), signed=True)

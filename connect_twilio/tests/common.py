@@ -27,6 +27,8 @@ class TwilioTestCommon(TransactionCase):
         settings = cls.env['connect.settings'].sudo()
         settings.set_param('twilio_signature_mode', 'token')
         settings.set_param('twilio_auto_sync', False)
+        settings.search([], limit=1).write({'twilio_sms_service_id': False, 'twilio_wa_service_id': False,
+                                            'twilio_sms_sender_id': False, 'twilio_sms_policy': 'pool'})
 
     @classmethod
     def _create_connect_user(cls, login, **kwargs):
