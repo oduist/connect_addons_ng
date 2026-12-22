@@ -5,6 +5,8 @@ number. Dial it from the web phone or your desk phone.
 
 - Dial **\*43** to check your microphone and speaker. Hang up to exit the echo test.
 - Dial **\*8** to pick up a ringing phone in your pickup group.
+- Dial **##** and a number for a blind transfer. Use **\*7** and the
+  number to consult first. Hang up to finish or press **\*\*** to cancel.
 - Transfer a call to **7000** to park it. Dial its slot (7001–7020) to retrieve it.
 - Enter a conference number and its PIN if required.
 - For a voice menu, press the digit that selects your department.

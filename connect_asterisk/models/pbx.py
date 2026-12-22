@@ -92,6 +92,8 @@ class Extension(models.Model):
     choice_ids = fields.One2many('connect.asterisk.choice', 'menu_id', groups=ADMIN)
     timeout = fields.Integer(default=25, required=True, groups=ADMIN)
     ring = fields.Integer(default=15, required=True, groups=ADMIN, string='Agent ring time')
+    announce = fields.Integer(string='Announce position every (s)', default=0, groups=ADMIN,
+                              help='Use zero to disable queue position announcements.')
     strategy = fields.Selection([(x, y) for x, y in (
         ('ringall', 'Ring all'), ('linear', 'In number order'), ('rrmemory', 'Round robin'),
         ('leastrecent', 'Least recent'), ('fewestcalls', 'Fewest calls'))],
@@ -113,13 +115,15 @@ class Extension(models.Model):
         for rec in self:
             rec.display_name = f'{rec.number} · {rec.name}'
 
-    @api.constrains('number', 'timeout', 'ring', 'kind', 'pin', 'user_id')
+    @api.constrains('number', 'timeout', 'ring', 'announce', 'kind', 'pin', 'user_id')
     def _validate_extension(self):
         for d in self:
             if not re.fullmatch(r'[0-9]{1,15}', d.number) or 7000 <= int(d.number) <= 7020:
                 raise ValidationError('Use 1–15 digits. Numbers 7000–7020 are reserved for parking.')
             if not 1 <= d.timeout <= 3600 or not 1 <= d.ring <= 3600:
                 raise ValidationError('Timeout must be between 1 and 3600 seconds.')
+            if not 0 <= d.announce <= 3600:
+                raise ValidationError('Use an announcement interval between 0 and 3600 seconds.')
             if d.kind in ('user', 'mailbox') and not d.user_id:
                 raise ValidationError('Select a Connect user.')
             if d.pin and not re.fullmatch(r'[0-9]{1,15}', d.pin):
@@ -160,7 +164,9 @@ class Extension(models.Model):
         if d.kind == 'queue':
             if not d.member_ids or any(m.kind != 'user' for m in d.member_ids):
                 raise ValidationError(f'Add employees to queue {d.number}.')
-            data.update(members=sorted(d.member_ids.mapped('number')), ring=d.ring,
+            if d.announce and not d.music_id:
+                raise ValidationError(f'Select music on hold for announcements in queue {d.number}.')
+            data.update(members=sorted(d.member_ids.mapped('number')), ring=d.ring, announce=d.announce,
                         strategy=d.strategy, music=d.music_id.id or None)
         if d.kind in ('user', 'queue'):
             data['unavailable'] = d.unavailable_id.number or None
@@ -328,6 +334,7 @@ class Settings(models.Model):
                                                 readonly=True, ondelete='restrict')
     asterisk_pbx_applied = fields.Integer(string='Active revision', readonly=True, groups=ADMIN)
     asterisk_pbx_status = fields.Char(string='Publication status', readonly=True, groups=ADMIN)
+    asterisk_pbx_warning = fields.Char(string='PBX warning', readonly=True, groups=ADMIN)
     asterisk_pbx_diagnostics = fields.Text(string='Live status', readonly=True, groups=ADMIN)
     asterisk_pbx_preview = fields.Text(string='Configuration preview', readonly=True, groups=ADMIN)
 

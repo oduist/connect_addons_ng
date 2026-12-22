@@ -37,7 +37,7 @@ All new models have the *connect.asterisk.* prefix.
 
 | Model | Purpose | Connect User access |
 |---|---|---|
-| exten | Unique internal number, employee or service, destinations, queue members, strategy and timers | Read listed directory entries only |
+| exten | Unique internal number, employee or service, destinations, queue members, strategy, timers and optional position announcements | Read listed directory entries only |
 | forwarding | Overrides for busy, unavailable and no answer | Read and change own destinations to listed numbers |
 | voicemail | Individual WAV attachment and call link, unique by filename | Read own messages |
 | choice | Digit to destination in one voice menu | None |
@@ -76,12 +76,17 @@ endpoint. External agents keep their existing contract.
    verified directory even if Odoo is offline.
 4. POST **/asterisk/webhook/pbx** reports revision, status, free disk space,
    pending events, channel counts, registrations, contacts and queues.
+   The status view flags publication errors, backlogs of at least 1,000 events
+   and less than 1 GB free on either data volume.
 5. The managed agent persists AMI batches in SQLite until acknowledged.
    VarSet PBX_DEST and PBX_QUEUE_RESULT track the route and queue outcome.
    The first answered child leg determines talk time after an IVR or queue.
    An IVR answer alone does not count as a conversation. A missed call can
    have a private message uploaded by PUT **/asterisk/webhook/voicemail/<owner>-<sid>.wav**.
    MixMonitor uploads bridged audio through the existing recording endpoint.
+   Optional retention uses a local upload receipt with file size and timestamp.
+   The hourly worker skips pending, changed and unacknowledged files. The
+   offline archive helper uses both volumes and requires a fresh restore target.
 
 See [operator guide](../connect_asterisk/docs/admin/oduist-pbx.md) and
 [ADR-103](decisions/103-oduist-pbx.md).

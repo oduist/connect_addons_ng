@@ -46,7 +46,9 @@ Click-to-call from a desk phone and status checks require the reverse path.
 3. Use the same number list for queues, voice menus, voicemail and conferences.
    Reserve 7000–7020 for parking. Select an employee for each mailbox.
    For a queue, select employees, a strategy, the total timeout, the per-agent
-   ring time and the destinations for an empty queue and timeout.
+   ring time and the destinations for an empty queue and timeout. To announce
+   queue positions, select a hold track and set the interval in seconds.
+   Zero disables announcements. The image includes English voice prompts.
 4. Upload 8 kHz, 16-bit mono PCM WAV files up to 10 MB in **Sound Files**.
    Assign a greeting and keys to a voice menu. A second invalid entry or
    timeout sends the call to **No answer**. A missing fallback ends the call.
@@ -83,11 +85,46 @@ Back up the Odoo database and filestore together with the settings and
 messages volumes. Protect these backups as credentials and personal data.
 To restore, stop the service, restore the matching volumes and database,
 start the service, check the active revision and place a test call.
-Monitor local disk usage. Set `RECORDING_DELETE_AFTER_UPLOAD=true` to
-remove local copies after successful upload. The default retains them.
-Voice messages are deleted locally after upload and have separate permissions.
+Monitor free space on both volumes. The status page warns below 1 GB of
+free space, at 1,000 pending events or on a failed publication. Set
+`RECORDING_DELETE_AFTER_UPLOAD=true` to remove local copies immediately
+after successful upload. Alternatively set `RECORDING_RETENTION_DAYS` to
+a number from 1 to 3650. The hourly cleanup targets only unchanged files
+acknowledged since enabling retention. Zero retains them indefinitely.
+This setting does not delete Odoo attachments. Voice messages are deleted
+locally after upload and have separate permissions.
 
 Disabling management stops new publications. It does not erase the last
 configuration or stop calls. Stop the service explicitly before retiring
 the server. During an Odoo outage, phones can still call and the agent
 buffers events on disk. Live Odoo lookups and Odoo actions need connectivity.
+
+## Back up, restore and upgrade
+
+The archive contains both volumes, including credentials, pending events
+and personal audio. Use a private, encrypted directory. The script runs
+with the same Compose project and environment as the PBX. Drain calls,
+stop new traffic and coordinate the database and filestore backup with
+the PBX outage.
+
+```bash
+docker compose -f connect_asterisk/deploy/pbx/compose.yml stop pbx
+sh connect_asterisk/deploy/pbx/archive.sh backup /private/pbx.tar.gz
+docker compose -f connect_asterisk/deploy/pbx/compose.yml start pbx
+```
+
+On an empty server, restore the matching Odoo backup, secrets and TLS
+mount first. Use a trusted archive and the same image version. Keep the
+old server offline so only one agent can process calls.
+
+```bash
+docker compose -f connect_asterisk/deploy/pbx/compose.yml build pbx
+sh connect_asterisk/deploy/pbx/archive.sh restore /private/pbx.tar.gz
+docker compose -f connect_asterisk/deploy/pbx/compose.yml up -d
+```
+
+After a restore, check the active revision, re-register test phones,
+place a two-way call and verify the journal and recording. To upgrade,
+back up first, upgrade the Odoo module, then rebuild and recreate the
+service with the same volumes. For a downgrade restore the matching
+database and volumes before starting the previous image.

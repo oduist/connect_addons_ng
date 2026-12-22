@@ -111,3 +111,37 @@ async def test_events_survive_restart(tmp_path):
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         await client.close()
+
+
+def test_queue_position_and_priority(tmp_path):
+    spec = sample()
+    spec['destinations'][1]['announce'] = 35
+    spec['routes'][1].update(backup=4)
+    spec['trunks'].append(dict(id=4, host="backup.example.org"))
+    generate(Snapshot(**spec), tmp_path)
+    assert 'announce-frequency=35' in (tmp_path / 'queues.conf').read_text()
+    plan = (tmp_path / 'extensions.conf').read_text()
+    backup = next(line for line in plan.splitlines() if '@provider-4' in line)
+    assert 'CONGESTION' in backup and 'CHANUNAVAIL' in backup
+    assert 'BUSY' not in backup
+
+
+def test_offline_recording_and_retention(tmp_path):
+    import os
+    from connect_asterisk_agent.recordings import RecordingUploader
+
+    args = dict(odoo=AsyncMock(), state_path=str(tmp_path / 'state.json'),
+                enabled=False, managed=True, retention_days=2)
+    uploader = RecordingUploader(**args)
+    files = [tmp_path / (name + '.wav') for name in ('pending', 'uploaded', 'new', 'local')]
+    for path in files:
+        path.write_bytes(b'wave')
+    uploader.schedule('pending', str(files[0]))
+    restored = RecordingUploader(**args)
+    assert restored.pending_count() == 1
+    for audio in files[:3]:
+        restored._mark_uploaded(audio)
+        os.utime(audio.with_suffix('.wav.uploaded'), (10, 10))
+    files[2].write_bytes(b'changed')
+    restored.expire_uploaded(tmp_path)
+    assert [p.exists() for p in files] == [True, False, True, True]

@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ class AgentSettings(BaseSettings):
     recording_max_mb: int = 200
     recording_retry_hours: int = 24
     recording_delete_after_upload: bool = False
+    recording_retention_days: int = Field(default=0, ge=0, le=3650)
 
     # --- Event forwarding ----------------------------------------------
     event_batch_size: int = 50

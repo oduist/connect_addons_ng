@@ -185,7 +185,7 @@ class Settings(models.Model):
             "asterisk_agent_status", "asterisk_agent_version",
             "asterisk_last_heartbeat", "asterisk_core_status",
             "asterisk_pbx_status", "asterisk_pbx_applied", "asterisk_pbx_preview",
-            "asterisk_pbx_diagnostics",
+            "asterisk_pbx_diagnostics", "asterisk_pbx_warning",
         }
         if not self.env.context.get("skip_protected_fields"):
             if any((k.startswith("asterisk_") and k not in status_fields) or

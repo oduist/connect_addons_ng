@@ -163,6 +163,7 @@ class Publisher:
         await odoo.post('/asterisk/webhook/pbx', {
             'revision': self.revision, 'status': self.status,
             'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),
+            'media_free_mb': shutil.disk_usage(MAIL).free // (1024 * 1024),
             'pending': odoo.outbox_depth(),
             'contacts': await asyncio.to_thread(cli, 'contacts'),
             'registrations': await asyncio.to_thread(cli, 'registrations'),

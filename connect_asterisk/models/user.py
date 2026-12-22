@@ -17,8 +17,7 @@ class User(models.Model):
         selection_add=[('asterisk', 'Asterisk')],
         ondelete={'asterisk': 'set null'},
     )
-    # Asterisk numbering is owned by the customer's dialplan; Odoo mirrors
-    # the user's extension as a plain string (no extension model).
+    # Shared mirror of either the customer's dialplan or an Oduist PBX number.
     asterisk_exten_number = fields.Char(string='Asterisk Extension')
     asterisk_endpoint_ids = fields.One2many(
         'connect.asterisk.endpoint', 'connect_user_id', string='Asterisk Endpoints')

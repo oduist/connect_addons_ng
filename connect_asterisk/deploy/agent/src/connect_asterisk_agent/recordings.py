@@ -37,9 +37,11 @@ class RecordingUploader:
         delete_after_upload: bool = False,
         enabled: bool = True,
         managed: bool = False,
+        retention_days: int = 0,
     ):
         self.odoo = odoo
         self.managed = managed
+        self.retention_days = retention_days if managed else 0
         self.state_path = state_path
         self.upload_delay = upload_delay
         self.max_bytes = max_mb * 1024 * 1024
@@ -162,7 +164,40 @@ class RecordingUploader:
                 os.unlink(path)
             except OSError as exc:
                 logger.warning("Cannot delete %s: %s", path, exc)
+        elif self.retention_days:
+            # Mark this version only after Odoo has acknowledged its audio.
+            self._mark_uploaded(Path(path))
         return True
+
+    @staticmethod
+    def _mark_uploaded(path):
+        stat = path.stat()
+        path.with_suffix(".wav.uploaded").write_text(f"{stat.st_size}:{stat.st_mtime_ns}")
+
+    def expire_uploaded(self, directory):
+        if not self.retention_days:
+            return
+        before = time.time() - self.retention_days * 86400
+        for marker in directory.glob("*.wav.uploaded"):
+            try:
+                if marker.is_symlink() or marker.stat().st_mtime >= before:
+                    continue
+                audio = marker.with_suffix("")
+                if audio.is_symlink() or audio.stem in self._pending:
+                    continue
+                if audio.is_file():
+                    stat = audio.stat()
+                    if marker.read_text() != f"{stat.st_size}:{stat.st_mtime_ns}":
+                        continue
+                    audio.unlink()
+                marker.unlink()
+            except OSError as exc:
+                logger.warning("Cannot expire %s: %s", marker, exc)
+
+    async def retention_worker(self):
+        while True:
+            await asyncio.to_thread(self.expire_uploaded, Path("/var/spool/asterisk/monitor"))
+            await asyncio.sleep(3600)
 
     async def worker(self) -> None:
         while True:

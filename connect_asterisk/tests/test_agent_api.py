@@ -84,3 +84,20 @@ class TestAgentAPI(HttpCase):
         self.assertIn('[connect-agent]', response.text)
         self.assertIn('secret = ami-secret', response.text)
         self.assertIn('read = call,dialplan,user', response.text)
+
+    def test_pbx_publication_requires_management_and_bearer(self):
+        path = '/asterisk/api/pbx'
+        self.Settings.set_param('asterisk_enabled', True)
+        self.assertEqual(self._get(path).status_code, 401)
+        self.Settings.set_param('asterisk_managed', True)
+        self.env['connect.asterisk.exten'].create({
+            'name': 'Alice', 'number': '201', 'user_id': self.connect_user.id})
+        self.Settings.sudo().search([], limit=1).action_pbx_apply()
+        self.assertEqual(self._get(path, token=None).status_code, 401)
+        self.assertEqual(self._get(path, bearer=False).status_code, 401)
+        response = self._get(path)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('no-store', response.headers['Cache-Control'])
+        self.assertIn('snapshot', response.json())
+        self.Settings.set_param('asterisk_managed', False)
+        self.assertEqual(self._get(path).status_code, 401)

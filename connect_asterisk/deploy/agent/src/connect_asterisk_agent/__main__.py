@@ -115,6 +115,7 @@ async def run(settings: AgentSettings) -> None:
             retry_hours=settings.recording_retry_hours,
             delete_after_upload=settings.recording_delete_after_upload,
             managed=settings.managed_pbx,
+            retention_days=settings.recording_retention_days,
             enabled=False,  # Wait for the first successful Odoo config pull.
         )
     events = tuple(
@@ -174,6 +175,8 @@ async def run(settings: AgentSettings) -> None:
     if recordings is not None:
         tasks.append(asyncio.create_task(
             recordings.worker(), name="recordings"))
+        if recordings.retention_days:
+            tasks.append(asyncio.create_task(recordings.retention_worker(), name="retention"))
     for task in tasks:
         task.add_done_callback(_log_task_exception)
 

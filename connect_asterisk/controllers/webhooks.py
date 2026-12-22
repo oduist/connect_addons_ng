@@ -224,12 +224,21 @@ class AsteriskWebhooksController(http.Controller):
         try:
             data = self._read_payload()
             revision = int(data['revision'])
+            free_mb = min(int(data['free_mb']), int(data.get('media_free_mb', data['free_mb'])))
+            warnings = []
+            if free_mb < 1024:
+                warnings.append('Less than 1 GB of free PBX disk space.')
+            if int(data['pending']) >= 1000:
+                warnings.append('At least 1000 events are pending delivery.')
+            if str(data.get('status', '')).startswith(('Rejected', 'Recovery required')):
+                warnings.append('Publication failed. Verify the active revision and check the PBX log.')
             details = 'Free space: {} MB\nEvents pending: {}\n\n{}'.format(
-                int(data['free_mb']), int(data['pending']),
+                free_mb, int(data['pending']),
                 '\n'.join(str(data.get(k) or '')[:16384] for k in ('calls', 'contacts', 'registrations', 'queues')))
         except (ValueError, KeyError, TypeError):
             return self._json({'error': 'bad_payload'}, status=400)
         settings.write({'asterisk_pbx_applied': revision,
+                        'asterisk_pbx_warning': ' '.join(warnings) or False,
                         'asterisk_pbx_status': str(data.get('status') or '')[:128],
                         'asterisk_pbx_diagnostics': details})
         return self._json({'ok': True})

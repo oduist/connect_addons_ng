@@ -102,3 +102,46 @@ class TestOduistPBX(AsteriskTestCommon):
         carrier = self.Channel._asterisk_get('carrier')
         self.assertEqual(carrier.called, '99123456789')
         self.assertEqual(carrier.call, self.Channel._asterisk_get('phone').call)
+
+    def test_owner_access(self):
+        import base64
+
+        employee = new_test_user(self.env, login='pbx-owner', groups='connect.group_user')
+        owner = self.env['connect.user'].create({'user': employee.id})
+        self.ext.user_id = owner
+        public = self.Ext.create({'name': 'Public', 'number': '900', 'kind': 'conference'})
+        private = self.Ext.create({
+            'name': 'Private', 'number': '901', 'kind': 'conference', 'listed': False})
+        forwarding = self.env['connect.asterisk.forwarding'].create({
+            'extension_id': self.ext.id}).with_user(employee)
+        forwarding.write({'busy_id': public.id})
+        with self.assertRaises(AccessError):
+            forwarding.write({'busy_id': private.id})
+        with self.assertRaises(AccessError):
+            forwarding.write({'extension_id': public.id})
+        messages = self.env['connect.asterisk.voicemail'].create([
+            {'owner_id': user.id, 'filename': f'{user.id}-demo.wav',
+             'audio': base64.b64encode(b'audio')}
+            for user in [employee, self.odoo_user]])
+        self.assertEqual(messages.with_user(employee).search(
+            [('id', 'in', messages.ids)]).ids, messages[:1].ids)
+
+    def test_calendar_refresh_preserves_published_routing(self):
+        self.settings.asterisk_managed = True
+        closed = self.Ext.create({'name': 'Evening', 'number': '902', 'kind': 'conference'})
+        schedule = self.env['connect.schedule'].create({
+            'name': 'Office', 'calendar_id': self.env.company.resource_calendar_id.id})
+        trunk = self.env['connect.asterisk.trunk'].create({'name': 'Lab', 'host': 'pbx.example'})
+        route = self.env['connect.asterisk.route'].create({
+            'name': 'Schedule', 'trunk_id': trunk.id, 'target_id': self.ext.id,
+            'schedule_id': schedule.id, 'closed_id': closed.id})
+        self.settings.action_pbx_apply()
+        before = self.settings.asterisk_pbx_revision_id
+        route.target_id = closed
+        self.env['connect.asterisk.revision']._cron_refresh()
+        after = self.settings.asterisk_pbx_revision_id
+        self.assertGreater(after.id, before.id)
+        exported = json.loads(after.snapshot)['routes'][0]
+        self.assertTrue(exported['windows'])
+        self.assertEqual(exported['target'], '101')
+        self.assertEqual(exported['closed'], '902')

@@ -46,6 +46,7 @@
                         <field name="strategy"/>
                         <field name="ring"/>
                         <field name="music_id"/>
+                        <field name="announce"/>
                     </group>
                     <group groups="connect.group_admin" invisible="kind != 'ivr'" string="Menu keys">
                         <field name="choice_ids" nolabel="1">

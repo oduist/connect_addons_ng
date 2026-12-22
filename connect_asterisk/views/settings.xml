@@ -78,6 +78,9 @@
                             </group>
                         </page>
                         <page string="Oduist PBX" invisible="not asterisk_managed">
+                            <div class="alert alert-warning" role="alert" invisible="not asterisk_pbx_warning">
+                                <field name="asterisk_pbx_warning" nolabel="1"/>
+                            </div>
                             <group>
                                 <group string="Configuration">
                                     <field name="asterisk_pbx_revision_id"/>

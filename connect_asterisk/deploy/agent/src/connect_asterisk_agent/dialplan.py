@@ -35,6 +35,7 @@ class Destination(Spec):
     strategy: Literal['ringall', 'linear', 'rrmemory', 'leastrecent', 'fewestcalls'] = 'ringall'
     sound: Id | None = None
     music: Id | None = None
+    announce: Annotated[int, Field(ge=0, le=3600)] = 0
     fallback: Number | None = None
     busy: Number | None = None
     unavailable: Number | None = None
@@ -190,7 +191,7 @@ def destination(d, users):
         body += ['GotoIf($["${DIALSTATUS}"="ANSWER"]?done)']
     elif d.kind == 'queue':
         body += ['Answer()', f'Set(PBX_QUEUE={n})',
-                 f'Queue(q{n},{"t" if d.music else "tr"},,,{d.timeout})',
+                 f'Queue(q{n},{"t" if d.music or d.announce else "tr"},,,{d.timeout})',
                  'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})']
         if d.unavailable:
             body += ['ExecIf($["${QUEUESTATUS}"="JOINEMPTY" | "${QUEUESTATUS}"="LEAVEEMPTY"]?'
@@ -285,6 +286,8 @@ def generate(s, directory):
         for m in d.members:
             for device in users[m].split('&'):
                 queue.append(f'member => {device},0,{m}')
+        if d.announce:
+            queue += [f'announce-frequency={d.announce}', 'announce-position=yes']
         if d.music:
             folder = directory / f'music-{d.music}'
             folder.mkdir(exist_ok=True)
