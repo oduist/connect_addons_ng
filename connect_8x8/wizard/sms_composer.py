@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
-import re
-from odoo import api, models, fields, release
+from odoo import api, models, fields
+from odoo.exceptions import UserError
+
+from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
 
 class SendSMS(models.TransientModel):
@@ -10,22 +12,25 @@ class SendSMS(models.TransientModel):
 
     @api.model
     def _list_all_numbers(self):
-        # Our 8x8 numbers plus the alphanumeric default sender, if any.
-        self._cr.execute(
-            "SELECT phone_number, COALESCE(phone_number, phone_number) "
-            "FROM connect_8x8_number ORDER BY 2"
-        )
-        options = self._cr.fetchall()
-        sender = self.env['connect.settings'].sudo().get_param('eightx8_sms_sender')
-        if sender and sender not in [o[0] for o in options]:
+        options = composer_numbers(self, super(), '8x8', 'connect.8x8.number')
+        settings = self.env['connect.settings']
+        try:
+            provider = settings._get_message_provider()
+        except UserError:
+            return []
+        if provider != '8x8' or not self.env['connect.8x8.number'].has_access('read'):
+            return options
+        sender = settings.sudo().get_param('eightx8_sms_sender')
+        if sender and sender not in dict(options):
             options.insert(0, (sender, sender))
         return options
 
     def _action_send_sms(self):
-        number = self.recipient_single_number or self.recipient_single_number_itf
-        if release.version_info[0] < 17:
-            number = re.sub(r"[^\d+]+", "", number)
-        else:
-            number = self._phone_format(number=number)
+        if self.env['connect.settings']._get_message_provider() != '8x8':
+            return super()._action_send_sms()
+        self.env['connect.message']._check_composer_provider(self, '8x8')
+        number = composer_recipient(self)
+        if not number:
+            raise UserError('Enter a valid recipient number before sending.')
         self.env['connect.message'].send(
             number, self.body, self.res_id, self.res_model, self.outgoing_callerid)
