@@ -6,7 +6,7 @@ WORKFLOWS = {
     'agent_action': """
         create_agent_route patch_agent_settings_route delete_agent_route
         create_agent_draft_route create_agent_deployment_route create_branch_route
-        merge_branch_into_target revert_branch_route create_agent_response_test_route
+        merge_branch_into_target rebase_branch_route revert_branch_route create_agent_response_test_route
         run_agent_test_suite_route cancel_test_invocation_route
         create_agent_conversation_route send_conversation_message_route stop_conversation_turn_route
         get_conversation_signed_link update_phone_number_route update_whatsapp_account
@@ -41,7 +41,7 @@ SERVER = {
         'Use the Twilio bridge on a verified incoming call.': 'register_twilio_call',
         'Use the agent release actions to enforce the configured tests.': """
             patch_agent_scoped_route create_agent_draft_scoped_route accept_merge_proposal_route
-            rebase_branch_route resubmit_tests_route
+            resubmit_tests_route
         """,
         'A generic operation cannot verify every recipient or workspace-wide routing change.': """
             create_batch_call add_campaign_leads retry_batch_call retry_attention

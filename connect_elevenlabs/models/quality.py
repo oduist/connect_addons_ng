@@ -1,5 +1,6 @@
 """Version-aware release review and non-live tool tests."""
 from collections import Counter
+from uuid import uuid4
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
@@ -11,7 +12,7 @@ from .settings import ADMIN, notice
 
 ACTIONS = [
     ('publish', 'Publish changes'), ('merge', 'Merge into target'),
-    ('restore', 'Restore a version'), ('traffic', 'Allocate traffic'),
+    ('rebase', 'Pull from another branch'), ('restore', 'Restore a version'), ('traffic', 'Allocate traffic'),
 ]
 
 
@@ -23,6 +24,8 @@ class TestRun(models.Model):
 
     agent = fields.Many2one('connect.elevenlabs_agent', index=True, required=True, ondelete='cascade')
     invocation_id = fields.Char(readonly=True, index=True, copy=False)
+    invocation_name = fields.Char(readonly=True, copy=False, string='Invocation name')
+    branch_uid = fields.Char(readonly=True, copy=False)
     review_token = fields.Char(required=True, readonly=True, index=True)
     test_ids_text = fields.Char(required=True, readonly=True)
     test_digest = fields.Char(readonly=True)
@@ -44,10 +47,17 @@ class TestRun(models.Model):
             raise AccessError('Test results come from ElevenLabs.')
         return super().write(vals)
 
+    @api.ondelete(at_uninstall=False)
+    def _unlink_reviewed_run(self):
+        if any(rec.agent.review_token and rec.agent.review_token == rec.review_token for rec in self):
+            raise ValidationError('Keep all results of the current review, including failed attempts.')
+
     def _apply_result(self, data):
         self.ensure_one()
         if data.get('id') != self.invocation_id or (data.get('agent_id') and data['agent_id'] != self.agent.agent_uid):
             raise ValidationError('Unexpected test invocation.')
+        if self.branch_uid and data.get('branch_id') and data['branch_id'] != self.branch_uid:
+            raise ValidationError('The test belongs to a different branch.')
         runs = data.get('test_runs') or []
         statuses = {row.get('status') for row in runs}
         if data.get('cancelled') or 'cancelled' in statuses:
@@ -70,8 +80,39 @@ class TestRun(models.Model):
     def action_refresh(self):
         client = self.env['connect.settings']._elevenlabs_api()
         for rec in self:
+            if not rec.invocation_id or rec.state != 'pending':
+                raise ValidationError('Refresh only a pending test with an invocation ID.')
             rec._apply_result(client.request('get_test_invocation_route', {'test_invocation_id': rec.invocation_id}))
         return True
+
+    def action_find_invocation(self):
+        self.ensure_one()
+        client = self.agent._release_client()
+        if self.state != 'unknown' or self.invocation_id or not self.invocation_name:
+            raise ValidationError('Only a missing invocation can be recovered.')
+        query = {'agent_id': self.agent.agent_uid, 'search': self.invocation_name}
+        if self.branch_uid:
+            query['branch_id'] = self.branch_uid
+        matches = [item for item in client.pages('list_test_invocations_route', 'results', query=query)
+                   if item.get('name') == self.invocation_name and item.get('agent_id') == self.agent.agent_uid]
+        if len(matches) != 1 or not matches[0].get('id'):
+            raise ValidationError('No unique matching test found. Check the invocation list in ElevenLabs.')
+        uid = matches[0]['id']
+        data = client.request('get_test_invocation_route', {'test_invocation_id': uid})
+        if (data.get('name') != self.invocation_name or data.get('agent_id') != self.agent.agent_uid or
+                (self.branch_uid and self.branch_uid != data.get('branch_id'))):
+            raise ValidationError('Unexpected invocation name, agent or branch.')
+        self.sudo().invocation_id = uid
+        self._apply_result(data)
+        return notice('Recovered the existing invocation.')
+
+    def action_close_unknown(self):
+        self.ensure_one()
+        self.env['connect.settings']._check_elevenlabs_admin()
+        if self.state != 'unknown':
+            raise ValidationError('Only an unresolved test can be closed here.')
+        self.sudo().write({'state': 'cancelled', 'details': 'Closed locally after provider reconciliation.'})
+        return notice('Closed locally. A new successful run is required before publication.')
 
     def action_cancel(self):
         self.ensure_one()
@@ -88,6 +129,7 @@ class AgentQuality(models.Model):
 
     branch_inventory = fields.Text(groups=ADMIN, readonly=True, copy=False)
     target_branch = fields.Char(groups=ADMIN, copy=False, string='Target branch ID')
+    source_branch = fields.Char(groups=ADMIN, copy=False, string='Pull from branch ID')
     new_branch = fields.Char(groups=ADMIN, copy=False, string='New branch name')
     restore_version = fields.Char(groups=ADMIN, copy=False, string='Version to compare or restore')
     traffic_percentage = fields.Integer(groups=ADMIN, copy=False, string='Selected branch share (%)')
@@ -108,6 +150,9 @@ class AgentQuality(models.Model):
     def _release_client(self):
         self.ensure_one()
         self.env['connect.settings']._check_elevenlabs_admin()
+        self.check_access('write')
+        if self.company_id not in self.env.companies:
+            raise AccessError('Select the company that owns this agent.')
         if not self.agent_uid:
             raise ValidationError('Publish an initial agent without traffic before adding versions or tests.')
         return self.env['connect.settings']._elevenlabs_api()
@@ -202,17 +247,31 @@ class AgentQuality(models.Model):
             operation = 'revert_branch_route'
             path['branch_id'] = self.branch_id
             body = {'version_id': self.restore_version, 'expected_tip_version_id': self.version_id}
-        elif action == 'merge':
-            if not self.target_branch or self.branch_id == self.target_branch:
-                raise ValidationError('Select a different target branch.')
-            query = {'target_branch_id': self.target_branch}
-            path['source_branch_id'] = self.branch_id
-            candidate = client.request('merge_preview_route', path, query=query)
+        elif action in ('merge', 'rebase'):
+            other = self.target_branch if action == 'merge' else self.source_branch
+            if not other or self.branch_id == other:
+                raise ValidationError('Select a different branch.')
+            if action == 'merge':
+                query = {'target_branch_id': other}
+                path['source_branch_id'] = self.branch_id
+            else:
+                query = {'source_branch_id': other}
+                path['branch_id'] = self.branch_id
+            candidate = client.request(action + '_preview_route', path, query=query)
             if candidate.get('conflicts') or candidate.get('merge_error') or candidate.get('source_identical_to_target'):
                 raise ValidationError('No safe merge available. Resolve conflicts or compare the branches first.')
-            operation = 'merge_branch_into_target'
-            body = {'source_tip_id': candidate['source_tip_version_id'],
-                    'target_tip_id': candidate['target_tip_version_id'], 'force': False}
+            # For a rebase, the API calls the branch being rebased "source"
+            # in the preview and "branch" in the write request.
+            if (candidate.get('agent_id') != self.agent_uid or not candidate.get('target_tip_version_id')
+                    or candidate.get('source_tip_version_id') != self.version_id):
+                raise ValidationError('Reload the branch before comparing versions.')
+            if action == 'merge':
+                operation = 'merge_branch_into_target'
+                body = {'source_tip_id': self.version_id, 'target_tip_id': candidate['target_tip_version_id'],
+                        'force': False}
+            else:
+                operation = 'rebase_branch_route'
+                body = {'branch_tip_id': self.version_id, 'source_tip_id': candidate['target_tip_version_id']}
         elif action == 'traffic':
             if (not self.main_branch_id or self.main_branch_id == self.branch_id
                     or not 0 <= self.traffic_percentage <= 100):
@@ -249,8 +308,10 @@ class AgentQuality(models.Model):
         self._check_release(token)
         client.request(**request)
         self.write({'review_token': False, 'review_kind': False, 'release_review': False})
-        if self.release_action == 'restore':
-            self.write({'baseline': False, 'version_id': False})
+        if self.release_action in ('restore', 'rebase'):
+            privacy = (candidate.get('platform_settings') or {}).get('privacy') or {}
+            self.write({'baseline': False, 'version_id': False,
+                        'published_zero_retention': privacy.get('zero_retention_mode', self.published_zero_retention)})
         return notice('Version action submitted. Reload the affected branch before editing.')
 
     def _test_ids(self):
@@ -301,6 +362,7 @@ class AgentQuality(models.Model):
 
     def action_run_tests(self):
         client = self._release_client()
+        self.env.cr.execute('SELECT id FROM connect_elevenlabs_agent WHERE id=%s FOR UPDATE', (self.id,))
         ids = self._test_ids()
         if not ids or not self.review_token:
             raise ValidationError('Select required tests and review the intended publication or version action.')
@@ -312,11 +374,12 @@ class AgentQuality(models.Model):
                               ('review_token', '=', token)]):
             raise ValidationError('Check the existing invocation before starting another run.')
         definitions = self._test_definitions(client)
-        body = {'name': 'Connect ' + token[:12], 'tests': [{'test_id': uid} for uid in ids],
+        body = {'name': 'Connect ' + token[:12] + ' ' + uuid4().hex, 'tests': [{'test_id': uid} for uid in ids],
                 'agent_config_override': self._override(candidate)}
         if self.branch_id:
             body['branch_id'] = self.branch_id
         run = runs.create({'agent': self.id, 'review_token': token, 'test_ids_text': ','.join(ids),
+                           'invocation_name': body['name'], 'branch_uid': self.branch_id,
                            'test_digest': definitions})
         try:
             result = client.request('run_agent_test_suite_route', {'agent_id': self.agent_uid}, body=body)
@@ -325,6 +388,9 @@ class AgentQuality(models.Model):
                 raise
             run.write({'state': 'unknown', 'details': str(error)})
             return notice(str(error), 'warning')
+        if not isinstance(result, dict) or not result.get('id'):
+            run.write({'state': 'unknown', 'details': 'Missing invocation ID. Look up the existing invocation.'})
+            return notice('Check the test invocation before running another test.', 'warning')
         run.invocation_id = result['id']
         run._apply_result(result)
         return notice('Test invocation recorded. Refresh to check pending tests.')

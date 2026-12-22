@@ -39,7 +39,7 @@ class TestPublication(TransactionCase):
             return {'id': 'run1', 'agent_id': 'agent_q', 'test_runs': [
                 {'test_id': 't1', 'status': self.status, 'credits_used': 3,
                  'condition_result': {'rationale': {'summary': 'Expected a greeting'}}}]}
-        if operation == 'merge_preview_route':
+        if operation in ('merge_preview_route', 'rebase_preview_route'):
             return dict(self.remote, source_tip_version_id='v2', target_tip_version_id='other', conflicts=[])
         self.actions.append((operation, body))
         if operation == 'patch_agent_settings_route':
@@ -129,3 +129,61 @@ class TestPublication(TransactionCase):
         self.assertEqual(self.agent.test_runs.state, 'unknown')
         with self.assertRaises(ValidationError):
             self.agent.action_run_tests()
+
+        run = self.agent.test_runs
+        self.client.pages.return_value = [{'id': 'foreign', 'name': run.invocation_name, 'agent_id': 'other'}]
+        with self.assertRaises(ValidationError):
+            run.action_find_invocation()
+        self.client.pages.return_value = [
+            {'id': 'correct', 'name': run.invocation_name, 'agent_id': self.agent.agent_uid}]
+        self.client.request.side_effect = None
+        self.client.request.return_value = {
+            'id': 'correct', 'name': run.invocation_name, 'agent_id': self.agent.agent_uid, 'branch_id': 'b1',
+            'test_runs': [{'test_id': 't1', 'status': 'passed'}],
+        }
+        run.action_find_invocation()
+        self.assertEqual((run.invocation_id, run.state), ('correct', 'passed'))
+        self.assertEqual(sum(call.args[0] == 'run_agent_test_suite_route'
+                             for call in self.client.request.call_args_list), 1)
+
+    def test_incomplete_invocation_cannot_unlock_release(self):
+        self.agent.name = 'No ID'
+        self.agent.action_review()
+        self.client.request.side_effect = lambda operation, *args, **kw: (
+            {} if operation == 'run_agent_test_suite_route' else self._request(operation, *args, **kw))
+        self.agent.action_run_tests()
+        run = self.agent.test_runs
+        self.assertEqual(run.state, 'unknown')
+        run.action_close_unknown()
+        self.assertEqual(run.state, 'cancelled')
+        with self.assertRaises(ValidationError):
+            run.unlink()
+        with self.assertRaises(ValidationError):
+            self.agent.update_elevenlabs_agent()
+
+    def test_rebase_pins_both_tips_and_requires_successful_tests(self):
+        self.agent.write({'release_action': 'rebase', 'source_branch': 'main'})
+        self.agent.action_preview_release()
+        with self.assertRaises(ValidationError):
+            self.agent.action_apply_release()
+        self.status = 'passed'
+        self.agent.action_run_tests()
+        self.agent.action_apply_release()
+        self.assertEqual(self.actions[-1], ('rebase_branch_route', {
+            'branch_tip_id': 'v2', 'source_tip_id': 'other'}))
+        self.client.request.assert_called_with(operation='rebase_branch_route',
+                                               path={'branch_id': 'b1', 'agent_id': 'agent_q'},
+                                               query={'source_branch_id': 'main'}, body=self.actions[-1][1])
+        self.assertFalse(self.agent.baseline)
+
+    def test_decline_moved_tip_when_preview_was_fetched(self):
+        self.agent.write({'release_action': 'rebase', 'source_branch': 'main'})
+        def raced(operation, *args, **kw):
+            value = self._request(operation, *args, **kw)
+            if operation == 'rebase_preview_route':
+                value['source_tip_version_id'] = 'moved'
+            return value
+        self.client.request.side_effect = raced
+        with self.assertRaises(ValidationError):
+            self.agent.action_preview_release()
+        self.assertFalse(self.actions)

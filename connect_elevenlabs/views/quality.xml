@@ -1,11 +1,21 @@
 <odoo>
+    <record id="test_run_company" model="ir.rule">
+        <field name="name">ElevenLabs test invocations in selected companies</field>
+        <field name="model_id" ref="model_connect_elevenlabs_test_run"/>
+        <field name="domain_force">[('agent.company_id','in',company_ids)]</field>
+    </record>
+
     <record id="test_run_form" model="ir.ui.view">
         <field name="name">connect.elevenlabs_test_run.form</field>
         <field name="model">connect.elevenlabs_test_run</field>
         <field name="arch" type="xml">
             <form create="0" edit="0" delete="0" duplicate="0">
                 <header>
-                    <button name="action_refresh" type="object" string="Refresh" invisible="not invocation_id"/>
+                    <button name="action_refresh" type="object" string="Refresh" invisible="not invocation_id or state != 'pending'"/>
+                    <button name="action_find_invocation" type="object" string="Find invocation"
+                            invisible="state != 'unknown' or not invocation_name"/>
+                    <button name="action_close_unknown" type="object" string="Close after review" invisible="state != 'unknown'"
+                            confirm="Have you checked the provider for this invocation? Close locally and require a new successful test?"/>
                     <button name="action_cancel" type="object" string="Cancel test" invisible="state != 'pending'"
                             confirm="Cancel this test invocation?"/>
                 </header>
@@ -13,6 +23,7 @@
                     <group>
                         <field name="agent"/>
                         <field name="invocation_id"/>
+                        <field name="invocation_name"/>
                         <field name="test_ids_text" string="Test IDs"/>
                         <field name="state"/>
                         <field name="cost"/>
@@ -42,6 +53,7 @@
                             <field name="cost"/>
                             <field name="state" widget="badge" decoration-danger="state == 'failed'" decoration-success="state == 'passed'"/>
                             <button name="action_refresh" type="object" string="Refresh" invisible="state != 'pending'"/>
+                            <button name="action_find_invocation" type="object" string="Find invocation" invisible="state != 'unknown'"/>
                         </list>
                     </field>
                     <group string="New test">
@@ -76,6 +88,7 @@
                         </group>
                         <group string="Version action">
                             <field name="release_action"/>
+                            <field name="source_branch" invisible="release_action != 'rebase'"/>
                             <field name="restore_version" invisible="release_action != 'restore'"/>
                             <field name="traffic_percentage" invisible="release_action != 'traffic'"/>
                             <button name="action_preview_release" type="object" string="Preview action"/>

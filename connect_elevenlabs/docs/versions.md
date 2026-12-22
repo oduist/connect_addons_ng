@@ -8,7 +8,10 @@ A simulation must mock every tool and stop on missing mock data. Configure
 additional success examples, parameter expectations or response mocks in
 the test options. Review changes, then run the suite against the reviewed
 configuration. Refresh a pending test to see failures, rationale and credit
-use. An unknown outcome requires checking test invocations in ElevenLabs.
+use. After a lost response choose **Find invocation**. Odoo looks for
+the unique invocation name, agent and branch. This only reads existing
+results. If there is no match, check ElevenLabs before using **Close
+after review**. Closing locally requires another successful test.
 
 Odoo checks every mandatory ID, the latest invocation and the test definitions.
 A missing, pending, cancelled, failed or stale run blocks publication.
@@ -25,7 +28,10 @@ replaces local edits. To keep them upstream without committing a version,
 review them and use **Save reviewed draft**. A commit or merge may discard
 a draft on the destination branch.
 
-For a merge, enter a different target ID. For a restore, enter a previous
+For a merge, enter a different target ID. To pull updates into the current
+branch, select **Pull from another branch** and enter its source ID.
+Odoo verifies both branch tips before merging or pulling. Resolve any
+conflicts in ElevenLabs and repeat the review. For a restore, enter a previous
 version ID. For a deployment, select a non-main branch and enter its share
 from 0 to 100. The rest goes to main. An existing split involving other
 live branches must be managed in ElevenLabs.

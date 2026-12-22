@@ -30,8 +30,8 @@ The generated [operation matrix](elevenlabs_api.csv) lists every selected
 method and route, its phase, access, interaction and transport test. The
 two dated GET columns distinguish preflight probes from calls through
 the Odoo transport. Every other operation is unverified on a live account.
-Of 348 operations, 276 have a catalog form, 45 open a dedicated workflow
-and 27 have no generic UI. One of the latter runs in the Twilio bridge.
+Of 348 operations, 276 have a catalog form, 46 open a dedicated workflow
+and 26 have no generic UI. One of the latter runs in the Twilio bridge.
 The SHA-256 prefix covers each OpenAPI operation and all of its reachable
 schemas, including nested inputs and responses. Refresh with
 
@@ -220,12 +220,14 @@ selected companies. An expiry tombstone prevents redelivery restoring content.
 
 A remote branch and version identify the imported configuration. The admin
 can create and switch branches, save a reviewed branch draft, preview a
-merge, deploy a two-way traffic split or restore a version with an expected
+merge or rebase with both tips pinned, deploy a two-way traffic split or restore a version with an expected
 tip. The same agent form still publishes to unversioned resources. Agent
 delivery changes join the reviewed PATCH. The review digest includes the
 proposed content and the current remote configuration.
 
-connect.elevenlabs_test_run is an admin-only log of provider invocations.
+connect.elevenlabs_test_run is a company-scoped admin log of provider invocations.
+Each run receives a unique provider name for read-only recovery after a
+timeout. A locally closed test never counts as a successful result.
 Only privileged code writes results. Test definitions must match the latest
 successful run for the reviewed candidate. Simulation requires all tools
 mocked and no live fallback. A changed definition, failed or missing test,
