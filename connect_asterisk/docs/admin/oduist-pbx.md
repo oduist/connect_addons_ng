@@ -50,8 +50,11 @@ on the same SIP or RTP ports needs a dedicated server.
 2. Create Connect users. In **Asterisk → Oduist PBX → Extensions** add one
    employee number per user. Save and select **Add phone**. Assign a unique
    channel such as `PJSIP/101`. Add a separate `PJSIP/web101` device for the
-   browser and choose WebRTC. The existing web phone needs its WSS URL,
-   SIP proxy, realm and STUN address. Use the same extension for both devices.
+   browser and choose WebRTC. Set the WSS URL, SIP proxy and realm.
+   Use the same extension for both devices. If the browser can reach the
+   PBX media ports directly, clear **STUN Server** to avoid waiting for a
+   STUN response. Keep a reachable STUN server for clients that need NAT
+   discovery. Reload the browser and call `*43` to check two-way audio.
 3. Use the same number list for queues, voice menus, voicemail and conferences.
    Reserve 7000–7020 for parking. Select an employee for each mailbox.
    For a queue, select employees, a strategy, the total timeout, the per-agent

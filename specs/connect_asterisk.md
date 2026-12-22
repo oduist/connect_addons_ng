@@ -150,6 +150,10 @@ sequences, `asterisk_transfer_contact_search`), status fields
 (`asterisk_agent_status/version`, `asterisk_last_heartbeat`,
 `asterisk_core_status`).
 
+The web phone uses an empty WebRTC `iceServers` list when
+`asterisk_stun_server` is blank. ICE still gathers local candidates.
+A configured server accepts a host and port or a `stun:` / `stuns:` URI.
+
 Methods:
 - `_asterisk_agent_request(path, payload, method, timeout, raise_exc)` —
   Bearer HTTP to the agent;

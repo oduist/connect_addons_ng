@@ -536,9 +536,11 @@ export class Phone extends Component {
             return
         }
         self.socket.via_transport = phone_sip_protocol
-        const stun = /^stuns?:/i.test(phone_stun_server)
-            ? phone_stun_server : `stun:${phone_stun_server}`
-        self.pcConfig = {iceServers: [{urls: stun}]}
+        const stun = (phone_stun_server || '').trim()
+        self.pcConfig = {iceServers: []}
+        if (stun) {
+            self.pcConfig.iceServers.push({urls: /^stuns?:/i.test(stun) ? stun : `stun:${stun}`})
+        }
         self.configuration = {
             sockets: [self.socket],
             ws_servers: phone_websocket,
