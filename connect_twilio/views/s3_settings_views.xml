@@ -64,6 +64,10 @@
                 <button colspan="2" name="action_provision_s3_bucket" type="object"
                         string="CREATE / CONFIGURE S3 BUCKET" class="btn btn-primary"
                         invisible="not s3_recordings_enabled"/>
+              </group>
+
+              <group string="5. Set up the Twilio credential" name="s3_instructions"
+                     invisible="not s3_recordings_enabled">
                 <field name="twilio_manage_aws_credentials" invisible="not s3_recordings_enabled"/>
                 <div colspan="2" invisible="not s3_recordings_enabled or not twilio_manage_aws_credentials">
                   <button name="action_create_twilio_aws_credential" type="object"
@@ -75,24 +79,18 @@
                           confirm="Create or locate a replacement with a separate SID? The current credential will stay in place."/>
                 </div>
 
-                <separator string="5. Values to paste into Twilio" colspan="2"
-                           invisible="not s3_recordings_enabled"/>
                 <field name="twilio_aws_credential_account" invisible="not s3_recordings_enabled or not twilio_aws_credential_account"/>
                 <field name="twilio_aws_credential_sid" invisible="not s3_recordings_enabled"/>
                 <field name="twilio_aws_pending_sid" invisible="not s3_recordings_enabled or not twilio_aws_pending_sid"/>
                 <field name="aws_s3_url" readonly="1" invisible="not s3_recordings_enabled"/>
-              </group>
-
-              <group string="Twilio Console (final step)" name="s3_instructions"
-                     invisible="not s3_recordings_enabled">
                 <div colspan="2" class="text-muted">
                   <small>
-                    Check the account and choose the exact SID shown in Odoo.
+                    Check the account and choose the exact SID shown above.
                     <ol>
                       <li>Twilio Console → <strong>Voice → Recordings → Settings</strong>.</li>
                       <li>Enable external S3 storage.</li>
-                      <li>Pick AWS credential <em>connect-s3-recordings</em> (SID shown on the left).</li>
-                      <li>Paste the <strong>S3 URL</strong> shown on the left.</li>
+                      <li>Pick the AWS credential <em>connect-s3-recordings</em>.</li>
+                      <li>Paste the <strong>S3 URL</strong> shown above.</li>
                       <li>Save.</li>
                       <li>Verify that a new recording reaches the bucket and plays in Odoo.</li>
                     </ol>
@@ -107,7 +105,7 @@
                   Verify a new recording in S3 and play it in Odoo. Check that nothing else uses the old SID.
                   Odoo cannot check this selection. If a previous attempt was interrupted, check both SIDs before continuing.
                 </div>
-                <field name="twilio_aws_confirm_removal"
+                <field name="twilio_aws_confirm_removal" placeholder="CR…"
                        invisible="not twilio_manage_aws_credentials or not twilio_aws_pending_sid"/>
                 <div colspan="2" invisible="not twilio_manage_aws_credentials or not twilio_aws_credential_sid">
                   <button name="action_twilio_finish_aws_rotation" type="object"

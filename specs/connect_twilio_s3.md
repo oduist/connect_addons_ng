@@ -231,10 +231,10 @@ Form layout — a numbered path, since the order genuinely matters:
 3. **Access key** — `aws_access_key_id`, `display_aws_secret_access_key`
    (`password="1"`), `aws_region`, `aws_s3_bucket`, `aws_s3_bucket_name`
    (readonly), `aws_s3_prefix`, `s3_retention_days`
-4. **Provisioning** — `action_provision_s3_bucket` (primary),
+4. **Provisioning** — `action_provision_s3_bucket` (primary)
+5. **Twilio credential** — opt-in, current account and both SIDs alongside the Console checklist,
    `action_create_twilio_aws_credential`, `action_recreate_twilio_aws_credential`
    (prepare only), explicit retirement and local reset with pair confirmation
-5. **Values to paste** — `twilio_aws_credential_sid`, `aws_s3_url`, both readonly
 6. **Twilio Console checklist** — Voice → Recordings → Settings → enable external
    S3 → pick credential `connect-s3-recordings` → paste the S3 URL → Save and test a new recording
 

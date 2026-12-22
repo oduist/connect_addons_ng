@@ -43,7 +43,8 @@ For a Connect administrator with the Twilio account Auth Token, enable
 **Manage AWS credentials in Twilio** and press **Create or verify credential**.
 Odoo checks all pages of credentials under this account. It links a unique
 `connect-s3-recordings` or creates one using the saved key pair. Check the
-SID in the Console. An existing credential retains its original secret.
+SID in the Console against the account and SID in **Set up the Twilio
+credential**. An existing credential retains its original secret.
 Resolve duplicate names in the Console before proceeding.
 
 ## 3. Switch it on in the Twilio Console
