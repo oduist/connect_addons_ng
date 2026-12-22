@@ -84,7 +84,8 @@ class TestSenderAdmin(TwilioTestCommon):
                             'twilio_allow_wa_removal': False, 'twilio_manage_wa_senders': False,
                             'twilio_wa_typing': 'off', 'twilio_verify_requests': True, 'twilio_signature_mode': 'token'})
         cls.senders = cls.env['connect.whatsapp_sender']
-        cls.operator = new_test_user(cls.env, login='waoperator', groups='base.group_user,connect.group_user')
+        cls.operator = new_test_user(cls.env, login='waoperator',
+                                     groups='base.group_user,base.group_partner_manager,connect.group_user')
         cls.env['connect.user'].with_context(no_twilio_create=True).create({
             'user': cls.operator.id, 'message_provider': 'twilio', 'sip_enabled': False, 'client_enabled': False})
         cls.messages = cls.env['connect.message']
@@ -273,6 +274,19 @@ class TestSenderAdmin(TwilioTestCommon):
             self.settings.action_twilio_estimate_whatsapp()
         self.assertFalse(self.api.changes)
 
+    def test_an_operator_without_document_write_access_cannot_mark_a_message_read(self):
+        self.online()
+        self.settings.twilio_wa_typing = 'v3'
+        viewer = new_test_user(self.env, login='waviewer', groups='base.group_user,connect.group_user')
+        self.env['connect.user'].with_context(no_twilio_create=True).create({
+            'user': viewer.id, 'message_provider': 'twilio', 'sip_enabled': False, 'client_enabled': False})
+        message = self.inbound().with_user(viewer)
+        self.assertEqual(message.res_model, 'res.partner')
+        self.assertFalse(message.twilio_can_type)
+        with self.assertRaises(AccessError):
+            message.action_twilio_typing()
+        self.assertEqual(len(self.api.changes), 1)
+
     def test_explicit_v2_and_v3_typing_is_throttled_and_does_not_send_a_message(self):
         self.online()
         message = self.inbound()
@@ -305,8 +319,10 @@ class TestSenderAdmin(TwilioTestCommon):
                 message.action_twilio_typing()
         msg = self.inbound()
         msg.sudo().twilio_unmatched = True
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(AccessError):
             msg.action_twilio_typing()
+        with self.assertRaises(ValidationError):
+            msg.sudo().action_twilio_typing()
         msg.sudo().twilio_unmatched = False
         self.api.typing = False
         with self.assertRaises(UserError):
