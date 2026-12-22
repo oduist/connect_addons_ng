@@ -84,3 +84,17 @@ of the PBX image for this topology. The launcher drops all capabilities
 and switches to the PBX UID for the original process. Only the firewall
 worker retains NET_ADMIN after rule setup. No host routing changes, Docker
 socket or externally reachable control port. Existing images stay unchanged.
+
+### Service access trials
+
+Keep SIP authentication bans independent of service allowlists. A trusted
+address bypasses automatic bans only. An allowed address must still pass
+existing host policy. The firewall can only restrict fixed PBX listeners.
+
+A saved access list is a draft. After preview, a 120-second trial runs in
+a separate IPv4 nftables table. A timed kernel set directs TCP/UDP traffic
+to the candidate chain, then expires back to the confirmed chain even if
+Odoo or the worker dies. Replace only this table in one nft transaction.
+Bind confirmation to the observed trial and worker session. Persist only
+confirmed rules and reconcile their revision separately from the ban policy.
+This keeps recovery independent of an HTTP path that an ACL can interrupt.

@@ -4,7 +4,7 @@ This optional service watches local Asterisk Manager Interface (AMI) security
 events and temporarily blocks direct SIP traffic from repeat offenders.
 Local enforcement continues when Odoo is offline. It requires a dedicated Linux host, the
 [Oduist PBX Compose deployment](oduist-pbx.md), ipset and the xt_set match
-in the kernel. Leave it disabled on a shared host or when the PBX sees
+in the kernel. Service access also requires nftables. Leave it disabled on a shared host or when the PBX sees
 a proxy IP instead of the real client. The rules apply to the entire
 network namespace on IPv4 TCP and UDP port 5060. They do not cover IPv6,
 WebRTC, RTP, SSH, the Odoo web interface or other ports.
@@ -30,6 +30,41 @@ read the latest report. **Offline** means no report in the last 30 seconds.
 - **Event log** records policy changes, confirmations, observed bans and
   releases. Administrative requests include the acting user. A daily cleanup
   removes events older than 90 days. A short ban between polls may not appear.
+
+## Service access and rollback
+
+**Service access** limits each IPv4 listener to a list of source networks.
+It is separate from authentication bans. A blank list leaves existing host
+rules in charge. A trusted SIP address must still pass the access list.
+A service list cannot override a ban or open an otherwise closed port.
+
+| Listener | Include in a restricted list |
+|---|---|
+| UDP and TCP 5060 | Carrier signaling ranges and office NAT addresses |
+| TCP 8088 | The reverse proxy's address as seen by the PBX |
+| TCP 8089 | Direct secure WebSocket clients when configured |
+| UDP 10000–10199 | Media relays, office NAT and direct WebRTC peers |
+| TCP 8082 | Odoo or its proxy when using the default agent port |
+
+1. Enter one address or CIDR per line. **Save** records a draft only.
+   Include every required source. Media ranges may differ from SIP ranges.
+2. Enter an optional source IP and select **Preview changes**. The report
+   evaluates the draft only. It cannot predict upstream routing or firewall
+   rules. Changes to the draft invalidate the preview.
+3. Choose **Try for 120 seconds**. **Refresh** until the trial is active.
+   Test registration, both audio directions, the web phone and the agent.
+4. Choose **Keep rules** with more than ten seconds left and refresh until
+   the worker confirms. **Roll back now** cancels a trial. If unconfirmed,
+   the kernel returns to the previous rules automatically, even if the worker
+   stops. A restarted worker also restores the last confirmed policy.
+5. After confirmation, **Load previous as draft** brings back the prior
+   lists for a new preview and trial.
+
+The worker manages only the **ip oduist_acl** table. On a shared network
+namespace its rules also affect other applications on the same ports.
+Loopback and ports outside the table are unchanged. During an incident use
+the host console to inspect `nft list table ip oduist_acl`. Never flush
+the host ruleset. A full host firewall reload may require a worker restart.
 
 ## Oduflow bridge deployment
 

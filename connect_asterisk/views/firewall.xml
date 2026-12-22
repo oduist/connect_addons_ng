@@ -36,7 +36,7 @@
                                     <field name="reason"/>
                                     <field name="create_date" string="First seen"/>
                                     <field name="expires"/>
-                                    <field name="pending"/>
+                                    <field name="pending" string="Pending"/>
                                     <button name="action_release" type="object" string="Unblock" icon="fa-unlock"
                                         invisible="pending" confirm="Request early release of this IP address?"/>
                                 </list>
@@ -58,6 +58,48 @@
                                     <field name="blocked" placeholder="203.0.113.8"/>
                                 </group>
                             </group>
+                        </page>
+                        <page string="Service access" name="service_access">
+                            <field name="acl_trial" invisible="1"/>
+                            <field name="acl_commit" invisible="1"/>
+                            <field name="acl_previous" invisible="1"/>
+                            <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
+                                <field name="acl_state" widget="badge" decoration-success="acl_state == 'ready'"
+                                    decoration-danger="acl_state in ('offline', 'failed')" decoration-warning="acl_state == 'trial'"/>
+                                <button name="action_acl_preview" type="object" string="Preview changes" class="btn-primary" invisible="acl_trial"/>
+                                <button name="action_acl_try" type="object" string="Try for 120 seconds" class="btn-secondary"
+                                    invisible="not acl_preview or acl_state != 'ready' or state != 'active'"
+                                    confirm="Start a temporary trial? Check all affected services before keeping it. Unconfirmed rules expire automatically."/>
+                                <button name="action_acl_keep" type="object" string="Keep rules" class="btn-primary"
+                                    invisible="acl_state != 'trial' or state != 'active'" confirm="Keep the tested rules after the deadline?"/>
+                                <button name="action_acl_cancel" type="object" string="Roll back now" class="btn-secondary"
+                                    invisible="not acl_trial or acl_commit"/>
+                                <button name="action_acl_previous" type="object" string="Load previous as draft"
+                                    invisible="not acl_previous or acl_trial" confirm="Replace this draft with the previous confirmed rules?"/>
+                            </div>
+                            <div class="alert alert-warning" role="alert" invisible="not acl_trial">
+                                <strong>Automatic rollback at <field name="acl_until" class="oe_inline"/></strong>
+                                <div>Refresh after the next poll. Keep the trial only after testing every affected service.</div>
+                            </div>
+                            <div class="alert alert-info" role="alert">
+                                Each list restricts one service to the IPv4 sources shown. Enter one address or CIDR per line.
+                                Leave a list empty to keep the host policy. Loopback is unaffected. Existing SIP bans still apply.
+                                Saving only updates this draft.
+                            </div>
+                            <group>
+                                <group>
+                                    <field name="acl_sip" readonly="acl_trial" placeholder="Carrier and office networks"/>
+                                    <field name="acl_rtp" readonly="acl_trial" placeholder="Media networks"/>
+                                    <field name="acl_agent" readonly="acl_trial" placeholder="Odoo or proxy addresses"/>
+                                </group>
+                                <group>
+                                    <field name="acl_ws" readonly="acl_trial" placeholder="Reverse proxy addresses"/>
+                                    <field name="acl_wss" readonly="acl_trial" placeholder="Direct WSS clients"/>
+                                    <field name="acl_probe" readonly="acl_trial" placeholder="Optional address to evaluate"/>
+                                </group>
+                            </group>
+                            <separator string="Confirmed rules → draft" invisible="not acl_preview"/>
+                            <field name="acl_preview" nolabel="1" invisible="not acl_preview"/>
                         </page>
                         <page string="Event log" name="event_log">
                             <field name="log_ids" nolabel="1">

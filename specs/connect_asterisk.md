@@ -67,6 +67,17 @@ before releasing a timed ban. Persist only the validated policy and revision.
 The bridge image *firewall/Dockerfile.oduflow* runs the non-root PBX and a
 separate worker in the same private namespace. See ADR-103.
 
+The optional `acl` field of the firewall poll identifies the worker
+session, confirmed and trial IDs and worker error state. Older agents
+continue to receive the ban policy alone. The server returns the last
+confirmed service map plus an optional session-bound 120-second test
+and confirmation request. Draft, preview, timed trial, confirmation,
+cancel and restoring the previous draft are Connect Admin operations on
+the existing singleton. Only accept confirmation after the worker reports
+the trial active. The worker applies IPv4 source lists to fixed listeners
+via its private nftables table. The kernel timeout reverts automatically
+without a control-plane round trip. No arbitrary command or port input.
+
 ### Configuration ownership
 
 All new models have the *connect.asterisk.* prefix.

@@ -2,7 +2,7 @@
 import asyncio
 from collections import OrderedDict, deque
 from configparser import ConfigParser
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address
 import json
 import logging
 import os
@@ -10,6 +10,11 @@ from pathlib import Path
 import subprocess
 import time
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
+
+if __package__:
+    from .service_acl import Access, networks
+else:
+    from service_acl import Access, networks
 
 LOG = logging.getLogger('oduist.firewall')
 BAN_SET = 'oduist_pbx_ban4'
@@ -38,22 +43,6 @@ def source(event):
         return address
     except (ValueError, AttributeError):
         return None
-
-
-def networks(text):
-    if not isinstance(text, str) or len(text) > 8192:
-        raise ValueError('Enter up to 256 IPv4 addresses or networks.')
-    result = set()
-    for entry in text.replace(',', '\n').splitlines():
-        if not entry.strip():
-            continue
-        net = IPv4Network(entry.strip())
-        if (len(result) >= 256 or net.prefixlen == 0 or net.network_address.is_unspecified
-                or net.overlaps(IPv4Network('127.0.0.0/8'))
-                or net.network_address.is_multicast or net.network_address.is_reserved):
-            raise ValueError('Use up to 256 unicast IPv4 networks outside loopback.')
-        result.add(net)
-    return tuple(sorted(result))
 
 
 class Policy:
@@ -186,13 +175,15 @@ def exchange(report):
         return json.loads(response.read(131072))
 
 
-def sync(policy, connected):
+def sync(policy, connected, acl=None):
     bans = active_bans()
     started = time.monotonic()
     report = {'ami': connected, 'applied': policy.revision, 'total': len(bans),
               'bans': [{'ip': ip, 'ttl': bans[ip],
                         'reason': policy.reasons.get(ip, 'Authentication failure')}
                        for ip in sorted(bans)[:512]]}
+    if acl:
+        report['acl'] = acl.report()
     data = exchange(report)
     if data['revision'] != policy.revision:
         apply_policy(policy, data)
@@ -205,11 +196,19 @@ def sync(policy, connected):
                 ipset('del', BAN_SET, ip, '-exist')
                 LOG.info('Released %s', ip)
 
+    if acl and data.get('acl'):
+        try:
+            acl.reconcile(data['acl'])
+            acl.error = False
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            acl.error = True
+            LOG.warning('Service ACL pending (%s)', type(exc).__name__)
 
-async def poll(client, policy):
+
+async def poll(client, policy, acl):
     while True:
         try:
-            await asyncio.to_thread(sync, policy, client.is_connected)
+            await asyncio.to_thread(sync, policy, client.is_connected, acl)
         except Exception as exc:
             LOG.warning('Firewall sync pending (%s)', type(exc).__name__)
         await asyncio.sleep(5)
@@ -240,7 +239,12 @@ async def run():
     client = AMIClient('127.0.0.1', 5038, USER, config[USER]['secret'], event_mask='security')
     workers = [client.run(), consume(client, policy), health(client)]
     if managed:
-        workers.append(poll(client, policy))
+        acl = Access()
+        try:
+            acl.restore()
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as exc:
+            LOG.warning('Service ACL restore pending (%s)', type(exc).__name__)
+        workers.append(poll(client, policy, acl))
     await asyncio.gather(*workers)
 
 

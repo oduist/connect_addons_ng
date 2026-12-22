@@ -32,7 +32,7 @@ is a feature reference only. Keep the implementation independent.
   support inspection and early release. Test with an isolated Linux PBX.
 - [x] Manage bans, manual block lists, trusted IPs and subnets from Odoo.
   Show reason, timestamp and expiry. Audit administrative actions.
-- [ ] Add service-specific ACLs, preview, safe application and rollback.
+- [x] Add service-specific ACLs, preview, safe application and rollback.
   Exercise carrier, office NAT and reverse-proxy scenarios.
 
 ## 2.4.0 • Diagnostics (P0)

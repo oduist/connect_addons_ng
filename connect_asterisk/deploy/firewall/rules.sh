@@ -23,6 +23,9 @@ for name in oduist_pbx_ban4 oduist_pbx_deny4; do
     done
     if [ "$action" = remove ]; then ipset destroy "$name"; fi
 done
+if [ "$action" = remove ] && nft list table ip oduist_acl >/dev/null 2>&1; then
+    nft delete table ip oduist_acl
+fi
 if [ "$action" != start ]; then exit 0; fi
 # Drop setup capabilities before opening AMI or handling network input.
 exec setpriv --bounding-set=-all,+net_admin --no-new-privs python /app/firewall.py
