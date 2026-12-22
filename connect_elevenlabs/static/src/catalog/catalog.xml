@@ -153,10 +153,12 @@
                                            class="form-control" t-att-id="field.key" t-att-value="state.values[field.key]"
                                            t-on-input="(ev) => this.change(field.key, ev.target.value)"/>
                                     <div t-elif="field.file">
-                                        <p t-if="state.values[field.key]?.filename" class="fw-semibold">
-                                            Selected file <span t-esc="state.values[field.key].filename"/>
-                                        </p>
-                                        <input type="file" class="form-control" t-att-id="field.key"
+                                        <div t-if="state.values[field.key]?.filename" class="d-flex gap-2 align-items-center flex-wrap">
+                                            <span class="fw-semibold text-break" t-esc="state.values[field.key].filename"/>
+                                            <button type="button" class="btn btn-link p-0" t-att-id="field.key"
+                                                    t-on-click="() => this.change(field.key, undefined)">Change file</button>
+                                        </div>
+                                        <input t-else="" type="file" class="form-control" t-att-id="field.key"
                                                t-att-multiple="field.multiple" t-on-change="(ev) => this.upload(field, ev)"/>
                                     </div>
                                     <select t-elif="field.options" class="form-select" t-att-id="field.key"

@@ -29,12 +29,26 @@ class ProviderError(ValidationError):
         self.uncertain = status_code is None or status_code == 408 or status_code >= 500
         advice = {
             401: 'Check the API key.',
+            402: 'Check the ElevenLabs subscription and available credits for this product.',
             403: 'Check your key permissions and plan.',
             404: 'Check the resource and workspace.',
             409: 'Refresh the remote resource before retrying.',
             422: 'Check required fields and model compatibility.',
             429: 'Check usage limits and retry later.',
         }
+        # A key may work for agents and be denied for another product. Keep
+        # diagnostics local even when a provider error includes account data.
+        if status_code in (402, 403):
+            spec = operations().get(operation, {})
+            area, path = spec.get('area'), spec.get('path', '')
+            if status_code == 403 and area in ('reception', 'reseller'):
+                advice[403] = 'Check the Reception reseller API key and its workspace access.'
+            elif status_code == 403 and area == 'support':
+                advice[403] = 'Check Customer Support availability in this workspace and the API key permissions.'
+            elif path.startswith('/v1/flows/text-to-speech'):
+                advice[status_code] = 'Check the plan and key permissions for asynchronous speech generation.'
+            elif status_code == 403 and path.startswith('/v1/studio/'):
+                advice[403] = 'Check the Studio subscription and the API key permissions.'
         if operation == 'get_workspace_config':
             # A workspace may list campaigns before it has an outbound configuration.
             advice[404] = ('Outbound campaign settings were not found. '

@@ -5,6 +5,12 @@ the Odoo server. A menu entry does not grant an ElevenLabs product or
 subscription. Start with a read and check the account permissions before
 planning any change.
 
+An API key that lists agents may still receive **HTTP 403** for another
+product. Check reseller permissions for Reception, workspace access for
+Customer Support and the Studio subscription for narration projects.
+For **HTTP 402**, check the plan and credits for that feature, including
+asynchronous speech generation. Neither response triggers a retry.
+
 ## Reception
 
 1. Select the Odoo company. An administrator with Odoo Settings access
@@ -51,6 +57,7 @@ priority or status and select an entry. Review access to the full ticket
 before loading the discussion. Follow-up actions prepare a reply or a
 status change. **Internal** keeps a note within the team. **Public** can
 notify the customer. Check recipients and confirm each action separately.
+Editing a recipient, message or visibility clears the recipient confirmation.
 
 To prepare a new ticket, open the customer's contact and choose
 **Actions → Prepare ElevenLabs support ticket**. Verify the email address
@@ -76,7 +83,8 @@ can consume credits. Confirm the request once. Listen and download the
 MP3 before leaving the screen. The preview stays in the browser.
 
 - **ElevenAgents** — choose **Prepare upload to agent**. Verify the agent ID
-  and file. Review and confirm the replacement separately. The clip loops
+  and file. **Change file** lets you select a different clip before uploading.
+  Review and confirm the replacement separately. The clip loops
   in the [concurrency queue](https://elevenlabs.io/docs/eleven-agents/guides/call-queueing)
   when callers are waiting for an available agent slot.
 - **FreeSWITCH** — choose **Download FreeSWITCH WAV (8 kHz)**. Your browser

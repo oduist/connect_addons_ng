@@ -241,8 +241,15 @@ export class ApiCatalog extends Component {
         this.state.error = "";
     }
 
-    change(key, value) {
+    invalidateDraft() {
         this.clearResult();
+        if (this.state.op.contact) {
+            this.state.consent.contact = false;
+        }
+    }
+
+    change(key, value) {
+        this.invalidateDraft();
         this.state.values[key] = value;
     }
 
@@ -258,7 +265,7 @@ export class ApiCatalog extends Component {
     }
 
     toggleNull(key) {
-        this.clearResult();
+        this.invalidateDraft();
         this.state.nulls[key] = !this.state.nulls[key];
     }
 

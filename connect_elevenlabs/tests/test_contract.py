@@ -97,6 +97,22 @@ class TestContract(TransactionCase):
                 if spec.get('required'):
                     self.assertEqual(request.call_args.kwargs['json'], {'email': 'x'})
 
+    def test_product_access_denials_are_actionable_and_do_not_retry(self):
+        for operation, status, hint in (
+                ('list_tickets', 403, 'Customer Support'),
+                ('smb_list_reseller_workspaces', 403, 'reseller API key'),
+                ('get_projects', 403, 'Studio'),
+                ('list_text_to_speech_generations', 402, 'asynchronous speech'),
+                ('get_models', 402, 'available credits')):
+            with self.subTest(operation=operation), patch.object(httpx, 'stream', return_value=response(status)) as req:
+                with self.assertRaises(ProviderError) as error:
+                    Client('test').request(operation)
+                self.assertEqual(error.exception.status_code, status)
+                self.assertIn(hint, str(error.exception))
+                self.assertNotIn('never expose this', str(error.exception))
+                self.assertFalse(error.exception.uncertain)
+                req.assert_called_once()
+
     def test_only_instrumental_hold_music_and_no_creative_endpoints(self):
         body = {'prompt': 'Calm piano', 'force_instrumental': True, 'model_id': 'music_v2', 'music_length_ms': 30000}
         query = {'output_format': 'mp3_48000_128'}

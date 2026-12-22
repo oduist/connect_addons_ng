@@ -53,6 +53,7 @@ ACRONYMS = {name.title(): name for name in (
 
 OBSERVATIONS = ROOT / 'specs/elevenlabs_live_2026_12_22.csv'
 LIFECYCLES = ROOT / 'specs/elevenlabs_write_2026_12_22.csv'
+FOLLOWUP = ROOT / 'specs/elevenlabs_followup_2026_12_22.csv'
 
 
 def observations():
@@ -96,6 +97,25 @@ def observations():
                     'method', 'path', 'client_http', 'response_schema', 'openapi_sha256_prefix')):
                 raise ValueError(f'Reconcile conflicting observations for {name}.')
             by_name.setdefault(name, row)
+    # Keep the original runs intact. Rechecks attest to a new schema but
+    # cannot replace an unrelated route or turn a denial into a success.
+    seen.clear()
+    with FOLLOWUP.open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream):
+            name = row['operation_id']
+            previous = by_name.get(name)
+            if (name in seen or int(row['requests']) < 1
+                    or not previous and row['method'] != 'GET'
+                    or previous and any(previous[k] != row[k] for k in ('method', 'path'))):
+                raise ValueError(f'Unexpected follow-up operation for {name}.')
+            seen.add(name)
+            if row['effect'] != (previous or {}).get('effect', 'Read'):
+                raise ValueError(f'Unexpected follow-up effect for {name}.')
+            if (row['client_http'], row['response_schema']) not in {
+                    ('200', 'Match'), ('200', 'Open schema'), ('200', 'Difference'),
+                    ('402', 'Error response'), ('403', 'Error response')}:
+                raise ValueError(f'Unexpected follow-up result for {name}.')
+            by_name[name] = row
     return by_name
 
 

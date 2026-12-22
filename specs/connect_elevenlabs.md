@@ -68,6 +68,28 @@ An HTTP 204 with no body is a successful result even on the six DELETE
 routes that documented HTTP 200. Scoped PATCH and the two scoped branch
 previews showed the same response type deviation as the scoped agent GET.
 
+The [follow-up checks](elevenlabs_followup_2026_12_22.csv) cover 28 distinct
+operations. They rechecked 18 changed contracts and exercised ten new
+read endpoints. The LLM list, group search and dubbing list matched the
+published schemas. Four Customer Support reads returned 403 for feature
+availability. Two Reception reads required a reseller key. Studio returned
+403 and asynchronous speech returned 402 for the subscription. The client
+shows a product-specific access hint and does not retry those responses.
+
+The other 17 rechecks used a new private agent without channels and a
+standalone test definition. No test, call or paid generation was started.
+We checked branch and draft changes, merge and rebase previews and cost
+estimates. All 17 returned 200. Three estimates had unexpected enum
+values and four scoped responses differed in field types. The draft
+response had an open schema. After removing the draft, agent and test
+definition, the two top-level reads returned 404 (agent missing and test
+archived). The character counter was unchanged.
+
+Across all runs, 173 distinct operations have live observations against the
+current contract. 164 returned 2xx, nine returned an access or setup error
+and 354 have mocked transport tests only. A 2xx alone does not establish
+schema conformance or all optional workflows.
+
 Of 527 operations, 447 have a catalog form, 46 open a dedicated workflow
 and 34 have no generic UI. One of the latter runs in the Twilio bridge.
 The SHA-256 prefix covers each OpenAPI operation and all of its reachable
@@ -436,9 +458,9 @@ workspace action. Lookup and exports use the administrator catalog.
 The [scope table](elevenlabs_erp_scope.csv) accounts for 234 additional
 operations by ID, verb and route. Phase 7 selects 179. The remaining 55
 have no runtime entry. The generator rejects unclassified method/path
-pairs, retired operations and drift. The earlier dated run remains evidence
-for its original contracts. The refreshed LLM and pricing schemas changed
-18 observed contracts, so those rows require fresh verification.
+pairs, retired operations and drift. Repeat checks are recorded separately
+from the original evidence. Only observations matching the selected method,
+route and current schema fingerprint contribute to the generated matrix.
 
 - Reception uses 69 operations scoped by the current company's
   elevenlabs_reception_workspace. The API client requires xi-workspace-id.
@@ -451,7 +473,8 @@ for its original contracts. The refreshed LLM and pricing schemas changed
   ticket messages and updates. res.partner.action_elevenlabs_support
   prepares a human-authored request. The server validates a single email,
   user ID or Slack identity, or an explicitly null requester. Switching the
-  directory discards the previous address. The optional Helpdesk extension
+  directory discards the previous address. Edits invalidate both the
+  preview and recipient confirmation. The optional Helpdesk extension
   adds a unique provider ID and unsaved draft handoff. The optional Sales
   extension prepares inactive product or service listings from a selected
   variant without writing stock. The business currency is checked for
