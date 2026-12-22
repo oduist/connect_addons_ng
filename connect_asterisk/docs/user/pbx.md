@@ -3,6 +3,11 @@
 Open **Connect → Asterisk → Oduist PBX → Extensions** to find a listed
 number. Dial it from the web phone or your desk phone.
 
+For a new desk phone, ask a Connect administrator to enroll it. Show
+them the model and MAC printed on the device. After setup, check the
+extension on the screen and dial the echo code to test audio. Report
+a lost phone promptly so the administrator can replace its SIP password.
+
 These are the default codes. Ask your administrator for any local changes.
 Reload your web phone after a new set of codes goes live.
 

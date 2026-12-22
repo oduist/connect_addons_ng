@@ -21,6 +21,7 @@
         'views/queue.xml',
         'views/supervision.xml',
         'views/storage.xml',
+        'views/provisioning.xml',
         'views/firewall.xml',
         'views/diagnostics.xml',
         'views/trace.xml',

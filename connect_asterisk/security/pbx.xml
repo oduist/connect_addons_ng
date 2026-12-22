@@ -215,4 +215,13 @@
         <field name="perm_create" eval="False"/>
         <field name="perm_unlink" eval="False"/>
     </record>
+    <record id="access_pbx_provisioning_admin" model="ir.model.access">
+        <field name="name">pbx_provisioning_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_provisioning"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
 </odoo>

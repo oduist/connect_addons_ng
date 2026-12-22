@@ -239,3 +239,21 @@ the decryption identity offline. Ship opt-in scheduling and a restore
 procedure for a fresh database and fresh volumes. Do not mount Docker
 control sockets, forward other applications' data through the PBX agent
 or make database exports available to Connect users.
+
+### Desk phone enrollment
+
+Discover supported phones when they contact Odoo for their own
+configuration. Avoid scanning networks, trusting unauthenticated SIP
+identity, or exposing a list of MAC addresses. A Connect administrator
+issues short-lived credentials for one phone. Show the secret once and
+keep a digest. Use HTTP Basic over verified HTTPS on a dedicated device
+route. Keep credentials out of the path, query string and access logs.
+This is separate from bearer-authenticated PBX agent APIs.
+
+A device-reported model and MAC are discovery hints. A Connect Admin must
+compare the MAC with the physical device, choose an employee endpoint and
+explicitly approve it. Deliver only the selected account from the applied
+revision. Refuse WebRTC, changed bindings and pending or stale PBX state.
+Use a one-time MAC-specific file. Revoke the bootstrap credentials on
+delivery or expiry. Keep an audit of issue, detection, approval and
+delivery without retaining a second copy of the SIP password.

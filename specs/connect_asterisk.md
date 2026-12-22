@@ -663,3 +663,27 @@ Reject unexpected archive members, traversal, links, nonempty volume
 targets and existing databases. No Docker socket or Odoo restore route.
 See the admin guide for the recovery boundary and independent external
 media retention.
+
+### Desk phone provisioning
+
+Only Connect Admin can create, read or update
+`connect.asterisk.provisioning`. No deletion through the UI or RPC.
+The model protects its transitions, enforces one pending approval per
+MAC and SIP endpoint, and records the issuing and approving users.
+The pairing action returns a 15-minute random HTTP Basic login once.
+Only a SHA-256 digest of the random password persists.
+
+`GET /connect/asterisk/provision/<filename>` is a dedicated HTTPS
+device route with no session or query credential. Require HTTP Basic.
+Limit discovery to Yealink SIP-T46S/T46U/T53W/T54W, their standard
+common configuration names and matching MAC file names. HEAD does
+not consume a request. Return only a header until the administrator
+confirms a physical MAC, an active SIP phone and a SIP server.
+
+Check the owner, active employee, SIP credentials, options, fresh
+agent status and applied revision on approval and on delivery. Lock
+the row for the transfer. Return account 1 with transport, DTMF,
+proxy and media encryption settings. Disallow caching. Clear the
+digest on delivery or revocation and refuse expired credentials
+immediately. The health cron clears expired digests and reservations.
+No change to the agent API, SIP secrets on disk or external PBX mode.

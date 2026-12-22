@@ -4,6 +4,7 @@ nav:
   - Asterisk Integration: admin/asterisk-setup.md
   - Oduist PBX: admin/oduist-pbx.md
   - SIP Profiles: admin/sip-profiles.md
+  - Desk Phone Provisioning: admin/provisioning.md
   - SIP Firewall: admin/sip-firewall.md
   - PBX Diagnostics: admin/diagnostics.md
   - Live Calls and Supervision: admin/supervision.md
