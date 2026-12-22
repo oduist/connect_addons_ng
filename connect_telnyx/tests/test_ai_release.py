@@ -250,7 +250,7 @@ class TestTelnyxReleases(TelnyxAssistantCommon):
                 'telnyx_quality_at': fields.Datetime.now(), 'telnyx_ai_version': 'candidate'}
         rows = calls.create([data, dict(data, telnyx_ai_version='main'),
                              dict(data, telnyx_ai_version='unrelated'), dict(data, telnyx_quality_at=False),
-                             dict(data, telnyx_ai_assistant=False)])
+                             dict(data, telnyx_ai_assistant=False), dict(data, telnyx_ai_handoff=True)])
         with patch.object(Settings, '_telnyx_api_request') as check:
             action = self.test.action_compare_quality()
             self.assertEqual(action['context'], {'search_default_version': 1})

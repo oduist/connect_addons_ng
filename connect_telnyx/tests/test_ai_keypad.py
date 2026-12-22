@@ -6,7 +6,7 @@ from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
-from ..models.ai_keypad import TOOL
+from ..models.ai_keypad import SPOKEN_CODES, TOOL, invitation_reply
 from ..models.queue_agent import SIGNED_DOMAIN
 from .test_ai_assistant import TelnyxAssistantCommon
 
@@ -94,6 +94,78 @@ class TestTelnyxKeypad(TelnyxAssistantCommon):
         answer = self.callback('decision', Digits='1')
         self.assertEqual(self.call.telnyx_keypad_state, 'waiting')
         return ElementTree.fromstring(answer).find('Dial/Conference')
+
+    def _voice_invitation(self):
+        self.assistant.keypad_voice_reply = True
+        self.assertTrue(self.offer())
+        self.assertTrue(self.invite()['ok'])
+        return self.call.telnyx_keypad_data['speech_code']
+
+    def test_spoken_invitation_binds_a_fresh_code_to_the_employee_only(self):
+        code = self._voice_invitation()
+        payload = self.commands[0][1]
+        tree = ElementTree.fromstring(payload['Texml'])
+        self.assertEqual([item.tag for item in tree], ['Say', 'Gather', 'Redirect'])
+        self.assertIn('Your code is %s.' % SPOKEN_CODES[code], tree.find('Say').text)
+        gather = tree.find('Gather')
+        self.assertEqual(gather.get('input'), 'dtmf speech')
+        self.assertEqual(gather.get('language'), 'en-US')
+        self.assertIsNone(gather.get('partialResultCallback'))
+        self.assertNotIn(self.call.caller, str(payload))
+        params = dict(SpeechResult='Connect line %s.' % SPOKEN_CODES[code], Confidence='0.95')
+        self.assertFalse(self.callback('decision', CallSid='v3:caller', **params))
+        self.assertFalse(self.callback('decision', AccountSid='other', **params))
+        self.assertEqual(self.call.telnyx_keypad_state, 'inviting')
+        answer = self.callback('decision', **params)
+        self.assertEqual(self.callback('decision', **params), answer)
+        self.assertEqual(self.call.telnyx_keypad_state, 'waiting')
+        self.assertFalse(self.call.answered_user)
+        self.assertNotIn('SpeechResult', str(self.call.telnyx_keypad_data))
+        self.assertIn('Conference', answer)
+
+    def test_spoken_reply_parser_rejects_mixed_incomplete_and_uncertain_input(self):
+        valid = dict(SpeechResult='Connect line 7.', Confidence='0.96')
+        self.assertEqual(invitation_reply(valid, '7'), '1')
+        self.assertEqual(invitation_reply(dict(Digits='1'), '7'), '1')
+        self.assertEqual(invitation_reply(dict(Digits='2'), '7'), '2')
+        self.assertFalse(invitation_reply(valid, None))
+        for value in ('yes', 'accept', 'except for', 'connect line eight', 'connect line 7?',
+                      'connect line 7 and decline', 'do not connect line 7',
+                      'connect line ７', 'seven', 'call me', 7, ['accept 7'], None):
+            with self.subTest(value=value):
+                self.assertFalse(invitation_reply(dict(valid, SpeechResult=value), '7'))
+        for value in (None, '', '0', '0.849', '1.1', '-1', 'NaN', 'Infinity', ['0.98']):
+            with self.subTest(value=value):
+                self.assertFalse(invitation_reply(dict(valid, Confidence=value), '7'))
+        for extra in (dict(Digits='1'), dict(Digits='2'), dict(UnstableSpeechResult='connect line seven'),
+                      dict(PartialResult='true')):
+            self.assertFalse(invitation_reply(dict(valid, **extra), '7'))
+
+    def test_spoken_decline_stays_private_and_never_joins(self):
+        self._voice_invitation()
+        self.assertFalse(self.callback('decision', SpeechResult='Decline.', Confidence='0.98'))
+        self.assertEqual(self.call.telnyx_keypad_state, 'declined')
+        self.assertFalse(self.call.telnyx_keypad_data)
+        self.assertFalse(self.callback('decision', Digits='1'))
+        self.assertTrue(self.commands[-1][0].endswith('/ai_assistant_add_messages'))
+        self.assertNotIn('Decline.', str(self.commands[-1]))
+
+    def test_revoking_speech_during_invitation_rejects_even_the_right_code(self):
+        code = self._voice_invitation()
+        self.assistant.keypad_voice_reply = False
+        self.assertFalse(self.callback('decision', SpeechResult='connect line ' + code, Confidence='1'))
+        self.assertEqual(self.call.telnyx_keypad_state, 'unanswered')
+
+    def test_keypad_only_cannot_be_upgraded_to_speech_after_the_offer(self):
+        self.assertFalse(self.assistant.keypad_voice_reply)
+        self.assertTrue(self.offer())
+        self.assistant.keypad_voice_reply = True
+        self.invite()
+        self.assertNotIn('speech', self.commands[0][1]['Texml'])
+        self.assertFalse(self.callback('decision', SpeechResult='connect line four', Confidence='1'))
+        self.assertEqual(self.call.telnyx_keypad_state, 'unanswered')
+        with self.assertRaises(ValidationError):
+            self.assistant.keypad_acceptance = False
 
     def test_published_keypad_strategy_never_attaches_native_transfer(self):
         self.assertFalse(self.assistant._sync_transfer_tool())
