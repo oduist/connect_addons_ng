@@ -122,7 +122,7 @@ class SendSMS(models.TransientModel):
             raise UserError(LIMIT)
         self.env['connect.message']._queue_mms(
             recipient, self.outgoing_callerid, self.telnyx_pool, self.body,
-            [(file.mimetype, file.raw) for file in attachments], self.res_model, self.res_id)
+            [(file.mimetype, file.raw.content) for file in attachments], self.res_model, self.res_id)
         self.write({'telnyx_submitted': True, 'telnyx_uploads': [(5, 0, 0)]})
         attachments.unlink()
 

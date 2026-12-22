@@ -51,11 +51,7 @@ class TestTelnyxRecordingControl(TelnyxTestCommon):
         # The two committed phases must see TransactionCase's private
         # employees and channels, without committing anything to the DB.
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        self.enterContext(self.registry_test_mode())
 
     def test_network_data_opt_in_reports_only_own_leg_once(self):
         key = {'channel_sid': self.leg.sid}

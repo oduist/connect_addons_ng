@@ -195,10 +195,10 @@ class TestWhatsAppRouting(TelnyxTestCommon):
         self.sender.action_check_byon()
         params = self.env['ir.config_parameter'].sudo()
         key = 'connect_telnyx.provisioning_binding'
-        previous = params.get_param(key)
-        params.set_param(key, 'other')
+        previous = params.get_str(key)
+        params.set_str(key, 'other')
         self.assertIn('Reject', self.hook._byon_event(event(), progress=False))
-        params.set_param(key, previous)
+        params.set_str(key, previous)
         self.env['connect.telnyx.number'].with_context(no_telnyx_create=True).create({
             'phone_number': SOURCE, 'sid': 'ordinary-now', 'routing_company_id': self.env.company.id})
         self.assertIn('Reject', self.hook._byon_event(event(), progress=False))

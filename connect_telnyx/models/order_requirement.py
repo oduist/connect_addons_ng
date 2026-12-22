@@ -200,8 +200,9 @@ class Requirement(models.Model):
                 payload = self._address_payload(settings)
             else:
                 value = self.with_context(bin_size=False, bin_size_document=False).document
+                value = value and value.to_base64()
                 extension = _file_format(value)
-                payload = {'file': value.decode('ascii') if isinstance(value, bytes) else value,
+                payload = {'file': value,
                            'filename': 'proof.' + extension}
             payload['customer_reference'] = self.reference
             result = _request(settings, 'POST', path, payload)

@@ -59,12 +59,12 @@ class Sound(models.Model):
     @api.depends('audio', 'source')
     def _compute_file(self):
         for rec in self.with_context(bin_size=False):
-            rec.extension, rec.checksum = (validate_audio(rec.audio, rec.source == 'tts')
+            rec.extension, rec.checksum = (validate_audio(rec.audio.to_base64(), rec.source == 'tts')
                                            if rec.audio else (False, False))
 
             rec.wav_seconds = 0
             if rec.extension == 'wav':
-                with wave.open(io.BytesIO(base64.b64decode(rec.audio)), 'rb') as wav:
+                with wave.open(io.BytesIO(rec.audio.content), 'rb') as wav:
                     rec.wav_seconds = wav.getnframes() / wav.getframerate()
 
     @api.depends('checksum')

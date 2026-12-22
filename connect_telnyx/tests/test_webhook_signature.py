@@ -194,10 +194,10 @@ class TestTelnyxWebhookSignature(HttpCase):
 
     def test_signed_number_webhook_routes_after_hours_and_logs_call(self):
         calendar = self.env['resource.calendar'].create({
-            'name': 'No office hours', 'tz': 'UTC', 'attendance_ids': [(5, 0, 0)],
+            'name': 'No office hours', 'attendance_ids': [(5, 0, 0)],
         })
         schedule = self.env['connect.schedule'].create({
-            'name': 'Closed', 'calendar_id': calendar.id,
+            'name': 'Closed', 'tz': 'UTC', 'calendar_id': calendar.id,
         })
         number = self.env['connect.telnyx.number'].create({
             'phone_number': '+12025550183', 'schedule_id': schedule.id,

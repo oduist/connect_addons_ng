@@ -116,7 +116,8 @@ class Agenda(models.Model):
     @api.model
     def _agenda_domain(self):
         return [('user_id', '=', self.env.uid), ('activity_type_id.category', '=', 'phonecall'),
-                ('active', '=', True), ('res_model', 'in', list(SOURCE_FIELDS))]
+                ('active', '=', True), ('res_model', 'in', [name for name in SOURCE_FIELDS
+                    if name in self.env and self.env[name].has_access('read')])]
 
     @api.model
     def _agenda_current(self, key, revision):

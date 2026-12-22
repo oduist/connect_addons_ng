@@ -230,7 +230,7 @@ class TestTelnyxQueue(TelnyxTestCommon):
 
     def test_music_and_deadline(self):
         sound = self.env['connect.telnyx.sound'].create({
-            'name': 'Short', 'audio': base64.b64encode(wav_data())})
+            'name': 'Short', 'audio': base64.b64encode(wav_data()).decode()})
         self.queue.playlist = self.env['connect.telnyx.playlist'].create({
             'name': 'Wait', 'lines': [(0, 0, {'sound': sound.id})]})
         self.queue.paused = self.first | self.second

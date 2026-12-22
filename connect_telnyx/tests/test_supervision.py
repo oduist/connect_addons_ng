@@ -59,11 +59,7 @@ class TestTelnyxSupervision(TelnyxTestCommon):
         self.api = self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request'))
         self.api.return_value = {'account_sid': 'account', 'sid': 'v3:supervisor', 'status': 'queued'}
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        self.enterContext(self.registry_test_mode())
 
     def _ask(self, mode='monitor'):
         board = self.supervisor.supervision_board()

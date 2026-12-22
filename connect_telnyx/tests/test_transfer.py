@@ -268,11 +268,7 @@ class TestTelnyxTransfer(TelnyxTestCommon):
             'number': '+12025550144', 'friendly_name': 'Outbound'})
         self.operator.write({'telnyx_external_transfer': True, 'telnyx_outgoing_callerid': cid.id})
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        self.enterContext(self.registry_test_mode())
         self.roster = [{'call_sid': sid, 'conference_sid': 'room-1', 'status': 'connected',
                         'account_sid': 'test-account', 'muted': False} for sid in (self.parent.sid, 'v3:host')]
         self.guest = dict(self.roster[0], call_sid='v3:guest')

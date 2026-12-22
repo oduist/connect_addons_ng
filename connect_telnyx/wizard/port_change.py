@@ -99,8 +99,9 @@ class PortChange(models.TransientModel):
             return {'activation_settings': {'foc_datetime_requested': self.cutover.isoformat() + 'Z'}}
         if self.task in ('loa', 'invoice'):
             data = self.with_context(bin_size=False, bin_size_document=False).document
+            data = data and data.to_base64()
             ext = _file_format(data)
-            return {'file': data.decode('ascii') if isinstance(data, bytes) else data,
+            return {'file': data,
                     'filename': '%s.%s' % (self.task, ext)}
         if self.task != 'subscriber':
             raise UserError(REVIEW)

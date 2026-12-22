@@ -12,11 +12,7 @@ class MessagingCase(TelnyxAssistantCommon):
 
     def enable_receipt_transactions(self):
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        self.enterContext(self.registry_test_mode())
 
     def setUp(self):
         super().setUp()

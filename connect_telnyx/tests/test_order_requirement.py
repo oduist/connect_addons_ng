@@ -24,7 +24,7 @@ class TestNumberRequirements(TelnyxTestCommon):
         cls.orders = cls.env[ORDER].with_user(cls.admin)
         cls.order = cls.orders._new_order('purchase', 'PL', 'local', 1, {
             'line_ids': [(0, 0, {'phone': '+48225000101'})]})
-        cls.file = base64.b64encode(b'%PDF-1.6\nTest input\n%%EOF')
+        cls.file = base64.b64encode(b'%PDF-1.6\nTest input\n%%EOF').decode()
         cls.address = {'business_name': 'Test lab', 'street_address': 'Test street', 'locality': 'Lab',
                        'first_name': 'Example', 'last_name': 'User', 'postal_code': '00000'}
 

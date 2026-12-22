@@ -124,6 +124,7 @@ class Callback(models.Model):
             raise AccessError('You can only process or reschedule your own callback requests.')
         result = super().write(vals)
         if 'user_id' in vals:
+            self.env.transaction.invalidate_access_cache(self._name)
             for rec in self:
                 rec._phone_activities().write({'user_id': rec.user_id.id})
         return result

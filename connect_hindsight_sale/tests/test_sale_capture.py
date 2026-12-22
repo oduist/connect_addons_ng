@@ -130,10 +130,12 @@ class TestSaleCapture(TestSaleCommon):
         """An order to our own company is not an external customer -> no event
         (previously the state_change path also leaked these)."""
         own = self.env.company.partner_id
+        # Avoid an inter-warehouse transfer when sale_stock is installed.
+        service = self.env["product.product"].create({"name": "Consulting", "type": "service"})
         order = self.env["sale.order"].create({
             "partner_id": own.id,
             "order_line": [Command.create({
-                "product_id": self.product.id,
+                "product_id": service.id,
                 "product_uom_qty": 5.0,
                 "price_unit": 100.0,
             })],

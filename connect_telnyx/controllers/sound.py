@@ -1,4 +1,3 @@
-import base64
 import hmac
 import time
 
@@ -21,7 +20,7 @@ class SoundController(Controller):
         if (not sound or not sound.checksum or sound.extension != extension
                 or not hmac.compare_digest(sound._signature(int(expires)), media_sig)):
             return request.not_found()
-        return request.make_response(base64.b64decode(sound.audio), headers=[
+        return request.make_response(sound.audio.content, headers=[
             ('Content-Type', 'audio/wav' if extension == 'wav' else 'audio/mpeg'),
             ('Cache-Control', 'private, no-store'),
             ('X-Content-Type-Options', 'nosniff'),

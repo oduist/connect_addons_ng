@@ -18,7 +18,7 @@ class TestTelnyxSchedule(TelnyxTestCommon):
         super().setUpClass()
         # A Sunday night shift through Monday 08:00 in Zurich.
         cls.calendar = cls.env['resource.calendar'].create({
-            'name': 'Night shift', 'tz': 'Europe/Zurich',
+            'name': 'Night shift',
             'attendance_ids': [
                 (0, 0, {'name': 'Evening', 'dayofweek': '6', 'day_period': 'afternoon',
                         'hour_from': 22, 'hour_to': 24}),
@@ -27,7 +27,7 @@ class TestTelnyxSchedule(TelnyxTestCommon):
             ],
         })
         cls.schedule = cls.env['connect.schedule'].create({
-            'name': 'Night shift', 'calendar_id': cls.calendar.id,
+            'name': 'Night shift', 'tz': 'Europe/Zurich', 'calendar_id': cls.calendar.id,
         })
         cls.flow = cls.env['connect.telnyx.callflow'].create({
             'name': 'Office', 'gather_input': True, 'prompt_message': 'Open now',

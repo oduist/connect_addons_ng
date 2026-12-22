@@ -226,7 +226,7 @@ class TestNumberPort(TelnyxTestCommon):
         wiz = self.form('loa')
         with self.assertRaises(AccessError):
             wiz.write({'task': 'date'})
-        wiz.document = b'JVBERi0xLjQ='
+        wiz.document = 'JVBERi0xLjQ='
         upload = wiz._payload()
         wiz.action_send()
         self.assertFalse(wiz.exists())

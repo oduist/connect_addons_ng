@@ -485,7 +485,13 @@ class TestTelnyxCatalogs(TelnyxTestCommon):
                 with self.assertRaises(AccessError):
                     send(customer, 'Restricted', res_model=private._name, res_id=private.id)
             contact = self.env['res.partner'].create({'name': 'Read-only contact'})
+            self.env['ir.access'].create({
+                'name': 'Read-only test contact', 'operation': 'u',
+                'model_id': self.env['ir.model']._get_id('res.partner'),
+                'domain': str([('id', '!=', contact.id)]),
+            })
             self.assertTrue(contact.with_user(user).has_access('read'))
+            self.assertFalse(contact.with_user(user).has_access('write'))
             with self.assertRaises(AccessError):
                 reader.send_whatsapp(customer, 'Restricted', res_model='res.partner', res_id=contact.id)
             with self.assertRaises(AccessError):

@@ -44,7 +44,7 @@ class TestTelnyxDesigner(TelnyxTestCommon):
         cls.shared = cls.env['connect.telnyx.mailbox'].create({
             'name': 'After hours', 'kind': 'shared', 'member_ids': [(4, cls.employee.user.id)]})
         cls.sound = cls.env['connect.telnyx.sound'].create({
-            'name': 'Announcement', 'audio': base64.b64encode(wav_data())})
+            'name': 'Announcement', 'audio': base64.b64encode(wav_data()).decode()})
         cls.calendar = cls.env['resource.calendar'].create({
             'name': 'Night shift', 'tz': 'Europe/Zurich',
             'attendance_ids': [(0, 0, {'name': 'Evening', 'dayofweek': '6', 'day_period': 'afternoon',

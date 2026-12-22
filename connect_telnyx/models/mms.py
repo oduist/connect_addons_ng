@@ -75,7 +75,7 @@ def pack(parts):
             archive.writestr('file-%s.%s' % (index, TYPES[mime]), content)
     if not count:
         raise ValidationError(LIMIT)
-    return base64.b64encode(data.getvalue())
+    return base64.b64encode(data.getvalue()).decode()
 
 
 def incoming(items):
@@ -157,7 +157,7 @@ class Message(models.Model):
         data = self.with_context(bin_size=False).telnyx_mms_data
         if not data:
             return False
-        with ZipFile(BytesIO(base64.b64decode(data))) as archive:
+        with ZipFile(BytesIO(data.content)) as archive:
             for mime, ext in TYPES.items():
                 filename = 'file-%s.%s' % (index, ext)
                 if filename in archive.namelist():

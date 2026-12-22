@@ -298,7 +298,12 @@ class Call(models.Model):
                                or call.caller_user.company_id or call.answered_user.company_id)
 
     def write(self, vals):
-        return super().write(vals)
+        result = super().write(vals)
+        if {'routing_company_id', 'partner', 'caller_user', 'answered_user'} & vals.keys():
+            # Linked channels and recordings inherit the call's company.
+            for model in ('connect.call', 'connect.channel', 'connect.recording'):
+                self.env.transaction.invalidate_access_cache(model)
+        return result
 
     @api.model
     def process_call_event(self, channel, error_data=None):

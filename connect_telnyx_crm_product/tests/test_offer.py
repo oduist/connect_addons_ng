@@ -18,7 +18,7 @@ class TestTelnyxOffers(TransactionCase):
         cls.settings = cls.env['connect.settings'].sudo()
         cls.settings.set_param('telnyx_verify_requests', True)
         cls.settings.set_param('telnyx_auto_sync', False)
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://crm.example.test')
+        cls.env['ir.config_parameter'].sudo().set_str('connect.api_url', 'https://crm.example.test')
         groups = 'base.group_user,connect.group_user,sales_team.group_sale_salesman_all_leads'
         cls.user = new_test_user(cls.env, login='tnx_catalog_owner', groups=groups)
         cls.peer = new_test_user(cls.env, login='tnx_catalog_peer', groups=groups)

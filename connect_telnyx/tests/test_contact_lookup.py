@@ -39,11 +39,7 @@ class TestTelnyxContactLookup(TelnyxTestCommon):
             'valid_number': True, 'caller_name': {'caller_name': 'Do not import'}, 'portability': {'spid': 'omit'},
         }}
         self.env.flush_all()
-        if hasattr(self, 'registry_enter_test_mode'):
-            self.registry_enter_test_mode()
-        else:
-            self.registry.enter_test_mode(self.env.cr)
-            self.addCleanup(self.registry.leave_test_mode)
+        self.enterContext(self.registry_test_mode())
 
     def test_only_saved_number_one_request_no_changes_to_contact(self):
         cols = ['name', 'phone', 'mobile', 'comment', 'write_date']

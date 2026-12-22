@@ -23,14 +23,14 @@ class TestTelnyxBooking(TransactionCase):
             no_telnyx_create=True, no_clear_cache=True).create({'user': cls.owner.id})
         cls.day = fields.Datetime.now().date() + timedelta(days=8)
         cls.calendar = cls.env['resource.calendar'].create({
-            'name': 'Workshop', 'tz': 'Asia/Kolkata',
+            'name': 'Workshop',
             'attendance_ids': [(0, 0, {
                 'name': 'Service desk', 'dayofweek': str(cls.day.weekday()),
                 'day_period': 'morning', 'hour_from': 9, 'hour_to': 12,
             })],
         })
         cls.schedule = cls.env['connect.schedule'].create({
-            'name': 'Calendar booking slots', 'calendar_id': cls.calendar.id,
+            'name': 'Calendar booking slots', 'tz': 'Asia/Kolkata', 'calendar_id': cls.calendar.id,
         })
         cls.assistant = cls.env['connect.telnyx.ai_assistant'].with_context(
             skip_telnyx_ai_sync=True).create({
@@ -86,8 +86,8 @@ class TestTelnyxBooking(TransactionCase):
             self.assistant.with_user(self.owner).read(['booking_enabled'])
 
     def _night_calendar(self):
+        self.schedule.tz = 'Europe/Warsaw'
         self.calendar.write({
-            'tz': 'Europe/Warsaw',
             'attendance_ids': [(5, 0, 0), (0, 0, {
                 'name': 'Late shift', 'dayofweek': '5', 'day_period': 'afternoon',
                 'hour_from': 22, 'hour_to': 24,

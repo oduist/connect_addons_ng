@@ -3,6 +3,7 @@ import logging
 
 from werkzeug.exceptions import NotFound
 from odoo import http, release
+from odoo.http.stream import content_disposition
 from odoo.api import SUPERUSER_ID
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ class ConnectController(http.Controller):
             mime = 'audio/wav'
         ext = {'audio/mpeg': 'mp3', 'audio/mp4': 'm4a'}.get(mime, mime.split('/')[1])
         res = http.Response(response.content, content_type=mime)
-        res.headers['Content-Disposition'] = http.content_disposition('recording.' + ext)
+        res.headers['Content-Disposition'] = content_disposition('recording.' + ext)
         res.headers['Cache-Control'] = 'private, no-store'
         res.headers['X-Content-Type-Options'] = 'nosniff'
         res.make_conditional(http.request.httprequest.environ, accept_ranges=True,

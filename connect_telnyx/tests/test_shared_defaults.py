@@ -53,5 +53,5 @@ class TestTelnyxSharedDefaults(TransactionCase):
         user = SimpleNamespace(env={'connect.message': {'message_type', 'message_sid', 'num_media'}})
         for suffix in ('service_messages', 'whatsapp_receipts', 'operator_receipts'):
             rule = self.env.ref('connect_telnyx.rule_telnyx_' + suffix)
-            domain = safe_eval(rule.domain_force, {'user': user})
+            domain = safe_eval(rule.domain, {'user': user})
             self.assertEqual(messages.filtered_domain(domain), messages[:1], suffix)

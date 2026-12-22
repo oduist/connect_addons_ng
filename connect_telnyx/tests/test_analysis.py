@@ -53,7 +53,7 @@ class TestTelnyxAnalysis(TelnyxTestCommon):
         return self.rec.create(dict({
             'call': self.call.id, 'channel': self.channel.id,
             'telnyx_recording_id': 'example-recording', 'called_user': self.actor.id,
-            'recording_attachment': b'YXVkaW8=', 'recording_filename': 'audio.wav',
+            'recording_attachment': 'YXVkaW8=', 'recording_filename': 'audio.wav',
         }, **vals))
 
     def test_company_boundary_and_snapshot_apply_before_first_create(self):

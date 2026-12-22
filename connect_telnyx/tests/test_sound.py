@@ -27,10 +27,10 @@ class TestTelnyxSounds(HttpCase):
         super().setUpClass()
         cls.user = new_test_user(cls.env, login='tnx_sound_listener', groups='connect.group_user')
         cls.sound = cls.env['connect.telnyx.sound'].create({
-            'name': 'First', 'audio': base64.b64encode(wav_data()),
+            'name': 'First', 'audio': base64.b64encode(wav_data()).decode(),
         })
         cls.other = cls.env['connect.telnyx.sound'].create({
-            'name': 'Second', 'audio': base64.b64encode(wav_data(1)),
+            'name': 'Second', 'audio': base64.b64encode(wav_data(1)).decode(),
         })
         cls.playlist = cls.env['connect.telnyx.playlist'].create({
             'name': 'Greeting', 'lines': [
@@ -54,7 +54,7 @@ class TestTelnyxSounds(HttpCase):
         for data in (b'not audio', wav_data()[:-2], b''):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 sound = self.env['connect.telnyx.sound'].create({
-                    'name': 'Broken', 'audio': base64.b64encode(data),
+                    'name': 'Broken', 'audio': base64.b64encode(data).decode(),
                 })
                 sound.flush_recordset()
 
@@ -87,7 +87,7 @@ class TestTelnyxSounds(HttpCase):
         with self.assertRaises(ValidationError), self.env.cr.savepoint():
             self.env['connect.telnyx.callflow'].create({'name': 'Draft', 'prompt_sound': speech.id})
         with patch.object(type(self.env['connect.settings']), '_telnyx_voice_sample',
-                          return_value={'audio': base64.b64encode(wav_data())}) as sample:
+                          return_value={'audio': base64.b64encode(wav_data()).decode()}) as sample:
             speech.action_generate()
             self.assertIn('<audio', speech.preview)
             self.assertEqual(speech.extension, 'wav')
@@ -105,5 +105,5 @@ class TestTelnyxSounds(HttpCase):
                       path.replace(f'/{self.sound.id}.', f'/{self.other.id}.'),
                       f'{url.path}?expires={expired}&media_sig={self.sound._signature(expired)}']:
             self.assertEqual(self.url_open(wrong).status_code, 404)
-        self.sound.audio = base64.b64encode(wav_data(2))
+        self.sound.audio = base64.b64encode(wav_data(2)).decode()
         self.assertEqual(self.url_open(path).status_code, 404)

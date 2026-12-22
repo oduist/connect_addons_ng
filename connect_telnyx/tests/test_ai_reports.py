@@ -97,7 +97,7 @@ class TestTelnyxAIReports(TelnyxAssistantCommon):
     def test_report_opens_with_quality_first_without_changing_normal_calls(self):
         action = self.env.ref('connect_telnyx.action_telnyx_quality')
         detail = self.env.ref('connect_telnyx.view_telnyx_quality_detail')
-        self.assertEqual(action.views, [(self.env.ref('connect_telnyx.view_telnyx_quality_list').id, 'list'),
+        self.assertEqual(list(map(tuple, action.views)), [(self.env.ref('connect_telnyx.view_telnyx_quality_list').id, 'list'),
                                         (detail.id, 'form')])
         calls = self.call.with_user(self.owner)
         # The regular Calls action does not specify a view ID. Exercise the
