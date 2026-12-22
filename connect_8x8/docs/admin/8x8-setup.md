@@ -155,6 +155,10 @@ transcribed; otherwise only the link is kept.
 
 ## SMS
 
+If you use more than one messaging provider, choose **8x8** on the
+employee's Connect user. The SMS composer shows the 8x8 default sender
+and the numbers that employee can read when 8x8 is selected.
+
 Enter the **SMS Subaccount** and sync. Set the **Default SMS Sender**: an
 alphanumeric sender ID such as `MyCompany` (up to 11 characters, where the
 destination country allows it) or one of your numbers. Outgoing messages are

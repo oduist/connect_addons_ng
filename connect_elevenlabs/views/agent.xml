@@ -23,7 +23,6 @@
                 <field name="voice"/>
                 <field name="language" optional="show"/>
                 <field name="additional_languages" widget="many2many_tags" optional="show"/>
-                <field name="exten_number" string="Exten"/>
             </list>
         </field>
     </record>
@@ -34,9 +33,12 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="create_extension" type="object" string="Extension" class="btn btn-primary"/>
-                    <!-- <button name="transfer_test" type="object" string="Test" class="btn btn-primary"/> -->
-                    <button name="print_config" type="object" string="Print" class="btn"/>
+                    <button name="action_review" type="object" string="Review changes" class="btn-primary" groups="connect.group_admin"/>
+                    <button name="update_elevenlabs_agent" type="object" string="Publish" invisible="not review_token or review_kind != 'publish'"
+                            groups="connect.group_admin" confirm="Publish the reviewed changes to ElevenLabs?"/>
+                    <button name="action_reload_agent" type="object" string="Load remote" invisible="not agent_uid"
+                            groups="connect.group_admin" confirm="Replace this local draft with the remote configuration?"/>
+                    <button name="action_session" string="Open session" type="object" groups="connect.group_admin" invisible="not agent_uid"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -51,6 +53,9 @@
                                 <field name="template" invisible="prompt"/>
                                 <field name="active_prompt_version" options="{'no_create': True, 'no_create_edit': True}"/>
                                 <field name="first_message"/>
+                                <field name="company_id" groups="connect.group_admin"/>
+                                <field name="use_context"/>
+                                <field name="zero_retention"/>
                                 <field name="prompt" widget="text"/>
                             </group>
 
@@ -59,7 +64,8 @@
                             <group>
                                 <group>
                                     <field name="name"/>
-                                    <field name="voice"/>
+                                    <field name="text_only"/>
+                                    <field name="voice" required="not text_only" options="{'no_create':True}"/>
                                     <field name="tools" widget="many2many_tags"/>
                                     <field name="has_transfer_tool" invisible="1"/>
                                     <field name="transfer_to_agent" invisible="not has_transfer_tool">
@@ -73,31 +79,65 @@
                                     <field name="language"/>
                                     <field name="additional_languages" widget="many2many_tags"/>
                                     <field name="turn_timeout"/>
+                                    <field name="turn_eagerness"/>
+                                    <field name="disable_first_message_interruptions"/>
+                                    <field name="enable_dtmf"/>
+                                    <field name="dtmf_timeout" invisible="not enable_dtmf"/>
                                     <field name="silence_end_call_timeout"/>
                                     <field name="max_duration_seconds"/>
                                     <field name="agent_concurrency_limit"/>
                                     <field name="daily_limit"/>
-                                    <field name="exten_number" string="Exten"/>
                                 </group>
                             </group>
                         </page>
-                        <page name="sip" string="SIP" groups="base.group_erp_manager">
+                        <page name="sip" string="SIP" groups="connect.group_admin">
                             <group>
                                 <group>
                                     <field name="el_virtual_number_uid" readonly="1"/>
+                                    <button name="action_register_sip" type="object" invisible="not agent_uid"
+                                            string="Register or update SIP" confirm="Apply this agent's SIP source restrictions?"/>
                                 </group>
                                 <group>
                                     <field name="el_inbound_allowed_ips"
                                            widget="text"
                                            placeholder="One IP/CIDR per line, e.g.&#10;54.172.60.0/23"/>
+                                    <field name="el_allow_any_source"/>
                                 </group>
                             </group>
+                        </page>
+                        <page name="channels" string="Channels" groups="connect.group_admin" invisible="not agent_uid">
+                            <group>
+                                <group>
+                                    <field name="channel_kind"/>
+                                    <field name="channel_number_id"/>
+                                    <field name="session_environment"/>
+                                    <button name="action_channels" type="object" string="Load numbers"/>
+                                </group>
+                                <group>
+                                    <field name="channel_messaging" invisible="channel_kind != 'whatsapp'"/>
+                                    <field name="channel_voice_replies" invisible="channel_kind != 'whatsapp'"/>
+                                    <field name="channel_typing" invisible="channel_kind != 'whatsapp'"/>
+                                    <button name="action_assign_channel" type="object" string="Assign to agent"
+                                            confirm="Route this number to the selected agent in ElevenLabs?"/>
+                                    <button name="action_detach_channel" type="object" string="Detach number"
+                                            confirm="Remove this number's agent assignment in ElevenLabs?"/>
+                                </group>
+                            </group>
+                            <button name="action_elevenlabs_hold" string="Prepare hold music" type="object"
+                                    class="btn-secondary" groups="connect.group_admin" icon="fa-music"/>
+                            <field name="channel_inventory" nolabel="1" class="font-monospace"/>
                         </page>
                         <page name="llm" string="LLM / TTS">
                             <group>
                                 <group>
+                                    <field name="llm_choice" domain="[('kind','=','llm'),('available','=',True),('deprecated','=',False)]"
+                                           options="{'no_create':True}"/>
                                     <field name="llm"/>
+                                    <field name="llm_warning" nolabel="1" colspan="2" class="text-warning" invisible="not llm_warning"/>
+                                    <field name="fallback_llm" domain="[('kind','=','llm'),('available','=',True),('deprecated','=',False)]"
+                                           options="{'no_create':True}"/>
                                     <field name="max_tokens"/>
+                                    <field name="rag_enabled"/>
                                 </group>
                                 <group>
                                     <field name="output_audio_format"/>
@@ -107,14 +147,66 @@
                                     <field name="speed"/>
                                     <field name="similarity_boost"/>
                                     <field name="model"/>
+                                    <field name="dictionary_ids" widget="many2many_tags" domain="[('kind','=','dictionary'),('available','=',True)]"
+                                           options="{'no_create':True}"/>
+                                    <button name="action_refresh_dictionary_versions" type="object" groups="connect.group_admin"
+                                            string="Use latest dictionary versions" invisible="not dictionary_ids"/>
                                 </group>
                             </group>
                         </page>
-                        <page name="dev" string="Development" groups="base.group_no_one">
+                        <page name="publication" string="Publication" groups="connect.group_admin">
+                            <p class="text-muted" invisible="agent_uid">
+                                The first publication creates a main branch and an initial version in ElevenLabs.
+                            </p>
                             <group>
                                 <group>
                                     <field name="agent_uid"/>
+                                    <field name="review_token" invisible="1"/>
+                                    <field name="review_kind" invisible="1"/>
+                                    <field name="include_delivery"/>
+                                    <field name="branch_id" invisible="not branch_id"/>
+                                    <field name="version_id" invisible="not version_id"/>
                                 </group>
+                                <group invisible="not agent_uid">
+                                    <button name="action_set_agent_hooks" type="object" string="Review agent webhooks"
+                                            confirm="Include the endpoint registered in Settings in the next publication?"/>
+                                    <button name="action_detach_agent" type="object" string="Detach in Odoo"
+                                            confirm="Detach this draft? Remote resources will remain in ElevenLabs."/>
+                                    <button name="delete_elevenlabs_agent" type="object" string="Delete in ElevenLabs" class="btn-danger"
+                                            confirm="Delete this managed agent in ElevenLabs and keep its local draft?"/>
+                                </group>
+                            </group>
+                            <group string="Changes to review">
+                                <field name="review" nolabel="1" colspan="2" class="font-monospace"/>
+                            </group>
+                        </page>
+                        <page name="privacy" string="Privacy" groups="connect.group_admin">
+                            <p>Use memory only for authorized business interactions. Select the identity sources you trust.</p>
+                            <group>
+                                <group>
+                                    <field name="zero_retention"/>
+                                    <field name="published_zero_retention" invisible="not agent_uid"/>
+                                    <field name="memory_status"/>
+                                    <field name="memory_mode"/>
+                                    <field name="memory_scale" invisible="memory_mode != 'enable'"/>
+                                </group>
+                                <group string="Recognize customers by" invisible="memory_mode != 'enable'">
+                                    <field name="memory_workspace_identity"/>
+                                    <field name="memory_challenge_identity"/>
+                                    <field name="memory_provider_identity"/>
+                                    <p colspan="2" invisible="not memory_provider_identity">A reassigned account may disclose earlier customer information.</p>
+                                </group>
+                            </group>
+                            <p class="text-muted">Review and publish these settings like other agent changes. Workspace retention is configured separately.</p>
+                        </page>
+                        <page name="advanced" string="Advanced" groups="connect.group_admin">
+                            <p>Enter only the settings to manage here. Use secret references for credentials.</p>
+                            <group string="Additional settings">
+                                <field name="advanced_config" class="font-monospace" nolabel="1" colspan="2"
+                                       placeholder='{"platform_settings": {"summary_language": "en"}}'/>
+                            </group>
+                            <group string="Last remote configuration">
+                                <field name="remote_details" nolabel="1" colspan="2" class="font-monospace"/>
                             </group>
                         </page>
                     </notebook>

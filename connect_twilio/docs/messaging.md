@@ -106,9 +106,16 @@ literal** (e.g. `{'name': 'Inbound SMS'}`), not JSON.
 
 !!! info "CRM routing"
     Routing incoming messages to CRM leads is handled by the auto-installed
-    bridge module `connect_crm_twilio` (installed when both `connect_crm` and
+    bridge module `connect_twilio_crm` (installed when both `connect_crm` and
     `connect_twilio` are present).
 
 SMS uses the selected SMS channel. Use the WhatsApp composer for WhatsApp.
 The 24-hour reply window applies to the selected business number. Sync reads
 all sender pages and keeps custom voice applications and excluded senders.
+
+## Existing CRM installations
+
+Upgrade Connect Twilio with the installed CRM bridge. The former
+`connect_crm_twilio` package hands its records to `connect_twilio_crm`.
+Do not uninstall the old package first. Verify an existing lead destination
+and its default values before resuming message delivery.

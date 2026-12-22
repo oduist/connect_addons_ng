@@ -100,7 +100,7 @@ HTML attributes, link targets or inline image bytes.
   `connect_book/docs/admin/book-setup.md`.
 - With the audience rule applied to the tree as it stands, the User Guide is
   thin: the pages written for end users are `connect/docs/user/`, plus one each
-  in FreeSWITCH, LiveKit and Customer Memory. Everything else is setup and
+  in FreeSWITCH, LiveKit and Hindsight. Everything else is setup and
   configuration, correctly classified as administrator documentation. Widening
   the User Guide is a documentation task — move a page under `docs/user/` or
   list it in a `User Guide:` section — not a code change.
@@ -109,3 +109,39 @@ HTML attributes, link targets or inline image bytes.
   quoted keys spanning lines) will parse as far as it can and silently skip the
   rest; the site would still build. Keeping module navs to the plain
   `- Title: path.md` form is therefore part of the contract.
+
+## Module-first navigation and Fumadocs (December 2026)
+
+Keep Markdown and the module nav as the authoring contract. Odoo must
+work offline without a Node build or executing JSX from installed addons.
+The public site can use Fumadocs through a build-time adapter. Only NG
+module docs belong on connect.docs.oduist.com. Mintlify and other products
+have independent lifecycles.
+
+A single Documentation action groups the two authorized responses by
+module. Keep the existing RPCs and server-side access checks, including
+the default admin audience for unclassified pages. A user's index must
+never include content from an unauthorized guide. The public builder
+has its own scope, independent of the installed modules in one database.
+
+## Installed module table
+
+The website and Book share the editorial catalog in Connect Book's static
+assets. It supplies labels and symbols only. The Book starts with the
+authorized guide responses, joins by technical name, and hides dependencies
+outside that same set. A valid deep link still opens the article directly.
+
+Keep the Book offline. Count local source files with Odoo's built-in Cloc
+parser and cache per file revision. Do not fetch a public catalog, send the
+installed module list to a remote service or run a build tool in Odoo.
+The portal keeps its pinned cloc build. Odoo counts Python syntax nodes by
+line, so its totals can differ from the portal even for the same revision.
+
+### Engineering history on the public portal
+
+Generate the engineering changelog from the first-parent history of the
+published 19.0 branch at build time. This records a merge once, keeps direct
+commits, and works without GitHub API credentials or an Odoo database.
+A module owns changes under its directory, including predecessor names.
+The editorial monthly summary stays separate. Installed addons often lack
+Git history, so Book does not try to collect it at runtime.

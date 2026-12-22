@@ -168,6 +168,8 @@ class TeXMLApp(models.Model):
         client = self.env['connect.settings'].get_telnyx_client()
         for rec in self.search([]):
             rec.update_telnyx_app(client)
+        # SIP-only accounts need this app even when number sync has no rows.
+        self.env['connect.telnyx.number'].get_number_app()
 
     def _get_telnyx_urls(self):
         api_url = self.env['connect.settings'].get_param('api_url')

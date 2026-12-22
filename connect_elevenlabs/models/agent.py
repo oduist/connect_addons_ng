@@ -1,117 +1,10 @@
-# -*- coding: utf-8 -*-
-import json
-import logging
-from urllib.parse import urlencode
+import ipaddress
+import re
 
-# Supress a warning message.
-import warnings
-
-import requests
-from elevenlabs.conversational_ai.phone_numbers.types import (
-    PhoneNumbersCreateRequestBody_SipTrunk,
-)
-from elevenlabs.core.api_error import ApiError
-from elevenlabs.types import (
-    AgentPlatformSettingsRequestModel,
-    ConversationalConfig,
-    InboundSipTrunkConfigRequestModel,
-)
-from odoo import api, fields, models, release
-from odoo.addons.connect.models.settings import debug
-from odoo.addons.connect_twilio.models.twiml import pretty_xml
+from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
-from pydantic.warnings import PydanticDeprecatedSince20
-from twilio.twiml.voice_response import Dial, VoiceResponse
 
-TWILIO_SIP_SIGNALING_IPS = (
-    "54.172.60.0/23",
-    "54.244.51.0/24",
-    "54.171.127.192/30",
-    "35.156.191.128/25",
-    "35.162.40.0/23",
-    "54.65.63.192/26",
-    "54.169.127.128/26",
-    "54.252.254.64/26",
-    "177.71.206.192/26",
-)
-
-warnings.filterwarnings("ignore", category=PydanticDeprecatedSince20)
-
-logger = logging.getLogger(__name__)
-
-language_list = [
-    ("ar", "Arabic"),
-    ("bg", "Bulgarian"),
-    ("zh", "Chinese"),
-    ("hr", "Croatian"),
-    ("cs", "Czech"),
-    ("da", "Danish"),
-    ("nl", "Dutch"),
-    ("en", "English"),
-    ("fi", "Finnish"),
-    ("fr", "French"),
-    ("de", "German"),
-    ("el", "Greek"),
-    ("hi", "Hindi"),
-    ("hu", "Hungarian"),
-    ("id", "Indonesian"),
-    ("it", "Italian"),
-    ("ja", "Japanese"),
-    ("ko", "Korean"),
-    ("ms", "Malay"),
-    ("no", "Norwegian"),
-    ("pl", "Polish"),
-    ("pt-br", "Portuguese (Brazil)"),
-    ("pt", "Portuguese (Portugal)"),
-    ("ro", "Romanian"),
-    ("ru", "Russian"),
-    ("sk", "Slovak"),
-    ("es", "Spanish"),
-    ("sv", "Swedish"),
-    ("ta", "Tamil"),
-    ("tr", "Turkish"),
-    ("uk", "Ukrainian"),
-    ("vi", "Vietnamese"),
-]
-
-llm_list = [
-    # OpenAI
-    ("gpt-3.5-turbo", "GPT 3.5 Turbo"),
-    ("gpt-4o-mini", "GPT 4o Mini"),
-    ("gpt-4o", "GPT 4o"),
-    ("gpt-4-turbo", "GPT 4 Turbo"),
-    ("gpt-4", "GPT 4"),
-    ("gpt-4.1", "GPT 4.1"),
-    ("gpt-4.1-mini", "GPT 4.1 Mini"),
-    ("gpt-4.1-nano", "GPT 4.1 Nano"),
-    ("gpt-5", "GPT 5"),
-    ("gpt-5-mini", "GPT 5 Mini"),
-    ("gpt-5-nano", "GPT 5 Nano"),
-    ("gpt-5.1", "GPT 5.1"),
-    ("gpt-5.2", "GPT 5.2"),
-    # Gemini (Google)
-    ("gemini-1.0-pro", "Gemini 1.0 Pro"),
-    ("gemini-1.5-pro", "Gemini 1.5 Pro"),
-    ("gemini-1.5-flash", "Gemini 1.5 Flash"),
-    ("gemini-2.0-flash-001", "Gemini 2.0 Flash 001"),
-    ("gemini-2.0-flash-lite", "Gemini 2.0 Flash Lite"),
-    ("gemini-2.5-flash", "Gemini 2.5 Flash"),
-    ("gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite"),
-    ("gemini-3-pro-preview", "Gemini 3 Pro Preview"),
-    ("gemini-3-flash-preview", "Gemini 3 Flash Preview"),
-    # Anthropic (Claude)
-    ("claude-3-5-sonnet", "Claude 3.5 Sonnet"),
-    ("claude-3-5-sonnet-v1", "Claude 3.5 Sonnet v1"),
-    ("claude-3-7-sonnet", "Claude 3.7 Sonnet"),
-    ("claude-3-haiku", "Claude 3 Haiku"),
-    ("claude-sonnet-4.5", "Claude Sonnet 4.5"),
-    ("claude-sonnet-4", "Claude Sonnet 4"),
-    ("claude-haiku-4.5", "Claude Haiku 4.5"),
-    # ElevenLabs hosted (open-source)
-    ("glm-4.5-air", "GLM 4.5 Air"),
-    ("qwen3-30b-a3b", "Qwen3 30B A3B"),
-    ("grok-beta", "Grok Beta"),
-]
+from .settings import notice
 
 
 class ElevenlabsAgent(models.Model):
@@ -119,11 +12,13 @@ class ElevenlabsAgent(models.Model):
     _description = "Elevenlabs Agent"
 
     name = fields.Char(required=True)
-    voice = fields.Many2one("connect.elevenlabs_voice", required=True)
+    company_id = fields.Many2one("res.company", required=True, default=lambda self: self.env.company,
+                                 ondelete="restrict")
+    voice = fields.Many2one("connect.elevenlabs_voice", ondelete="restrict")
     first_message = fields.Char(
-        default="Hi there! How could I help you today?", required=True, translate=True
+        default="Hi there! How could I help you today?", translate=True
     )
-    prompt = fields.Text(required=True)
+    prompt = fields.Text()
     prompt_version_ids = fields.One2many(
         "connect.elevenlabs_agent_prompt", "agent", string="Prompt Versions"
     )
@@ -132,9 +27,9 @@ class ElevenlabsAgent(models.Model):
         string="Prompt Version",
         domain="[('agent', '=', id)]",
     )
-    language = fields.Selection(selection=language_list, default="en", required=True)
+    language = fields.Char(default="en", required=True, help="Language code, for example en, ro or pt-br.")
     additional_languages = fields.Many2many(
-        "res.lang", domain=[("active", "=", True)], required=True
+        "res.lang", domain=[("active", "=", True)]
     )
     tools = fields.Many2many("connect.elevenlabs_agent_tool")
     temperature = fields.Float(required=True, default=0.0)
@@ -143,10 +38,25 @@ class ElevenlabsAgent(models.Model):
         default=-1,
         help="If greater than 0, maximum number of tokens the LLM can predict",
     )
-    llm = fields.Selection(
-        selection=llm_list, string="LLM", default="gpt-5.2", required=True
-    )
-    agent_uid = fields.Char(string="Agent ID", copy=False)
+    llm = fields.Char(string="LLM ID", default="gemini-3.5-flash", required=True)
+    llm_choice = fields.Many2one("connect.elevenlabs_model", string="Language model",
+                                 compute="_compute_llm", inverse="_set_llm")
+    llm_warning = fields.Char(compute="_compute_llm")
+    fallback_llm = fields.Many2one("connect.elevenlabs_model", string="Backup model")
+    turn_eagerness = fields.Selection([
+        ("patient", "Patient"), ("normal", "Normal"), ("eager", "Eager"),
+    ], default="normal", required=True)
+    disable_first_message_interruptions = fields.Boolean()
+    enable_dtmf = fields.Boolean(string="Collect keypad input")
+    dtmf_timeout = fields.Float(default=2, string="Digit timeout (seconds)")
+    text_only = fields.Boolean()
+    use_context = fields.Boolean(default=True, string="Include call context in prompt")
+    rag_enabled = fields.Boolean(string="Enable retrieval (RAG)")
+    zero_retention = fields.Boolean(string="Zero retention")
+    published_zero_retention = fields.Boolean(string="Published zero retention", readonly=True, copy=False,
+                                              groups="connect.group_admin")
+    dictionary_ids = fields.Many2many("connect.elevenlabs_model", string="Pronunciation dictionaries")
+    agent_uid = fields.Char(string="Agent ID", copy=False, index=True, readonly=True)
     use_flash = fields.Boolean(default=True)
     output_audio_format = fields.Selection(
         [
@@ -180,9 +90,16 @@ class ElevenlabsAgent(models.Model):
             ("eleven_turbo_v2_5", "Eleven Turbo v2.5"),
             ("eleven_flash_v2", "Eleven Flash v2"),
             ("eleven_flash_v2_5", "Eleven Flash v2.5"),
+            ("eleven_multilingual_v2", "Multilingual v2"),
+            ("eleven_v3_conversational", "Eleven v3 Conversational"),
+            ("eleven_v4", "Eleven v4"),
+            ("eleven_v4_turbo", "Eleven v4 Turbo"),
         ],
         required=True,
-        default="eleven_flash_v2_5",
+        string="Speech model",
+        default="eleven_v4_turbo",
+        help="For Flash and Turbo, use v2 for an English primary language and v2.5 for other languages. "
+             "ElevenLabs selects the matching version for additional languages.",
     )
     stability = fields.Float(default=0.5, required=True)
     speed = fields.Float(default=1.0, required=True)
@@ -200,26 +117,43 @@ class ElevenlabsAgent(models.Model):
     similarity_boost = fields.Float(default=0.8, required=True)
     turn_timeout = fields.Float(default=7.0, required=True)
     silence_end_call_timeout = fields.Integer(required=True, default=10)
-    exten = fields.Many2one("connect.twilio.exten", ondelete="set null", readonly=True, copy=False)
-    exten_number = fields.Char(related="exten.number")
     el_virtual_number_uid = fields.Char(
         string="ElevenLabs Virtual Number ID",
         copy=False,
         readonly=True,
-        groups="base.group_erp_manager",
+        groups="connect.group_admin",
         help="ElevenLabs phone_number entity ID registered with agent_uid as "
              "identifier — used for SIP routing for DIDs and extensions.",
     )
     el_inbound_allowed_ips = fields.Text(
         string="Inbound Allowed IPs",
-        default="\n".join(TWILIO_SIP_SIGNALING_IPS),
         help="Comma- or newline-separated IP/CIDR list ElevenLabs will accept "
-             "SIP INVITEs from. Defaults to Twilio's SIP signaling ranges. "
-             "Empty allows all sources.",
+             "SIP INVITEs from. "
+             "Leave empty only when explicitly allowing all sources.",
     )
+    el_allow_any_source = fields.Boolean(string="Allow SIP from any address", copy=False, groups="connect.group_admin")
     template = fields.Many2one("connect.elevenlabs_agent_template", ondelete="set null")
     transfer_to_agent = fields.One2many("connect.elevenlabs_agent_transfer", "agent")
     has_transfer_tool = fields.Boolean(compute="_compute_has_transfer_tool")
+
+    @api.model
+    def _linked_agent(self, uid):
+        if not uid or not isinstance(uid, str):
+            return self.browse()
+        agents = self.search([('agent_uid', '=', uid)], limit=2)
+        if len(agents) > 1:
+            raise ValidationError("Multiple agents share an ElevenLabs ID. Detach the duplicate link first.")
+        return agents
+
+    @api.constrains('agent_uid')
+    def _check_linked_agent(self):
+        for rec in self:
+            if rec.agent_uid:
+                rec.sudo()._linked_agent(rec.agent_uid)
+
+    def _history_disabled(self):
+        self.ensure_one()
+        return self.zero_retention or self.published_zero_retention
 
     @api.depends("tools")
     def _compute_has_transfer_tool(self):
@@ -239,63 +173,50 @@ class ElevenlabsAgent(models.Model):
         if self.template:
             self.prompt = self.template.system_prompt
 
-    @api.model_create_multi
-    def create(self, vals_list):
-        res = super().create(vals_list)
-        if not self.env.context.get("skip_elevenlabs"):
-            for rec in res:
-                rec._sync_elevenlabs_agent()
-        return res
+    @api.depends("llm")
+    def _compute_llm(self):
+        catalog = self.env["connect.elevenlabs_model"].search([("kind", "=", "llm")])
+        by_id = {model.remote_id: model for model in catalog}
+        for agent in self:
+            model = by_id.get(agent.llm)
+            agent.llm_choice = model
+            agent.llm_warning = False
+            if model and model.deprecated:
+                agent.llm_warning = "Deprecated. Suggested replacement: %s" % (model.replacement or "see catalog")
+            elif catalog and (not model or not model.available):
+                agent.llm_warning = "The selected model is missing from the current catalog."
+
+    def _set_llm(self):
+        for rec in self:
+            if rec.llm_choice:
+                rec.llm = rec.llm_choice.remote_id
+
+    @api.onchange("llm_choice")
+    def _onchange_llm_choice(self):
+        self._set_llm()
 
     def write(self, vals):
-        if vals.get('exten'):
-            # Skip all syncing.
-            return super().write(vals)
+        changed = self.filtered(lambda rec: rec.prompt != vals.get("prompt")) if vals.get("prompt") else self.browse()
         res = super().write(vals)
-        if "prompt" in vals and "active_prompt_version" not in vals:
-            for rec in self:
-                version_count = len(rec.prompt_version_ids)
-                version = self.env["connect.elevenlabs_agent_prompt"].create(
-                    {
-                        "name": f"v{version_count + 1}",
-                        "agent": rec.id,
-                        "prompt": vals["prompt"],
-                    }
-                )
-                rec.with_context(skip_elevenlabs=True).write(
-                    {"active_prompt_version": version.id}
-                )
-        if "el_inbound_allowed_ips" in vals and not self.env.context.get("skip_el_sync"):
-            for rec in self:
-                if rec.el_virtual_number_uid:
-                    rec._ensure_el_virtual_number()
-        _el_skip_fields = {
-            'active_prompt_version', 'exten', 'agent_uid',
-            'el_virtual_number_uid', 'el_inbound_allowed_ips',
-        }
-        if (not self.env.context.get("skip_elevenlabs")
-                and set(vals.keys()) - _el_skip_fields):
-            self.update_elevenlabs_agent()
+        if "active_prompt_version" not in vals:
+            for rec in changed:
+                rec.active_prompt_version = self.env["connect.elevenlabs_agent_prompt"].create({
+                    "name": "v%s" % (len(rec.prompt_version_ids) + 1), "agent": rec.id, "prompt": rec.prompt,
+                })
         return res
 
-    def unlink(self):
-        self.env['connect.settings']._check_elevenlabs_admin()
+    @api.constrains("language", "enable_dtmf", "dtmf_timeout")
+    def _check_locale(self):
         for rec in self:
-            if rec.el_virtual_number_uid:
-                try:
-                    rec._remove_el_virtual_number()
-                except Exception as e:
-                    logger.warning("EL virtual number remove failed on unlink: %s", e)
-        try:
-            self.delete_elevenlabs_agent()
-        except Exception as e:
-            logger.exception("Error Delete Elevenlabs agent: %s", e)
-        return super().unlink()
+            if not re.fullmatch(r"[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*", rec.language or ""):
+                raise ValidationError("Enter a language code such as en or pt-br.")
+            if rec.enable_dtmf and not 0.5 <= rec.dtmf_timeout <= 10:
+                raise ValidationError("Use a digit timeout from 0.5 to 10 seconds.")
 
     @api.constrains("temperature")
     def _check_temperature(self):
         for rec in self:
-            if rec.temperature and rec.temperature < 0 or rec.temperature > 1.0:
+            if not 0 <= rec.temperature <= 1:
                 raise ValidationError(
                     "Please enter a temperature value between 0.0 and 1.0."
                 )
@@ -303,7 +224,7 @@ class ElevenlabsAgent(models.Model):
     @api.constrains("stability")
     def _check_stability(self):
         for rec in self:
-            if rec.stability and rec.stability < 0 or rec.stability > 1.0:
+            if not 0 <= rec.stability <= 1:
                 raise ValidationError(
                     "Please enter a stability value between 0.0 and 1.0."
                 )
@@ -311,227 +232,66 @@ class ElevenlabsAgent(models.Model):
     @api.constrains("speed")
     def _check_speed(self):
         for rec in self:
-            if rec.speed and rec.speed < 0.7 or rec.speed > 1.2:
+            if not 0.7 <= rec.speed <= 1.2:
                 raise ValidationError("Please enter a speed value between 0.7 and 1.2.")
 
     @api.constrains("similarity_boost")
     def _check_similarity_boost(self):
         for rec in self:
-            if (
-                rec.similarity_boost
-                and rec.similarity_boost < 0
-                or rec.similarity_boost > 1
-            ):
+            if not 0 <= rec.similarity_boost <= 1:
                 raise ValidationError(
                     "Please enter a similarity boost value between 0 and 1."
                 )
 
-    def _sync_elevenlabs_agent(self):
-        """Create ElevenLabs agent and sync it with Odoo."""
+    def action_register_sip(self):
+        """Create and assign the SIP identifier together. Never adopt a conflicting number."""
         self.ensure_one()
-        agent = self.create_elevenlabs_agent()
-        self.with_context(skip_elevenlabs=True).write({"agent_uid": agent.agent_id})
-        self.update_elevenlabs_agent()
+        settings = self.env["connect.settings"]
+        client = self._channel_client()
         try:
-            self._ensure_el_virtual_number()
-        except Exception as e:
-            logger.warning("EL virtual number registration failed: %s", e)
-
-    def create_extension(self):
-        self.ensure_one()
-        return self.env["connect.twilio.exten"].create_extension(self, "connect.elevenlabs_agent")
-
-    def render(self, request=None, params=None):
-        """Return TwiML to route the call to this agent via ElevenLabs SIP ingress.
-
-        Each agent owns its own SIP identifier, even behind an IVR or DID.
-        """
-        self.ensure_one()
-        request = request or {}
-        # Tag the existing connect.call so the agent shows up immediately on form.
-        call_ref = ""
-        call_sid = request.get("CallSid")
-        if call_sid and (self.env.su or self.env.user.has_group("connect.group_webhook")):
-            channel = self.env["connect.channel"].sudo().search(
-                [("sid", "=", call_sid)], limit=1)
-            if channel and channel.call:
-                call_ref = str(channel.call.id)
-                if not channel.call.elevenlabs_agent:
-                    channel.call.sudo().elevenlabs_agent = self.id
-        identifier = self.agent_uid
-        if not identifier:
-            response = VoiceResponse()
-            response.say("ElevenLabs agent is not configured.")
-            return response
-        target_url = "sip:{}@sip.rtc.elevenlabs.io:5060;transport=tcp".format(identifier)
-        # Hand the connect.call id to ElevenLabs as a custom SIP header. For SIP
-        # trunk inbound EL does NOT call the conversation-initiation webhook, but
-        # it does expose custom X- headers as dynamic variables
-        # (X-Connect-Call-Ref -> {{sip_connect_call_ref}}). The memory_recall
-        # tool reads it back as call_id so the recall controller can resolve the
-        # caller's personal memory bank. The parent CallSid EL reports itself is
-        # the child SIP leg's, which no connect.channel carries — hence this.
-        if call_ref:
-            target_url += "?" + urlencode({
-                "X-Connect-Call-Ref": call_ref,
-                "X-Connect-Channel-Sid": call_sid,
-            })
-        response = VoiceResponse()
-        dial = Dial(callerId=self._resolve_caller_id(request))
-        dial.sip(target_url)
-        response.append(dial)
-        debug(self, pretty_xml(response))
-        return response
-
-    def _resolve_caller_id(self, request):
-        """Pick a Twilio-acceptable callerId for the Dial->Sip.
-
-        Twilio rejects non-E.164 chars on SIP Dial (error 13247), so reject
-        SIP-client URIs and fall back to a real DID.
-        """
-        self.ensure_one()
-        caller = (request or {}).get("Caller") or ""
-        if caller.startswith("+") and caller[1:].isdigit():
-            return caller
-        default = self.env["connect.twilio.outgoing_callerid"].sudo().search(
-            [("is_default", "=", True)], limit=1)
-        if default and default.number:
-            return default.number
-        return "anonymous"
-
-    # ------------------------------------------------------------------
-    # ElevenLabs virtual phone-number lifecycle (SIP routing identifier)
-    # ------------------------------------------------------------------
-
-    def _ensure_el_virtual_number(self):
-        """Register agent_uid as a virtual EL phone number for SIP routing.
-
-        ElevenLabs requires any SIP identifier (DID or virtual) to be
-        registered before it will accept INVITEs for it. This covers the
-        no-real-DID case — e.g. an exten routed directly to this agent.
-        """
-        self.ensure_one()
-        if not self.agent_uid:
-            return
-        identifier = self.agent_uid
-
-        try:
-            client = self.env["connect.settings"].get_elevenlabs_client()
-        except Exception as e:
-            logger.warning("EL client unavailable for virtual number sync: %s", e)
-            return
-
-        allowed_text = self.el_inbound_allowed_ips or ""
-        allowed = [
-            ip.strip()
-            for ip in allowed_text.replace("\n", ",").split(",")
-            if ip.strip()
-        ]
-        inbound_cfg = InboundSipTrunkConfigRequestModel(
-            allowed_addresses=allowed if allowed else None,
-        )
-
+            addresses = [str(ipaddress.ip_network(ip.strip(), strict=False))
+                         for ip in (self.el_inbound_allowed_ips or "").replace("\n", ",").split(",")
+                         if ip.strip()]
+        except ValueError:
+            raise ValidationError("Provide valid IP addresses or CIDR networks.") from None
+        if (not addresses or any(ipaddress.ip_network(addr).prefixlen == 0 for addr in addresses)) and not self.el_allow_any_source:
+            raise ValidationError("Set allowed SIP addresses or explicitly allow all sources.")
+        inbound = {"allowed_addresses": addresses or None}
+        values = {"agent_id": self.agent_uid, "inbound_trunk_config": inbound}
         if self.el_virtual_number_uid:
-            try:
-                client.conversational_ai.phone_numbers.update(
-                    self.el_virtual_number_uid,
-                    agent_id=self.agent_uid,
-                    inbound_trunk_config=inbound_cfg,
-                )
-                return
-            except ApiError as e:
-                if e.status_code != 404:
-                    logger.warning("EL virtual number update failed: %s", e)
-                    return
-                self.with_context(skip_el_sync=True).el_virtual_number_uid = False
-
-        try:
-            result = client.conversational_ai.phone_numbers.create(
-                request=PhoneNumbersCreateRequestBody_SipTrunk(
-                    provider="sip_trunk",
-                    phone_number=identifier,
-                    label="EL Agent SIP Route ({})".format(identifier[:12]),
-                    inbound_trunk_config=inbound_cfg,
-                )
-            )
-            uid = result.phone_number_id
-        except ApiError as e:
-            if e.status_code == 409:
-                uid = None
-                try:
-                    for pn in client.conversational_ai.phone_numbers.list():
-                        if getattr(pn, "phone_number", None) == identifier:
-                            uid = getattr(pn, "phone_number_id", None)
-                            break
-                except Exception as list_err:
-                    logger.warning("EL phone number list failed: %s", list_err)
-                if not uid:
-                    logger.warning("EL virtual number conflict but no uid found")
-                    return
-            else:
-                logger.warning("EL virtual number create failed: %s", e)
-                return
-
-        try:
-            client.conversational_ai.phone_numbers.update(uid, agent_id=self.agent_uid)
-        except Exception as e:
-            logger.warning("EL virtual number agent assign failed: %s", e)
-
-        self.with_context(skip_el_sync=True).el_virtual_number_uid = uid
-        logger.info("EL virtual number registered: %s -> agent %s",
-                    identifier, self.agent_uid)
-
-    def _remove_el_virtual_number(self):
-        """Delete the virtual EL phone number registration from ElevenLabs."""
-        self.ensure_one()
-        if not self.el_virtual_number_uid:
-            return
-        try:
-            client = self.env["connect.settings"].get_elevenlabs_client()
-            client.conversational_ai.phone_numbers.delete(self.el_virtual_number_uid)
-            logger.info("EL virtual number deleted: %s", self.el_virtual_number_uid)
-        except ApiError as e:
-            if e.status_code != 404:
-                logger.warning("EL virtual number delete failed: %s", e)
-        except Exception as e:
-            logger.warning("EL virtual number delete failed: %s", e)
-        finally:
-            self.with_context(skip_el_sync=True).el_virtual_number_uid = False
+            path = {"phone_number_id": self.el_virtual_number_uid}
+            number = client.request("get_phone_number_route", path)
+            owner = (number.get("assigned_agent") or {}).get("agent_id")
+            if (number.get("provider") != "sip_trunk" or number.get("phone_number") != self.agent_uid
+                    or number.get("phone_number_id") != self.el_virtual_number_uid
+                    or (owner != self.agent_uid and (owner or not settings._elevenlabs_owned("phone", self.el_virtual_number_uid)))):
+                raise ValidationError("The SIP identifier does not belong to this agent.")
+            current = number.get("inbound_trunk") or {}
+            if current.get("has_auth_credentials"):
+                raise ValidationError("Manage the authenticated SIP trunk in ElevenLabs to preserve its credentials.")
+            for key in ("allowed_numbers", "media_encryption", "remote_domains", "attributes_to_headers", "wait_for_ack"):
+                if key in current:
+                    inbound[key] = current[key]
+            client.request("update_phone_number_route", path, body={"inbound_trunk_config": inbound} if owner else values)
+        else:
+            result = client.request("create_phone_number_route", body=dict(
+                values, provider="sip_trunk", phone_number=self.agent_uid, label="Connect " + self.name))
+            if not result.get("phone_number_id"):
+                raise ValidationError("Check the registered SIP identifier in ElevenLabs before retrying.")
+            self.el_virtual_number_uid = result["phone_number_id"]
+            settings._elevenlabs_owned("phone", self.el_virtual_number_uid, add=True)
+        return notice("SIP routing updated.")
 
     @api.model
-    def transfer(self, channel_sid=None, exten=None):
-        if not self.env.su:
-            raise AccessError('Transfers require an authenticated webhook.')
-        logger.info(f"Transfer request: exten={exten}, channel_sid={channel_sid}")
-        if not channel_sid or not exten:
-            return "Not all parameters passed. You must provide channel_sid and exten (only digits)"
-        if not str(exten).strip().isdigit():
-            return "Wrong extension format. Only digits, e.g. 101"
-        self = self.sudo()
-        channel = self.env["connect.channel"].search(
-            [("sid", "=", channel_sid), ("call.elevenlabs_agent", "!=", False)], limit=1)
-        if not channel:
-            return "The agent call was not found."
-        exten_rec = self.env["connect.twilio.exten"].search(
-            [("number", "=", str(exten).strip()), ("is_published", "=", True)], limit=1
-        )
-        if not exten_rec:
-            return "Extension unavailable. Choose a published extension."
-        exten = exten_rec
-        client = self.env["connect.settings"].get_client()
-        twiml = exten.render(
-            {
-                "Caller": channel.caller,
-                "Called": channel.called,
-                "CallSid": channel.sid,
-            }
-        )
-        debug(self, "Transfer to: {}".format(pretty_xml(twiml)))
-        client.calls(channel_sid).update(twiml=str(twiml))
-        return "Transfer Successful"
+    def _published_directory(self):
+        return {"users_directory": "", "available_extensions": ""}
 
     @api.model
-    def build_initiation_payload(self, caller="", called="", agent_uid="", call_sid="", call_ref=""):
+    def _manager_extension(self, user):
+        return False
+
+    @api.model
+    def build_initiation_payload(self, caller="", called="", agent_uid="", call_sid="", call_ref="", parent_sid=""):
         """Build the JSON envelope EL expects from the conversation_initiation webhook.
 
         Looks up the in-flight connect.call and its partner to populate
@@ -540,24 +300,34 @@ class ElevenlabsAgent(models.Model):
         """
         if not self.env.su:
             raise AccessError('Call context requires an authenticated webhook.')
-        agent = self.search([("agent_uid", "=", agent_uid)], limit=1) if agent_uid else self.browse()
+        agent = self._linked_agent(agent_uid)
         call = self.env["connect.call"]
-        # Prefer the connect.call id handed over via the X-Connect-Call-Ref SIP
-        # header (render()): on the SIP-trunk path EL reports the child leg's
-        # call_sid (absent from connect.channel) and the DID as caller_id, so
-        # this is the only reliable link back to the real inbound call.
+        if agent_uid and (not agent or agent._history_disabled()):
+            return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
         if call_ref:
-            try:
-                call = self.env["connect.call"].sudo().browse(int(call_ref)).exists()
-            except (TypeError, ValueError):
-                call = self.env["connect.call"]
-        if not call and call_sid:
-            channel = self.env["connect.channel"].sudo().search(
-                [("sid", "=", call_sid)], limit=1)
-            if channel and channel.call:
-                call = channel.call
-        if call and agent and not call.elevenlabs_agent:
-            call.sudo().elevenlabs_agent = agent.id
+            if agent:
+                call = call._elevenlabs_tool_call({"call_id": call_ref, "channel_sid": parent_sid})
+                if not call or call.elevenlabs_agent != agent:
+                    return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
+            else:
+                # Local callers can render a preview without a provider session.
+                try:
+                    call = call.browse(int(call_ref)).exists()
+                except (TypeError, ValueError):
+                    call = self.env["connect.call"]
+        if not call and call_sid and agent:
+            call = call._elevenlabs_existing_call({"agent_id": agent_uid}, call_sid)
+            if call and not call._elevenlabs_tool_call({"call_id": call.id, "channel_sid": call_sid}):
+                return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
+            if not call and caller and called:
+                partner = call._elevenlabs_partner(caller, agent.company_id)
+                call = call.create({
+                    "caller": caller, "called": called, "direction": "incoming", "status": "in-progress",
+                    "partner": partner.id, "elevenlabs_agent": agent.id, "elevenlabs_native": True,
+                    "elevenlabs_call_sid": call_sid, "routing_company_id": agent.company_id.id,
+                })
+        if call and agent and (call.elevenlabs_agent != agent or call.company_id and call.company_id != agent.company_id):
+            return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
         # The SIP leg to EL carries the DID as caller id; use the real inbound
         # caller from the resolved call so partner lookup and caller_number are
         # about the actual caller, not the number they dialled.
@@ -566,7 +336,8 @@ class ElevenlabsAgent(models.Model):
 
         partner = call.partner if call else self.env["res.partner"]
         if not partner and caller:
-            partner = self.env["res.partner"].sudo().get_partner_by_number(caller) or partner
+            partner = self.env["connect.call"]._elevenlabs_partner(
+                caller, agent.company_id if agent else self.env.company) or partner
         if not partner and call and call.direction in ("outgoing", "internal"):
             partner = call.caller_user.partner_id
 
@@ -589,29 +360,17 @@ class ElevenlabsAgent(models.Model):
             "previous_topics": "",
             "available_extensions": "",
         }
-        users = self.env["connect.user"].sudo().search([])
-        dyn["users_directory"] = ", ".join(
-            "{} <{}>".format(u.user.name, u.twilio_exten.number)
-            for u in users if u.user and u.twilio_exten.is_published
-        )
-
-        if caller and called:
+        dyn.update(self._published_directory())
+        if caller and called and agent and partner:
             prev = self.env["connect.call"].sudo().search([
-                ("caller", "=", caller),
+                ("elevenlabs_agent", "=", agent.id), ("partner", "=", partner.id),
+                ("company_id", "in", [False, agent.company_id.id]), ("caller", "=", caller),
                 ("called", "=", called),
                 ("elevenlabs_conversation_id", "!=", False),
             ], order="id desc", limit=1)
             if prev:
                 dyn["previous_conversation_id"] = prev.elevenlabs_conversation_id or ""
                 dyn["previous_topics"] = prev.elevenlabs_summary or ""
-
-        published_extens = self.env["connect.twilio.exten"].sudo().search(
-            [("is_published", "=", True)])
-        if published_extens:
-            dyn["available_extensions"] = ", ".join(
-                '<{}> "{}"'.format(e.number, e.dst.display_name if e.dst else "")
-                for e in published_extens
-            )
 
         payload = {
             "type": "conversation_initiation_client_data",
@@ -624,135 +383,50 @@ class ElevenlabsAgent(models.Model):
             payload["conversation_config_override"] = {"agent": {"language": lang}}
         return payload
 
-    def create_elevenlabs_agent(self):
-        client = self.env["connect.settings"].get_elevenlabs_client()
-        try:
-            conversation_config = self._build_conversational_config()
-            return client.conversational_ai.agents.create(
-                name=self.name,
-                conversation_config=conversation_config,
-                platform_settings=self._build_platform_settings(),
-            )
-        except Exception as e:
-            logger.exception("Error creating ElevenLabs agent: %s", e)
-            raise
-
-    def update_elevenlabs_agent(self):
-        client = self.env["connect.settings"].get_elevenlabs_client()
-        try:
-            conversation_config = self._build_conversational_config()
-            client.conversational_ai.agents.update(
-                agent_id=self.agent_uid,
-                name=self.name,
-                conversation_config=conversation_config,
-                platform_settings=self._build_platform_settings(),
-            )
-        except ApiError as e:
-            if e.status_code == 404:
-                logger.exception("Agent doesn't exist! Create.")
-                self._sync_elevenlabs_agent()
-                self.update_elevenlabs_agent()
-            else:
-                logger.exception("Error updating ElevenLabs agent: %s", e)
-                raise
-        except Exception as e:
-            logger.exception("Error updating ElevenLabs agent: %s", e)
-            raise
-
-    def delete_elevenlabs_agent(self):
-        client = self.env["connect.settings"].get_elevenlabs_client()
-        try:
-            client.conversational_ai.agents.delete(agent_id=self.agent_uid)
-        except Exception as e:
-            logger.exception("Error deleting ElevenLabs agent: %s", e)
-            raise
-
-    def _build_conversational_config(self) -> ConversationalConfig:
-        """Build proper ConversationalConfig object using new API types"""
-
-        # Build agent config - using dict due to complex nested structure
-        dynamic_variable_placeholders = {}
-        for tool in self.tools:
-            dynamic_variable_placeholders.update(
-                dict(
-                    [
-                        (param.dynamic_variable or param.name,
-                         f"test_{param.dynamic_variable or param.name}")
-                        for param in tool.params
-                        if param.value_type == "dynamic_variable"
-                    ]
-                )
-            )
-
-        agent_dict = {
-            "first_message": self.first_message,
-            "language": self.language,
+    def _build_conversational_config(self):
+        placeholders = {
+            param.dynamic_variable or param.name: "example"
+            for param in self.tools.params if param.value_type == "dynamic_variable"
+            and not (param.dynamic_variable or param.name or "").startswith("system__")
         }
-
-        if dynamic_variable_placeholders:
-            agent_dict["dynamic_variables"] = dynamic_variable_placeholders
-
-        agent_dict["prompt"] = self._compute_prompt_config()
-
-        # Build ASR config
-        asr_dict = {"user_input_audio_format": self.user_input_audio_format}
-
-        # Build TTS config
-        tts_dict = {
-            "agent_output_audio_format": self.output_audio_format,
-            "similarity_boost": self.similarity_boost,
-            "speed": self.speed,
-            "stability": self.stability,
-            "voice_id": self.voice.voice_id,
-            "model_id": self.model,
-        }
-
-        # Build conversation config
-        conversation_dict = {"max_duration_seconds": self.max_duration_seconds}
-
-        # Build language presets
-        language_presets = {}
-        first_message_translations = self.get_field_translations("first_message")[0]
-        for trans in first_message_translations:
-            if trans["lang"] not in self.additional_languages.mapped("code"):
-                logger.info(
-                    "Not using language %s because not included in additional_languages.",
-                    trans["lang"],
-                )
-                continue
-            lang_code = trans["lang"].split("_")[0]
-            language_presets[lang_code] = {
-                "overrides": {
-                    "agent": {
-                        "first_message": trans["value"],
-                    }
-                }
-            }
-
-        # Return complete ConversationalConfig using dict structure
-        config_dict = {
-            "agent": agent_dict,
-            "asr": asr_dict,
-            "tts": tts_dict,
-            "conversation": conversation_dict,
+        prompt = self._compute_prompt_config()
+        for text in (prompt["prompt"], self.first_message or ""):
+            for key in re.findall(r"{{\s*([a-zA-Z0-9_-]+)\s*}}", text):
+                if not key.startswith("system__"):
+                    placeholders.setdefault(key, "example")
+        conversation = {"max_duration_seconds": self.max_duration_seconds, "text_only": self.text_only}
+        if self.enable_dtmf:
+            conversation["dtmf_input_settings"] = {
+                "dtmf_input_timeout": self.dtmf_timeout, "hash_terminator": True, "redact_input": True}
+        config = {
+            "agent": {
+                "first_message": self.first_message or "", "language": self.language,
+                "disable_first_message_interruptions": self.disable_first_message_interruptions,
+                "dynamic_variables": {"dynamic_variable_placeholders": placeholders},
+                "prompt": prompt,
+            },
+            "asr": {"user_input_audio_format": self.user_input_audio_format},
+            "conversation": conversation,
             "turn": {
-                "turn_timeout": self.turn_timeout,
-                "silence_end_call_timeout": self.silence_end_call_timeout,
+                "turn_timeout": self.turn_timeout, "silence_end_call_timeout": self.silence_end_call_timeout,
+                "turn_eagerness": self.turn_eagerness,
             },
         }
-
-        if language_presets:
-            config_dict["language_presets"] = language_presets
-
-        try:
-            # Try standard validation first
-            return ConversationalConfig(**config_dict)
-        except Exception as e:
-            logger.warning(
-                f"Standard validation failed for ConversationalConfig: {e}. Using model_construct."
-            )
-            # Fallback to model_construct to bypass frozen validation
-            return ConversationalConfig.model_construct(**config_dict)
+        if self.voice:
+            config["tts"] = {
+                "agent_output_audio_format": self.output_audio_format,
+                "similarity_boost": self.similarity_boost, "speed": self.speed, "stability": self.stability,
+                "voice_id": self.voice.voice_id, "model_id": self.model,
+                "pronunciation_dictionary_locators": self._agent_locators(),
+            }
+        if self.additional_languages:
+            presets = {}
+            for trans in sorted(self.get_field_translations("first_message")[0], key=lambda row: row["lang"]):
+                if trans["lang"] in self.additional_languages.mapped("code"):
+                    code = "pt-br" if trans["lang"] == "pt_BR" else trans["lang"].split("_")[0]
+                    presets[code] = {"overrides": {"agent": {"first_message": trans["value"] or ""}}}
+            config["language_presets"] = presets
+        return config
 
     def _compute_built_in_tools(self):
         built_in_tools = {}
@@ -789,90 +463,34 @@ class ElevenlabsAgent(models.Model):
 
         return built_in_tools
 
+    def _transfer_instructions(self):
+        return ""
+
     def _compute_prompt_config(self):
-        previous_topics = "\n\nLast conversation summary {{previous_topics}}."
-        published_extensions = "\n\nCALL TRANSFER INFORMATION\n- Available extensions: {{available_extensions}}"
-        agent_prompt = f"{self.prompt}{previous_topics}{published_extensions}"
-
-        prompt_dict = {
-            "prompt": agent_prompt,
-            "llm": self.llm,
-            "temperature": self.temperature,
-            "tool_ids": self.compute_agent_tools(),
+        prompt = self.prompt or ""
+        if self.use_context:
+            prompt += "\n\nLast conversation summary {{previous_topics}}." + self._transfer_instructions()
+        result = {
+            "prompt": prompt, "llm": self.llm, "temperature": self.temperature, "max_tokens": self.max_tokens,
+            "tool_ids": [t.tool_id for t in self.tools if t.tool_id],
             "built_in_tools": self._compute_built_in_tools(),
+            "rag": {"enabled": self.rag_enabled},
         }
+        if self.fallback_llm:
+            result["backup_llm_config"] = {"preference": "override", "order": [self.fallback_llm.remote_id]}
+        return result
 
-        if self.max_tokens > 0:
-            prompt_dict["max_tokens"] = self.max_tokens
-        return prompt_dict
-
-    def _build_platform_settings(self) -> AgentPlatformSettingsRequestModel:
-        """Build proper AgentPlatformSettingsRequestModel object using new API types"""
-        return AgentPlatformSettingsRequestModel(
-            overrides={
-                "conversation_config_override": {
-                    "agent": {
-                        "language": True,
-                    }
-                },
-                # Without this EL never calls the conversation-initiation webhook,
-                # so the agent gets no per-call client data (partner, history…).
+    def _build_platform_settings(self):
+        result = {
+            "call_limits": {"agent_concurrency_limit": self.agent_concurrency_limit, "daily_limit": self.daily_limit},
+            "privacy": {"zero_retention_mode": self.zero_retention},
+        }
+        memory = self._memory_config()
+        if memory is not None:
+            result["privacy"]["user_memory"] = memory
+        if self.use_context:
+            result["overrides"] = {
+                "conversation_config_override": {"agent": {"language": True}},
                 "enable_conversation_initiation_client_data_from_webhook": True,
-            },
-            call_limits={
-                "agent_concurrency_limit": self.agent_concurrency_limit,
-                "daily_limit": self.daily_limit,
-            },
-        )
-
-    def compute_platform_settings(self):
-        return {
-            "overrides": {
-                "conversation_config_override": {
-                    "agent": {
-                        "language": True,
-                    }
-                },
-            },
-            "call_limits": {
-                "agent_concurrency_limit": self.agent_concurrency_limit,
-                "daily_limit": self.daily_limit,
-            },
-        }
-
-    def compute_language_presets(self):
-        res = {}
-        # TODO: Works on Odoo 18.0, backport to older version later.
-        first_message_translations = self.get_field_translations("first_message")[0]
-        for trans in first_message_translations:
-            if trans["lang"] not in self.additional_languages.mapped("code"):
-                logger.info(
-                    "Not using language %s because not included in additional_languages.",
-                    trans["lang"],
-                )
-                continue
-            res[trans["lang"].split("_")[0]] = {
-                "overrides": {
-                    "agent": {
-                        "first_message": trans["value"],
-                    }
-                }
             }
-        return res
-
-    def compute_agent_tools(self):
-        agent_tools = []
-        for tool in self.tools:
-            if tool.tool_id:
-                agent_tools.append(tool.tool_id)
-        return agent_tools
-
-    def print_config(self):
-        client = self.env["connect.settings"].get_elevenlabs_client()
-        agents = client.conversational_ai.agents.list().agents
-        for agent in agents:
-            agent = client.conversational_ai.agents.get(agent_id=agent.agent_id)
-            print(json.dumps(str(agent.conversation_config.agent), indent=2))
-            # tools = agent.conversation_config.agent.prompt.tools
-            # for tool in tools:
-            #    print(tool)
+        return result

@@ -2,7 +2,7 @@
 
 The CRM add-on cannot depend on a specific carrier and the Telnyx
 provider must remain installable without CRM. Auto-install a narrow
-connect_crm_telnyx bridge when both are available, as with the Twilio
+connect_telnyx_crm bridge when both are available, as with the Twilio
 messaging bridge.
 
 Project typed fields from the latest visible, non-private Telnyx AI

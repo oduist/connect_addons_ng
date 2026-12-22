@@ -46,10 +46,10 @@ class TestModels(ConnectCrmTestCommon):
         self.assertFalse(missing, 'Missing settings fields: %s' % missing)
 
     def test_message_configuration_destination_has_lead(self):
-        # The extension moved to the auto-installed connect_crm_twilio
+        # The extension moved to the auto-installed connect_twilio_crm
         # bridge; the model only exists when connect_twilio is installed.
         if 'connect.twilio.message_configuration' not in self.env:
-            self.skipTest('connect_twilio / connect_crm_twilio not installed')
+            self.skipTest('connect_twilio / connect_twilio_crm not installed')
         MC = self.env['connect.twilio.message_configuration']
         sel = dict(MC._fields['destination']._description_selection(self.env))
         self.assertIn('crm.lead', sel)

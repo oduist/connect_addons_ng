@@ -1,18 +1,23 @@
-import logging
+from datetime import timedelta
+
+from markupsafe import escape
 
 from odoo import models, fields, release, api
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 
-logger = logging.getLogger(__name__)
+from ..api.history import utc
 
 
 class Call(models.Model):
     _inherit = 'connect.call'
 
     elevenlabs_agent = fields.Many2one('connect.elevenlabs_agent', string='Agent', readonly=True)
+    elevenlabs_conversations = fields.One2many('connect.elevenlabs_conversation', 'call', readonly=True)
+    elevenlabs_native = fields.Boolean(readonly=True, copy=False)
     elevenlabs_summary = fields.Html(readonly=True)
     elevenlabs_transcript = fields.Text(compute='_get_elevenlabs_recording_data')
-    elevenlabs_conversation_id = fields.Char(readonly=True)
+    elevenlabs_conversation_id = fields.Char(readonly=True, index=True, copy=False)
+    elevenlabs_call_sid = fields.Char(readonly=True, index=True, copy=False)
     if release.version_info[0] >= 17.0:
         elevenlabs_recording_widget = fields.Html(compute='_get_elevenlabs_recording_data', sanitize=False, string='Agent Recording')
     else:
@@ -30,120 +35,154 @@ class Call(models.Model):
     def create_from_elevenlabs_inbound(self, data):
         if not self.env.su:
             raise AccessError('Post-call ingestion requires an authenticated webhook.')
-        conversation_id = data.get('conversation_id', '')
-        if conversation_id:
-            existing = self.sudo().search(
-                [('elevenlabs_conversation_id', '=', conversation_id)], limit=1)
-            if existing:
-                logger.info('EL inbound: call already exists for conversation_id=%s, skipping', conversation_id)
-                return existing
-
-        meta = data.get('metadata', {})
-        phone_call = meta.get('phone_call', {})
-        caller = phone_call.get('external_number', '')
-        called = phone_call.get('agent_number', '')
-        call_sid = phone_call.get('call_sid', '')
-        duration = meta.get('call_duration_secs', 0)
-
-        analysis = data.get('analysis', {})
-        status = 'completed' if analysis.get('call_successful') == 'success' else 'failed'
-
-        agent_id = data.get('agent_id', '')
-        agent = self.env['connect.elevenlabs_agent'].sudo().search(
-            [('agent_uid', '=', agent_id)], limit=1) if agent_id else False
-
-        summary = analysis.get('transcript_summary', '')
-        call = self._elevenlabs_existing_call(data, call_sid)
-        # A provider call already knows which side was external. On the SIP
-        # leg external_number can be our own DID.
-        external = (call.called if call.direction == 'outgoing' else call.caller) if call else caller
-        partner = call.partner if call else False
-        if not partner and external:
-            partner = self.env['res.partner'].sudo().get_partner_by_number(external)
+        uid = data.get('conversation_id')
+        if not uid:
+            raise ValidationError('A conversation ID is required.')
+        meta = data.get('metadata') or {}
+        phone = meta.get('phone_call') or {}
+        if meta.get('text_only') or not phone:
+            return self.browse()
+        external = phone.get('external_number') or ''
+        internal = phone.get('agent_number') or ''
+        outgoing = phone.get('direction') == 'outbound'
+        caller, called = (internal, external) if outgoing else (external, internal)
+        sid = phone.get('call_sid') or phone.get('call_id')
+        agent = self.env['connect.elevenlabs_agent']._linked_agent(data.get('agent_id'))
+        company = agent.company_id if agent else self.env.company
+        analysis = data.get('analysis') or {}
+        summary = analysis.get('transcript_summary')
+        duration = int(meta.get('call_duration_secs') or 0)
+        call = self.search([('elevenlabs_conversation_id', '=', uid)], limit=1)
+        if not call:
+            call = self._elevenlabs_existing_call(data, sid)
+        if call and call.company_id and company and call.company_id != company:
+            raise ValidationError('The call belongs to a different company.')
+        if call and ((agent and call.elevenlabs_agent and call.elevenlabs_agent != agent) or
+                     (call.elevenlabs_conversation_id and call.elevenlabs_conversation_id != uid)):
+            raise ValidationError('The call belongs to another agent or conversation.')
         if call:
-            # The call reached the agent through a provider leg, so the ledger
-            # already holds it -- complete that record instead of logging the
-            # same conversation twice. Caller/called/status/duration stay as
-            # the provider reported them: on the SIP-trunk path EL reports the
-            # DID as external_number and its own agent id as agent_number.
-            vals = {
-                'elevenlabs_conversation_id': conversation_id,
-                'elevenlabs_summary': summary,
-            }
-            if agent and not call.elevenlabs_agent:
-                vals['elevenlabs_agent'] = agent.id
-            if partner and not call.partner:
-                vals['partner'] = partner.id
-            call.sudo().write(vals)
-            partner = call.partner or partner
-            caller = call.caller or caller
-            called = call.called or called
-            logger.info('EL inbound: attached conversation_id=%s to existing connect.call id=%s',
-                        conversation_id, call.id)
+            external = call.called if call.direction == 'outgoing' else call.caller
+        partner = call.partner if call else self.env['res.partner']
+        if not partner and external:
+            partner = self._elevenlabs_partner(external, company)
+        # Task evaluation is independent of whether the phone leg connected.
+        failure = data.get('failure_reason') or phone.get('call_result')
+        if failure == 'no_answer':
+            failure = 'no-answer'
+        status = failure if failure in ('busy', 'no-answer', 'canceled', 'failed') else (
+            'failed' if data.get('failure_reason') or data.get('status') == 'failed' else 'completed')
+        values = {'elevenlabs_conversation_id': uid}
+        if summary:
+            values['elevenlabs_summary'] = escape(summary)
+        if partner and not call.partner:
+            values['partner'] = partner.id
+        if agent and not call.elevenlabs_agent:
+            values['elevenlabs_agent'] = agent.id
+        if not call:
+            call = self.create(dict(
+                values, caller=caller, called=called, direction='outgoing' if outgoing else 'incoming',
+                status=status, duration=duration, elevenlabs_call_sid=sid, elevenlabs_native=True,
+                routing_company_id=company.id,
+            ))
+            if meta.get('start_time_unix_secs'):
+                # Connect reports by create_date. Odoo strips this audit field
+                # from create/write even under sudo once the registry is ready.
+                # Only backdate the row we just inserted, never a carrier leg.
+                call.flush_recordset(['create_date'])
+                self.env.cr.execute(
+                    'UPDATE connect_call SET create_date = %s WHERE id = %s',
+                    (utc(meta['start_time_unix_secs']), call.id),
+                )
+                call.invalidate_recordset(['create_date'])
+                call.modified(['create_date'])
         else:
-            if called and not self.env['connect.twilio.number'].sudo().search(
-                    [('phone_number', '=', called)], limit=1):
-                logger.warning('EL inbound: connect.number not found for called=%s', called)
-            call = self.sudo().create({
-                'caller': caller,
-                'called': called,
-                'direction': 'incoming',
-                'status': status,
-                'duration': duration,
-                'call_sid': call_sid,
-                'elevenlabs_conversation_id': conversation_id,
-                'elevenlabs_summary': summary,
-                'partner': partner.id if partner else False,
-                'elevenlabs_agent': agent.id if agent else False,
-            })
-            logger.info('EL inbound: created connect.call id=%s for conversation_id=%s caller=%s',
-                        call.id, conversation_id, caller)
-        # Persist the conversation transcript as a connect.recording so it shows
-        # on the call form and downstream hooks (e.g. Oduist Memory retain, which
-        # observes connect.recording creation) fire. EL already supplies the
-        # transcript, so skip the OpenAI/EL re-transcription pass.
+            if call.elevenlabs_native:
+                if duration:
+                    values['duration'] = duration
+                if status == 'completed' or call.status != 'completed':
+                    values['status'] = status
+                if sid and not call.elevenlabs_call_sid:
+                    values['elevenlabs_call_sid'] = sid
+            call.write(values)
         transcript = self._elevenlabs_transcript_text(data.get('transcript'))
-        if transcript or summary:
-            self.env['connect.recording'].sudo().with_context(
-                skip_transcription=True).create({
-                    'call': call.id,
-                    'partner': partner.id if partner else False,
-                    'sid': conversation_id or call_sid,
-                    'call_sid': call_sid or conversation_id,
-                    'caller_number': caller,
-                    'called_number': called,
-                    'status': 'completed',
-                    'duration': duration,
-                    'start_time': call.create_date,
-                    'elevenlabs_transcript': transcript,
-                    'elevenlabs_summary': summary,
-                })
+        if transcript or summary or data.get('full_audio') or data.get('has_audio'):
+            recordings = self.env['connect.recording'].with_context(skip_transcription=True)
+            record = recordings.search([('call', '=', call.id), ('sid', '=', uid)], limit=1)
+            details = {'source': 'elevenlabs'}
+            if transcript:
+                details['elevenlabs_transcript'] = transcript
+            if summary:
+                details['elevenlabs_summary'] = summary
+            if record:
+                record.write(details)
+            else:
+                recordings.create(dict(
+                    details, call=call.id, partner=partner.id, sid=uid, call_sid=sid or uid,
+                    caller_number=call.caller, called_number=call.called, status='completed',
+                    duration=duration, start_time=call.create_date, called_user=call.answered_user.id,
+                ))
         return call
 
     @api.model
-    def _elevenlabs_existing_call(self, data, call_sid=''):
-        """The connect.call this conversation already belongs to, if any.
+    def _elevenlabs_tool_call(self, data):
+        if not self.env.su or not isinstance(data, dict):
+            return self.browse()
+        key = str(data.get('call_id', ''))
+        sid = data.get('channel_sid')
+        if not (key.isascii() and key.isdigit() and len(key) <= 10 and 0 < int(key) <= 2147483647
+                and isinstance(sid, str) and sid and len(sid) < 512):
+            return self.browse()
+        call = self.browse(int(key)).exists()
+        if (not call or not call.elevenlabs_agent.agent_uid or call.elevenlabs_conversation_id or
+                call.status in ('completed', 'canceled', 'cancelled', 'failed', 'no-answer', 'busy') or
+                call.elevenlabs_agent._history_disabled() or
+                call.create_date < fields.Datetime.now() - timedelta(hours=24)):
+            return self.browse()
+        company = call.elevenlabs_agent.company_id
+        if ((call.company_id and call.company_id != company) or
+                (call.partner.company_id and call.partner.company_id != company)):
+            return self.browse()
+        if (not call.elevenlabs_native or call.elevenlabs_call_sid != sid) and sid not in call.channels.mapped('sid'):
+            return self.browse()
+        return call
 
-        `connect.elevenlabs_agent.render()` hands the ledger call id to EL as
-        the ``X-Connect-Call-Ref`` SIP header, and EL echoes it back among the
-        post-call dynamic variables. A call that reached the agent through a
-        provider leg is therefore already logged; only a native EL SIP attach
-        arrives with no record.
-        """
+    @api.model
+    def _elevenlabs_partner(self, number, company):
+        # Ambiguous numbers must never disclose another customer's context.
+        contacts = self.env['res.partner'].sudo()
+        if not number or not company:
+            return contacts
+        matches = contacts.search([
+            ('company_id', 'in', [False, company.id]), ('phone_mobile_search', '=', number),
+        ], limit=2)
+        return matches if len(matches) == 1 else contacts
+
+    @api.model
+    def _elevenlabs_existing_call(self, data, call_sid=''):
         init = data.get('conversation_initiation_client_data') or {}
         dynamic = init.get('dynamic_variables') or {}
+        uid = data.get('agent_id')
+        if uid and call_sid:
+            native = self.search([('elevenlabs_native', '=', True), ('elevenlabs_call_sid', '=', call_sid),
+                                  ('elevenlabs_agent.agent_uid', '=', uid)], limit=1)
+            if native:
+                return native
+        for sid in [call_sid, dynamic.get('sip_connect_channel_sid')]:
+            if isinstance(sid, str) and sid:
+                channel = self.env['connect.channel'].search([('sid', '=', sid)], limit=1)
+                if channel.call and (not uid or (channel.call.elevenlabs_agent.agent_uid == uid and
+                                                not channel.call.elevenlabs_conversation_id)):
+                    return channel.call
         for key in ('sip_connect_call_ref', 'call_id'):
             try:
-                call = self.sudo().browse(int(dynamic.get(key))).exists()
+                call = self.browse(int(dynamic.get(key))).exists()
             except (TypeError, ValueError):
                 continue
-            if call:
+            # A bare dynamic variable is not proof of call ownership. An
+            # authenticated event must match the leg routed to this agent.
+            if call and (not uid or (call.elevenlabs_agent.agent_uid == uid and
+                                    dynamic.get('sip_connect_channel_sid') in call.channels.mapped('sid'))):
                 return call
-        if call_sid:
-            channel = self.env['connect.channel'].sudo().search(
-                [('sid', '=', call_sid)], limit=1)
-            if channel.call:
-                return channel.call
         return self.browse()
 
     @staticmethod
@@ -155,7 +194,7 @@ class Call(models.Model):
         for turn in turns:
             if not isinstance(turn, dict):
                 continue
-            message = (turn.get('message') or '').strip()
+            message = str(turn.get('message') or '').strip()
             if not message:
                 continue
             lines.append('{}: {}'.format(turn.get('role') or 'agent', message))
@@ -165,7 +204,7 @@ class Call(models.Model):
         # Make one query to get all records.
         recordings = self.env['connect.recording'].search([('call', 'in', [k.id for k in self])])
         for rec in self:
-            recording = recordings.filtered(lambda x: x.call.id == rec.id and x.elevenlabs_transcript)
+            recording = recordings.filtered(lambda x, uid=rec.id: x.call.id == uid and x.elevenlabs_transcript)
             if recording:
                 rec.elevenlabs_transcript = recording[0].elevenlabs_transcript
                 rec.elevenlabs_recording_widget = recording[0].elevenlabs_recording_widget

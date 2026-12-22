@@ -4,13 +4,20 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.5.0
+- **Version:** 19.0.1.6.3
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `PyNaCl` (imports as `nacl`)
 - **Application:** False
 - **License:** Business Source License 1.1
 
 ## Overview
+
+Odoo 18 and 19 use identical Python source. Personal receptionist history
+intersects the ordinary call and recording rules with the current employee's
+contact and company scope. Odoo 18 uses a related record predicate for
+both direct access checks and searches. Odoo 19 uses a query constructed
+with the current user's rights.
+A detached AI recording stays hidden even when it still names the employee.
 
 The `connect_telnyx` module extends the core `connect` module with
 Telnyx-specific functionality, structurally mirroring `connect_twilio`
@@ -70,6 +77,24 @@ product offers use `check_message_destination` to validate returned addresses.
 ---
 
 ## Models (connect_telnyx/models/)
+
+### Account changes
+
+The administrator account wizard previews the candidate credentials using
+the same paginated inventory and installation review as account sync.
+Its signed five-minute preview binds the candidate keys, account, routes
+and local reset counts. Confirmation rechecks them under lock. A switch
+clears local mappings, retains communication history and local audio,
+and reauthorizes the reviewed installation (ADR-032). Preflight rejects open
+orders, active assistant messaging or test deployments, scheduled call records
+and published flows. Reset detaches final order lines, retires devices locally,
+clears extension fallbacks and removes assistant configuration dependents
+before deleting their targets.
+
+Assistant creation, updates and voice retries set
+`telephony_settings.default_texml_app_id` to the Number Calls application.
+Account sync repairs that application before publishing assistants, including
+when the number inventory is empty.
 
 ### ai_assistant.py — `connect.telnyx.ai_assistant`
 
@@ -192,9 +217,18 @@ Use the receiving number as caller ID. The private invitation uses a
 Redirect. Reject unsolicited choices or a second invitation.
 
 The signed POST endpoint `/telnyx/webhook/keypad/<call_id>/<stage>`
-handles `decision`, `status` and `conference`. Only 1 on the bound employee
-leg permits joining a unique two-person conference. The employee join
+handles `decision`, `status` and `conference`. By default only 1 on the bound
+employee leg permits joining a unique two-person conference. The employee join
 authorizes one TeXML replacement, the customer's join confirms transfer.
+An administrator may set `keypad_voice_reply` locally. Require keypad
+confirmation and snapshot permission at offer time. Speak a fresh digit
+on the employee line before starting a combined DTMF and en-US speech
+Gather. `invitation_reply` accepts only the words "connect line" plus that digit
+(numeral or English word), or "decline". Reject partial and mixed results
+and require a [final speech confidence](https://developers.telnyx.com/api-reference/callbacks/texml-gather)
+of at least 0.85. Only the decision enters the existing bridge state
+machine. Never store the employee transcript.
+
 Refusal or silence invokes `ai_assistant_add_messages` with a fixed system
 message and `trigger_response` on the live customer leg. Keep the final
 `telnyx_keypad_state` and `telnyx_keypad_employee_id` on the call for
@@ -1960,7 +1994,7 @@ details in this action. Standard call forms keep the group on
 the Telnyx tab. Show the complete version on the form and make the list
 column optional. Both forms include the installed bridge extensions.
 
-The optional [CRM Telnyx bridge](connect_crm_telnyx.md) displays eligible
+The optional [CRM Telnyx bridge](connect_telnyx_crm.md) displays eligible
 intake details directly on the matching lead (ADR-082).
 
 ### Assistant releases (ADR-083)
@@ -2058,7 +2092,7 @@ release or move. Cancellation still requires a matching identity and
 future pending event. A history longer than approved cannot add calls.
 
 Assistant extensions can add synchronization triggers through
-`_telnyx_remote_fields()`. The optional [Calendar bridge](connect_calendar_telnyx.md)
+`_telnyx_remote_fields()`. The optional [Calendar bridge](connect_telnyx_calendar.md)
 uses this hook for opt-in booking tools. The provider has no Calendar dependency.
 
 ### Assistant knowledge (ADR-086)
@@ -2079,7 +2113,7 @@ bucket IDs against `GET ai/embeddings/buckets` before pushing one native
 `retrieval` tool. No storage or embedding mutations are part of Sync.
 
 Separate the public sources from live sales facts. The optional
-[Sales bridge](connect_sale_telnyx.md) checks current prices for
+[Sales bridge](connect_telnyx_sale.md) checks current prices for
 approved variants in the routed company on a verified voice call.
 The buyer can authorize one spoken order status in the sale portal.
 With Sales Inventory the administrator may select one stock source and
@@ -2104,6 +2138,21 @@ append mode on prompts. Omitting the graph preserves portal configuration.
 Explicit removal sends null on update. The optional `delegation_settings`
 block uses Telnyx-managed backend work. No new call leg or Odoo tool
 authorization is created by a conversational handoff.
+
+For a completed company call, a two-element `metadata.assistant_id` must
+match the original Odoo assistant followed by a selected specialist.
+`_telnyx_handoff_target` checks the existing conversation ID, unique
+verified channel, local assistant ID and reviewed terminal version.
+Import up to ten complete 100-message pages in speech order. Keep only
+caller and assistant speech, mark the terminal turns as SPECIALIST and
+reject a third or returning speaker. Keep protected calls content-free.
+No structured intake is accepted from a multi-assistant result.
+`connect.call.telnyx_ai_handoff` is set by synchronization only. The
+administrator-only `telnyx_ai_handoff_key` binds both speakers and the
+reviewed version to that conversation. A stale single-assistant result
+cannot import turns already attributed to another speaker. Quality
+requires the final ID and version and covers the whole call. It is
+excluded from single-assistant release comparisons.
 
 ## Assistant messaging (ADR-089)
 
@@ -2192,7 +2241,9 @@ separately. Reject conflicting direction, channel, sender, recipient or
 failed recipient status in [WhatsApp](https://developers.telnyx.com/api-reference/whatsapp-messaging/send-a-whatsapp-message)
 and [RCS](https://developers.telnyx.com/api-reference/rcs/send-an-rcs-message)
 responses. A [manual history](https://developers.telnyx.com/api-reference/conversations/create-message)
-error leaves delivery intact and history unconfirmed. No retry worker stores
+error leaves delivery intact and history unconfirmed. Keep the delivery
+idempotency key on the channel request only. Append one manual history
+message without that header after committing the receipt. No retry worker stores
 or resends template instructions or chat text.
 
 A new deployed version invalidates the operator view and WhatsApp initiation
@@ -2438,7 +2489,7 @@ local privacy mode and SMS opt-outs before offering a fallback. Store the
 agent ID for RCS threading rather than a potential fallback number.
 The composer delegates format checks through `_device_mode`. A request for
 a carousel checks `RICHCARD_CAROUSEL` independently of standalone support.
-The optional [CRM offers bridge](connect_crm_telnyx_product.md) selects the
+The optional [CRM offers bridge](connect_telnyx_crm_product.md) selects the
 format after reviewing all variants.
 
 ### WhatsApp Business Calling (amended ADR-033)
