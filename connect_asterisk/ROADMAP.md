@@ -30,7 +30,7 @@ is a feature reference only. Keep the implementation independent.
 - [x] [Detect repeated SIP authentication failures](docs/admin/sip-firewall.md) through AMI, enforce
   expiring IP bans locally with ipset, exempt trusted networks and
   support inspection and early release. Test with an isolated Linux PBX.
-- [ ] Manage bans, manual block lists, trusted IPs and subnets from Odoo.
+- [x] Manage bans, manual block lists, trusted IPs and subnets from Odoo.
   Show reason, timestamp and expiry. Audit administrative actions.
 - [ ] Add service-specific ACLs, preview, safe application and rollback.
   Exercise carrier, office NAT and reverse-proxy scenarios.

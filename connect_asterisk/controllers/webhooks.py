@@ -208,6 +208,23 @@ class AsteriskWebhooksController(http.Controller):
         rec = request.env['connect.settings'].sudo().search([], limit=1)
         return rec if rec.asterisk_enabled and rec.asterisk_managed else False
 
+    @http.route('/asterisk/api/firewall', type='http', auth='none', methods=['POST'],
+                csrf=False, readonly=False)
+    def firewall(self):
+        if not self._managed():
+            return self._unauthorized()
+        if len(request.httprequest.get_data()) > 128 * 1024:
+            return self._json({'error': 'report_too_large'}, status=413)
+        try:
+            data = self._read_payload()
+            firewall = request.env.ref('connect_asterisk.sip_firewall').sudo()
+            payload = firewall._sync(data)
+        except (ValueError, KeyError, TypeError):
+            return self._json({'error': 'invalid_report'}, status=400)
+        response = self._json(payload)
+        response.headers['Cache-Control'] = 'no-store'
+        return response
+
     @http.route('/asterisk/api/pbx', type='http', auth='none', methods=['GET'], csrf=False)
     def pbx_snapshot(self):
         settings = self._managed()

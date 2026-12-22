@@ -46,10 +46,26 @@ window (default 5 events in 60 seconds). Ignore ChallengeSent. SuccessfulAuth
 with UsingPassword=1 clears pending failures. Exclude loopback, local listener
 addresses and configured trusted networks. Keep at most 8192 source counters,
 evicting the least recently updated. On threshold, set a timed ipset entry
-(default 3600 seconds). Two dedicated INPUT rules drop only matching packets.
+(default 3600 seconds). Separate UDP and TCP INPUT rules drop matches from either ipset.
 Restart preserves active entries except newly trusted IPs. The startup
 script drops NET_RAW and SETPCAP before starting the NET_ADMIN worker.
 See [operator instructions](../connect_asterisk/docs/admin/sip-firewall.md).
+
+### Firewall control plane
+
+Connect Admin has read/write on the singleton `connect.asterisk.firewall`
+and read-only access to `.ban` and `.log` children. No Connect User or webhook
+group ACLs. The guarded release action marks a specific observed ban pending.
+Policy edits rotate the revision and log the actor. Logs expire after 90 days.
+
+Every five seconds the worker sends a Bearer-authenticated POST to
+`/asterisk/api/firewall` in managed mode. Request fields are `applied`, `ami`,
+`total` and up to 512 `bans` (ip, ttl, reason). The response contains
+`revision`, `policy` and `release`. Validate limits and disjoint IPv4 CIDRs
+on both sides. Swap a staged hash:net set for manual blocks. Check expiry
+before releasing a timed ban. Persist only the validated policy and revision.
+The bridge image *firewall/Dockerfile.oduflow* runs the non-root PBX and a
+separate worker in the same private namespace. See ADR-103.
 
 ### Configuration ownership
 

@@ -67,3 +67,20 @@ behind NAT. A successful registration must not permanently exempt an entire
 address either. Leave exemptions to the operator. Drop only banned traffic,
 preserving the host's decision on all other packets. A proxy needs a
 separate policy at the point where the client address is known.
+
+### Firewall management and bridge networks
+
+Only Connect Admin can edit SIP policy, see bans, request release or read
+the audit history. Save applies this small, validated policy independently
+of dialplan publication. The local worker polls a Bearer-protected route,
+reports observed kernel state and acknowledges the applied revision.
+A release refers to a specific timed ban. Never interpret Odoo input as
+an ipset command. Keep the last accepted policy during an Odoo outage.
+
+On a dedicated host the firewall remains a separate container. Oduflow
+bridge services have distinct network namespaces and cannot join another
+service's namespace through the service API. Provide an opt-in derivative
+of the PBX image for this topology. The launcher drops all capabilities
+and switches to the PBX UID for the original process. Only the firewall
+worker retains NET_ADMIN after rule setup. No host routing changes, Docker
+socket or externally reachable control port. Existing images stay unchanged.

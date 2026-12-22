@@ -101,3 +101,19 @@ class TestAgentAPI(HttpCase):
         self.assertIn('snapshot', response.json())
         self.Settings.set_param('asterisk_managed', False)
         self.assertEqual(self._get(path).status_code, 401)
+
+    def test_firewall_requires_managed_mode_and_bearer(self):
+        url = self.base_url() + '/asterisk/api/firewall'
+        report = {'ami': True, 'applied': '', 'total': 0, 'bans': []}
+        headers = {'Authorization': 'Bearer ' + AGENT_TOKEN}
+        settings = self.Settings.sudo().search([], limit=1)
+        settings.asterisk_enabled = True
+        settings.asterisk_managed = False
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 401)
+        settings.asterisk_managed = True
+        self.assertEqual(self.opener.post(url, json=report).status_code, 401)
+        self.assertEqual(self.opener.post(url, json={}, headers=headers).status_code, 400)
+        reply = self.opener.post(url, json=report, headers=headers)
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json()['policy']['SIP_MAX_FAILURES'], 5)
+        self.assertEqual(reply.headers['Cache-Control'], 'no-store')

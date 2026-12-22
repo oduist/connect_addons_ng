@@ -3,14 +3,18 @@ import asyncio
 from collections import OrderedDict, deque
 from configparser import ConfigParser
 from ipaddress import IPv4Address, IPv4Network
+import json
 import logging
 import os
 from pathlib import Path
 import subprocess
 import time
+from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
 LOG = logging.getLogger('oduist.firewall')
 BAN_SET = 'oduist_pbx_ban4'
+BLOCK_SET = 'oduist_pbx_deny4'
+CACHE = Path('/var/lib/oduist-firewall/policy.json')
 MAX_SOURCES = 8192
 FAILURES = {'InvalidPassword', 'InvalidAccountID', 'ChallengeResponseFailed'}
 USER = 'oduist-firewall'
@@ -36,6 +40,22 @@ def source(event):
         return None
 
 
+def networks(text):
+    if not isinstance(text, str) or len(text) > 8192:
+        raise ValueError('Enter up to 256 IPv4 addresses or networks.')
+    result = set()
+    for entry in text.replace(',', '\n').splitlines():
+        if not entry.strip():
+            continue
+        net = IPv4Network(entry.strip())
+        if (len(result) >= 256 or net.prefixlen == 0 or net.network_address.is_unspecified
+                or net.overlaps(IPv4Network('127.0.0.0/8'))
+                or net.network_address.is_multicast or net.network_address.is_reserved):
+            raise ValueError('Use up to 256 unicast IPv4 networks outside loopback.')
+        result.add(net)
+    return tuple(sorted(result))
+
+
 class Policy:
     def __init__(self, env):
         self.threshold = int(env.get('SIP_MAX_FAILURES', 5))
@@ -44,9 +64,13 @@ class Policy:
         if not (1 <= self.threshold <= 100 and 1 <= self.window <= 3600
                 and 1 <= self.duration <= 2147483):
             raise ValueError('Invalid SIP firewall limits')
-        self.trusted = tuple(IPv4Network(s.strip()) for s in
-                             env.get('SIP_TRUSTED_NETWORKS', '').split(',') if s.strip())
+        self.trusted = networks(env.get('SIP_TRUSTED_NETWORKS', ''))
+        self.blocked = networks(env.get('SIP_BLOCKED_NETWORKS', ''))
+        if any(a.overlaps(b) for a in self.trusted for b in self.blocked):
+            raise ValueError('Blocked and trusted networks must not overlap.')
         self.failures = OrderedDict()
+        self.reasons = OrderedDict()
+        self.revision = ''
 
     def exempt(self, address):
         return any(address in net for net in self.trusted)
@@ -94,7 +118,101 @@ async def consume(client, policy):
         if address is not None:
             await asyncio.to_thread(ipset, 'add', BAN_SET, str(address),
                                     'timeout', str(policy.duration), '-exist')
+            policy.reasons[str(address)] = event['Event']
+            if len(policy.reasons) > MAX_SOURCES:
+                policy.reasons.popitem(last=False)
             LOG.warning('Banned %s for %ds (%s)', address, policy.duration, event['Event'])
+
+
+def active_bans():
+    result = {}
+    for line in ipset('save', BAN_SET).splitlines():
+        parts = line.split()
+        if parts[:2] == ['add', BAN_SET]:
+            ttl = int(parts[parts.index('timeout') + 1])
+            if ttl > 0:
+                result[str(IPv4Address(parts[2]))] = ttl
+    return result
+
+
+def replace_blocks(networks):
+    # Build the replacement away from live traffic. Only parsed IPv4Network
+    # objects can enter this batch. The previous set stays live on failure.
+    stage = 'oduist_pbx_stage4'
+    ipset('create', stage, 'hash:net', 'family', 'inet', '-exist')
+    try:
+        ipset('flush', stage)
+        if networks:
+            batch = ''.join(f'add {stage} {net}\n' for net in networks)
+            subprocess.run(['ipset', 'restore'], text=True, input=batch, check=True, timeout=5)
+        ipset('swap', stage, BLOCK_SET)
+    finally:
+        ipset('destroy', stage)
+
+
+def apply_policy(policy, data, persist=True):
+    revision = data['revision']
+    if not isinstance(revision, str) or len(revision) != 32:
+        raise ValueError('Invalid policy revision')
+    values = data['policy']
+    if set(values) != {'SIP_MAX_FAILURES', 'SIP_WINDOW_SECONDS', 'SIP_BAN_SECONDS',
+                       'SIP_TRUSTED_NETWORKS', 'SIP_BLOCKED_NETWORKS'}:
+        raise ValueError('Incomplete firewall policy')
+    new = Policy(values)
+    replace_blocks(new.blocked)
+    release_trusted(new)
+    if persist:
+        tmp = CACHE.with_suffix('.tmp')
+        tmp.write_text(json.dumps({'revision': revision, 'policy': values}))
+        tmp.replace(CACHE)
+    policy.threshold, policy.window, policy.duration = new.threshold, new.window, new.duration
+    policy.trusted, policy.blocked = new.trusted, new.blocked
+    policy.failures.clear()
+    policy.revision = revision
+    LOG.info('Applied firewall policy %s', revision)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def exchange(report):
+    url = os.environ['ODOO_URL'].rstrip('/') + '/asterisk/api/firewall'
+    request = Request(url, data=json.dumps(report).encode(), headers={
+        'Content-Type': 'application/json', 'Authorization': 'Bearer ' + os.environ['AGENT_TOKEN'],
+    })
+    with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=6) as response:
+        return json.loads(response.read(131072))
+
+
+def sync(policy, connected):
+    bans = active_bans()
+    started = time.monotonic()
+    report = {'ami': connected, 'applied': policy.revision, 'total': len(bans),
+              'bans': [{'ip': ip, 'ttl': bans[ip],
+                        'reason': policy.reasons.get(ip, 'Authentication failure')}
+                       for ip in sorted(bans)[:512]]}
+    data = exchange(report)
+    if data['revision'] != policy.revision:
+        apply_policy(policy, data)
+    if data['release']:
+        current = active_bans()
+        for value in data['release']:
+            ip = str(IPv4Address(value))
+            if ip in bans and ip in current and abs(
+                    current[ip] - bans[ip] + time.monotonic() - started) <= 2:
+                ipset('del', BAN_SET, ip, '-exist')
+                LOG.info('Released %s', ip)
+
+
+async def poll(client, policy):
+    while True:
+        try:
+            await asyncio.to_thread(sync, policy, client.is_connected)
+        except Exception as exc:
+            LOG.warning('Firewall sync pending (%s)', type(exc).__name__)
+        await asyncio.sleep(5)
 
 
 async def health(client):
@@ -113,9 +231,17 @@ async def run():
     config = ConfigParser(interpolation=None)
     config.read('/etc/asterisk/manager.conf')
     policy = Policy(os.environ)
+    managed = bool(os.getenv('ODOO_URL') and os.getenv('AGENT_TOKEN'))
+    if managed and CACHE.exists():
+        apply_policy(policy, json.loads(CACHE.read_text()), persist=False)
+    elif not managed:
+        replace_blocks(policy.blocked)
     release_trusted(policy)
     client = AMIClient('127.0.0.1', 5038, USER, config[USER]['secret'], event_mask='security')
-    await asyncio.gather(client.run(), consume(client, policy), health(client))
+    workers = [client.run(), consume(client, policy), health(client)]
+    if managed:
+        workers.append(poll(client, policy))
+    await asyncio.gather(*workers)
 
 
 if __name__ == '__main__':

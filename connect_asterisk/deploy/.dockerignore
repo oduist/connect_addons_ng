@@ -10,3 +10,4 @@
 !firewall/
 !firewall/firewall.py
 !firewall/rules.sh
+!firewall/bridge.sh

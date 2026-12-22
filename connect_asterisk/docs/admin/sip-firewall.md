@@ -2,12 +2,45 @@
 
 This optional service watches local Asterisk Manager Interface (AMI) security
 events and temporarily blocks direct SIP traffic from repeat offenders.
-It runs independently of Odoo. It requires a dedicated Linux host, the
+Local enforcement continues when Odoo is offline. It requires a dedicated Linux host, the
 [Oduist PBX Compose deployment](oduist-pbx.md), ipset and the xt_set match
 in the kernel. Leave it disabled on a shared host or when the PBX sees
 a proxy IP instead of the real client. The rules apply to the entire
 network namespace on IPv4 TCP and UDP port 5060. They do not cover IPv6,
 WebRTC, RTP, SSH, the Odoo web interface or other ports.
+
+## Manage the firewall from Odoo
+
+Only Connect Admin can open **Connect → Asterisk → Oduist PBX → SIP Firewall**.
+Enable managed Asterisk and install the worker below. Select **Refresh** to
+read the latest report. **Offline** means no report in the last 30 seconds.
+**AMI disconnected** means new authentication failures cannot be observed.
+
+- **Policy** sets the failure threshold, window and ban duration. Enter one
+  IPv4 address or network per line. Trusted entries exempt addresses from
+  automatic bans and release existing matching bans. Blocked entries persist
+  until removed from the list. The lists may not overlap. Keep office NAT,
+  proxies and carrier addresses out of the blocked list.
+- Save the form. **Pending** changes to **Active** after the worker applies
+  the policy and confirms it in the next report. Allow two polls (normally
+  ten seconds) and refresh. No dialplan publication is required.
+- **Active bans** lists the observed timed bans, with up to 512 IPs reported
+  per poll. Fix the device, then select **Unblock** and confirm. Refresh to
+  check that the IP disappeared. Remove a manual block on **Policy** instead.
+- **Event log** records policy changes, confirmations, observed bans and
+  releases. Administrative requests include the acting user. A daily cleanup
+  removes events older than 90 days. A short ban between polls may not appear.
+
+## Oduflow bridge deployment
+
+Build *firewall/Dockerfile.oduflow* from *connect_asterisk/deploy*. Use
+this variant on a private bridge with NET_ADMIN on the PBX service. Keep
+the existing state and spool volumes and add a dedicated volume mounted
+at `/var/lib/oduist-firewall` for the last accepted policy. Keep ODOO_URL
+and AGENT_TOKEN unchanged. Use HTTPS or an isolated internal network.
+The image starts a separate firewall process in the PBX network namespace
+and generates a read-only AMI login at startup. Do not enable privileged
+mode. The worker does not need a published HTTP port.
 
 ## Enable on the dedicated host
 
@@ -45,6 +78,7 @@ AMI file. Schedule it outside active calls.
 
 ```sh
 export COMPOSE_FILE=compose.yml:compose.firewall.yml
+export FIREWALL_ODOO_URL="$ODOO_URL"
 docker compose config --quiet
 docker compose build firewall
 docker compose up -d
@@ -54,12 +88,18 @@ docker compose logs --tail 20 firewall
 ```
 
 The health check verifies the AMI connection and both rules.
-The service installs two DROP rules for the timed set `oduist_pbx_ban4`.
+The service installs UDP and TCP DROP rules for each of the timed set
+`oduist_pbx_ban4` and the manually blocked set `oduist_pbx_deny4`.
 It never flushes INPUT or adds ACCEPT rules. The installer uses NET_RAW
 for the iptables set match and SETPCAP to discard both setup capabilities.
 The AMI worker retains only NET_ADMIN. The PBX receives no new capabilities.
 
-## Tune the policy
+## Local settings
+
+Omit FIREWALL_ODOO_URL for local-only Compose operation. In managed mode
+the following settings apply only until the first policy arrives. The
+worker restores the cached Odoo policy after a restart. Copy any existing
+trusted addresses into Odoo before enabling management.
 
 | Environment variable | Default | Meaning |
 |---|---|---|
@@ -84,12 +124,12 @@ docker compose exec firewall ipset del oduist_pbx_ban4 192.0.2.5 -exist
 ```
 
 Use the actual IP in the last command. Correct the phone configuration
-before releasing the IP. After reloading a host firewall, verify the two
+before releasing the IP. After reloading a host firewall, verify the four
 rules and restart the service if necessary.
 
 ## Remove
 
-Stop the worker before removing both dedicated rules and the timed set.
+Stop the worker before removing all four dedicated rules and both sets.
 This releases all remaining bans. Return to the base Compose file to
 remove the extra AMI identity on the next PBX restart.
 

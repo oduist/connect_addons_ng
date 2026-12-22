@@ -1,0 +1,27 @@
+#!/bin/bash
+# The PBX writes its own loopback AMI configuration at startup.
+set -eu
+umask 077
+python - <<'PY'
+import os
+import secrets
+from pathlib import Path
+path = Path('/etc/asterisk/manager.conf')
+path.write_text('#include /var/run/asterisk/manager-local.conf\n'
+                '[oduist-firewall]\nsecret=' + secrets.token_hex(32) +
+                '\nread=security\nwrite=none\n')
+os.chown(path, 0, 999)
+path.chmod(0o440)
+PY
+setpriv --reuid=pbx --regid=pbx --clear-groups --bounding-set=-all --no-new-privs \
+    python -m connect_asterisk_agent.pbx &
+pbx=$!
+# Keep serving calls if firewall setup fails. Surface the failure via health.
+(
+    while true; do
+        /bin/sh /app/rules.sh start || echo 'Firewall stopped, retrying in 10 seconds' >&2
+        sleep 10
+    done
+) &
+trap 'wait "$pbx" || true; exit 0' TERM INT
+wait "$pbx"
