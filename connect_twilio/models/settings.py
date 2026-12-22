@@ -27,6 +27,7 @@ TWILIO_PROTECTED_FIELDS = [
     "display_twilio_api_secret",
     "display_twilio_webhook_secret",
     "display_twilio_webhook_next_secret",
+    "display_aws_secret_access_key",
 ]
 
 TWILIO_EDGES = [

@@ -16,6 +16,7 @@ from . import test_inbound_message_routing
 from . import test_whatsapp_originate
 from . import test_s3_utils
 from . import test_s3_settings
+from . import test_s3_credentials
 from . import test_s3_recording
 from . import test_shared_defaults
 from . import test_sms_composer

@@ -108,14 +108,16 @@ with the ARNs in `build_iam_policy`.
 | `aws_s3_url` | Char, compute | Ready to paste into the Twilio Console. |
 | `aws_iam_policy` | Text, compute | The JSON policy to attach to the IAM user. |
 | `twilio_aws_credential_sid` | Char, readonly | `CR…` SID once the credential exists. |
+| `twilio_manage_aws_credentials` | Boolean | Opt-in for Twilio management, separate from S3 playback. |
+| `twilio_aws_credential_account` | Char, readonly | Verified account, bound on first successful verification or creation. |
+| `twilio_aws_pending_sid` | Char, readonly | Candidate while the old SID is retained. |
+| `twilio_aws_confirm_removal` | Char | Administrator types the old SID, cleared on every binding change. |
 
-**Protected-field masking.** `aws_secret_access_key` follows the established
-pattern: the real value carries `groups="base.group_erp_manager"`, the UI binds
-to `display_aws_secret_access_key`, and `write()` copies the typed value across
-and overwrites the display field with asterisks. `s3_settings.py` declares its own
-`S3_PROTECTED_FIELDS = ["display_aws_secret_access_key"]` and its own `write()`
-override, exactly as `connect_twilio` does with `TWILIO_PROTECTED_FIELDS` — the
-core `PROTECTED_FIELDS` list is not touched.
+**Protected-field masking.** The provider's `TWILIO_PROTECTED_FIELDS`
+includes `display_aws_secret_access_key`. Create and write mask the display
+column before storage. The actual secret stays restricted to
+`base.group_erp_manager`. Only Connect administrators can read the key ID,
+display mirror and bindings through `get_param`.
 
 **Computes**
 
@@ -132,11 +134,11 @@ core `PROTECTED_FIELDS` list is not touched.
 |--------|-------------|
 | `_get_s3_client()` | boto3 S3 client built from the singleton settings under `sudo()` (the secret is `group_erp_manager`-restricted). `import boto3` is done inside the method so the module still loads when boto3 is absent. |
 | `action_provision_s3_bucket()` | `create_bucket` (with `LocationConstraint` except in `us-east-1`) → `put_public_access_block` (all four blocks on) → `put_bucket_encryption` (AES256) → `put_bucket_lifecycle_configuration` when `s3_retention_days > 0`. Idempotent: `BucketAlreadyOwnedByYou` / `BucketAlreadyExists` are tolerated. An `AccessDenied` is re-raised with a message naming the prefix and the exact ARN the policy needs, because a prefix mismatch is the common failure. |
-| `action_create_twilio_aws_credential()` | `GET https://accounts.twilio.com/v1/Credentials/AWS`; if a credential named `connect-s3-recordings` exists, adopt its SID; otherwise `POST` with `Credentials=<key>:<secret>` and store the returned `CR…` SID. Idempotent. |
-| `action_recreate_twilio_aws_credential()` | Delete the existing `connect-s3-recordings` credential and create a fresh one from the current AWS keys — Twilio cannot update a credential's key in place. The new SID must be re-selected in the Console, so the notification is sticky. Guarded by a `confirm=` on the button. |
-| `_twilio_auth()` | Internal: the `(account_sid, auth_token)` pair for the Twilio accounts API, or raise when unset. |
-| `_aws_credentials_or_raise()` | Internal: the `(access_key, secret)` pair, or raise when either is missing. |
-| `_create_twilio_credential()` / `_list_twilio_credentials()` / `_delete_twilio_credential()` | Internal wrappers around `accounts.twilio.com/v1/Credentials/AWS` (POST / GET / DELETE) used by the two credential actions. |
+| `action_create_twilio_aws_credential()` | Verify the existing account and exact SID, or link a unique `connect-s3-recordings`. Create when absent and unbound. |
+| `action_recreate_twilio_aws_credential()` | Prepare a second credential with a label derived from the verified old SID. Keep both. Never deletes. |
+| `action_twilio_finish_aws_rotation()` | Verify the displayed pair and typed old SID. Recheck both via the Accounts SDK. Delete only the old SID after manual Console checks, then restore the name. A confirmed 20404 and matching inventory allow recovery after a lost response. |
+| `action_twilio_forget_aws_credential()` | Clear only the local binding after confirming the pair. |
+| `models/s3_credentials.py` | Connect administrator, singleton row lock, account Auth Token, bounded pages, sanitized errors and same-transaction retry protection for creates. Credentials are sent only to `accounts.twilio.com`. Read-only bindings reject ordinary writes and context defaults. |
 | `open_s3_form()` | Returns the act_window for the module's own settings form, following `connect_hindsight.open_memory_form()`. |
 
 The Twilio account credentials these actions use (`account_sid`, `auth_token`)
@@ -229,11 +231,10 @@ Form layout — a numbered path, since the order genuinely matters:
    (readonly), `aws_s3_prefix`, `s3_retention_days`
 4. **Provisioning** — `action_provision_s3_bucket` (primary),
    `action_create_twilio_aws_credential`, `action_recreate_twilio_aws_credential`
-   (with `confirm=`)
+   (prepare only), explicit retirement and local reset with pair confirmation
 5. **Values to paste** — `twilio_aws_credential_sid`, `aws_s3_url`, both readonly
 6. **Twilio Console checklist** — Voice → Recordings → Settings → enable external
-   S3 → pick credential `connect-s3-recordings` → paste the S3 URL → Save → only
-   then tick *Store recordings in S3* here
+   S3 → pick credential `connect-s3-recordings` → paste the S3 URL → Save and test a new recording
 
 Everything below the master flag is `invisible="not s3_recordings_enabled"`.
 
@@ -256,6 +257,7 @@ No new models, therefore no `ir.model.access.csv`. Access is controlled by:
 |------|--------|
 | `test_s3_utils.py` | Every `s3_utils` function without a database: prefix normalization idempotence and blank handling, IAM policy ARNs tracking a custom prefix, URL building with and without a folder prefix, S3-vs-Twilio URL detection, key parsing for virtual-hosted and path-style URLs, lifecycle config shape, expiry arithmetic including the `retention_days = 0` case. |
 | `test_s3_settings.py` | `aws_s3_bucket_name` and `aws_s3_url` computes, `aws_iam_policy` following `aws_s3_bucket_prefix`, and the `display_aws_secret_access_key` masking round-trip. |
+| `test_s3_credentials.py` | Real Accounts SDK against simulated HTTP, pagination, strict account and SID matching, missing or rejected responses, idempotent recovery, operator access and explicit retirement. |
 | `test_s3_recording.py` | 11 tests over the read path with a stubbed S3 client: `recording_expired` arithmetic and its `_s3_object()` gating (Twilio-hosted and disabled-S3 recordings never expire, attachments never go to S3), the expired widget text, `_get_media_src` returning a presigned URL vs falling through (Twilio URL, proxy setting, S3 disabled), and `_fetch_media_to` downloading from the stub. |
 
 No test contacts AWS or Twilio — the boto3 client is stubbed.

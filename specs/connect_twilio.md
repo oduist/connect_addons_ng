@@ -4,9 +4,9 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.5.2
+- **Version:** 19.0.2.22.0
 - **Depends:** `connect`
-- **Python deps:** `twilio`; optional `boto3` for S3 recording storage
+- **Python deps:** `twilio>=9.14.1,<10`, optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -16,7 +16,7 @@
   `migrations/19.0.2.5.0/pre-migration.py` — folds the former `connect_s3`
   module into `connect_twilio` (moves its external ids, marks it uninstalled)
 - **S3 recording storage:** Twilio External S3 Storage (settings, bucket
-  provisioning, Twilio AWS credential, S3 read path) lives in
+  provisioning, staged AWS credential rotation with Console verification, S3 read path) lives in
   `models/s3_*.py`, `controllers/s3_media.py` and
   `views/s3_settings_views.xml`; it is specified separately in
   [connect_twilio_s3.md](connect_twilio_s3.md)
