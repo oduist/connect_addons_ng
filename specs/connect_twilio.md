@@ -1433,3 +1433,25 @@ scopes both operations to the active account and reviewer, locks the row,
 checks the displayed revision within 15 minutes, fetches the resource and
 approval again and compares the response. The two switches are off by
 default. See [ADR-112](decisions/112-twilio-content.md).
+
+### Sender registration, pricing and typing
+
+`models/sender_admin.py` extends `connect.whatsapp_sender`. Use the
+authenticated account for the Channels API, check the WABA and existing
+numbers, then verify the XE and channel address. Profile changes have their
+own reviewed request and leave routes untouched. Only an owned XE can
+be deleted after rechecking dependent records and remote service membership.
+The protected ownership marker is independent of import. The
+`twilio_sender_verification` OWL control passes a code to
+`action_twilio_verify_sender` in the RPC body. The temporary value never
+enters the form record. Verification keeps only the provider status.
+
+`models/channel_tools.py` extends settings with two sender switches, a
+disabled-by-default WhatsApp typing version and a read-only estimate
+lookup. Keep the requested country, window and response currency separate.
+A new `twilio_verified_arrival` flag distinguishes signed live messages
+from recovery and older history. `action_twilio_typing` checks provider,
+active account, document write access, age, original sender and signature
+configuration. Lock and throttle per message, require success, never fall
+back to another version. No change to message delivery status. See
+[ADR-113](decisions/113-twilio-senders.md).

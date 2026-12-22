@@ -37,6 +37,7 @@ class MessageAccess(models.Model):
                 rec.account_sid or rec.messaging_service_sid or rec.twilio_company_id or rec.twilio_unmatched
                 or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
                 or rec.twilio_shorten_urls or rec.twilio_link_previewed or rec.twilio_link_clicked
+                or rec.twilio_verified_arrival or rec.twilio_typing_at
                 for rec in records.sudo()):
             raise AccessError('Twilio receipts can only be created by the provider.')
         return records

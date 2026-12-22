@@ -93,6 +93,7 @@ class ConnectMessage(models.Model):
         # Never render an untrusted callback URL or retain a signed CDN link.
         values.update(media_url=False, media_content_type=False, twilio_company_id=messages.env.company.id,
                       twilio_service_name=route.friendly_name if route else False,
+                      twilio_verified_arrival=bool(verified and not recovered_at),
                       twilio_received_at=recovered_at or fields.Datetime.now())
         values.update(message_sid=sid, account_sid=account, status='received',
                       messaging_service_sid=params.get('MessagingServiceSid'))

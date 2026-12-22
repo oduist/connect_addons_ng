@@ -21,9 +21,9 @@ class ConnectWhatsappSender(models.Model):
     twilio_account_sid = fields.Char(readonly=True, copy=False)
 
     # Core identifiers
-    sid = fields.Char(string='SID', index=True, readonly=True)
-    number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", readonly=True)
-    status = fields.Char(readonly=True)
+    sid = fields.Char(string='SID', index=True, readonly=True, copy=False)
+    number = fields.Char(required=True, help="Sender phone in E.164, e.g., +1234567890", copy=False)
+    status = fields.Char(readonly=True, copy=False)
     url = fields.Char(readonly=True)
     offline_reasons = fields.Text(readonly=True)
 

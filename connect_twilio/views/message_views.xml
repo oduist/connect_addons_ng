@@ -19,6 +19,7 @@
                 <field name="twilio_current_account" invisible="1"/>
                 <field name="twilio_can_access" invisible="1"/>
                 <field name="twilio_can_reply" invisible="1"/>
+                <field name="twilio_can_type" invisible="1"/>
                 <field name="twilio_own_send" invisible="1"/>
                 <field name="twilio_retried" invisible="1"/>
                 <field name="twilio_deleted" invisible="not twilio_deleted"/>
@@ -94,6 +95,9 @@
                         invisible="not twilio_can_access or not twilio_own_send or twilio_feedback != 'pending' or status not in ['sent', 'delivered', 'read'] or twilio_deleted"/>
                 <button name="action_twilio_reply" type="object" string="Reply via WhatsApp"
                         invisible="not twilio_can_reply"/>
+                <button name="action_twilio_typing" type="object" string="Mark Read and Show Typing"
+                        confirm="Mark this WhatsApp message as read and show the customer that you are typing?"
+                        invisible="message_type != 'WhatsApp' or not twilio_can_type"/>
                 <button name="action_twilio_request_contact" type="object" string="Request contact info"
                         invisible="not twilio_can_reply or not twilio_wa_hidden"/>
                 <button name="action_twilio_request_permission" type="object" string="Request calling permission"

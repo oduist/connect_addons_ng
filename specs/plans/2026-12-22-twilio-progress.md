@@ -140,3 +140,16 @@ Link Shortening и проверка формата подписи на этом 
 Доступность каждого типа, доставка и списания требуют отдельной сетевой
 приёмки. Ставки по умолчанию выключены. Подробнее в
 [ADR-112](../decisions/112-twilio-content.md).
+
+## M3 · WhatsApp Senders · 19.0.2.20.0
+
+| Операции | Сценарий | Проверки |
+|---|---|---|
+| messaging_v2 ListChannelsSender, FetchChannelsSender | Импорт и сверка по SID, номеру и WABA | `test_catalog.py`, `test_sender_admin.py` |
+| messaging_v2 CreateChannelsSender, UpdateChannelsSender, DeleteChannelsSender | Дополнительный номер, проверка кода, профиль, имя и удаление созданного здесь отправителя | `test_sender_admin.py` |
+| messaging_v2 CreateTypingIndicator, messaging_v3 CreateV3TypingIndicator | Явное действие оператора на проверенном входящем сообщении | `test_sender_admin.py` |
+| messaging_v3 FetchV3WhatsappMessageCostEstimate | Оценка по стране и периоду без установки ставки | `test_sender_admin.py` |
+
+Первый номер и регистрацию бизнеса проводит владелец через Twilio.
+Доступ к Max Pricing и версия индикатора зависят от аккаунта.
+См. [ADR-113](../decisions/113-twilio-senders.md).

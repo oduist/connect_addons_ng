@@ -109,3 +109,14 @@ For a WhatsApp template the preview shows the primary text or card title.
 Check the sample variables and replace them with the intended values before
 sending. The recipient's app renders the actual buttons and media. Ask an
 administrator to check the template if the preview looks incomplete.
+
+## Show typing on WhatsApp
+
+**Mark Read and Show Typing** tells the customer that you are preparing
+a reply. It also marks the message as read for them. Confirm only when
+you are ready to respond. Opening a message does not send an indicator.
+
+The button requires an enabled account, a recent verified incoming
+message, the original online sender, Twilio as your messaging provider
+and permission to reply on the linked document. The indicator lasts
+up to 25 seconds. The action does not send the reply for you.

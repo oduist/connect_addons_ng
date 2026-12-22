@@ -105,6 +105,30 @@
                             </group>
                             <field name="twilio_content_matches" nolabel="1" invisible="not twilio_content_matches"/>
                         </page>
+                        <page string="WhatsApp" name="twilio_wa_tools" groups="connect.group_admin">
+                            <group>
+                                <group string="Senders and replies">
+                                    <field name="twilio_manage_wa_senders"/>
+                                    <field name="twilio_allow_wa_removal" invisible="not twilio_manage_wa_senders"/>
+                                    <field name="twilio_wa_typing"/>
+                                    <div colspan="2" class="text-muted">
+                                        Managing senders can trigger a verification SMS or call.
+                                        The typing action marks an incoming WhatsApp message as read.
+                                        Operators choose when to use it.
+                                    </div>
+                                </group>
+                                <group string="WhatsApp Max Pricing estimates">
+                                    <field name="twilio_estimate_country" options="{'no_create':True, 'no_open':True}"/>
+                                    <field name="twilio_estimate_window"/>
+                                    <button name="action_twilio_estimate_whatsapp" type="object" string="Get Estimate"
+                                            class="btn-secondary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        For enrolled accounts. This lookup leaves template bids unchanged.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_estimate" nolabel="1" invisible="not twilio_estimate"/>
+                        </page>
                         <page string="Routing" name="twilio_routing" groups="connect.group_admin">
                             <group>
                                 <group string="Compare one route">
