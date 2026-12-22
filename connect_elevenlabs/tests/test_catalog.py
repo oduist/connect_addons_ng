@@ -1,3 +1,4 @@
+import secrets
 from unittest.mock import Mock, patch
 
 from odoo.exceptions import AccessError, ValidationError
@@ -12,8 +13,16 @@ from ..models.api_catalog import format_result
 class TestCatalog(TransactionCase):
     def setUp(self):
         super().setUp()
+        # Receipt writers use an independent cursor. Keep their changes
+        # inside the case's savepoint, including when a request fails.
+        self.env.flush_all()
+        if hasattr(self, 'registry_enter_test_mode'):
+            self.registry_enter_test_mode()
+        else:
+            self.registry.enter_test_mode(self.env.cr)
+            self.addCleanup(self.registry.leave_test_mode)
         self.settings = self.env['connect.settings'].sudo()._elevenlabs_settings()
-        self.settings.write({'elevenlabs_enabled': True, 'elevenlabs_api_key': 'test-only',
+        self.settings.write({'elevenlabs_enabled': True, 'elevenlabs_api_key': secrets.token_hex(12),
                              'elevenlabs_workspace': False})
         self.client = Mock()
         factory = patch.object(type(self.settings), '_elevenlabs_api', return_value=self.client)
@@ -101,6 +110,7 @@ class TestCatalog(TransactionCase):
         self.assertTrue(rec)
         self.assertFalse(rec.payload)
         rec.action_reconciled()
+        self.env.flush_all()
         self.client.request.side_effect = None
         self.client.request.return_value = b'ID3'
         self.assertIn('download', self.run_operation(name, params, {}, new_ticket))
