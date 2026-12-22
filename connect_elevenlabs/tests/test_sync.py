@@ -1,4 +1,5 @@
 from copy import deepcopy
+import json
 from unittest.mock import Mock, patch
 
 from odoo import Command
@@ -183,3 +184,100 @@ class TestAgentSync(TransactionCase):
         reader = new_test_user(self.env, login='el_voice_reader', groups='connect.group_user')
         with self.assertRaises(AccessError):
             voices.with_user(reader).get_voices()
+
+    def test_dictionary_update_is_explicit_and_preserves_remote_locators(self):
+        catalog = self.env['connect.elevenlabs_model']
+        first, second = catalog.create([
+            {'kind': 'dictionary', 'remote_id': key, 'name': key, 'version_id': 'latest'}
+            for key in ('names', 'terms')])
+        locators = [{'pronunciation_dictionary_id': 'external', 'version_id': None},
+                    {'pronunciation_dictionary_id': 'names', 'version_id': 'original'}]
+        self.remote['conversation_config']['tts']['pronunciation_dictionary_locators'] = locators
+        agent = self._import()
+        self.assertEqual(agent.dictionary_ids, first)
+        first.version_id = 'next'
+        agent.action_review()
+        self.assertFalse(agent.review_token)
+        agent.dictionary_ids = [Command.link(second.id)]
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        expected = locators + [{'pronunciation_dictionary_id': 'terms', 'version_id': 'latest'}]
+        self.assertEqual(self.writes, [{'conversation_config': {'tts': {
+            'pronunciation_dictionary_locators': expected}}}])
+        agent.action_refresh_dictionary_versions()
+        agent.action_review()
+        self.assertIn('next', agent.review)
+        agent.update_elevenlabs_agent()
+        published = self.writes[-1]['conversation_config']['tts']['pronunciation_dictionary_locators']
+        self.assertEqual(published[0], locators[0])
+        self.assertEqual(published[1]['version_id'], 'next')
+        first.version_id = 'new local'
+        agent.action_refresh_dictionary_versions()
+        self.remote['conversation_config']['tts']['pronunciation_dictionary_locators'][1]['version_id'] = 'edited'
+        agent.action_review()
+        self.assertIn('Conflict', agent.review)
+        self.assertFalse(agent.review_token)
+
+    def test_remote_locales_and_withheld_fields(self):
+        lang = self.env['res.lang']._activate_lang('fr_FR')
+        self.remote['conversation_config']['language_presets'] = {
+            'fr': {'overrides': {'agent': {'first_message': 'Bienvenue'}}},
+            'xx': {'overrides': {'agent': {'first_message': 'Other'}}},
+        }
+        agent = self._import()
+        self.assertIn(lang, agent.additional_languages)
+        self.assertEqual(agent.with_context(lang='fr_FR').first_message, 'Bienvenue')
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Welcome')
+        self.remote['conversation_config']['agent']['first_message'] = {'withheld': True}
+        self.remote['conversation_config']['tts']['voice_id'] = {'withheld': True}
+        self.remote['conversation_config']['asr'] = {'user_input_audio_format': 'new_format'}
+        self.assertEqual(agent, self._import())
+        self.assertEqual(agent.voice.voice_id, 'remote_voice')
+        self.assertEqual(agent.with_context(lang='en_US').first_message, 'Welcome')
+        agent.with_context(lang='fr_FR').first_message = 'Bonjour'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'language_presets': {
+            'fr': {'overrides': {'agent': {'first_message': 'Bonjour'}}}}}}])
+
+    def test_review_includes_full_prompt_and_system_tool_removal(self):
+        self.remote['conversation_config']['agent']['prompt']['built_in_tools'] = {
+            'language_detection': {'type': 'system', 'name': 'language_detection'}}
+        agent = self._import()
+        self.assertIn('language_detection', agent.tools.mapped('name'))
+        agent.prompt = 'one ' * 300 + 'approved final sentence'
+        agent.tools = [Command.clear()]
+        agent.action_review()
+        self.assertIn('approved final sentence', agent.review)
+        self.assertIn('Remove · conversation_config.agent.prompt.built_in_tools.language_detection', agent.review)
+
+    def test_advanced_json_cannot_replace_validated_agent_fields(self):
+        agent = self._import()
+        for config in ({'agent': None}, {'agent': {'prompt': {'llm': 'unknown'}}},
+                       {'tts': {'voice_id': 'other'}}, {'agent': {'prompt': {'tool_ids': []}}},
+                       {'conversation': {'dtmf_input_settings': {}}}, {'agent': {'prompt': {'knowledge_base': []}}}):
+            agent.advanced_config = json.dumps({'conversation_config': config})
+            with self.assertRaises(ValidationError):
+                agent.action_review()
+        agent.advanced_config = json.dumps({'conversation_config': {
+            'agent': {'prompt': {'reasoning_effort': 'low'}}}})
+        agent.action_review()
+        self.assertIn('reasoning_effort', agent.review)
+        self.assertFalse(self.writes)
+
+    def test_models_checked_against_effective_remote_configuration(self):
+        agent = self._import()
+        model = self.env['connect.elevenlabs_model']
+        primary = model.create({'kind': 'llm', 'name': 'Language', 'remote_id': agent.llm, 'max_tokens': 100})
+        model.create({'kind': 'tts', 'name': 'Speech', 'remote_id': agent.model, 'languages': 'en, de'})
+        for values in ({'max_tokens': 101}, {'language': 'fr'}, {'llm': 'missing'}, {'fallback_llm': primary.id}):
+            agent.write(values)
+            agent.action_review()
+            with self.assertRaises(ValidationError):
+                agent.update_elevenlabs_agent()
+            agent.write({'max_tokens': -1, 'language': 'en', 'llm': primary.remote_id, 'fallback_llm': False})
+        primary.deprecated = True
+        agent.language = 'de'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'agent': {'language': 'de'}}}])

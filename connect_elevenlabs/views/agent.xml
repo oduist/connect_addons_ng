@@ -147,6 +147,8 @@
                                     <field name="model"/>
                                     <field name="dictionary_ids" widget="many2many_tags" domain="[('kind','=','dictionary'),('available','=',True)]"
                                            options="{'no_create':True}"/>
+                                    <button name="action_refresh_dictionary_versions" type="object" groups="connect.group_admin"
+                                            string="Use latest dictionary versions" invisible="not dictionary_ids"/>
                                 </group>
                             </group>
                         </page>

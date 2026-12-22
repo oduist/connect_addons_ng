@@ -76,6 +76,15 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   `connect.elevenlabs_agent_transfer` — prompt versions, templates, transfer rules.
 - `connect.elevenlabs_voice` — paged v2 voice import.
 - `connect.elevenlabs_model` stores model and dictionary metadata. Connect users read only.
+  Agent `dictionary_versions` preserves pinned versions and remote order.
+  `action_refresh_dictionary_versions` explicitly prepares an update against
+  the catalog. Three-way comparison preserves unknown locators and detects
+  simultaneous version edits. Language presets map to installed translations
+  of `first_message` without overwriting the Odoo base language.
+  Unknown selections, omitted and withheld values leave local fields intact.
+  Publication checks the effective prompt token limit, backup model and
+  synthesis languages. Advanced JSON cannot replace form-controlled fields.
+  Review text includes the entire redacted value and system tool removals.
 - `connect.elevenlabs_file` — TTS audio (`text_to_speech.convert`), public-read
   for `<Play>` playback of callflow prompts.
 

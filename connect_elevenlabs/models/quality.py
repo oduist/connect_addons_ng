@@ -220,7 +220,7 @@ class AgentQuality(models.Model):
         remote, local, delta, report, conflicts, token = self._proposal(client)
         if not self.branch_id or conflicts or self.review_token != token or self.review_kind != 'publish':
             raise ValidationError('Review the branch configuration without conflicts before saving the draft.')
-        self._check_config(delta)
+        self._check_config(delta, remote)
         candidate = merge(remote, delta)
         body = self._override(candidate)
         body.update(name=candidate['name'], tags=candidate.get('tags') or [])
@@ -235,7 +235,7 @@ class AgentQuality(models.Model):
             remote, local, delta, report, conflicts, token = self._proposal(client)
             if conflicts:
                 raise ValidationError('Resolve the pending conflicts first.')
-            self._check_config(delta)
+            self._check_config(delta, remote)
             return token, merge(remote, delta), {}, report
         if not self.branch_id or not self.version_id:
             raise ValidationError('This operation requires a versioned branch.')

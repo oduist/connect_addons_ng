@@ -99,13 +99,33 @@ def snapshot(local, remote, previous=None):
 
 
 def _references(path, previous, local, remote):
-    """Retain unknown IDs, concurrent additions and remote per-document options."""
-    identify = (lambda x: x['id']) if path[-1] == 'knowledge_base' else (lambda x: x)
-    old_ids = set(map(identify, previous or []))
-    new_ids = set(map(identify, local or []))
-    kept = [v for v in remote or [] if identify(v) not in old_ids - new_ids]
-    remote_ids = set(map(identify, kept))
-    return kept + [v for v in local or [] if identify(v) not in old_ids | remote_ids]
+    """Keep unknown IDs, remote order and options on existing references."""
+    field = {'knowledge_base': 'id', 'pronunciation_dictionary_locators': 'pronunciation_dictionary_id'}.get(path[-1])
+
+    def indexed(items):
+        if items is not None and not isinstance(items, list):
+            raise ValidationError('The provider has withheld the current reference list.')
+        result = {}
+        for item in items or []:
+            uid = item.get(field) if field and isinstance(item, dict) else item
+            if not isinstance(uid, str) or not uid or uid in result:
+                raise ValidationError('A resource reference is missing or duplicated.')
+            result[uid] = item
+        return result
+
+    old, new, live = map(indexed, (previous, local, remote))
+    for uid in old.keys() - new.keys():
+        live.pop(uid, None)
+    conflict = False
+    for uid, value in new.items():
+        if uid not in old:
+            live.setdefault(uid, value)
+        elif path[-1] == 'pronunciation_dictionary_locators' and value != old[uid]:
+            if live.get(uid) not in (old[uid], value):
+                conflict = True
+            else:
+                live[uid] = value
+    return list(live.values()), conflict
 
 
 def compare(baseline, local, remote):
@@ -128,13 +148,18 @@ def compare(baseline, local, remote):
                 if changed and live is not None:
                     conflicts.append(label)
                 _put(patch, tool_path, None)
+                message = 'Remove · ' + '.'.join(tool_path)
+                if message not in lines:
+                    lines.append(message)
                 continue
         if desired == old:
             if changed and desired != live:
                 lines.append('Keep remote · ' + label)
             continue
-        if path[-1] in ('tool_ids', 'knowledge_base'):
-            desired = _references(path, old, desired, live)
+        if path[-1] in ('tool_ids', 'knowledge_base', 'pronunciation_dictionary_locators'):
+            desired, conflict = _references(path, old, desired, live)
+            if conflict:
+                conflicts.append(label)
         elif changed and desired != live:
             conflicts.append(label)
         if desired != live:
@@ -146,4 +171,4 @@ def compare(baseline, local, remote):
 
 
 def _summary(value):
-    return json.dumps(redact(value), ensure_ascii=False)[:500]
+    return json.dumps(redact(value), ensure_ascii=False)

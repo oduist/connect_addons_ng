@@ -58,14 +58,24 @@ class ElevenlabsAgentTool(models.Model):
 
     def get_tool_url(self):
         api_url = self.env['connect.settings'].sudo().get_param('api_url') or ''
+        address = self.path or self.url or ''
+        if any(c.isspace() or ord(c) < 32 or c == '\\' for c in address):
+            raise ValidationError('Use a tool address without whitespace or backslashes.')
+        try:
+            target = urllib.parse.urlsplit(address)
+            _ = target.port
+        except ValueError as exc:
+            raise ValidationError('Use a valid tool address.') from exc
+        if target.fragment or target.username is not None or target.password is not None or any(
+                re.search(r'(?i)secret|token|key|password|credential|signature|authorization', key)
+                for key, value in urllib.parse.parse_qsl(target.query, keep_blank_values=True)):
+            raise ValidationError('Remove credentials and fragments from the tool address.')
         if self.path:
-            target = urllib.parse.urlsplit(self.path)
-            if target.scheme or target.netloc or self.path.strip().startswith('//') or '\\' in self.path:
+            if target.scheme or target.netloc or self.path.startswith('//'):
                 raise ValidationError('Use a relative Odoo path or the external URL field.')
             return urllib.parse.urljoin(api_url, self.path)
         elif self.url:
-            target = urllib.parse.urlsplit(self.url)
-            if target.scheme != 'https' or not target.hostname or target.username:
+            if target.scheme != 'https' or not target.hostname:
                 raise ValidationError('Use an HTTPS tool URL without credentials.')
             return self.url
         else:

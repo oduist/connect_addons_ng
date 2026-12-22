@@ -39,6 +39,12 @@ class TestIntegration(TransactionCase):
         tool = self.tools.new({'name': 'external', 'url': 'https://other.example/test',
                                'tool_type': 'webhook'})
         self.assertFalse(tool._compute_agent_tools_config()['api_schema']['request_headers'])
+        for url in ('https://user@other.example', 'https://other.example?access_token=hidden',
+                    'https://other.example#private', 'https://other.example:bad/'):
+            tool.url = url
+            with self.assertRaises(ValidationError):
+                tool.get_tool_url()
+        tool.url = False
         for path in ('//other.example/test', 'https://other.example/test'):
             tool.path = path
             with self.assertRaises(ValidationError):

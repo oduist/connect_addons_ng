@@ -213,7 +213,7 @@ class ElevenlabsAgent(models.Model):
     @api.constrains("temperature")
     def _check_temperature(self):
         for rec in self:
-            if rec.temperature and rec.temperature < 0 or rec.temperature > 1.0:
+            if not 0 <= rec.temperature <= 1:
                 raise ValidationError(
                     "Please enter a temperature value between 0.0 and 1.0."
                 )
@@ -221,7 +221,7 @@ class ElevenlabsAgent(models.Model):
     @api.constrains("stability")
     def _check_stability(self):
         for rec in self:
-            if rec.stability and rec.stability < 0 or rec.stability > 1.0:
+            if not 0 <= rec.stability <= 1:
                 raise ValidationError(
                     "Please enter a stability value between 0.0 and 1.0."
                 )
@@ -229,17 +229,13 @@ class ElevenlabsAgent(models.Model):
     @api.constrains("speed")
     def _check_speed(self):
         for rec in self:
-            if rec.speed and rec.speed < 0.7 or rec.speed > 1.2:
+            if not 0.7 <= rec.speed <= 1.2:
                 raise ValidationError("Please enter a speed value between 0.7 and 1.2.")
 
     @api.constrains("similarity_boost")
     def _check_similarity_boost(self):
         for rec in self:
-            if (
-                rec.similarity_boost
-                and rec.similarity_boost < 0
-                or rec.similarity_boost > 1
-            ):
+            if not 0 <= rec.similarity_boost <= 1:
                 raise ValidationError(
                     "Please enter a similarity boost value between 0 and 1."
                 )
@@ -418,11 +414,11 @@ class ElevenlabsAgent(models.Model):
                 "agent_output_audio_format": self.output_audio_format,
                 "similarity_boost": self.similarity_boost, "speed": self.speed, "stability": self.stability,
                 "voice_id": self.voice.voice_id, "model_id": self.model,
-                "pronunciation_dictionary_locators": self.dictionary_ids._locators(),
+                "pronunciation_dictionary_locators": self._agent_locators(),
             }
         if self.additional_languages:
             presets = {}
-            for trans in self.get_field_translations("first_message")[0]:
+            for trans in sorted(self.get_field_translations("first_message")[0], key=lambda row: row["lang"]):
                 if trans["lang"] in self.additional_languages.mapped("code"):
                     code = "pt-br" if trans["lang"] == "pt_BR" else trans["lang"].split("_")[0]
                     presets[code] = {"overrides": {"agent": {"first_message": trans["value"] or ""}}}

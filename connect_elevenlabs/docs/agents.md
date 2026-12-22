@@ -23,10 +23,23 @@ the voice used to generate call-flow prompts. Use **SIP → Register or
 update SIP** to create the agent identifier and restrict inbound sources.
 Check the allowlist before enabling traffic.
 
+Import maps translated greetings to installed Odoo languages when a locale
+is available. A preset without a matching locale stays in ElevenLabs.
+Check the full prompt and any removed system tools in the review. The
+Advanced tab accepts additional fields. Edit a value already shown in the
+agent form through its own control. The publication check uses the token
+limits and synthesis languages available in the imported catalog.
+
+Importing a dictionary catalog leaves agent versions in place. To upgrade
+them, refresh the catalog and choose **Use latest dictionary versions** on
+the agent. Review and publish the version changes. If someone changed the
+same dictionary version remotely, reload and repeat the review.
+
 ## Tools
 
 Save tools as local drafts. Publish each webhook or client tool before
-assigning it. Use a relative path for Odoo tools. External HTTPS tools
+assigning it. Use a relative path for Odoo tools. Remove credentials,
+fragments and sensitive query parameters from URLs. External HTTPS tools
 receive no Odoo authentication header. Use a dynamic variable for the
 call identifier. System tools belong to the agent configuration.
 
