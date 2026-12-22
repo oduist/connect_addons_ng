@@ -82,6 +82,7 @@
             'connect_telnyx/static/src/services/mail/*',
             'connect_telnyx/static/src/widgets/voice_field/*',
             'connect_telnyx/static/src/widgets/device/*',
+            'connect_telnyx/static/src/account_change/*',
         ],
     },
     'images': ['static/description/icon.png'],

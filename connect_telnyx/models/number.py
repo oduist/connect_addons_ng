@@ -237,6 +237,9 @@ class Number(models.Model):
                 rec = local.search([('phone_number', '=', phone), ('released_at', '=', False)], limit=1)
             if rec and (rec.is_ignored or rec.released_at or rec._release_pending()):
                 continue
+            if rec and not rec.active and rec.sid == sid and self.env.context.get('telnyx_switch_account'):
+                # A wizard key rotation should preserve manual archives.
+                continue
             if rec and (not rec.active or rec.sid != sid):
                 rec.write({'active': True, 'sid': sid})
             if not rec:
@@ -269,7 +272,10 @@ class Number(models.Model):
                     [k.phone_number for k in numbers_to_remove]
                 )
             )
-            numbers_to_remove.with_context(skip_telnyx_sync=True).write({'active': False})
+            vals = {'active': False}
+            if self.env.context.get('telnyx_switch_account'):
+                vals['sid'] = False
+            numbers_to_remove.with_context(skip_telnyx_sync=True).write(vals)
             self.env['connect.settings'].connect_notify(
                 title="Telnyx Sync",
                 warning=True,

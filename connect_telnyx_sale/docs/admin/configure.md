@@ -32,7 +32,10 @@ sales company. You can leave price questions off. Save and push the
 assistant, then use a dedicated portal customer and phone number to test.
 
 Only the signed-in buyer can choose a confirmed or cancelled order in the
-portal. The call must match that exact contact and company. Check for
+portal. Verify the buyer can open it in **My Orders** after signing in
+without a share link. On Odoo 18, also check the customer subscription
+on the order if portal access is missing. The call must match that exact
+contact and company. Check for
 duplicate contacts and simultaneous calls. A staff account, a shared link
 and another member of the buyer's organization cannot give permission.
 

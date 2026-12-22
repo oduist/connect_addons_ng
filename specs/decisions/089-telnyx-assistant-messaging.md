@@ -95,6 +95,13 @@ Any interruption leaves a receipt for review. Avoid a queued replay because
 the employee, consent, AI pause or WhatsApp window might have changed by
 the time a worker could run. Never retain the reply text to support retries.
 
+The customer delivery keeps its stable idempotency key. For the separate
+history append, live tests on two temporary conversations returned HTTP
+400 with that header, including a UUID key. The same payload without the
+header produced a single readable operator turn. Append once, after
+committing the delivery receipt. Never retry a history POST or redeliver
+to the customer on an ambiguous response.
+
 [Update conversation metadata](https://developers.telnyx.com/api-reference/conversations/update-conversation-metadata),
 [add a manual message](https://developers.telnyx.com/api-reference/conversations/create-message)
 and [check a WhatsApp window](https://developers.telnyx.com/api-reference/whatsapp-phone-numbers/get-conversation-window-status-for-a-phone-number).

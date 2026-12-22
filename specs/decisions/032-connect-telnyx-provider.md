@@ -208,3 +208,28 @@ and authorized click-to-call. Keep the method names used by existing TeXML
 records, and mark routing, callback, media import and client helpers private
 at the Odoo RPC dispatcher. This preserves existing database references
 without exposing a second way to enter the dial plan.
+## Account changes
+
+Use a two-step client dialog on the existing administrator settings model.
+Pending credentials stay out of wizard rows, action parameters and URLs.
+Both requests check the Connect administrator group before reading secrets.
+The first request performs read-only discovery. The second checks the
+inventory again under the settings lock before making changes.
+
+Check account identity and the saved provider links. A key may already
+have been replaced outside the wizard. If the saved voice profile is
+missing and none of the linked numbers or applications match, require
+the same explicit reset confirmation as for a different account. A failed
+API request cannot establish that a profile is missing. A normal key
+rotation keeps the configuration and can replace a missing profile.
+
+Account recovery must work without access to old audio. Keep history and
+existing attachments, retire expiring links for remote-only recordings and
+voicemails, and warn about lost playback before confirming. Never download
+audio as part of a switch.
+Disable Auto Sync and clear the old key before unlinking local configuration,
+including archived rows. The same number can belong to a different owner
+and must start with no old routes. Keep the shared ledger and user records.
+Reinstall the module's default TeXML applications, sync the new account once
+and leave Auto Sync off. Database rollback cannot undo objects already
+created on the new account, so report that distinction on failure.

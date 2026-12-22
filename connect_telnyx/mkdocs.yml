@@ -1,6 +1,7 @@
 site_name: Telnyx
 nav:
   - User Guide:
+      - Follow a call with Aria: user/aria-calls.md
       - Calls and transfers: user/web-phone.md
       - Queues and follow-up: user/queues.md
       - Phones and contacts: user/phones.md
@@ -11,6 +12,7 @@ nav:
   - Admin Guide:
       - Account setup: admin/telnyx-setup.md
       - Upgrade and recovery: admin/upgrade.md
+      - Verify your installation: admin/verify-installation.md
       - Numbers and porting: admin/numbers.md
       - Call flows and IVR: admin/routing.md
       - Queues and supervision: admin/queues.md

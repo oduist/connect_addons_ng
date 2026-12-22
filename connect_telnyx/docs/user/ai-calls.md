@@ -34,6 +34,11 @@ The standard call form keeps AI results on the **Telnyx** tab.
 In **AI Call Quality**, filter by loops, errors, timeouts, unlinked assistants or failed tasks.
 Group by version or enable **Version** in the list's column selector.
 
+Use **AI handoffs** to find calls passed to an AI specialist. The report
+covers the entire call. **Version** identifies the last assistant.
+When a transcript is available, look for **SPECIALIST** to see where the
+second assistant began speaking.
+
 **First** shows time to first speech. P50 (median) and P95
 measure response time in milliseconds within one call. A high P95 can
 reveal a slow reply even when most replies were fast. Open the call for

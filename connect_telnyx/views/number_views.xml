@@ -37,6 +37,7 @@
                 </header>
                 <sheet>
                     <field name="active" invisible="1"/>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <field name="inbound_paused" invisible="1"/>
                     <field name="released_at" invisible="1"/>
                     <div class="alert alert-warning" role="alert" invisible="not inbound_paused or released_at">
