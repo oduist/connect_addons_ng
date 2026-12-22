@@ -86,6 +86,7 @@ export class CallWidget extends Component {
         if (this.preview || this.inCall) {
             return;
         }
+        this.phone?.stop();
         Object.assign(this.state, { muted: false, keypad: false, digits: "", elapsed: "00:00" });
         this.phone = new GuestPhone(this.audio.el, (phase) => {
             this.state.phase = phase;

@@ -43,4 +43,6 @@ once. Normalize the parent as incoming with a visitor label, company and
 Use the published DID for SIP caller ID and a non-dialable visitor label on
 the web phone. A signed IVR selection restores the original visitor identity
 before routing to the next extension. Progress includes queue transfers
-until an employee answers. Terminal status can close the call after unpublishing.
+until an employee answers. A remote hangup releases audio immediately and
+allows a final status lookup for a late busy or no-answer event. Terminal
+status can close the call after unpublishing.

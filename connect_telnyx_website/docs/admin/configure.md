@@ -40,6 +40,10 @@ The editor shows a preview. Save and leave edit mode to test the microphone.
 The card uses the site's logo. Translate its label and department with the
 website's language tools.
 
+The widget and settings include English, Polish and Russian. Install the
+desired languages and enable them on the website. Use an empty button
+label for the built-in translation of **Call us**.
+
 ## Troubleshooting
 
 If the phone link works but browser calls fail, verify the guest connection

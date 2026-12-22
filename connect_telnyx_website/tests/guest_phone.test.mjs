@@ -23,12 +23,13 @@ function fixture(t) {
         configurable: true, value: { getUserMedia: t.mock.fn(async () => stream) },
     });
     const requests = [];
+    const progress = { state: "waiting" };
     t.mock.method(globalThis, "fetch", async (url, opts) => {
         requests.push([url, opts.body.toString()]);
         const result = {
             session: { ticket: "ticket", token: "jwt" },
             invite: { invite: "unique" },
-            state: { state: "waiting" },
+            state: progress,
         }[url.split("/").at(-1)];
         return { ok: true, json: async () => result };
     });
@@ -40,7 +41,7 @@ function fixture(t) {
         muteAudio: t.mock.fn(), unmuteAudio: t.mock.fn(),
     });
     t.after(() => phone.stop());
-    return { phone, phases, client, listeners, call, requests, track, stream };
+    return { phone, phases, client, listeners, call, requests, track, stream, progress };
 }
 
 test("denied permission does not load the SDK or request a guest session", async (t) => {
@@ -115,3 +116,42 @@ test("unrelated and ambiguous inbound calls are never answered", async (t) => {
     phone.onCall(right);
     assert.equal(right.answer.mock.callCount(), 1);
 });
+
+test("the voice menu can enter a queue before an employee answers", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { phone, phases, requests, progress } = fixture(t);
+    phone.ticket = "ticket";
+    progress.state = "active";
+    await phone.checkState();
+    for (const state of ["waiting", "answered"]) {
+        progress.state = state;
+        t.mock.timers.tick(2000);
+        await new Promise(setImmediate);
+    }
+    t.mock.timers.tick(4000);
+    assert.deepEqual(phases, ["active", "waiting", "active"]);
+    assert.equal(requests.length, 3);
+});
+
+for (const outcome of ["busy", "no-answer"]) {
+    test(`a late ${outcome} result is shown after audio has stopped`, async (t) => {
+        t.mock.timers.enable({ apis: ["setTimeout"] });
+        const { phone, phases, progress, track, listeners, call } = fixture(t);
+        await phone.start(async () => {});
+        await listeners["telnyx.ready"]();
+        const guest = call("unique");
+        phone.onCall(guest);
+        progress.state = "active";
+        guest.state = "active";
+        phone.onCall(guest);
+        await new Promise(setImmediate);
+        guest.state = "hangup";
+        phone.onCall(guest);
+        assert.equal(track.stop.mock.callCount(), 1);
+        assert.equal(phases.at(-1), "ended");
+        progress.state = outcome;
+        t.mock.timers.tick(1000);
+        await new Promise(setImmediate);
+        assert.equal(phases.at(-1), outcome);
+    });
+}

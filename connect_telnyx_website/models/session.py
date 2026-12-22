@@ -201,7 +201,9 @@ class GuestSession(models.Model):
             return {'state': 'connecting'}
         # A failed child is not the final result when the queue is trying
         # another employee. Stop polling only on an actual answer.
-        if call.answered_user or call.telnyx_queue_state == 'answered':
+        if (call.answered_user or call.telnyx_queue_state == 'answered'
+                or any(leg.parent_channel and leg.called_pbx_user and leg.status == 'in-progress'
+                       for leg in call.channels)):
             return {'state': 'answered'}
         if call.telnyx_queue_state in ('waiting', 'ringing'):
             return {'state': 'waiting'}

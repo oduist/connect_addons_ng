@@ -2,6 +2,7 @@
 
 // A page can contain several call blocks. Only the active one owns the microphone.
 let currentPhone;
+const MISSED = ["busy", "no-answer", "failed"];
 
 async function post(action, ticket, signal) {
     const body = new URLSearchParams({ csrf_token: window.odoo.csrf_token });
@@ -155,6 +156,11 @@ export class GuestPhone {
         if (["hangup", "destroy", "purge"].includes(call.state)) {
             const reason = call.causeCode === 17 ? "busy" : "no-answer";
             this.stop(this.outcome || (this.connected ? "ended" : reason));
+            if (this.connected && !this.answered && !this.outcome) {
+                // The WebRTC hangup can beat the carrier's final status callback.
+                // Release the microphone first and only refine the displayed reason.
+                this.poll = setTimeout(() => this.checkOutcome(), 850);
+            }
         }
     }
 
@@ -166,6 +172,7 @@ export class GuestPhone {
                 return;
             }
             if (state === "answered") {
+                this.answered = true;
                 this.outcome = null;
                 this.update("active");
                 return;
@@ -175,7 +182,7 @@ export class GuestPhone {
             }
             // A menu can ring a queue later. Keep the media alive for the
             // announcement or overflow route even after a queue timeout.
-            this.outcome = ["busy", "no-answer", "failed"].includes(state) ? state : null;
+            this.outcome = MISSED.includes(state) ? state : null;
             if (this.outcome) {
                 this.update("active");
             }
@@ -184,6 +191,22 @@ export class GuestPhone {
         }
         if (!this.finished) {
             this.poll = setTimeout(() => this.checkState(), 2000);
+        }
+    }
+
+    async checkOutcome() {
+        const request = new AbortController();
+        this.finalRequest = request;
+        const timeout = setTimeout(() => request.abort(), 3000);
+        try {
+            const { state } = await post("state", this.ticket, request.signal);
+            if (!request.signal.aborted && MISSED.includes(state)) {
+                this.update(state);
+            }
+        } catch {
+            // A disconnected browser can still show the local end-of-call state.
+        } finally {
+            clearTimeout(timeout);
         }
     }
 
@@ -196,13 +219,14 @@ export class GuestPhone {
     }
 
     stop(reason = "ended") {
+        clearTimeout(this.poll);
+        this.finalRequest?.abort();
         if (this.finished) {
             return;
         }
         this.finished = true;
         this.abort.abort();
         clearTimeout(this.timeout);
-        clearTimeout(this.poll);
         if (currentPhone === this) {
             currentPhone = null;
         }
