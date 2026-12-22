@@ -1,0 +1,116 @@
+"""Outbound AMD and opt-in Twilio call routing."""
+
+from unittest.mock import MagicMock, patch
+from xml.etree import ElementTree
+
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+
+from .common import TwilioTestCommon
+
+
+@tagged('at_install', '-post_install')
+class TestVoiceRouting(TwilioTestCommon):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.settings.set_param('api_url', 'https://pbx.example.com/')
+        cls.settings.set_param('account_sid', 'AC' + 'a' * 32)
+        cls.settings.set_param('auth_token', 'voice_test_token')
+        cls.settings.set_param('twilio_verify_requests', True)
+        cls.domain = cls.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Voice test', 'subdomain': 'voicetest'})
+        cls.agent = cls._create_connect_user(
+            'tw_salesperson', username='voiceagent', domain=cls.domain.id, sip_enabled=True,
+            client_enabled=True, sip_priority='1', client_priority='2', originate_provider='twilio')
+        cls.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True).create({
+            'friendly_name': 'Office', 'number': '+12025550129',
+            'callerid_type': 'number', 'is_default': True})
+        cls.flow = cls.env['connect.twilio.callflow'].create({
+            'name': 'Main', 'ring_contact_manager': True, 'ring_contact_manager_timeout': 11,
+            'gather_input': True, 'prompt_message': 'Press one for sales.'})
+        cls.data = {'Caller': '+12025550128', 'Called': '+12025550129', 'Direction': 'inbound',
+                    'CallStatus': 'in-progress'}
+
+    def test_customer_only_detection_and_agent_only_auto_answer(self):
+        client = MagicMock()
+        client.calls.create.return_value.sid = 'CA' + 'b' * 32
+        self.assertNotIn('X-AUTOANSWER', self.settings.compute_sip_uri(self.agent.user))
+        self.assertNotIn('machineDetection', self.settings.get_external_call_route(
+            self.data['Caller'], self.data['Called'], 'https://pbx.example.com/'))
+        self.agent.twilio_sip_auto_answer = True
+        self.settings.set_param('twilio_amd', 'DetectMessageEnd')
+        self.settings.set_param('twilio_amd_timeout', 14)
+        with patch.object(type(self.settings), 'get_client', return_value=client):
+            self.settings.with_user(self.agent.user).originate_call(self.data['Caller'])
+        kwargs = client.calls.create.call_args.kwargs
+        self.assertEqual(kwargs['to'], 'sip:' + self.agent.uri + '?X-AUTOANSWER=TRUE')
+        self.assertNotIn('machine_detection', kwargs)
+        self.assertNotIn('X-AUTOANSWER', self.agent.render(self.data))
+        leg = self.env['connect.channel'].search([('sid', '=', client.calls.create.return_value.sid)])
+        self.assertEqual(leg.call.status, 'queued')
+        self.assertEqual(leg.call.called, self.data['Caller'])
+        self.assertEqual(leg.call.caller_user, self.agent.user)
+        for xml in (kwargs['twiml'], str(self.domain.originate_external_call(
+                self.data['Caller'], {'Caller': 'sip:' + self.agent.uri}))):
+            number = ElementTree.fromstring(xml).find('Dial/Number')
+            self.assertEqual(number.get('machineDetection'), 'DetectMessageEnd')
+            self.assertEqual(number.get('machineDetectionTimeout'), '14')
+            self.assertIn('/twilio/webhook/amd#', number.get('amdStatusCallback'))
+            self.assertEqual(number.get('amdStatusCallbackMethod'), 'POST')
+
+    def test_detection_requires_verified_webhooks(self):
+        self.settings.set_param('twilio_verify_requests', False)
+        self.settings.set_param('twilio_amd', 'Enable')
+        with self.assertRaises(ValidationError):
+            self.settings._twilio_number_options('https://pbx.example.com/')
+
+    def test_unique_manager_one_attempt_then_ivr(self):
+        self.assertIn('<Gather', str(self.flow.render(self.data)))
+        partner = self.env['res.partner'].create({
+            'name': 'Customer', 'phone': self.data['Caller'], 'user_id': self.agent.user.id})
+        xml = str(self.flow.render(self.data))
+        dial = ElementTree.fromstring(xml).find('Dial')
+        self.assertEqual(dial.find('Sip').text, 'sip:' + self.agent.uri)
+        self.assertEqual(dial.get('timeout'), '11')
+        self.assertIn('/callflow/%s/manager' % self.flow.id, dial.get('action'))
+        self.assertNotIn('<Gather', xml)
+        for status in ('busy', 'no-answer', 'failed'):
+            xml = str(self.flow._manager_result(dict(self.data, DialCallStatus=status)))
+            self.assertIn('<Gather', xml)
+            self.assertNotIn('/manager', xml)
+        for status in ('completed', 'canceled'):
+            self.assertIn('Hangup', str(self.flow._manager_result(dict(self.data, DialCallStatus=status))))
+        self.agent.client_priority = '1'
+        self.agent.sip_priority = '2'
+        self.assertIn('<Client', str(self.flow.render(self.data)))
+        partner.copy({'name': 'Other customer', 'phone': self.data['Caller']})
+        self.assertIn('<Gather', str(self.flow.render(self.data)))
+
+    def test_mobile_between_devices_and_voicemail(self):
+        self.agent.write({'twilio_mobile_number': '+12025550127', 'twilio_mobile_fallback': True,
+                          'twilio_mobile_timeout': 19, 'voicemail_enabled': True})
+        flows = self.env['connect.twilio.user_callflow'].search(
+            [('user', '=', self.agent.id)], order='prio')
+        self.assertEqual(flows.mapped('callflow_type'), ['sip', 'client', 'mobile', 'voicemail'])
+        done = ','.join(map(str, flows[:2].ids))
+        callback = dict(self.data, DialCallStatus='no-answer', done_callflows=done)
+        xml = self.agent.on_call_action(self.agent.id, callback)
+        dial = ElementTree.fromstring(xml).find('Dial')
+        self.assertEqual(dial.get('timeout'), '19')
+        self.assertEqual(dial.get('callerId'), '+12025550129')
+        self.assertEqual(dial.find('Number').text, '+12025550127')
+        self.assertNotIn('machineDetection', xml)
+        self.assertIn('done_callflows=%s,%s' % (done, flows[2].id), dial.get('action'))
+        for source in ('whatsapp:+12025550128', '+12025550127'):
+            xml = self.agent.on_call_action(self.agent.id, dict(callback, Caller=source))
+            self.assertIn('<Record', xml)
+            self.assertNotIn('<Number', xml)
+        self.agent.twilio_mobile_fallback = False
+        self.assertFalse(flows[2].exists())
+
+    def test_invalid_fallback(self):
+        with self.assertRaises(ValidationError):
+            self.agent.write({'twilio_mobile_number': '123', 'twilio_mobile_fallback': True})

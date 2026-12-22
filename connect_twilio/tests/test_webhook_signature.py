@@ -96,3 +96,29 @@ class TestWebhookSignature(HttpCase):
         self.assertEqual(post('message', reply).status_code, 200)
         grants = self.env['connect.twilio.whatsapp.permission']
         self.assertEqual(grants._state('ACtest', '+12025550128', '+12025550129'), 'accepted')
+
+    def test_signed_voice_callbacks(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('account_sid', 'ACtest')
+        flow = self.env['connect.twilio.callflow'].create({'name': 'Signed flow', 'gather_input': True})
+        data = dict(PAYLOAD, AccountSid='ACtest', CallSid='CA' + 'a' * 32,
+                    Caller='+12025550129', Called='+12025550120', Direction='inbound')
+
+        def signed(path, values):
+            url = self.base_url() + '/twilio/webhook/' + path
+            signature = RequestValidator(AUTH_TOKEN).compute_signature(url.replace('http:', 'https:'), values)
+            return self.url_open(url, data=values, headers={'X-Twilio-Signature': signature})
+
+        path = 'callflow/%s/manager' % flow.id
+        for route in ('amd', path):
+            self.assertEqual(self.url_open('/twilio/webhook/' + route, data=data).status_code, 403)
+            self.assertEqual(signed(route, dict(data, AccountSid='ACother')).status_code, 403)
+        self.assertIn('<Gather', signed(path, data).text)
+        self.assertEqual(signed('amd', dict(data, AnsweredBy='bogus')).status_code, 400)
+        self.assertEqual(signed('amd', dict(data, AnsweredBy='human')).status_code, 200)
+        self.assertEqual(signed('callstatus', data).status_code, 200)
+        channel = self.env['connect.channel'].search([('sid', '=', data['CallSid'])])
+        self.assertEqual(channel.call.twilio_answered_by, 'human')
+        self.assertEqual(channel.call.twilio_root_sid, data['CallSid'])
+        settings.set_param('twilio_verify_requests', False)
+        self.assertEqual(signed('amd', dict(data, AnsweredBy='fax')).status_code, 403)

@@ -64,3 +64,19 @@ the audio back from the bucket.
   diagnostic traces (daily cron cleanup).
 - **Twilio Console ▸ Monitor ▸ Logs** — Twilio's own call/message/error logs are
   the authoritative source for what Twilio sent and received.
+
+## Recover call status
+
+Use **Refresh from Twilio** on the call. For a missing record, enter a
+parent or child Call SID under **Twilio → Settings → Recover a call** and
+select **Recover Call** as administrator. This fetches the root and up to
+100 direct dial legs in the configured account. A larger call is rejected.
+Normal call logging and CRM actions can run for a recovered call. The
+Twilio start time is shown separately from the local creation time.
+
+To check recent unfinished calls, enable **Reconcile calls automatically**.
+Every five minutes Connect selects up to 20 known legs created in the last
+72 hours and unchanged for two minutes. This requires read access to
+[Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource).
+A call with no local events needs manual recovery. Polling never places
+a call or repeats an earlier cancel or hangup request.

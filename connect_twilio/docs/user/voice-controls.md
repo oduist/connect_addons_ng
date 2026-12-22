@@ -1,0 +1,29 @@
+# Managing a Twilio call
+
+Open **Connect → Calls** and select the call. For a click-to-call you can
+open the record as soon as Twilio accepts the request.
+
+- **Cancel Call** stops a pending call. In a click-to-call this first rings
+  your device. Once you answer, the call is active even while the customer
+  is still ringing.
+- **End Call** disconnects everyone on the call. Confirm only if you intend
+  to end the conversation for all participants.
+- **Refresh from Twilio** retrieves the latest status and dialled legs.
+  Use it if a call appears stuck or a command timed out. Check the result
+  before trying the command again.
+
+You can control a call you placed or an incoming call while you are
+connected to it. Seeing a missed call or hearing several phones ring
+does not give every operator control. If Twilio reports that a pending
+call has already connected, Connect updates the record and skips cancellation.
+
+The **Twilio** tab shows the root Call SID and the last REST check. The
+pricing SID can belong to a different leg. If your administrator enabled
+answering machine detection, the result can appear a few seconds later.
+It may report a human, fax, machine or unknown answer. Detection does
+not hang up or leave a message.
+
+Your administrator can arrange for calls from a known contact to ring
+their salesperson first. If your devices do not answer a direct call,
+your configured mobile may ring before voicemail. When you accept a
+mobile call, your mobile service's voicemail may also answer it.

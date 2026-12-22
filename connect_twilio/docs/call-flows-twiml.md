@@ -83,3 +83,13 @@ URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
 The module ships default TwiML in `data/twiml.xml`. The `voice_call_request`
 WhatsApp content template (in `data/whatsapp_templates.xml`) is used for voice
 call consent requests.
+
+## Try the contact's salesperson before the IVR
+
+On a call flow, enable **Ring contact manager first** and set a timeout
+from 5 to 60 seconds (default 15). Clear **Manager prompt** to skip the
+announcement. For a unique incoming phone match, Connect tries the active
+salesperson's first enabled browser or SIP endpoint. For unidentified or
+shared numbers, missing agents or disabled verification, the normal IVR
+runs immediately. Busy, failed and unanswered attempts return to that IVR
+once. An answered or canceled call ends the route.

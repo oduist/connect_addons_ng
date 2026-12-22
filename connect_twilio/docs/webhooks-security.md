@@ -98,3 +98,12 @@ Model access (`security/access_rules.xml`):
 The **Auth Token** and **API Secret** are additionally protected at the field
 level (`base.group_erp_manager` only) and are never returned to the webhook
 identity; they are masked (`****`) for non-managers.
+
+## Voice callbacks
+
+Allow HTTPS POST to `/twilio/webhook/amd` and
+`/twilio/webhook/callflow/<flow_id>/manager`. Connect includes them
+in TwiML as needed. Both require verification, a valid Twilio signature,
+the configured Account SID and a Call SID. The first records the AMD
+result on a call leg. The second resumes the IVR after a failed attempt
+to reach the salesperson. Keep the public URL and proxy scheme consistent.

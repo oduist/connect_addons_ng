@@ -1,12 +1,11 @@
 # -*- coding: utf-8 -*-
-import json
 import logging
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 
 from markupsafe import escape
 
 from odoo import models, api, fields, release
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from twilio.twiml.voice_response import VoiceResponse
 
@@ -33,9 +32,11 @@ class Channel(models.Model):
     @api.model
     def on_call_status(self, params):
         """Twilio webhook adapter: map Twilio params and delegate to core."""
-        debug(self, 'On channel status: %s' % json.dumps(params, indent=2))
-        generic = self._map_twilio_params(params)
-        return self.process_channel_event(generic)
+        if not self.env.su and self.env.user != self.env.ref('connect.user_connect_webhook'):
+            raise AccessError('Call status is accepted only from the Twilio webhook.')
+        if not self.env.su and not self.env['connect.settings'].get_param('twilio_verify_requests'):
+            params = dict(params, AccountSid=None)
+        return self.sudo()._twilio_status(params)
 
     def _strip_exten_plus(self, number):
         """Undo the E.164 prefix Twilio puts on an extension used as caller ID.

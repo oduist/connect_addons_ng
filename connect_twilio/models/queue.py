@@ -176,6 +176,7 @@ class QueueEntry(models.Model):
                 leg = channels.create({
                     'parent_sid': self.caller_sid, 'parent_channel': parent.id,
                     'call': parent.call.id, 'twilio_queue_entry_id': self.id,
+                    'twilio_account_sid': self.env['connect.settings'].get_param('account_sid'),
                     'called_pbx_user': agent.id, 'called_user': agent.user.id,
                     'called': endpoint, 'to': endpoint, 'caller': caller, 'status': 'queued',
                 })
@@ -251,7 +252,8 @@ class QueueEntry(models.Model):
             return
         if not leg.sid:
             leg.sid = data['CallSid']
-        leg.twilio_queue_sequence = seq
+        if 'SequenceNumber' in data:
+            leg.twilio_queue_sequence = seq
         winner = self.connected_at and self.reserved_sid == leg.sid
         if status == 'completed' and not winner:
             # An agent may have picked up after a colleague won the call.

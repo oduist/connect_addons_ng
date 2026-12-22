@@ -6,6 +6,7 @@ from urllib.parse import urljoin, urlparse
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 from twilio.rest import Client
+from twilio.twiml.voice_response import VoiceResponse
 from twilio.http.http_client import TwilioHttpClient
 
 from odoo.addons.connect.models.settings import debug
@@ -83,6 +84,16 @@ class Settings(models.Model):
     twilio_verify_requests = fields.Boolean(
         default=True, string="Verify Twilio Requests"
     )
+    twilio_amd = fields.Selection([
+        ('off', 'Off'), ('Enable', 'Identify who answered'),
+        ('DetectMessageEnd', 'Detect the end of the greeting'),
+    ], string='Answering machine detection', default='off',
+        help='Optional billed detection on outbound customer phone calls.')
+    twilio_amd_timeout = fields.Integer('Detection timeout (seconds)', default=30)
+    twilio_reconcile_calls = fields.Boolean(
+        'Reconcile calls automatically',
+        help='Check a bounded batch of recent, unfinished calls against Twilio every five minutes.')
+    twilio_recover_sid = fields.Char('Call SID to recover', copy=False, groups='connect.group_admin')
     fetch_call_prices = fields.Boolean(
         default=False,
         string="Fetch Call Prices",
@@ -211,18 +222,35 @@ class Settings(models.Model):
                 raise
 
     def compute_sip_uri(self, user):
-        return "sip:{}".format(self.env.user.connect_user.uri)
+        agent = user.connect_user
+        suffix = '?X-AUTOANSWER=TRUE' if agent.twilio_sip_auto_answer else ''
+        return 'sip:%s%s' % (agent.uri, suffix)
+
+    @api.constrains('twilio_amd', 'twilio_amd_timeout')
+    def _check_twilio_detection(self):
+        for rec in self:
+            if rec.twilio_amd and rec.twilio_amd != 'off' and not 3 <= rec.twilio_amd_timeout <= 60:
+                raise ValidationError('Twilio detection timeout must be between 3 and 60 seconds.')
+
+    def _twilio_number_options(self, status_url):
+        options = {'status_callback': status_url,
+                   'status_callback_event': 'initiated ringing answered completed'}
+        mode = self.get_param('twilio_amd')
+        if mode and mode != 'off':
+            if not self.get_param('twilio_verify_requests') or not self.sudo().get_param('auth_token'):
+                raise ValidationError('Configure the Auth Token and enable request verification before using AMD.')
+            options.update(
+                machine_detection=mode, machine_detection_timeout=self.get_param('twilio_amd_timeout'),
+                amd_status_callback=urljoin(self.get_param('api_url'), 'twilio/webhook/amd#e=%s&rp=ct,rt,5xx&rc=2'
+                                            % self.get_param('twilio_edge')),
+                amd_status_callback_method='POST')
+        return options
 
     def get_external_call_route(self, number, callerId, status_url):
-        call_duration_limit = int(self.sudo().get_param('call_duration_limit'))
-        twiml = """
-        <Response>
-            <Dial callerId="{}" timeLimit="{}"><Number statusCallback='{}' statusCallbackEvent='initiated answered completed'>{}</Number></Dial>
-        </Response>
-        """.format(
-            callerId, call_duration_limit, status_url, number
-        )
-        return twiml
+        response = VoiceResponse()
+        dial = response.dial(caller_id=callerId, time_limit=int(self.get_param('call_duration_limit')))
+        dial.number(number, **self._twilio_number_options(status_url))
+        return response.to_xml()
 
     @api.model
     def originate_call(self, number, res_model=None, res_id=None, user=None, whatsapp_call=False, **kwargs):
@@ -326,7 +354,7 @@ class Settings(models.Model):
                 twiml = self.get_external_call_route(
                     number, callerId, status_url
                 )
-        record = self.env.user.connect_user.record_calls
+        record = user.connect_user.record_calls
         record_status_url = urljoin(
             api_url, "twilio/webhook/recordingstatus#e={}".format(edge)
         )
@@ -356,11 +384,11 @@ class Settings(models.Model):
             recording_channels="dual",
             recording_status_callback=record_status_url,
             recording_status_callback_event=["completed"],
-            status_callback_event=["initiated", "answered", "completed"],
+            status_callback_event=["initiated", "ringing", "answered", "completed"],
         )
-        self.env["connect.channel"].sudo().create(
-            {
-                "sid": channel.sid,
+        self.env['connect.channel'].sudo()._twilio_originated(
+            channel.sid, {
+                "to": to.split('?', 1)[0],
                 "technical_direction": "outbound-api",
                 # Only this leg knows the call is WhatsApp: its From is a
                 # plain voice caller ID and its To is the agent's client:

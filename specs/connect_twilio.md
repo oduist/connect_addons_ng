@@ -123,16 +123,49 @@ Extends core call with Twilio CallSid tracking, pricing, and webhook handling.
 | `save_call_price()` | Store CallSid for deferred price fetching |
 | `_fetch_call_price_from_api()` | Fetch call price from Twilio REST API |
 | `fetch_call_prices_batch()` | Cron: batch fetch prices for unfetched calls |
-| `transfer()` | Legacy prototype. Do not rely on it for attended transfer |
+| `action_twilio_cancel()` / `action_twilio_hangup()` | Recheck access, parent identity and remote state, then send canceled or completed |
+| `action_twilio_refresh()` | Recover root and child statuses for an accessible call |
+
+### Voice controls and recovery (ADR-106)
+
+`models/voice.py` extends the existing ledger. The computed `twilio_root_sid`
+comes from one parentless channel in the current account. The separate
+`call_sid` remains the pricing reference. Only a Connect admin, originating
+user or connected recipient with record access can control a live call.
+`twilio_control` distinguishes cancel from hangup. The old fixed-target
+transfer prototype has been removed. The softphone still uses ADR-064.
+
+The channel has an admin-only `twilio_account_sid` and a unique account/SID
+pair, plus `twilio_sequence`, `twilio_registered`, `twilio_checked_at`,
+`twilio_started_at`, `twilio_answered_by` and `twilio_detection_ms`.
+The last four are displayed on the call. `_twilio_originated` creates the
+queued call immediately. `_twilio_status` rejects stale progress and
+duplicates. Early AMD and child callbacks attach to the same conversation
+when its parent arrives. Queue agent outcomes use the existing bridge rule.
+
+The admin action `action_twilio_recover_call` consumes `twilio_recover_sid`.
+`_twilio_recover` verifies the account and parent relationship before
+applying up to 100 direct legs and their root. With `twilio_reconcile_calls`
+enabled, `_cron_twilio_reconcile` runs every five minutes for up to 20
+unfinished or unlinked legs from the last 72 hours, idle for two minutes.
+The REST adapter issues no write on a changed state and never retries a
+write after an uncertain result.
+
+External customer Number verbs support `twilio_amd` (off, Enable or
+DetectMessageEnd) and `twilio_amd_timeout` (3–60 seconds). A call flow
+may set `ring_contact_manager`, `ring_contact_manager_timeout` and
+`ring_contact_manager_prompt` to try the unambiguous contact's salesperson
+once before normal IVR. Per-user `twilio_mobile_fallback` inserts a mobile
+step at priority 5 using `twilio_mobile_number` and `twilio_mobile_timeout`.
+It excludes WhatsApp and local DIDs. `twilio_sip_auto_answer` adds the
+X-AUTOANSWER request only to the click-to-call SIP operator leg.
 
 ---
 
 ### 3. channel.py - `_inherit = 'connect.channel'`
 
-Twilio webhook adapter for the core channel ledger. **Adds no fields** — the
-`sid` / `parent_sid` columns it fills are core `connect.channel` fields; this
-file only maps Twilio webhook params onto them and implements the Twilio
-handlers for the core softphone recording RPCs.
+The adapter maps provider events to the shared ledger. It also implements
+softphone recording and forwarding. For channel metadata see ADR-106 above.
 
 **Additional Methods:**
 
@@ -684,6 +717,8 @@ All routes under `/twilio/webhook/` with Twilio request signature validation.
 
 | Route | Method | Description |
 |-------|--------|-------------|
+| `/twilio/webhook/amd` | POST | Signed, account-bound asynchronous Number AMD result |
+| `/twilio/webhook/callflow/<flow_id>/manager` | POST | Signed, account-bound IVR continuation after manager dial |
 | `/twilio/webhook/callstatus` | POST | Call status callback → `connect.call.on_call_status()` |
 | `/twilio/webhook/callaction` | POST | Call action callback → `connect.call.on_call_action()` |
 | `/twilio/webhook/<string:model_name>/call_action/<int:record_id>` | POST | Model-specific `<Dial>` action callback → `model.on_call_action(record_id, kw)`; legacy model names still arriving from stale Twilio-side URLs are remapped via `LEGACY_CALL_ACTION_MODELS` (`connect.callflow` → `connect.twilio.callflow`) |

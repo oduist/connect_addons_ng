@@ -56,6 +56,7 @@
                     <group>
                         <group string="SIP Phone">
                             <field name="sip_enabled" string="Enabled"/>
+                            <field name="twilio_sip_auto_answer" invisible="not sip_enabled"/>
                             <field name="sip_priority" string="Priority"/>
                             <field name="password" password="1"
                                    invisible="sip_enabled == False"/>
@@ -70,6 +71,12 @@
                             <field name="client_priority" string="Priority"/>
                             <field name="client_ring_timeout" string="Ring Timeout"
                                    invisible="client_enabled == False"/>
+                        </group>
+                        <group string="Mobile forwarding">
+                            <field name="twilio_mobile_fallback"/>
+                            <field name="twilio_mobile_number" placeholder="+12025550129"
+                                   invisible="not twilio_mobile_fallback" required="twilio_mobile_fallback"/>
+                            <field name="twilio_mobile_timeout" invisible="not twilio_mobile_fallback"/>
                         </group>
                     </group>
                 </page>

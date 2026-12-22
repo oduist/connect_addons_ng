@@ -5,10 +5,26 @@
         <field name="model">connect.call</field>
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="twilio_control" invisible="1"/>
+                <button name="action_twilio_cancel" type="object" string="Cancel Call"
+                        invisible="twilio_control != 'cancel'" confirm="Cancel this pending Twilio call?"/>
+                <button name="action_twilio_hangup" type="object" string="End Call" class="btn-danger"
+                        invisible="twilio_control != 'hangup'" confirm="End the Twilio call for all parties?"/>
+                <button name="action_twilio_refresh" type="object" string="Refresh from Twilio"
+                        invisible="not twilio_root_sid"/>
+            </xpath>
             <xpath expr="//page[@name='channels']" position="after">
                 <page name="twilio" string="Twilio">
-                    <group>
-                        <field name="call_sid"/>
+                    <group string="Call details" invisible="not twilio_root_sid">
+                        <field name="twilio_root_sid"/>
+                        <field name="twilio_started_at" invisible="not twilio_started_at"/>
+                        <field name="twilio_checked_at" invisible="not twilio_checked_at"/>
+                        <field name="twilio_answered_by" invisible="not twilio_answered_by"/>
+                        <field name="twilio_detection_ms" invisible="not twilio_detection_ms"/>
+                    </group>
+                    <group string="Pricing">
+                        <field name="call_sid" string="Pricing Call SID"/>
                         <field name="price"/>
                         <field name="price_unit"/>
                         <field name="price_currency"/>

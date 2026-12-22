@@ -1,0 +1,44 @@
+# 106 — Twilio live call control, reconciliation and routing
+
+## Context
+
+A Connect call can have several legs, including a browser or SIP callback,
+a customer, competing agents and a transferred leg. The existing call_sid
+on the call identifies the leg selected for pricing. Users may edit a call
+record. Neither that SID nor a browser-supplied SID is authority to hang up.
+A canceled queued call may have no callback and AMD may precede call status.
+
+## Decision
+
+Bind Twilio activity to the account and SID on the provider extension of
+connect.channel. Reuse the shared call and channel ledger. An operator must
+have access to the call and a participating live channel. Admins can act
+within the selected companies. Resolve the root on the server and verify
+its state with Twilio before changing it. Keep cancellation distinct from
+hangup so a pending cancellation cannot end a newly connected conversation.
+Do not repeat a write following an ambiguous REST error. Retire the unused
+transfer prototype with a fixed SIP target. Keep the existing authenticated
+softphone forwarding path (ADR-064).
+
+Record the originating channel and call immediately. Merge REST snapshots
+and callback events through the Twilio adapter, ignoring stale or duplicate
+progress. Keep child legs with their parent and store AMD on the called
+leg. On-demand recovery and opt-in polling concern linked calls. An
+administrator can explicitly recover a missing call by SID, without an
+account-wide import. Reconciliation never originates a call.
+
+## Routing
+
+Adapt the EE manager-first, mobile fallback and SIP auto-answer features in
+connect_twilio. The manager gets one bounded attempt on the preferred
+enabled endpoint before the original IVR. A separate signed action URL
+resumes the IVR without revisiting that step. A user's mobile fallback is a
+step between their SIP/browser endpoints and voicemail. Never bridge a
+WhatsApp call to the PSTN. Only a configured SIP click-to-call to the
+operator may request auto-answer, with an X-prefixed header. AMD on the
+external Number uses its own signed POST endpoint. All new routing,
+detection and polling options are opt-in. No new Odoo model is needed.
+
+[Twilio Calls](https://www.twilio.com/docs/voice/api/call-resource) ·
+[Number and AMD](https://www.twilio.com/docs/voice/twiml/number) ·
+[SIP headers](https://www.twilio.com/docs/api/errors/13252)

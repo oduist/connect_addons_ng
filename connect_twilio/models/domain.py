@@ -597,11 +597,7 @@ class Domain(models.Model):
             )
         else:
             dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
-        dial.number(
-            number,
-            statusCallback=status_url,
-            statusCallbackEvent="initiated answered completed",
-        )
+        dial.number(number, **self.env['connect.settings']._twilio_number_options(status_url))
         response.append(dial)
         debug(self, "Originate external: %s" % pretty_xml(str(response)))
         return response

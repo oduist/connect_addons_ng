@@ -204,3 +204,21 @@ setup Odoo skips token generation until all three values are available.
 
 Alongside the token the call returns your extension and your outgoing caller
 ID, which is what the header and the favourites footer display.
+
+## Optional forwarding and SIP auto answer
+
+On the Connect user's **Twilio Phone** tab, enable **Mobile fallback**,
+enter an international number with its leading + and choose a ring
+timeout of 5–60 seconds (default 25). After the user's enabled SIP and
+browser devices, Connect tries this number once before user voicemail.
+The extra PSTN leg can incur charges. Use a short timeout to keep the
+mobile carrier's voicemail from picking up. This applies to direct user
+routing. Ring groups and queue fan-out keep their own routing.
+
+A user or default outgoing caller ID and verified webhooks are required.
+The route skips WhatsApp, a number already on the call and local Twilio
+numbers. Disable the option to remove the step.
+
+**SIP Auto Answer** requests automatic pickup on the operator's own SIP
+device for click-to-call. Enable only on a trusted handset with support
+for the X-AUTOANSWER header. Incoming calls ring normally.

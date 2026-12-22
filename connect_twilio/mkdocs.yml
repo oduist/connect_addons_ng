@@ -14,3 +14,4 @@ nav:
   - S3 Recording Storage: s3-recording-storage.md
   - S3 Storage Setup: s3-recording-storage-setup.md
   - Maintenance: maintenance.md
+  - Managing a Twilio Call: user/voice-controls.md

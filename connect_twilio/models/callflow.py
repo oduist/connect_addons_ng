@@ -2,6 +2,7 @@
 import logging
 from urllib.parse import urljoin
 from odoo import fields, models, api
+from odoo.exceptions import ValidationError
 from twilio.twiml.voice_response import Gather, VoiceResponse, Client, Dial
 from odoo.addons.connect.models.settings import debug
 from .twiml import pretty_xml
@@ -40,6 +41,10 @@ class CallFlow(models.Model):
     invalid_input_message = fields.Text(default='We received wrong input. Please try again!')
     gather_digits = fields.Integer(required=True, default=1)
     choices = fields.One2many('connect.twilio.callflow_choice', 'callflow')
+    ring_contact_manager = fields.Boolean('Ring contact manager first')
+    ring_contact_manager_timeout = fields.Integer('Manager ring timeout', default=15)
+    ring_contact_manager_prompt = fields.Text(
+        'Manager prompt', default='Please wait while I connect you to your account manager.')
     ring_users = fields.Many2many('connect.user')
     record_calls = fields.Boolean()
     voicemail_prompt = fields.Text(
@@ -120,8 +125,56 @@ class CallFlow(models.Model):
             return hints
         return None
 
-    def render(self, request={}, params={}):
+    @api.constrains('ring_contact_manager', 'ring_contact_manager_timeout')
+    def _check_manager_timeout(self):
+        for flow in self:
+            if flow.ring_contact_manager and not 5 <= flow.ring_contact_manager_timeout <= 60:
+                raise ValidationError('Manager ring timeout must be between 5 and 60 seconds.')
+
+    def _ring_manager(self, request):
+        caller = request.get('Caller') or request.get('From') or ''
+        if not self.env['connect.settings'].get_param('twilio_verify_requests'):
+            return
+        if not caller.startswith('+') or request.get('Direction', 'inbound') != 'inbound':
+            return
+        # Ambiguous ownership must not direct a customer to a different
+        # account's salesperson. Leave those calls on the normal IVR.
+        partners = self.env['res.partner'].sudo().search([('phone_mobile_search', '=', caller)], limit=2)
+        if len(partners) != 1 or not partners.user_id.active:
+            return
+        manager = partners.user_id.connect_user[:1]
+        if not manager or not manager.active:
+            return
+        flow = self.env['connect.twilio.user_callflow'].sudo().search([
+            ('user', '=', manager.id), ('callflow_type', 'in', ['client', 'sip'])],
+            order='prio, id', limit=1)
+        if not flow:
+            return
+        settings = self.env['connect.settings']
+        url = urljoin(settings.get_param('api_url'), 'twilio/webhook/callflow/%s/manager#e=%s' % (
+            self.id, settings.get_param('twilio_edge')))
+        response = VoiceResponse()
+        if self.ring_contact_manager_prompt:
+            response.say(self.ring_contact_manager_prompt, language=self.language, voice=self.voice)
+        options = {'dial_action_url': url, 'ring_timeout': self.ring_contact_manager_timeout,
+                   'record_calls': self.record_calls, 'CallerName': partners.name}
+        renderer = manager.render_sip if flow.callflow_type == 'sip' else manager.render_client
+        renderer(response, dict(request, Caller=caller), options)
+        return response
+
+    def _manager_result(self, data):
+        if (data.get('DialCallStatus') in ('no-answer', 'busy', 'failed')
+                and data.get('CallStatus') not in ('completed', 'canceled', 'failed', 'no-answer', 'busy')):
+            return self.render(data, {'skip_manager': True})
+        return '<Response><Hangup/></Response>'
+
+    def render(self, request=None, params=None):
         self.ensure_one()
+        request, params = request or {}, params or {}
+        if self.ring_contact_manager and not (params.get('invalid_input') or params.get('skip_manager')):
+            manager_dial = self._ring_manager(request)
+            if manager_dial:
+                return manager_dial.to_xml()
         api_url = self.env['connect.settings'].sudo().get_param('api_url')
         edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
         voicemail_record_status_url = urljoin(api_url,
@@ -148,7 +201,7 @@ class CallFlow(models.Model):
         elif self.prompt_message:
             self.get_prompt_message(response)
         if self.ring_users:
-            callerId = request.get('Caller')
+            callerId = request.get('Caller') or request.get('From') or ''
             if callerId.startswith('sip:') or callerId.startswith('client:'):
                 callerId = self.env['connect.twilio.outgoing_callerid'].sudo().search(
                     [('is_default', '=', True)], limit=1).number

@@ -42,6 +42,15 @@
                             <group>
                                 <group string="Calls">
                                     <field name="fetch_call_prices"/>
+                                    <field name="twilio_amd"/>
+                                    <field name="twilio_amd_timeout" invisible="not twilio_amd or twilio_amd == 'off'"/>
+                                    <field name="twilio_reconcile_calls"/>
+                                </group>
+                                <group string="Recover a call" groups="connect.group_admin">
+                                    <field name="twilio_recover_sid" placeholder="CA..."/>
+                                    <button name="action_twilio_recover_call" type="object" string="Recover Call"
+                                            invisible="not twilio_recover_sid"
+                                            confirm="Import this call and its dial legs? Normal CRM and call logging rules apply."/>
                                 </group>
                             </group>
                         </page>

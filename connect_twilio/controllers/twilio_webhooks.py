@@ -50,8 +50,44 @@ class ConnectTwilioController(Controller):
     def callstatus_webhook(self, **kw):
         if not self.check_signature():
             return False
-        res = request.env['connect.call'].with_user(request.env.ref("connect.user_connect_webhook")).on_call_status(kw)
-        return f'{res}'
+        data = request.httprequest.form.to_dict()
+        settings = request.env['connect.settings'].sudo()
+        if settings.get_param('twilio_verify_requests') and (
+                not data.get('AccountSid') or data['AccountSid'] != settings.get_param('account_sid')):
+            return request.make_response('Forbidden', status=403)
+        user = request.env.ref('connect.user_connect_webhook')
+        request.env['connect.call'].with_user(user).on_call_status(data)
+        return 'OK'
+
+    def _signed_voice_data(self):
+        settings = request.env['connect.settings'].sudo()
+        data = request.httprequest.form.to_dict()
+        if (settings.get_param('twilio_verify_requests') and self.check_signature()
+                and data.get('AccountSid') and data['AccountSid'] == settings.get_param('account_sid')
+                and data.get('CallSid')):
+            return data
+
+    @route('/twilio/webhook/amd', methods=['POST'], type='http', auth='public', csrf=False)
+    def amd_webhook(self, **kw):
+        data = self._signed_voice_data()
+        if not data:
+            return request.make_response('Forbidden', status=403)
+        user = request.env.ref('connect.user_connect_webhook')
+        if not request.env['connect.channel'].with_user(user).sudo()._twilio_amd(data):
+            return request.make_response('Invalid result', status=400)
+        return 'OK'
+
+    @route('/twilio/webhook/callflow/<int:flow_id>/manager', methods=['POST'],
+           type='http', auth='public', csrf=False)
+    def manager_webhook(self, flow_id, **kw):
+        data = self._signed_voice_data()
+        if not data:
+            return request.make_response('Forbidden', status=403)
+        user = request.env.ref('connect.user_connect_webhook')
+        flow = request.env['connect.twilio.callflow'].with_user(user).sudo().browse(flow_id).exists()
+        if not flow:
+            return request.not_found()
+        return request.make_response(str(flow._manager_result(data)), headers=[('Content-Type', 'text/xml')])
 
     @route('/twilio/webhook/number', methods=['POST'], type='http', auth='public', csrf=False)
     def number_webhook(self, **kw):
@@ -148,12 +184,9 @@ class ConnectTwilioController(Controller):
            methods=['POST'], type='http', auth='public', csrf=False)
     def queue_webhook(self, queue_id, action, entry_id=None, **kw):
         env = request.env
-        settings = env['connect.settings'].sudo()
         # This route can originate paid calls. Do not accept unsigned traffic.
-        data = request.httprequest.form.to_dict()
-        if (not settings.get_param('twilio_verify_requests') or not self.check_signature()
-                or not data.get('AccountSid') or data['AccountSid'] != settings.get_param('account_sid')
-                or not data.get('CallSid')):
+        data = self._signed_voice_data()
+        if not data:
             return request.make_response('Forbidden', status=403)
         queue = env['connect.twilio.queue'].with_user(
             env.ref('connect.user_connect_webhook')).sudo().browse(queue_id).exists()

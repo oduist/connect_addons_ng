@@ -85,3 +85,18 @@ category (e.g. only numbers) without a full account sync.
 Click **GET TWILIO BALANCE** to fetch and display the current account balance.
 Some account types/regions do not expose the balance endpoint; in that case
 Connect shows *"Balance API not available for this account"* instead of failing.
+
+## Voice controls and answering machine detection
+
+Open **Twilio → Settings → Twilio API → Calls**. Automatic reconciliation
+and answering machine detection are off by default. Keep request verification
+enabled and configure the account Auth Token for signed callbacks. REST
+access via an API key alone cannot verify incoming requests.
+
+**Answering machine detection** applies to the external customer number
+dialled from the browser, SIP or click-to-call. It skips the operator's
+device, internal calls, mobile fallback and WhatsApp. Choose **Identify who
+answered** for an early classification or **Detect the end of the greeting**
+to wait for a beep, silence or another end signal. Timeout is 3–60 seconds
+(default 30). Twilio may charge for detection. The result appears on the
+call without changing the route. See [Twilio Number](https://www.twilio.com/docs/voice/twiml/number).
