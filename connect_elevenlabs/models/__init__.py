@@ -5,6 +5,7 @@ from . import agent_tool
 from . import agent_template
 from . import agent_transfer
 from . import call
+from . import calendar
 from . import file
 from . import settings
 from . import voice

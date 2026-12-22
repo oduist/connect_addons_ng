@@ -67,6 +67,32 @@ class TestElevenlabsSaleTools(HttpCase):
             if product['product_template_id'] == self.template.id)
         self.assertEqual(item['product_id'], self.product.id)
         self.assertEqual(item['product_name'], self.template.name)
+        self.assertEqual(item['product_price'], self.product.lst_price)
+        self.assertEqual(item['items_in_stock'], self.product.free_qty if 'free_qty' in self.product else None)
+
+    def test_category_filters_include_subcategories_and_reject_invalid_ids(self):
+        path = '/connect_elevenlabs_sale/get_products'
+        categories = self.env['product.public.category']
+        parent = categories.create({'name': 'Phone catalog'})
+        child = categories.create({'name': 'Handsets', 'parent_id': parent.id})
+        other = categories.create({'name': 'Cases'})
+        self.template.public_categ_ids = [(6, 0, child.ids)]
+        for category_id in (0, str(parent.id), child.id, other.id):
+            items = self._post_json(path, {'category_id': category_id}).json()
+            self.assertEqual(self.product.id in [item['product_id'] for item in items], category_id != other.id)
+        for invalid in ('', None, False, -1, 2 ** 32, 'not a number'):
+            self.assertEqual(self._post_json(path, {'category_id': invalid}).status_code, 400)
+
+    def test_company_comes_from_active_leg(self):
+        company = self.env['res.company'].create({'name': 'Phone sales company'})
+        self.agent.company_id = company
+        self.call.routing_company_id = company
+        order = self.env['sale.order'].sudo().with_company(company).create({'partner_id': self.partner.id})
+        other = self.env['sale.order'].create({'partner_id': self.partner.id, 'name': 'OTHER_PHONE_COMPANY'})
+        orders = self._post_json('/connect_elevenlabs_sale/get_orders', {'company_id': other.company_id.id}).json()
+        self.assertEqual(orders['orders'], [order.name])
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_order',
+                                               {'order_name': other.name}).json())
 
     def test_create_order_uses_product_variant(self):
         response = self._post_json('/connect_elevenlabs_sale/create_order', {

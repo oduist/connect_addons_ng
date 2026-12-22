@@ -114,8 +114,10 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   native EL SIP attach, where no provider leg was logged. Caller/called/status
   stay as the provider reported them — on the SIP-trunk path EL reports the DID
   as `external_number` and its own agent id as `agent_number`.
-- `/connect_elevenlabs/transfer`, `/connect_elevenlabs/create_partner` — agent
-  server tools (token-guarded, run as `connect.user_connect_webhook`).
+- `/connect_elevenlabs/transfer` is a Twilio bridge route under the webhook
+  identity. It requires an active channel and a published extension.
+  `/connect_elevenlabs/create_partner` assigns a new contact to the verified
+  unassigned leg in the agent's company. Both require the tool token.
 - `controllers/calendar.py` — 5 calendar tools (get_available_slots, create_event,
   get_current_date, get_meetings, remove_meeting), token-guarded. These routes
   are `auth='public'`, so writes must be `with_user(user_id).sudo()` — in that
@@ -148,12 +150,24 @@ relative Odoo paths only. Tools support batch creation and typed constants.
 Tools with customer data validate `sip_connect_call_ref` together with
 `sip_connect_channel_sid`, the agent, company and active call lifetime.
 Initiation binds a native phone leg when the authenticated callback includes
-both numbers and a provider SID. A legacy Odoo webhook tool can only be
+both numbers and a provider SID. Terminal calls fail closed even before
+post-call processing. With zero retention, skip personal initiation data,
+native leg creation and call-bound tools. A legacy Odoo webhook tool can only be
 republished when its name and URL still match. This gives no deletion rights.
 
 Calendar tools merge overlapping events within local 08:00–18:00.
 Create/list/cancel receive `call_id` from `sip_connect_call_ref`. The call
 partner is a required attendee, and creation rejects partial overlaps.
+The `calendar.event` extension stores non-copyable, admin-only
+`elevenlabs_booking_partner_id` and `elevenlabs_booking_company_id`.
+Listing and cancellation require both markers, a current attendee and
+an organizer in the agent's company. Exclude groups and recurring events.
+Calendar time parsing rejects invalid dates, DST gaps and folds. Availability
+and catalog requests without a call use the public site's company.
+Sales and Helpdesk lookups with a verified leg use the agent's company.
+Quotations use published variants, and catalog filtering includes public
+subcategories. Helpdesk selects a team in scope before creating a ticket.
+Anonymous ticket access requires the same call and a ticket without a contact.
 Transcription requires an enabled integration and uses core write checks and
 `_fetch_media_to` for provider media. Transcript-only records have no audio player.
 

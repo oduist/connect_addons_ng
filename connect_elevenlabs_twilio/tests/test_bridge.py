@@ -59,6 +59,9 @@ class TestBridge(TransactionCase):
             exten.is_published = True
             self.assertEqual(agent.transfer(leg.sid, exten.number), 'Transfer Successful')
             client.return_value.calls.assert_called_once_with(leg.sid)
+            call.status = 'completed'
+            self.assertIn('not found', agent.transfer(leg.sid, exten.number))
+            client.return_value.calls.assert_called_once_with(leg.sid)
 
     def test_register_call_is_opt_in_and_returns_provider_twiml(self):
         agent = self.agents.create({'name': 'Register', 'agent_uid': 'agent_register', 'twilio_ingress': 'register'})

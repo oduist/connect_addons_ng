@@ -40,12 +40,24 @@ Remote deletion is restricted to resources created by this database.
 After upgrading the provider and its Sales and Helpdesk extensions, publish
 the tools again. Customer actions require the call reference and channel
 identifier from the current phone leg. A supplied customer ID must match
-the call. The context expires when the conversation closes or after 24
+the call. The context expires at hangup, post-call processing or after 24
 hours. A previously linked Odoo webhook can be updated if its name and
 URL still match. Other external tools remain read-only.
 
 Open **Recent executions** to check the latest 25 invocations, their
 latency and failures without recording request bodies.
+
+## Booking meetings
+
+The calendar tools use the verified call's company and an active internal
+organizer. Use an IANA time zone such as `Europe/Paris` or a whole-hour UTC
+offset. If omitted, the organizer's time zone applies. Availability covers
+08:00 to 18:00 local time. At a daylight saving transition, choose a unique
+time or supply a fixed offset. The booking tool rejects overlaps.
+
+The agent can list or cancel an appointment booked through Connect for this
+customer while the customer is still an attendee. Manage older unmarked
+invitations, group meetings and recurring events in **Calendar**.
 
 ## Returning users
 

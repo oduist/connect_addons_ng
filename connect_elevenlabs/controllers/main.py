@@ -33,6 +33,25 @@ class ConnectElevenlabsController(http.Controller):
         previous = until and until > fields.Datetime.now() and settings.get_param('elevenlabs_previous_token')
         return any(hmac.compare_digest(token.encode(), key.encode()) for key in (current, previous) if key)
 
+    @staticmethod
+    def _tool_payload():
+        if not ConnectElevenlabsController.check_tool_token():
+            raise Unauthorized()
+        try:
+            data = json.loads(http.request.httprequest.get_data())
+        except (ValueError, RecursionError) as exc:
+            raise BadRequest('Expected a JSON object.') from exc
+        if not isinstance(data, dict):
+            raise BadRequest('Expected a JSON object.')
+        return data
+
+    @staticmethod
+    def _tool_id(value):
+        key = str(value)
+        if key.isascii() and key.isdigit() and len(key) <= 10 and 0 < int(key) <= 2147483647:
+            return int(key)
+        return False
+
     def _verify_post_call_signature(self, raw_body):
         """Verify EL's ElevenLabs-Signature HMAC over the post-call body.
 
@@ -45,7 +64,7 @@ class ConnectElevenlabsController(http.Controller):
         secret = http.request.env['connect.settings'].sudo().get_param(
             'elevenlabs_post_call_webhook_secret')
         if not secret:
-            logger.warning('Post call: no webhook secret configured; run ElevenLabs sync')
+            logger.warning('Post call: configure an ElevenLabs post-call webhook secret')
             return False
         sig = http.request.httprequest.headers.get('ElevenLabs-Signature') or ''
         parts = dict(p.strip().split('=', 1) for p in sig.split(',') if '=' in p)
@@ -70,20 +89,19 @@ class ConnectElevenlabsController(http.Controller):
                 auth='public', csrf=False)
     def create_partner(self):
         logger.info('Incoming request: /connect_elevenlabs/create_partner')
-        if not self.check_tool_token():
-            raise Unauthorized()
-        data = json.loads(http.request.httprequest.get_data(as_text=True))
+        data = self._tool_payload()
         call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
-        if not call or call.partner or not data.get('name'):
+        name = data.get('name')
+        if not call or call.partner or not isinstance(name, str) or not name.strip():
             raise BadRequest('An unassigned agent call and a contact name are required.')
         if call.direction == 'outgoing':
             data['partner_phone'] = call.called
         else:
             data['partner_phone'] = call.caller
-        partner = http.request.env['res.partner'].sudo().with_context(
+        partner = http.request.env['res.partner'].sudo().with_company(call.elevenlabs_agent.company_id).with_context(
             connect_call_id=call.id).create({
                 'company_id': call.elevenlabs_agent.company_id.id,
-                'name': data['name'],
+                'name': name.strip(),
                 'phone': data.get('partner_phone')
             })
         # Now assign partner to the call.

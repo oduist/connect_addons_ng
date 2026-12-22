@@ -26,7 +26,7 @@ The inbox accepts signed, timestamped JSON for linked agents. It rejects
 bad signatures, unknown agents and unsupported event types. A successful
 response confirms receipt. An Odoo scheduled action processes pending events
 every minute, retries failures with backoff and exposes failures in
-**Configuration → Webhook deliveries**. Use **Retry** after correcting a
+**Configuration → Delivery log**. Use **Retry** after correcting a
 permission or connectivity problem. The inbox clears successful payloads and
 expires delivery records after seven days.
 The inbox retains routing identifiers, approved history fields, attachment
@@ -42,7 +42,9 @@ wins. The hourly cleanup clears expired Odoo conversation content, including
 the related ElevenLabs transcript and summary. The phone ledger remains.
 Reducing the local limit also applies to existing content. Choose zero days
 for no local time limit. On the agent's **Privacy** tab, compare the draft
-with **Published zero retention**. Either setting blocks new history.
+with **Published zero retention**. Either setting blocks new history,
+personalized call context and the creation of a native ElevenLabs phone
+record at initiation. A separate carrier may still keep its own call ledger.
 The published setting also clears existing content at the next cleanup.
 Content already exported to
 another system has that system's own retention policy.

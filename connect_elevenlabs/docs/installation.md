@@ -23,3 +23,20 @@ The existing Knowledge migration stays in the main module.
 
 For sales tools install ElevenLabs Sale. For ticket tools install ElevenLabs
 Helpdesk with Odoo Enterprise Helpdesk.
+
+## Upgrade an existing database
+
+1. Back up the database and filestore. Install the pinned dependencies on
+   each Odoo worker, deploy the main module and bridge together, restart
+   Odoo and update the Apps list.
+2. Upgrade ElevenLabs and all installed ElevenLabs extensions. Check the
+   bridge if Twilio is present. Verify the existing knowledge links, agent
+   IDs, number destinations and published extensions.
+3. Use **Settings → Test connection**. Keep the existing callback URL and
+   token unless you intend to change them. Check each affected tool's URL
+   and choose **Tools → Publish tool**. The customer tools now require both
+   the active call reference and the matching channel identifier.
+4. Open **Publication → Review agent webhooks** on the affected agents.
+   Review the changes, complete required tests and publish. Verify the
+   delivery log before enabling calls. Leave workspace defaults in place
+   unless you intend to change all agents that inherit them.

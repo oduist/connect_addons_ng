@@ -303,7 +303,7 @@ class ElevenlabsAgent(models.Model):
             raise AccessError('Call context requires an authenticated webhook.')
         agent = self._linked_agent(agent_uid)
         call = self.env["connect.call"]
-        if agent_uid and not agent:
+        if agent_uid and (not agent or agent._history_disabled()):
             return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
         if call_ref:
             if agent:
@@ -318,6 +318,8 @@ class ElevenlabsAgent(models.Model):
                     call = self.env["connect.call"]
         if not call and call_sid and agent:
             call = call._elevenlabs_existing_call({"agent_id": agent_uid}, call_sid)
+            if call and not call._elevenlabs_tool_call({"call_id": call.id, "channel_sid": call_sid}):
+                return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
             if not call and caller and called:
                 partner = call._elevenlabs_partner(caller, agent.company_id)
                 call = call.create({
@@ -360,7 +362,7 @@ class ElevenlabsAgent(models.Model):
             "available_extensions": "",
         }
         dyn.update(self._published_directory())
-        if caller and called and agent and not agent._history_disabled() and partner:
+        if caller and called and agent and partner:
             prev = self.env["connect.call"].sudo().search([
                 ("elevenlabs_agent", "=", agent.id), ("partner", "=", partner.id),
                 ("company_id", "in", [False, agent.company_id.id]), ("caller", "=", caller),

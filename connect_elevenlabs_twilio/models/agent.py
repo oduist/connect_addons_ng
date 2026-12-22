@@ -135,14 +135,15 @@ class ElevenLabsAgent(models.Model):
     def transfer(self, channel_sid=None, exten=None):
         if not self.env.su:
             raise AccessError('Transfers require an authenticated webhook.')
-        if not channel_sid or not exten:
+        if not isinstance(channel_sid, str) or not channel_sid or not exten:
             return "Not all parameters passed. You must provide channel_sid and exten (only digits)"
         if not str(exten).strip().isdigit():
             return "Wrong extension format. Only digits, e.g. 101"
         self = self.sudo()
         channel = self.env["connect.channel"].search(
             [("sid", "=", channel_sid), ("call.elevenlabs_agent", "!=", False)], limit=1)
-        if not channel:
+        if not channel or not channel.call._elevenlabs_tool_call({
+                'channel_sid': channel_sid, 'call_id': channel.call.id}):
             return "The agent call was not found."
         exten_rec = self.env["connect.twilio.exten"].search(
             [("number", "=", str(exten).strip()), ("is_published", "=", True)], limit=1

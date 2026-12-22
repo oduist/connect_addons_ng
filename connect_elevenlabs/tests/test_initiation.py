@@ -33,3 +33,18 @@ class TestInitiationPayload(TransactionCase):
         dyn = self._payload(caller="+15551110000", called="+15559999999")["dynamic_variables"]
         self.assertEqual(dyn["existing_partner"], "Yes")
         self.assertEqual(dyn["partner_name"], "Jane Caller")
+
+    def test_zero_retention_and_completed_native_call_have_no_personal_context(self):
+        agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Private agent', 'agent_uid': 'agent_private_initiation', 'zero_retention': True})
+        args = dict(caller='+15551110999', called='+15559999999', call_sid='CAprivate', agent_uid=agent.agent_uid)
+        calls = self.env['connect.call'].sudo()
+        self.assertEqual(self._payload(**args)['dynamic_variables'], {})
+        self.assertFalse(calls.search([('elevenlabs_call_sid', '=', args['call_sid'])]))
+        agent.zero_retention = False
+        dynamic = self._payload(**args)['dynamic_variables']
+        call = calls.browse(int(dynamic['call_id']))
+        self.assertEqual(self._payload(**args)['dynamic_variables']['call_id'], str(call.id))
+        call.status = 'completed'
+        self.assertEqual(self._payload(**args)['dynamic_variables'], {})
+        self.assertFalse(calls._elevenlabs_tool_call(dynamic))

@@ -1,9 +1,8 @@
 # -*- coding: utf-8 -*-
 
-import json
 import math
 
-from werkzeug.exceptions import BadRequest, Unauthorized
+from werkzeug.exceptions import BadRequest
 
 from odoo import http
 from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsController
@@ -12,38 +11,32 @@ from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsCon
 class ConnectElevenlabsSaleController(ConnectElevenlabsController):
 
     def _sale_request(self, customer=True):
-        if not self.check_tool_token():
-            raise Unauthorized()
-        try:
-            data = json.loads(http.request.httprequest.get_data() or b'{}')
-        except ValueError as exc:
-            raise BadRequest('Expected a JSON object') from exc
-        if not isinstance(data, dict):
-            raise BadRequest('Expected a JSON object')
-        supplied_partner = 'partner_id' in data and data['partner_id'] != ''
-        for field in ('partner_id', 'product_id'):
-            value = str(data.get(field))
-            if value.isascii() and value.isdigit() and len(value) <= 10 and 0 < int(value) <= 2147483647:
-                data[field] = int(value)
-            else:
-                data[field] = False
+        data = self._tool_payload()
+        call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
+        company = call.elevenlabs_agent.company_id if call else http.request.env.company
+        if not customer and not call and (data.get('call_id') or data.get('channel_sid')):
+            raise BadRequest('Invalid call context.')
         if customer:
-            call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
-            if (not call or call.elevenlabs_agent.company_id != http.request.env.company or
-                    not call.partner or (supplied_partner and call.partner.id != data.get('partner_id'))):
-                data['partner_id'] = False
-            else:
-                data['partner_id'] = call.partner.id
-        return data
+            supplied = 'partner_id' in data and data['partner_id'] != ''
+            agrees = not supplied or self._tool_id(data['partner_id']) == call.partner.id
+            data['partner_id'] = call.partner.id if agrees else False
+            data['product_id'] = self._tool_id(data.get('product_id'))
+        return data, company
 
     @http.route('/connect_elevenlabs_sale/get_products', methods=['POST'], type='http',
                 auth='public', csrf=False)
     def get_products(self):
-        self._sale_request(customer=False)
-        products = http.request.env['product.product'].sudo().search([
+        data, company = self._sale_request(customer=False)
+        domain = [
             ('sale_ok', '=', True), ('product_tmpl_id.is_published', '=', True),
-            ('company_id', 'in', [False, http.request.env.company.id]),
-        ])
+            ('company_id', 'in', [False, company.id]),
+        ]
+        if 'category_id' in data and str(data['category_id']) != '0':
+            category_id = self._tool_id(data['category_id'])
+            if not category_id:
+                raise BadRequest('Invalid product category.')
+            domain.append(('product_tmpl_id.public_categ_ids', 'child_of', category_id))
+        products = http.request.env['product.product'].sudo().with_company(company).search(domain)
         res = []
         for product in products:
             template = product.product_tmpl_id
@@ -63,13 +56,13 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
     @http.route('/connect_elevenlabs_sale/create_order', methods=['POST'], type='http',
                 auth='public', csrf=False)
     def create_order(self):
-        data = self._sale_request()
+        data, company = self._sale_request()
         # Create the sale order
-        product = http.request.env['product.product'].sudo().browse(
+        product = http.request.env['product.product'].sudo().with_company(company).browse(
             data['product_id']).exists()
         if (not product or not product.active or not product.sale_ok
                 or not product.product_tmpl_id.is_published
-                or (product.company_id and product.company_id != http.request.env.company)):
+                or (product.company_id and product.company_id != company)):
             return http.request.make_json_response(
                 {'error': 'Product not found! Please contact technical support!'})
         try:
@@ -79,7 +72,7 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
         partner = http.request.env['res.partner'].sudo().browse(data['partner_id']).exists()
         if (not math.isfinite(quantity) or quantity <= 0 or isinstance(data.get('product_quantity'), bool)
                 or not partner or not partner.active
-                or (partner.company_id and partner.company_id != http.request.env.company)):
+                or (partner.company_id and partner.company_id != company)):
             return http.request.make_json_response({'error': 'A customer and positive quantity are required.'})
         order_data = {
             'partner_id': partner.id,
@@ -97,25 +90,25 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
                 'partner_invoice_id': order_data['partner_id'],
                 'partner_shipping_id': order_data['partner_id']
             })
-        order = http.request.env['sale.order'].sudo().create(order_data)
+        order = http.request.env['sale.order'].sudo().with_company(company).create(order_data)
         return http.request.make_json_response({'order_name': order.name})
 
     @http.route('/connect_elevenlabs_sale/get_order', methods=['POST'], type='http',
                 auth='public', csrf=False)
     def get_order(self):
-        data = self._sale_request()
+        data, company = self._sale_request()
         if not data.get('partner_id'):
             return http.request.make_json_response(
-                {'error': 'You must provide your partner ID to get your orders!'})
-        if not data.get('order_name'):
+                {'error': 'A call with a known contact is required.'})
+        if not isinstance(data.get('order_name'), str) or not data['order_name'].strip():
             return http.request.make_json_response(
                 {'error': 'You must provide order name to search for your order!'})
         search_domain = [
-            ('company_id', '=', http.request.env.company.id),
+            ('company_id', '=', company.id),
             ('partner_id', '=', data.get('partner_id')),
             ('name', '=', data.get('order_name')),
         ]
-        sale_orders = http.request.env['sale.order'].sudo().search(search_domain)
+        sale_orders = http.request.env['sale.order'].sudo().with_company(company).search(search_domain)
         if not sale_orders:
             return http.request.make_json_response({'error': 'Sale Order is not found!'})
         orders = []
@@ -129,7 +122,7 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
             orders.append({
                 'order_id': order.id,
                 'order_number': order.name,
-                'delivery_date': str(order.commitment_date),
+                'delivery_date': str(order.commitment_date) if order.commitment_date else None,
                 'shipping_weight': getattr(order, 'shipping_weight', None),
                 'manager_name': order.user_id.name or 'Manager not set',
                 'manager_extension': http.request.env['connect.elevenlabs_agent'].sudo()._manager_extension(
@@ -141,15 +134,15 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
     @http.route('/connect_elevenlabs_sale/get_orders', methods=['POST'], type='http',
                 auth='public', csrf=False)
     def get_orders(self):
-        data = self._sale_request()
+        data, company = self._sale_request()
         if not data.get('partner_id'):
             return http.request.make_json_response(
-                {'error': 'You must provide your partner ID to get your orders!'})
+                {'error': 'A call with a known contact is required.'})
         search_domain = [
-            ('company_id', '=', http.request.env.company.id),
+            ('company_id', '=', company.id),
             ('partner_id', '=', data.get('partner_id'))
         ]
-        sale_orders = http.request.env['sale.order'].sudo().search(search_domain)
+        sale_orders = http.request.env['sale.order'].sudo().with_company(company).search(search_domain)
         if not sale_orders:
             return http.request.make_json_response({'error': 'Sale Orders not found!'})
         order_names = sale_orders.mapped('name')

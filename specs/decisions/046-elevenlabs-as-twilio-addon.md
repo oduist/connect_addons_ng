@@ -143,6 +143,16 @@ initiation. Use the call's contact for customer operations. Fail closed on
 a mismatch or after expiry. This changes the input contract of calendar,
 partner, sales and ticket tools. Deploy their definitions together.
 
+An invitation alone is insufficient proof that a caller controls a meeting.
+Mark new calendar bookings with the verified customer and company. Only
+list or cancel a marked booking while that customer is still an attendee.
+Group and recurring meetings stay under the organizer's control. Leave
+older, unmarked invitations in Calendar because their origin is unknown.
+Derive the company for customer tools from the verified agent and leg.
+Reject completed legs, including those still awaiting a post-call webhook.
+With zero retention, skip native phone-leg creation and personal context
+at initiation. The carrier keeps control of its own call ledger.
+
 ### External speech processing
 
 A Speech Engine upstream must accept long-lived, provider-initiated sockets,

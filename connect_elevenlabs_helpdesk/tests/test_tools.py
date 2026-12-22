@@ -50,3 +50,15 @@ class TestHelpdeskTools(HttpCase):
         result = self._post('fetch_ticket', ticket_id=ticket.id).json()
         self.assertEqual(result['ticket_id'], ticket.id)
         self.assertEqual(self._post('search_tickets').json()['tickets'], [])
+
+    def test_new_ticket_uses_company_of_the_verified_call(self):
+        company = self.env['res.company'].create({'name': 'Phone ticket company'})
+        team = self.env['helpdesk.team'].sudo().with_company(company).create({
+            'name': 'Regional helpdesk', 'company_id': company.id})
+        self.call.routing_company_id = company
+        self.agent.company_id = company
+        ticket = self._post('create_ticket', subject='Regional request').json()
+        record = self.env['helpdesk.ticket'].sudo().browse(ticket['ticket_id'])
+        self.assertEqual(record.company_id, team.company_id)
+        self.assertEqual(self._post('fetch_ticket', ticket_id=record.id).json()['ticket_id'], record.id)
+        self.assertEqual(self._post('search_tickets', only_open='false').status_code, 400)

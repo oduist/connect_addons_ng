@@ -121,6 +121,8 @@ class Call(models.Model):
             return self.browse()
         call = self.browse(int(key)).exists()
         if (not call or not call.elevenlabs_agent.agent_uid or call.elevenlabs_conversation_id or
+                call.status in ('completed', 'canceled', 'cancelled', 'failed', 'no-answer', 'busy') or
+                call.elevenlabs_agent._history_disabled() or
                 call.create_date < fields.Datetime.now() - timedelta(hours=24)):
             return self.browse()
         company = call.elevenlabs_agent.company_id
