@@ -74,21 +74,18 @@ vendored libraries in `vendor`, `node_modules`, `static/lib` and
 `static/src/lib`. Only totals go into the generated catalog.
 
 Run `node --test source-stats.test.mjs` to check the counting rules. A local
-build reads the current filesystem. CI builds from the checked-out commit
-and runs on changes under any Connect addon, including code-only changes.
+build reads the current filesystem. Release builds count files from a clean
+checkout of upstream `19.0`.
 
 ## Release
 
-The workflow uploads a checked static artifact. Only 19.0 can publish it.
-To enable publishing set the repository variables `CONNECT_DOCS_DEPLOY=true`
-and `CLOUDFLARE_ACCOUNT_ID` for Oduist, plus a scoped
-`CLOUDFLARE_API_TOKEN` Actions secret in the `connect-docs` environment.
-Restrict that environment to the `19.0` branch. The account API token needs
-Individual Workers Editor on `oduist-connect-ng-docs` only. CI uploads a
-version and deploys the returned ID. It leaves the custom domain unchanged.
-Never put credentials in the checkout.
-For a manual release including domain configuration, use an account with
-route permissions. Run `npm run deploy -- --dry-run` and `npm run deploy`
-after a successful build, with the Oduist account selected.
-The Worker serves only out/ on connect.docs.oduist.com. GitHub Pages and
-docs.oduist.com are separate deployments.
+Run [`/publish-connect-docs`](../.claude/skills/publish-connect-docs/SKILL.md)
+to test Connect Book and the portal, build the static export and publish it
+to https://connect.docs.oduist.com. Use `/publish-connect-docs dry run` to
+stop after verification. Pushes and pull requests no longer run these steps.
+
+Publishing requires jq, the Oduist `CLOUDFLARE_ACCOUNT_ID` and a
+`CLOUDFLARE_API_TOKEN` scoped to Individual Workers Editor on
+`oduist-connect-ng-docs` only. Keep credentials outside the checkout.
+The skill deploys the uploaded Worker version without changing the custom
+domain. GitHub Pages and docs.oduist.com are separate deployments.
