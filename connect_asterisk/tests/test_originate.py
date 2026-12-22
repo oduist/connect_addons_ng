@@ -52,6 +52,23 @@ class TestOriginate(AsteriskTestCommon):
         action = mock.call_args.kwargs['json']['action']
         self.assertEqual(action['Context'], 'custom-ctx')
 
+    def test_managed_originate_preserves_dial_string_and_requires_remote_answer(self):
+        self.Settings.set_param('asterisk_managed', True)
+        for raw, exact in [('+1 555 123-4567', '+15551234567'), ('00 (1555) 100', '001555100')]:
+            mock = self._originate(number=raw)
+            action = mock.call_args.kwargs['json']['action']
+            self.assertEqual(action['Exten'], exact)
+            sid = action['ChannelId']
+            event = self._ami_event('Newchannel', sid, exten=exact, event_time=1700150000)
+            self.Channel._on_ami_new_channel(event)
+            self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+            self.Channel._on_ami_hangup(dict(event, Cause='21', EventTime=1700150010))
+            root = self.Channel._asterisk_get(sid)
+            self.assertEqual(root.call.status, 'failed')
+            self.assertEqual(root.duration, 0)
+        with self.assertRaises(ValidationError):
+            self._originate(number='12+34')
+
     def test_originate_bearer_header(self):
         mock = self._originate()
         headers = mock.call_args.kwargs['headers']

@@ -316,16 +316,21 @@ class Channel(models.Model):
                 channel.asterisk_transferred_at = _event_time(event)
             return channel.id
         unanswered_route = False
-        if channel.asterisk_route and not channel.parent_channel:
+        click = (channel.technical_direction == 'outbound-api'
+                 and (channel.asterisk_channel or '').startswith('PJSIP/')
+                 and self.env['connect.settings'].sudo().get_param('asterisk_managed'))
+        route = channel.asterisk_route or ''
+        if (route or click) and not channel.parent_channel:
             # Answer() at an IVR or a queue is not an employee answer.
             legs = channel.call.channels.filtered(
                 lambda leg: leg.parent_channel == channel and leg.asterisk_answered)
             if channel.asterisk_queue_at:
                 stop = min(legs.mapped('asterisk_answered')) if legs else _event_time(event)
                 channel.asterisk_wait = max(0, int((stop - channel.asterisk_queue_at).total_seconds()))
-            last_step = channel.asterisk_route.split(' → ')[-1]
-            if not legs and not last_step.startswith('conference-') and any(
-                    x in channel.asterisk_route for x in ('queue-', 'ivr-', 'mailbox-', 'greeting-')):
+            last_step = route.split(' → ')[-1]
+            if not legs and not last_step.startswith('conference-') and (
+                    click or any(x in route for x in ('queue-', 'ivr-', 'mailbox-', 'greeting-'))):
+                # The first click-to-call answer is the employee picking up the phone.
                 unanswered_route = True
                 if channel.asterisk_queue_at and not channel.asterisk_queue_result:
                     channel.asterisk_queue_result = 'ABANDON'
@@ -337,8 +342,11 @@ class Channel(models.Model):
                 duration = max(0, int((_event_time(event) - min(legs.mapped('asterisk_answered'))).total_seconds()))
         if answered:
             status = 'completed'
+        elif click and unanswered_route and not route:
+            status = ('failed' if channel.asterisk_answered and str(event.get('Cause')) == '21'
+                      else UNANSWERED_CAUSE_MAP.get(str(event.get('Cause')), 'failed'))
         elif unanswered_route:
-            status = ('no-answer' if any(step in channel.asterisk_route for step in ('mailbox-', 'greeting-'))
+            status = ('no-answer' if any(step in route for step in ('mailbox-', 'greeting-'))
                       or channel.asterisk_queue_result in ('TIMEOUT', 'JOINEMPTY', 'LEAVEEMPTY')
                       else 'canceled')
         else:

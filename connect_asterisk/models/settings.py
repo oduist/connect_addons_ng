@@ -332,7 +332,9 @@ class Settings(models.Model):
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
         if not self.sudo().get_param("asterisk_enabled"):
             raise ValidationError("Asterisk is disabled.")
-        number = strip_number(number)
+        managed = self.sudo().get_param("asterisk_managed")
+        # A leading plus and zeros are significant parts of a managed dial string.
+        number = re.sub(r"[\s()\-]", "", str(number or "")) if managed else strip_number(number)
         if not number:
             raise ValidationError("No number to dial!")
         user = user or self.env.user
@@ -356,7 +358,6 @@ class Settings(models.Model):
         default_context = self.sudo().get_param("asterisk_originate_context")
         Channel = self.env["connect.channel"]
         Call = self.env["connect.call"]
-        managed = self.sudo().get_param("asterisk_managed")
         if managed and not re.fullmatch(r"[+]?[0-9]{1,20}", number):
             raise ValidationError("Invalid phone number.")
         if managed:

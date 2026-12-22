@@ -144,6 +144,9 @@ on the same SIP or RTP ports needs a dedicated server.
    For outgoing calls set the prefix, digit count
    (zero accepts variable length), characters to strip, replacement prefix
    and caller ID. The backup provider is tried on congestion or unavailability.
+   Managed click-to-call keeps the leading plus and zeros. Match the exact
+   dial string in outgoing rules. The first employee answer starts dialing
+   the destination. Talk time starts with the destination's answer.
    Without a matching rule the call is rejected.
 7. Open **Status and Publication → Oduist PBX**. Set **Phone codes** and
    **Call parking** here. Use distinct codes, starting with * or #, that

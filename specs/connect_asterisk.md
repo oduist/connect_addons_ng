@@ -143,6 +143,9 @@ queue/number key prevents duplicate pending tasks. A human-triggered call
 uses Asterisk click-to-call and a 60-second retry interval. Agent status
 and callback ACLs restrict Connect User to reading their own rows. Each
 action verifies ownership and access before updating the row.
+Managed originates preserve the leading plus and zeros, stripping visual
+separators only. On the first PJSIP leg the employee answering alone does
+not complete the call. Measure duration from the first answered child.
 
 ### Agent protocol version 1
 
