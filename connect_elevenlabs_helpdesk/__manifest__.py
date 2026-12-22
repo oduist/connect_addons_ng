@@ -11,7 +11,7 @@
     'support': 'support@oduist.com',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'AI Helpdesk Ticket Management',
+    'summary': 'Create, find and update Helpdesk tickets during agent calls',
     'description': "AI Helpdesk Ticket Management via Elevenlabs Voice AI",
     "depends": ['connect_elevenlabs', 'connect_helpdesk'],
     'data': [

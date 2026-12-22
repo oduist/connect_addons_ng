@@ -12,6 +12,13 @@ you have installed.
 
 ## Unreleased
 
+### Added
+
+- **ElevenLabs** adds browser voice and text sessions, conversation history,
+  outbound campaigns, agent tests and version controls. Administrators can
+  review local changes before publication, recover missed conversations
+  and choose speech models for recordings and prompts.
+
 ### Changed
 
 - **Connect Book** and the documentation site group integration guides
@@ -19,6 +26,9 @@ you have installed.
   find the Calendar, CRM and Sales guides.
 - **ElevenLabs** now includes knowledge documents. Administrators upgrading
   from the separate Knowledge module can manage documents in ElevenLabs.
+- **ElevenLabs** can run without Twilio. The automatic Twilio integration
+  keeps existing number and extension routes. After upgrading, publish
+  the customer tools again so they receive both the call and channel IDs.
 - **Hindsight** and **Hindsight Sales** are the new names for the customer
   memory modules.
 

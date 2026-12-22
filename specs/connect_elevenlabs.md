@@ -61,7 +61,7 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   `active_prompt_version`), `language` + `additional_languages` (M2M res.lang),
   `tools` (M2M `connect.elevenlabs_agent_tool`), `llm`, `temperature`,
   `max_tokens`, TTS knobs (stability/speed/similarity_boost/model), audio formats,
-  `agent_uid` (EL agent id), `exten` (M2O `connect.twilio.exten`),
+  `agent_uid` (EL agent id), optional bridge `exten` (M2O `connect.twilio.exten`),
   `el_virtual_number_uid` / `el_inbound_allowed_ips` (SIP routing),
   `template` (M2O `connect.elevenlabs_agent_template`), `transfer_to_agent`
   (`connect.elevenlabs_agent_transfer`). Saving is local. Review computes a
@@ -70,9 +70,9 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   remote properties and third-party tool/document IDs survive. Explicit
   SIP registration creates the virtual number. Bridge methods include
   `render(request)` → `<Dial><Sip>` to `sip.rtc.elevenlabs.io`;
-  `transfer(channel_sid, exten)` via the Twilio client; `build_initiation_payload(...)`
-  (dynamic variables for the conversation-initiation webhook — partner, history,
-  users directory, published extensions).
+  `transfer(channel_sid, exten)` via the Twilio client. The main provider
+  implements `build_initiation_payload(...)` for the verified partner and
+  history. The Twilio bridge adds the published directory.
 - `connect.elevenlabs_agent_tool` + `connect.agent_tool_params` — tool registry
   (system / webhook / client / linked). Remote imports store references only.
 - `connect.elevenlabs_agent_prompt`, `connect.elevenlabs_agent_template`,
@@ -88,7 +88,7 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   Publication checks the effective prompt token limit, backup model and
   synthesis languages. Advanced JSON cannot replace form-controlled fields.
   Review text includes the entire redacted value and system tool removals.
-- `connect.elevenlabs_file` — TTS audio (`text_to_speech.convert`), public-read
+- `connect.elevenlabs_file` — TTS audio (`text_to_speech.stream`), public-read
   for `<Play>` playback of callflow prompts.
 
 ## Models (inherited / retargeted for ADR-031)
@@ -102,8 +102,8 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   `elevenlabs_conversation_id` / transcript widgets; `create_from_elevenlabs_inbound`
   (native SIP legs store their own `elevenlabs_call_sid` independently of Twilio,
   post-call logging → `connect.call` + `connect.recording`).
-- `connect.recording` — `transcribe_recording` override: `speech_to_text.convert`
-  (`scribe_v1`) + OpenAI summary when `transcript_provider == 'elevenlabs'`.
+- `connect.recording` — `transcribe_recording` uses the selected Scribe model
+  and a separate optional OpenAI summary when `transcript_provider == 'elevenlabs'`.
 - `connect.twilio.callflow` — ElevenLabs TTS for prompt / invalid-input / voicemail.
 - `connect.twilio.number` — `destination='elevenlabs_agent'` routing.
 - `connect.twilio.exten` — `dst` Reference to the agent, **`is_published`** field
@@ -139,7 +139,7 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   tells the caller it cannot book. Day windows are labelled with the caller's
   local date; the event search bounds are UTC.
 
-## Security and routing changes in 1.0.2
+## Security and routing
 
 Remote operations require Connect admin rights or a privileged internal caller.
 The transfer, initiation and ingestion model methods require a privileged
@@ -185,16 +185,21 @@ Transcription requires an enabled integration and uses core write checks and
 
 ## Security
 
-`ir.model.access` XML. `connect.group_admin` — full CRUD; `connect.group_user` —
-read (no access to `connect.elevenlabs_agent_template`); `base.group_public` —
-read on `connect.elevenlabs_file`; `connect.group_webhook` — read on
-agent / tool / params.
+Existing ACLs remain in place. The voice catalog permits admin create,
+read and delete. Provider refresh updates those rows after the admin
+check. Connect users have read access to the agent, tool and catalog
+records. The agent templates, delivery log, campaigns, release controls
+and memory settings require admin access. Conversation access also checks
+the company and linked ledger record. Public read applies only to
+`connect.elevenlabs_file` for spoken prompts. The webhook group can read
+agents, tools and parameters.
 
 ## Menu
 
-`menu_connect_elevenlabs` under `connect.menu_connect_root` (seq 50) → Agents,
-Agent Templates (admin), Voices, Tools, and a `Configuration` child (admin) →
-Settings (via `open_elevenlabs_form`).
+`menu_connect_elevenlabs` under `connect.menu_connect_root` (seq 50) contains
+Agents, Conversations, Outbound campaigns (admin), Agent Templates (admin),
+Voices, Models and dictionaries, Tools and Knowledge. Configuration (admin)
+contains Settings, the API catalog and Delivery log.
 
 ## Knowledge documents
 
@@ -208,7 +213,8 @@ refresh URL sources, inspect indexes and test semantic or keyword retrieval
 on a published branch. Tool execution history omits arguments and bodies.
 The document API uses ElevenLabs. No Odoo Knowledge application is required.
 An agent without local links omits the knowledge list on unrelated updates.
-Explicitly clearing the links sends an empty list. Upgrade the parent first
+Clearing local links removes only the references in the imported projection.
+Unknown remote IDs stay linked. Upgrade the parent first
 to adopt the records of the former optional package (ADR-103).
 
 ## Sub-modules

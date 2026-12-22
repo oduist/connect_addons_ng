@@ -11,7 +11,7 @@
     'support': 'support@oduist.com',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'AI Sale Management',
+    'summary': 'Find products, draft quotations and check orders during agent calls',
     'description': "AI Sale Management",
     "depends": ['connect_elevenlabs', 'sale_management', 'website_sale'],
     'data': [

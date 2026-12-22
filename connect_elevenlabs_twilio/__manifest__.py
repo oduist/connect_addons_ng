@@ -16,5 +16,6 @@
         'views/settings.xml',
     ],
     'auto_install': True,
+    'images': ['static/description/icon.png'],
     'installable': True,
 }

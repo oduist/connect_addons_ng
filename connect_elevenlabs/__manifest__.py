@@ -11,7 +11,7 @@
     'support': 'support@oduist.com',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'Connect ElevenLabs integration module',
+    'summary': 'Manage ElevenLabs voice agents, chat, campaigns and speech in Odoo',
     'description': "",
     'depends': ['connect', 'calendar'],
     'external_dependencies': {
