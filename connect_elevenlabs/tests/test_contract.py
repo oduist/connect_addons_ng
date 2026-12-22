@@ -47,7 +47,7 @@ class TestContract(TransactionCase):
                     result = client.request(operation, required(spec.get('path_params', {})),
                                             required(spec.get('query_params', {})),
                                             required(form) if form is not None else None)
-                    self.assertTrue(result['ok'])
+                    self.assertTrue((result[0] if isinstance(result, list) else result)['ok'])
                     args, kwargs = stream.call_args
                     self.assertEqual(args[0], spec['method'])
                     self.assertTrue(args[1].startswith(BASE + '/v'))

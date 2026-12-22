@@ -68,6 +68,21 @@ def generate(schema):
         spec = resolve(spec)
         return [resolve(item) for item in spec.get('oneOf', spec.get('anyOf', [spec]))]
 
+    def example(spec, depth=0):
+        # A small editable skeleton for JSON fields in the administration form.
+        choices = [item for item in variants(spec) if item.get('type') != 'null']
+        props = choices[0] if choices else {}
+        if 'const' in props:
+            return props['const']
+        if 'enum' in props:
+            return props['enum'][0]
+        if props.get('type') == 'array':
+            return [example(props.get('items', {}), depth + 1)] if depth < 3 else []
+        if props.get('type') == 'object':
+            keys = props.get('required') or list(props.get('properties', {}))[:3]
+            return {k: example(props['properties'][k], depth + 1) for k in keys} if depth < 3 else {}
+        return {'integer': 0, 'number': 0, 'boolean': False}.get(props.get('type'), '')
+
     def field(spec):
         choices = variants(spec)
         kinds = []
@@ -83,9 +98,12 @@ def generate(schema):
         non_null = [c for c in choices if c.get('type') != 'null']
         if len(non_null) == 1:
             props = non_null[0]
-            for key in ('minimum', 'maximum', 'minItems', 'maxItems', 'minLength', 'maxLength', 'enum', 'const'):
+            for key in ('minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minItems', 'maxItems',
+                        'minLength', 'maxLength', 'enum', 'const'):
                 if key in props:
                     details[key] = props[key]
+        if 'array' in kinds or 'object' in kinds:
+            details['example'] = example(spec)
         return details
 
     operations = {}
@@ -99,7 +117,13 @@ def generate(schema):
             operation = spec['operationId']
             if operation in operations:
                 raise ValueError(f'Duplicate operation {operation}')
-            entry = {'area': section, 'method': method, 'path': path}
+            entry = {'area': section, 'method': method, 'path': path, 'title': spec.get('summary', operation)}
+            success = next((r for status, r in spec['responses'].items() if status.startswith('2')), {})
+            mime = next(iter(success.get('content', {})), None)
+            if mime and mime != 'application/json':
+                entry['response'] = mime
+            if operation in ('text_to_speech_stream_with_timestamps', 'text_to_dialogue_stream_with_timestamps'):
+                entry['response'] = 'application/x-ndjson'
             for param in spec.get('parameters', []):
                 if param['name'] == 'xi-api-key':
                     continue

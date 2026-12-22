@@ -30,6 +30,7 @@
         # Views
         'views/menu.xml',
         'views/catalog.xml',
+        'views/api_catalog.xml',
         'views/call.xml',
         'views/settings.xml',
         'views/voice.xml',
@@ -59,6 +60,9 @@
             'connect_elevenlabs/static/src/session/session.js',
             'connect_elevenlabs/static/src/session/session.xml',
             'connect_elevenlabs/static/src/session/session.scss',
+            'connect_elevenlabs/static/src/catalog/catalog.js',
+            'connect_elevenlabs/static/src/catalog/catalog.xml',
+            'connect_elevenlabs/static/src/catalog/catalog.scss',
         ],
     },
     'pre_init_hook': 'pre_init_hook',

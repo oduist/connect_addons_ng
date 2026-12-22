@@ -154,3 +154,16 @@ The relay has no Odoo credentials or ElevenLabs API key. Forward utterances
 only to its explicitly configured completion service. Retain replay IDs until
 expiry. Use the supported signature scheme even when an older SDK also
 accepts legacy shared-key headers.
+
+### Administrator API catalog
+
+Advanced operations share the frozen contract and a reviewed, deny-by-default
+UI policy. Some operations open the owning form and some are server-only.
+The catalog must never be an alternative path to issue raw credentials,
+publish an agent, enable real test tools, call contacts or administer all
+campaigns. Require a short-lived, user-bound confirmation of the exact
+payload for changes and sensitive reads. Persist a one-use receipt in the
+admin delivery log before sending a request. Separate transactions keep
+that receipt visible even if the form's transaction is retried or rolls back.
+Record an operation name and a keyed digest only. Never retain the console
+payload, customer memory exports, uploaded samples or responses in the log.

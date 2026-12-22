@@ -256,3 +256,23 @@ public keys from trusted provider configuration and persists expiring replay
 IDs in SQLite. It cancels old turns and streams OpenAI-compatible completions
 without Odoo credentials or an ElevenLabs API key. The standalone socket
 tests exercise the actual signature verifier and a simulated SSE backend.
+
+## API catalog policy
+
+The administrator action connect_elevenlabs.api_catalog reads the generated
+HTTP request contracts and explicit policy in api/policy.py. Every operation
+is classified exactly once. Server-only operations and form operations reject
+generic RPC dispatch. The server validates parameter types, host, per-voice
+consent and ownership before execution. Workspace MCP access and dependency
+checks are separate. Receipt IDs come only from creation responses.
+Nested request objects follow ElevenLabs semantics. Client-side skeletons
+give the expected shape. Cursor pagination and binary downloads are bounded.
+
+Mutations and sensitive reads use short-lived HMAC confirmations bound to
+the payload, credentials, user and company. A partial unique index on the
+existing delivery log serializes identical uncertain submissions across
+workers. One-use ticket receipts are committed before dispatch, updated
+independently and retained for seven days. A failed delivery never replays
+the operation automatically. Administrators can close an unknown outcome
+after reconciliation. No raw request, result, voice sample or API key is
+stored by the console.

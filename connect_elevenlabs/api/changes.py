@@ -23,8 +23,8 @@ def digest(value):
 
 def redact(value):
     if isinstance(value, dict):
-        return {key: '[redacted]' if SENSITIVE.search(key) else redact(item)
-                for key, item in value.items()}
+        return {key: '[redacted]' if SENSITIVE.search(key) and key not in ('secret_id', 'secret_ids')
+                else redact(item) for key, item in value.items()}
     if isinstance(value, list):
         return [redact(item) for item in value]
     if isinstance(value, str):

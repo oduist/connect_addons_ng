@@ -22,18 +22,21 @@ EVENTS = {
 
 class Delivery(models.Model):
     _name = 'connect.elevenlabs_event'
-    _description = 'ElevenLabs webhook delivery'
+    _description = 'ElevenLabs delivery log'
     _order = 'id desc'
     _rec_name = 'conversation_uid'
 
     fingerprint = fields.Char(required=True, readonly=True, copy=False)
-    conversation_uid = fields.Char(required=True, readonly=True, index=True)
+    conversation_uid = fields.Char(readonly=True, index=True)
+    operation = fields.Char(readonly=True)
+    request_hash = fields.Char(readonly=True, index=True, copy=False, groups='base.group_erp_manager')
     agent = fields.Many2one('connect.elevenlabs_agent', readonly=True, ondelete='set null')
-    event_type = fields.Selection(list(EVENTS.items()), required=True, readonly=True)
+    event_type = fields.Selection([*EVENTS.items(), ('api', 'API request')], required=True, readonly=True)
     payload = fields.Json(groups=ADMIN, readonly=True, copy=False)
     state = fields.Selection([
         ('pending', 'Pending'), ('retry', 'Waiting to retry'),
         ('done', 'Processed'), ('error', 'Needs attention'), ('ignored', 'Ignored'),
+        ('sending', 'Submitting'), ('unknown', 'Check provider'), ('rejected', 'Declined'),
     ], required=True, default='pending', readonly=True, index=True)
     attempts = fields.Integer(default=0, readonly=True)
     due = fields.Datetime(default=fields.Datetime.now, readonly=True, index=True)
@@ -43,6 +46,14 @@ class Delivery(models.Model):
         _delivery_unique = models.Constraint('UNIQUE(fingerprint)', 'Duplicate delivery.')
     else:
         _sql_constraints = [('delivery_unique', 'UNIQUE(fingerprint)', 'Duplicate delivery.')]
+
+    def init(self):
+        super().init()
+        self.env.cr.execute('''
+            CREATE UNIQUE INDEX IF NOT EXISTS el_one_uncertain_request
+            ON connect_elevenlabs_event (request_hash)
+            WHERE state IN ('sending','unknown') AND request_hash IS NOT NULL
+        ''')
 
     @api.model
     def _accept(self, body, history=False):
@@ -129,6 +140,14 @@ class Delivery(models.Model):
                 'due': fields.Datetime.now() + timedelta(minutes=min(60, 2 ** attempts)),
             })
 
+    def action_reconciled(self):
+        self.env['connect.settings']._check_elevenlabs_admin()
+        self.ensure_one()
+        if self.event_type != 'api' or self.state != 'unknown':
+            raise ValidationError('Only an ambiguous API submission can be closed here.')
+        self.write({'state': 'ignored', 'error': 'Reconciled by an administrator.'})
+        return True
+
     def action_retry(self):
         self.env['connect.settings']._check_elevenlabs_admin()
         pending = self.filtered(lambda event: event.payload and event.state in ('retry', 'error'))
@@ -139,6 +158,10 @@ class Delivery(models.Model):
     def _cron_process(self, limit=30):
         if not self.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
             return
+        self.sudo().search([
+            ('event_type', '=', 'api'), ('state', '=', 'sending'),
+            ('due', '<=', fields.Datetime.now()),
+        ]).write({'state': 'unknown', 'error': 'Interrupted. Check the provider before resubmitting.'})
         self.flush_model(['state', 'due'])
         self.env.cr.execute("""
             SELECT id FROM connect_elevenlabs_event

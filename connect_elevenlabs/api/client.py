@@ -25,7 +25,7 @@ class ProviderError(ValidationError):
 
     def __init__(self, operation, status_code=None):
         self.status_code = status_code
-        self.uncertain = status_code is None or status_code >= 500
+        self.uncertain = status_code is None or status_code == 408 or status_code >= 500
         advice = {
             401: 'Check the API key.',
             403: 'Check your key permissions and plan.',
@@ -62,7 +62,9 @@ def _check(values, fields):
         if 'enum' in spec and value not in spec['enum'] or 'const' in spec and value != spec['const']:
             raise ValidationError('Unsupported value for %s.' % key)
         if kind in ('integer', 'number'):
-            if not math.isfinite(value) or not spec.get('minimum', -math.inf) <= value <= spec.get('maximum', math.inf):
+            if (not math.isfinite(value) or not spec.get('minimum', -math.inf) <= value <= spec.get('maximum', math.inf)
+                    or value <= spec.get('exclusiveMinimum', -math.inf)
+                    or value >= spec.get('exclusiveMaximum', math.inf)):
                 raise ValidationError('Value out of range for %s.' % key)
         if kind in ('array', 'string'):
             size = 'Items' if kind == 'array' else 'Length'
@@ -123,8 +125,10 @@ def prepare(operation, path=None, query=None, body=None, headers=None):
     headers = {} if headers is None else headers
     for name, params in [('path', path), ('query', query), ('header', headers)]:
         _check(params, spec.get(name + '_params', {}))
+    if any(not isinstance(value, str) or not value.isprintable() for value in headers.values()):
+        raise ValidationError('Invalid ElevenLabs header.')
     for value in path.values():
-        if (not value or value.strip() != value or value in ('.', '..')
+        if (not isinstance(value, str) or not value or not value.isprintable() or value.strip() != value or value in ('.', '..')
                 or any(c in value for c in '/\\?#%\r\n') or len(value) > 512):
             raise ValidationError('Invalid resource identifier.')
     route = spec['path'].format(**{k: quote(v, safe='') for k, v in path.items()})
@@ -169,6 +173,8 @@ class Client:
         result = bytearray()
         for chunk in self.stream(operation, path, query, body, headers):
             if len(result) + len(chunk) > MAX_BYTES:
+                if operations()[operation]['method'] != 'GET':
+                    raise ProviderError(operation)
                 raise ValidationError('The response exceeds 32 MiB. Use streaming or a smaller page.')
             result.extend(chunk)
         if binary:
@@ -176,6 +182,8 @@ class Client:
         if not result:
             return {}
         try:
+            if operations()[operation].get('response') == 'application/x-ndjson':
+                return [json.loads(line) for line in result.splitlines() if line.strip()]
             return json.loads(result)
         except (ValueError, UnicodeError):
             raise ProviderError(operation) from None

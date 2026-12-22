@@ -109,6 +109,7 @@ class AgentChannels(models.Model):
         links = request.session.get('elevenlabs_chats', {})
         request.session['elevenlabs_chats'] = dict(list(links.items())[-9:] + [(uid, self.id)])
         if not self.zero_retention:
+            self.env['connect.settings']._elevenlabs_owned('conversation', uid, add=True)
             self.env['connect.elevenlabs_conversation'].sudo().create({
                 'uid': uid, 'company_id': self.company_id.id, 'agent': self.id, 'channel': 'chat',
                 'status': 'initiated',

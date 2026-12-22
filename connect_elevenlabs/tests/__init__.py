@@ -11,3 +11,4 @@ from . import test_quality
 from . import test_campaign
 from . import test_speech
 from . import test_speech_engine
+from . import test_catalog

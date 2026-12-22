@@ -138,21 +138,25 @@
         <field name="name">connect.elevenlabs_event.list</field>
         <field name="model">connect.elevenlabs_event</field>
         <field name="arch" type="xml">
-            <list create="0" edit="0" decoration-danger="state == 'error'" decoration-warning="state == 'retry'">
+            <list create="0" edit="0" decoration-danger="state == 'error'" decoration-warning="state in ['retry','unknown']">
                 <field name="create_date"/>
                 <field name="event_type"/>
+                <field name="operation"/>
+                <field name="create_uid" optional="hide"/>
                 <field name="agent"/>
                 <field name="conversation_uid"/>
                 <field name="attempts"/>
                 <field name="state"/>
                 <field name="due" invisible="state in ['done','ignored']"/>
                 <field name="error"/>
+                <button type="object" name="action_reconciled" string="Close after review" invisible="state != 'unknown'"
+                        confirm="I checked the provider result. Allow a new request with these parameters?"/>
                 <button type="object" name="action_retry" string="Retry" invisible="state not in ['retry','error']"/>
             </list>
         </field>
     </record>
     <record id="event_action" model="ir.actions.act_window">
-        <field name="name">Webhook deliveries</field>
+        <field name="name">Delivery log</field>
         <field name="res_model">connect.elevenlabs_event</field>
         <field name="view_mode">list</field>
     </record>
