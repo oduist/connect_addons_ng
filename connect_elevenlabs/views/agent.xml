@@ -38,6 +38,7 @@
                             groups="connect.group_admin" confirm="Publish the reviewed changes to ElevenLabs?"/>
                     <button name="action_reload_agent" type="object" string="Load remote" invisible="not agent_uid"
                             groups="connect.group_admin" confirm="Replace this local draft with the remote configuration?"/>
+                    <button name="action_session" string="Open session" type="object" groups="connect.group_admin" invisible="not agent_uid"/>
                 </header>
                 <sheet>
                     <div class="oe_title">
@@ -102,6 +103,26 @@
                                            placeholder="One IP/CIDR per line, e.g.&#10;54.172.60.0/23"/>
                                 </group>
                             </group>
+                        </page>
+                        <page name="channels" string="Channels" groups="connect.group_admin" invisible="not agent_uid">
+                            <group>
+                                <group>
+                                    <field name="channel_kind"/>
+                                    <field name="channel_number_id"/>
+                                    <field name="session_environment"/>
+                                    <button name="action_channels" type="object" string="Load numbers"/>
+                                </group>
+                                <group>
+                                    <field name="channel_messaging" invisible="channel_kind != 'whatsapp'"/>
+                                    <field name="channel_voice_replies" invisible="channel_kind != 'whatsapp'"/>
+                                    <field name="channel_typing" invisible="channel_kind != 'whatsapp'"/>
+                                    <button name="action_assign_channel" type="object" string="Assign to agent"
+                                            confirm="Route this number to the selected agent in ElevenLabs?"/>
+                                    <button name="action_detach_channel" type="object" string="Detach number"
+                                            confirm="Remove this number's agent assignment in ElevenLabs?"/>
+                                </group>
+                            </group>
+                            <field name="channel_inventory" nolabel="1" class="font-monospace"/>
                         </page>
                         <page name="llm" string="LLM / TTS">
                             <group>

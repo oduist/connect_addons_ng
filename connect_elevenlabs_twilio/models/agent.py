@@ -27,6 +27,9 @@ class ElevenLabsAgent(models.Model):
     exten_number = fields.Char(related="exten.number")
     el_inbound_allowed_ips = fields.Text(default="\n".join(TWILIO_SIP_SIGNALING_IPS))
 
+    twilio_ingress = fields.Selection([("sip", "SIP"), ("register", "Register call")],
+                                      default="sip", required=True, string="Twilio ingress")
+
     def _transfer_instructions(self):
         return "\n\nCALL TRANSFER INFORMATION\n- Available extensions: {{available_extensions}}"
 
@@ -80,6 +83,19 @@ class ElevenLabsAgent(models.Model):
             response = VoiceResponse()
             response.say("ElevenLabs agent is not configured.")
             return response
+        if self.twilio_ingress == "register":
+            if not call_ref:
+                raise AccessError("Twilio registration requires an authenticated phone leg.")
+            data = self.sudo().build_initiation_payload(
+                caller=channel.call.caller, called=channel.call.called, agent_uid=identifier,
+                call_sid=call_sid, call_ref=call_ref, parent_sid=call_sid)
+            raw = self.env["connect.settings"].sudo()._elevenlabs_api().request(
+                "register_twilio_call", body={
+                    "agent_id": identifier, "from_number": channel.call.caller,
+                    "to_number": channel.call.called, "direction": "inbound",
+                    "conversation_initiation_client_data": data,
+                }, binary=True)
+            return raw.decode("utf-8")
         target_url = "sip:{}@sip.rtc.elevenlabs.io:5060;transport=tcp".format(identifier)
         # Hand the connect.call id to ElevenLabs as a custom SIP header. For SIP
         # trunk inbound EL does NOT call the conversation-initiation webhook, but

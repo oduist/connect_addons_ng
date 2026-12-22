@@ -214,3 +214,23 @@ mocked and no live fallback. A changed definition, failed or missing test,
 cancelled invocation, timeout or stale configuration blocks release. Suite
 completion never triggers publication. Traffic and rollback are separate
 explicit actions. Version and test metadata on agents is admin-only.
+
+## Channels and campaign safety
+
+Agent channels list v2 phone numbers and WhatsApp accounts. Explicit
+assignment refuses a number assigned elsewhere. The Twilio bridge defaults
+to the existing SIP route and accepts opt-in register-call TwiML only for
+a known channel. Browser chat sessions bind the agent and conversation to
+an authenticated Odoo session. For voice, Odoo returns only a short-lived
+ElevenLabs WSS URL and formats. Web Audio handles PCM or G.711 and playback
+interruptions in the client. No permanent API key reaches JavaScript.
+
+The admin-only connect.elevenlabs_campaign model uses company-scoped
+recipients and opt-in fields on res.partner. Review, queue and dispatch
+validate the effective channel, scheduling window, duplicates and consent.
+The scheduled worker commits a claim before the network call. Campaign
+Manager can resubmit the same immutable payload with its original key.
+Other ambiguous attempts remain unknown. Refresh matches leads via
+recipient_id and links conversation IDs to partners. Legacy batches are
+imported, refreshed and cancelled in place. Single contact supports SIP,
+Twilio, Exotel and WhatsApp voice and template messages.

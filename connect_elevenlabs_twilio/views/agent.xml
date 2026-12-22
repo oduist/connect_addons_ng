@@ -18,6 +18,9 @@
                 <button name="create_extension" type="object" string="Twilio extension"
                         groups="connect.group_admin" invisible="exten_number"/>
             </header>
+            <field name="el_virtual_number_uid" position="before">
+                <field name="twilio_ingress"/>
+            </field>
             <field name="daily_limit" position="after">
                 <field name="exten_number" string="Twilio extension"/>
             </field>

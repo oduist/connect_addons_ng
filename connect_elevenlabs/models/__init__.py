@@ -13,3 +13,4 @@ from . import knowledge, agent_knowledge, knowledge_settings
 from . import agent_sync
 from . import conversation, delivery, ir_rule
 from . import quality
+from . import campaign, channels

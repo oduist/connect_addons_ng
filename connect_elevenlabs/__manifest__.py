@@ -34,6 +34,7 @@
         'views/settings.xml',
         'views/voice.xml',
         'views/history.xml',
+        'views/campaign.xml',
         'views/agent.xml',
         'views/quality.xml',
         'views/agent_prompt.xml',
@@ -54,7 +55,11 @@
     'auto_install': False,
     'images': ['static/description/icon.png'],
     'assets': {
-        'web.assets_backend': [],
+        'web.assets_backend': [
+            'connect_elevenlabs/static/src/session/session.js',
+            'connect_elevenlabs/static/src/session/session.xml',
+            'connect_elevenlabs/static/src/session/session.scss',
+        ],
     },
     'pre_init_hook': 'pre_init_hook',
 }

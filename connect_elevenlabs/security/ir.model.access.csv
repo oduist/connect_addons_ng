@@ -5,3 +5,4 @@ access_el_conversation_admin,ElevenLabs conversation admin,model_connect_elevenl
 access_el_conversation_user,ElevenLabs conversation user,model_connect_elevenlabs_conversation,connect.group_user,1,0,0,0
 access_el_event_admin,ElevenLabs delivery admin,model_connect_elevenlabs_event,connect.group_admin,1,1,1,1
 access_el_test_run_admin,ElevenLabs test run admin,model_connect_elevenlabs_test_run,connect.group_admin,1,1,1,1
+access_el_campaign_admin,ElevenLabs campaign admin,model_connect_elevenlabs_campaign,connect.group_admin,1,1,1,1

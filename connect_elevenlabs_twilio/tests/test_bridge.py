@@ -59,3 +59,17 @@ class TestBridge(TransactionCase):
             exten.is_published = True
             self.assertEqual(agent.transfer(leg.sid, exten.number), 'Transfer Successful')
             client.return_value.calls.assert_called_once_with(leg.sid)
+
+    def test_register_call_is_opt_in_and_returns_provider_twiml(self):
+        agent = self.agents.create({'name': 'Register', 'agent_uid': 'agent_register', 'twilio_ingress': 'register'})
+        call = self.calls.create({'caller': '+12125550101', 'called': '+12125550102'})
+        channel = self.env['connect.channel'].create({'sid': 'CAregister', 'call': call.id})
+        with patch.object(type(self.settings), '_elevenlabs_api') as factory:
+            factory.return_value.request.return_value = b'<Response><Connect/></Response>'
+            result = agent.render({'CallSid': channel.sid})
+            self.assertEqual(result, '<Response><Connect/></Response>')
+            invocation = factory.return_value.request.call_args
+            self.assertEqual(invocation.args[0], 'register_twilio_call')
+            self.assertTrue(invocation.kwargs['binary'])
+            init = invocation.kwargs['body']['conversation_initiation_client_data']
+            self.assertEqual(init['dynamic_variables']['sip_connect_channel_sid'], channel.sid)
