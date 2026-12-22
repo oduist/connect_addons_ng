@@ -32,3 +32,13 @@ a user who can reply and the linked document's access checks. Show the
 read-receipt effect to the operator. Opening a form, typing locally and
 retrying a message never trigger the indicator. Estimates are independent,
 admin-only reads. Never set or infer a bid from them.
+
+## Registration changes
+
+A business number can be registered again with another XE. When available,
+record the registration on new messages and calling decisions. Require a
+matching registration for the session, replies, retries, identity lookup
+and the latest accepted grant. Keep history readable. Never backfill an XE
+onto old grants from a phone match. An old decision without a known XE
+cannot authorize a newly identified registration. Ignore late replies to
+a removed sender for consent and routing.

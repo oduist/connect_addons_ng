@@ -247,6 +247,48 @@ class TestSenderAdmin(TwilioTestCommon):
         self.assertEqual(self.sender.status, 'REMOVED')
         self.assertTrue(message.exists())
 
+    def test_registered_number_does_not_inherit_grants_windows_or_replies(self):
+        self.online()
+        grants = self.env['connect.twilio.whatsapp.permission']
+
+        def accept():
+            sid = 'SM' + uuid4().hex
+            self.messages._receive_twilio({
+                'AccountSid': ACCOUNT, 'MessageSid': sid, 'MessageStatus': 'received',
+                'From': 'whatsapp:' + CUSTOMER, 'To': 'whatsapp:' + PHONE, 'Body': 'VOICE_CALL_REQUEST',
+                'ButtonPayload': 'ACCEPTED', 'CallPermissionIsPermanent': 'true'}, verified=True)
+            return self.messages.search([('message_sid', '=', sid)])
+
+        old = accept()
+        self.assertEqual(old.twilio_wa_registration, self.api.sid)
+        self.assertEqual(grants._state(ACCOUNT, PHONE, CUSTOMER), 'accepted')
+        self.assertTrue(old.action_twilio_reply())
+        self.settings.twilio_allow_wa_removal = True
+        self.sender.write({'wa_remove': True, 'wa_confirm_sid': self.api.sid})
+        self.sender.action_twilio_review_sender()
+        self.apply()
+        self.assertTrue(accept().twilio_unmatched)
+        self.assertEqual(grants._state(ACCOUNT, PHONE, CUSTOMER), 'unknown')
+        self.api.sid = 'XE' + uuid4().hex
+        self.sender.write({'no_sync': False, 'wa_new_name': 'New registration'})
+        self.online()
+        with self.assertRaises(ValidationError):
+            grants._require_grant(PHONE, CUSTOMER)
+        with self.assertRaises(ValidationError):
+            old.action_twilio_reply()
+        with self.assertRaisesRegex(ValidationError, '24-hour'):
+            self.sender.send_whatsapp(CUSTOMER, 'New conversation')
+        failed = self.messages.create({
+            'account_sid': ACCOUNT, 'message_sid': 'SM' + uuid4().hex,
+            'direction': 'outgoing', 'status': 'failed', 'from_number': PHONE, 'to_number': CUSTOMER,
+            'message_type': 'WhatsApp', 'twilio_wa_registration': old.twilio_wa_registration})
+        with patch.object(type(self.settings), '_get_message_provider', return_value='twilio'):
+            with self.assertRaisesRegex(ValidationError, 'registration changed'):
+                failed.action_retry()
+        self.assertTrue(accept().action_twilio_reply())
+        self.assertEqual(grants._state(ACCOUNT, PHONE, CUSTOMER), 'accepted')
+        self.assertNotEqual(old.twilio_wa_registration, self.api.sid)
+
     def test_import_never_confers_remote_removal(self):
         self.settings.write({'twilio_manage_wa_senders': True, 'twilio_allow_wa_removal': True})
         self.api.additional = dict(self.api.sender, sid=self.api.sid, sender_id='whatsapp:' + PHONE)

@@ -1441,7 +1441,11 @@ authenticated account for the Channels API, check the WABA and existing
 numbers, then verify the XE and channel address. Profile changes have their
 own reviewed request and leave routes untouched. Only an owned XE can
 be deleted after rechecking dependent records and remote service membership.
-The protected ownership marker is independent of import. The
+The protected ownership marker is independent of import. An XE snapshot
+on new messages (`twilio_wa_registration`) scopes sessions, replies,
+retries and identity matching. Compare the latest calling decision's
+`sender_sid` with the current registration. A removed sender or a mismatch
+does not authorize a call. Preserve unbound historical data as-is. The
 `twilio_sender_verification` OWL control passes a code to
 `action_twilio_verify_sender` in the RPC body. The temporary value never
 enters the form record. Verification keeps only the provider status.

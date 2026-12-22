@@ -89,7 +89,8 @@ class TypingIndicator(models.Model):
     def _compute_twilio_can_type(self):
         for msg in self:
             try:
-                msg.twilio_can_type = bool(msg.twilio_verified_arrival and msg._typing_data())
+                msg.twilio_can_type = bool(msg.twilio_verified_arrival and msg.message_type in ('WhatsApp', 'RCS')
+                                           and msg._typing_data())
             except (UserError, AccessError):
                 msg.twilio_can_type = False
 

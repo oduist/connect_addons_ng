@@ -139,10 +139,12 @@ class WhatsAppPermission(models.Model):
     decision = fields.Selection([('accepted', 'Accepted'), ('rejected', 'Rejected')],
                                 required=True)
     expires_at = fields.Datetime()
+    sender_sid = fields.Char(readonly=True, copy=False)
 
     @api.model
     def _record_reply(self, message, data):
         if (not is_phone(message.to_number) or not is_phone(message.from_number)
+                or message.message_type != 'WhatsApp' or data.get('Body') != 'VOICE_CALL_REQUEST'
                 or message.body != 'VOICE_CALL_REQUEST'
                 or data.get('ButtonPayload') not in ('ACCEPTED', 'REJECTED')):
             return
@@ -151,6 +153,7 @@ class WhatsAppPermission(models.Model):
         self.create({
             'account_sid': message.account_sid, 'message_sid': message.message_sid,
             'sender': message.to_number, 'recipient': message.from_number,
+            'sender_sid': message.twilio_wa_registration,
             'decision': 'accepted' if accepted else 'rejected',
             'expires_at': fields.Datetime.now() + timedelta(days=7) if accepted and temporary else False,
         })
@@ -162,6 +165,9 @@ class WhatsAppPermission(models.Model):
             ('recipient', '=', recipient),
         ], limit=1)
         if not decision:
+            return 'unknown'
+        registration = self.env['connect.whatsapp_sender']._registration(account, sender)
+        if registration.status == 'REMOVED' or decision.sender_sid != registration.sid:
             return 'unknown'
         if decision.expires_at and decision.expires_at <= fields.Datetime.now():
             return 'expired'

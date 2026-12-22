@@ -96,6 +96,9 @@ class MessageDelivery(models.Model):
             'twilio_call_request': call_request,
             'twilio_shorten_urls': bool(domain), 'twilio_link_domain_sid': domain,
         }
+        if whatsapp:
+            registration = self.env['connect.whatsapp_sender']._registration(account, sender)
+            values['twilio_wa_registration'] = registration.sid
         client = settings.get_client()
         ledger = self.sudo().with_context({}, allowed_company_ids=[company.id])
         if composer_id:

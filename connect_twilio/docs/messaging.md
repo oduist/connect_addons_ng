@@ -90,6 +90,12 @@ pending messages, service membership and its voice application. Removal
 affects every integration using the sender. Odoo keeps the ignored record
 and its history. Removing a local row never deletes a Twilio registration.
 
+After re-registering a number, wait for a new incoming message or use an
+approved template. Collect calling permission again. Connect never carries
+a previous registration's consent or 24-hour window to the new sender.
+The same applies to older history that lacks a registration ID once an
+XE is known.
+
 ### Typing and estimates
 
 Under **Twilio Settings → WhatsApp**, select v3 or v2 only if available on

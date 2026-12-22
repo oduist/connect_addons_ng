@@ -25,6 +25,7 @@ class ConnectMessage(models.Model):
     twilio_external_user_id = fields.Char('External user ID', readonly=True)
     twilio_parent_external_user_id = fields.Char('Parent external user ID', readonly=True)
     twilio_call_request = fields.Boolean(readonly=True)
+    twilio_wa_registration = fields.Char(readonly=True, copy=False, groups='connect.group_admin')
     twilio_identity_verified = fields.Boolean(readonly=True, copy=False)
     twilio_retried = fields.Boolean('Retried', readonly=True, copy=False)
     twilio_wa_hidden = fields.Boolean('WhatsApp number hidden', compute='_compute_call_permission')
@@ -99,7 +100,9 @@ class ConnectMessage(models.Model):
                       messaging_service_sid=params.get('MessagingServiceSid'))
         if whatsapp:
             sender, recipient = address(sender), address(recipient)
+            registration = self.env['connect.whatsapp_sender']._registration(account, recipient)
             values.update(message_type='WhatsApp', from_number=sender, to_number=recipient,
+                          twilio_wa_registration=registration.sid,
                           twilio_external_user_id=address(params.get('ExternalUserId')) or False,
                           twilio_parent_external_user_id=address(params.get('ParentExternalUserId')) or False)
         # Only a trusted pairing may connect a BSUID and a phone, never their digits.
@@ -109,7 +112,11 @@ class ConnectMessage(models.Model):
                   ('from_number', '=', recipient), ('message_type', 'in', ['WhatsApp'] if whatsapp else ['sms', 'mms'])]
         addresses, previous = ({sender}, [])
         if whatsapp:
-            addresses, previous = messages._twilio_identity_scope(values, verified and not recovered_at)
+            domain.append(('twilio_wa_registration', '=', registration.sid))
+            if registration.status == 'REMOVED':
+                addresses = set()
+            else:
+                addresses, previous = messages._twilio_identity_scope(values, verified and not recovered_at)
         if route:
             scope = [('twilio_company_id', 'in', [False, route.company_id.id]),
                      ('messaging_service_sid', 'in', [False, route.sid])]
@@ -234,7 +241,7 @@ class ConnectMessage(models.Model):
         sender = self.env['connect.whatsapp_sender'].search([
             ('number', '=', self.to_number), ('twilio_account_sid', 'in', [False, self.account_sid]),
             ('no_sync', '=', False), ('status', '=', 'ONLINE')], limit=1)
-        if not sender:
+        if not sender or self.sudo().twilio_wa_registration != sender.sid:
             raise ValidationError('The original WhatsApp sender is unavailable.')
         return sender
 
@@ -326,6 +333,10 @@ class ConnectMessage(models.Model):
                 raise AccessError('Only the sender or a Connect administrator can retry this message.')
             if self.twilio_send_at:
                 raise ValidationError('Open a new composer and choose a new time for this scheduled message.')
+            if self.message_type == 'WhatsApp':
+                registration = self.env['connect.whatsapp_sender']._registration(account, self.from_number)
+                if self.sudo().twilio_wa_registration != registration.sid:
+                    raise ValidationError('The WhatsApp sender registration changed. Open a new message.')
             self._check_retry_service()
             # A second RPC must see the retry marker before it can submit.
             # A concurrent update restarts the transaction in Odoo.
