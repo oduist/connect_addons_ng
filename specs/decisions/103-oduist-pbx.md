@@ -257,3 +257,16 @@ revision. Refuse WebRTC, changed bindings and pending or stale PBX state.
 Use a one-time MAC-specific file. Revoke the bootstrap credentials on
 delivery or expiry. Keep an audit of issue, detection, approval and
 delivery without retaining a second copy of the SIP password.
+
+### Routing map
+
+Offer a read-only projection of the acknowledged revision, even when
+another revision is pending. Keep the draft as a separate explicit
+selection using the publication validator. Compute route matches on
+the Odoo server without an AMI request, an originate or a publication.
+Only Connect Admin can request a map. Send an allowlist of labels and
+branch conditions to the browser. Exclude credentials, conference
+PINs, personal mobile numbers, media and raw snapshot records.
+Use current directory names for orientation and keep routing decisions
+bound to the selected plan. Agent-side dialplan generation stays local
+to the image. Cover matching and forwarding semantics in regression tests.

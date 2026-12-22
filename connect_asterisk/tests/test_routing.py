@@ -1,10 +1,12 @@
 import base64
 import io
+import json
 import wave
 
-from odoo.exceptions import ValidationError
-from odoo.tests import tagged
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import new_test_user, tagged
 
+from ..models.routing_map import RouteMap
 from .common import AsteriskTestCommon
 
 
@@ -27,6 +29,111 @@ class TestManagedRouting(AsteriskTestCommon):
         self.trunk = self.env['connect.asterisk.trunk'].create(dict(name='Local', host='pbx.example'))
         self.employee = self.E.create(dict(name='Desk', number='101', user_id=self.connect_user.id))
         self.audio = self.env['connect.asterisk.sound'].create(dict(name='Welcome', audio=greeting()))
+
+    def test_map_requires_admin_and_projects_only_the_selected_revision(self):
+        admin = new_test_user(self.env, login='map-admin', groups='base.group_user,connect.group_admin')
+        user = new_test_user(self.env, login='map-staff', groups='base.group_user,connect.group_user')
+        with self.assertRaises(AccessError):
+            self.R.with_user(user).routing_map('draft')
+        routes = self.R.with_user(admin)
+        self.trunk.write(dict(login='provider-user', password='provider-secret'))
+        self.assertIsNone(routes.routing_map()['root'])
+        self.R.create(dict(name='Desk', trunk_id=self.trunk.id, target_id=self.employee.id))
+        room = self.E.create(dict(name='Conference', kind='conference', number='303', pin='551963'))
+        self.employee.fallback_id = room
+        self.s.action_pbx_apply()
+        published = self.s.asterisk_pbx_revision_id
+        self.s.asterisk_pbx_applied = published.id
+        self.employee.fallback_id = False
+        self.s.action_pbx_apply()
+        report = routes.routing_map()
+        self.assertTrue(report['pending'])
+        self.assertEqual(report['revision'], published.id)
+        self.assertIn('Conference', json.dumps(report))
+        for value in ('provider-user', 'provider-secret', '551963', self.endpoint.asterisk_sip_password,
+                      'password', 'snapshot'):
+            self.assertNotIn(value, json.dumps(report))
+        self.assertNotIn('Conference', json.dumps(routes.routing_map('draft')))
+        self.employee.fallback_id = self.employee
+        self.assertIn('problem', routes.routing_map('draft'))
+        self.assertNotIn('problem', routes.routing_map())
+        self.assertEqual(self.s.asterisk_pbx_applied, published.id)
+
+    def test_map_shared_source_and_cascade(self):
+        number = self.env['connect.asterisk.number'].create(dict(phone_number='+12025550123'))
+        shared = self.trunk.create(dict(name='Shared', host='other.example', ingress_id=self.trunk.id))
+        mailbox = self.E.create(dict(kind='mailbox', name='Messages', number='909', user_id=self.connect_user.id))
+        self.employee.fallback_id = mailbox
+        queue = self.E.create(dict(kind='queue', name='Team', number='700', member_ids=[(4, self.employee.id)],
+                                   unavailable_id=mailbox.id))
+        self.R.create(dict(name='First', number_id=number.id, trunk_id=shared.id, target_id=self.employee.id,
+                           ring_timeout=4, greeting_id=self.audio.id, cascade=True))
+        self.R.create(dict(name='All', trunk_id=self.trunk.id, target_id=queue.id))
+        report = self.R.routing_map('draft')
+        self.assertEqual(report['digits'], number.phone_number)
+        self.assertEqual(len(report['providers']), 1)
+        first = report['root']['children'][0]
+        self.assertIn(('Provider', 'Shared'), first['details'])
+        attempt = first['children'][0]
+        self.assertEqual(attempt['caption'], 'Employee · 4 s')
+        self.assertEqual([x['kind'] for x in attempt['children']], ['rule'])
+        last = attempt['children'][0]['children'][0]
+        self.assertEqual(last['number'], '700')
+        self.assertEqual(last['children'][0]['number'], '909')
+        for value in ('', '0012'):
+            other = self.R.routing_map('draft', digits=value)
+            self.assertEqual(other['root']['children'][0]['children'][0]['number'], '700')
+        self.assertFalse(self.s._pbx_snapshot(include_media=False)[0]['media'])
+
+    def test_map_schedule_and_menu(self):
+        room = self.E.create(dict(name='Conference', kind='conference', number='303'))
+        menu = self.E.create(dict(name='Menu', kind='ivr', sound_id=self.audio.id, number='600',
+                                  ivr_extensions=True, ivr_attempts=3,
+                                  choice_ids=[(0, 0, dict(digit='0101', target_id=room.id))]))
+        self.R.create(dict(name='Entry', trunk_id=self.trunk.id, target_id=menu.id))
+        spec = self.s._pbx_snapshot()[0]
+        spec['routes'][0].update(closed='303', windows=[[10, 20]])
+        graph = RouteMap(spec, {}, {})
+        for epoch, active in ((9, False), (10, True), (19, True), (20, False)):
+            graph.now = epoch
+            opened, closed = graph.incoming(self.trunk.id, '')['children'][0]['children']
+            self.assertEqual(closed['inactive'], active)
+            self.assertEqual(opened['inactive'], not active)
+            self.assertEqual([x['via'] for x in opened['children']], ['Key 0101', 'Key 101'])
+
+    def test_map_dial_matching_and_backup(self):
+        backup = self.trunk.create(dict(name='Backup', host='backup.example'))
+        self.R.create(dict(name='Outbound', direction='out', prefix='+1', length=11,
+                           strip=2, prepend='0', trunk_id=self.trunk.id, backup_id=backup.id))
+        self.R.create(dict(name='Local', direction='out', trunk_id=self.trunk.id))
+
+        def trace(n):
+            return self.R.routing_map('draft', 'dial', digits=n)['root']
+
+        self.assertEqual(trace('101')['kind'], 'user')
+        for key in ('*8', '*43', '7000', '7001'):
+            self.assertEqual(trace(key)['kind'], 'feature')
+        self.assertEqual(trace('+123')['children'][0]['kind'], 'stop')
+        self.assertEqual(trace('00123')['children'][0]['title'], 'Rule 2')
+        primary = trace('+12025550123')['children'][0]['children'][0]
+        self.assertEqual(primary['caption'], '02025550123')
+        self.assertEqual(primary['children'][0]['title'], 'Backup')
+        for value in ('123,4', '9999\n', '9' * 24, {}, ['1']):
+            with self.assertRaises(ValidationError):
+                trace(value)
+
+    def test_map_mobile_privacy_and_limits(self):
+        route = self.R.create(dict(name='Calls', direction='out', trunk_id=self.trunk.id,
+                                   caller_id='+12025550123'))
+        self.employee.write(dict(mobile_number='+12025550183', mobile_route_id=route.id))
+        self.env['connect.asterisk.forwarding'].create(dict(extension_id=self.employee.id, ring_mobile=True))
+        tree = self.R.routing_map('draft', 'dial', digits='101')['root']
+        self.assertEqual(tree['children'][0]['kind'], 'mobile')
+        self.assertNotIn('12025550183', json.dumps(tree))
+        spec = self.s._pbx_snapshot()[0]
+        spec['destinations'][0]['fallback'] = '101'
+        tree = RouteMap(spec, {}, {}).dial('101')
+        self.assertIn('truncated', json.dumps(tree))
 
     def test_inbound_chain_requires_matching_successor(self):
         first = self.R.create(dict(name='First', trunk_id=self.trunk.id, target_id=self.employee.id,
@@ -72,8 +179,6 @@ class TestManagedRouting(AsteriskTestCommon):
         self.assertEqual(channel.duration, 0)
 
     def test_mobile_requires_employee_authorization_and_an_allowed_route(self):
-        from odoo.exceptions import AccessError
-        from odoo.tests import new_test_user
 
         user = new_test_user(self.env, login='mobile-owner', groups='connect.group_user')
         owner = self.env['connect.user'].create({'user': user.id})

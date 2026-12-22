@@ -488,7 +488,7 @@ class Settings(models.Model):
         if not self.asterisk_enabled or not self.asterisk_managed:
             raise ValidationError('Enable Asterisk and Oduist PBX first.')
 
-    def _pbx_snapshot(self):
+    def _pbx_snapshot(self, *, include_media=True):
         self._check_managed()
         extensions = self.env[EXT].search([])
         users = extensions.filtered(lambda d: d.kind == 'user')
@@ -541,13 +541,14 @@ class Settings(models.Model):
                     music=self.asterisk_pbx_music_id.id or None,
                     destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
                     routes=[r._export() for r in routes],
-                    media={str(a.id): a.with_context(bin_size=False).audio.decode() for a in audio})
+                    media={str(a.id): a.with_context(bin_size=False).audio.decode() for a in audio}
+                    if include_media else {})
         calendars = {str(i): r.schedule_id.id for i, r in enumerate(routes)
                      if r.direction == 'in' and r.schedule_id}
         return spec, calendars, users
 
     def action_pbx_preview(self):
-        spec, _, _ = self._pbx_snapshot()
+        spec, _, _ = self._pbx_snapshot(include_media=False)
         lines = [f"{d['number']}  {d['kind']}  " + ', '.join(
             p['login'] for p in d.get('peers', [])) for d in spec['destinations']]
         default = 'record' if spec['record_default'] else 'skip'

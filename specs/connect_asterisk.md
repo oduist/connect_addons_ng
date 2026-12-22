@@ -687,3 +687,23 @@ proxy and media encryption settings. Disallow caching. Clear the
 digest on delivery or revocation and refuse expired credentials
 immediately. The health cron clears expired digests and reservations.
 No change to the agent API, SIP secrets on disk or external PBX mode.
+
+### Routing map
+
+The Connect Admin client action `connect_asterisk.routing_map` calls
+`connect.asterisk.route.routing_map` for one incoming or dialed number.
+Read the applied publication by its acknowledged ID. For draft mode
+use the publisher's validation without loading media. Produce a bounded
+tree with labeled branches and allowlisted details. No database changes,
+AMI commands, external lookups or exposure of raw snapshots. Route
+numbers are one-based in publication order. Use current display names
+for matching provider IDs and extension numbers.
+
+Incoming traces take the normalized DID, share the provider's ingress,
+follow first-match and cascade order, and indicate the applicable
+schedule branch at refresh. Include normal forwarding, queue conditions
+and menu choices outside intermediate cascade attempts. Internal
+extensions, exact feature codes and parking precede the outbound
+wildcard. Show the number after stripping and prepending plus the
+conditional backup carrier. Branch expansion is capped to protect
+large nested menus. A user can start another trace at any extension.

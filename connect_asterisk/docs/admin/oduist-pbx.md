@@ -11,6 +11,34 @@ dialed number and the caller ID selected by the outbound route. The
 dialplan channel ending in `;2` owns the recording. Keep `/n` to retain
 the Local channel through the call.
 
+## Trace a call without dialing
+
+Open **Connect → Asterisk → Oduist PBX → Routing Map** as a Connect
+administrator. **Applied** uses the last revision acknowledged by the
+PBX. **Saved draft** uses saved configuration, including personal
+forwarding. A warning identifies an old report or a pending publication.
+Editing a draft does not change the applied map.
+
+- For **Incoming**, select the primary provider for the inbound
+  signaling address. Enter the DID as it appears after header selection
+  and rewriting, or clear it to check the catch-all rule. Providers
+  sharing this address use the same rule order.
+- For **Internal or outgoing**, enter exactly what the employee dials.
+  Include the leading plus if the route requires it. Extensions and
+  parking numbers take priority. The provider step shows the rewritten
+  number. A backup provider is tried on congestion or unavailability.
+- Choose **Trace route**. Select a step to inspect its conditions and
+  destinations. **Next steps** moves to a branch. **Trace extension**
+  starts at that extension with its normal forwarding rules. Use the
+  zoom and fit controls to navigate a large menu.
+
+The map uses current names for reference. Rule numbers follow the
+ordered configuration. Dashed steps mark the alternate schedule branch
+at the last refresh. An intermediate cascade step bypasses personal
+forwarding and queue escalation. Large maps mark where to continue
+tracing. The map shows possible routing decisions. Use **Live Calls**
+or a call's diagnostics to check actual availability and outcomes.
+
 ## Manage queues
 
 Select **Call queue** under **Extensions**. Set **Wrap-up** to the time an

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_asterisk.RoutingMap">
+        <main class="o_action overflow-auto o_connect_dashboard o_pbx_map">
+            <div class="cd_body">
+                <t t-set="r" t-value="state.report"/>
+                <header class="cd_header">
+                    <div class="me-auto">
+                        <h1 class="h2 mb-1">Routing Map</h1>
+                        <span class="text-muted">Trace a number without placing a call.</span>
+                    </div>
+                    <select class="form-select w-auto" aria-label="Configuration"
+                            t-on-change="e => this.change('source', e.target.value)">
+                        <option value="applied" t-att-selected="state.source === 'applied'">
+                            Applied <t t-if="r?.revision">#<t t-out="r.revision"/></t>
+                        </option>
+                        <option value="draft" t-att-selected="state.source === 'draft'">Saved draft</option>
+                    </select>
+                    <button class="btn btn-secondary" t-on-click="() => this.trace()" aria-label="Refresh map" title="Refresh map">
+                        <i class="fa fa-refresh" aria-hidden="true"/>
+                    </button>
+                    <button class="btn btn-secondary" t-on-click="() => this.action.doAction('connect_asterisk.action_pbx_route')">
+                        <i class="fa fa-list me-2" aria-hidden="true"/>Call Routes
+                    </button>
+                </header>
+                <form class="cd_panel cd_filters" t-on-submit.prevent="() => this.trace()">
+                    <label>Direction
+                        <select class="form-select" t-on-change="e => this.change('direction', e.target.value)">
+                            <option value="in" t-att-selected="state.direction === 'in'">Incoming</option>
+                            <option value="dial" t-att-selected="state.direction === 'dial'">Internal or outgoing</option>
+                        </select>
+                    </label>
+                    <label t-if="state.direction === 'in'">Incoming provider
+                        <select class="form-select" t-on-change="e => this.change('provider', Number(e.target.value))"
+                                t-att-disabled="!r?.providers.length">
+                            <option t-foreach="r?.providers || []" t-as="p" t-key="p.id" t-att-value="p.id"
+                                    t-att-selected="p.id === state.provider" t-out="p.name"/>
+                        </select>
+                    </label>
+                    <label>
+                        <t t-if="state.direction === 'in'">DID after rewriting</t><t t-else="">Number or extension</t>
+                        <input type="tel" class="form-control" list="pbx_map_numbers" autocomplete="off" maxlength="21"
+                               t-model="state.number" t-att-disabled="state.loading"
+                               t-att-placeholder="state.direction === 'in' ? 'Other numbers' : 'Enter a number'"/>
+                        <datalist id="pbx_map_numbers">
+                            <option t-foreach="r?.inputs || []" t-as="n" t-key="n" t-att-value="n"/>
+                        </datalist>
+                    </label>
+                    <button type="submit" class="btn btn-primary px-4" t-att-disabled="state.loading">
+                        <i class="fa fa-code-fork me-2" aria-hidden="true"/>Trace route
+                    </button>
+                </form>
+                <div t-if="state.error || r?.problem" role="alert" class="alert alert-warning mb-0" t-out="state.error || r.problem"/>
+                <t t-elif="r and !state.loading">
+                    <div role="status" class="alert alert-warning mb-0" t-if="state.source === 'applied' and r.revision and (!r.fresh or r.pending)">
+                        <t t-if="!r.fresh">The last PBX report is out of date. </t>
+                        <t t-if="r.pending">A newer revision is pending. </t>
+                        Showing the last acknowledged configuration.
+                    </div>
+                    <section class="cd_panel pm_layout" t-if="r.root">
+                        <div class="pm_stage">
+                            <div class="pm_tools">
+                                <span class="text-muted me-auto" role="status">
+                                    <t t-if="state.source === 'draft'">Saved draft</t>
+                                    <t t-else="">Revision #<t t-out="r.revision"/></t>
+                                    <t t-if="state.number.trim() !== r.digits"> · Trace to update</t>
+                                </span>
+                                <button class="btn btn-light" t-on-click="() => this.zoom(-0.1)" aria-label="Zoom out"
+                                        t-att-disabled="state.scale &lt;= 0.5"><i class="fa fa-minus"/></button>
+                                <span class="pm_scale" t-out="percentage"/>
+                                <button class="btn btn-light" t-on-click="() => this.zoom(0.1)" aria-label="Zoom in"
+                                        t-att-disabled="state.scale >= 1.5"><i class="fa fa-plus"/></button>
+                                <button class="btn btn-light" t-on-click="fit" title="Fit map" aria-label="Fit map"><i class="fa fa-expand"/></button>
+                            </div>
+                            <div class="pm_canvas" t-ref="canvas" tabindex="0" role="region" aria-label="Call path">
+                                <ul class="pm_tree" t-ref="tree" t-att-style="'zoom:' + state.scale">
+                                    <t t-call="connect_asterisk.MapBranch"><t t-set="branch" t-value="r.root"/></t>
+                                </ul>
+                            </div>
+                        </div>
+                        <t t-set="f" t-value="state.focus"/>
+                        <aside t-ref="details" aria-label="Selected step" t-if="f">
+                            <span class="text-muted" t-out="f.caption"/>
+                            <h2 class="h4 mt-1 mb-3" t-out="f.title"/>
+                            <dl>
+                                <t t-foreach="f.details" t-as="pair" t-key="pair_index">
+                                    <dt t-out="pair[0]"/><dd t-out="pair[1]"/>
+                                </t>
+                            </dl>
+                            <p t-if="f.truncated" class="text-muted">More steps exist. Trace this extension directly or review the call rules.</p>
+                            <button class="btn btn-secondary mb-2" t-if="f.number and f !== r.root"
+                                    t-on-click="() => this.drill(f.number)">Trace extension <t t-out="f.number"/></button>
+                            <h3 class="h6 mt-3" t-if="f.children.length">Next steps</h3>
+                            <button t-foreach="f.children" t-as="n" t-key="n.key" class="pm_next"
+                                    t-on-click="() => this.select(n, true)">
+                                <span><span class="text-muted d-block" t-out="n.via"/><t t-out="n.title"/></span>
+                                <i class="fa fa-chevron-right small" aria-hidden="true"/>
+                            </button>
+                            <p t-if="!f.children.length and !f.truncated" class="text-muted">No further routing steps.</p>
+                        </aside>
+                    </section>
+                    <section class="cd_panel" t-else="" role="status">
+                        <p t-if="state.source === 'applied' and !r.revision" class="mb-0">No active revision yet. Select Saved draft to preview the configuration.</p>
+                        <p t-elif="state.direction === 'in'" class="mb-0">Add an incoming provider or select Internal or outgoing.</p>
+                        <p t-else="" class="mb-0">Enter an extension, feature code or outbound number to trace.</p>
+                    </section>
+                </t>
+                <span t-else="" role="status">Tracing route…</span>
+            </div>
+        </main>
+    </t>
+
+    <t t-name="connect_asterisk.MapBranch">
+        <li t-att-class="{'pm_inactive': branch.inactive, 'pm_path': state.focus.key === branch.key || state.focus.key.startsWith(branch.key + '.')}">
+            <span t-if="branch.via" class="pm_via" t-att-title="branch.via" t-out="branch.via"/>
+            <button type="button" class="pm_node" t-att-data-path="branch.key"
+                    t-att-aria-pressed="state.focus.key === branch.key"
+                    t-on-click="() => this.select(branch)">
+                <i t-att-class="branch.icon" aria-hidden="true"/>
+                <span>
+                    <strong class="text-truncate d-block" t-att-title="branch.title" t-out="branch.title"/>
+                    <span class="text-muted text-truncate d-block" t-out="branch.caption"/>
+                </span>
+            </button>
+            <ul t-if="branch.children.length">
+                <t t-foreach="branch.children" t-as="next" t-key="next.key">
+                    <t t-call="connect_asterisk.MapBranch"><t t-set="branch" t-value="next"/></t>
+                </t>
+            </ul>
+        </li>
+    </t>
+</templates>

@@ -224,6 +224,12 @@
     </record>
     <menuitem id="menu_pbx_route" name="Call Routes" parent="menu_pbx" action="action_pbx_route"
               groups="connect.group_admin" sequence="30"/>
+    <record id="action_pbx_routing_map" model="ir.actions.client">
+        <field name="name">Routing Map</field>
+        <field name="tag">connect_asterisk.routing_map</field>
+    </record>
+    <menuitem id="menu_pbx_routing_map" parent="menu_pbx" groups="connect.group_admin"
+              action="action_pbx_routing_map" name="Routing Map" sequence="31"/>
     <record id="pbx_sound_list" model="ir.ui.view">
         <field name="name">connect.asterisk.sound.list</field>
         <field name="model">connect.asterisk.sound</field>

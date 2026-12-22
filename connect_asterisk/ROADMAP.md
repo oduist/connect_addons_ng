@@ -90,11 +90,16 @@ separate deployments.
   from Odoo](docs/admin/provisioning.md). Tested with simulated Yealink
   HTTPS requests and a SIP client registering against Asterisk.
 
+## Additional features (P2)
+
+- [x] [Graphical routing map](docs/admin/oduist-pbx.md#trace-a-call-without-dialing)
+  for applied and draft configurations with incoming and outgoing number tracing.
+
 ## Additional candidates (P2, unscheduled)
 
 - [ ] IAX2 interoperability if a deployment requires it.
 - [ ] A constrained dialplan application editor consistent with ADR-103.
-- [ ] Outbound announcement campaigns and a graphical call routing map.
+- [ ] Outbound announcement campaigns.
 
 The [reference add-on catalog](https://docs.mikopbx.com/mikopbx/modules/miko)
 lists active calls, phone provisioning, missed-call callbacks, campaigns,
