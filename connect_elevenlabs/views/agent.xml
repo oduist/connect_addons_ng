@@ -153,13 +153,15 @@
                             </group>
                         </page>
                         <page name="publication" string="Publication" groups="connect.group_admin">
+                            <p class="text-muted" invisible="agent_uid">
+                                The first publication creates a main branch and an initial version in ElevenLabs.
+                            </p>
                             <group>
                                 <group>
                                     <field name="agent_uid"/>
                                     <field name="review_token" invisible="1"/>
                                     <field name="review_kind" invisible="1"/>
                                     <field name="include_delivery"/>
-                                    <field name="enable_versioning" invisible="agent_uid"/>
                                     <field name="branch_id" invisible="not branch_id"/>
                                     <field name="version_id" invisible="not version_id"/>
                                 </group>

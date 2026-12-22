@@ -272,7 +272,10 @@ selected companies. An expiry tombstone prevents redelivery restoring content.
 
 ## Agent quality and release control
 
-A remote branch and version identify the imported configuration. The admin
+A remote branch and version identify the imported configuration. ElevenLabs
+versions every new agent and ignores the deprecated `enable_versioning`
+query parameter. Odoo omits it, reads the new agent by ID and records the
+returned main branch, active branch and version for later edits. The admin
 can create and switch branches, save a reviewed branch draft, preview a
 merge or rebase with both tips pinned, deploy a two-way traffic split or restore a version with an expected
 tip. The same agent form still publishes to unversioned resources. Agent

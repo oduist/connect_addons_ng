@@ -45,6 +45,27 @@ class TestAgentSync(TransactionCase):
         self.assertEqual(self.agents._import_agents(self.client, []), (1, 0))
         return self.agents.search([('agent_uid', '=', self.remote['agent_id'])])
 
+    def test_create_reads_initial_version_and_targets_it_on_the_next_edit(self):
+        agent = self.agents.create({'name': 'New agent', 'text_only': True})
+        config = agent._local_config()
+        self.remote = dict(config, agent_id='agent_new', main_branch_id='main', branch_id='main', version_id='v1')
+        self.client.request.side_effect = [{'agent_id': 'agent_new'}, deepcopy(self.remote)]
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        create, read = self.client.request.call_args_list
+        self.assertEqual(create.args, ('create_agent_route',))
+        self.assertEqual(create.kwargs, {'body': config})
+        self.assertEqual(read.args, ('get_agent_route', {'agent_id': 'agent_new'}))
+        self.assertEqual((agent.main_branch_id, agent.branch_id, agent.version_id), ('main', 'main', 'v1'))
+        self.assertTrue(self.settings._elevenlabs_owned('agent', agent.agent_uid))
+
+        self.client.request.side_effect = self._request
+        agent.name = 'Edited'
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        self.client.request.assert_called_with('patch_agent_settings_route', {'agent_id': 'agent_new'},
+                                               query={'branch_id': 'main'}, body={'name': 'Edited'})
+
     def test_read_only_import_minimal_patch_and_stale_review(self):
         first = self._import()
         self.assertEqual(first, self._import())

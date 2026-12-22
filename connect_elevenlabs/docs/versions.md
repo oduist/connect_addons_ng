@@ -16,9 +16,10 @@ after review**. Closing locally requires another successful test.
 Odoo checks every mandatory ID, the latest invocation and the test definitions.
 A missing, pending, cancelled, failed or stale run blocks publication.
 Passing a suite leaves the release decision to the administrator. Press
-**Publish** after reviewing the changes. Existing agents without versioning
-use this same publication path. For a new agent, create it without traffic
-or channel bindings before adding remote tests.
+**Publish** after reviewing the changes. ElevenLabs enables versioning for
+all new agents. Publish the initial version without traffic or channel
+bindings before adding remote tests. Existing agents without versioning
+still use **Review changes** and **Publish**.
 
 ## Branches and traffic
 

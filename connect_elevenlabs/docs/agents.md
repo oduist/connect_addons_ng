@@ -6,7 +6,9 @@ Save an agent locally and open **Publication**. Select **Review changes**.
 The comparison lists pending fields and concurrent remote changes. Resolve
 a conflict by copying the desired edits, loading the current version and
 reapplying those edits. Review again. **Publish** sends the reviewed
-changes. A stale review requires a new comparison.
+changes. A stale review requires a new comparison. On first publication,
+ElevenLabs creates a main branch and an initial version. Odoo loads their
+IDs on **Publication**. Use **Versions** to work on a separate branch.
 
 **Load remote** replaces the local draft with the fields supported by the
 form. The Advanced tab shows the last remote configuration with sensitive

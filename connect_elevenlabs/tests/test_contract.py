@@ -1,5 +1,5 @@
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from unittest.mock import patch
 
 import httpx
@@ -77,6 +77,17 @@ class TestContract(TransactionCase):
         ]:
             with self.assertRaises(ValidationError):
                 prepare(operation, **args)
+
+    def test_delete_handles_empty_success_even_when_openapi_describes_json(self):
+        for operation, spec in operations().items():
+            if spec['method'] != 'DELETE':
+                continue
+            with self.subTest(operation=operation), patch.object(
+                    httpx, 'stream', return_value=nullcontext(httpx.Response(204))) as request:
+                result = Client('test').request(operation, required(spec.get('path_params', {})),
+                                                required(spec.get('query_params', {})))
+                self.assertEqual(result, {})
+                request.assert_called_once()
 
     def test_errors_are_safe_and_writes_never_retry(self):
         for code in (401, 403, 404, 409, 422, 429, 500, 503):

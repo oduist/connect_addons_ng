@@ -62,7 +62,6 @@ class AgentSync(models.Model):
     branch_id = fields.Char(groups=ADMIN, copy=False, readonly=True)
     version_id = fields.Char(groups=ADMIN, copy=False, readonly=True)
     main_branch_id = fields.Char(groups=ADMIN, copy=False, readonly=True)
-    enable_versioning = fields.Boolean(groups=ADMIN, default=True)
     include_delivery = fields.Boolean(groups=ADMIN, copy=False, string='Publish agent webhooks')
     dictionary_versions = fields.Json(groups=ADMIN, readonly=True, copy=False)
 
@@ -326,7 +325,7 @@ class AgentSync(models.Model):
         comparable = {key: remote.get(key) for key in (
             'conversation_config', 'platform_settings', 'workflow', 'version_id', 'tags', 'procedures', 'name',
         )}
-        token = digest([self.agent_uid, self.branch_id, self.enable_versioning, delta, local, comparable])
+        token = digest([self.agent_uid, self.branch_id, delta, local, comparable])
         return remote, local, delta, report, conflicts, token
 
     def action_review(self):
@@ -354,8 +353,7 @@ class AgentSync(models.Model):
             result = client.request('patch_agent_settings_route', {'agent_id': self.agent_uid},
                                     query={'branch_id': self.branch_id} if self.branch_id else {}, body=delta)
         else:
-            result = client.request('create_agent_route', query={'enable_versioning': self.enable_versioning},
-                                    body=delta)
+            result = client.request('create_agent_route', body=delta)
             self.agent_uid = result['agent_id']
             settings._elevenlabs_owned('agent', self.agent_uid, add=True)
         if not result.get('conversation_config'):
