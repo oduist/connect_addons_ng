@@ -179,7 +179,8 @@ class RouteChange:
         lines = [dict(ROUTES)[self.kind] + ' · ' + self.identity]
         for key, value in self.wanted.items():
             if self.current[key] != value:
-                lines.append('%s   %s → %s' % (key, shown(key, self.current[key]), value))
+                label = key.replace('_', ' ').capitalize().replace(' url', ' URL').replace(' sid', ' SID')
+                lines.append('%s   %s → %s' % (label, shown(key, self.current[key]), value))
         if len(lines) == 1:
             return False, lines[0] + '\nNo changes.'
         digest = revision(self.account, self.kind, self.settings.twilio_region, self.settings.twilio_edge,

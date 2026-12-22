@@ -37,7 +37,9 @@ An Odoo transaction cannot roll back a Twilio update.
 ## Consequences
 
 The database keeps no copy of an account export. The preview and revision
-live on the admin-only settings singleton. A later review replaces an
+live on the admin-only settings singleton. The UI supplies the exact displayed
+revision. Confirmation locks the singleton before network access, so two
+browser tabs cannot silently confirm each other's review. A later review replaces an
 earlier one. A digest detects drift but Twilio has no cross-resource lock.
 After a timeout, compare again before retrying. A change to the remote URL
 cannot be rolled back by reverting the addon. Administrators retain the old

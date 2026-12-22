@@ -51,7 +51,7 @@ SIP domain, or a user.
 |-----------|-------|-------------|
 | **TwiML** | `twiml` | Raw TwiML XML, rendered as a Jinja2 template. |
 | **TwiPy** | `twipy` | Python code that programmatically builds and returns TwiML. |
-| **Model Method** | `model` + `method` | Calls a named method on an Odoo model to produce TwiML. |
+| **Model Method** | `model` + `method` | Calls a public routing method with explicit `request` and `params` parameters. Check any custom handlers before upgrading. |
 
 ![New TwiML application form](images/twiml-form.png)
 
@@ -63,6 +63,10 @@ URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
 **Extension**.
 
 ### Publish or link an application
+
+Configure webhook verification before publication. Linking is read-only
+in Twilio. Restrict TwiPy editing to trusted administrators. Saving checks
+the Python syntax and does not run the script.
 
 1. Under **Twilio → Settings → TwiML Apps**, use **List Applications**.
    The report shows up to 200 applications. Narrow the results by exact

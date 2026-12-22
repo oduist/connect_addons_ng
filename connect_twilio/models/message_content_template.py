@@ -84,7 +84,8 @@ class ConnectMessageContentTemplate(models.Model):
     is_call_request = fields.Boolean(compute='_compute_call_request', store=True)
     is_contact_request = fields.Boolean(compute='_compute_call_request', store=True)
     # Twilio returned fields
-    sid = fields.Char(string="SID", readonly=True)
+    sid = fields.Char(string="SID", readonly=True, copy=False)
+    twilio_can_remove = fields.Boolean(compute='_compute_twilio_can_remove', groups='connect.group_admin')
     twilio_account_sid = fields.Char(readonly=True, copy=False)
     # Retain legacy columns for upgrades. Never visit a URL stored on the record.
     approval_create_link = fields.Char(readonly=True)
@@ -155,12 +156,26 @@ class ConnectMessageContentTemplate(models.Model):
             icon, label = icon_map.get(st, ('fa fa-circle-o text-muted', st.title()))
             rec.display_status = f"<span><i class='{icon}' style='margin-right:6px;'></i>{label}</span>"
 
-    def _content(self):
+    @api.depends('sid', 'twilio_account_sid')
+    def _compute_twilio_can_remove(self):
+        settings = self.env['connect.settings']
+        enabled = settings.get_param('twilio_allow_message_removal')
+        account = settings.get_param('account_sid')
+        for rec in self:
+            rec.twilio_can_remove = bool(enabled and valid_sid(rec.sid, 'HX') and account
+                                        and rec.twilio_account_sid in (False, account))
+
+    def _content(self, *, verify=False):
         self.ensure_one()
         require_admin(self)
         if not valid_sid(self.sid, 'HX') or (self.twilio_account_sid and self.twilio_account_sid != account_sid(self.env)):
             raise ValidationError('Select a published template from the active account.')
-        return messaging_client(self.env['connect.settings']).content.v1.contents(self.sid)
+        content = messaging_client(self.env['connect.settings']).content.v1.contents(self.sid)
+        if verify:
+            row = request('Content lookup', content.fetch)
+            if row.account_sid != account_sid(self.env) or row.sid != self.sid:
+                raise ValidationError('Twilio did not confirm the requested Content SID and account.')
+        return content
 
     def create_in_twilio(self):
         self.ensure_one()
@@ -203,7 +218,7 @@ class ConnectMessageContentTemplate(models.Model):
         self.ensure_one()
         payload = JsonPayload(name=re.sub(r'[^a-z0-9_]', '_', self.friendly_name.lower()),
                               category=self.category or 'UTILITY')
-        result = request('submitting WhatsApp approval', self._content().approval_create.create,
+        result = request('submitting WhatsApp approval', self._content(verify=True).approval_create.create,
                          content_approval_request=payload)
         values = approval_values({'status': result.status or 'received', 'category': result.category or self.category,
                                   'rejection_reason': result.rejection_reason,
@@ -228,7 +243,7 @@ class ConnectMessageContentTemplate(models.Model):
         require_admin(self)
         if not self.env['connect.settings'].get_param('twilio_allow_message_removal'):
             raise ValidationError('Enable remote message removal in Twilio settings first.')
-        if not request('deleting Content', self._content().delete):
+        if not request('deleting Content', self._content(verify=True).delete):
             raise UserError('Twilio did not confirm Content deletion. Refresh before retrying.')
         self.with_context(skip_check=True).write({
             'sid': False, 'twilio_account_sid': False, 'status': 'unsubmitted', 'date_created': False,

@@ -7,9 +7,8 @@ Your Odoo instance **must be reachable from the internet over HTTPS**. Set the
 core **API URL** (**Connect ▸ Configuration ▸ Settings**) to the public URL —
 Connect builds every webhook URL it pushes to Twilio from this value.
 
-Twilio requires HTTPS for signature validation; if Odoo is only reachable over
-plain HTTP, signature checks fail and the log shows *"Twilio requires HTTPS to be
-setup!"*.
+Connect uses the public HTTPS URL for signature validation. Preserve the
+external host and query string when forwarding requests through a proxy.
 
 ## Webhook routes
 
@@ -108,6 +107,7 @@ Model access (`security/access_rules.xml`):
 | `connect.message_content_template` | Read | Full | — |
 | `connect.twilio.conference` | Read only while joined | Full within selected companies | Signed internal handlers only |
 | `connect.twilio.queue` and `connect.twilio.queue.entry` | Read assigned queues and their history | Full | Internal handlers only |
+| `connect.twilio.message.media` | Files and status via authorized message cards only | Full | Internal handlers only |
 | `connect.twilio.message.event` and `connect.twilio.whatsapp.permission` | — | Full | Internal handlers only |
 
 The **Auth Token** and **API Secret** are additionally protected at the field

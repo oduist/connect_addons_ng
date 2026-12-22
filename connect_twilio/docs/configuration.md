@@ -81,6 +81,8 @@ separately. Browser phones still require an API key pair.
 Each catalog supports up to 20 pages of 50 objects. A failed page,
 a changed result or an expired review stops the import. Preview again.
 The last review replaces the previous one on the settings record.
+If you preview a different set of changes in a second tab, the first tab
+can no longer apply its earlier review.
 No import publishes URLs, creates credentials or deletes resources.
 
 ### Publish a route

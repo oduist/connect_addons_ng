@@ -65,6 +65,7 @@
                                                 class="btn-secondary"/>
                                         <button name="action_twilio_import_catalog" type="object" string="Import into Odoo"
                                                 class="btn-primary" invisible="not twilio_catalog_revision"
+                                                context="{'twilio_review_revision': twilio_catalog_revision}"
                                                 confirm="Apply the reviewed additions and metadata updates in Odoo? No remote changes or deletions."/>
                                     </div>
                                 </group>
@@ -108,6 +109,7 @@
                                     <button name="action_twilio_publish_route" type="object"
                                             string="Apply route in Twilio" class="btn-primary" colspan="2"
                                             invisible="not twilio_allow_routing or not twilio_route_revision"
+                                            context="{'twilio_review_revision': twilio_route_revision}"
                                             confirm="Update this route in Twilio now? This can redirect live traffic."/>
                                 </group>
                             </group>

@@ -745,7 +745,10 @@ app only an exact 20404 allows a regional SID lookup. Known changes of
 region can create a regional app when neither SID is found. SMS routing,
 lookup and public connections are preserved unless explicitly selected.
 The form computes callback destinations only after saving. Direct writes
-and context defaults cannot bind an application SID.
+and context defaults cannot bind an application SID. Publication checks
+webhook credentials. Deletion checks the full, bounded phone number inventory.
+Model handlers must be public and declare `request` and `params`.
+Saving TwiPy checks syntax without executing application code.
 
 ---
 
@@ -847,7 +850,8 @@ Twilio WhatsApp sender/business account management.
 
 WhatsApp drafts use explicit `create_in_twilio()`, `action_approve()`,
 `action_fetch_approval_status()` and `delete_in_twilio()`. All use Content
-v1 SDK resources derived from an HX SID. Imported approval URLs are inert.
+v1 SDK resources derived from an HX SID. Submission and deletion verify
+the original account and HX with a read first. Imported approval URLs are inert.
 `sync()` opens the Content and Approvals catalog review. Editing unpublished
 or rejected content detaches its remote version. Local unlink never sends
 a DELETE. In-session contact and call requests skip approval.
@@ -1290,7 +1294,9 @@ locally under one savepoint without remote hooks. Nothing is pruned.
 SIP voice or inbound regional change. Recheck account, identity, capabilities,
 application/trunk conflicts and exact change digest. Publication requires
 `twilio_allow_routing` and configured callback verification. Reviews expire
-after 15 minutes and are bound to their author. A timeout is ambiguous.
+after 15 minutes and are bound to their author. Both buttons pass the
+displayed `twilio_review_revision` in the context. Lock the singleton
+and check that exact revision before contacting Twilio. A timeout is ambiguous.
 Compare again before retrying.
 
 Click-to-call uses the PBX user's priority. Media credentials require an

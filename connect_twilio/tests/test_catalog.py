@@ -88,8 +88,8 @@ class CatalogHTTP:
             return response({'status': 'received', 'category': 'UTILITY'}, 201)
         if path == '/v1/Content/' + CONTENT + '/ApprovalRequests':
             return response({'sid': CONTENT, 'account_sid': ACCOUNT, 'whatsapp': {'status': 'approved'}})
-        if path == '/v1/Content/' + CONTENT and method == 'DELETE':
-            return response(None, 204)
+        if path == '/v1/Content/' + CONTENT:
+            return response(None, 204) if method == 'DELETE' else response(self.content)
         if path == PREFIX + '/Applications/' + APP + '.json':
             return response({'sid': APP, 'account_sid': ACCOUNT, 'friendly_name': 'Existing'})
         if method == 'DELETE' and path.startswith(PREFIX + '/SIP/'):
@@ -143,6 +143,51 @@ class TestCatalog(TwilioTestCommon):
         self.api = CatalogHTTP()
         self.startPatcher(patch.object(TwilioTransport, 'request', side_effect=self.api))
 
+    def _apply_catalog(self):
+        return self.settings.with_context(
+            twilio_review_revision=self.settings.twilio_catalog_revision).action_twilio_import_catalog()
+
+    def _apply_route(self):
+        return self.settings.with_context(
+            twilio_review_revision=self.settings.twilio_route_revision).action_twilio_publish_route()
+
+    def test_same_reviewer_cannot_apply_from_an_obsolete_tab(self):
+        self._select_number()
+        self.settings.twilio_allow_routing = True
+        self.settings.action_twilio_compare_route()
+        old_voice = self.settings.with_context(twilio_review_revision=self.settings.twilio_route_revision)
+        self.settings.twilio_route_kind = 'sms'
+        self.settings.action_twilio_compare_route()
+        self.settings.action_twilio_review_catalog()
+        old_catalog = self.settings.with_context(twilio_review_revision=self.settings.twilio_catalog_revision)
+        self.settings.twilio_catalog_scope = 'content'
+        self.settings.action_twilio_review_catalog()
+        reads = len(self.api.calls)
+        for apply in (old_voice.action_twilio_publish_route, old_catalog.action_twilio_import_catalog,
+                      self.settings.action_twilio_publish_route, self.settings.action_twilio_import_catalog):
+            with self.assertRaises(UserError):
+                apply()
+        self.assertEqual(len(self.api.calls), reads)
+        self.assertFalse(self.api.changes)
+
+    def test_existing_sender_can_be_linked_after_the_number_is_imported(self):
+        self.settings.twilio_catalog_scope = 'senders'
+        self.settings.action_twilio_review_catalog()
+        self._apply_catalog()
+        sender = self.senders.search([('sid', '=', SENDER)])
+        self.assertFalse(sender.number_id)
+        self.settings.twilio_catalog_scope = 'numbers'
+        self.settings.action_twilio_review_catalog()
+        self._apply_catalog()
+        self.settings.twilio_catalog_scope = 'senders'
+        self.settings.action_twilio_review_catalog()
+        self.assertIn('Link number', self.settings.twilio_catalog_preview)
+        self._apply_catalog()
+        self.assertEqual(sender.number_id.sid, SID)
+        self.settings.action_twilio_review_catalog()
+        self.assertFalse(self.settings.twilio_catalog_revision)
+        self.assertFalse(self.api.changes)
+
     def test_import_reads_every_page_without_writing_to_twilio(self):
         missing = self.numbers.create({'phone_number': '+12025550149', 'sid': 'PN' + '7' * 32})
         draft = self.env.ref('connect_twilio.voice_call_request')
@@ -152,7 +197,7 @@ class TestCatalog(TwilioTestCommon):
         self.assertNotIn('secret', self.settings.twilio_catalog_preview)
         self.assertFalse(self.numbers.search([('sid', '=', SID)]))
         self.assertEqual(self.api.calls[1][3]['PageToken'], 'second')
-        self.settings.action_twilio_import_catalog()
+        self._apply_catalog()
         self.assertTrue(missing.exists())
         self.assertEqual(len(self.numbers.search([('sid', 'in', [SID, self.api.next['sid']])])), 2)
         self.assertEqual(self.callers.search([('sid', '=', CALLER)]).status, 'validated')
@@ -171,14 +216,14 @@ class TestCatalog(TwilioTestCommon):
         self.settings.action_twilio_review_catalog()
         self.assertFalse(self.settings.twilio_catalog_revision)
         with self.assertRaises(UserError):
-            self.settings.action_twilio_import_catalog()
+            self._apply_catalog()
 
     def test_second_page_failure_rolls_back_no_import_or_deletion(self):
         old = self.numbers.create({'phone_number': '+12025550149', 'sid': 'PN' + '7' * 32})
         self.settings.action_twilio_review_catalog()
         self.api.second_error = True
         with self.assertRaises(UserError) as raised:
-            self.settings.action_twilio_import_catalog()
+            self._apply_catalog()
         self.assertNotIn('sensitive', str(raised.exception))
         self.assertFalse(self.numbers.search([('sid', '=', SID)]))
         self.assertTrue(old.exists())
@@ -196,7 +241,7 @@ class TestCatalog(TwilioTestCommon):
         self.assertEqual(different.sid, 'PN' + 'a' * 32)
         ignored.write({'is_ignored': False, 'friendly_name': 'My label'})
         self.numbers.sync()
-        self.settings.action_twilio_import_catalog()
+        self._apply_catalog()
         self.assertEqual(ignored.friendly_name, 'My label')
         self.assertFalse(self.api.changes)
 
@@ -204,7 +249,7 @@ class TestCatalog(TwilioTestCommon):
         self.settings.action_twilio_review_catalog()
         with patch.object(type(self.senders), 'create', side_effect=ValidationError('Test rejection')):
             with self.assertRaises(ValidationError):
-                self.settings.action_twilio_import_catalog()
+                self._apply_catalog()
         self.assertFalse(self.numbers.search([('sid', '=', SID)]))
         self.assertFalse(self.callers.search([('sid', '=', CALLER)]))
         self.assertFalse(self.api.changes)
@@ -213,21 +258,22 @@ class TestCatalog(TwilioTestCommon):
         self.settings.action_twilio_review_catalog()
         self.api.next['friendly_name'] = 'Changed'
         with self.assertRaises(UserError):
-            self.settings.action_twilio_import_catalog()
+            self._apply_catalog()
         self.settings.action_twilio_review_catalog()
         self.numbers.create({'phone_number': NUMBER, 'friendly_name': 'Created in another tab'})
         with self.assertRaises(UserError):
-            self.settings.action_twilio_import_catalog()
+            self._apply_catalog()
         self.settings.action_twilio_review_catalog()
         other_admin = new_test_user(self.env, login='othercatalogadmin', groups='base.group_user,connect.group_admin')
         with self.assertRaises(UserError):
-            self.settings.with_user(other_admin).action_twilio_import_catalog()
+            self.settings.with_user(other_admin).with_context(
+                twilio_review_revision=self.settings.twilio_catalog_revision).action_twilio_import_catalog()
         with self.assertRaises(AccessError):
             self.settings.write({'twilio_catalog_revision': 'forged'})
         self.settings.account_sid = OTHER
         self.assertFalse(self.settings.twilio_catalog_revision)
         with self.assertRaises(UserError):
-            self.settings.action_twilio_import_catalog()
+            self._apply_catalog()
         self.assertFalse(self.api.changes)
 
     def test_malformed_replayed_or_wrong_account_page(self):
@@ -312,7 +358,7 @@ class TestCatalog(TwilioTestCommon):
         count = len(self.api.calls)
         later = fields.Datetime.now() + timedelta(minutes=16)
         with patch.object(fields.Datetime, 'now', return_value=later):
-            for apply in (self.settings.action_twilio_import_catalog, self.settings.action_twilio_publish_route):
+            for apply in (self._apply_catalog, self._apply_route):
                 with self.assertRaises(UserError):
                     apply()
         self.assertEqual(len(self.api.calls), count)
@@ -329,18 +375,18 @@ class TestCatalog(TwilioTestCommon):
         self.assertNotIn('hidden', report)
         self.assertNotIn('token', report)
         with self.assertRaises(UserError):
-            self.settings.action_twilio_publish_route()
+            self._apply_route()
         self.settings.twilio_allow_routing = True
         self.settings.twilio_verify_requests = False
         with self.assertRaises(ValidationError):
-            self.settings.action_twilio_publish_route()
+            self._apply_route()
         self.settings.twilio_verify_requests = True
         self.api.number['voice_url'] = 'https://other.example.org/new'
         with self.assertRaises(UserError):
-            self.settings.action_twilio_publish_route()
+            self._apply_route()
         self.assertFalse(self.api.changes)
         self.settings.action_twilio_compare_route()
-        self.settings.action_twilio_publish_route()
+        self._apply_route()
         self.assertFalse(self.settings.twilio_route_revision)
         self.assertEqual(len(self.api.changes), 1)
         method, path, body = self.api.changes[0]
@@ -350,10 +396,10 @@ class TestCatalog(TwilioTestCommon):
             'StatusCallback': 'https://site.example.org/twilio/webhook/callstatus#e=ashburn',
             'StatusCallbackMethod': 'POST'})
         with self.assertRaises(UserError):
-            self.settings.action_twilio_publish_route()
+            self._apply_route()
         self.settings.twilio_route_kind = 'sms'
         self.settings.action_twilio_compare_route()
-        self.settings.action_twilio_publish_route()
+        self._apply_route()
         self.assertEqual(self.api.changes[1][2], {
             'SmsUrl': 'https://site.example.org/twilio/webhook/message#e=ashburn', 'SmsMethod': 'POST'})
 
@@ -382,7 +428,7 @@ class TestCatalog(TwilioTestCommon):
         self.assertFalse(self.settings.twilio_route_revision)
         self.api.region = 'au1'
         self.settings.action_twilio_compare_route()
-        self.settings.action_twilio_publish_route()
+        self._apply_route()
         self.assertEqual(self.api.changes, [('POST', '/v2/PhoneNumbers/' + NUMBER, {'VoiceRegion': 'us1'})])
 
     def test_sender_routes_use_the_selected_block_only(self):
@@ -391,7 +437,7 @@ class TestCatalog(TwilioTestCommon):
                              'twilio_allow_routing': True})
         self.settings.action_twilio_compare_route()
         self.assertNotIn('hidden', self.settings.twilio_route_preview)
-        self.settings.action_twilio_publish_route()
+        self._apply_route()
         self.assertEqual(self.api.changes[0][2], {'webhook': {
             'callback_url': 'https://site.example.org/twilio/webhook/message#e=ashburn',
             'callback_method': 'POST', 'status_callback_method': 'POST',
@@ -402,7 +448,7 @@ class TestCatalog(TwilioTestCommon):
         sender.voice_application = app
         self.api.sender['configuration']['voice_application_sid'] = None
         self.settings.action_twilio_compare_route()
-        self.settings.action_twilio_publish_route()
+        self._apply_route()
         self.assertEqual(self.api.changes[1][2], {'configuration': {'voice_application_sid': APP}})
         self.assertNotIn('secret', str(self.api.changes))
         self.settings.write({'auth_token': False, 'twilio_api_key': 'SK' + 'a' * 32,
@@ -436,12 +482,12 @@ class TestCatalog(TwilioTestCommon):
         self.settings.write({'twilio_route_kind': 'domain', 'twilio_route_domain': domain.id,
                              'twilio_allow_routing': True})
         self.settings.action_twilio_compare_route()
-        self.settings.action_twilio_publish_route()
+        self._apply_route()
         self.assertEqual(set(self.api.changes[0][2]), {
             'VoiceUrl', 'VoiceMethod', 'VoiceStatusCallbackUrl', 'VoiceStatusCallbackMethod'})
         self.settings.twilio_route_kind = 'domain_region'
         self.settings.action_twilio_compare_route()
-        self.settings.action_twilio_publish_route()
+        self._apply_route()
         self.assertEqual(self.api.changes[1][2], {'VoiceRegion': 'us1'})
 
     def test_explicit_domain_creation_never_switches_region(self):
@@ -584,6 +630,9 @@ class TestCatalog(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             template.delete_in_twilio()
         self.settings.twilio_allow_message_removal = True
+        with patch.dict(self.api.content, {'account_sid': OTHER}), self.assertRaises(ValidationError):
+            template.delete_in_twilio()
+        self.assertEqual(len(self.api.changes), 2)
         template.delete_in_twilio()
         self.assertEqual((template.sid, template.status), (False, 'unsubmitted'))
         self.assertEqual(template.body, 'Item ready')

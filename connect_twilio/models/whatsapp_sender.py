@@ -83,24 +83,18 @@ class ConnectWhatsappSender(models.Model):
         vals = {
             'sid': data.get('sid'),
             'status': data.get('status'),
-            'url': data.get('url'),
             'offline_reasons': json.dumps(data.get('offline_reasons')) if isinstance(data.get('offline_reasons'), (dict, list)) else data.get('offline_reasons'),
             'profile_name': profile.get('name'),
             'profile_about': profile.get('about'),
             'profile_vertical': profile.get('vertical'),
             'profile_address': profile.get('address'),
             'profile_description': profile.get('description'),
-            'messaging_limit': properties.get('messaging_limit'),
+            'messaging_limit': str(properties.get('messaging_limit') or '') or False,
             'quality_rating': properties.get('quality_rating'),
         }
         sender_id = data.get('sender_id')
         if sender_id and isinstance(sender_id, str) and sender_id.startswith('whatsapp:'):
             vals['number'] = sender_id.replace('whatsapp:', '', 1)
-        # Link number if exists
-        if vals.get('number'):
-            linked = self.env['connect.twilio.number'].search([('phone_number', '=', vals['number'])], limit=1)
-            if linked:
-                vals['number_id'] = linked.id
         return vals
 
     def _get_twilio_urls(self):

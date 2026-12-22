@@ -25,8 +25,13 @@ TEMPLATE = 'connect.message_content_template'
 def check_review(settings, prefix):
     require_admin(settings)
     settings.ensure_one()
+    # Serialize confirmation before contacting Twilio. A second request
+    # either retries on a new snapshot or sees the already-consumed review.
+    settings.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE', (settings.id,))
     checked = settings[prefix + '_checked']
-    if (not checked or checked + REVIEW_LIFETIME < fields.Datetime.now()
+    displayed = settings.env.context.get('twilio_review_revision')
+    if (not displayed or displayed != settings[prefix + '_revision']
+            or not checked or checked + REVIEW_LIFETIME < fields.Datetime.now()
             or settings[prefix + '_reviewer'] != settings.env.user or not settings[prefix + '_revision']):
         raise UserError('Preview these changes again using your account. Reviews expire after 15 minutes.')
 
@@ -66,7 +71,7 @@ class Catalog:
         self.lines = []
         self.counts = defaultdict(int)
         self._indexes = {}
-        self._ignored = set()
+        self._accepted_numbers = set()
         self._seen_numbers = set()
 
     def _index(self, model, key):
@@ -116,10 +121,22 @@ class Catalog:
                     changes[field] = value
         else:
             changes = dict(values, **(create_only or {}))
-        if changes:
-            self.changes.append((model, rec.id, changes))
+        link_number = False
+        if model == SENDER and not rec.number_id:
+            if self.scope == 'all':
+                link_number = number in self._accepted_numbers
+            else:
+                _, by_phone = self._index(NUMBER, 'phone_number')
+                matches = by_phone.get(number, [])
+                link_number = (len(matches) == 1 and not matches[0].is_ignored
+                               and matches[0].twilio_account_sid == self.account)
+        if changes or link_number:
+            self.changes.append((model, rec.id, changes, link_number))
+            names = [rec._fields[key].string for key in sorted(changes)] if rec else []
+            if link_number:
+                names.append('Link number')
             self._line('Update' if rec else 'Add', label, sid,
-                       ' · '.join(filter(None, [number, ', '.join(sorted(changes)) if rec else ''])))
+                       ' · '.join(filter(None, [number, ', '.join(names)])))
         else:
             self.counts['Unchanged'] += 1
         return True
@@ -146,8 +163,8 @@ class Catalog:
             create = {'friendly_name': row.friendly_name or phone}
             if incoming:
                 if not self._plan(NUMBER, label, {'sid': row.sid, 'phone_number': phone}, 'phone_number', create):
-                    self._ignored.add(phone)
                     continue
+                self._accepted_numbers.add(phone)
             values = {'sid': row.sid, 'number': phone, 'callerid_type': caller_type}
             if not incoming:
                 values['status'] = 'validated'
@@ -172,8 +189,6 @@ class Catalog:
             if not is_phone(phone) or phone in phones or not row.status:
                 raise UserError('Invalid or duplicate WhatsApp sender.')
             phones.add(phone)
-            values.pop('url', None)
-            values.pop('number_id', None)
             self._plan(SENDER, 'WhatsApp sender', values, 'number')
         self._absent(SENDER, 'number', 'WhatsApp sender', rows)
 
@@ -226,7 +241,7 @@ class Catalog:
         return digest, report
 
     def apply(self):
-        for model, record_id, changes in self.changes:
+        for model, record_id, changes, link_number in self.changes:
             records = self.env[model].with_context({}, skip_twilio_sync=True, skip_validation=True,
                                                    skip_twilio_create=True, skip_check=True)
             if record_id:
@@ -234,12 +249,13 @@ class Catalog:
                 record.write(changes)
             else:
                 record = records.create(changes)
-            if model == SENDER and not record.number_id and record.number not in self._ignored:
+            if link_number:
                 number = self.env[NUMBER].search([
                     ('phone_number', '=', record.number), ('twilio_account_sid', '=', self.account),
                     ('is_ignored', '=', False)], limit=2)
-                if len(number) == 1:
-                    record.number_id = number.id
+                if len(number) != 1 or record.number_id:
+                    raise UserError('The linked number changed. Preview the import again.')
+                record.number_id = number.id
 
 
 class CatalogSettings(models.Model):

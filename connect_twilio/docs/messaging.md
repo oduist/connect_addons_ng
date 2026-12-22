@@ -66,7 +66,8 @@ In-session contact and voice permission requests only need creation.
 Editing the content of a rejected or unsubmitted template starts a new
 draft and keeps the original in Twilio. Removing a local row leaves
 Twilio unchanged. Removing content in Twilio requires the remote removal
-option and explicit confirmation. Check any use outside Odoo first.
+option and explicit confirmation. Connect checks the account and Content SID
+again before approval submission or deletion. Check any use outside Odoo first.
 
 | Field | Description |
 |-------|-------------|

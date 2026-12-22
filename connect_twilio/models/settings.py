@@ -70,10 +70,10 @@ class Settings(models.Model):
     # groups-restricted fields to group members. Signature validation in
     # the controllers reads the token via sudo() and is not affected.
     auth_token = fields.Char(groups="base.group_erp_manager")
-    display_auth_token = fields.Char()
+    display_auth_token = fields.Char(copy=False, groups='connect.group_admin')
     twilio_api_key = fields.Char()
     twilio_api_secret = fields.Char(groups="base.group_erp_manager")
-    display_twilio_api_secret = fields.Char()
+    display_twilio_api_secret = fields.Char(copy=False, groups='connect.group_admin')
     twilio_balance = fields.Char(readonly=True)
     twilio_region = fields.Selection([
         ('us1', 'US East (Virginia)'),
@@ -451,7 +451,8 @@ class Settings(models.Model):
         secrets = {}
         for prefix in ('twilio_webhook_', 'twilio_webhook_next_'):
             key, display = prefix + 'key', 'display_' + prefix + 'secret'
-            if key in vals and any(rec[key] != vals[key] for rec in self) and display not in vals:
+            if (key in vals and any(rec[key] != vals[key] for rec in self)
+                    and (display not in vals or vals[display] == '****')):
                 vals[display] = False
         for display in TWILIO_PROTECTED_FIELDS:
             if display in vals:

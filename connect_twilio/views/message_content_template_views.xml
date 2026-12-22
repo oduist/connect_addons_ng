@@ -67,7 +67,7 @@
         <field name="model">connect.message_content_template</field>
         <field name="arch" type="xml">
             <form>
-                <header>
+                <header groups="connect.group_admin">
                     <field name="is_call_request" invisible="1"/>
                     <field name="is_contact_request" invisible="1"/>
                     <button name="create_in_twilio" type="object" string="Create in Twilio" class="btn-primary"
@@ -76,7 +76,8 @@
                             invisible="not sid or is_call_request or is_contact_request or status != 'unsubmitted'"/>
                     <button name="action_fetch_approval_status" type="object" string="Fetch approval status"
                             invisible="not sid or is_call_request or is_contact_request"/>
-                    <button name="delete_in_twilio" type="object" string="Delete in Twilio" invisible="not sid"
+                    <field name="twilio_can_remove" invisible="1"/>
+                    <button name="delete_in_twilio" type="object" string="Delete in Twilio" invisible="not twilio_can_remove"
                             confirm="Permanently remove this Content template from Twilio? The local draft will stay."/>
                 </header>
                 <sheet>
@@ -97,8 +98,13 @@
                             <field name="actions" readonly="not (status == 'unsubmitted' or status == 'rejected')"/>
                         </group>
                         <group>
+                            <field name="sid" string="Content SID" invisible="not sid"/>
                             <field name="status"/>
-                            <field name="rejection_reason"/>
+                            <div colspan="2" class="text-muted" invisible="not (is_call_request or is_contact_request)">
+                                Use this button within the WhatsApp service window. A Content SID is sufficient.
+                                No approval is required.
+                            </div>
+                            <field name="rejection_reason" invisible="not rejection_reason"/>
                             <field name="allow_category_change"/>
                             <field name="date_created"/>
                             <field name="date_updated"/>
