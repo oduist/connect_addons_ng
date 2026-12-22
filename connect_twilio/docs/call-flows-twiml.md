@@ -78,7 +78,8 @@ URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
    External URL paths and query strings are hidden. **Publish to Twilio**
    checks for changes again and makes Odoo responsible for the app.
 4. To create a local draft, switch off **Auto-sync managed changes**
-   before creating it. With automatic sync and an account configured,
+   before creating it. Save once to display the final callback URLs.
+   With automatic sync and an account configured,
    creating an app publishes it. Managed app names and publication options
    sync on edit. Changes to the local template or description require no
    API call. The full account sync publishes managed apps explicitly.

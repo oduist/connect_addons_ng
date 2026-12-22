@@ -80,7 +80,7 @@
                         Automatic sync skips this app. Prepare your local route and compare before publishing.
                     </div>
                     <group groups="connect.group_admin">
-                        <group string="Connect callbacks">
+                        <group string="Connect callbacks" invisible="not id">
                             <field name="voice_url" widget="url" readonly="1"/>
                             <field name="voice_status_url" widget="url" readonly="1"/>
                             <field name="voice_fallback_url" widget="url" readonly="1" invisible="not voice_fallback_url"/>

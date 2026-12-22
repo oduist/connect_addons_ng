@@ -97,6 +97,16 @@ class TestTwilioApplications(TwilioTestCommon):
         with self.assertRaises(AccessError):
             local.sid = 'AP' + uuid4().hex
 
+    def test_draft_only_exposes_persisted_callback_urls(self):
+        self.settings.twilio_auto_sync = False
+        draft = self.apps.new({'name': 'Unpublished'})
+        self.assertFalse(draft.voice_url or draft.voice_fallback_url or draft.voice_status_url)
+        with self.assertRaises(AccessError):
+            self.apps.with_context(default_sid=self.app.sid).create({'name': 'Injected'})
+        saved = self.apps.create({'name': 'Persisted'})
+        self.assertEqual(saved.voice_url, saved._publication()['voice_url'])
+        self.client.applications.create.assert_not_called()
+
     def test_explicit_sync_and_noop(self):
         self.settings.twilio_auto_sync = False
         local = self.apps.create({'name': 'Draft'})

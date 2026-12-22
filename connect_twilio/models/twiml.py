@@ -163,7 +163,8 @@ class TwiML(models.Model):
     def create(self, vals_list):
         if self.env.context.get('install_mode') and self.env.su:
             return super().create(vals_list)
-        if any(self._binding_fields.intersection(vals) for vals in vals_list):
+        if (any(self._binding_fields.intersection(vals) for vals in vals_list)
+                or any(self.env.context.get('default_' + key) for key in self._binding_fields)):
             raise AccessError('Use Link Application to select an existing Twilio SID.')
         records = super().create(vals_list)
         settings = self.env['connect.settings']
@@ -313,8 +314,11 @@ class TwiML(models.Model):
     def _get_twilio_urls(self):
         api_url = (self.env['connect.settings'].get_param('api_url') or '').rstrip('/') + '/'
         fallback_url = self.env['connect.settings'].get_param('api_fallback_url')
-        edge = self.env['connect.settings'].get_param('twilio_edge')
+        edge = self.env['connect.settings'].get_param('twilio_edge') or 'ashburn'
         for rec in self:
+            if not rec.id:
+                rec.voice_status_url = rec.voice_url = rec.voice_fallback_url = False
+                continue
             rec.voice_status_url = urljoin(api_url, 'twilio/webhook/callstatus#e={}'.format(edge))
             rec.voice_url = urljoin(api_url, 'twilio/webhook/twiml/{}#e={}'.format(rec.id, edge))
             if fallback_url:

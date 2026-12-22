@@ -651,7 +651,8 @@ the reviewed remote values and the planned values. On an existing managed
 app only an exact 20404 allows a regional SID lookup. Known changes of
 region can create a regional app when neither SID is found. SMS routing,
 lookup and public connections are preserved unless explicitly selected.
-Changing application SIDs through ordinary write calls is blocked.
+The form computes callback destinations only after saving. Direct writes
+and context defaults cannot bind an application SID.
 
 ---
 

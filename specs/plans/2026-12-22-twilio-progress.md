@@ -1,0 +1,22 @@
+# Реализация плана Twilio
+
+[Исходный аудит](2026-12-22-twilio-api.md) и [реестр](2026-12-22-twilio-api.csv) относятся к коммиту `a0b5c0e9`. Здесь учитываем, какие операции можно выполнить через Odoo после каждого изменения. Считаем разные operationId отдельно. Наличие операции в коде не гарантирует доступность в каждом регионе, поддержку всех параметров и успешную проверку в сети оператора.
+
+## V1 · Calls и TwiML Applications · 19.0.2.7.0–2.8.0
+
+В рабочем коде есть обращения для 17 из 17 operationId раздела V1. Устаревшие Notifications выделены отдельно. Пути указаны относительно `connect_twilio/`.
+
+| Операции из реестра | Где использовать | Где проверять |
+|---|---|---|
+| ListApplication, FetchApplication | Настройки → TwiML Apps, поиск, привязка и сравнение | `models/twiml.py`, `tests/test_twiml_apps.py` |
+| CreateApplication, UpdateApplication, DeleteApplication | Публикация, смена региона, проверка ссылок перед удалением | `models/twiml.py`, `tests/test_twiml_apps.py` |
+| CreateCall | Исходящий звонок, определение автоответчика на стороне клиента | `models/settings.py`, `tests/test_voice_routing.py` |
+| ListCall, FetchCall, UpdateCall | Поиск дочерних линий, сверка по SID, отмена и завершение, перевод | `models/voice.py`, `models/channel.py`, `tests/test_voice_control.py`, `tests/test_forward_call.py` |
+| ListCallEvent | События завершённой линии с задержкой до появления данных в Twilio | `models/voice_history.py`, `tests/test_voice_tools.py` |
+| ListCallNotification, FetchCallNotification | Устаревший источник, выключен по умолчанию. Также доступен Monitor Alert по SID | `models/voice_history.py`, `tests/test_voice_tools.py` |
+| CreateUserDefinedMessageSubscription, CreateUserDefinedMessage, DeleteUserDefinedMessageSubscription | Подписка на активную линию, служебная подсказка и подтверждение из браузера | `models/voice_messages.py`, `tests/test_voice_tools.py`, `tests/test_webhook_signature.py`, `tests/test_voice_notes.mjs` |
+| DeleteCall, DeleteArchivedCall | Удаление журнала Twilio или архивной копии. Только администратор при явном включении | `models/voice_history.py`, `tests/test_voice_tools.py` |
+
+Проверка V1 включает тесты Odoo 19, подписанные HTTP-запросы к локальной Odoo, имитацию ответов REST, тесты обработчиков браузерного телефона и просмотр форм на тестовых данных. Для сетевой приёмки нужны отдельное приложение, внешний HTTPS, две зарегистрированные линии и согласованный тестовый вызов. Для удаления использовать только одноразовые данные. Проверить создание приложения без переключения рабочих номеров, ответы и повторы, сверку после пропущенного события, приватность подсказки, сохранность локальной истории и восстановление прежних настроек.
+
+Решения и ограничения описаны в [ADR-106](../decisions/106-twilio-voice-control.md) и [ADR-107](../decisions/107-twilio-applications-and-voice-events.md).
