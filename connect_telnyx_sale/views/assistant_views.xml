@@ -16,23 +16,35 @@
                     <group name="sales_scope" invisible="receptionist_mode == 'employee'">
                         <field name="sales_company_id" required="catalog_enabled or order_status_enabled" options="{'no_create': True}"/>
                         <field name="catalog_enabled"/>
-                        <field name="catalog_product_ids" widget="many2many_tags" invisible="not catalog_enabled"
+                        <field name="catalog_product_ids" widget="many2many_tags" invisible="receptionist_mode == 'employee' or not catalog_enabled"
                                required="catalog_enabled" options="{'no_create': True}"
                                domain="[('sale_ok', '=', True), ('default_code', '!=', False), ('company_id', 'in', [False, sales_company_id])]"/>
                     </group>
-                    <p class="text-muted" invisible="not catalog_enabled">
+                    <p class="text-muted" invisible="receptionist_mode == 'employee' or not catalog_enabled">
                         Approve only public names, references and list prices. Each verified inbound call must
                         belong to the selected company. Price checks include variant extras.
                     </p>
                     <group name="order_scope" invisible="receptionist_mode == 'employee'">
                         <field name="order_status_enabled"/>
                     </group>
-                    <p class="text-muted" invisible="not order_status_enabled">
+                    <p class="text-muted" invisible="receptionist_mode == 'employee' or not order_status_enabled">
                         A signed-in customer enters six digits on the selected order to approve one spoken
                         status. The code expires in three minutes. The assistant never asks for a password.
                     </p>
                 </page>
             </xpath>
+        </field>
+    </record>
+    <record id="view_employee_call_quotation" model="ir.ui.view">
+        <field name="name">connect.call.form.employee.quotation</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_telnyx.view_connect_call_form_telnyx"/>
+        <field name="arch" type="xml">
+            <field name="telnyx_employee_audit" position="before">
+                <group invisible="not telnyx_dial_quotation_id">
+                    <field name="telnyx_dial_quotation_id" options="{'no_create': True}"/>
+                </group>
+            </field>
         </field>
     </record>
 </odoo>

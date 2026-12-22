@@ -69,3 +69,14 @@ class TestEmployeeAssistant(TelnyxTestCommon):
         self.assertEqual(self.provider.call_count, 5)
         with self.assertRaises(AccessError):
             self.call.write({'telnyx_employee_session': {'expires': 'Z'}})
+
+    def test_expiry_and_call_end(self):
+        self.tool('request_employee_verification')
+        state = self.call.sudo().telnyx_employee_session
+        state['challenge']['until'] = '2000-01-01 00:00:00'
+        self.call.sudo()._store_voice_state(telnyx_employee_session=state)
+        self.assertFalse(self.tool('verify_employee_code', code='019358')['ok'])
+        self.assertFalse(self.tool('request_employee_verification')['ok'])
+        self.call.status = 'completed'
+        self.assertFalse(self.tool('get_employee_session')['ok'])
+        self.assertNotIn('challenge', self.call.sudo().telnyx_employee_session)

@@ -116,8 +116,11 @@ class QuotationAssistant(models.Model):
             if payload['confirmation'] != pending['token']:
                 return DENIED
             data.pop('pending')
-            call._employee_log(employee, 'Dial · ' + order.name)
-            return call._employee_dial(employee, target, data)
+            result = call._employee_dial(employee, target, data)
+            if data.get('closed'):
+                data['dial_order'] = order.id
+                call._employee_log(employee, 'Dial · ' + order.name)
+            return result
         if 'request_code' in extra:
             if payload['request_code'] is not True or data.get('challenge'):
                 return DENIED
@@ -130,8 +133,9 @@ class QuotationAssistant(models.Model):
         template.send_mail(order.id, force_send=False, raise_exception=True, email_values={
             'email_to': target, 'email_cc': False, 'recipient_ids': [(5, 0, 0)],
         })
-        order.message_post(body=env._('Quotation queued by the employee voice assistant for %s.', target),
-                           subtype_xmlid='mail.mt_note')
+        order.with_context(mail_notify_force_send=False).message_post(
+            body=env._('Quotation queued by the employee voice assistant for %s.', target),
+            subtype_xmlid='mail.mt_note')
         call._employee_log(employee, 'Queued · ' + order.name)
         return {'ok': True, 'status': 'queued'}
 
@@ -139,3 +143,24 @@ class QuotationAssistant(models.Model):
         return {'position': position, 'reference': order.name, 'customer': order.partner_id.display_name,
                 'date': fields.Date.to_string(order.date_order), 'valid_until': fields.Date.to_string(order.validity_date),
                 'total': order.amount_total, 'currency': order.currency_id.name, 'salesperson': order.user_id.name}
+
+
+class EmployeeCall(models.Model):
+    _inherit = 'connect.call'
+
+    telnyx_dial_quotation_id = fields.Many2one(
+        'sale.order', string='Dialled quotation', compute='_compute_dial_quotation', groups=ADMIN)
+
+    def _employee_receipt(self, data):
+        receipt = super()._employee_receipt(data)
+        if data.get('dial_order'):
+            receipt['dial_order'] = data['dial_order']
+        return receipt
+
+    @api.depends('telnyx_employee_session')
+    @api.depends_context('uid', 'company')
+    def _compute_dial_quotation(self):
+        for call in self:
+            order_id = (call.sudo().telnyx_employee_session or {}).get('dial_order')
+            order = self.env['sale.order'].browse(order_id).exists() if order_id else False
+            call.telnyx_dial_quotation_id = order if order and order.has_access('read') else False

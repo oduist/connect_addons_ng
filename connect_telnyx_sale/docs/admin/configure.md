@@ -50,3 +50,5 @@ quotations, calls and email separately. The employee needs Sales access
 and the routed company. For calls also enable external transfers on the
 Connect user. For email check outgoing mail and the standard Sales quotation
 template. Verify the mail queue and quotation chatter with a test address.
+On the call, **Employee Actions** links to the dialled quotation when
+you have permission to read it. A dial request does not prove an answer.

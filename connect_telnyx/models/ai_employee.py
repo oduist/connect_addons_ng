@@ -1,9 +1,11 @@
 """A dedicated voice gateway for enrolled employees. Never trust a model-supplied identity."""
+from copy import deepcopy
 from datetime import timedelta
 from urllib.parse import quote, urljoin
 
 from odoo import SUPERUSER_ID, api, fields, models, tools
 from odoo.exceptions import UserError, ValidationError
+from odoo.addons.connect.models.call import CALL_END_STATUSES
 
 from .document_verification import checked_delivery, checked_profile
 from .flow_graph import E164
@@ -44,6 +46,20 @@ class EmployeeCall(models.Model):
     telnyx_employee_session = fields.Json(readonly=True, copy=False, groups='base.group_no_one')
     telnyx_employee_audit = fields.Text(readonly=True, copy=False, groups=ADMIN)
 
+    def write(self, vals):
+        result = super().write(vals)
+        if vals.get('status') in CALL_END_STATUSES or vals.get('telnyx_ai_ended_at') or vals.get('answered_user'):
+            for call in self.sudo().filtered('telnyx_employee_session'):
+                call._close_employee_session(call.telnyx_employee_session)
+        return result
+
+    def _close_employee_session(self, data):
+        self._store_voice_state(telnyx_employee_session=self._employee_receipt(data))
+
+    def _employee_receipt(self, data):
+        # Drop challenges and outstanding permissions even if a status callback arrives late.
+        return {'closed': True, 'sms': data.get('sms', [])}
+
     def _employee_log(self, employee, event):
         entry = f'{stamp()} UTC · {employee.user.name} (#{employee.user.id}) · {event}'
         self._store_voice_state(telnyx_employee_audit='\n'.join(filter(None, (self.telnyx_employee_audit, entry))))
@@ -55,10 +71,10 @@ class EmployeeCall(models.Model):
         recent = self.search([('caller', '=', phone), ('create_date', '>=', stamp(-7200)),
                               ('telnyx_employee_session', '!=', False)], limit=20)
         times = [t for row in recent for t in row.telnyx_employee_session.get('sms', []) if t > stamp(-3600)]
-        if len(recent) >= 20 or len(times) >= 3 or (times and max(times) > stamp(-60)):
-            # Allow the first action challenge immediately after a login on this call.
-            if not (purpose != 'login' and len(times) == 1 and times == data.get('sms') and len(recent) < 20):
-                return {'ok': False, 'error': 'sms_limit'}
+        # Allow the first action challenge immediately after login on this call.
+        first_action = purpose != 'login' and len(times) == 1 and times == data.get('sms')
+        if len(recent) >= 20 or len(times) >= 3 or (times and max(times) > stamp(-60) and not first_action):
+            return {'ok': False, 'error': 'sms_limit'}
         settings = self.env['connect.settings']
         profile = assistant.employee_profile
         try:
@@ -80,7 +96,8 @@ class EmployeeCall(models.Model):
 
     def _employee_verify(self, employee, data, code, purpose):
         check = data.get('challenge')
-        if not check or check['purpose'] != purpose or check['until'] <= stamp():
+        if (not check or check['purpose'] != purpose or check['until'] <= stamp()
+                or check['tries'] >= 3):
             return False
         check['tries'] += 1
         accepted = False
@@ -192,12 +209,13 @@ class EmployeeAssistant(models.Model):
 
     def _employee_dispatch(self, name, payload, sid):
         self.ensure_one()
-        if self.receptionist_mode != 'employee' or not isinstance(payload, dict):
+        if (self.receptionist_mode != 'employee' or not isinstance(payload, dict)
+                or not UUID.fullmatch(self.employee_profile or '')):
             return DENIED
         settings = self.env['connect.settings']
         call = self._voice_tool_call(sid)
         company = self.employee_company_id
-        if (not call or not self.sid or not company.active or call._telnyx_route_company() != company
+        if (not call or not self.sid or not company or not company.active or call._telnyx_route_company() != company
                 or call.status != 'in-progress' or call.direction != 'incoming' or not call.telnyx_logged
                 or call.answered_user or call._redaction_scope() or self._redaction() or self._messaging_profile()
                 or not settings.get_param('telnyx_verify_requests') or settings._telnyx_binding_state() != 'ready'):
@@ -218,8 +236,13 @@ class EmployeeAssistant(models.Model):
         binding = tools.hmac(self.env, 'connect.telnyx.employee', (
             settings._telnyx_installation_key(), self.id, self.sid, self.employee_profile, company.id,
             call.id, leg.id, sid, call.caller, employee.id, employee.user.id))
-        data = dict(call.telnyx_employee_session or {'root': sid, 'binding': binding})
-        if data['binding'] != binding or data.get('closed') or data.get('expires', 'Z') <= stamp():
+        data = deepcopy(call.telnyx_employee_session or {'root': sid, 'binding': binding})
+        if data.get('closed') or data['binding'] != binding:
+            return DENIED
+        if data.get('expires') and data['expires'] <= stamp():
+            call._close_employee_session(data)
+            return DENIED
+        if name not in {tool['webhook']['name'] for tool in self._employee_tools()}:
             return DENIED
         if name == STATUS and not payload:
             return {'ok': True, 'authenticated': bool(data.get('expires'))}
@@ -239,9 +262,12 @@ class EmployeeAssistant(models.Model):
             result = self._employee_action(name, payload, env, employee, call, data)
         else:
             return DENIED
-        call._store_voice_state(telnyx_employee_session=data)
-        if name in {tool['webhook']['name'] for tool in self._employee_tools()}:
-            call._employee_log(employee, '%s · %s' % (name, result.get('status') or result.get('error')))
+        if data.get('closed'):
+            call._close_employee_session(data)
+        else:
+            call._store_voice_state(telnyx_employee_session=data)
+        outcome = result.get('status') or result.get('error')
+        call._employee_log(employee, '%s · %s' % (name, outcome))
         return result
 
     def _employee_action(self, name, payload, env, employee, call, data):

@@ -87,3 +87,6 @@ employee_quote_email enables send_quotation with a separate SMS bound to
 the selection, order, lines and recipient. Require write access and queue
 the standard sale.email_template_edi_sale with recipients replaced in the
 same transaction as the audit and consumption of the confirmation.
+After a dial request, keep the selected order ID on the closed session.
+The non-stored telnyx_dial_quotation_id on the call only resolves for
+Connect administrators with current read access to that quotation.

@@ -1,13 +1,18 @@
+import base64
+import json
+import time
 from unittest.mock import patch
 
-from odoo.tests import tagged
+from nacl.signing import SigningKey
+
+from odoo.tests import HttpCase, tagged
 from odoo.tests.common import new_test_user
 
 from .common import SalesCase
 
 
 @tagged('post_install', '-at_install')
-class TestEmployeeQuotes(SalesCase):
+class TestEmployeeQuotes(SalesCase, HttpCase):
     def setUp(self):
         super().setUp()
         self.user = new_test_user(self.env, login='quote-employee',
@@ -28,9 +33,10 @@ class TestEmployeeQuotes(SalesCase):
         self.order.state = 'sent'
         self.order.copy({'state': 'sent', 'user_id': self.env.user.id})
         self.assertFalse(self.tool('list_pending_quotations')['ok'])
-        self.sms = self.startPatcher(patch.object(type(self.call), '_employee_sms',
-                                                 return_value={'ok': True, 'status': 'code_sent'}))
-        self.verify = self.startPatcher(patch.object(type(self.call), '_employee_verify', return_value=True))
+        self.key = SigningKey.generate()
+        self.settings.telnyx_public_key = base64.b64encode(bytes(self.key.verify_key)).decode()
+        self.verifications = []
+        self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.api))
         self.tool('request_employee_verification')
         self.assertTrue(self.tool('verify_employee_code', code='000000')['ok'])
         result = self.tool('list_pending_quotations')
@@ -38,7 +44,40 @@ class TestEmployeeQuotes(SalesCase):
         self.selection = {'selection': result['selection'], 'position': 1}
 
     def tool(self, name, **values):
-        return self.assistant._employee_dispatch(name, values, self.leg.sid)
+        body = json.dumps(values).encode()
+        timestamp = str(int(time.time()))
+        signature = self.key.sign(timestamp.encode() + b'|' + body).signature
+        headers = {'Content-Type': 'application/json', 'x-telnyx-call-control-id': self.leg.sid,
+                   'telnyx-timestamp': timestamp, 'telnyx-signature-ed25519': base64.b64encode(signature).decode(),
+                   'X-Odoo-Telnyx-Token': self.assistant.tool_token}
+        return self.url_open('/telnyx/webhook/assistant/%s/tool/%s' % (self.assistant.id, name),
+                             headers=headers, data=body).json()
+
+    def api(self, method, path, payload=None, **kw):
+        if method == 'GET':
+            return {'data': {'id': self.assistant.employee_profile, 'daily_spend_limit_enabled': True,
+                             'daily_spend_limit': 2, 'sms': {'code_length': 6, 'whitelisted_destinations': ['US']}}}
+        if path == 'verifications/sms':
+            self.assertEqual(payload['phone_number'], self.call.caller)
+            sid = '4945ff81-d9f1-44ed-a20d-ecaf7e743a3%d' % len(self.verifications)
+            self.verifications.append(sid)
+            return {'data': dict(payload, id=sid, status='pending', type='sms')}
+        self.assertEqual(path, 'verifications/%s/actions/verify' % self.verifications[-1])
+        code = '000000' if len(self.verifications) == 1 else '012345'
+        return {'data': {'response_code': 'accepted' if payload['code'] == code else 'rejected',
+                         'phone_number': self.call.caller}}
+
+    def test_customer_tool_isolation_and_stale_selection(self):
+        self.assertFalse(self.tool('lookup_catalog_product', reference='CH-42')['ok'])
+        self.assertTrue(self.tool('list_pending_quotations')['ok'])
+        self.assertFalse(self.tool('get_quotation_details', **self.selection)['ok'])
+
+    def test_changed_recipient_invalidates_sms(self):
+        self.tool('send_quotation', **self.selection)
+        self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        self.partner.email = 'changed@example.com'
+        self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
+
 
     def test_selection_rechecked(self):
         self.assertTrue(self.tool('get_quotation_details', **self.selection)['ok'])
@@ -53,14 +92,17 @@ class TestEmployeeQuotes(SalesCase):
         token = self.tool('call_quotation_customer', **self.selection)['confirmation']
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={}) as api:
             for expected in (True, False):
-                self.assertEqual(self.tool('call_quotation_customer', confirmation=token, **self.selection)['ok'],
+                self.assertEqual(self.tool('call_quotation_customer', confirmation=token, **self.selection).get('ok', False),
                                  expected)
+            self.assertEqual(self.call.telnyx_dial_quotation_id, self.order)
             self.assertEqual(api.call_count, 1)
             self.assertIn(self.partner.phone_sanitized, api.call_args.kwargs['payload']['Texml'])
 
     def test_email_confirms_one_recipient_once(self):
         self.assertEqual(self.tool('send_quotation', **self.selection)['recipient'], self.partner.email)
         self.assertTrue(self.tool('send_quotation', request_code=True, **self.selection)['ok'])
+        self.assertEqual(len(self.verifications), 2)
+        self.assertFalse(self.tool('send_quotation', code='000000', **self.selection)['ok'])
         result = self.tool('send_quotation', code='012345', **self.selection)
         self.assertEqual(result['status'], 'queued')
         self.assertFalse(self.tool('send_quotation', code='012345', **self.selection)['ok'])
