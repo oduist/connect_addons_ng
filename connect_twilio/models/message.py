@@ -108,7 +108,8 @@ class ConnectMessage(models.Model):
         if rcs:
             sender = sender.removeprefix('rcs:')
             values.update(message_type='RCS', from_number=sender, to_number=recipient,
-                          twilio_delivery_channel='rcs', messaging_service_sid=route.sid if route else False)
+                          twilio_delivery_channel='rcs' if route else False,
+                          messaging_service_sid=route.sid if route else False)
         if (rcs and route or whatsapp) and verified and not recovered_at:
             values.update(messages._twilio_buttons(params))
             if not values.get('body') and values.get('twilio_button_text'):

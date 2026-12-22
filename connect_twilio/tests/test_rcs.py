@@ -10,13 +10,14 @@ from odoo import fields, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import Form, tagged
 
-from .common import fixture_number, response
+from .common import response
 from .service_http import ACCOUNT, OTHER, SERVICE, PHONE, PREFIX, ServiceSendHTTP
 from .test_content import EXAMPLES
 from .test_messaging_service import ServiceCommon
 
 AGENT = 'rcs:pickup_xy12_agent'
-CUSTOMER = fixture_number(76)
+# The native single-recipient composer validates the numbering plan as well as E.164.
+CUSTOMER = '+12025550165'
 HX = 'HX' + uuid4().hex
 MESSAGE_PATH = PREFIX + '/Messages.json'
 TYPING_PATH = '/v3/Indicators/Typing.json'
@@ -94,7 +95,8 @@ class TestRcs(ServiceCommon):
             'MessageStatus': 'received', 'From': 'rcs:' + CUSTOMER, 'To': AGENT, 'Body': ''}, **kw)
         self.messages.sudo()._receive_twilio(
             data, verified=signed, recovered_at=fields.Datetime.now() if recovered else None)
-        return self.messages.search([('message_sid', '=', data['MessageSid'])])
+        msg = self.messages.sudo().search([('message_sid', '=', data['MessageSid'])])
+        return msg.with_user(self.operator)
 
     def test_explicit_mixed_pool_only_and_no_config_access(self):
         self.settings.write({'twilio_rcs_service_id': False, 'twilio_sms_service_id': self.service.id})
@@ -324,8 +326,10 @@ class TestRcs(ServiceCommon):
         for kw in [dict(signed=False), dict(To='rcs:unknown'), dict(From=CUSTOMER), dict(From='rcs:private'),
                    dict(MessagingServiceSid='MG' + uuid4().hex), dict(From='whatsapp:' + CUSTOMER)]:
             msg = self.inbound(ButtonPayload='ACCEPTED', ButtonText='VOICE_CALL_REQUEST', **kw)
-            self.assertTrue(msg.twilio_unmatched)
-            self.assertFalse(msg.twilio_can_reply_rcs or msg.partner or msg.res_id)
+            self.assertTrue(msg.sudo().twilio_unmatched, str(kw))
+            self.assertFalse(msg.sudo().twilio_can_reply_rcs or msg.sudo().partner or msg.sudo().res_id)
+            with self.assertRaises(AccessError):
+                msg.read(['body'])
             self.assertFalse(self.env['mail.message'].search_count([('connect_message', '=', msg.id)]))
         msg = self.inbound(MessagingServiceSid=False, ButtonText='VOICE_CALL_REQUEST', ButtonPayload='ACCEPTED')
         self.assertEqual(msg.messaging_service_sid, SERVICE)
