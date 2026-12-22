@@ -18,6 +18,14 @@ Open **Connect > Telnyx > Configuration > Settings** and save the API key
 and public key. Clearing **API Key** and saving removes the stored credential.
 To disable the key on the provider account, revoke it in the Telnyx portal.
 
+### Credentials
+
+| Field | Description |
+|-------|-------------|
+| **API Key** | Your Telnyx v2 API key. Masked for non-managers. |
+| **Public Key** | The Ed25519 public key from the Telnyx Portal (**Account → API Keys**). Not secret; required to verify webhook signatures. |
+| **Account SID** | The TeXML Account SID (your Telnyx account ID). Required for click-to-call and filled in by the account sync. |
+
 ### Change Telnyx Account
 
 Open **Change Telnyx Account** and enter the new API and public keys.
@@ -37,14 +45,6 @@ Reauthorization turns off automatic sync and paid operations.
 Assistants reuse the **Number Calls** application and its outbound profile.
 **Review and sync account** restores a missing application even on accounts
 without numbers. This avoids a second profile request (Telnyx error 10039).
-
-### Credentials
-
-| Field | Description |
-|-------|-------------|
-| **API Key** | Your Telnyx v2 API key. Masked for non-managers. |
-| **Public Key** | The Ed25519 public key from the Telnyx Portal (**Account → API Keys**). Not secret; required to verify webhook signatures. |
-| **Account SID** | The TeXML Account SID (your Telnyx account ID). Required for click-to-call and filled in by the account sync. |
 
 ### Outbound destinations
 
