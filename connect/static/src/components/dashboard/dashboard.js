@@ -6,7 +6,7 @@ import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
 import { Many2XAutocomplete } from "@web/views/fields/relational_utils"
 import { change, duration, trend } from "./metrics"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 const panels = registry.category("connect.call_dashboard")
 const initialFilters = () => ({direction: "", status: "", recorded: false})
@@ -19,7 +19,7 @@ export class CallDashboard extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.scope = this.props.action?.params?.scope || "all"
         this.panel = panels.get(this.scope, null)
         this.request = 0

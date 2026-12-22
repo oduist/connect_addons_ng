@@ -66,7 +66,7 @@
                         <h2 class="h5 mb-0">Add a node</h2>
                         <button class="tnx_mobile btn btn-link" aria-label="Close palette" t-on-click="() => this.state.palette = false"><i class="fa fa-times"/></button>
                     </div>
-                    <input type="search" class="form-control form-control-sm mt-3" placeholder="Find a node" aria-label="Find a node" t-custom-model="this.state.filter"/>
+                    <input type="search" class="form-control form-control-sm mt-3" placeholder="Find a node" aria-label="Find a node" t-att-value="this.state.filter" t-on-input="ev => this.state.filter = ev.target.value"/>
                     <div t-foreach="this.visibleSections" t-as="section" t-key="section[0]">
                         <h3 class="tnx_caption" t-out="section[0]"/>
                         <button t-foreach="section[1]" t-as="kind" t-key="kind" t-att-data-add="kind"
@@ -185,18 +185,18 @@
         <p class="text-muted">Use sample data. This test makes no calls, sends no messages and runs no custom code.</p>
         <fieldset t-att-disabled="this.state.pending" t-on-input="this.clearTrace" t-on-change="this.clearTrace">
             <label class="form-label" for="tnxWhen">Time on this device</label>
-            <input id="tnxWhen" type="datetime-local" class="form-control" t-custom-model="this.state.at"/>
+            <input id="tnxWhen" type="datetime-local" class="form-control" t-att-value="this.state.at" t-on-input="ev => this.state.at = ev.target.value"/>
             <div t-foreach="this.state.graph.filter(n => ['menu', 'queue', 'ai_gather'].includes(n.type))" t-as="n" t-key="n.id" class="mt-3">
                 <div t-if="n.type === 'ai_gather'" class="border rounded p-2 text-break">
                     <div class="d-flex align-items-center gap-2 mb-2">
                         <strong t-out="this.stepLabel(n)"/>
                         <label class="d-flex gap-1 align-items-center small ms-auto">
-                            <input type="checkbox" class="form-check-input m-0" t-custom-model="this.state.raw[n.id]"/>JSON
+                            <input type="checkbox" class="form-check-input m-0" t-att-checked="this.state.raw[n.id]" t-on-change="ev => this.state.raw[n.id] = ev.target.checked"/>JSON
                         </label>
                     </div>
                     <div class="text-muted small" t-out="n.prompt"/>
                     <textarea t-if="this.state.raw[n.id]" t-att-id="'test_' + n.id" class="form-control mt-2 font-monospace"
-                              aria-label="Sample JSON answers" rows="4" t-custom-model="this.state.inputs[n.id]"
+                              aria-label="Sample JSON answers" rows="4" t-att-value="this.state.inputs[n.id]" t-on-input="ev => this.state.inputs[n.id] = ev.target.value"
                               placeholder="Sample JSON answers, blank for incomplete"/>
                     <t t-else="">
                         <div class="mt-2" t-foreach="n.answers || []" t-as="a" t-key="a_index">
@@ -204,14 +204,14 @@
                             <t t-set="fieldId" t-value="'test_' + n.id + '_' + a_index"/>
                             <label class="form-label mb-1" t-att-for="fieldId" t-out="a.name || '…'"/>
                             <select t-if="a.type === 'boolean'" t-att-id="fieldId" class="form-select"
-                                    t-custom-model="this.state.samples[key]" t-att-aria-describedby="fieldId + '_help'">
-                                <option value="">No answer</option>
-                                <option value="true">Yes</option>
-                                <option value="false">No</option>
+                                    t-on-change="ev => this.state.samples[key] = ev.target.value" t-att-aria-describedby="fieldId + '_help'">
+                                <option value="" t-att-selected="this.state.samples[key] === ''">No answer</option>
+                                <option value="true" t-att-selected="this.state.samples[key] === 'true'">Yes</option>
+                                <option value="false" t-att-selected="this.state.samples[key] === 'false'">No</option>
                             </select>
                             <input t-else="" type="text" class="form-control" t-att-id="fieldId" maxlength="1000"
                                    autocomplete="off" t-att-inputmode="a.type === 'integer' ? 'numeric' : 'text'"
-                                   t-custom-model="this.state.samples[key]" t-att-aria-describedby="fieldId + '_help'"/>
+                                   t-att-value="this.state.samples[key]" t-on-input="ev => this.state.samples[key] = ev.target.value" t-att-aria-describedby="fieldId + '_help'"/>
                             <div t-att-id="fieldId + '_help'" class="text-muted small mt-1" t-out="a.description"/>
                         </div>
                         <div class="text-muted small mt-2">Leave a field empty to test Incomplete.</div>
@@ -219,10 +219,10 @@
                 </div>
                 <t t-else="">
                     <label class="form-label text-break" t-att-for="'test_' + n.id" t-out="this.display(n)"/>
-                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-custom-model="this.state.inputs[n.id]" placeholder="Key or phrase, blank for silence"/>
-                    <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-custom-model="this.state.inputs[n.id]">
-                        <option value="timeout">Timeout</option>
-                        <option value="overflow">Overflow</option>
+                    <input t-if="n.type === 'menu'" t-att-id="'test_' + n.id" class="form-control" t-att-value="this.state.inputs[n.id]" t-on-input="ev => this.state.inputs[n.id] = ev.target.value" placeholder="Key or phrase, blank for silence"/>
+                    <select t-else="" t-att-id="'test_' + n.id" class="form-select" t-on-change="ev => this.state.inputs[n.id] = ev.target.value">
+                        <option value="timeout" t-att-selected="this.state.inputs[n.id] === 'timeout'">Timeout</option>
+                        <option value="overflow" t-att-selected="this.state.inputs[n.id] === 'overflow'">Overflow</option>
                     </select>
                 </t>
             </div>

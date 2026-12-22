@@ -12,7 +12,7 @@ import { useSetupAction } from "@web/search/action_hook"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { arrange, connector, HEAD, newNode, ports, removeNode, ROW, WIDTH } from "./layout"
 import { previewInputs, sampleKey } from "./preview"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 const clone = value => JSON.parse(JSON.stringify(value))
 const clamp = (n, min, max) => Math.min(Math.max(min, n), max)
@@ -23,7 +23,7 @@ export class FlowDesigner extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.dialog = useService("dialog")
         this.notify = usePlugin(NotificationPlugin)
         this.canvas = signal.ref()

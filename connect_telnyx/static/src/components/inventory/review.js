@@ -5,7 +5,7 @@ import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 export class TelnyxSyncReview extends Component {
     static template = "connect_telnyx.SyncReview"
@@ -13,7 +13,7 @@ export class TelnyxSyncReview extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.dialog = useService("dialog")
         this.state = proxy({ plan: null, pending: false, error: "", notice: "" })
         onWillStart(() => this.refresh())

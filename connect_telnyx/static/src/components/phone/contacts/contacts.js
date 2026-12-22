@@ -3,7 +3,7 @@
 import {useService} from "@web/core/utils/hooks"
 import {setFocus} from "@connect_telnyx/js/utils"
 import { Component, onWillStart, proxy, signal, t, usePlugin, useProps } from "@odoo/owl";
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 const searching = {
     all: 'all',
@@ -36,7 +36,7 @@ export class Contacts extends Component {
     setup(props) {
         super.setup()
         this.orm = useService('orm')
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.contactInput = signal.ref()
         this.state = proxy({
             isContactMode: false,

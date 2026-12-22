@@ -89,7 +89,7 @@
                                 <t t-elif="current.mode === 'mine'">
                                     <label for="tnx_operator_reply" class="fw-semibold mb-2">AI paused · You are replying</label>
                                     <textarea id="tnx_operator_reply" rows="3" maxlength="1500" class="form-control"
-                                              t-custom-model="this.state.draft" t-att-disabled="this.state.pending or this.state.stale" placeholder="Write a reply"/>
+                                              t-att-value="this.state.draft" t-on-input="ev => this.state.draft = ev.target.value" t-att-disabled="this.state.pending or this.state.stale" placeholder="Write a reply"/>
                                     <div class="d-flex align-items-center justify-content-between mt-2 gap-3">
                                         <small class="text-muted">Carrier charges may apply.</small>
                                         <button class="btn btn-primary" t-on-click="this.send" t-att-disabled="!this.ready">Send reply</button>

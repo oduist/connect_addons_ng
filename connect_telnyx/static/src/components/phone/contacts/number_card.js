@@ -9,7 +9,7 @@ import { useService } from "@web/core/utils/hooks"
 import { deserializeDateTime, formatDateTime } from "@web/core/l10n/dates"
 import { _t } from "@web/core/l10n/translation"
 import { beginCheck } from "./verification"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 export class NumberCard extends Component {
     static template = "connect_telnyx.NumberCard"
@@ -18,7 +18,7 @@ export class NumberCard extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.dialog = useService("dialog")
         this.state = proxy({card: this.props.card, check: null, working: false, notice: "",
             channel: this.props.card.verifyChannels?.[0] || "sms"})

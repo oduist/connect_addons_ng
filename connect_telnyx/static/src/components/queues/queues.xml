@@ -74,7 +74,7 @@
                             <form t-if="this.state.edit === q.id and q.state === 'ready'"
                                   class="d-flex flex-wrap gap-2 align-items-center mt-3"
                                   t-on-submit.prevent="() => this.update(q, 'paused')">
-                                <input class="form-control flex-grow-1 w-auto" t-custom-model="this.state.reason"
+                                <input class="form-control flex-grow-1 w-auto" t-att-value="this.state.reason" t-on-input="ev => this.state.reason = ev.target.value"
                                        maxlength="100" required="required" aria-label="Pause reason"
                                        placeholder="Reason for pause"/>
                                 <button type="submit" class="btn btn-primary" t-att-disabled="this.state.pending or this.state.stale or !this.state.reason.trim()">Start pause</button>

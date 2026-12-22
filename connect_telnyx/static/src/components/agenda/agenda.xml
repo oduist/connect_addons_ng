@@ -5,32 +5,32 @@
                 <p class="text-muted">Record a conversation that took place outside Connect. This does not dial the number.</p>
                 <label class="form-label" for="tnx_manual_number">Phone number</label>
                 <input type="tel" id="tnx_manual_number" class="form-control mb-3" required="required"
-                       t-custom-model="this.state.number" t-att-readonly="this.props.activity || this.props.partnerId"/>
+                       t-att-value="this.state.number" t-on-input="ev => this.state.number = ev.target.value" t-att-readonly="this.props.activity || this.props.partnerId"/>
                 <div class="row g-2">
                     <div class="col-sm-4">
                         <label class="form-label" for="tnx_manual_direction">Direction</label>
-                        <select id="tnx_manual_direction" class="form-select" t-custom-model="this.state.direction">
-                            <option value="outgoing">Outgoing</option>
-                            <option value="incoming">Incoming</option>
+                        <select id="tnx_manual_direction" class="form-select" t-on-change="ev => this.state.direction = ev.target.value">
+                            <option value="outgoing" t-att-selected="this.state.direction === 'outgoing'">Outgoing</option>
+                            <option value="incoming" t-att-selected="this.state.direction === 'incoming'">Incoming</option>
                         </select>
                     </div>
                     <div class="col-sm-4">
                         <label class="form-label" for="tnx_manual_result">Result</label>
-                        <select id="tnx_manual_result" class="form-select" t-custom-model="this.state.result">
-                            <option value="completed">Completed</option>
-                            <option value="busy">Busy</option>
-                            <option value="no-answer">No answer</option>
+                        <select id="tnx_manual_result" class="form-select" t-on-change="ev => this.state.result = ev.target.value">
+                            <option value="completed" t-att-selected="this.state.result === 'completed'">Completed</option>
+                            <option value="busy" t-att-selected="this.state.result === 'busy'">Busy</option>
+                            <option value="no-answer" t-att-selected="this.state.result === 'no-answer'">No answer</option>
                         </select>
                     </div>
                     <div t-if="this.state.result === 'completed'" class="col-sm-4">
                         <label class="form-label" for="tnx_manual_duration">Duration in seconds</label>
                         <input type="number" id="tnx_manual_duration" min="0" max="86400" class="form-control"
-                               t-custom-model="this.state.seconds" required="required"/>
+                               t-att-value="this.state.seconds" t-on-input="ev => this.state.seconds = ev.target.value" required="required"/>
                     </div>
                 </div>
                 <label class="form-label mt-3" for="tnx_manual_summary">Summary</label>
                 <textarea id="tnx_manual_summary" rows="4" class="form-control mb-3" required="required"
-                          t-custom-model="this.state.summary" maxlength="5000"/>
+                          t-att-value="this.state.summary" t-on-input="ev => this.state.summary = ev.target.value" maxlength="5000"/>
                 <button class="btn btn-primary" type="submit" t-att-disabled="this.state.pending">Save call</button>
                 <button class="btn btn-link" type="button" t-on-click="this.props.close">Cancel</button>
             </form>
@@ -53,8 +53,8 @@
                 <section class="o_tnx_agenda_window">
                     <aside>
                         <div class="p-3 border-bottom">
-                            <input type="search" class="form-control mb-3" aria-label="Search calls" t-custom-model="this.state.query"
-                                   t-on-input="this.search" maxlength="120" placeholder="Search activities, contacts or numbers"/>
+                            <input type="search" class="form-control mb-3" aria-label="Search calls" t-att-value="this.state.query" t-on-input="ev => { this.state.query = ev.target.value; this.search(ev) }"
+                                   maxlength="120" placeholder="Search activities, contacts or numbers"/>
                             <div class="d-flex flex-wrap gap-1">
                                 <button t-foreach="this.periods" t-as="p" t-key="p[0]"
                                         t-attf-class="btn btn-sm {{this.state.period === p[0] ? 'btn-primary' : 'btn-light'}}"
@@ -107,8 +107,8 @@
                                 <span t-else="">Check the phone number on the source record.</span>
                             </div>
                             <t t-if="row.number and this.state.methods.length">
-                                <select class="form-select w-auto" aria-label="Calling device" t-custom-model="this.state.method">
-                                    <option t-foreach="this.state.methods" t-as="method" t-key="method.id" t-att-value="method.id" t-out="method.name"/>
+                                <select class="form-select w-auto" aria-label="Calling device" t-on-change="ev => this.state.method = ev.target.value">
+                                    <option t-foreach="this.state.methods" t-as="method" t-key="method.id" t-att-value="method.id" t-att-selected="this.state.method === method.id" t-out="method.name"/>
                                 </select>
                                 <button class="btn btn-primary" t-on-click="() => this.change('call')"
                                         t-att-disabled="this.state.pending or this.state.loading or this.state.waiting">
@@ -136,7 +136,7 @@
                         </div>
                         <div class="d-flex gap-2 align-items-center flex-wrap my-3">
                             <label for="tnx_due_date" class="me-1">Due date</label>
-                            <input type="date" id="tnx_due_date" class="form-control w-auto" t-custom-model="edit.date"/>
+                            <input type="date" id="tnx_due_date" class="form-control w-auto" t-att-value="edit.date" t-on-input="ev => edit.date = ev.target.value"/>
                             <button class="btn btn-secondary" t-att-disabled="this.state.pending or !edit.date or row.date === edit.date"
                                     t-on-click="() => this.change('reschedule')">Reschedule</button>
                         </div>
@@ -146,16 +146,16 @@
                                 <button t-if="row.call and row.call.summary" type="button" class="btn btn-link btn-sm"
                                         t-on-click="this.useSummary">Use call summary</button>
                             </div>
-                            <textarea id="tnx_activity_result" rows="4" class="form-control" t-custom-model="edit.result" maxlength="5000"
+                            <textarea id="tnx_activity_result" rows="4" class="form-control" t-att-value="edit.result" t-on-input="ev => edit.result = ev.target.value" maxlength="5000"
                                       required="required" placeholder="What did you agree on?"/>
                             <div t-if="row.can_follow" class="form-check my-3">
-                                <input type="checkbox" class="form-check-input" id="tnx_followup" t-custom-model="edit.follow"/>
+                                <input type="checkbox" class="form-check-input" id="tnx_followup" t-att-checked="edit.follow" t-on-change="ev => edit.follow = ev.target.checked"/>
                                 <label for="tnx_followup" class="form-check-label">Add a follow-up To Do for me</label>
                             </div>
                             <div class="d-flex flex-wrap gap-2 mb-3" t-if="edit.follow and row.can_follow">
                                 <input type="text" class="form-control flex-grow-1" aria-label="Follow-up title" required="required"
-                                       maxlength="200" t-custom-model="edit.task" placeholder="Next step"/>
-                                <input type="date" class="form-control w-auto" aria-label="Follow-up due date" required="required" t-custom-model="edit.deadline"/>
+                                       maxlength="200" t-att-value="edit.task" t-on-input="ev => edit.task = ev.target.value" placeholder="Next step"/>
+                                <input type="date" class="form-control w-auto" aria-label="Follow-up due date" required="required" t-att-value="edit.deadline" t-on-input="ev => edit.deadline = ev.target.value"/>
                             </div>
                             <button type="submit" class="btn btn-primary mt-2"
                                     t-att-disabled="this.state.pending or this.state.loading or !edit.result.trim()">Complete activity</button>

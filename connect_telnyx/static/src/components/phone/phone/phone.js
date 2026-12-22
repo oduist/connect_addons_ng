@@ -28,7 +28,7 @@ import {useDebounced} from "@web/core/utils/timing"
 import {user} from "@web/core/user"
 import {session as odooSession} from "@web/session"
 import {_t} from "@web/core/l10n/translation"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 const uid = user.userId
 
@@ -194,7 +194,7 @@ export class Phone extends Component {
         this.orm = useService('orm')
         this.dialog = useService('dialog')
         this.choosingDevice = false
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.notification = usePlugin(NotificationPlugin)
         const notices = usePlugin(BusPlugin)
         const refreshAssistance = () => {

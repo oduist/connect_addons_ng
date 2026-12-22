@@ -32,9 +32,9 @@
                     <label class="d-flex flex-wrap gap-2 align-items-center mb-3"
                            t-if="card.verifyDocuments and !this.state.check and card.verifyChannels?.length">
                         <span>Verification code by</span>
-                        <select t-custom-model="this.state.channel" class="form-select w-auto" t-att-disabled="this.state.working or card.verifyChannels.length === 1">
+                        <select t-on-change="ev => this.state.channel = ev.target.value" class="form-select w-auto" t-att-disabled="this.state.working or card.verifyChannels.length === 1">
                             <option t-foreach="card.verifyChannels" t-as="channel" t-key="channel"
-                                    t-att-value="channel" t-out="this.channelNames[channel]"/>
+                                    t-att-value="channel" t-att-selected="this.state.channel === channel" t-out="this.channelNames[channel]"/>
                         </select>
                     </label>
                     <div t-if="this.state.check" class="border rounded p-3" role="status">

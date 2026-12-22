@@ -6,7 +6,7 @@ import { usePlugin } from "@odoo/owl";
 import {patch} from "@web/core/utils/patch"
 import {PhoneField} from "@web/views/fields/phone/phone_field"
 import {useService} from "@web/core/utils/hooks"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 patch(PhoneField.prototype, {
 
@@ -27,7 +27,7 @@ patch(PhoneField.prototype, {
 
     setup() {
         super.setup()
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.telnyxOrm = useService("orm")
         this.telnyxDialog = useService("dialog")
     },

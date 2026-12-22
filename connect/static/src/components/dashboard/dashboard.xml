@@ -34,8 +34,8 @@
                     </button>
                 </header>
                 <form class="cd_panel cd_filters" t-if="this.state.expanded" t-on-submit.prevent="() => this.preset(0)">
-                    <label>From<input type="date" class="form-control" t-custom-model="this.state.start"/></label>
-                    <label>Through<input type="date" class="form-control" t-custom-model="this.state.end"/></label>
+                    <label>From<input type="date" class="form-control" t-att-value="this.state.start" t-on-input="ev => this.state.start = ev.target.value"/></label>
+                    <label>Through<input type="date" class="form-control" t-att-value="this.state.end" t-on-input="ev => this.state.end = ev.target.value"/></label>
                     <button type="submit" class="btn btn-secondary">Apply dates</button>
                     <label>Direction
                         <select aria-label="Direction" class="form-select" t-on-change="e => this.input('direction', e.target.value)">

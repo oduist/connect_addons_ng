@@ -4,7 +4,7 @@ import { Component, onWillStart, proxy, usePlugin, useProps } from "@odoo/owl";
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 export class NumberCatalog extends Component {
     static template = "connect_telnyx.NumberCatalog"
@@ -12,7 +12,7 @@ export class NumberCatalog extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.state = proxy({
             info: null, country: "", kind: "local", area: "", starts: "", ends: "", consecutive: "1",
             voice: true, sms: false, reservable: false, offers: [], cart: [], searched: false,

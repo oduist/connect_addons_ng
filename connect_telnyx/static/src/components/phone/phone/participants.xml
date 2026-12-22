@@ -36,7 +36,7 @@
                         <label for="tnx_guest_phone" class="form-label fw-bold">Invite a guest</label>
                         <div class="input-group">
                             <input id="tnx_guest_phone" type="tel" class="form-control" autocomplete="off"
-                                   t-custom-model="this.state.number" placeholder="+ and country code" t-att-disabled="this.state.busy"/>
+                                   t-att-value="this.state.number" t-on-input="ev => this.state.number = ev.target.value" placeholder="+ and country code" t-att-disabled="this.state.busy"/>
                             <button type="button" class="btn btn-primary" t-on-click="this.review"
                                     t-att-disabled="this.state.busy or !this.state.number">Invite</button>
                         </div>

@@ -31,7 +31,7 @@
                 </article>
                 <div t-if="thread.signature" class="mt-3">
                     <label class="fw-bold" for="tnx_order_reply">Reply to Telnyx</label>
-                    <textarea id="tnx_order_reply" class="form-control my-2" t-custom-model="this.state.body" rows="3"
+                    <textarea id="tnx_order_reply" class="form-control my-2" t-att-value="this.state.body" t-on-input="ev => this.state.body = ev.target.value" rows="3"
                               maxlength="500" t-att-disabled="this.state.busy"
                               placeholder="Leave out personal details and document contents."/>
                     <div class="d-flex gap-2 align-items-center flex-wrap">

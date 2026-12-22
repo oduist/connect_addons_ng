@@ -5,7 +5,7 @@ import { Component, onMounted, onWillDestroy, proxy, useListener, usePlugin, use
 import {registry} from "@web/core/registry"
 import {useService} from "@web/core/utils/hooks"
 import {_t} from "@web/core/l10n/translation"
-import { ActionManagerPlugin } from "@web/webclient/actions/action_plugin";
+import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 
 const MODEL = "connect.telnyx.supervision"
 const SIGNAL = "connect_telnyx.supervision"
@@ -16,7 +16,7 @@ export class Supervision extends Component {
 
     setup() {
         this.orm = useService("orm")
-        this.action = usePlugin(ActionManagerPlugin)
+        this.action = usePlugin(ActionPlugin)
         this.state = proxy({board: null, busy: false, error: "", notice: ""})
         this.modes = [
             {id: "monitor", label: _t("Listen"), purpose: _t("Hear the conversation with your microphone muted.")},
