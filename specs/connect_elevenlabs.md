@@ -277,9 +277,14 @@ opt-in. Authenticated trunks retain their provider-side configuration.
 The Twilio bridge defaults
 to the existing SIP route and accepts opt-in register-call TwiML only for
 a known channel. Browser chat sessions bind the agent and conversation to
-an authenticated Odoo session. For voice, Odoo returns only a short-lived
-ElevenLabs WSS URL and formats. Web Audio handles PCM or G.711 and playback
-interruptions in the client. No permanent API key reaches JavaScript.
+an authenticated Odoo session. For voice, Odoo validates the signed WSS
+endpoint, token and agent before returning the URL, formats and neutral
+prompt variables. Browser sessions carry no customer or phone-leg IDs.
+Wait for negotiated input and output metadata before transmitting 20 ms
+frames. Web Audio handles signed little-endian PCM or G.711 µ-law at
+8 kHz, interruptions and transcript corrections. No permanent API key
+reaches JavaScript. Run `node --test connect_elevenlabs/tests/audio.test.mjs`
+for deterministic tests without microphone access.
 
 The admin-only connect.elevenlabs_campaign model uses company-scoped
 recipients and opt-in fields on res.partner. Review, queue and dispatch

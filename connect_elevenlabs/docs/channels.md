@@ -21,7 +21,11 @@ Use **Open session** for a text conversation or a microphone session.
 Starting a session uses ElevenLabs credits and may execute the agent's
 published webhook tools. Use test data and a dedicated agent. A voice
 session requires HTTPS, microphone permission and WebSocket access.
-Mute or end it with the controls in the session header. If delivery is
+Wait for **Microphone on** before speaking. The browser waits for the
+agent's audio settings before sending audio. If you interrupt a reply,
+the transcript reflects the corrected response when ElevenLabs supplies it.
+Browser sessions have no verified phone customer, order or ticket context.
+Mute or end the session with the controls in the session header. If delivery is
 uncertain, check the conversation before sending again.
 
 ## Before contacting a customer

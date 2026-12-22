@@ -5,12 +5,13 @@
 class ConversationInput extends AudioWorkletProcessor {
     constructor() {
         super();
-        this.frame = new Float32Array(Math.round(sampleRate / 20));
+        // Each negotiated rate has an integral number of samples in 20 ms.
+        this.frame = new Float32Array(Math.round(sampleRate / 50));
         this.index = 0;
     }
 
     process(inputs) {
-        const input = inputs[0][0];
+        const input = inputs[0]?.[0];
         if (input) {
             for (const sample of input) {
                 this.frame[this.index++] = sample;

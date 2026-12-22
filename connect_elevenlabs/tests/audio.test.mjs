@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+
+import { correctResponse, decodeFrame, encodeFrame, parseFormat } from "../static/src/session/audio.js";
+
+
+test("the microphone worklet keeps partial blocks and emits exact 20 ms frames", () => {
+    const source = readFileSync(new URL("../static/src/session/worklet.js", import.meta.url), "utf8");
+    for (const sampleRate of [44100, 48000]) {
+        const frames = [];
+        let processor;
+        runInNewContext(source, {
+            sampleRate,
+            registerProcessor: (name, constructor) => {
+                assert.equal(name, "connect-elevenlabs-input");
+                processor = new constructor();
+            },
+            AudioWorkletProcessor: class {
+                port = { postMessage: data => frames.push(Array.from(data)) };
+            },
+        });
+        assert.ok(processor.process([]));
+        for (let index = 0; index < sampleRate; index += 128) {
+            const samples = Float32Array.from({ length: Math.min(128, sampleRate - index) }, (_, i) => index + i);
+            assert.ok(processor.process([[samples]]));
+        }
+        assert.equal(frames.length, 50);
+        assert.equal(frames[0].length, sampleRate / 50);
+        assert.deepEqual(frames.flat(), Array.from({ length: sampleRate }, (_, i) => i));
+    }
+});
+
+test("negotiated PCM rates keep duration and sample order", () => {
+    for (const source of [44100, 48000]) {
+        const microphone = Float32Array.from({ length: source / 50 },
+            (_, i) => Math.sin(2 * Math.PI * 200 * i / source) * 0.6);
+        for (const rate of [8000, 16000, 22050, 24000, 44100, 48000]) {
+            const format = parseFormat("pcm_" + rate);
+            const decoded = decodeFrame(encodeFrame(microphone, source, format), format);
+            assert.equal(decoded.length, rate / 50);
+            for (let i = 0; i < decoded.length; i++) {
+                const expected = Math.sin(2 * Math.PI * 200 * i / rate) * 0.6;
+                assert.ok(Math.abs(decoded[i] - expected) < 0.05);
+            }
+        }
+    }
+});
+
+test("G.711 mu-law and PCM silence, clipping and byte order", () => {
+    const law = parseFormat("ulaw_8000");
+    const pcm = parseFormat("pcm_8000");
+    const samples = new Float32Array([-2, 0, 2]);
+    assert.deepEqual([...Buffer.from(encodeFrame(samples, 8000, law), "base64")], [0, 255, 128]);
+    assert.deepEqual([...decodeFrame("AP+A", law)], [-32124 / 32768, 0, 32124 / 32768]);
+    assert.deepEqual([...Buffer.from(encodeFrame(samples, 8000, pcm), "base64")], [1, 128, 0, 0, 255, 127]);
+    assert.throws(() => decodeFrame("AA==", pcm), /Truncated PCM/);
+    for (const invalid of ["pcm_1000", "mp3_44100_128", "ulaw_16000", "pcm_16000_extra"]) {
+        assert.throws(() => parseFormat(invalid));
+    }
+});
+
+test("an interruption corrects only the last matching agent response", () => {
+    const turns = [
+        { role: "agent", text: "Hello there" },
+        { role: "agent", text: "Hello there" },
+        { role: "user", text: "Hello there" },
+    ];
+    correctResponse(turns, { original_agent_response: "Hello there", corrected_agent_response: "Hello" });
+    correctResponse(turns, { original_agent_response: "Missing", corrected_agent_response: "Other" });
+    assert.deepEqual(turns.map(turn => turn.text), ["Hello there", "Hello", "Hello there"]);
+});

@@ -232,7 +232,14 @@ class TestOutbound(TransactionCase):
     def test_voice_returns_only_signed_provider_link(self):
         url = 'wss://api.elevenlabs.io/v1/convai/conversation?token=short'
         self.client.request.return_value = {'signed_url': url, 'private': 'server-only'}
-        self.assertEqual(self.agent.session_voice(), {'url': url, 'input': 'ulaw_8000', 'output': 'ulaw_8000'})
-        self.client.request.return_value = {'signed_url': url.replace('api.elevenlabs.io', 'invalid.example')}
-        with self.assertRaises(ValidationError):
-            self.agent.session_voice()
+        connection = self.agent.session_voice()
+        variables = connection.pop('variables')
+        self.assertEqual(connection, {'url': url, 'input': 'ulaw_8000', 'output': 'ulaw_8000'})
+        self.assertFalse(variables['partner_id'])
+        self.assertFalse(variables['sip_connect_channel_sid'])
+        self.assertFalse(variables['sip_connect_call_ref'])
+        for invalid in (url.replace('api.elevenlabs.io', 'invalid.example'), url.split('?')[0],
+                        url + '&agent_id=another', url + '&token=two', url.replace('wss://', 'wss://user@')):
+            self.client.request.return_value = {'signed_url': invalid}
+            with self.assertRaises(ValidationError):
+                self.agent.session_voice()

@@ -1,4 +1,4 @@
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from odoo import fields, models
 from odoo.exceptions import AccessError, ValidationError
@@ -84,6 +84,18 @@ class AgentChannels(models.Model):
         return {'type': 'ir.actions.client', 'tag': 'connect_elevenlabs.session', 'name': self.name,
                 'params': {'agent': self.id, 'name': self.name, 'textOnly': self.text_only}}
 
+    @staticmethod
+    def _session_variables():
+        # A browser session has no phone leg. Fill the built-in prompt
+        # variables without granting access to a customer or the directory.
+        return {
+            'previous_topics': '', 'previous_conversation_id': '', 'available_extensions': '',
+            'users_directory': '', 'greeting': 'Dear customer', 'existing_partner': 'No',
+            'partner_name': 'Not registered', 'partner_id': '', 'partner_phone': '', 'partner_tz': '',
+            'caller_number': '', 'called_number': '', 'call_id': '', 'channel_sid': '',
+            'sip_connect_call_ref': '', 'sip_connect_channel_sid': '',
+        }
+
     def session_voice(self):
         client = self._channel_client()
         if self.text_only:
@@ -92,15 +104,24 @@ class AgentChannels(models.Model):
             'agent_id': self.agent_uid, 'branch_id': self.branch_id or None,
             'environment': self.session_environment or None,
         })['signed_url']
-        parsed = urlsplit(link)
-        if (parsed.scheme != 'wss' or not parsed.hostname or not parsed.hostname.endswith('.elevenlabs.io')
-                or parsed.username or parsed.path != '/v1/convai/conversation'):
+        try:
+            parsed = urlsplit(link)
+            query = parse_qs(parsed.query)
+            valid = (parsed.scheme == 'wss' and parsed.hostname and parsed.hostname.endswith('.elevenlabs.io')
+                     and parsed.username is None and parsed.port in (None, 443) and not parsed.fragment
+                     and parsed.path == '/v1/convai/conversation' and len(query.get('token', [])) == 1
+                     and query.get('agent_id', [self.agent_uid]) == [self.agent_uid])
+        except (ValueError, TypeError):
+            valid = False
+        if not valid:
             raise ValidationError('Invalid ElevenLabs conversation endpoint.')
-        return {'url': link, 'input': self.user_input_audio_format, 'output': self.output_audio_format}
+        return {'url': link, 'input': self.user_input_audio_format, 'output': self.output_audio_format,
+                'variables': self._session_variables()}
 
     def session_chat(self):
         client = self._channel_client()
-        body = {'agent': {'type': 'persisted', 'agent_id': self.agent_uid}}
+        body = {'agent': {'type': 'persisted', 'agent_id': self.agent_uid},
+                'dynamic_variables': self._session_variables()}
         if self.branch_id:
             body['agent']['branch_id'] = self.branch_id
         if uid := self._chat_user_id():

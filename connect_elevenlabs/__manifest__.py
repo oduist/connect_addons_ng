@@ -57,6 +57,7 @@
     'images': ['static/description/icon.png'],
     'assets': {
         'web.assets_backend': [
+            'connect_elevenlabs/static/src/session/audio.js',
             'connect_elevenlabs/static/src/session/session.js',
             'connect_elevenlabs/static/src/session/session.xml',
             'connect_elevenlabs/static/src/session/session.scss',
