@@ -90,9 +90,12 @@ class TestContract(TransactionCase):
                     httpx, 'stream', return_value=nullcontext(httpx.Response(204))) as request:
                 result = Client('test').request(operation, required(spec.get('path_params', {})),
                                                 required(spec.get('query_params', {})),
+                                                body=required(spec['body'][0]) if spec.get('required') else None,
                                                 headers=required(spec.get('header_params', {})))
                 self.assertEqual(result, {})
                 request.assert_called_once()
+                if spec.get('required'):
+                    self.assertEqual(request.call_args.kwargs['json'], {'email': 'x'})
 
     def test_only_instrumental_hold_music_and_no_creative_endpoints(self):
         body = {'prompt': 'Calm piano', 'force_instrumental': True, 'model_id': 'music_v2', 'music_length_ms': 30000}
