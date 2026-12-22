@@ -23,7 +23,7 @@ class TestVoiceRouting(TwilioTestCommon):
         cls.domain = cls.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
             'friendly_name': 'Voice test', 'subdomain': 'voicetest'})
         cls.agent = cls._create_connect_user(
-            'tw_salesperson', username='voiceagent', domain=cls.domain.id, sip_enabled=True,
+            'tw_salesperson', username='twvoiceagenttest', domain=cls.domain.id, sip_enabled=True,
             client_enabled=True, sip_priority='1', client_priority='2', originate_provider='twilio')
         cls.env['connect.twilio.outgoing_callerid'].with_context(skip_validation=True).create({
             'friendly_name': 'Office', 'number': '+12025550129',

@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 from odoo import fields
 from odoo.exceptions import AccessError, UserError
@@ -10,9 +11,10 @@ from odoo.tests import new_test_user, tagged
 
 from .common import TwilioTestCommon
 
-ACCOUNT = 'AC' + 'a' * 32
-ROOT = 'CA' + '1' * 32
-CHILD = 'CA' + '2' * 32
+# A test run on a configured database must not reconcile its existing calls.
+ACCOUNT = 'AC' + uuid4().hex
+ROOT = 'CA' + uuid4().hex
+CHILD = 'CA' + uuid4().hex
 
 
 def snapshot(status, sid=ROOT, parent=None, **extra):

@@ -46,7 +46,13 @@ class TestTwilioSmsComposer(TwilioTestCommon):
                                         'account_sid': 'test-account', 'to_number': self.contact.phone,
                                         'body': 'Try again'})
         self.assertEqual(receipt.direction, 'outgoing')
+        settings = self.env['connect.settings'].sudo()
         with patch.object(type(self.messages), 'send') as send:
+            settings.set_param('account_sid', 'different-account')
+            with self.assertRaisesRegex(ValidationError, 'original Twilio account'):
+                receipt.action_retry()
+            send.assert_not_called()
+            settings.set_param('account_sid', receipt.account_sid)
             receipt.action_retry()
             send.assert_called_once()
             self.assertEqual(send.call_args.kwargs['outgoing_callerid'], self.number.phone_number)
