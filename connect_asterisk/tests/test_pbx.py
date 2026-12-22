@@ -167,3 +167,24 @@ class TestOduistPBX(AsteriskTestCommon):
         self.assertEqual(original.status, 'completed')
         self.assertEqual(original.duration, 6)
         self.assertEqual(len(original.channels), 2)
+
+    def test_attended_transfer_keeps_call_active(self):
+        self.settings.asterisk_managed = True
+        first = self._ami_event('Newchannel', 'origin', exten='102', event_time=1700000000)
+        second = self._ami_event('Newchannel', 'desk', channel='PJSIP/102-0002',
+                                 linkedid='origin', exten='102')
+        third = self._ami_event('Newchannel', 'consult', channel='PJSIP/provider-3-0003',
+                                linkedid='origin', exten='s')
+        for leg, start in [(first, 1), (second, 1), (third, 5)]:
+            self.Channel._on_ami_new_channel(leg)
+            self.Channel._on_ami_new_state(dict(leg, ChannelStateDesc='Up', EventTime=1700000000 + start))
+        root = self.Channel._asterisk_get('origin')
+        self.Channel._on_ami_hangup(dict(first, Cause='16', EventTime=1700000007))
+        self.assertTrue(root.asterisk_transferred_at)
+        self.assertEqual(root.call.status, 'in-progress')
+        self.Channel._on_ami_hangup(dict(second, Cause='16', EventTime=1700000021))
+        self.assertEqual(root.call.status, 'in-progress')
+        self.Channel._on_ami_hangup(dict(third, Cause='16', EventTime=1700000021))
+        self.assertEqual(len(root.call.channels), 3)
+        self.assertEqual(root.call.status, 'completed')
+        self.assertEqual(root.call.duration, 20)

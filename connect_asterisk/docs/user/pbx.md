@@ -20,4 +20,6 @@ changes take effect after the administrator publishes the configuration.
 Open **Voicemail** to download your messages. A message can arrive after
 the call appears in the journal. **Connect → Calls** shows the call and
 any conversation recording. The channel details show the route and queue
-waiting time for calls handled by Oduist PBX.
+waiting time for calls handled by Oduist PBX. When you leave a consultation
+and the other two people continue talking, the call stays active until
+they disconnect. The first channel shows the time of the transfer.

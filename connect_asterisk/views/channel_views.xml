@@ -8,6 +8,7 @@
             <field name="parent_sid" position="after">
                 <field name="asterisk_channel"/>
                 <field name="asterisk_answered"/>
+                <field name="asterisk_transferred_at" invisible="not asterisk_transferred_at"/>
                 <field name="asterisk_recording_file"/>
                 <field name="asterisk_route" invisible="not asterisk_route"/>
                 <field name="asterisk_queue_result" invisible="not asterisk_queue_result"/>

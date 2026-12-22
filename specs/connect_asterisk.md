@@ -83,6 +83,9 @@ endpoint. External agents keep their existing contract.
    The managed agent also sends Pickup. TargetLinkedid connects the picking
    employee to the original call, suppressing the standalone *8 attempt.
    The first answered child leg determines talk time after an IVR or queue.
+   If a transferor leaves two active child legs, asterisk_transferred_at
+   captures that time and the root remains the duration anchor until the
+   last child hangs up.
    An IVR answer alone does not count as a conversation. A missed call can
    have a private message uploaded by PUT **/asterisk/webhook/voicemail/<owner>-<sid>.wav**.
    MixMonitor uploads bridged audio through the existing recording endpoint.

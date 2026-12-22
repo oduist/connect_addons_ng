@@ -37,6 +37,7 @@ def _event_time(event):
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
+    asterisk_transferred_at = fields.Datetime(readonly=True, string='Transferred At')
     asterisk_route = fields.Char(readonly=True, string='PBX Route')
     asterisk_queue_result = fields.Char(readonly=True, string='Queue Result')
     asterisk_queue_at = fields.Datetime(readonly=True, string='Entered Queue')
@@ -274,6 +275,14 @@ class Channel(models.Model):
             duration = max(duration, 0)
         else:
             duration = 0
+        if (not channel.parent_channel and answered
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')
+                and len(channel.call.channels.filtered(
+                    lambda ch: ch.parent_channel == channel and ch.status == 'in-progress')) >= 2):
+            # The transferor left. The two other parties are still connected.
+            if not channel.asterisk_transferred_at:
+                channel.asterisk_transferred_at = _event_time(event)
+            return channel.id
         unanswered_route = False
         if channel.asterisk_route and not channel.parent_channel:
             # Answer() at an IVR or a queue is not an employee answer.
@@ -305,6 +314,16 @@ class Channel(models.Model):
                 str(event.get('Cause', '')), 'failed')
         params = channel._asterisk_update_params(status, duration=duration)
         channel = self.process_channel_event(params)
+        parent = channel.sudo().parent_channel
+        if (parent and parent.asterisk_transferred_at and parent.status not in CALL_END_STATUSES
+                and not parent.call.channels.filtered(
+                    lambda ch: ch.parent_channel == parent and ch.status not in CALL_END_STATUSES)):
+            # Finalize the duration anchor before the core registers the last leg.
+            answers = parent.call.channels.filtered(
+                lambda ch: ch.parent_channel == parent and ch.asterisk_answered)
+            start = min(answers.mapped('asterisk_answered')) if answers else parent.asterisk_transferred_at
+            elapsed = max(0, int((_event_time(event) - start).total_seconds()))
+            self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
         return channel.id
