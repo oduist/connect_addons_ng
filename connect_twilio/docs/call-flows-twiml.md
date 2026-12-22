@@ -82,7 +82,7 @@ URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
    With automatic sync and an account configured,
    creating an app publishes it. Managed app names and publication options
    sync on edit. Changes to the local template or description require no
-   API call. The full account sync publishes managed apps explicitly.
+   API call. Account preview and import leave all applications unchanged.
 5. SMS routing, caller name lookup and public application connections
    stay unchanged unless you select them. Caller lookup can incur fees.
    Turning off **Route messages through Connect** leaves the current

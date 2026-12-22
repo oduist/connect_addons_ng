@@ -30,9 +30,9 @@ class TestWhatsappOriginate(TwilioTestCommon):
         cls.caller = cls.pbx_user.user
         cls.env['connect.whatsapp_sender'].sudo().create({
             'number': '+19990001111', 'status': 'ONLINE'})
-        # No outgoing_callerid fixture: creating a default one requires a
-        # validated number. What matters here is only that the outer leg's
-        # From is never the whatsapp: identity, whatever it falls back to.
+        cls.voice_id = cls.env['connect.twilio.outgoing_callerid'].create({
+            'friendly_name': 'Voice', 'number': '+12025550180', 'callerid_type': 'number',
+            'twilio_account_sid': 'ACtest', 'is_default': True})
         cls.settings = cls.env['connect.settings'].sudo()
 
         cls.settings.set_param('account_sid', 'ACtest')
@@ -67,6 +67,7 @@ class TestWhatsappOriginate(TwilioTestCommon):
 
     def test_whatsapp_leg_keeps_a_voice_caller_id(self):
         kwargs = self._originate('+37360681783', True)
+        self.assertEqual(kwargs['from_'], self.voice_id.number)
         self.assertFalse(
             str(kwargs['from_']).startswith('whatsapp:'),
             'the voice leg to the agent must not carry a whatsapp: From')
@@ -84,6 +85,14 @@ class TestWhatsappOriginate(TwilioTestCommon):
         kwargs = self._originate('+37360681783', False)
         self.assertFalse(str(kwargs['from_']).startswith('whatsapp:'))
         self.assertNotIn('<WhatsApp', kwargs['twiml'])
+        self.assertEqual(kwargs['from_'], self.voice_id.number)
+
+    def test_foreign_voice_id_cannot_start_a_phone_call(self):
+        self.voice_id.twilio_account_sid = 'ACother'
+        fake = MagicMock()
+        with patch.object(type(self.settings), 'get_client', return_value=fake), self.assertRaises(ValidationError):
+            self.settings.with_user(self.caller).originate_call('+12025550111')
+        fake.calls.create.assert_not_called()
 
     # --- the ledger has to know it was WhatsApp ---
     # Nothing on the outer leg says so: its From is a plain voice caller
