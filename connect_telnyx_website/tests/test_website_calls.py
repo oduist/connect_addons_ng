@@ -17,7 +17,6 @@ from odoo.addons.connect_telnyx.tests.common import TelnyxTestCommon
 from ..models.session import VISITOR
 
 
-PHONE = '+12025550129'
 ACCOUNT = 'guest-account'
 CONNECTION = '451230000'
 TICKET = 'c' * 48
@@ -44,8 +43,12 @@ def configure(env, public_key):
     numbers.with_context(active_test=False).search([('website_ids', 'in', site.ids)]).write({
         'website_ids': [(3, site.id)]})
     flow = env['connect.telnyx.callflow'].create({'name': 'Visitors'})
+    # A configured demo site can already use one of the fictional 555 numbers.
+    candidates = [f'+120255501{index:02d}' for index in range(29, 100)]
+    used = set(numbers.search([('phone_number', 'in', candidates)]).mapped('phone_number'))
+    phone = next(n for n in candidates if n not in used)
     number = numbers.create({
-        'phone_number': PHONE, 'sid': 'did-visitor', 'destination': 'callflow',
+        'phone_number': phone, 'sid': 'did-visitor', 'destination': 'callflow',
         'callflow': flow.id, 'routing_company_id': site.company_id.id, 'website_ids': [(4, site.id)]})
     return settings, site, number
 
@@ -89,6 +92,11 @@ class TestWebsiteCalls(TelnyxTestCommon):
             self.assertTrue(self.sessions._reserve(self.site, self.number, str(index), 'address', str(index)))
         self.assertFalse(self.sessions._reserve(self.site, self.number, 'another', 'address', 'other'))
 
+    def test_ambiguous_inbound_number_is_not_published(self):
+        self.number.copy({'phone_number': self.number.phone_number, 'sid': 'ambiguous-did'})
+        self.assertFalse(self.site._telnyx_route())
+        self.assertEqual(self.sessions._open(self.site, 'browser', 'address'), {'error': 'unavailable'})
+
     def test_fail_closed_before_provisioning(self):
         safe = {'id': CONNECTION, 'active': True, 'sip_uri_calling_preference': 'unrestricted',
                 'outbound': {'call_parking_enabled': True}}
@@ -128,7 +136,7 @@ class TestWebsiteCalls(TelnyxTestCommon):
             self.assertEqual(self.guest._invite(), {'error': 'expired'})
             api.assert_called_once()
             payload = api.call_args.kwargs['payload']
-            self.assertEqual(payload['From'], PHONE)
+            self.assertEqual(payload['From'], self.number.phone_number)
             self.assertEqual(payload['To'], GUEST + '?X-Connect-Website=' + result['invite'])
             self.assertEqual(payload['Url'], 'https://odoo.example.test/telnyx/webhook/website/voice')
             self.assertEqual(self.guest.sid, 'v3:guest')
@@ -153,12 +161,13 @@ class TestWebsiteCallHTTP(HttpCase):
         cls.guest = cls.env['connect.telnyx.website.session']._reserve(
             cls.site, cls.number, 'browser', 'address', TICKET)
         cls.guest.write({'connection': CONNECTION, 'sip_username': 'guest-A', 'started': True, 'sid': 'v3:guest'})
+        cls.phone = cls.number.phone_number
         cls.params = {'AccountSid': ACCOUNT, 'CallSid': cls.guest.sid, 'Direction': 'outbound-api',
-                      'CallStatus': 'in-progress', 'From': PHONE, 'To': GUEST}
+                      'CallStatus': 'in-progress', 'From': cls.phone, 'To': GUEST}
 
     def test_public_page_session_and_invitation(self):
         page = self.url_open('/contactus')
-        self.assertIn('data-number="' + PHONE + '"', page.text)
+        self.assertIn('data-number="' + self.phone + '"', page.text)
         csrf = re.search(r"""csrf_token:\s*['"]([^'"]+)""", page.text).group(1)
 
         def post(action, **data):
@@ -180,7 +189,7 @@ class TestWebsiteCallHTTP(HttpCase):
         with patch.object(type(self.settings), '_telnyx_api_request', side_effect=fake_telnyx) as api, \
                 patch.object(type(self.settings), 'get_telnyx_client') as client:
             client.return_value.telephony_credentials.create_token.return_value = 'browser-login'
-            self.assertEqual(post('session', number=PHONE).status_code, 400)
+            self.assertEqual(post('session', number=self.phone).status_code, 400)
             self.assertEqual(post('invite', ticket=TICKET).json(), {'error': 'expired'})
             api.assert_not_called()
             response = post('session')
@@ -188,7 +197,7 @@ class TestWebsiteCallHTTP(HttpCase):
             guest = response.json()
             self.assertEqual(set(guest), {'ticket', 'token'})
             self.assertEqual(guest['token'], 'browser-login')
-            self.assertEqual(post('invite', ticket=guest['ticket'], To=PHONE).status_code, 400)
+            self.assertEqual(post('invite', ticket=guest['ticket'], To=self.phone).status_code, 400)
             self.assertEqual(set(post('invite', ticket=guest['ticket']).json()), {'invite'})
             self.assertEqual(post('invite', ticket=guest['ticket']).json(), {'error': 'expired'})
             self.assertEqual(post('state', ticket=guest['ticket']).json(), {'state': 'connecting'})
@@ -218,7 +227,7 @@ class TestWebsiteCallHTTP(HttpCase):
         self.env.invalidate_all()
         call = self.guest.call_id
         self.assertTrue(self.guest.routed)
-        self.assertEqual((call.caller, call.called, call.direction), (VISITOR, PHONE, 'incoming'))
+        self.assertEqual((call.caller, call.called, call.direction), (VISITOR, self.phone, 'incoming'))
         self.assertEqual(call.routing_company_id, self.site.company_id)
         self.assertEqual(call.telnyx_website_id, self.site)
         self.assertFalse(call.partner)
@@ -273,7 +282,7 @@ class TestWebsiteCallHTTP(HttpCase):
             xml = ET.fromstring(self.hook('voice', self.params))
         dial = xml.find('Dial')
         self.assertIsNotNone(dial)
-        self.assertEqual(dial.get('callerId'), PHONE)
+        self.assertEqual(dial.get('callerId'), self.phone)
         self.assertEqual(dial.get('fromDisplayName'), VISITOR)
         self.assertIn('X-From=Website%20visitor', dial.find('Sip').text)
         self.env.invalidate_all()
@@ -289,8 +298,8 @@ class TestWebsiteCallHTTP(HttpCase):
         self.env.invalidate_all()
         self.assertEqual(self.guest._state(), {'state': 'active'})
         with patch.object(type(flow), '_finish_menu', return_value='<Response><Hangup/></Response>') as finish:
-            self.hook('', dict(self.params, Digits='9', Caller=PHONE),
+            self.hook('', dict(self.params, Digits='9', Caller=self.phone),
                       url=f'/telnyx/webhook/callflow/{flow.id}/gather?attempt={flow.gather_attempts}')
             finish.assert_called_once()
             routed = finish.call_args.args[0]
-            self.assertEqual((routed['From'], routed['Caller'], routed['To']), (VISITOR, VISITOR, PHONE))
+            self.assertEqual((routed['From'], routed['Caller'], routed['To']), (VISITOR, VISITOR, self.phone))
