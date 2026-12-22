@@ -23,6 +23,7 @@ export const phoneService = {
                 let bus = new EventBus()
                 registry.category("systray").add('phoneSysTray', {Component: PhoneSysTray, props: {bus}})
                 registry.category("main_components").add('mainPhone', {Component: Phone, props: {bus}})
+                return settings.originate ? bus : null
             }
         } else {
             console.log(`[Phone] Doesn't work on path: ${pathname}`)

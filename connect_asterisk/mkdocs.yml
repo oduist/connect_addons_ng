@@ -2,3 +2,4 @@
 site_name: Asterisk
 nav:
   - Asterisk Integration: admin/asterisk-setup.md
+  - Calling with Asterisk: user/phone.md

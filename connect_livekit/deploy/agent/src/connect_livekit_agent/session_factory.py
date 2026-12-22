@@ -68,7 +68,9 @@ def build_realtime_llm(config: dict, settings):
     kwargs = {"api_key": _key(config, "openai", settings.openai_api_key)}
     if config.get("voice"):
         kwargs["voice"] = config["voice"]
-    if config.get("llm_model"):
+    # The Odoo form defaults to a text model in pipeline mode. Leave the
+    # Realtime plugin's model default intact when only the mode changed.
+    if config.get("llm_model") and config["llm_model"] != "gpt-4o-mini":
         kwargs["model"] = config["llm_model"]
     return openai.realtime.RealtimeModel(**kwargs)
 

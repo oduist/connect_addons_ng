@@ -7,6 +7,8 @@
             <list>
                 <field name="name"/>
                 <field name="exten_number" string="Extension"/>
+                <field name="schedule_id" optional="hide"/>
+                <field name="published_version_id" optional="show" options="{'no_open': True}"/>
             </list>
         </field>
     </record>
@@ -16,11 +18,18 @@
         <field name="model">connect.telnyx.callflow</field>
         <field name="arch" type="xml">
             <form>
+                <header>
+                    <button name="action_open_designer" type="object" string="Flow Designer" class="btn-primary"/>
+                    <field name="published_version_id" readonly="1" invisible="not published_version_id" options="{'no_open': True}"/>
+                </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="create_extension" type="object"
                                 class="oe_stat_button" icon="fa-phone"
                                 string="Extension"/>
+                    </div>
+                    <div class="alert alert-info" role="status" groups="connect.group_admin" invisible="not published_version_id">
+                        A published diagram routes new calls. These settings run when a caller reaches Form settings.
                     </div>
                     <group>
                         <group string="General">
@@ -34,7 +43,35 @@
                         </group>
                         <group string="Voicemail">
                             <field name="voicemail_enabled"/>
-                            <field name="voicemail_prompt" invisible="not voicemail_enabled"/>
+                            <field name="mailbox_id" invisible="not voicemail_enabled" placeholder="Store on call"/>
+                            <field name="voicemail_prompt" invisible="not voicemail_enabled or mailbox_id" groups="connect.group_admin"/>
+                        </group>
+                    </group>
+                    <group string="Working Hours">
+                        <group>
+                            <field name="schedule_id" placeholder="Always open"/>
+                            <label for="month_from" string="Months" invisible="not schedule_id"/>
+                            <div class="o_row" invisible="not schedule_id">
+                                <field name="month_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="month_to" class="oe_inline"/>
+                            </div>
+                            <label for="day_from" string="Days of Month" invisible="not schedule_id"/>
+                            <div class="o_row" invisible="not schedule_id">
+                                <field name="day_from" class="oe_inline"/>
+                                <span>to</span>
+                                <field name="day_to" class="oe_inline"/>
+                            </div>
+                            <div colspan="2" class="text-muted" invisible="not schedule_id">
+                                Open during calendar hours within both ranges.
+                                Use 11 to 2 for November through February.
+                            </div>
+                        </group>
+                        <group string="When Closed" invisible="not schedule_id">
+                            <field name="closed_exten" domain="[('model', '!=', False)]"
+                                   placeholder="Play a message and hang up"/>
+                            <field name="closed_message" invisible="closed_exten"
+                                   placeholder="Leave empty to hang up silently"/>
                         </group>
                     </group>
                     <group string="Gather Settings" invisible="not gather_input">
@@ -42,14 +79,28 @@
                             <field name="gather_input_type"/>
                             <field name="gather_timeout"/>
                             <field name="gather_digits"/>
+                            <field name="gather_attempts"/>
+                            <field name="invalid_exten" placeholder="Repeat menu"/>
+                            <field name="silence_action"/>
+                            <field name="silence_exten" invisible="silence_action != 'extension'"
+                                   required="silence_action == 'extension'"/>
+                            <field name="silence_message" invisible="silence_action != 'retry'"/>
                             <field name="gather_hints" invisible="gather_input_type == 'dtmf'"/>
                         </group>
-                    </group>
-                    <group invisible="not gather_input">
-                        <group string="Prompt Message">
-                            <field name="prompt_message" nolabel="1" colspan="2"/>
+                        <group string="Last Attempt">
+                            <field name="exhausted_action"/>
+                            <field name="exhausted_exten" invisible="exhausted_action != 'extension'"
+                                   required="exhausted_action == 'extension'"/>
+                            <field name="exhausted_message"/>
                         </group>
-                        <group string="Invalid Input Message">
+                    </group>
+                    <group>
+                        <group string="Greeting">
+                            <field name="intro_playlist"/>
+                            <field name="prompt_sound" domain="[('checksum', '!=', False)]"/>
+                            <field name="prompt_message" invisible="prompt_sound"/>
+                        </group>
+                        <group string="Invalid Input Message" invisible="not gather_input or invalid_exten">
                             <field name="invalid_input_message" nolabel="1" colspan="2"/>
                         </group>
                     </group>
@@ -64,6 +115,11 @@
                             </field>
                         </page>
                         <page name="ring_users" string="Ring Users">
+                            <group>
+                                <field name="route_to_salesperson"/>
+                                <field name="ring_group" placeholder="Use the Ring Users list"
+                                       help="The group replaces this flow’s ring list and handles unanswered group calls."/>
+                            </group>
                             <field name="ring_users">
                                 <list>
                                     <field name="user"/>

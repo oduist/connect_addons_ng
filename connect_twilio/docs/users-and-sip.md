@@ -113,7 +113,7 @@ Drag the panel by its header to move it. It cannot be dragged off the screen,
 and if you make the browser window smaller it comes back inside on its own —
 the header, and with it the hang-up button, is always reachable.
 
-Three tabs along the bottom:
+The active tab is underlined below the header.
 
 | Tab | What it holds |
 |-----|---------------|
@@ -129,8 +129,8 @@ Press the keys, or just type. The two behave differently on purpose:
   underneath it as soon as it matches a contact or a colleague.
 - **Typing on your keyboard** searches, and the matches take the keypad's
   place — **Colleagues** (reached on their extension) above **Customers**
-  (reached on their number). Press <kbd>Enter</kbd> to dial. If nothing
-  matches, the green button still dials exactly what you typed.
+  (reached on their number). For a number or extension, select **Call** or
+  press <kbd>Enter</kbd> even when no contact matches.
 
 !!! note "What colleagues can see of each other"
     Any Connect user can look a colleague up by name or extension and dial
@@ -138,12 +138,13 @@ Press the keys, or just type. The two behave differently on purpose:
     passwords and SIDs stay visible to Connect administrators alone, and a
     user still cannot open another user's PBX record.
 
-The two buttons flanking the green call button send an **SMS** or a
-**WhatsApp** message to the number instead of calling it.
+With the dial field empty, select the speaker beside **Call** to mute or
+unmute the ringer. When you enter a number, **SMS** and
+**WhatsApp** appear on either side of **Call**.
 
 ### On a call
 
-The timer and the recording state sit above a grid of controls: **Forward**,
+The timer and the recording state sit above the call controls, including **Forward**,
 **Keypad** (to send touch tones — the field shows the tones as you send them),
 **Contact** (opens the contact, or creates one if the number is unknown),
 **Mute** and **Record**. Red only ever ends the call.

@@ -31,14 +31,7 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     @api.model
-    def on_bird_call_event(self, data, event_type):
-        """Normalize a Bird voice event and upsert the channel."""
-        debug(self, 'Bird {} event: {}'.format(event_type, data))
-        params = self._map_bird_params(data, event_type)
-        return self.process_channel_event(params)
-
-    @api.model
-    def _map_bird_params(self, data, event_type):
+    def _map_bird_params(self, data, event_type, existing=None):
         """Bird voice event ``data`` -> process_channel_event() params.
 
         All payload-shape assumptions are centralized here so live-traffic
@@ -50,7 +43,7 @@ class Channel(models.Model):
         called = data.get('to')
         raw_status = str(data.get('status')
                          or event_type.split('.')[-1]).replace('_', '-')
-        existing = self.sudo().search([('sid', '=', call_id)], limit=1)
+        debug(self, 'Bird {} event for {}'.format(event_type, call_id))
         if existing and existing.technical_direction:
             # Keep 'outbound-api' on the leg pre-created by originate_call:
             # process_channel_event overwrites technical_direction on update.
@@ -62,7 +55,8 @@ class Channel(models.Model):
         params = {
             'sid': call_id,
             'caller': caller,
-            'called': called,
+            'called': (existing.called if existing and technical_direction == 'outbound-api'
+                       else called),
             'to': called,
             'technical_direction': technical_direction,
             'status': BIRD_CALL_STATUS_MAP.get(raw_status, raw_status),

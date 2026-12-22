@@ -1,0 +1,192 @@
+<odoo>
+    <record id="view_telnyx_appointment_settings" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai_assistant.calendar</field>
+        <field name="model">connect.telnyx.ai_assistant</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_ai_assistant_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='odoo_tools']" position="after">
+                <page name="calendar_tools" string="Appointments" groups="connect.group_admin">
+                    <group>
+                        <field name="booking_enabled"/>
+                        <field name="booking_company" invisible="not booking_enabled" required="booking_enabled"/>
+                        <field name="booking_employee" invisible="not booking_enabled" required="booking_enabled"/>
+                        <field name="booking_schedule" invisible="not booking_enabled" required="booking_enabled"/>
+                        <field name="booking_minutes" invisible="not booking_enabled"/>
+                    </group>
+                    <group string="One SMS reminder" invisible="not booking_enabled">
+                        <field name="booking_sms_sender" domain="[('routing_company_id','=',booking_company),('is_ignored','=',False)]"
+                               options="{'no_create':True}" placeholder="Off"/>
+                        <field name="booking_sms_minutes" invisible="not booking_sms_sender"/>
+                        <p colspan="2" class="text-muted">Use a number on your ordinary messaging profile.
+                            Ask separately for permission to send a text. Telnyx messaging charges apply.</p>
+                    </group>
+                    <p class="text-muted">
+                        The assistant can offer open times over the next 60 days for incoming calls routed to this company.
+                        A confirmed appointment reserves private time on the selected employee's calendar.
+                    </p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_quality_appointment_list" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality.appointment.list</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_quality_list"/>
+        <field name="arch" type="xml">
+            <field name="telnyx_quality_callback" position="after">
+                <field name="telnyx_quality_booking" width="120px" optional="show" widget="badge"
+                       decoration-success="telnyx_quality_booking == 'done'"
+                       decoration-muted="telnyx_quality_booking == 'canceled'"/>
+            </field>
+        </field>
+    </record>
+    <record id="view_quality_appointment_form" model="ir.ui.view">
+        <field name="name">connect.call.telnyx.quality.appointment.form</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect_telnyx.view_telnyx_quality_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='quality_callback']" position="after">
+                <label for="telnyx_quality_booking" groups="connect.group_user" invisible="not telnyx_quality_booking"/>
+                <div class="d-flex flex-wrap gap-2 align-items-center" groups="connect.group_user" invisible="not telnyx_quality_booking">
+                    <field name="telnyx_quality_booking" class="w-auto" widget="badge" decoration-success="telnyx_quality_booking == 'done'"/>
+                    <button name="action_telnyx_quality_booking" type="object" string="View appointment" class="btn-link"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_telnyx_booking_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.booking.list</field>
+        <field name="model">connect.telnyx.booking</field>
+        <field name="arch" type="xml">
+            <list default_order="start_at" decoration-muted="state == 'canceled'">
+                <field name="start_at"/>
+                <field name="service_start" optional="hide"/>
+                <field name="name"/>
+                <field name="user_id"/>
+                <field name="phone" widget="phone"/>
+                <field name="minutes"/>
+                <field name="reference"/>
+                <field name="sms_state" widget="badge" decoration-success="sms_state == 'delivered'"
+                       decoration-warning="sms_state in ['blocked','missed','review','unconfirmed']"
+                       decoration-danger="sms_state == 'failed'"/>
+                <field name="state" widget="badge" decoration-success="state == 'booked'"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_telnyx_booking_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.booking.form</field>
+        <field name="model">connect.telnyx.booking</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <header>
+                    <button name="action_move" type="object" string="Move Appointment" class="btn-primary"
+                            invisible="not id or not proposed_at or state != 'booked'"
+                            confirm="Move this appointment to the selected time after checking availability?"/>
+                    <button name="action_finish" type="object" string="Mark Completed"
+                            invisible="not id or state != 'booked' or stop_at &gt; now"/>
+                    <button name="action_cancel" type="object" string="Cancel Appointment"
+                            invisible="not id or state != 'booked' or start_at &lt;= now"
+                            confirm="Cancel this appointment and free the calendar slot?"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name" readonly="id" placeholder="Service requested"/></h1>
+                    </div>
+                    <group>
+                        <group string="Customer appointment">
+                            <field name="reference" invisible="not id"/>
+                            <field name="phone" readonly="id" placeholder="+12025550123"/>
+                            <field name="assistant_id" readonly="id" options="{'no_create':True}"
+                                   domain="[('booking_enabled','=',True)]" groups="connect.group_admin"/>
+                            <field name="user_id" invisible="not id"/>
+                            <field name="company_id" groups="base.group_multi_company" invisible="not id"/>
+                        </group>
+                        <group string="Calendar">
+                            <field name="start_at" readonly="id" invisible="clock_span"/>
+                            <field name="stop_at" invisible="not id or clock_span"/>
+                            <field name="clock_span" invisible="not clock_span"/>
+                            <field name="minutes" string="Duration (min)" invisible="not id"/>
+                            <field name="service_start" invisible="not service_start"/>
+                            <field name="schedule_id" groups="connect.group_admin" invisible="not id"/>
+                            <field name="event_id" invisible="state == 'canceled' or not id"/>
+                            <field name="proposed_at" invisible="not id or state != 'booked' or start_at &lt;= now"/>
+                            <field name="service_proposal" invisible="not service_proposal or state != 'booked'"/>
+                            <field name="service_occurrence" invisible="1"/>
+                            <button name="action_propose_before" type="object"
+                                    string="Propose time before clock change" class="btn-link" colspan="2"
+                                    invisible="service_occurrence != 'after' or state != 'booked' or start_at &lt;= now"/>
+                            <button name="action_propose_after" type="object"
+                                    string="Propose time after clock change" class="btn-link" colspan="2"
+                                    invisible="service_occurrence != 'before' or state != 'booked' or start_at &lt;= now"/>
+                        </group>
+                    </group>
+                    <group string="Appointment reminder" invisible="not id">
+                        <group>
+                            <field name="sms_state" widget="badge" decoration-success="sms_state == 'delivered'"
+                                   decoration-warning="sms_state in ['blocked', 'missed', 'review', 'unconfirmed']"
+                                   decoration-danger="sms_state == 'failed'"/>
+                            <field name="sms_source" invisible="not sms_source"/>
+                            <field name="sms_due" invisible="not sms_due"/>
+                            <field name="sms_for_start" invisible="not sms_for_start or sms_state in ('canceled','blocked','missed')"/>
+                        </group>
+                        <group>
+                            <field name="sms_sender" groups="connect.group_admin" invisible="not sms_sender"/>
+                            <field name="sms_sid" groups="connect.group_admin" invisible="not sms_sid"/>
+                            <button name="action_plan_sms" type="object" string="Schedule SMS Reminder" colspan="2"
+                                    groups="connect.group_admin"
+                                    invisible="sms_state != 'off' or state != 'booked' or start_at &lt;= now"
+                                    confirm="Has this customer explicitly agreed to one SMS reminder? Telnyx charges may apply."/>
+                            <button name="action_stop_sms" type="object" string="Stop SMS Reminder" colspan="2"
+                                    invisible="sms_state != 'scheduled'"
+                                    confirm="Cancel just the SMS reminder and keep the appointment?"/>
+                        </group>
+                        <div class="alert alert-warning" role="alert" colspan="2" invisible="sms_state not in ('review','unconfirmed')">
+                            Delivery is unconfirmed. Check the Telnyx message log before contacting the customer.
+                        </div>
+                    </group>
+                    <group><field name="note"/></group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_telnyx_booking_calendar" model="ir.ui.view">
+        <field name="name">connect.telnyx.booking.calendar</field>
+        <field name="model">connect.telnyx.booking</field>
+        <field name="arch" type="xml">
+            <calendar date_start="start_at" date_stop="stop_at" mode="week" color="user_id"
+                      create="0" edit="0" delete="0" event_open_popup="true" string="Appointments">
+                <field name="name"/>
+                <field name="user_id"/>
+                <field name="state"/>
+            </calendar>
+        </field>
+    </record>
+    <record id="view_telnyx_booking_search" model="ir.ui.view">
+        <field name="name">connect.telnyx.booking.search</field>
+        <field name="model">connect.telnyx.booking</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="reference"/>
+                <field name="phone"/>
+                <field name="user_id"/>
+                <filter name="confirmed" string="Confirmed" domain="[('state','=','booked')]"/>
+                <filter name="done" string="Completed" domain="[('state','=','done')]"/>
+                <filter name="canceled" string="Canceled" domain="[('state','=','canceled')]"/>
+                <separator/>
+                <filter name="sms_review" string="Check SMS" domain="[('sms_state','in',['review','unconfirmed','failed','blocked'])]"/>
+            </search>
+        </field>
+    </record>
+    <record id="action_telnyx_bookings" model="ir.actions.act_window">
+        <field name="name">Appointments</field>
+        <field name="res_model">connect.telnyx.booking</field>
+        <field name="view_mode">list,calendar,form</field>
+        <field name="context">{'search_default_confirmed': 1}</field>
+    </record>
+    <menuitem id="menu_telnyx_bookings" parent="connect_telnyx.menu_connect_telnyx"
+              action="action_telnyx_bookings" groups="connect.group_user,connect.group_admin"
+              sequence="14" name="Appointments"/>
+</odoo>

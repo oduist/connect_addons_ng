@@ -24,7 +24,7 @@
             </group>
             <group name="transcript" position="after">
                 <group name="elevenlabs_recording" string="Agent Recording"
-                       invisible="not elevenlabs_transcript">
+                       invisible="not elevenlabs_recording_widget">
                     <field name="elevenlabs_recording_widget" nolabel="1" colspan="2"/>
                 </group>
                 <group name="elevenlabs_transcript" string="Agent Transcript"

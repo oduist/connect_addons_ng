@@ -35,6 +35,7 @@ class RecordingUploader:
         max_mb: int = 200,
         retry_hours: int = 24,
         delete_after_upload: bool = False,
+        enabled: bool = True,
     ):
         self.odoo = odoo
         self.state_path = state_path
@@ -42,7 +43,9 @@ class RecordingUploader:
         self.max_bytes = max_mb * 1024 * 1024
         self.retry_seconds = retry_hours * 3600
         self.delete_after_upload = delete_after_upload
-        self._queue: asyncio.Queue[tuple[str, str, float]] = asyncio.Queue()
+        self._enabled = asyncio.Event()
+        self.set_enabled(enabled)
+        self._queue: asyncio.Queue[tuple[str, str, float, float]] = asyncio.Queue()
         self._pending: dict[str, str] = {}  # uniqueid -> path
         self.uploaded_count = 0
         self.failed_count = 0
@@ -79,7 +82,9 @@ class RecordingUploader:
                 except Exception:
                     state = {}
             state["pending_recordings"] = dict(self._pending)
-            path.write_text(json.dumps(state, indent=2, sort_keys=True))
+            temporary = path.with_suffix(".pending.tmp")
+            temporary.write_text(json.dumps(state, indent=2, sort_keys=True))
+            temporary.replace(path)
         except Exception as exc:
             logger.warning("Cannot write state file %s: %s",
                            self.state_path, exc)
@@ -88,12 +93,22 @@ class RecordingUploader:
     # Public API
     # ------------------------------------------------------------------
 
+    @property
+    def enabled(self) -> bool:
+        return self._enabled.is_set()
+
+    def set_enabled(self, enabled: bool) -> None:
+        if enabled:
+            self._enabled.set()
+        else:
+            self._enabled.clear()
+
     def schedule(self, uniqueid: str, file_path: str,
                  persist: bool = True) -> None:
-        if uniqueid in self._pending:
+        if (persist and not self.enabled) or uniqueid in self._pending:
             return
         self._pending[uniqueid] = file_path
-        self._queue.put_nowait((uniqueid, file_path, time.time()))
+        self._queue.put_nowait((uniqueid, file_path, time.time(), RETRY_DELAY_START))
         if persist:
             self._save_pending()
 
@@ -116,16 +131,12 @@ class RecordingUploader:
                 return True
             last_size = size
             await asyncio.sleep(STABLE_POLL_DELAY)
-        return last_size > 0
+        return False
 
     async def _upload(self, uniqueid: str, path: str) -> bool:
-        if not os.path.isfile(path):
-            logger.warning("Recording %s not found at %s", uniqueid, path)
-            return False
-        if not await self._wait_stable(path):
-            logger.warning("Recording %s never stabilized at %s",
-                           uniqueid, path)
-            return False
+        if not os.path.isfile(path) or not await self._wait_stable(path):
+            raise OSError("Recording is missing or still being written")
+        await self._enabled.wait()
         size = os.path.getsize(path)
         if size > self.max_bytes:
             logger.warning("Recording %s is %d bytes (limit %d); skipped",
@@ -146,28 +157,24 @@ class RecordingUploader:
 
     async def worker(self) -> None:
         while True:
-            uniqueid, path, queued_at = await self._queue.get()
-            await asyncio.sleep(self.upload_delay)
-            delay = RETRY_DELAY_START
-            while True:
-                try:
-                    ok = await self._upload(uniqueid, path)
-                    if ok:
-                        self.uploaded_count += 1
-                    else:
-                        self.failed_count += 1
-                    break
-                except Exception as exc:
-                    if time.time() - queued_at > self.retry_seconds:
-                        logger.error(
-                            "Giving up on recording %s after %ds: %s",
-                            uniqueid, self.retry_seconds, exc)
-                        self.failed_count += 1
-                        break
+            uniqueid, path, queued_at, delay = await self._queue.get()
+            await asyncio.sleep(max(0, queued_at + self.upload_delay - time.time()))
+            await self._enabled.wait()
+            try:
+                if await self._upload(uniqueid, path):
+                    self.uploaded_count += 1
+                else:
+                    self.failed_count += 1
+            except Exception as exc:
+                if time.time() - queued_at < self.retry_seconds:
                     logger.warning(
                         "Recording %s upload failed (%s); retry in %.0fs",
                         uniqueid, exc, delay)
-                    await asyncio.sleep(delay)
-                    delay = min(delay * 2, RETRY_DELAY_MAX)
+                    retry = (uniqueid, path, queued_at, min(delay * 2, RETRY_DELAY_MAX))
+                    asyncio.get_running_loop().call_later(
+                        delay, self._queue.put_nowait, retry)
+                    continue
+                logger.error("Giving up on recording %s: %s", uniqueid, exc)
+                self.failed_count += 1
             self._pending.pop(uniqueid, None)
             self._save_pending()

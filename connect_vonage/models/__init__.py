@@ -9,3 +9,6 @@ from . import number
 from . import outgoing_callerid
 from . import callflow
 from . import exten
+from . import user_callflow
+from . import message_configuration
+from . import sms_composer

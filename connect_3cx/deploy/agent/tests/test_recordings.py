@@ -54,3 +54,4 @@ async def test_oversize_and_empty_rejected(settings):
     await poller.poll_once()
     assert poller.failed_count == 1
     assert not odoo.put_file.called
+    assert poller.last_rec_id == 31

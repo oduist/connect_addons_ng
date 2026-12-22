@@ -3,7 +3,7 @@ import json
 from unittest.mock import patch
 
 from odoo.tests import tagged
-from odoo.exceptions import ValidationError, UserError
+from odoo.exceptions import AccessError, ValidationError, UserError
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
 
@@ -85,7 +85,7 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(message.from_number, '30300')
 
     def test_send_api_error_surfaces(self):
-        # bird_request raises (e.g. "Free-form SMS is not yet generally
+        # _bird_request raises (e.g. "Free-form SMS is not yet generally
         # available"): the error must reach the user.
         def gated(payload, params):
             raise ValidationError(
@@ -155,6 +155,7 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(payload['to'], '+31612345678')
         self.assertEqual(payload['template'], {
             'name': 'bird_otp',
+            'language': 'en',
             'components': [{
                 'type': 'body',
                 'parameters': [{'type': 'text', 'text': '123456'}],
@@ -178,3 +179,84 @@ class TestBirdMessageSend(BirdTestCommon):
         message = self.env['connect.message'].search(
             [('bird_message_id', '=', 'msg-out-3')])
         self.assertEqual(message.bird_number, other)
+
+    def test_target_access_before_send(self):
+        mock = BirdApiMock(default=SMS_SEND_RESPONSE)
+        with patch_bird_request(mock), self.assertRaises(AccessError):
+            self.Message.send_bird(
+                '+31612345678', 'Restricted', res_model='connect.settings',
+                res_id=self.settings.id)
+        self.assertFalse(mock.calls)
+
+    def test_composer_prefers_corrected_number(self):
+        partner = self.env['res.partner'].create({
+            'name': 'Bird SMS', 'phone': '+14155550100'})
+        wizard = self.env['sms.composer'].with_user(self.connect_user.user).new({
+            'composition_mode': 'comment',
+            'res_model': 'res.partner', 'res_id': partner.id,
+            'recipient_single_number_itf': '+14155550101', 'body': 'Test',
+        })
+        with patch.object(type(self.Message), 'send') as send:
+            wizard._action_send_sms()
+        self.assertEqual(send.call_args.args[0], '+14155550101')
+
+    def test_mass_composer_delegates_to_odoo(self):
+        wizard = self.env['sms.composer'].new({
+            'composition_mode': 'mass', 'res_model': 'res.partner',
+            'res_ids': '[]', 'body': 'Test',
+        })
+        with patch.object(type(wizard), '_action_send_sms_mass') as mass:
+            wizard._action_send_sms()
+        mass.assert_called_once()
+
+    def test_sms_template_contact_action(self):
+        template = self.env['connect.bird.message_template'].create({
+            'sid': 'smt_contact', 'product': 'sms', 'name': 'notice',
+            'status': 'active', 'variables': '[{"key":"name"}]',
+        })
+        wizard = self.env['connect.bird.whatsapp_composer'].with_user(
+            self.connect_user.user).with_context(default_product='sms').create({
+                'phone': '+14155550101', 'template_id': template.id,
+                'template_variables': '{"name":"Sam"}',
+            })
+        mock = BirdApiMock(default=SMS_SEND_RESPONSE)
+        with patch_bird_request(mock):
+            wizard.action_send_whatsapp()
+        self.assertEqual(mock.calls[0]['path'], '/sms/messages')
+        self.assertEqual(mock.calls[0]['payload']['template'], {
+            'id': 'smt_contact', 'parameters': {'name': 'Sam'}})
+
+    def test_whatsapp_template_retry_keeps_channel_language_and_positions(self):
+        number = self._make_number('+13124495569', 'whatsapp')
+        template = self.env['connect.bird.message_template'].create({
+            'sid': 'wa:notice:de', 'product': 'whatsapp', 'name': 'notice',
+            'locale': 'de', 'status': 'approved',
+        })
+        mock = BirdApiMock(default=dict(WA_SEND_RESPONSE, id='wam_first'))
+        params = {str(i): str(i) for i in range(10, 0, -1)}
+        with patch_bird_request(mock):
+            message = self.Message.send_bird_template(
+                '+14155550101', template, params=params, outgoing_callerid=number)
+            message.status = 'failed'
+            mock.default = dict(WA_SEND_RESPONSE, id='wam_retry')
+            message.with_user(self.connect_user.user).action_retry()
+        self.assertEqual(len(mock.calls_to('POST', '/whatsapp/messages')), 2)
+        payload = mock.calls[0]['payload']
+        self.assertEqual(payload, mock.calls[1]['payload'])
+        self.assertEqual(payload['from'], number.number)
+        self.assertEqual(payload['template']['language'], 'de')
+        parameters = payload['template']['components'][0]['parameters']
+        self.assertEqual([x['text'] for x in parameters], [str(i) for i in range(1, 11)])
+
+    def test_shared_sender_retry(self):
+        self.connect_user.bird_message_number = False
+        self.sms_number.is_default = False
+        mock = BirdApiMock(default=dict(SMS_SEND_RESPONSE, id='sms_first'))
+        with patch_bird_request(mock):
+            message = self.Message.send_bird('+14155550101', 'Hi')
+            message.status = 'failed'
+            self.sms_number.is_default = True
+            mock.default = dict(SMS_SEND_RESPONSE, id='sms_retry')
+            message.with_user(self.connect_user.user).action_retry()
+        self.assertEqual(len(mock.calls), 2)
+        self.assertNotIn('from', mock.calls[1]['payload'])

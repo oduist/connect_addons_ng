@@ -112,7 +112,7 @@ transcription applies).
      -e AGENT_TOKEN=<API key from Connect Settings → 3CX> \
      -p 8083:8083 \
      -v connect-3cx-agent:/var/lib/connect-3cx \
-     oduist/3cx-agent:latest
+     oduist/3cx-agent:1.0.1
    ```
 
    The agent pulls the PBX URL and the 3CX credentials from Odoo
@@ -125,10 +125,10 @@ lookup and screen pop stay server-side, and the end-of-call journal
 now **merges** its 3CX AI transcript/summary into the live call record
 instead of creating a duplicate.
 
-!!! warning "Validated against mocks"
-    The deep tier has not yet been validated against a live 3CX
-    installation. Treat it as a beta: verify call directions, durations
-    and recording matching on your PBX before relying on it.
+!!! note "Verify call records during setup"
+    Version `1.0.1` was tested with simulated 3CX and Odoo services.
+    Check that call directions, durations and recordings in Odoo match
+    the calls on your PBX.
 
 ## Security notes
 
@@ -137,3 +137,7 @@ instead of creating a duplicate.
   *3CX Enabled* is off.
 - The key is embedded in the downloaded template file — treat the file
   as a secret and rotate the key if it leaks.
+
+Agent bootstrap requires both integration switches. Reconnects recover active
+participants. Oversized recordings are logged and skipped so later uploads
+continue. Retrieve those files directly from the PBX.

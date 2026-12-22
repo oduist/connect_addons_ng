@@ -2,7 +2,7 @@
 import json
 import logging
 from datetime import datetime, timedelta
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 from markupsafe import Markup
@@ -113,33 +113,46 @@ class ConnectWhatsappSender(models.Model):
 
     @api.model
     def sync(self):
-        settings = self.env['connect.settings']
+        if release.version_info[0] >= 18:
+            self.check_access('write')
+        else:
+            self.check_access_rights('write')
+        settings = self.env['connect.settings'].sudo()
         account_sid = settings.get_param('account_sid')
         auth_token = settings.get_param('auth_token')
         if not account_sid or not auth_token:
             raise ValidationError('Twilio credentials are not configured.')
         url = 'https://messaging.twilio.com/v2/Channels/Senders'
         try:
-            resp = requests.get(url, params={'Channel': 'whatsapp'}, auth=(account_sid, auth_token), timeout=30)
-            if resp.status_code >= 400:
-                raise ValidationError(f"Twilio error: {resp.status_code} {resp.text}")
-            data = resp.json()
-            debug(self, 'Whatsapp senders data: {}'.format(json.dumps(data, indent=2)))
-            items = data.get('senders', [])
+            items, visited = [], set()
+            params = {'Channel': 'whatsapp'}
+            while url:
+                parsed = urlparse(url)
+                if (url in visited or parsed.scheme != 'https'
+                        or parsed.hostname != 'messaging.twilio.com'):
+                    raise ValidationError('Invalid WhatsApp sender pagination URL.')
+                visited.add(url)
+                resp = requests.get(url, params=params, auth=(account_sid, auth_token), timeout=30)
+                resp.raise_for_status()
+                data = resp.json()
+                items.extend(data['senders'])
+                next_page = (data.get('meta') or {}).get('next_page_url')
+                url = urljoin(url, next_page) if next_page else None
+                params = None
             twilio_sids = set()
             for item in items:
                 if item.get('sid'):
                     twilio_sids.add(item.get('sid'))
                 vals = self._prepare_vals_from_api(item)
-                # Set default voice_application if not already set
-                if 'voice_application' not in vals or not vals.get('voice_application'):
-                    domain_app = self.env['connect.twilio.domain'].get_domain_app()
-                    if domain_app:
-                        vals['voice_application'] = domain_app.id
                 # Upsert by sid if present, else by number
                 rec = self.search([('sid', '=', vals.get('sid'))]) if vals.get('sid') else self.browse()
                 if not rec and vals.get('number'):
                     rec = self.search([('number', '=', vals['number'])])
+                # Set default voice_application if not already set
+                if not rec.voice_application and not vals.get('voice_application'):
+                    domain_app = self.env['connect.twilio.domain'].get_domain_app()
+                    if domain_app:
+                        vals['voice_application'] = domain_app.id
                 if rec:
                     # Respect local no_sync flag: skip updating this record from Twilio
                     if rec.no_sync:
@@ -180,7 +193,7 @@ class ConnectWhatsappSender(models.Model):
                     logger.exception('Sender webhook update error: %s', e)
             # Remove local senders missing in Twilio (by sid)
             if twilio_sids:
-                missing = self.search([('sid', '!=', False), ('sid', 'not in', list(twilio_sids))])
+                missing = self.search([('no_sync', '=', False), ('sid', '!=', False), ('sid', 'not in', list(twilio_sids))])
                 if missing:
                     debug(self, 'Removing missing Whatsapp Senders: {}'.format(', '.join(
                         [k.number for k in missing])))
@@ -248,7 +261,6 @@ class ConnectWhatsappSender(models.Model):
             connect.message record or False on error when raise_on_error=False
         """
         self.ensure_one()
-        self.env['oduist.license'].check_license('connect', silent=False)
         if not self.number:
             raise ValidationError('WhatsApp sender has no number configured.')
         # Check 24-hour window for WhatsApp - only if not using a content template
@@ -257,6 +269,7 @@ class ConnectWhatsappSender(models.Model):
             last_incoming = self.env['connect.message'].sudo().search([
                 ('message_type', '=', 'WhatsApp'),
                 ('from_number', '=', recipient),
+                ('to_number', '=', self.number),
                 ('direction', '=', 'incoming')
             ], order='create_date desc', limit=1)
 

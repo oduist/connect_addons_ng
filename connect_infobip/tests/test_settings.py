@@ -18,7 +18,7 @@ class TestInfobipSettings(InfobipTestCommon):
         with patch(REQUESTS_PATH) as mock_request:
             mock_request.return_value = make_response(
                 json_data={'ok': True}, content=b'{"ok": true}')
-            result = self.settings.infobip_api_request(
+            result = self.settings._infobip_api_request(
                 'GET', '/calls/1/calls/abc')
         self.assertEqual(result, {'ok': True})
         args, kwargs = mock_request.call_args
@@ -36,7 +36,7 @@ class TestInfobipSettings(InfobipTestCommon):
                     'text': 'Invalid login details'}}},
                 content=b'x')
             with self.assertRaises(ValidationError) as err:
-                self.settings.infobip_api_request('GET', '/numbers/1/numbers')
+                self.settings._infobip_api_request('GET', '/numbers/1/numbers')
         message = str(err.exception)
         self.assertIn('401', message)
         self.assertIn('Invalid login details', message)
@@ -45,7 +45,7 @@ class TestInfobipSettings(InfobipTestCommon):
     def test_api_request_requires_base_url(self):
         self.settings.set_param('infobip_base_url', False)
         with self.assertRaises(ValidationError):
-            self.settings.infobip_api_request('GET', '/numbers/1/numbers')
+            self.settings._infobip_api_request('GET', '/numbers/1/numbers')
 
     def test_api_key_masking(self):
         settings = self.env['connect.settings'].sudo().search([], limit=1)
@@ -60,7 +60,7 @@ class TestInfobipSettings(InfobipTestCommon):
 
     def test_webhook_url_carries_token(self):
         self.settings.set_param('api_url', 'https://odoo.example.com/')
-        url = self.settings.get_infobip_webhook_url('voice/event')
+        url = self.settings._get_infobip_webhook_url('voice/event')
         token = self.settings.get_param('infobip_webhook_token')
         self.assertIn('/infobip/webhook/voice/event', url)
         self.assertIn('token={}'.format(token), url)
@@ -69,3 +69,10 @@ class TestInfobipSettings(InfobipTestCommon):
         values = self.env['connect.user']._fields[
             'originate_provider'].get_values(self.env)
         self.assertIn('infobip', values)
+
+    def test_api_client_requires_local_path(self):
+        with patch(REQUESTS_PATH) as request:
+            for path in ('https://unrelated.invalid/', '//unrelated.invalid/'):
+                with self.assertRaises(ValidationError):
+                    self.settings._infobip_api_request('GET', path)
+            request.assert_not_called()

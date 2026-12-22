@@ -63,6 +63,7 @@ class TestRecording(ConnectTestCommon):
 
     def test_recording_widget_with_media_url(self):
         """Test recording widget generates audio tag with proxy URL."""
+        self.env['connect.settings'].set_param('proxy_recordings', True)
         widget = self.recording.recording_widget
         self.assertIn('<audio', widget)
         self.assertIn('/connect/recording/', widget)

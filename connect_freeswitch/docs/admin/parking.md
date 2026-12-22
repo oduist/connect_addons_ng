@@ -55,9 +55,11 @@ occupied).
 When a channel enters or leaves a slot, FreeSWITCH posts to Odoo:
 
 - `GET /freeswitch/webhook/parking?event=entered&slot=<s>&uuid=<u>&caller_number=<n>&caller_name=<name>`
-- `GET /freeswitch/webhook/parking?event=released&slot=<s>`
+- `GET /freeswitch/webhook/parking?event=released&slot=<s>&uuid=<u>`
 
-These are idempotent; replays are safe. The base URL is taken from
+Include the parked channel UUID on release so a delayed callback cannot
+clear the next occupant. Older custom templates can still send just the
+slot number. The base URL is taken from
 `web.base.url`, so ensure that system parameter is set to the
 externally reachable Odoo URL — the same constraint that already
 applies to call recording (ADR-005).

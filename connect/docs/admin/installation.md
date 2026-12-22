@@ -1,70 +1,73 @@
-# Installation
+# Set up Connect
 
-## Requirements
+Start with one provider, one Odoo user and one test call.
+Install the core module (`connect`) for call history and a provider module
+for your phone service. You can add other providers later.
 
-- Odoo 17.0, 18.0, or 19.0
-- Python packages: `phonenumbers`, `jinja2`, `httpx`, `openai`, `PyJWT`
-- A telephony provider: Twilio account, FreeSWITCH server, or an existing Asterisk PBX (several providers can be installed side by side)
+## Choose a provider
 
-### Provider-specific requirements
+Use your provider’s guide to check the account and equipment you need.
 
-=== "Twilio"
+| Your setup | Provider guides |
+| --- | --- |
+| Cloud calling and messaging | [Telnyx](../../Telnyx/admin/telnyx-setup.md), [Twilio](../../Twilio/configuration.md), [Infobip](../../Infobip/admin/infobip-setup.md), [Vonage](../../Vonage/admin/vonage-setup.md) |
+| Calls through your desk phone or mobile | [8x8](../../8x8/admin/8x8-setup.md), [Bird](../../Bird/admin/bird-setup.md) |
+| An existing phone system | [Asterisk](../../Asterisk/admin/asterisk-setup.md), [3CX](../../3CX/admin/3cx-setup.md) |
+| Self-hosted telephony or video | [FreeSWITCH](../../FreeSWITCH/admin/freeswitch-setup.md), [LiveKit](../../LiveKit/admin/livekit-setup.md) |
 
-    - Python package: `twilio`
-    - Twilio account with Account SID, Auth Token, and API Key/Secret
-    - At least one Twilio phone number
+## Installing the modules
 
-=== "FreeSWITCH"
+### On your server
 
-    - FreeSWITCH server (Docker deployment provided)
-    - SIP trunk provider (for PSTN calls)
-    - Open ports: WSS (48082/tcp), RTP media (16000-17000/udp)
+Skip this step if your hosting provider has already added the modules to **Apps**.
 
-## Installing the Modules
+Use the release matching your Odoo installation. Add the directory containing
+`connect` and your provider module to Odoo’s `addons_path`. For example,
+Telnyx needs both `connect` and `connect_telnyx`.
 
-1. Place the module directories in your Odoo addons path:
-    - `connect` (required)
-    - `connect_twilio`, `connect_freeswitch` and/or `connect_asterisk`
+Install the core packages in the Python environment that runs Odoo.
 
-2. Install Python dependencies:
+```bash
+python3 -m pip install phonenumbers jinja2 httpx openai PyJWT
+```
 
-    ```bash
-    pip install phonenumbers jinja2 httpx openai PyJWT
-    # For Twilio:
-    pip install twilio
-    ```
+For Telnyx, also run the following command.
 
-3. Update the Odoo module list: **Settings > Apps > Update Apps List**
+```bash
+python3 -m pip install telnyx PyNaCl
+```
 
-4. Search for "Oduist Connect" in the Apps menu and install it
+For Twilio, Vonage or LiveKit, install `twilio`, `vonage` or `livekit-api`
+respectively. Restart Odoo after installing the packages.
 
-5. Install the integration module(s):
-    - **Oduist Connect Twilio** for Twilio
-    - **Oduist Connect FreeSWITCH** for FreeSWITCH
-    - **Oduist Connect Asterisk** for an existing Asterisk PBX
+### In Odoo
 
-6. Optionally install the business-record bridges, which attach calls to the
-   Odoo records they belong to (see
-   [Calls and Business Records](../user/business-records.md)):
-    - **Oduist Connect CRM** — leads and opportunities
-    - **Oduist Connect Helpdesk** — tickets
-    - **Oduist Connect HR** — employees
-    - **Oduist Connect Sale** — sale orders
-    - **Oduist Connect Account** — customer invoices
-    - **Oduist Connect Project** — tasks and projects
+1. Open **Apps**. If the modules are missing, enable developer mode and run **Update Apps List**.
+2. Clear the **Apps** filter and search for **Oduist Connect**. Install the core and the integration for your provider, such as **Oduist Connect Telnyx**.
+3. Open **Connect** as a Connect administrator. Follow the guide for your provider to connect your account or PBX and configure an outbound number or route.
 
-    Each bridge depends only on `connect` plus its own Odoo app, so they are
-    independent of the telephony provider you chose above and can be combined
-    freely.
+## Set up a user
 
-## Post-Installation
+1. Open **Connect → Users**. Select the existing entry for your test user or create one and set **Odoo User**.
+2. Complete the provider settings on that record. Assign the extension, device or callback number required by your provider.
+3. If you have several calling providers, set **Click-to-call Provider**. With only one, you can leave it blank.
+4. Save the user and have them reload Odoo.
 
-Each installed integration adds its own submenu (**Twilio**, **FreeSWITCH**,
-**Asterisk**) inside the **Connect** app with a **Configuration > Settings**
-entry for the provider credentials; core options live in **Connect >
-Configuration > Settings**. See the provider-specific setup guides:
+## Verify the setup
 
-- [Core Configuration](core-setup.md) — General settings, transcription
-- [Twilio Setup](../../Twilio/index.md) — Twilio account, SIP domains, WhatsApp
-- [FreeSWITCH Setup](../../FreeSWITCH/admin/freeswitch-setup.md) — FreeSWITCH server, gateways, endpoints
-- [Asterisk Setup](../../Asterisk/admin/asterisk-setup.md) — Sidecar agent, endpoints, config snippets
+Ask the test user to [call a colleague from Contacts](../user/getting-started.md).
+Confirm that both people can hear each other and that the call appears in
+**Connect → Calls → Calls** after hangup.
+
+For incoming calls, route a company number to the test user in your provider
+settings. Call it from an outside phone and confirm that the intended device rings.
+
+If outbound calls work but incoming calls do not, check the destination of the
+company number and the provider’s inbound routing. If calls connect but the
+history stays empty, check how the provider sends call events to Odoo.
+
+## Add optional modules
+
+- Install **Oduist Connect Book** (`connect_book`) to read guides inside **Connect → Documentation**.
+- To link calls to leads, tickets or orders, see [Calls and business records](../user/business-records.md).
+- For shared settings such as transcription, see [Core configuration](core-setup.md).

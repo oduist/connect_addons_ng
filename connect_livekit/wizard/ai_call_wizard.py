@@ -27,7 +27,7 @@ class LivekitAICallWizard(models.TransientModel):
         trunk = self.caller_id.trunk
         if not trunk.outbound_trunk_sid:
             trunk._push_outbound()
-        if not trunk.outbound_trunk_sid:
+        if not trunk.outbound_trunk_sid or not trunk.outbound_address:
             raise ValidationError(
                 'The LiveKit outbound trunk is not configured!')
         number = self.to_number.strip()
@@ -42,10 +42,10 @@ class LivekitAICallWizard(models.TransientModel):
                 'customer_email': self.partner.email or '',
                 'customer_language': self.partner.lang or '',
             }
-        settings.livekit_api_call('room.create_room', lk_api.CreateRoomRequest(
+        settings._livekit_api_call('room.create_room', lk_api.CreateRoomRequest(
             name=room_name, empty_timeout=300))
         # Put the agent into the room before the callee answers.
-        settings.livekit_api_call(
+        settings._livekit_api_call(
             'agent_dispatch.create_dispatch',
             lk_api.CreateAgentDispatchRequest(
                 agent_name=LIVEKIT_AGENT_NAME,
@@ -55,7 +55,7 @@ class LivekitAICallWizard(models.TransientModel):
                     'dynamic_variables': dynamic_variables,
                 }),
             ))
-        info = settings.livekit_api_call(
+        info = settings._livekit_api_call(
             'sip.create_sip_participant',
             lk_api.CreateSIPParticipantRequest(
                 sip_trunk_id=trunk.outbound_trunk_sid,

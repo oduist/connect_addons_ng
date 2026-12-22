@@ -1,0 +1,27 @@
+# Calling with FreeSWITCH
+
+Click a phone number in Odoo to ring the devices your administrator selected
+for click-to-call. Answer on one of them to connect to the destination.
+You can also call a colleague, queue, or menu by its extension.
+
+## Browser phone
+
+Open the phone icon and wait for **Ready**. On **Dialer**, type a number
+or use the keypad. **Backspace** removes the last digit. Select **Call**
+or press Enter. Allow microphone access when prompted. **End call**
+also works while the browser is waiting for microphone permission.
+
+An incoming call opens **Dialer** even if you were viewing **Parking**.
+Select **Answer** or **Decline**. The phone handles one conversation at
+a time. A second caller receives a busy signal. If you decline a direct
+call and nobody else answers, the call history shows **Busy**.
+
+Once connected, the timer starts and the keys send tones for voice menus.
+Use **Mute** and **Unmute** to control your microphone. Each new call
+starts unmuted. **Record** starts a recording segment and **Stop recording**
+finishes it. If stopping fails, the button stays available so you can retry.
+
+The minus button hides either tab without ending your call. The phone
+follows the Odoo colour scheme.
+
+To put a caller on hold for a colleague, see [Call Parking](parking.md).

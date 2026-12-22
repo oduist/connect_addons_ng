@@ -1,7 +1,6 @@
 import logging
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
 
@@ -16,6 +15,12 @@ class HelpdeskCall(models.Model):
     )
     ref = fields.Reference(selection_add=[('helpdesk.ticket', 'Ticket')])
 
+    @api.constrains('ticket', 'routing_company_id')
+    def _check_ticket_company(self):
+        for call in self:
+            call._check_routed_document(call.ticket)
+
+    @api.depends('ticket')
     def _get_ref(self):
         for rec in self:
             if rec.ticket:
@@ -23,46 +28,28 @@ class HelpdeskCall(models.Model):
             else:
                 super(HelpdeskCall, rec)._get_ref()
 
-    @api.model
-    def process_call_event(self, channel, error_data=None):
-        call_id = super().process_call_event(channel, error_data=error_data)
-        if not call_id:
-            return call_id
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            return call_id
-        call = self.browse(call_id)
+    def _match_call_records(self):
+        super()._match_call_records()
+        call = self
         try:
             if not call.ticket:
-                if call.direction == 'incoming':
-                    ticket = self.env['helpdesk.ticket'].get_ticket_by_number(
-                        call.caller,
-                    )
-                else:
-                    ticket = self.env['helpdesk.ticket'].get_ticket_by_number(
-                        call.called,
-                    )
+                tickets = call._routed_business_model('helpdesk.ticket')
+                ticket = tickets.get_ticket_by_number(call.caller if call.direction == 'incoming' else call.called)
                 if ticket:
                     debug(self, 'Call {} assign <{}> "{}"'.format(
                         call.id, ticket.id, ticket.name,
                     ))
                     call.ticket = ticket
         except Exception:
-            logger.exception('Helpdesk process_call_event error:')
-        return call_id
+            logger.exception('Helpdesk call matching error:')
 
     def register_call(self, channel, params):
-        res = super().register_call(channel, params)
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            return res
         try:
-            channel.call.sudo()._auto_create_ticket()
+            with self.env.cr.savepoint():
+                channel.call.sudo()._auto_create_ticket()
         except Exception:
             logger.exception('Auto create ticket error (handled):')
-        return res
+        return super().register_call(channel, params)
 
     def _auto_create_ticket(self):
         self.ensure_one()
@@ -133,10 +120,17 @@ class HelpdeskCall(models.Model):
             if not self.partner:
                 data['partner_phone'] = self.called
         if data:
-            if default_team:
+            tickets = self._routed_business_model('helpdesk.ticket')
+            if self.sudo().routing_company_id:
+                team = tickets._connect_routing_team(tickets.env.company)
+                if not team:
+                    debug(self, 'Choose a Helpdesk team for the company of call {}'.format(self.id))
+                    return False
+                data.update(team_id=team.id, user_id=self._routed_assignee(data['user_id']))
+            elif default_team:
                 data['team_id'] = default_team.id
             debug(self, 'Ticket create data: {}'.format(data))
-            ticket = self.env['helpdesk.ticket'].create(data)
+            ticket = tickets.create(data)
             debug(self, 'Set ticket {} for call {}'.format(ticket.id, self.id))
             self.ticket = ticket
             return True
@@ -144,20 +138,21 @@ class HelpdeskCall(models.Model):
 
     def create_ticket_button(self):
         self.ensure_one()
-        if not self.env['oduist.license'].check_license(
-            'connect_helpdesk', silent=True,
-        ):
-            raise ValidationError('Connect Helpdesk license is not activated!')
         name_number = self.caller if self.direction == 'incoming' else self.called
         context = {
             'connect_call_id': self.id,
             'default_partner_phone': name_number,
             'default_partner_id': self.partner.id,
         }
+        tickets = self._routed_business_model('helpdesk.ticket')
+        if self.sudo().routing_company_id:
+            company = tickets.env.company
+            context.update(default_team_id=tickets._connect_routing_team(company).id,
+                           allowed_company_ids=[company.id])
         if not self.ticket:
-            ticket = self.env['helpdesk.ticket'].get_ticket_by_number(name_number)
+            ticket = tickets.get_ticket_by_number(name_number)
             if ticket:
-                self.sudo().ticket = ticket
+                self.ticket = ticket
         return {
             'type': 'ir.actions.act_window',
             'res_model': 'helpdesk.ticket',
@@ -179,8 +174,6 @@ class HelpdeskCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_helpdesk', silent=True):
-            return targets
         record = self.ticket
         if record:
             targets.append(record)

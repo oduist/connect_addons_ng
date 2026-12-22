@@ -151,7 +151,7 @@ def build_app(
 
     @app.post("/recording_fetch")
     async def recording_fetch(request: Request):
-        if recordings is None:
+        if recordings is None or not recordings.enabled:
             return JSONResponse(
                 {"error": "recordings_disabled"}, status_code=400)
         try:

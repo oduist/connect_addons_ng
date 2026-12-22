@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from typing import Optional
 
 from . import ipset_manager
+from .config import ServiceSettings
 from .constants import (
     IPSET_AUTHENTICATED,
     IPSET_BANNED,
@@ -148,14 +149,10 @@ def _is_auth_failure(event: Mapping[str, str]) -> bool:
 
 class ESLHandler:
     def __init__(self, odoo: OdooClient, event_bus: EventBus,
-                 banned_ttl: int, trust_ttl: int,
-                 expire_short_ttl: int, expire_long_ttl: int):
+                 settings: ServiceSettings):
         self.odoo = odoo
         self.event_bus = event_bus
-        self.banned_ttl = banned_ttl
-        self.trust_ttl = trust_ttl
-        self.expire_short_ttl = expire_short_ttl
-        self.expire_long_ttl = expire_long_ttl
+        self.settings = settings
 
     def _auto_ban(self, ip: str, account: str, ua: str, comment: str,
                   details: str) -> None:
@@ -170,7 +167,7 @@ class ESLHandler:
         banned_set = set_for(IPSET_BANNED, ip)
         already = ipset_manager.is_member(banned_set, ip)
         ipset_manager.add_entry(
-            banned_set, ip, comment=comment, timeout=self.banned_ttl,
+            banned_set, ip, comment=comment, timeout=self.settings.firewall_banned_timeout,
         )
         ipset_manager.del_entry(set_for(IPSET_EXPIRE_LONG, ip), ip)
         if already:
@@ -184,11 +181,13 @@ class ESLHandler:
         self.event_bus.record({
             "type": "auto_ban", "ip": ip,
             "user_agent": ua, "account_id": account,
-            "ttl": self.banned_ttl,
+            "ttl": self.settings.firewall_banned_timeout,
         })
         logger.info("AUTO-BAN %s (user=%s, ua=%s, %s)", ip, account, ua, details)
 
     def handle(self, event: Mapping[str, str]) -> None:
+        if not self.settings.firewall_enabled:
+            return
         subclass = (
             event.get("Event-Subclass")
             or event.get("event-subclass")
@@ -212,7 +211,7 @@ class ESLHandler:
         if subclass == "sofia::register" or _is_success(event):
             ipset_manager.add_entry(
                 set_for(IPSET_AUTHENTICATED, ip), ip, comment=comment,
-                timeout=self.trust_ttl,
+                timeout=self.settings.firewall_authenticated_timeout,
             )
             ipset_manager.del_entry(set_for(IPSET_EXPIRE_LONG, ip), ip)
             ipset_manager.del_entry(set_for(IPSET_BANNED, ip), ip)
@@ -241,11 +240,11 @@ class ESLHandler:
         if subclass in ("sofia::register_attempt", "sofia::pre_register"):
             ipset_manager.add_entry(
                 set_for(IPSET_EXPIRE_SHORT, ip), ip, comment=comment,
-                timeout=self.expire_short_ttl,
+                timeout=self.settings.firewall_expire_short_timeout,
             )
             ipset_manager.add_entry(
                 set_for(IPSET_EXPIRE_LONG, ip), ip, comment=comment,
-                timeout=self.expire_long_ttl,
+                timeout=self.settings.firewall_expire_long_timeout,
             )
             self.event_bus.record({
                 "type": "challenge", "ip": ip,

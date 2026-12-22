@@ -70,6 +70,20 @@ class FsFifo(models.Model):
         self._trigger_fifo_reload()
         return super().unlink()
 
+    @api.model
+    def _refresh_consumers(self, members):
+        """Refresh only if these users or endpoints are static queue members."""
+        if not members:
+            return
+        if members._name == 'connect.user':
+            # Deleting a user can also cascade to endpoint memberships.
+            domain = ['|', ('member_user_ids', 'in', members.ids),
+                      ('member_endpoint_ids.connect_user_id', 'in', members.ids)]
+        else:
+            domain = [('member_endpoint_ids', 'in', members.ids)]
+        if self.sudo().with_context(active_test=False).search(domain, limit=1):
+            self._trigger_fifo_reload()
+
     def _trigger_fifo_reload(self):
         """Schedule one post-commit ``reload mod_fifo`` so FreeSWITCH re-reads
         fifo.conf after this queue's members/config change.
@@ -121,6 +135,7 @@ class FsFifo(models.Model):
         self.ensure_one()
         return self.exten_number or 'fs_fifo_%d' % self.id
 
+    @api.private
     def generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan XML for this FIFO queue."""
         self.ensure_one()
@@ -130,7 +145,7 @@ class FsFifo(models.Model):
             'freeswitch_domain') or '${domain}'
 
         recording_url = ''
-        if self.record_calls:
+        if self.record_calls and params.get('variable_odoo_recording_state') != 'on':
             recording_url = self.env['connect.settings'].get_recording_webhook_url()
 
         members = []
@@ -144,14 +159,15 @@ class FsFifo(models.Model):
                 members.append({'dial_string': dial_string})
 
         timeout_action = self.timeout_action or 'hangup'
-        voicemail_user_number = ''
+        vm_user = self.env['connect.user']
+        voicemail_url = ''
         fallback_number = ''
         if timeout_action == 'voicemail':
             vm_user = self.voicemail_user_id or (
                 self.member_user_ids[:1] if self.member_user_ids else False)
             if vm_user:
-                voicemail_user_number = vm_user.freeswitch_exten_number or ''
-            if not voicemail_user_number:
+                voicemail_url = self.env['connect.settings'].get_voicemail_webhook_url()
+            if not voicemail_url:
                 timeout_action = 'hangup'
         elif timeout_action == 'transfer':
             if self.fallback_exten_id and self.fallback_exten_id.number:
@@ -170,6 +186,11 @@ class FsFifo(models.Model):
             'recording_url': recording_url,
             'members': members,
             'timeout_action': timeout_action,
-            'voicemail_user': voicemail_user_number,
+            'voicemail_user': vm_user.freeswitch_exten_number if vm_user else '',
+            'voicemail_user_id': vm_user.id if vm_user else False,
+            'voicemail_url': voicemail_url,
+            'voicemail_lang': (vm_user.language or 'en-US') if vm_user else '',
+            'voicemail_prompt': vm_user._render_freeswitch_voicemail_prompt()
+                if voicemail_url else '',
             'fallback_number': fallback_number,
         })

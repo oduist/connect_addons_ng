@@ -19,7 +19,7 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_sync" string="Sync" type="object" class="btn-primary"/>
+                    <button name="action_sync" string="Sync" type="object" class="btn-primary" groups="connect.group_admin"/>
                 </header>
                 <sheet>
                     <div class="oe_title">

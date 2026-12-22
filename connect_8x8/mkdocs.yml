@@ -1,0 +1,7 @@
+# Per-module docs config, aggregated by root mkdocs.yml via mkdocs-monorepo-plugin.
+site_name: 8x8
+nav:
+  - Admin Guide:
+    - 8x8 Integration: admin/8x8-setup.md
+  - User Guide:
+    - Calling and Messaging with 8x8: user/8x8-usage.md

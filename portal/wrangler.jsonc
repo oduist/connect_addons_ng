@@ -1,0 +1,13 @@
+{
+  "name": "oduist-connect-ng-docs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "connect.docs.oduist.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./out",
+    "html_handling": "force-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

@@ -14,7 +14,7 @@ class TestRouting(TransactionCase):
     def test_creates_extension_for_number_pointing_at_agent(self):
         sender = self.env["connect.whatsapp_sender"].create({"number": "+15557778888"})
         # The helper only uses agent.id; use a placeholder recordset to avoid
-        # creating a full ElevenLabs agent (which needs the API + a license).
+        # creating a full ElevenLabs agent (which needs the API).
         agent = self.env["connect.elevenlabs_agent"].browse(4242)
         exten = sender.action_route_calls_to_agent(agent)
         self.assertEqual(exten.number, "+15557778888")

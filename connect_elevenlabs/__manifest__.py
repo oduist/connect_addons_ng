@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs',
-    'version': '19.0.1.0.1',
+    'version': '19.0.1.1.0',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',
@@ -29,6 +29,7 @@
         'views/menu.xml',
         'views/call.xml',
         'views/number.xml',
+        'views/exten.xml',
         'views/settings.xml',
         'views/voice.xml',
         'views/callflow.xml',
@@ -40,6 +41,11 @@
         'views/agent_tool.xml',
         'views/agent_tool_params.xml',
         'views/recording.xml',
+        'security/knowledge_admin.xml',
+        'security/knowledge_user.xml',
+        'views/knowledge.xml',
+        'views/knowledge_agent.xml',
+        'views/knowledge_settings.xml',
     ],
     'demo': [],
     'installable': True,
@@ -50,5 +56,4 @@
         'web.assets_backend': [],
     },
     'pre_init_hook': 'pre_init_hook',
-    'post_init_hook': 'post_init_hook',
 }

@@ -13,4 +13,4 @@ from . import user
 from . import voice
 from . import recording
 from . import whatsapp_sender
-
+from . import knowledge, agent_knowledge, knowledge_settings

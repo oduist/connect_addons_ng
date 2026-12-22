@@ -80,12 +80,10 @@ call ends after a second — the call form shows an **Error** tab with the
 reason reported by the provider. Without it such a call looks like a normal,
 very short conversation.
 
-For a Telnyx AI agent, the same recording contains the downloaded audio, the
-Telnyx conversation transcript, and the Telnyx insight summary. Since the
-transcript is already complete, Odoo does not send that audio to OpenAI for a
-second transcription. What the summary focuses on, and the language it is
-written in, follow the summary instructions your administrator configured in
-the Telnyx settings.
+For a Telnyx AI agent, the recording uses the Telnyx conversation transcript
+and Insight summary when available. If Telnyx supplies only the transcript,
+Odoo can summarize that text with the configured OpenAI model when automatic
+call transcription is enabled. The audio stays available for playback.
 
 Dograh agents may also expose the full workflow-level transcript in the Dograh
 dashboard. Ask your administrator for access.

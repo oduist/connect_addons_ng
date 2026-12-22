@@ -44,11 +44,6 @@ The call list gains an optional `Sale Order` column (right of `Partner`).
 On the **sale order form**, a **Calls** smart button (phone icon) opens all calls
 linked to that order.
 
-!!! warning "License required for the button"
-    The **Sale Order** button raises *"Connect Sale license is not activated!"* if
-    the license is inactive, because it is a direct user action. The silent
-    automatic matching, by contrast, simply skips linking when the license is
-    missing.
 
 ## Call summaries
 
@@ -61,9 +56,3 @@ order's chatter automatically.
     `register_summary` lives on the shared `connect.settings` record and governs
     summary posting for **all** Connect bridges, not just Sales. Configure it under
     the Connect core settings.
-
-## License gate
-
-Automatic order matching and summary posting check the Oduist Connect Sale license
-(`check_license('connect_sale')`) silently — if it is not active, calls are still
-recorded but no order is linked and no summary is posted.

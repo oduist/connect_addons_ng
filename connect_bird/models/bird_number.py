@@ -80,23 +80,27 @@ class BirdNumber(models.Model):
     def sync(self):
         """Upsert numbers from the Bird API, drop vanished ones."""
         settings = self.env['connect.settings']
+        settings._check_bird_admin()
+        # A partial response is not evidence that the remaining numbers vanished.
+        try:
+            rows = [self._map_remote_number(item)
+                    for item in settings._bird_paginate('/numbers')]
+        except ValidationError as exc:
+            logger.warning('Bird numbers sync failed: %s', exc)
+            return False
+        if not rows:
+            return True
+        if any(not row['number'] for row in rows):
+            logger.warning('Bird number missing an identifier, preserving the registry.')
+            return False
         seen_numbers = []
-        found_any = False
-        for item in settings.bird_paginate('/numbers'):
-            found_any = True
-            values = self._map_remote_number(item)
-            if not values['number']:
-                continue
+        for values in rows:
             seen_numbers.append(values['number'])
             record = self.search([('number', '=', values['number'])], limit=1)
             if record:
                 record.write(values)
             else:
                 self.create(values)
-        if not found_any:
-            logger.warning('Bird numbers sync returned nothing '
-                           '(missing scope or no numbers).')
-            return True
         stale = self.search([('number', 'not in', seen_numbers)])
         if stale:
             names = ', '.join(stale.mapped('number'))

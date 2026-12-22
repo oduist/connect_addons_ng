@@ -1,0 +1,68 @@
+from xml.etree import ElementTree
+
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxIVR(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        prompt = cls.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'End test', 'code_type': 'texml', 'texml': '<Response><Say>Destination</Say></Response>',
+        })
+        cls.ext = cls.env['connect.telnyx.exten'].create({
+            'number': '8300', 'dst': f'connect.telnyx.texml,{prompt.id}',
+        })
+        cls.flow = cls.env['connect.telnyx.callflow'].create({
+            'name': 'Menu', 'gather_input': True, 'gather_attempts': 2, 'gather_input_type': 'dtmf speech',
+            'choices': [(0, 0, {'choice_digits': '1', 'speech': 'sales', 'exten': cls.ext.id})],
+            'silence_action': 'retry', 'exhausted_action': 'hangup', 'exhausted_message': 'Goodbye',
+        })
+
+    def gather(self, **params):
+        return ElementTree.fromstring(str(self.flow.gather_action(self.flow.id, params)))
+
+    def test_silence_and_retry_budget(self):
+        first = ElementTree.fromstring(str(self.flow.render()))
+        self.assertIn('attempt=1', first.find('Gather').get('action'))
+        self.assertIn('attempt=1&silence=1', first.findtext('Redirect'))
+        retry = self.gather(silence='1', attempt='1')
+        self.assertEqual(retry.findtext('Say'), self.flow.silence_message)
+        self.assertIn('attempt=2', retry.find('Gather').get('action'))
+        self.assertEqual(ElementTree.tostring(self.gather()), ElementTree.tostring(retry))
+        last = self.gather(attempt='2', Digits='9')
+        self.assertEqual(last.findtext('Say'), 'Goodbye')
+        self.assertEqual([x.tag for x in last], ['Say', 'Hangup'])
+
+    def test_digits_speech_and_invalid(self):
+        for params in [{'Digits': '1'}, {'SpeechResult': 'Call Sales please'}]:
+            self.assertEqual(self.gather(attempt='2', **params).findtext('Say'), 'Destination')
+        self.assertEqual(self.gather(Digits='5').findtext('Say'), self.flow.invalid_input_message)
+        self.flow.invalid_exten = self.ext
+        self.assertEqual(self.gather(Digits='5').findtext('Say'), 'Destination')
+
+    def test_distinct_silence_and_final_destinations(self):
+        self.flow.write({'silence_action': 'extension', 'silence_exten': self.ext.id,
+                         'exhausted_action': 'extension', 'exhausted_exten': self.ext.id})
+        self.assertEqual(self.gather().findtext('Say'), 'Destination')
+        last = self.gather(attempt='2', Digits='7')
+        self.assertEqual([x.text for x in last.findall('Say')], ['Goodbye', 'Destination'])
+
+    def test_invalid_budget_and_caller_hangup(self):
+        for params in [{'attempt': '3'}, {'attempt': '-1'}, {'attempt': 'oops'},
+                       {'CallStatus': 'canceled'}, {'CallStatus': 'completed'}]:
+            self.assertEqual([x.tag for x in self.gather(**params)], ['Hangup'])
+        for vals in [{'gather_attempts': 11}, {'gather_attempts': 0}, {'silence_action': 'extension'}]:
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.flow.write(vals)
+
+    def test_completed_parent_cannot_restart_group_voicemail(self):
+        self.flow.write({'voicemail_enabled': True, 'voicemail_prompt': 'Leave a message'})
+        for status in ('completed', 'canceled'):
+            xml = self.flow.on_call_action(self.flow.id, {
+                'CallStatus': status, 'DialCallStatus': 'no-answer'})
+            self.assertNotIn('<Record', str(xml))

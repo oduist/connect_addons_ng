@@ -4,29 +4,36 @@ import { registry } from "@web/core/registry";
 export class ConnectPhoneStatus extends Interaction {
     static selector = ".s_connect_phone_status";
 
-    async willStart() {
-        this.data = null;
+    start() {
         const numberId = parseInt(this.el.dataset.numberId || "0", 10);
         if (!numberId) {
             return;
         }
-        try {
-            const response = await this.waitFor(
-                fetch(`/freeswitch/schedule/status/${numberId}`)
-            );
-            if (response.ok) {
-                this.data = await this.waitFor(response.json());
+        const original = [...this.el.childNodes];
+        let timer;
+        const refresh = async () => {
+            try {
+                const response = await this.waitFor(
+                    fetch(`/freeswitch/schedule/status/${numberId}`)
+                );
+                if (response.ok) {
+                    this.renderStatus(await this.waitFor(response.json()));
+                } else if (response.status === 404) {
+                    this.el.replaceChildren(...original);
+                }
+            } catch {
+                // Preserve the last successful status during temporary outages.
             }
-        } catch {
-            // Leave the placeholder content on network errors.
-        }
+            timer = setTimeout(refresh, 60000);
+        };
+        this.registerCleanup(() => {
+            clearTimeout(timer);
+            this.el.replaceChildren(...original);
+        });
+        refresh();
     }
 
-    start() {
-        if (!this.data) {
-            return;
-        }
-        const data = this.data;
+    renderStatus(data) {
         const dataset = this.el.dataset;
         const parts = [];
 
@@ -58,11 +65,7 @@ export class ConnectPhoneStatus extends Interaction {
             parts.push(document.createTextNode(` (${data.status_text})`));
         }
 
-        const previousChildren = [...this.el.childNodes];
         this.el.replaceChildren(...parts);
-        this.registerCleanup(() => {
-            this.el.replaceChildren(...previousChildren);
-        });
     }
 }
 

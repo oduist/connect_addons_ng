@@ -1,0 +1,117 @@
+<odoo>
+    <record id="view_telnyx_specialist_list" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.specialist.list</field>
+        <field name="model">connect.telnyx.ai.specialist</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="sid"/>
+                <field name="version_id"/>
+                <field name="verified_at"/>
+                <field name="verified_by"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_telnyx_specialist_form" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai.specialist.form</field>
+        <field name="model">connect.telnyx.ai.specialist</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <header>
+                    <button type="object" name="action_verify" class="btn-primary" string="Verify Specialist"
+                            confirm="Have you reviewed the current Telnyx instructions and any public retrieval sources for all callers?"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="Repairs and warranty"/></h1>
+                    </div>
+                    <group>
+                        <group><field name="sid" placeholder="assistant-…"/></group>
+                        <group>
+                            <field name="version_id"/>
+                            <field name="verified_by"/>
+                            <field name="verified_at"/>
+                        </group>
+                    </group>
+                    <p class="text-muted">
+                        An informational specialist receives conversation context. Review the current version
+                        in Telnyx first. Only hangup and public retrieval tools are permitted.
+                        Reverify after a change in the portal.
+                    </p>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_specialists" model="ir.actions.act_window">
+        <field name="name">AI Specialists</field>
+        <field name="res_model">connect.telnyx.ai.specialist</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_telnyx_specialists" name="AI Specialists" parent="menu_connect_telnyx"
+              groups="connect.group_admin" sequence="23" action="action_telnyx_specialists"/>
+    <record id="view_telnyx_dialogue_settings" model="ir.ui.view">
+        <field name="name">connect.telnyx.ai_assistant.dialogue</field>
+        <field name="model">connect.telnyx.ai_assistant</field>
+        <field name="inherit_id" ref="view_telnyx_ai_assistant_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='agent']" position="after">
+                <page name="dialogue" string="Conversation" groups="connect.group_admin">
+                    <group>
+                        <group string="Specialist handoff">
+                            <field name="dialogue_policy"/>
+                            <field name="handoff_voice_mode" invisible="receptionist_mode != 'company'"/>
+                            <field name="specialist_ids" widget="many2many_tags"
+                                   domain="[('version_id','!=',False)]" options="{'no_create':True}"
+                                   invisible="dialogue_policy == 'steps' or receptionist_mode != 'company'"/>
+                            <button name="%(action_telnyx_specialists)d" type="action"
+                                    string="Review Specialists" invisible="receptionist_mode != 'company'"/>
+                            <div colspan="2" class="text-muted" invisible="receptionist_mode == 'company'">
+                                Select Company Receptionist on the Calling tab to offer specialist handoffs.
+                            </div>
+                        </group>
+                        <group string="Background work">
+                            <field name="delegation_policy"/>
+                            <field name="delegation_model" invisible="delegation_policy != 'enabled'"
+                                   required="delegation_policy == 'enabled'" placeholder="openai/gpt-4o"/>
+                            <field name="speak_delegation" invisible="delegation_policy != 'enabled'"/>
+                            <field name="delegation_instructions" invisible="delegation_policy != 'enabled'"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-warning" role="alert" invisible="dialogue_policy != 'clear'">
+                        Saving with automatic sync enabled or pushing the assistant will clear the current Telnyx conversation workflow.
+                    </div>
+                    <div invisible="dialogue_policy != 'steps'">
+                        <separator string="Conversation steps"/>
+                        <p>Leave the first step’s “From step” and condition empty. For other steps enter the parent key.
+                            Prompts branch on a condition. A scripted message always has one unconditional next step.
+                            Specialist steps end a branch.</p>
+                        <field name="dialogue_step_ids" nolabel="1">
+                            <list editable="bottom" open_form_view="1">
+                                <field name="sequence" widget="handle"/>
+                                <field name="key"/>
+                                <field name="parent_key"/>
+                                <field name="condition"/>
+                                <field name="kind"/>
+                                <field name="instructions" required="kind != 'specialist'" invisible="kind == 'specialist'"/>
+                                <field name="specialist_id" invisible="kind != 'specialist'" required="kind == 'specialist'"
+                                       domain="[('version_id','!=',False)]" options="{'no_create':True}"/>
+                            </list>
+                            <form>
+                                <group>
+                                    <field name="key"/>
+                                    <field name="parent_key"/>
+                                    <field name="condition"/>
+                                    <field name="kind"/>
+                                    <field name="instructions" invisible="kind == 'specialist'" required="kind != 'specialist'"/>
+                                    <field name="specialist_id" invisible="kind != 'specialist'" required="kind == 'specialist'"
+                                           domain="[('version_id','!=',False)]" options="{'no_create':True}"/>
+                                </group>
+                            </form>
+                        </field>
+                    </div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -57,16 +57,15 @@ export class Contacts extends Component {
         this.state.partners = []
         this.state.users = []
         this.searchQuery = ''
+        this.revision = (this.revision || 0) + 1
         if (this.contactInput.el) {
             this.contactInput.el.value = ''
             setFocus(this.contactInput.el)
         }
     }
 
-    _busContactSearchQuery({searchQuery = ''}) {
-        this.searchQuery = searchQuery
-        this.searchUser()
-        this.searchPartner()
+    _busContactSearchQuery(detail) {
+        this._contactSearchQuery(detail)
     }
 
     _onSearchContact(ev) {
@@ -83,10 +82,27 @@ export class Contacts extends Component {
         setFocus(this.contactInput.el)
     }
 
-    _contactSearchQuery({searchQuery = ''}) {
+    async _contactSearchQuery({searchQuery = '', country = ''}) {
         this.searchQuery = searchQuery
-        this.searchUser()
-        this.searchPartner()
+        const revision = this.revision = (this.revision || 0) + 1
+        this.state.users = []
+        this.state.partners = []
+        if (!searchQuery) return
+        if (this.isForward) {
+            const [users, partners] = await Promise.all([
+                this.orm.call('connect.user', 'telnyx_transfer_directory', [searchQuery]),
+                this.orm.call('connect.user', 'telnyx_transfer_contacts', [searchQuery]),
+            ])
+            if (revision !== this.revision || !this.isForward) return
+            this.state.users = users.filter(r => r.exten_number).map(r => ({...r, user: [r.user_id]}))
+            this.state.partners = partners
+            return
+        }
+        const data = await this.orm.call('connect.user', 'telnyx_directory', [searchQuery, country])
+        if (revision !== this.revision) return
+        if (this.contactSearch !== searching.partners) this.state.users = data.users
+        if (this.contactSearch !== searching.extensions) this.state.partners = data.partners
+        this.bus.trigger('busTelnyxNormalized', {query: searchQuery, country, number: data.normalized})
     }
 
     _contactCall() {
@@ -94,9 +110,9 @@ export class Contacts extends Component {
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]
-                phoneNumber = contact.phone ? contact.phone : contact.mobile
+                phoneNumber = contact.phone_sanitized
             } else {
-                phoneNumber = this.state.users[0].exten
+                phoneNumber = this.state.users[0].exten_number
             }
         } else {
             phoneNumber = this.searchQuery
@@ -111,46 +127,8 @@ export class Contacts extends Component {
         }
     }
 
-    searchPartner() {
-        if (this.contactSearch !== searching.all && this.contactSearch !== searching.partners) return
-        const self = this
-        if (self.searchQuery) {
-            self.orm.searchRead(
-                "res.partner",
-                [
-                    ['phone_mobile_search', '=ilike', `%${self.searchQuery}%`],
-                    ['name', '=ilike', `%${self.searchQuery}%`],
-                ],
-                ['id', 'name', 'email', 'phone_sanitized'],
-                {order: 'name asc', limit: 10}
-            ).then((records) => {
-                self.state.partners = records
-            })
-        } else {
-            self.state.partners = []
-        }
-    }
-
-    searchUser() {
-        if (this.contactSearch !== searching.all && this.contactSearch !== searching.extensions) return
-        const self = this
-        if (self.searchQuery) {
-            self.orm.searchRead(
-                "connect.user",
-                [
-                    '|', ['telnyx_exten_number', '=ilike', `%${self.searchQuery}%`],
-                    ['user', '=ilike', `%${self.searchQuery}%`]
-                ],
-                ['id', 'name', 'telnyx_exten_number', 'user'],
-                {order: 'telnyx_exten_number asc', limit: 10}
-            ).then((records) => {
-                // Templates render user.exten_number; expose the provider field under the legacy key.
-                records.forEach((r) => { r.exten_number = r.telnyx_exten_number })
-                self.state.users = records
-            })
-        } else {
-            self.state.users = []
-        }
+    _showCard(partner) {
+        this.bus.trigger('busTelnyxCard', {number: partner.phone_sanitized, partner: partner.id})
     }
 
     _onClickMakeCall(phoneNumber) {
@@ -162,7 +140,7 @@ export class Contacts extends Component {
     }
 
     _onClickMakeForward(phoneNumber) {
-        this.bus.trigger('busPhoneMakeForward', phoneNumber.replace('+', ''))
+        this.bus.trigger('busPhoneMakeForward', phoneNumber)
     }
 
     _openPartner(id) {

@@ -275,3 +275,28 @@ class TestAccessRights(ConnectTestCommon):
 
     def test_connect_app_visible_to_connect_admin(self):
         self.assertTrue(self._sees_connect_app(self.connect_admin))
+
+    def test_admin_can_save_non_secret_settings(self):
+        settings = self.env['connect.settings'].with_user(self.connect_admin).search([], limit=1)
+        self.assertTrue(settings)
+        settings.write({'debug_mode': True})
+        self.assertTrue(settings.debug_mode)
+
+    def test_read_only_user_cannot_start_transcription(self):
+        rec = self.env['connect.recording'].create({'called_user': self.connect_user_user.id})
+        with self.assertRaises(AccessError):
+            rec.with_user(self.connect_user_user).get_transcript()
+
+    def test_shared_calls_and_recording_cost_fields(self):
+        call = self._create_call(called_users=[(4, self.connect_user_user.id)])
+        self.assertFalse(call.company_id)
+        self.assertTrue(call.with_user(self.connect_user_user).has_access('read'))
+        recording = self.env['connect.recording'].create({
+            'call': call.id, 'called_user': self.connect_user_user.id,
+            'price': '1.20', 'price_unit': 'USD', 'transcription_price': '0.04'})
+        user = recording.with_user(self.connect_user_user)
+        self.assertTrue(user.read(['duration']))
+        for key in ('price', 'price_unit', 'transcription_price'):
+            with self.assertRaises(AccessError):
+                user.read([key])
+        self.assertEqual(recording.with_user(self.connect_admin).price, '1.20')

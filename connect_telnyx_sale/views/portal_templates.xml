@@ -1,0 +1,60 @@
+<odoo>
+    <template id="telnyx_order_voice_status" inherit_id="sale.sale_order_portal_template"
+              name="Approve a Telnyx order status on a live call">
+        <xpath expr="//div[@id='portal_sale_content']" position="before">
+            <section t-if="voice_status or voice_feedback" class="card d-print-none mb-4" id="voice-status">
+                <div class="card-body">
+                    <h3 class="h5">Order status by phone</h3>
+                    <div class="alert alert-warning" role="alert" t-if="voice_feedback == 'incorrect'">
+                        The digits do not match. Three incorrect entries close this request.
+                    </div>
+                    <div class="alert alert-warning" role="alert" t-if="voice_feedback == 'consent'">
+                        Confirm that you want the assistant to say this order’s status aloud.
+                    </div>
+                    <p role="status" t-if="voice_feedback == 'revoked'" class="mb-0">You withdrew permission.</p>
+                    <p role="alert" t-if="voice_feedback == 'locked'" class="mb-0">
+                        This request is closed. Ask to speak with a salesperson.
+                    </p>
+                    <p role="status" t-if="voice_feedback == 'unavailable'" class="mb-0">
+                        This request is no longer available.
+                    </p>
+                    <form t-if="voice_status" method="post" autocomplete="off"
+                          t-attf-action="/my/orders/#{sale_order.id}/voice-status">
+                        <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                        <t t-if="voice_status['state'] == 'waiting'">
+                            <p>Only continue if you are on a call you started. Enter the six digits the
+                               assistant just read out. They expire after three minutes.
+                               Never tell the assistant a password or a login code.</p>
+                            <label class="form-label fw-bold" for="voice-pairing">Six digits from the call</label>
+                            <input class="form-control mb-3" id="voice-pairing" name="pairing_code"
+                                   type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                                   required="required" style="max-width: 13rem"/>
+                            <div class="form-check mb-3">
+                                <input class="form-check-input" id="voice-allow" type="checkbox" name="allow"
+                                       required="required" value="yes"/>
+                                <label class="form-check-label" for="voice-allow">
+                                    <t t-if="voice_status['delivery']">Allow the assistant to say this order’s
+                                        status and delivery progress once on this call.</t>
+                                    <t t-else="">Allow the assistant to say this order’s status once on this call.</t>
+                                </label>
+                            </div>
+                            <button class="btn btn-primary" type="submit" name="decision" value="approve">
+                                Approve once
+                            </button>
+                        </t>
+                        <t t-else="">
+                            <p role="status">Approved. Tell the assistant it can check now.
+                                You can withdraw permission until it reads the status.</p>
+                            <button class="btn btn-outline-secondary" type="submit" name="decision" value="revoke">
+                                Withdraw permission
+                            </button>
+                        </t>
+                    </form>
+                    <p t-elif="voice_feedback == 'approved'" class="mb-0" role="status">
+                        The one-time approval has ended.
+                    </p>
+                </div>
+            </section>
+        </xpath>
+    </template>
+</odoo>

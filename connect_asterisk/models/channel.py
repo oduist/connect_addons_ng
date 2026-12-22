@@ -85,6 +85,10 @@ class Channel(models.Model):
             if orphan.call and self.call and orphan.call != self.call:
                 old_call = orphan.call
                 orphan.call = self.call
+                self.env['connect.recording'].sudo().search([
+                    ('channel', '=', orphan.id),
+                    ('call', '=', old_call.id),
+                ]).write({'call': self.call.id})
                 # Use a fresh DB count instead of `old_call.channels`
                 # because the One2many cache is not invalidated by the
                 # inverse-side write above and still reports the moved
@@ -112,7 +116,7 @@ class Channel(models.Model):
                         len(orphan_recordings), self.sid)
 
     @api.model
-    def on_ami_new_channel(self, event):
+    def _on_ami_new_channel(self, event):
         """AMI Newchannel: create (or refresh) the channel and its call."""
         channel_name = event.get('Channel') or ''
         sid = event.get('Uniqueid')
@@ -120,6 +124,9 @@ class Channel(models.Model):
             return False
         linkedid = event.get('Linkedid')
         existing = self._asterisk_get(sid)
+        if existing and (existing.status in CALL_END_STATUSES
+                         or existing.status == 'in-progress'):
+            return existing.id
         if existing and existing.technical_direction == 'outbound-api':
             # Click-to-call leg pre-created by originate_call(): keep its
             # direction and numbers, just record progress and the channel.
@@ -161,7 +168,7 @@ class Channel(models.Model):
         return channel.id
 
     @api.model
-    def on_ami_new_state(self, event):
+    def _on_ami_new_state(self, event):
         """AMI Newstate: only the 'Up' state is forwarded — answer."""
         if event.get('ChannelStateDesc') != 'Up':
             return False
@@ -170,6 +177,8 @@ class Channel(models.Model):
             debug(self, 'Newstate: channel %s not found, discarding.'
                   % event.get('Uniqueid'), level='warning')
             return False
+        if channel.status in CALL_END_STATUSES or channel.asterisk_answered:
+            return channel.id
         params = channel._asterisk_update_params('in-progress')
         channel = self.process_channel_event(params)
         channel.sudo().asterisk_answered = _event_time(event)
@@ -177,10 +186,10 @@ class Channel(models.Model):
         return channel.id
 
     @api.model
-    def on_ami_new_connected_line(self, event):
+    def _on_ami_new_connected_line(self, event):
         """AMI NewConnectedLine: refine missing/placeholder numbers."""
         channel = self._asterisk_get(event.get('Uniqueid'))
-        if not channel:
+        if not channel or channel.status in CALL_END_STATUSES:
             return False
         connected = event.get('ConnectedLineNum') or ''
         if not connected or connected == '<unknown>':
@@ -197,7 +206,7 @@ class Channel(models.Model):
         return channel.id
 
     @api.model
-    def on_ami_hangup(self, event):
+    def _on_ami_hangup(self, event):
         """AMI Hangup: final status, duration, call aggregation."""
         channel = self._asterisk_get(event.get('Uniqueid'))
         if not channel:
@@ -228,7 +237,7 @@ class Channel(models.Model):
         return channel.id
 
     @api.model
-    def on_ami_originate_response_failure(self, event):
+    def _on_ami_originate_response_failure(self, event):
         """AMI OriginateResponse with Response=Failure: click-to-call
         could not reach the user's phone."""
         if event.get('Response') != 'Failure':
@@ -258,7 +267,7 @@ class Channel(models.Model):
         return channel.id
 
     @api.model
-    def on_ami_var_set(self, event):
+    def _on_ami_var_set(self, event):
         """AMI VarSet for MIXMONITOR_FILENAME: remember the recording path."""
         if event.get('Variable') != 'MIXMONITOR_FILENAME':
             return False

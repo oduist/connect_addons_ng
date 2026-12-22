@@ -50,3 +50,8 @@ class TestRecordingMedia(TwilioTestCommon):
             'https://api.twilio.com/2010-04-01/Recordings/RE1')
 
         self.assertIsNone(auth)
+
+    def test_credentials_require_internal_access_and_tls(self):
+        url = 'https://api.twilio.com/recording'
+        self.assertIsNone(self.settings.with_user(self.env.ref('connect.user_connect_webhook')).get_media_auth(url))
+        self.assertIsNone(self.settings.get_media_auth('http://api.twilio.com/recording'))

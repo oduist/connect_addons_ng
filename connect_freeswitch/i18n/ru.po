@@ -19,31 +19,31 @@ msgstr ""
 
 #. module: connect_freeswitch
 #. odoo-javascript
-#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+#: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Disconnected"
 msgstr "Отключено"
 
 #. module: connect_freeswitch
 #. odoo-javascript
-#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+#: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Connecting..."
 msgstr "Подключение..."
 
 #. module: connect_freeswitch
 #. odoo-javascript
-#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+#: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Reconnecting..."
 msgstr "Переподключение..."
 
 #. module: connect_freeswitch
 #. odoo-javascript
-#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+#: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Ready"
 msgstr "Готов"
 
 #. module: connect_freeswitch
 #. odoo-javascript
-#: code:addons/connect_freeswitch/static/src/js/phone_systray.js:0
+#: code:addons/connect_freeswitch/static/src/js/phone_panel.js:0
 msgid "Error"
 msgstr "Ошибка"
 
@@ -225,8 +225,44 @@ msgstr "Отклонить"
 #. module: connect_freeswitch
 #. odoo-javascript
 #: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
-msgid "End"
-msgstr "Завершить"
+msgid "Hide"
+msgstr "Скрыть"
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
+msgid "Backspace"
+msgstr "Удалить последнюю цифру"
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
+msgid "Mute"
+msgstr "Выключить микрофон"
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
+msgid "Unmute"
+msgstr "Включить микрофон"
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
+msgid "Record"
+msgstr "Начать запись"
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
+msgid "Stop recording"
+msgstr "Остановить запись"
+
+#. module: connect_freeswitch
+#. odoo-javascript
+#: code:addons/connect_freeswitch/static/src/xml/phone_systray.xml:0
+msgid "End call"
+msgstr "Завершить вызов"
 
 #. module: connect_freeswitch
 #. odoo-javascript

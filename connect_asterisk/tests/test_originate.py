@@ -61,7 +61,7 @@ class TestOriginate(AsteriskTestCommon):
         mock = self._originate()
         action = mock.call_args.kwargs['json']['action']
         sid = action['ChannelId']
-        self.Channel.on_ami_new_channel(self._ami_event(
+        self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', sid, channel='PJSIP/101-000a',
             caller='101', exten='15551234567'))
         channels = self.Channel.search([('sid', '=', sid)])
@@ -84,13 +84,13 @@ class TestOriginate(AsteriskTestCommon):
         mock = self._originate()
         action = mock.call_args.kwargs['json']['action']
         sid = action['ChannelId']
-        self.Channel.on_ami_originate_response_failure(self._ami_event(
+        self.Channel._on_ami_originate_response_failure(self._ami_event(
             'OriginateResponse', sid, Response='Failure', Reason='0'))
         channel = self.Channel.search([('sid', '=', sid)])
         self.assertEqual(channel.status, 'failed')
         self.assertTrue(channel.call.has_error)
         # Success responses are ignored.
-        self.assertFalse(self.Channel.on_ami_originate_response_failure(
+        self.assertFalse(self.Channel._on_ami_originate_response_failure(
             self._ami_event('OriginateResponse', 'x', Response='Success')))
 
     def test_originate_without_pbx_user_raises(self):
@@ -102,6 +102,11 @@ class TestOriginate(AsteriskTestCommon):
     def test_originate_without_enabled_endpoint_raises(self):
         self.endpoint.sudo().asterisk_originate_enabled = False
         with self.assertRaises(ValidationError):
+            self._originate()
+
+    def test_disabled_provider_refuses_originate(self):
+        self.Settings.set_param('asterisk_enabled', False)
+        with self.assertRaisesRegex(ValidationError, 'Asterisk is disabled'):
             self._originate()
 
     def test_originate_empty_number_raises(self):

@@ -10,9 +10,12 @@ The LiveKit sidecar for `connect_livekit`. One image, two commands:
   builds an `AgentSession` with the per-agent plugin cascade
   (Deepgram/OpenAI STT, OpenAI LLM, OpenAI/ElevenLabs TTS, or OpenAI
   Realtime), runs the conversation under the time limit and posts the
-  transcript back to Odoo on close.
+  transcript, duration and a short conversation extract to Odoo on close.
+  **Record Calls** also starts audio-only Egress in the shared volume.
+  The worker closes the entire room when the configured time limit expires.
 - `upload-recordings` — watches the shared egress-out volume and PUTs
   finished files to `/livekit/webhook/recording/<name>` (Bearer auth).
+  It retries files that are still growing or receive a non-2xx response.
 
 ## Configuration (env vars)
 

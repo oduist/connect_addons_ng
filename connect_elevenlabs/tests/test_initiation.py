@@ -11,7 +11,7 @@ class TestInitiationPayload(TransactionCase):
     """
 
     def _payload(self, **kw):
-        return self.env["connect.elevenlabs_agent"].build_initiation_payload(**kw)
+        return self.env["connect.elevenlabs_agent"].sudo().build_initiation_payload(**kw)
 
     def test_envelope_and_variables(self):
         payload = self._payload(caller="+15551234567", called="+15559999999")

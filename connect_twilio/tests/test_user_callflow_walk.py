@@ -112,3 +112,15 @@ class TestUserCallflowWalk(TwilioTestCommon):
         done = self.env['connect.twilio.user_callflow_call'].search(
             [('call', '=', call.id)])
         self.assertIn(self.client_flow, done.mapped('callflow'))
+
+    def test_batch_callflow_update(self):
+        users = self.pbx_user | self._create_connect_user('walk_second')
+        users.write({'voicemail_enabled': True, 'sip_enabled': False, 'client_enabled': False})
+        flows = self.env['connect.twilio.user_callflow'].search([
+            ('user', 'in', users.ids),
+            ('callflow_type', 'in', ['voicemail', 'sip', 'client']),
+        ])
+        self.assertEqual(set(flows.mapped('user').ids), set(users.ids))
+        self.assertEqual(set(flows.mapped('callflow_type')), {'voicemail'})
+        users.write({'voicemail_enabled': False})
+        self.assertFalse(flows.exists())

@@ -107,3 +107,11 @@ routes: that `get_products` returns the variant id, `create_order` uses the
 variant and quantity, `get_order` reports the salesperson's Twilio extension,
 and `get_orders` works without a call id. Run with
 `oduflow run_odoo_tests connect_elevenlabs_sale`.
+
+Order tools use the partner ID supplied by conversation initiation. Refresh
+the agent tools after upgrading so the model cannot choose the customer ID.
+Only active, published, saleable variants are offered. Quantities must be
+positive. Odoo applies the customer's pricelist and currency to quotations.
+
+Quotation creation requires an active customer in the current company or a
+shared customer. The tool rejects malformed product and customer identifiers.

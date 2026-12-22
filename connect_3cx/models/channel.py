@@ -62,7 +62,7 @@ class Channel(models.Model):
         return '3cxcc-' + hashlib.sha1(entity.encode()).hexdigest()[:16]
 
     @api.model
-    def on_threecx_participant_event(self, event):
+    def _on_threecx_participant_event(self, event):
         """Map one normalized agent event into the core pipeline."""
         if not isinstance(event, dict):
             return False
@@ -80,7 +80,11 @@ class Channel(models.Model):
                 [('threecx_exten', '=', dn)], limit=1)
         party = str(state.get('party_caller_id') or '')
         params = {'sid': sid}
-        if self._threecx_leg_kind(state, dn) == 'outbound':
+        if existing and existing.status in FINAL_STATUSES:
+            return existing
+        outbound = (existing.technical_direction == 'outbound-api' if existing
+                    else self._threecx_leg_kind(state, dn) == 'outbound')
+        if outbound:
             params.update({
                 'caller': dn,
                 'called': party,
@@ -97,10 +101,8 @@ class Channel(models.Model):
             if connect_user:
                 params['called_pbx_user_id'] = connect_user.id
         if existing:
-            # Never flip the direction of a known leg (e.g. an
-            # originate-pre-created outbound-api leg whose first upsert
-            # arrives as Ringing).
-            params['technical_direction'] = existing.technical_direction
+            params['caller'] = params['caller'] or existing.caller
+            params['called'] = params['called'] or existing.called
 
         if kind == 'upsert':
             return self._threecx_apply_upsert(event, state, params,
@@ -109,9 +111,6 @@ class Channel(models.Model):
 
     @api.model
     def _threecx_apply_upsert(self, event, state, params, existing):
-        if existing and existing.status in FINAL_STATUSES:
-            # Replay / out-of-order after the leg already ended.
-            return existing
         answered = state.get('status') == 'Connected'
         params['status'] = 'in-progress' if answered else 'ringing'
         if existing:

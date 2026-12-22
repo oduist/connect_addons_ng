@@ -8,7 +8,9 @@ stack pairs with exactly one Odoo instance.
 ## Prerequisites
 
 - A host to run the LiveKit stack (Docker + Docker Compose).
-- The `livekit-api` Python package installed in the Odoo environment.
+- Install `livekit-api` and its `livekit-protocol` dependency in the Odoo
+  environment. SIP routing requires a version that supports
+  `CreateSIPDispatchRuleRequest.dispatch_rule` and `SIPDispatchRuleInfo.numbers`.
 - For telephony: a BYO SIP trunk from a carrier (Telnyx, Twilio, Plivo, …).
   LiveKit is a media layer *on top of* your carrier, not a replacement.
 - For AI agents: an OpenAI key (LLM), plus optionally Deepgram (STT) and
@@ -48,6 +50,10 @@ OpenAI key from Connect general settings is reused).
 Press **SYNC LIVEKIT SERVER** to verify connectivity and push the trunks,
 numbers and dispatch rules.
 
+When upgrading to 1.0.1, update both Python packages and run **SYNC
+LIVEKIT SERVER** to replace existing rules with ones that match the dialed
+number. Update the agent and uploader together to the 1.0.1 sidecar image.
+
 ## Level 1 — Meetings
 
 **Connect > LiveKit > Rooms** → create a room. **Join Meeting** opens the
@@ -74,6 +80,10 @@ At the carrier, point the trunk at the livekit-sip service (the **SIP URI**
 shown in settings). Inbound DID calls ring the destination user's systray
 phone; click-to-call dials out through the outbound trunk.
 
+Adding, moving or removing a DID refreshes all rules on the affected
+trunks. Removing the last caller ID or clearing **Outbound Address** removes
+the outbound trunk from LiveKit. A disabled web phone cannot start a call.
+
 ## Level 3 — AI voice agents
 
 1. Build the sidecar image and run it (see `deploy/agent/README.md`):
@@ -90,11 +100,18 @@ phone; click-to-call dials out through the outbound trunk.
 3. Route an inbound number to the agent (**Numbers**, destination **AI
    Agent**), or start an outbound AI call with **Call with Agent**.
 
+Install **Connect CRM** or **Connect Helpdesk** to enable the respective
+agent tools. Enable **Record Calls** to capture an additional audio recording
+with Egress. The time limit ends the SIP call for both parties after a
+brief goodbye. OpenAI Realtime uses the plugin's default realtime model
+if you leave the pipeline model at its default.
+
 The worker pulls the agent config from Odoo at dispatch time, so edits
 apply to the next call. Function-call tools reach Odoo over
 `/livekit/webhook/agent/<id>/tool/<name>`, authenticated by a per-agent
 token you can rotate from the agent form. Transcripts are stored as
-recordings (`source = livekit-ai`) with the worker-supplied summary.
+recordings (`source = livekit-ai`) with the session duration. The summary
+includes a short extract of the first caller message and final agent reply.
 The worker reports liveness to Odoo at startup and on every dispatched
 job — check **Worker Last Seen** on the LiveKit settings page to
 confirm the sidecar is connected.

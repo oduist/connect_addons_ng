@@ -24,6 +24,35 @@ class TelnyxRcsComposer(models.TransientModel):
         string='Fallback From',
         help='E.164 sender used for the SMS fallback.')
 
+    capability = fields.Selection([
+        ('card', 'Standalone RCS cards'), ('text', 'RCS text for this message'),
+        ('sms', 'No RCS for this agent'), ('unknown', 'Could not verify'),
+    ], string='Device support', readonly=True, copy=False)
+    checked_at = fields.Datetime('Checked at', readonly=True, copy=False)
+
+    def write(self, vals):
+        if {'checked_at', 'capability'}.intersection(vals):
+            raise ValidationError('Use Check Device to update RCS capabilities.')
+        if {'rcs_agent_id', 'phone'}.intersection(vals):
+            vals = dict(vals, capability=False, checked_at=False)
+        return super().write(vals)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        return super().create([dict(vals, checked_at=False, capability=False) for vals in vals_list])
+
+    def _device_mode(self):
+        return self.rcs_agent_id._device_mode(self.phone)
+
+    def action_check_device(self):
+        self.ensure_one()
+        self.check_access('write')
+        mode = self._device_mode()
+        super().write({'capability': mode, 'checked_at': fields.Datetime.now()})
+        return {'type': 'ir.actions.act_window', 'name': 'Send RCS message',
+                'res_model': self._name, 'view_mode': 'form', 'target': 'new',
+                'res_id': self.id, 'views': [(False, 'form')]}
+
     @api.model
     def default_get(self, fields_list):
         vals = super().default_get(fields_list)
@@ -53,6 +82,7 @@ class TelnyxRcsComposer(models.TransientModel):
 
     def action_send_rcs(self):
         self.ensure_one()
+        self.check_access('write')
         if not self.phone:
             raise ValidationError('Recipient number is required')
         if self.sms_fallback and not self.sms_fallback_from:

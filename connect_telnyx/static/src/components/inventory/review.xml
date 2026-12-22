@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.SyncReview">
+        <main class="o_action overflow-auto tnx_review">
+            <div class="mx-auto p-3 p-lg-4" style="max-width:1180px">
+                <t t-set="plan" t-value="state.plan"/>
+                <div class="d-flex align-items-center gap-2 flex-wrap mb-3">
+                    <button class="btn btn-link" aria-label="Back to settings" t-on-click="() => this.action.restore()"><i class="fa fa-arrow-left"/></button>
+                    <h1 class="h2 me-auto m-0">Review Telnyx routes</h1>
+                    <button class="btn btn-secondary" t-att-disabled="state.pending" t-on-click="() => this.refresh()">
+                        <i t-attf-class="fa fa-refresh me-2 {{ state.pending ? 'fa-spin' : '' }}"/>Refresh
+                    </button>
+                    <t t-if="plan">
+                        <button t-if="plan.binding === 'ready'" class="btn btn-primary" t-att-disabled="state.pending" t-on-click="() => this.confirm('apply')">Apply sync</button>
+                        <button t-else="" class="btn btn-primary" t-att-disabled="state.pending" t-on-click="() => this.confirm('authorize')">Authorize database</button>
+                    </t>
+                </div>
+                <div t-if="state.error" class="alert alert-danger" role="alert" t-out="state.error"/>
+                <div t-if="state.notice" class="alert alert-success" role="status" t-out="state.notice"/>
+                <t t-if="plan">
+                    <div class="card p-3 mb-4 d-flex flex-row flex-wrap gap-4">
+                        <div><small class="text-muted d-block">Database</small><strong t-out="plan.database"/></div>
+                        <div><small class="text-muted d-block">Connect URL</small><strong t-out="plan.url"/></div>
+                        <div class="ms-auto"><small class="text-muted d-block">Telnyx account</small><code t-out="plan.account"/></div>
+                    </div>
+                    <div t-if="plan.binding !== 'ready'" class="alert alert-warning">
+                        <strong t-if="plan.binding === 'moved'">Database, credentials or public URL changed. </strong>
+                        Verify this database and account before authorizing provisioning. Authorization does not apply the proposed changes.
+                    </div>
+                    <h2 class="h4">Applications and webhooks</h2>
+                    <p class="text-muted">Changing a shared application or messaging webhook also affects other numbers that use it.</p>
+                    <div class="card table-responsive mb-4">
+                        <table class="table table-sm table-hover mb-0 align-middle">
+                            <thead><tr><th>Application</th><th>Current destination</th><th>Proposed destination</th></tr></thead>
+                            <tbody>
+                                <tr t-foreach="plan.services" t-as="service" t-key="service_index">
+                                    <td>
+                                        <strong t-out="service.name"/>
+                                        <small class="d-block text-muted" t-if="!service.id">Create on sync</small>
+                                    </td>
+                                    <td class="text-break"><t t-out="service.before || '—'"/><small class="d-block text-muted" t-out="service.status"/></td>
+                                    <td class="text-break" t-att-class="{'text-warning':service.before !== service.after}">
+                                        <t t-out="service.after"/><small class="d-block text-muted" t-out="service.next_status"/>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <h2 class="h4">Phone numbers <span class="badge text-bg-light" t-out="plan.rows.length"/></h2>
+                    <p class="text-muted">Voice connection and messaging profile IDs are shown together. Mark a number as ignored on its form to exclude it from updates.</p>
+                    <div class="card table-responsive mb-4">
+                        <table class="table table-sm table-hover mb-0 align-middle">
+                            <thead><tr><th>Number</th><th>Action</th><th>Current voice / messaging</th><th>Proposed voice / messaging</th></tr></thead>
+                            <tbody>
+                                <tr t-foreach="plan.rows" t-as="r" t-key="r_index">
+                                    <td t-out="r.phone"/><td><span class="badge text-bg-light" t-out="r.action"/></td>
+                                    <td><t t-out="r.before || '—'"/><small class="text-muted d-block" t-out="r.profile || '—'"/></td>
+                                    <td t-att-class="{'text-warning':r.after !== r.before || r.profile !== r.next_profile}">
+                                        <t t-out="r.after || '—'"/><small class="text-muted d-block" t-out="r.next_profile || '—'"/>
+                                        <small t-if="r.messaging === 'unavailable'" class="d-block text-muted">No SMS or MMS listed · profile unchanged</small>
+                                        <small t-if="r.messaging === 'assistant'" class="d-block text-muted">Dedicated assistant profile · unchanged</small>
+                                        <small t-if="r.messaging === 'unknown'" class="d-block text-muted">Messaging unverified · profile unchanged</small>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="card p-3 mb-3">
+                        <h2 class="h5">Also synchronized</h2>
+                        <div t-if="plan.domains.length">SIP domains · <t t-out="plan.domains.join(', ')"/></div>
+                        <div t-if="plan.assistants.length">AI assistants · <t t-out="plan.assistants.join(', ')"/></div>
+                        <div>Caller IDs, outbound profile, speech voices and supported messaging resources</div>
+                    </div>
+                    <p class="text-muted">This review expires after five minutes. Refresh to check for changes.</p>
+                </t>
+            </div>
+        </main>
+    </t>
+</templates>

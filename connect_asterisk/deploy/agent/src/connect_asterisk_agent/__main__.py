@@ -15,6 +15,7 @@ import logging
 import signal
 import time
 from contextlib import suppress
+from pathlib import Path
 
 import click
 import uvicorn
@@ -96,7 +97,10 @@ async def run(settings: AgentSettings) -> None:
         batch_size=settings.event_batch_size,
         batch_window=settings.event_batch_window,
     )
-    call_state = CallState(ttl=settings.call_state_ttl)
+    call_state = CallState(
+        ttl=settings.call_state_ttl,
+        path=Path(settings.state_path).with_suffix(".channels.json"),
+    )
     recordings = None
     if settings.recordings_enabled:
         recordings = RecordingUploader(
@@ -106,6 +110,7 @@ async def run(settings: AgentSettings) -> None:
             max_mb=settings.recording_max_mb,
             retry_hours=settings.recording_retry_hours,
             delete_after_upload=settings.recording_delete_after_upload,
+            enabled=False,  # Wait for the first successful Odoo config pull.
         )
     events = tuple(
         e.strip() for e in settings.events.split(",") if e.strip()
@@ -186,9 +191,10 @@ def main() -> None:
     settings = AgentSettings()
     setup_logging(settings.log_level)
 
-    cache = load_runtime_cache(
-        settings.state_path.replace("state.json", "config.json"))
+    cache = load_runtime_cache(settings.config_path)
     if cache:
+        # A local opt-out must prevent construction of the upload worker.
+        cache.pop("recordings_enabled", None)
         apply_cache_to_settings(settings, cache)
         logger.info("Loaded runtime config cache")
 

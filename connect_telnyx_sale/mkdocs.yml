@@ -1,0 +1,6 @@
+site_name: Telnyx Sales
+nav:
+  - User Guide:
+      - Check a price or order by phone: user/sales.md
+  - Admin Guide:
+      - Configure prices and order status: admin/configure.md

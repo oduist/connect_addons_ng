@@ -73,8 +73,13 @@ def add_entry(
     return True
 
 
-def del_entry(name: str, entry: str) -> bool:
-    res = _run(["ipset", "del", "-exist", name, entry])
+def del_entry(name: str, entry: str, *, missing_ok: bool = True) -> bool:
+    # Automated cleanup is idempotent. Manual removal needs confirmation
+    # that an entry actually existed before publishing an audit event.
+    args = ["ipset", "del"]
+    if missing_ok:
+        args.append("-exist")
+    res = _run([*args, name, entry])
     if res.returncode != 0:
         logger.warning("ipset del %s %s failed: %s", name, entry, res.stderr.strip())
         return False

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
-
     <t t-name="connect_freeswitch.PhoneSystray">
         <li class="o_nav_entry o_phone_systray">
-            <a href="#" class="dropdown-toggle" t-on-click.prevent="toggleDialpad" t-att-class="getIconClass()">
-                <i class="fa fa-phone"/>
+            <a href="#" class="dropdown-toggle" aria-label="Phone" title="Phone"
+               t-on-click.prevent="toggleDialpad" t-att-class="getIconClass()">
+                <i class="fa fa-phone" aria-hidden="true"/>
             </a>
         </li>
     </t>
@@ -12,155 +12,93 @@
     <t t-name="connect_freeswitch.PhonePanel">
         <div t-att-class="modeClass" t-if="state.showDialpad">
             <div class="o_phone_dialpad_overlay" t-on-click="closeDialpad"/>
-            <div class="o_phone_panel_container">
-                <div class="o_phone_panel_tabs">
-                    <button t-att-class="'o_phone_panel_tab ' + (state.activeTab === 'dialer' ? 'active' : '')"
+            <div class="o_fs_phone o_phone_panel_container">
+                <div class="o_phone_dialpad_header">
+                    <i class="fa fa-phone" aria-hidden="true"/>
+                    <strong>Phone</strong>
+                    <span class="o_phone_status" role="status" t-att-data-state="state.vertoState">
+                        <i class="fa fa-circle" aria-hidden="true"/>
+                        <t t-esc="getStateText()"/>
+                    </span>
+                    <button aria-label="Hide" title="Hide" t-on-click="closeDialpad">
+                        <i class="fa fa-minus" aria-hidden="true"/>
+                    </button>
+                </div>
+                <nav class="o_phone_panel_tabs">
+                    <button class="o_phone_panel_tab" t-att-aria-pressed="state.activeTab === 'dialer' ? 'true' : 'false'"
                             t-on-click="() => this.setTab('dialer')">
-                        <i class="fa fa-phone"/> Dialer
+                        <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+                            <g t-foreach="[3,9,15]" t-as="y" t-key="y">
+                                <circle cx="3" t-att-cy="y" r="1.7"/><circle cx="9" t-att-cy="y" r="1.7"/><circle cx="15" t-att-cy="y" r="1.7"/>
+                            </g>
+                        </svg>
+                        Dialer
                     </button>
-                    <button t-att-class="'o_phone_panel_tab ' + (state.activeTab === 'parking' ? 'active' : '')"
+                    <button class="o_phone_panel_tab" t-att-aria-pressed="state.activeTab === 'parking' ? 'true' : 'false'"
                             t-on-click="() => this.setTab('parking')">
-                        <i class="fa fa-parking"/> Parking
+                        <i class="fa fa-pause-circle-o" aria-hidden="true"/> Parking
                     </button>
-                </div>
-                <div class="o_phone_panel_body" t-if="state.activeTab === 'dialer'">
-                    <PhoneDialpad
-                        close.bind="closeDialpad"
-                        vertoClient="props.getVertoClient()"
-                        state="state.vertoState"
-                        callState="state.callState"
-                        callerName="state.callerName"
-                        callerNumber="state.callerNumber"
-                    />
-                </div>
-                <div class="o_phone_panel_body" t-if="state.activeTab === 'parking'">
-                    <ParkingPanel
-                        bus="props.bus"
-                        vertoClient="props.getVertoClient()"
-                        callState="state.callState"
-                    />
-                </div>
+                </nav>
+                <PhoneDialpad t-if="state.activeTab === 'dialer'"
+                    vertoClient="props.getVertoClient()" state="state.vertoState"
+                    callState="state.callState" callerName="state.callerName" callerNumber="state.callerNumber"/>
+                <ParkingPanel t-else="" bus="props.bus" vertoClient="props.getVertoClient()" callState="state.callState"/>
             </div>
         </div>
     </t>
 
     <t t-name="connect_freeswitch.PhoneDialpad">
         <div class="o_phone_dialpad">
-            <div class="o_phone_dialpad_header">
-                <span class="o_phone_dialpad_title">Phone</span>
-                <span t-att-class="'o_phone_status badge ' + (isConnected ? 'bg-success' : 'bg-secondary')">
-                    <t t-esc="getStateText()"/>
-                </span>
-                <button class="btn btn-sm btn-close" t-on-click="props.close"/>
+            <div class="o_phone_number" t-if="props.callState === 'idle'">
+                <input type="tel" t-ref="numberInput" t-model="state.number" t-on-keydown="onInputKeydown"
+                       aria-label="Enter number" placeholder="Enter number" autocomplete="off"/>
+                <button aria-label="Backspace" title="Backspace" t-on-click="onBackspace" t-att-disabled="!state.number">
+                    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                        <path d="M9 5h12v14H9l-7-7zM12 9l6 6m0-6-6 6"/>
+                    </svg>
+                </button>
+            </div>
+            <div t-else="" class="o_phone_incoming_info" t-att-class="{o_fs_compact: props.callState === 'active'}">
+                <i t-if="props.callState !== 'active'" class="fa fa-user-circle" aria-hidden="true"/>
+                <strong t-esc="displayCallerName"/>
+                <span t-if="props.callerNumber and props.callerNumber !== displayCallerName" t-esc="props.callerNumber"/>
+                <span class="o_phone_call_status" t-esc="getCallStateText()"/>
             </div>
 
-            <div class="o_phone_dialpad_display">
-                <div class="o_phone_number" t-if="!isIncoming and !isCallActive">
-                    <input type="text"
-                           class="form-control form-control-lg text-center"
-                           t-ref="numberInput"
-                           t-model="state.number"
-                           t-on-keydown="onInputKeydown"
-                           placeholder="Enter number"/>
-                </div>
-                <div class="o_phone_incoming_info" t-if="isIncoming or isCallActive">
-                    <div class="o_incoming_caller_name" t-esc="displayCallerName"/>
-                    <div class="o_incoming_caller_number" t-esc="props.callerNumber"/>
-                </div>
-                <div class="o_phone_call_status" t-if="props.callState !== 'idle'">
-                    <t t-esc="getCallStateText()"/>
-                </div>
+            <div class="o_phone_dialpad_keys" t-if="props.callState === 'idle' or props.callState === 'active'">
+                <button t-foreach="keys" t-as="key" t-key="key[0]" class="o_dialpad_key"
+                        t-att-aria-label="key[0]" t-on-click="() => this.onKeyPress(key[0])">
+                    <span t-esc="key[0]"/><small t-esc="key[1]"/>
+                </button>
             </div>
 
-            <div class="o_phone_dialpad_keys" t-if="!isCallActive and !isIncoming">
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('1')">1</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('2')">2</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('3')">3</button>
-                </div>
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('4')">4</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('5')">5</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('6')">6</button>
-                </div>
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('7')">7</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('8')">8</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('9')">9</button>
-                </div>
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('*')">*</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('0')">0</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key" t-on-click="() => this.onKeyPress('#')">#</button>
-                </div>
+            <div t-if="props.callState !== 'idle' and !isIncoming" class="o_fs_controls">
+                <button class="o_phone_mute_btn" t-att-aria-pressed="state.muted ? 'true' : 'false'" t-on-click="onToggleMute">
+                    <i t-att-class="state.muted ? 'fa fa-microphone-slash' : 'fa fa-microphone'" aria-hidden="true"/>
+                    <span t-if="state.muted">Unmute</span><span t-else="">Mute</span>
+                </button>
+                <button class="o_phone_recording_btn" t-att-aria-label="getRecordingTitle()"
+                        t-att-aria-pressed="isRecordingOn() ? 'true' : 'false'" t-att-title="getRecordingTitle()"
+                        t-att-disabled="isRecordingButtonDisabled()" t-on-click="onToggleRecording">
+                    <i t-att-class="getRecordingIconClass()" aria-hidden="true"/>
+                    <span t-if="isRecordingOn()">Stop recording</span><span t-else="">Record</span>
+                </button>
             </div>
-
-            <div class="o_phone_dialpad_keys o_phone_incall_keys" t-if="props.callState === 'active'">
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('1')">1</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('2')">2</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('3')">3</button>
-                </div>
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('4')">4</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('5')">5</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('6')">6</button>
-                </div>
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('7')">7</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('8')">8</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('9')">9</button>
-                </div>
-                <div class="o_dialpad_row">
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('*')">*</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('0')">0</button>
-                    <button class="btn btn-outline-secondary o_dialpad_key o_dialpad_key_sm" t-on-click="() => this.onKeyPress('#')">#</button>
-                </div>
-            </div>
-
             <div class="o_phone_dialpad_actions">
-                <t t-if="props.callState === 'idle'">
-                    <button class="btn btn-success o_phone_call_btn"
-                            t-on-click="onCall"
-                            t-att-disabled="!state.number or !isConnected">
-                        <i class="fa fa-phone"/> Call
-                    </button>
-                </t>
-                <t t-elif="isIncoming">
-                    <button class="btn btn-success o_phone_answer_btn" t-on-click="onAnswer">
-                        <i class="fa fa-phone"/> Answer
-                    </button>
-                    <button class="btn btn-danger o_phone_hangup_btn" t-on-click="onHangup">
-                        <i class="fa fa-phone-slash"/> Decline
-                    </button>
-                </t>
+                <button t-if="props.callState === 'idle'" class="o_phone_call_btn" t-on-click="onCall" t-att-disabled="!canCall">
+                    <i class="fa fa-phone" aria-hidden="true"/> Call
+                </button>
                 <t t-else="">
-                    <button class="btn o_phone_mute_btn"
-                            t-att-class="state.muted ? 'btn-warning' : 'btn-outline-secondary'"
-                            t-on-click="onToggleMute">
-                        <i t-att-class="state.muted ? 'fa fa-microphone-slash' : 'fa fa-microphone'"/>
+                    <button t-if="isIncoming" class="o_phone_answer_btn" t-on-click="onAnswer">
+                        <i class="fa fa-phone" aria-hidden="true"/> Answer
                     </button>
-                    <button class="btn o_phone_recording_btn"
-                            t-att-class="isRecordingOn() ? 'btn-outline-secondary o_phone_recording_btn_active' : 'btn-outline-secondary o_phone_recording_btn_idle'"
-                            t-att-aria-label="getRecordingTitle()"
-                            t-att-aria-pressed="isRecordingOn() ? 'true' : 'false'"
-                            t-att-title="getRecordingTitle()"
-                            t-att-disabled="isRecordingButtonDisabled()"
-                            t-on-click="onToggleRecording">
-                        <span t-if="state.recordingState === 'off'"
-                              class="o_phone_recording_idle"
-                              aria-hidden="true">
-                            <span class="o_phone_recording_idle_dot"/>
-                            <span class="o_phone_recording_idle_label">REC</span>
-                        </span>
-                        <i t-else="" t-att-class="getRecordingIconClass()"/>
-                    </button>
-                    <button class="btn btn-danger o_phone_hangup_btn" t-on-click="onHangup">
-                        <i class="fa fa-phone-slash"/> End
+                    <button class="o_phone_hangup_btn" t-on-click="onHangup">
+                        <i class="fa fa-phone" aria-hidden="true"/>
+                        <span t-if="isIncoming">Decline</span><span t-else="">End call</span>
                     </button>
                 </t>
             </div>
         </div>
     </t>
-
 </templates>

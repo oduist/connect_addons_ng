@@ -159,7 +159,7 @@ class Number(models.Model):
                     region
                 ),
             )
-            all_numbers = self.search([('sid', '!=', False)])
+            all_numbers = self.search([('sid', '!=', False), ('is_ignored', '=', False)])
             for rec in all_numbers:
                 try:
                     client.routes.v2.phone_numbers(
@@ -202,8 +202,6 @@ class Number(models.Model):
 
     def render(self, request={}, params={}):
         self.ensure_one()
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         if self.destination == 'twiml' and self.twiml:
             return self.twiml.render(request)
         elif self.destination == 'user' and self.user:

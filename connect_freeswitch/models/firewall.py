@@ -327,7 +327,7 @@ class FirewallAgent(models.Model):
         POST: postcommit callbacks dedupe by (function, args).
         """
         settings = self.env["connect.settings"].sudo()
-        if not settings.get_param("firewall_enabled"):
+        if scope != "settings" and not settings.get_param("firewall_enabled"):
             return
         url = settings.get_param("firewall_service_url")
         token = settings.get_param("firewall_service_token")
@@ -384,11 +384,10 @@ class FirewallAgent(models.Model):
                 timeout=SYNC_HTTP_TIMEOUT,
             )
             if res.status_code == 200:
-                self.env["connect.firewall.event"].sudo().create({
-                    "event_type": "manual_unban_applied",
-                    "ip": ip,
-                    "details": "from event view",
-                })
+                # The service publishes the audit event. A successful HTTP
+                # response alone does not confirm that ipset removed the IP.
+                if res.json().get("removed") is not True:
+                    return False, _("The firewall did not remove this IP.")
                 return True, ""
             return False, "HTTP {}: {}".format(res.status_code, res.text[:200])
         except Exception as exc:

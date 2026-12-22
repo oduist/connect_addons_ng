@@ -42,16 +42,23 @@ From `__manifest__.py`:
 - The core `connect` module installed and configured with at least one telephony
   provider.
 - Core partner matching working, so calls carry a `partner` for the lookup to use.
-- A valid Oduist Connect Project license. Automatic matching checks the license
-  silently; the **Task** button raises an error if the license is not active.
 
 ## Guide contents
 
 1. [Configuration & Usage](configuration.md) — how task/project matching works, the
-   create button, recordings, summary posting, and the license gate.
+   create button, recordings, summary posting.
 2. [Security](security.md) — access groups and the webhook grants.
 
 !!! note "Menus"
     This bridge adds **no menu of its own**. Linked calls surface on the existing
     **Connect** call views and through the **Calls** smart button on each task and
     project. Configuration lives on the shared Connect settings.
+
+## Projects and Tasks in the phone
+
+The standard Odoo 19 task form also requires read access to project roles.
+Give the employee Project User access to enable the **New task** shortcut.
+
+A compatible Connect phone shows Projects and Tasks under **Number details** for
+the exact customer. The count includes readable records
+in selected companies and shared records. Allow creation in Odoo to enable **New project** and **New task**.

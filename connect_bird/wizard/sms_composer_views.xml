@@ -6,7 +6,7 @@
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
-                <field name="outgoing_callerid"/>
+                <field name="outgoing_callerid" groups="connect.group_user" invisible="not comment_single_recipient"/>
             </xpath>
         </field>
     </record>

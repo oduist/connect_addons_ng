@@ -1,0 +1,60 @@
+<odoo>
+    <record id="rule_telnyx_ring_group_user" model="ir.rule">
+        <field name="name">Telnyx ring_group access for user</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group"/>
+        <field name="domain_force">[('members.employee.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_ring_group_admin" model="ir.rule">
+        <field name="name">Telnyx ring_group access for admin</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group"/>
+        <field name="domain_force">[(1, "=", 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+    <record id="rule_telnyx_ring_group_member_user" model="ir.rule">
+        <field name="name">Telnyx ring_group_member access for user</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group_member"/>
+        <field name="domain_force">[('employee.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_ring_group_member_admin" model="ir.rule">
+        <field name="name">Telnyx ring_group_member access for admin</field>
+        <field name="model_id" ref="model_connect_telnyx_ring_group_member"/>
+        <field name="domain_force">[(1, "=", 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+    <record id="rule_telnyx_group_exten_user" model="ir.rule">
+        <field name="name">Telnyx group extensions for members</field>
+        <field name="model_id" ref="model_connect_telnyx_exten"/>
+        <field name="domain_force">['|', '|', '|',
+            ('model', 'not in', ['connect.telnyx.ring_group', 'connect.telnyx.queue', 'connect.telnyx.mailbox']),
+            ('ring_groups.members.employee.user', '=', user.id),
+            '|', '|', ('queues.ring_group.members.employee.user', '=', user.id),
+            ('queues.extra_groups.members.employee.user', '=', user.id),
+            ('queues.direct_agents.user', '=', user.id),
+            '&amp;', ('mailboxes.company_id', 'in', company_ids),
+            '|', ('mailboxes.owner_id', '=', user.id), ('mailboxes.member_ids', 'in', [user.id])]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_group_exten_admin" model="ir.rule">
+        <field name="name">Telnyx group extensions for administrators</field>
+        <field name="model_id" ref="model_connect_telnyx_exten"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+    <record id="rule_telnyx_queue_user" model="ir.rule">
+        <field name="name">Telnyx queue members</field>
+        <field name="model_id" ref="model_connect_telnyx_queue"/>
+        <field name="domain_force">['|', '|',
+            ('ring_group.members.employee.user', '=', user.id),
+            ('extra_groups.members.employee.user', '=', user.id),
+            ('direct_agents.user', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_queue_admin" model="ir.rule">
+        <field name="name">Telnyx queue administrators</field>
+        <field name="model_id" ref="model_connect_telnyx_queue"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+</odoo>

@@ -1,5 +1,6 @@
 import logging
 import re
+from contextlib import contextmanager
 from odoo import fields, models, api, _
 from odoo.exceptions import UserError
 from odoo.addons.connect.models.settings import debug
@@ -86,6 +87,54 @@ class Call(models.Model):
         return slot.action_park_channel_uuid(uuid)
 
     @api.model
+    def _fs_callback_legs(self, connect_user, domain, display_name, display_number):
+        """Build the user's callback for click-to-call and parking retrieval."""
+        a_leg_parts = []
+        # SIP endpoints with originate_ring enabled
+        endpoints = self.env['connect.freeswitch.endpoint'].search([
+            ('connect_user_id', '=', connect_user.id),
+            ('active', '=', True),
+            ('originate_ring', '=', True),
+            ('auth_user', '!=', False),
+        ])
+        for ep in endpoints:
+            leg_vars = [
+                'leg_timeout=30',
+                "origination_caller_id_name='{}'".format(
+                    display_name.replace("'", "")),
+                'origination_caller_id_number={}'.format(display_number),
+            ]
+            if ep.auto_answer_header:
+                # Parse header: "Alert-Info:answer-after=0" → sip_h_Alert-Info=answer-after=0
+                header_name, _, header_value = ep.auto_answer_header.partition(':')
+                if header_name and header_value:
+                    leg_vars.append('sip_h_{}={}'.format(
+                        header_name.strip(), header_value.strip()))
+            a_leg_parts.append(
+                '[{}]user/fs_ep+{}+@{}'.format(','.join(leg_vars), ep.id, domain))
+
+        # WebRTC (Verto) leg from user.
+        # The Verto contact is addressed by the user's Verto login
+        # (<login-local><res.users.id>), matching the FS XML directory. See
+        # specs/decisions/016-verto-login-uses-user-id.md.
+        if connect_user.webrtc_enabled and connect_user.originate_ring \
+                and connect_user.user:
+            verto_login = connect_user._get_verto_login()
+            a_leg_parts.append(
+                "[leg_timeout=30,origination_caller_id_name='{name}'"
+                ",origination_caller_id_number={num}"
+                ",verto_h_auto_answer=true]user/{login}@{domain}".format(
+                    name=display_name.replace("'", ""),
+                    num=display_number,
+                    login=verto_login,
+                    domain=domain))
+
+        if not a_leg_parts:
+            raise UserError("You don't have any ringable endpoints configured.")
+
+        return ','.join(a_leg_parts), endpoints
+
+    @api.model
     def originate_call(self, number, res_model=None, res_id=None):
         """Originate a call via FreeSWITCH.
 
@@ -93,7 +142,6 @@ class Call(models.Model):
         target number via the matching outgoing route (b-leg).
         For internal extensions, bridges directly without a gateway.
         """
-        self.env['oduist.license'].check_license('connect', silent=False)
         settings = self.env['connect.settings']
 
         number = re.sub(r'[\s()\-]', '', number or '')
@@ -136,56 +184,8 @@ class Call(models.Model):
         if not connect_user:
             raise UserError("You don't have a Connect user configured.")
 
-        # Build a-leg (user's ringable endpoints + WebRTC)
-        a_leg_parts = []
-
-        # Display target number/partner on user's phone (a-leg caller ID)
-        display_name = caller_name or number
-        display_number = number
-
-        # SIP endpoints with originate_ring enabled
-        endpoints = self.env['connect.freeswitch.endpoint'].search([
-            ('connect_user_id', '=', connect_user.id),
-            ('active', '=', True),
-            ('originate_ring', '=', True),
-            ('auth_user', '!=', False),
-        ])
-        for ep in endpoints:
-            leg_vars = [
-                'leg_timeout=30',
-                "origination_caller_id_name='{}'".format(
-                    display_name.replace("'", "")),
-                'origination_caller_id_number={}'.format(display_number),
-            ]
-            if ep.auto_answer_header:
-                # Parse header: "Alert-Info:answer-after=0" → sip_h_Alert-Info=answer-after=0
-                header_name, _, header_value = ep.auto_answer_header.partition(':')
-                if header_name and header_value:
-                    leg_vars.append('sip_h_{}={}'.format(
-                        header_name.strip(), header_value.strip()))
-            a_leg_parts.append(
-                '[{}]user/{}@{}'.format(','.join(leg_vars), ep.auth_user, domain))
-
-        # WebRTC (Verto) leg from user.
-        # The Verto contact is addressed by the user's Verto login
-        # (<login-local><res.users.id>), matching the FS XML directory. See
-        # specs/decisions/016-verto-login-uses-user-id.md.
-        if connect_user.webrtc_enabled and connect_user.originate_ring \
-                and connect_user.user:
-            verto_login = connect_user._get_verto_login()
-            a_leg_parts.append(
-                "[leg_timeout=30,origination_caller_id_name='{name}'"
-                ",origination_caller_id_number={num}"
-                ",verto_h_auto_answer=true]user/{login}@{domain}".format(
-                    name=display_name.replace("'", ""),
-                    num=display_number,
-                    login=verto_login,
-                    domain=domain))
-
-        if not a_leg_parts:
-            raise UserError("You don't have any ringable endpoints configured.")
-
-        a_leg = ','.join(a_leg_parts)
+        a_leg, endpoints = self._fs_callback_legs(
+            connect_user, domain, caller_name or number, number)
 
         # Check if target is an internal extension
         exten = self.env['connect.freeswitch.exten'].search(
@@ -208,25 +208,13 @@ class Call(models.Model):
                 or (first_ep.auth_user if first_ep else '')
             )
 
-        if exten:
-            # Internal call — bridge to extension's destination
-            b_leg = self._build_internal_b_leg(exten, domain)
-        else:
-            # External call — find outgoing route
-            routes = self.env['connect.freeswitch.outgoing_route'].sudo().search(
-                [('active', '=', True)])
-            b_leg = None
-            for route in routes:
-                if re.match(route.pattern, number):
-                    b_leg = self.env[
-                        'connect.freeswitch.outgoing_route'
-                    ]._build_bridge_data(
-                        route.gateway.name, number,
-                        strip=route.strip, prefix=route.prefix or '')
-                    break
-            if not b_leg:
+        if not exten:
+            route = self.env['connect.freeswitch.outgoing_route']._matching_route(number)
+            if not route:
                 raise UserError(
                     "No outgoing route found for number: {}".format(number))
+            b_leg = route._build_bridge_data(
+                route.gateway.name, number, strip=route.strip, prefix=route.prefix or '')
 
         # Build originate command
         cid_name = (caller_name or caller_number).replace("'", "")
@@ -251,32 +239,18 @@ class Call(models.Model):
         if partner_id:
             variables.append("odoo_partner_id={}".format(partner_id))
 
-        # B-leg caller-id: the bridge subchannel that actually reaches
-        # the PSTN gateway (or the called user for internal calls)
-        # inherits its caller-id from the A-leg by default, which is
-        # the directory-seeded extension. Override on the B-leg itself
-        # so the called party sees `caller_number` (extension for
-        # internal, outgoing_callerid for external).
-        #
-        # For external (PSTN) calls the display NAME is blanked so the
-        # internal caller's name is never disclosed to the outside world;
-        # only the number is sent. Internal calls keep the name so the
-        # colleague sees who is ringing. See ADR-026.
-        b_leg_name = cid_name if exten else ''
-        b_leg_vars = [
-            "origination_caller_id_name='{}'".format(b_leg_name),
-            "origination_caller_id_number={}".format(caller_number),
-        ]
-        # For external calls via gateway, force standard codecs on b-leg
-        # since a-leg may be WebRTC (Opus) which gateways don't support
-        if not exten:
-            b_leg_vars.append("absolute_codec_string=PCMU,PCMA")
-        b_leg = '[{}]{}'.format(','.join(b_leg_vars), b_leg)
+        if exten:
+            # Hand off to the same XML routing as a handset call. This covers
+            # queues, IVRs and agent extensions without reading another user's
+            # private endpoint records under the initiating user's account.
+            destination = '{} XML default'.format(number)
+        else:
+            # Never disclose the internal display name to the PSTN.
+            destination = (
+                "&bridge([origination_caller_id_name='',origination_caller_id_number={},"
+                "absolute_codec_string='PCMU,PCMA']{})".format(caller_number, b_leg))
+        cmd = '{{{}}}{} {}'.format(','.join(variables), a_leg, destination)
 
-        cmd = '{{{}}}{} &bridge({})'.format(
-            ','.join(variables), a_leg, b_leg)
-
-        debug(self, 'FreeSWITCH originate: %s' % cmd)
         result = settings.freeswitch_api('originate', cmd)
         if not result or result.startswith('-ERR'):
             logger.error("FreeSWITCH originate failed: %s", result)
@@ -285,51 +259,8 @@ class Call(models.Model):
 
         return True
 
-    def _build_internal_b_leg(self, exten, domain):
-        """Build b-leg bridge string for an internal extension."""
-        # Check if extension points to a user
-        if exten.model == 'connect.user' and exten.res_id:
-            target_user = self.env['connect.user'].browse(exten.res_id)
-            if target_user.exists() and target_user.active:
-                return self._build_user_bridge(target_user, domain)
-
-        # Check if extension points to a standalone endpoint
-        if exten.model == 'connect.freeswitch.endpoint' and exten.res_id:
-            target_ep = self.env['connect.freeswitch.endpoint'].browse(exten.res_id)
-            if target_ep.exists() and target_ep.active and target_ep.auth_user:
-                return 'user/{}@{}'.format(target_ep.auth_user, domain)
-
-        # Fallback: bridge to the extension number directly
-        return 'user/{}@{}'.format(exten.number, domain)
-
-    def _build_user_bridge(self, target_user, domain):
-        """Build bridge string for all of a user's active contacts."""
-        b_parts = []
-
-        # SIP endpoints (all active, not just originate_ring)
-        target_endpoints = self.env['connect.freeswitch.endpoint'].search([
-            ('connect_user_id', '=', target_user.id),
-            ('active', '=', True),
-            ('auth_user', '!=', False),
-        ])
-        for ep in target_endpoints:
-            b_parts.append('user/{}@{}'.format(ep.auth_user, domain))
-
-        # WebRTC: address the Verto contact by the user's Verto login
-        # (<login-local><res.users.id>), matching the FS XML directory.
-        # See specs/decisions/016-verto-login-uses-user-id.md.
-        if target_user.webrtc_enabled and target_user.user:
-            b_parts.append('user/{}@{}'.format(
-                target_user._get_verto_login(), domain))
-
-        if b_parts:
-            return ','.join(b_parts)
-
-        # Fallback
-        return 'user/{}@{}'.format(
-            target_user.freeswitch_exten_number or '', domain)
-
     @api.model
+    @api.private
     def on_freeswitch_cdr(self, cdr_data):
         """Process a FreeSWITCH CDR event.
 
@@ -352,33 +283,40 @@ class Call(models.Model):
             call id or False
         """
         self = self.sudo()
-        debug(self, 'FreeSWITCH CDR: %s' % cdr_data)
+        uuid = cdr_data['uuid']
+        with self._freeswitch_event_locks(uuid, cdr_data.get('chain_id') or uuid):
+            return self._process_cdr_locked(cdr_data)
 
-        # Serialize sibling legs of the same bridge. odoo_chain_id is
-        # exported in the dialplan (no `nolocal:`) so both legs share the
-        # same value — the A-leg's uuid at bridge time.
-        #
-        # Session-scoped pg_advisory_lock (not xact-scoped): Odoo runs under
-        # REPEATABLE READ, and the snapshot is taken when the acquiring
-        # SELECT starts, *before* it blocks. Session-scoped lets us commit
-        # after acquiring (refreshing the snapshot) while the lock persists.
-        #
-        # Critical: we must commit *our own* work before releasing the lock,
-        # otherwise the sibling acquires the lock and snapshots before the
-        # http handler's outer commit has flushed our writes.
-        chain_key = cdr_data.get('chain_id') or cdr_data['uuid']
-        self.env.cr.commit()  # drop stale snapshot from controller entry
-        self.env.cr.execute(
-            "SELECT pg_advisory_lock(hashtext(%s))", [chain_key])
-        self.env.cr.commit()  # end the acquire-tx so the next read is fresh
-        self.env.invalidate_all()  # flush ORM caches tied to the old snapshot
+    @contextmanager
+    def _freeswitch_event_locks(self, uuid, chain_id=None):
+        """Serialize sibling CDRs and same-leg audio uploads (ADR-013).
+
+        Webhooks run in their own request transaction. With REPEATABLE READ
+        a waiting SELECT already has a stale snapshot when it acquires a
+        lock. Session locks let us refresh that snapshot after acquisition
+        and publish all changes before releasing the locks.
+        """
+        cr = self.env.cr
+        # Separate lock namespaces and fixed acquisition order prevent an
+        # upload or another bridge from creating a dependency cycle.
+        keys = [(1, chain_id)] if chain_id else []
+        keys.append((2, uuid))
+        acquired = []
         try:
-            result = self._process_cdr_locked(cdr_data)
-            self.env.cr.commit()  # commit BEFORE unlocking so sibling sees our writes
-            return result
+            for key in keys:
+                cr.execute("SELECT pg_advisory_lock(%s, hashtext(%s))", key)
+                acquired.append(key)
+            cr.commit()
+            self.env.invalidate_all()
+            yield
+            cr.commit()
+        except BaseException:
+            # SQL errors leave the transaction unusable, even for unlocks.
+            cr.rollback()
+            raise
         finally:
-            self.env.cr.execute(
-                "SELECT pg_advisory_unlock(hashtext(%s))", [chain_key])
+            for key in reversed(acquired):
+                cr.execute("SELECT pg_advisory_unlock(%s, hashtext(%s))", key)
 
     @api.model
     def _cdr_technical_direction(self, cdr_data):
@@ -456,6 +394,14 @@ class Call(models.Model):
                 if orphan.call and channel.call and orphan.call != channel.call:
                     old_call = orphan.call
                     orphan.call = channel.call
+                    self.env['connect.recording'].search([
+                        ('channel', '=', orphan.id), ('call', '=', old_call.id),
+                    ]).write({'call': channel.call.id})
+                    if old_call.voicemail_url and not channel.call.voicemail_url:
+                        channel.call.write({
+                            'voicemail_url': old_call.voicemail_url,
+                            'voicemail_duration': old_call.voicemail_duration,
+                        })
                     # Use a fresh DB count instead of `old_call.channels`
                     # because the One2many cache is not invalidated by
                     # the inverse-side write above and still reports the

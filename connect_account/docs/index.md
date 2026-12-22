@@ -40,13 +40,10 @@ From `__manifest__.py`:
 - The core `connect` module installed and configured with at least one telephony
   provider.
 - Core partner matching working, so calls carry a `partner` for the lookup to use.
-- A valid Oduist Connect Account license. Every hook checks the license silently;
-  without it, calls are still recorded but no invoice is linked.
 
 ## Guide contents
 
-1. [Configuration & Usage](configuration.md) — how invoice matching works, summary
-   posting, and the license gate.
+1. [Configuration & Usage](configuration.md) — how invoice matching works and how summaries are posted.
 2. [Security](security.md) — access groups and the webhook grant.
 
 !!! note "Menus"

@@ -36,10 +36,11 @@ Methods:
   `{provider: freeswitch, account_id, call_id: Caller-Unique-ID,
   from_number, to_number, direction: inbound}`. Returns the reply dict
   (`websocket_url`, `workflow_run_id`) or None on any failure.
-- `generate_dialplan(params, exten=None)` — dst-Reference dispatch
+- `generate_dialplan(params, exten=None)` — private dst-Reference dispatch
   target. Success: renders `dialplan_dograh_agent` (answer →
   `uuid_audio_fork <ws_url> mono 16k dograh {} true true 16000` →
-  optional `record_session` → park). Failure: 486 dialplan.
+  optional `record_session` → park). Archived agents skip the webhook.
+  A disabled agent, malformed reply or failed run returns a 486 dialplan.
 
 ### connect.freeswitch.exten (inherit)
 
@@ -51,11 +52,12 @@ Methods:
 |-------|-------|
 | dograh_api_url | Char; normalized via `get_dograh_api_url()` |
 | dograh_account_id | Char, default `odoo`; must match provider config in Dograh |
-| dograh_service_token | Char, admin-only, default `token_urlsafe(32)`; display twin `display_dograh_service_token` in PROTECTED_FIELDS; strength-validated on write |
+| dograh_service_token | Admin-only Char with default `token_urlsafe(32)` and a clipboard widget. Clearing it or the legacy masked twin revokes it. Both fields validate replacements. |
 | dograh_status | Char readonly; `check_dograh_status()` GETs `{api_url}/api/v1/health` |
 
-- `dograh_originate(to_number, websocket_url, from_number=None,
-  run_id=None)` — validates inputs against originate-dialstring
+- Private `dograh_originate(to_number, websocket_url, from_number=None,
+  run_id=None, media_watchdog=False)` accepts positive decimal run IDs
+  and validates inputs against originate-dialstring
   metacharacters (ADR-026), resolves the outgoing route
   (`connect.freeswitch.outgoing_route`), falls back to the default
   `outgoing_callerid`, and runs
@@ -73,6 +75,7 @@ All Dograh→Odoo routes: `type='http'`, `auth='public'`, `csrf=False`,
 |-------|---------|
 | POST /dograh/api/hangup | `uuid_kill <call_uuid>`; 404 when the channel is already gone, 502 when FS is unreachable |
 | POST /dograh/api/originate | outbound leg for Dograh campaigns/test calls (see `dograh_originate`) |
+| POST /dograh/api/connected | cancel the startup timer for a validated channel UUID with `sched_del dograh_<uuid>` |
 
 `DograhFreeSwitchXMLController` extends the connect_freeswitch
 mod_xml_curl controller: `_route_internal('dograh_outbound')` serves
@@ -85,6 +88,11 @@ through to super.
 - `dialplan_dograh_agent` — inbound agent extension.
 - `dialplan_dograh_outbound` — landing extension for Dograh-originated
   outbound legs.
+
+Both templates set `park_timeout=1800`. When the inbound reply or
+outbound request advertises `media_watchdog: true`, they also schedule
+a 30-second hangup before starting the fork. The overlay cancels that
+task on connection. The flag keeps earlier overlays compatible.
 
 ## Dograh provider package (deploy/providers/freeswitch/)
 
@@ -103,7 +111,12 @@ account_id_credential_field="account_id")`. Config credentials:
 - `serializers.py` — `FreeswitchFrameSerializer`: binary L16 both ways
   (stream-resampled), `{"type": "killAudio"}` on interruption, hangup
   strategy on EndFrame/CancelFrame.
-- `strategies.py` — `OdooHangupStrategy` → POST `/dograh/api/hangup`.
+- `deploy/media.py` resolves either scope for outbound URLs and waits
+  up to 3.15 seconds between lookups for the run's persisted call UUID.
+  A run without a UUID never starts the pipeline.
+- `strategies.py` — `OdooHangupStrategy` acknowledges media connection
+  and posts `/dograh/api/hangup` on pipeline exit if the serializer
+  has not already completed hangup.
 - `transport.py` — `FastAPIWebsocketTransport` factory
   (`load_credentials_for_transport`, `call_uuid` transport kwarg).
 
@@ -112,7 +125,8 @@ account_id_credential_field="account_id")`. Config credentials:
 - `connect.dograh.agent`: `connect.group_admin` CRUD,
   `connect.group_user` read-only, no webhook-group access (dialplan and
   control plane run via sudo/settings).
-- Settings fields admin-only; service token masked via display twin.
+- Only Connect admins can access the stored token and its masked twin.
+  Dialplan generation, API URL lookup and origination are private methods.
 
 ## Views / Menu
 
@@ -127,7 +141,8 @@ AGENTS.md — no notebook-page injection).
 webhook, recording toggle, failure paths), `test_settings` (URL
 normalization, health check, token validation), `test_controllers`
 (hangup auth/dispatch), `test_originate` (route matching, caller-ID
-fallback, input validation, HTTP endpoint, dialplan hook).
+fallback, input validation, HTTP endpoint, dialplan hook), `test_media`
+(scope compatibility and delayed UUID persistence).
 
 ## Limitations (v1)
 

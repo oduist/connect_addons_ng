@@ -40,8 +40,6 @@ odoo -d <database> -i connect_elevenlabs
 
 ## 3. Install and pre-install hooks
 
-The module runs a `pre_init_hook` and a `post_init_hook`:
-
 - **`pre_init_hook`** (`relink_orphan_agent_tools`) heals orphaned seed tools
   before the data files load. A seed agent-tool row can outlive its
   `ir.model.data` XML-ID link (uninstall leftovers, a partial database restore,
@@ -49,9 +47,6 @@ The module runs a `pre_init_hook` and a `post_init_hook`:
   seed tool again and fail on the `UNIQUE(name)` constraint. The hook re-creates
   the missing links so the loader falls back to `UPDATE`. It is safe to run
   repeatedly and on a fresh install.
-- **`post_init_hook`** stamps the module install date and refreshes the Oduist
-  license status (`oduist.license.update_license_status`). ElevenLabs registers
-  itself as a licensed Oduist module.
 
 ## 4. What the install adds
 

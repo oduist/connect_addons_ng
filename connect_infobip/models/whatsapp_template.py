@@ -113,6 +113,7 @@ class InfobipWhatsappTemplate(models.Model):
 
     def create_in_infobip(self):
         """Submit the template for Meta approval via Infobip."""
+        self.env['connect.settings']._infobip_require_admin()
         self.ensure_one()
         if self.infobip_id:
             raise ValidationError('This template is already submitted!')
@@ -131,7 +132,7 @@ class InfobipWhatsappTemplate(models.Model):
             'structure': structure,
         }
         try:
-            response = self.env['connect.settings'].infobip_api_request(
+            response = self.env['connect.settings']._infobip_api_request(
                 'POST', '/whatsapp/2/senders/{}/templates'.format(
                     self.sender_id.number.lstrip('+')),
                 payload)
@@ -149,14 +150,14 @@ class InfobipWhatsappTemplate(models.Model):
 
     @api.model
     def sync(self):
-        """Pull templates of every synced sender (templates are per-sender
-        at Infobip)."""
+        """Only reconcile templates for successfully listed senders."""
         Settings = self.env['connect.settings']
-        senders = self.env['connect.infobip.whatsapp_sender'].search([])
-        seen_ids = set()
+        Settings._infobip_require_admin()
+        senders = self.env['connect.infobip.whatsapp_sender'].search([
+            ('no_sync', '=', False)])
         for sender in senders:
             try:
-                response = Settings.infobip_api_request(
+                response = Settings._infobip_api_request(
                     'GET', '/whatsapp/2/senders/{}/templates'.format(
                         sender.number.lstrip('+')))
             except Exception as e:
@@ -164,7 +165,11 @@ class InfobipWhatsappTemplate(models.Model):
                     'WhatsApp templates sync failed for sender %s: %s',
                     sender.number, e)
                 continue
-            items = response.get('templates') or response.get('results') or []
+            items = response.get('templates', response.get('results'))
+            if not isinstance(items, list):
+                logger.warning('No template list for sender %s', sender.number)
+                continue
+            seen_ids = set()
             for item in items:
                 template_id = item.get('id')
                 if not template_id:
@@ -187,7 +192,9 @@ class InfobipWhatsappTemplate(models.Model):
                 body = (structure.get('body') or {}).get('text')
                 if body:
                     vals['body'] = body
-                rec = self.search([('infobip_id', '=', template_id)], limit=1)
+                rec = self.search([
+                    ('sender_id', '=', sender.id),
+                    ('infobip_id', '=', template_id)], limit=1)
                 if not rec:
                     rec = self.search([
                         ('infobip_id', '=', False),
@@ -200,14 +207,13 @@ class InfobipWhatsappTemplate(models.Model):
                 else:
                     self.create([vals])
                     debug(self, 'Created WhatsApp template {}'.format(vals['name']))
-        # Drop local copies of templates removed in Infobip (submitted ones only)
-        missing = self.search([
-            ('infobip_id', '!=', False),
-            ('infobip_id', 'not in', list(seen_ids))])
-        if missing:
-            debug(self, 'Removing missing WhatsApp templates: {}'.format(
-                ', '.join(missing.mapped('name'))))
-            missing.unlink()
+            # An incomplete response cannot establish which templates vanished.
+            if len(seen_ids) == len(items):
+                self.search([
+                    ('sender_id', '=', sender.id),
+                    ('infobip_id', '!=', False),
+                    ('infobip_id', 'not in', list(seen_ids)),
+                ]).unlink()
 
     def action_sync(self):
         self.sync()

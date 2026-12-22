@@ -51,3 +51,9 @@ class TestInboundMessageRouting(TwilioTestCommon):
             [('message_sid', '=', 'SMinboundtest0001')], limit=1)
         self.assertTrue(
             stored, 'the inbound message must not be silently dropped')
+
+    def test_inbound_retry_creates_one_message(self):
+        messages = self.env['connect.message'].with_user(self.webhook_user)
+        for _ in range(2):
+            messages.receive(self._params('SMretry'))
+        self.assertEqual(messages.sudo().search_count([('message_sid', '=', 'SMretry')]), 1)

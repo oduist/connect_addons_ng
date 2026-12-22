@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import base64
 import logging
 import os
 import re
@@ -8,6 +9,7 @@ from odoo.exceptions import AccessError
 from odoo.modules.module import get_module_path
 
 from .markdown import md_to_html
+from .source_stats import source_stats
 
 _logger = logging.getLogger(__name__)
 
@@ -73,7 +75,7 @@ _NAV_SECTION_RE = re.compile(r"^(\s*)-\s+(.*):\s*$")
 _NAV_PATH_RE = re.compile(r"^[\w-]+(/[\w-]+)*\.md$")
 #: A rendered link to another Markdown page, as emitted by :mod:`.markdown`.
 _MD_LINK_RE = re.compile(
-    r'<a href="(?P<href>[^"]*\.md(?:#[^"]*)?)" target="_blank" rel="noreferrer noopener">'
+    r'<a href="(?P<href>[^"]*\.md(?:#[^"]*)?|#[^"]+)" target="_blank" rel="noreferrer noopener">'
 )
 
 #: Rendered-Markdown cache keyed by ``(filepath, strip_marker)`` -> ``(mtime, html)``.
@@ -118,7 +120,7 @@ class ConnectBook(models.AbstractModel):
         """Assemble the User Guide from every installed ``connect*`` module.
 
         :raise AccessError: when the caller has no Connect role.
-        :return: ``{"modules": [{"id", "title", "pages": [...]}, ...]}`` --
+        :return: ``{"modules": [{"id", "title", "stats", "requires", "pages": [...]}, ...]}`` --
             see :meth:`_collect_modules` for the page shape.
         """
         if not self.env.user.has_group(USER_GROUP):
@@ -166,7 +168,7 @@ class ConnectBook(models.AbstractModel):
 
         :param audience: :data:`AUDIENCE_USER` or :data:`AUDIENCE_ADMIN`.
         :param lang: the short documentation-language code to prefer.
-        :return: ``[{"id", "title", "pages": [{"id", "title", "html"}, ...]},
+        :return: ``[{"id", "title", "stats", "requires", "pages": [{"id", "title", "html"}, ...]},
             ...]`` -- one entry per module that ships at least one readable
             page for this audience, ordered by module name, pages in ``nav``
             order.
@@ -207,6 +209,9 @@ class ConnectBook(models.AbstractModel):
                     "id": module.name,
                     "title": site_name or module.shortdesc or module.name,
                     "pages": pages,
+                    "stats": source_stats(module_path),
+                    "requires": [name for name in module.dependencies_id.mapped("name")
+                                 if name.startswith(MODULE_PREFIX)],
                 }
             )
         return collected
@@ -308,7 +313,31 @@ class ConnectBook(models.AbstractModel):
         for filepath in candidates:
             if not os.path.isfile(filepath):
                 continue
-            return self._render_doc_html(filepath)
+            html = self._render_doc_html(filepath)
+            if not html or '<img ' not in html:
+                return html
+            root = os.path.realpath(os.path.join(module_path, DOCS_DIRNAME))
+
+            def embed(match):
+                # Images are delivered with their authorized page, without a
+                # public file route. Only bounded local raster files qualify.
+                relative, ext = match.groups()
+                for folder in (os.path.dirname(filepath), os.path.dirname(candidates[-1])):
+                    image = os.path.realpath(os.path.join(folder, relative))
+                    if not image.startswith(root + os.sep) or not os.path.isfile(image):
+                        continue
+                    try:
+                        with open(image, 'rb') as handle:
+                            data = handle.read(MAX_DOC_BYTES + 1)
+                    except OSError:
+                        continue
+                    if len(data) <= MAX_DOC_BYTES:
+                        mime = 'jpeg' if ext == 'jpg' else ext
+                        return '<img src="data:image/%s;base64,%s"' % (
+                            mime, base64.b64encode(data).decode('ascii'))
+                return match.group(0)
+
+            return re.sub(r'<img src="((?!/)[\w./-]+\.(png|jpe?g|gif|webp))"', embed, html)
         return None
 
     def _render_doc_html(self, filepath):
@@ -362,10 +391,12 @@ class ConnectBook(models.AbstractModel):
         base = os.path.dirname(relpath)
 
         def replace(match):
-            href = match.group("href").split("#")[0]
-            target = os.path.normpath(os.path.join(base, href)).replace(os.sep, "/")
+            href, _, fragment = match.group("href").partition("#")
+            if ":" in href or href.startswith("//"):
+                return match.group(0)
+            target = os.path.normpath(os.path.join(base, href)).replace(os.sep, "/") if href else relpath
             if not _NAV_PATH_RE.match(target):
                 return '<a href="#">'
-            return '<a href="#" data-book-page="%s/%s">' % (module_name, target)
+            return '<a href="#%s" data-book-page="%s/%s">' % (fragment, module_name, target)
 
         return _MD_LINK_RE.sub(replace, html)

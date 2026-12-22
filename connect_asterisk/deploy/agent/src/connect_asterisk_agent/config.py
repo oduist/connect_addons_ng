@@ -68,6 +68,13 @@ class AgentSettings(BaseSettings):
     log_level: str = "INFO"
     ami_trace: bool = False
 
+    @property
+    def config_path(self) -> str:
+        state = Path(self.state_path)
+        if state.name == "state.json":
+            return str(state.with_name("config.json"))
+        return str(state.with_suffix(".config.json"))
+
 
 def load_runtime_cache(path: str) -> Optional[dict]:
     """Read the runtime cache from disk if it exists."""

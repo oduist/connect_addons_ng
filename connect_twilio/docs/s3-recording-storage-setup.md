@@ -88,3 +88,7 @@ Twilio cannot update a stored credential's key. To rotate:
 | Playback 404s on new recordings | The S3 key layout differs from what the module expects — see the note in `specs/decisions/060-s3-recording-storage.md` |
 | Playback 410s | The lifecycle rule already deleted that audio |
 | Old recordings stopped playing | Those are Twilio-hosted; check `account_sid` / `auth_token` in the Twilio settings |
+
+Reapply the IAM policy with **s3:GetLifecycleConfiguration** before provisioning
+an existing bucket. Provisioning preserves unrelated rules. To stop expiration,
+set retention to zero and provision again to remove Connect's lifecycle rule.

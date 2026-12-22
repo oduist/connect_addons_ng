@@ -16,22 +16,15 @@ const uid = user.userId
 // infobip-rtc Call (ApplicationCall / IncomingApplicationCall), so the
 // phone logic ported from connect_twilio stays close to the original.
 // The server-side legs carry From/CallerName/Partner/autoAnswer in the
-// call's customData (ADR-036).
+// incoming event's customData (ADR-036).
 class InfobipSession {
-    constructor(call) {
+    constructor(call, customData = {}) {
         this.call = call
         this.handlers = {}
         this.accepted = false
         this.ended = false
         this.customParameters = new Map()
-        let customData = {}
-        try {
-            customData = (typeof call.customData === 'function'
-                ? call.customData() : call.customData) || {}
-        } catch (e) {
-            console.warn(e)
-        }
-        for (const [name, value] of Object.entries(customData)) {
+        for (const [name, value] of Object.entries(customData || {})) {
             this.customParameters.set(name, value)
         }
         let from = ''
@@ -113,17 +106,6 @@ class InfobipSession {
 
     refer(destination) {
         console.warn('Transfer is not supported by the Infobip web phone yet.', destination)
-    }
-}
-
-// The vendored UMD bundle may expose the SDK either as an InfobipRTC
-// namespace object or as plain globals (CDN build).
-function getInfobipRtcApi() {
-    const ns = window.InfobipRTC && window.InfobipRTC.createInfobipRtc
-        ? window.InfobipRTC : window
-    return {
-        createInfobipRtc: ns.createInfobipRtc,
-        ApplicationCallOptions: ns.ApplicationCallOptions,
     }
 }
 
@@ -232,6 +214,7 @@ export class Phone extends Component {
         this.sipSessions = []
         this.suppressBroadcastChannel = false
         this.lastTokenRefresh = 0
+        this.refreshAfterCall = false
         this.tokenRefreshTimer = null
         this.ringtoneAudio = null
     }
@@ -484,7 +467,14 @@ export class Phone extends Component {
             this.state.isContactList = false
             this.state.callPhoneNumber = props.phone
             await this.searchPartner(props.phone)
-            this.makeCall(props)
+            if (this.state.inCall || this.session) return
+            try {
+                await this.makeCall(props)
+            } catch (error) {
+                this.state.phone_status = this.status.ended
+                await this.endCall()
+                this.notification.add(String(error), {title: "Infobip", type: "danger"})
+            }
         }
     }
 
@@ -503,6 +493,12 @@ export class Phone extends Component {
         this.lastTokenRefresh = now
         const token_data = await this.orm.call('connect.user', 'get_infobip_client_token')
         if (token_data.token) {
+            // Disconnecting the SDK terminates any active call. Defer
+            // replacement even if a call arrived while fetching the token.
+            if (this.session || this.state.inCall) {
+                this.refreshAfterCall = true
+                return
+            }
             this.token = token_data.token
             this.tokenExpiration = token_data.expiration
             try {
@@ -538,8 +534,8 @@ export class Phone extends Component {
         if (!self.state.isActive) {
             return
         }
-        const api = getInfobipRtcApi()
-        if (!api.createInfobipRtc) {
+        const api = window.InfobipRTC
+        if (!api?.createInfobipRtc) {
             console.error('infobip-rtc SDK is not loaded')
             return
         }
@@ -566,7 +562,7 @@ export class Phone extends Component {
         const onIncoming = (event) => {
             const incomingCall = event.incomingCall
             if (self.session === null) {
-                self._handleIncoming(incomingCall).then()
+                self._handleIncoming(incomingCall, event.customData).then()
             } else if (typeof incomingCall.decline === 'function') {
                 incomingCall.decline()
             }
@@ -596,9 +592,9 @@ export class Phone extends Component {
         }
     }
 
-    async _handleIncoming(call) {
+    async _handleIncoming(call, customData) {
         const self = this
-        const session = new InfobipSession(call)
+        const session = new InfobipSession(call, customData)
 
         {
             self.state.isContactList = false
@@ -618,33 +614,7 @@ export class Phone extends Component {
                 return
             }
 
-            self.state.callPhoneNumber = phoneNumber
-
-            if (callPartnerId && callPartnerId !== 'false') {
-                self.state.isPartner = true
-                self.state.callerId = {
-                    partnerId: parseInt(callPartnerId),
-                    partnerName: callCallerName,
-                    partnerIconUrl: self.computePartnerIconUrl(callPartnerId),
-                    partnerUrl: self.computePartnerUrl(callPartnerId),
-                    phoneNumber,
-                }
-            } else {
-                self.state.callerId = {phoneNumber}
-                await self.searchPartner(phoneNumber)
-            }
-
-            self.state.isDisplayLastState = self.state.isDisplay
-            if (!self.state.isDisplay) {
-                self.toggleDisplay()
-            }
-            const params = self.getJsonCallData()
-            self.bc.postMessage({event: "tbcStartCall", params})
-
-            self.state.inIncoming = true
-            self.state.isDialingPanel = true
-            self.startCall()
-            // incoming call here
+            // A caller can hang up while the partner lookup is pending.
             session.on("accept", async function (data) {
                 // console.log('incoming -> accept: ', data)
                 self._stopRingtone()
@@ -690,6 +660,37 @@ export class Phone extends Component {
                 await self.endCall()
             })
 
+            self.state.callPhoneNumber = phoneNumber
+
+            if (callPartnerId && callPartnerId !== 'false') {
+                self.state.isPartner = true
+                self.state.callerId = {
+                    partnerId: parseInt(callPartnerId),
+                    partnerName: callCallerName,
+                    partnerIconUrl: self.computePartnerIconUrl(callPartnerId),
+                    partnerUrl: self.computePartnerUrl(callPartnerId),
+                    phoneNumber,
+                }
+            } else {
+                self.state.callerId = {phoneNumber}
+                try {
+                    await self.searchPartner(phoneNumber, session)
+                } catch (error) {
+                    console.warn("Infobip caller lookup failed", error)
+                }
+                if (self.session !== session || session.ended) return
+            }
+
+            self.state.isDisplayLastState = self.state.isDisplay
+            if (!self.state.isDisplay) {
+                self.toggleDisplay()
+            }
+            const params = self.getJsonCallData()
+            self.bc.postMessage({event: "tbcStartCall", params})
+
+            self.state.inIncoming = true
+            self.state.isDialingPanel = true
+            self.startCall()
             if (autoAnswer === 'yes') {
                 // console.log('Auto Answer')
                 session.accept()
@@ -730,9 +731,9 @@ export class Phone extends Component {
         const syncParams = self.getJsonCallData()
         self.bc.postMessage({event: "tbcSync", params: syncParams})
 
-        const api = getInfobipRtcApi()
-        if (self.viaRest || !self.callsConfigId || !api.ApplicationCallOptions
-                || typeof self.userAgent.callApplication !== 'function') {
+        const api = window.InfobipRTC
+        if (self.viaRest || !self.callsConfigId || !api?.ApplicationCallOptions
+                || typeof self.userAgent?.callApplication !== 'function') {
             // Fallback (ADR-036): originate through the REST API — the
             // agent's own phone rings first (auto-answered here) and Odoo
             // bridges the destination; the incoming leg drives the UI.
@@ -799,7 +800,7 @@ export class Phone extends Component {
         this.state.isCalls = false
         this.state.isDisplay = true
         this.state.isKeypad = false
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
     }
 
     async endCall() {
@@ -821,13 +822,17 @@ export class Phone extends Component {
         this.state.phoneNumber = ''
         this.state.xPhoneInfoDisplay = ''
         this.phoneInput.el.value = this.state.phoneNumber
-        this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
+        this.state.inCall = false
+        this.bus.trigger('busTraySetState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
         this.state.activeTab = this.lastActiveTab
         if (this.lastActiveTab === this.tabs.calls) {
             this.getCalls()
         }
-        const self = this
-        setTimeout(() => self.state.inCall = false, 100)
+        if (this.refreshAfterCall) {
+            this.refreshAfterCall = false
+            this.lastTokenRefresh = 0
+            this.updateToken()
+        }
 
         this.destroyCallCounter()
         this.sipSessions = []
@@ -846,14 +851,16 @@ export class Phone extends Component {
         })
     }
 
-    async searchPartner(phoneNumber) {
+    async searchPartner(phoneNumber, session = null) {
         const partner = await this.getPartner(phoneNumber)
+        if (this.session !== session || session?.ended) return
         if (partner) {
             this.state.isPartner = true
             this.state.callerId = this.computePartnerData(partner, phoneNumber)
         } else {
             this.state.isPartner = false
             const pbxUser = await this.getUser(phoneNumber)
+            if (this.session !== session || session?.ended) return
             if (pbxUser) {
                 this.state.callerId = this.computeUserData(pbxUser, phoneNumber)
             } else {

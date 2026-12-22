@@ -21,7 +21,7 @@ class LivekitMeetController(http.Controller):
     @staticmethod
     def _get_room(guest_token):
         return request.env['connect.livekit.room'].sudo(
-        ).get_room_by_guest_token(guest_token)
+        )._get_room_by_guest_token(guest_token)
 
     @http.route('/livekit/meet/<string:guest_token>', methods=['GET'],
                 type='http', auth='public', csrf=False)
@@ -63,7 +63,7 @@ class LivekitMeetController(http.Controller):
                 # Recording must not block joining the meeting.
                 logger.error('LiveKit auto-record failed for %s: %s',
                              room.room_name, e)
-        token = settings.livekit_create_token(
+        token = settings._livekit_create_token(
             identity=identity, name=display_name,
             room_name=room.room_name, ttl=3600)
         return request.make_json_response({

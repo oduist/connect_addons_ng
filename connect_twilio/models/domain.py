@@ -296,19 +296,8 @@ class Domain(models.Model):
                     debug(self, "Updated user {} SID: {} -> {}".format(
                         matching_user.username, old_sid, credential.sid))
                 else:
-                    # Create new user in Odoo for this credential (no Twilio sync)
-                    new_user = self.env['connect.user'].with_context(
-                        no_twilio_create=True,
-                        skip_sync=True
-                    ).create({
-                        'sid': credential.sid,
-                        'username': credential.username,
-                        'sip_enabled': True,
-                        'domain': self.id,
-                        'password': '*' * 12,  # Masked password
-                    })
-                    debug(self, "Created new user {} from Twilio credential".format(
-                        new_user.username))
+                    # A credential alone cannot identify its Odoo owner.
+                    logger.warning('No Connect user mapped to Twilio credential %s', credential.sid)
 
             # Step 3: Create missing Twilio credentials for Odoo users
             missing_in_twilio = odoo_usernames - twilio_usernames
@@ -439,7 +428,7 @@ class Domain(models.Model):
         client = self.env["connect.settings"].get_client()
         # Update only Twilio fields.
         if not (
-            set(["friendly_name", "domain_name", "subdomain", "app"]) & set(vals.keys())
+            set(["friendly_name", "domain_name", "subdomain", "application"]) & set(vals.keys())
         ):
             return super().write(vals)
         res = super().write(vals)
@@ -513,8 +502,6 @@ class Domain(models.Model):
 
     @api.model
     def route_call(self, request, params={}):
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
         debug(self, "Domain call to %s" % request.get("To"))
         # Create call + channel
         self.env["connect.call"].on_call_status(request)

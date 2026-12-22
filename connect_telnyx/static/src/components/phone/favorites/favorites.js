@@ -23,7 +23,7 @@ export class Favorites extends Component {
         this.action = useService('action')
         this.user = uid
         this.state = useState({
-            favorites: [],
+            favorites: null,
         })
 
         onWillStart(async () => {

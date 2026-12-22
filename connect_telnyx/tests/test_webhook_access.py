@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from .common import TelnyxTestCommon
@@ -35,6 +36,42 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
 
     def _as_webhook(self, model):
         return self.env[model].with_user(self.webhook_user)
+
+    def test_private_api_rejects_an_external_origin(self):
+        settings = self.env['connect.settings'].sudo()
+        with patch('requests.request') as request:
+            with self.assertRaises(ValidationError):
+                settings._telnyx_api_request('GET', 'https://other.example.test/path')
+        request.assert_not_called()
+
+    def test_connect_admin_cannot_author_executable_texml(self):
+        self._grant_group(self.user.user, 'connect.group_admin')
+        app = self.env.ref('connect_telnyx.texml_reject').with_user(self.user.user)
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            app.write({'code_type': 'texpy', 'texpy': 'pass'})
+
+    def test_shared_domain_application_is_rejected(self):
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.env['connect.telnyx.domain'].with_context(
+                no_telnyx_create=True).create({
+                    'subdomain': 'duplicate-app',
+                    'friendly_name': 'Second domain',
+                    'application': self.domain.application.id,
+                })
+
+    def test_caller_identity_survives_extension_mapping(self):
+        params = self.env['connect.channel']._map_telnyx_params({
+            'CallSid': 'acl-map', 'Direction': 'inbound',
+            'From': 'sip:{}@sip.telnyx.com'.format(self.user.telnyx_client_username),
+            'To': '+15550002222',
+        })
+        self.assertEqual(params['caller'], self.exten.number)
+        self.assertEqual(params['caller_pbx_user_id'], self.user.id)
+
+    def test_ring_group_can_render_without_a_webhook(self):
+        self.callflow.write({'ring_users': [(6, 0, self.user.ids)]})
+        self.assertIn(self.user.telnyx_client_username,
+                      str(self.callflow.render(request=None, params=None)))
 
     def test_gather_action_routes_to_a_user_choice(self):
         result = str(self._as_webhook('connect.telnyx.callflow').gather_action(
@@ -76,13 +113,21 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
                 ).telnyx_on_call_action(
                     self.user.id,
                     {
-                        'CallStatus': 'completed',
+                        'CallStatus': 'in-progress',
                         'DialCallStatus': status,
                     },
                 )
 
             self.assertEqual(result, 'next-step')
             render.assert_called_once()
+
+    def test_user_call_action_does_not_advance_after_caller_hangup(self):
+        with patch.object(type(self.env['connect.user']), 'telnyx_render', autospec=True) as render:
+            response = self._as_webhook('connect.user').telnyx_on_call_action(
+                self.user.id, {'CallStatus': 'completed', 'DialCallStatus': 'no-answer'},
+            )
+        render.assert_not_called()
+        self.assertIn('<Hangup', response)
 
     def test_user_call_action_unknown_or_missing_status_hangs_up(self):
         requests = (
@@ -142,7 +187,7 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
                 'user': self.user.id,
             })
         with patch.object(type(self.env['connect.call']),
-                          'on_telnyx_call_status', autospec=True):
+                          '_on_telnyx_call_status', autospec=True):
             result = str(self._as_webhook('connect.telnyx.number').route_call({
                 'To': number.phone_number,
                 'Called': number.phone_number,

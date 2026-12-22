@@ -22,7 +22,7 @@ The module ships no new models, menus or web views. It contributes:
 | **Ticket lookup** | Agent searches the caller's existing tickets (optionally only open ones) and fetches full detail for a single ticket |
 | **Ticket updates** | Agent changes a ticket's subject, description, priority or stage by name |
 | **Ticket notes** | Agent logs a comment / call summary on a ticket via `message_post` |
-| **Agent template** | "Helpdesk Support Agent" system prompt wired to the five tools above |
+| **Agent template** | "Helpdesk Support Agent" system prompt for use with the five tools above |
 
 ## Dependencies
 
@@ -56,8 +56,8 @@ From `__manifest__.py`:
 
 1. The tools defined in `data/tools.xml` are created as
    `connect.elevenlabs_agent_tool` records on install.
-2. An administrator adds the tools (or applies the **Helpdesk Support Agent**
-   template) to an ElevenLabs agent and **syncs** the agent/tools to ElevenLabs
+2. An administrator optionally applies the **Helpdesk Support Agent** template,
+   adds the five tools to an ElevenLabs agent and **syncs** the agent/tools to ElevenLabs
    from the ElevenLabs settings form.
 3. During a call, the agent invokes a tool. ElevenLabs POSTs to the matching
    `/connect_elevenlabs_helpdesk/*` route, sending the shared

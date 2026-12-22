@@ -43,7 +43,7 @@ class Ncco(models.Model):
     model = fields.Char()
     method = fields.Char()
     answer_url = fields.Char(compute='_get_vonage_urls', compute_sudo=True)
-    exten = fields.Many2one('connect.exten', ondelete='set null', readonly=True)
+    exten = fields.Many2one('connect.vonage.exten', ondelete='set null', readonly=True)
     exten_number = fields.Char(related='exten.number')
 
     def _get_vonage_urls(self):
@@ -132,7 +132,7 @@ class Ncco(models.Model):
 
     def create_extension(self):
         self.ensure_one()
-        return self.env['connect.exten'].create_extension(self, 'ncco')
+        return self.env['connect.vonage.exten'].create_extension(self, self._name)
 
     @api.onchange('code_type')
     def _set_default_nccopy_code(self):

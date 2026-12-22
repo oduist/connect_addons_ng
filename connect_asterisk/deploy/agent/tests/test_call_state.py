@@ -33,7 +33,21 @@ def test_varset_before_newchannel_creates_entry():
     state.on_event({
         "Event": "VarSet", "Uniqueid": "uid-2",
         "Variable": "MIXMONITOR_FILENAME", "Value": "/tmp/uid-2.wav"})
+    state.on_event(_new("uid-2"))
     assert state.pop_recording("uid-2") == "/tmp/uid-2.wav"
+
+
+def test_restart_recovers_only_active_channels(tmp_path):
+    path = tmp_path / "channels.json"
+    state = CallState(path=path)
+    state.on_event(_new("uid-1"))
+    state.on_event(_new("uid-2"))
+    state.on_event({"Event": "VarSet", "Uniqueid": "uid-2",
+                    "Variable": "MIXMONITOR_FILENAME", "Value": "/tmp/uid-2.wav"})
+    state.forget("uid-1")
+    restored = CallState(path=path)
+    assert restored.active_uniqueids() == {"uid-2"}
+    assert restored.pop_recording("uid-2") == "/tmp/uid-2.wav"
 
 
 def test_evict_stale():

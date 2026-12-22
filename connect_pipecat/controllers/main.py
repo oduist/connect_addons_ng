@@ -1,11 +1,9 @@
 import json
-import logging
+import re
 import secrets
 
 from odoo import http
 from odoo.http import Response, request
-
-logger = logging.getLogger(__name__)
 
 
 class PipecatController(http.Controller):
@@ -32,12 +30,22 @@ class PipecatController(http.Controller):
         auth = request.httprequest.headers.get('Authorization', '')
         if not expected or not auth.lower().startswith('bearer '):
             return False
-        return secrets.compare_digest(auth[7:].strip(), expected)
+        return secrets.compare_digest(auth[7:].strip().encode(), expected.encode())
 
     @staticmethod
     def _payload():
         raw = request.httprequest.get_data(as_text=True) or ''
-        return json.loads(raw) if raw else {}
+        payload = json.loads(raw) if raw else {}
+        if not isinstance(payload, dict):
+            raise ValueError('Expected an object')
+        uuid = payload.get('call_uuid')
+        if uuid is not None and (not isinstance(uuid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', uuid)):
+            raise ValueError('Invalid call UUID')
+        return payload
+
+    @staticmethod
+    def _command_ok(result):
+        return isinstance(result, str) and result.strip().startswith('+OK')
 
     @staticmethod
     def _webhook_env(model):
@@ -108,22 +116,27 @@ class PipecatController(http.Controller):
         channel = self._webhook_env('connect.channel').search(
             [('sid', '=', call_uuid)], limit=1,
         )
-        if not channel:
+        if not channel or not channel.call:
             return self._json({'error': 'call_not_found'}, status=404)
         summary = payload.get('summary') or ''
         transcript = payload.get('transcript') or ''
-        if channel.call:
-            channel.call.write({'summary': summary})
+        if not isinstance(summary, str) or not isinstance(transcript, str):
+            return self._json({'error': 'invalid_result'}, status=400)
+        analysis = {key: value for key, value in (
+            ('summary', summary), ('transcript', transcript),
+        ) if value}
         recording = self._webhook_env('connect.recording').search([
-            '|', ('call_sid', '=', call_uuid), ('channel', '=', channel.id),
+            ('source', '=', 'freeswitch'),
+            ('call_sid', '=', call_uuid),
+            ('sid', '=', call_uuid + '__pipecat'),
         ], limit=1)
-        if recording:
-            recording.with_context(tracking_disable=True).write({
-                'transcript': transcript,
-                'summary': summary,
-                'transcription_pending': False,
-                'transcription_error': False,
-            })
+        if analysis:
+            if recording:
+                recording.with_context(tracking_disable=True).write(dict(
+                    analysis, transcription_pending=False, transcription_error=False,
+                ))
+            if not recording or recording.call != channel.call:
+                channel.call.write(analysis)
         return self._json({
             'ok': True,
             'call_id': channel.call.id if channel.call else False,
@@ -146,7 +159,7 @@ class PipecatController(http.Controller):
         result = request.env['connect.settings'].sudo().freeswitch_api(
             'uuid_kill', call_uuid,
         )
-        return self._json({'ok': result is not False})
+        return self._json({'ok': self._command_ok(result)})
 
     @http.route(
         '/pipecat/transfer', type='http', auth='none', methods=['POST'],
@@ -167,14 +180,18 @@ class PipecatController(http.Controller):
             agent_id = int(agent_id)
         except (TypeError, ValueError):
             return self._json({'error': 'invalid_agent_id'}, status=400)
+        if not 0 < agent_id <= 2147483647:
+            return self._json({'error': 'invalid_agent_id'}, status=400)
         agent = self._webhook_env('connect.pipecat.agent').browse(
             agent_id,
         ).exists()
-        if not agent or not agent.transfer_exten:
+        if not agent or not agent.active or not agent.transfer_exten:
             return self._json({'error': 'transfer_not_configured'}, status=409)
         settings = request.env['connect.settings'].sudo()
-        settings.freeswitch_api('uuid_audio_fork', '{} stop'.format(call_uuid))
+        stopped = settings.freeswitch_api('uuid_audio_fork', '{} stop pipecat'.format(call_uuid))
+        if not self._command_ok(stopped):
+            return self._json({'ok': False, 'error': 'fork_stop_failed'})
         result = settings.freeswitch_api(
             'uuid_transfer', '{} {}'.format(call_uuid, agent.transfer_exten.number),
         )
-        return self._json({'ok': result is not False})
+        return self._json({'ok': self._command_ok(result)})

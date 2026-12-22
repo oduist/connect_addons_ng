@@ -4,11 +4,10 @@
 
 - **Name:** Oduist Connect Helpdesk
 - **Technical:** `connect_helpdesk`
-- **Version:** 19.0.1.0.1
+- **Version:** 19.0.1.0.3
 - **Depends:** `connect`, `helpdesk`
 - **Application:** False
-- **License:** Other proprietary
-- **Post-init hook:** `post_init_hook` — stamps the module install date and refreshes the Oduist license status
+- **License:** Business Source License 1.1
 
 ## Overview
 
@@ -31,7 +30,6 @@ auto-create; this port implements it, mirroring the `connect_crm` pattern.
 
 ### 1. settings.py — `_inherit = 'connect.settings'`
 
-Registers `'connect_helpdesk'` in `ODUIST_MODULES` for license tracking.
 
 **Additional Fields:**
 
@@ -64,18 +62,18 @@ Links calls to helpdesk tickets.
 
 | Method | Description |
 |--------|-------------|
-| `process_call_event()` | Override: on channel event, match phone → ticket and attach to the call record |
+| `_match_call_records()` | Override: on channel event, match phone → ticket and attach to the call record |
 | `register_call()` | Override: after call fully ends, run `_auto_create_ticket()` if configured |
 | `_auto_create_ticket()` | Private: implements auto-creation logic by direction/status/unknown-caller |
 | `_get_ref()` | Override: returns `helpdesk.ticket,<id>` if ticket is set |
-| `create_ticket_button()` | UI action: create/link a ticket from the call form. Raises `ValidationError` if the `connect_helpdesk` license is not active |
+| `create_ticket_button()` | UI action: create/link a ticket from the call form. |
 | `unlink_ticket()` | UI action: unlink the ticket from this call |
 | `get_widget_fields()` | Override: adds `'ticket'` to widget field list |
-| `_get_registration_targets()` | Adds the linked ticket to the core registration targets (license-gated), so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+| `_get_registration_targets()` | Adds the linked ticket to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
 
 **Semantic note on auto-create timing:**
 Phone→ticket *matching* (attaching an existing ticket to an active call) runs
-in `process_call_event()` at call start. Auto-create of a new ticket runs in
+in `_match_call_records()` at call start. Auto-create of a new ticket runs in
 `register_call()` when the call fully ends, so answered/missed/unknown
 classification is reliable.
 
@@ -90,7 +88,7 @@ Adds phone-lookup and a back-reference to calls.
 | Field | Type | Notes |
 |-------|------|-------|
 | `connect_calls` | One2many → `connect.call` (field: `ticket`) | All calls linked to this ticket |
-| `connect_calls_count` | Integer, stored computed | Count for stat button |
+| `connect_calls_count` | Integer | Nonstored count under the viewer’s call record rules |
 | `phone_normalized` | Char, stored indexed | `+` + `strip_number(partner_phone)`; used for lookup |
 
 **Additional Methods:**
@@ -99,9 +97,9 @@ Adds phone-lookup and a back-reference to calls.
 |--------|-------------|
 | `get_ticket_by_number(number, country=None)` | Public: find an open ticket by phone, tries `+<digits>` then raw digits |
 | `_search_ticket_by_number(number)` | Private: scoped to active records in non-folded stages |
-| `_get_connect_calls_count()` | Compute |
+| `_get_connect_calls_count()` | Group visible calls by linked record for this user |
 | `_get_phone_normalized()` | Compute |
-| `create()` | Override: if `connect_call_id` in context, link the new ticket to that call; clear registry cache |
+| `create()` | Override: if `connect_call_id` in context, link the new ticket to that call |
 
 ---
 
@@ -159,3 +157,25 @@ None in this first iteration.
 The `connect_helpdesk/tests/` package exists but currently ships no tests
 (`tests/__init__.py` is empty). When tests are added, place them there and run
 via oduflow: `run_odoo_tests connect_helpdesk`.
+
+Automatic matching runs in the current company before the call log is posted,
+even if the first event arrives at hangup. The Calls button counts only calls
+the current user can open.
+Creating a linked record requires access to the call and preserves an existing link.
+
+## Contact document bridge (ADR-076)
+
+`res.partner._connect_document_types()` adds `tickets` for `helpdesk.ticket.partner_id`.
+Native creation uses the contact as the default customer and requires create permission.
+The shared resolver applies field permissions, record rules
+and active companies before counting or opening.
+
+### Calls with a routing company
+
+Scope lookup and manual links to tickets in the exact routing company.
+Use `helpdesk.ticket._connect_routing_team` to validate the configured team
+or find the single eligible active team in that company. Omit an ineligible
+assignee. Ambiguous teams defer creation to the operator. Manual actions
+pass the scoped company list and an eligible team or an empty team field.
+The company constraint protects links created through a form context as
+well as direct writes. Unscoped calls preserve legacy behavior.

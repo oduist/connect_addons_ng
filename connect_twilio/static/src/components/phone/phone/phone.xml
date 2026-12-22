@@ -1,15 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <!--
-        The softphone is one light panel throughout. `screen` (phone.js) picks
-        exactly one body screen; `isCallScreen` says whether a call is on,
-        which is what hides the tab bar: during a call there is nowhere
-        else to go.
-
-        Green appears at most once per screen and only ever means "a call can
-        start or is running". Red only ever ends something.
-    -->
     <t t-name="connect_twilio.phone" owl="1">
         <div t-attf-class="o_connect_softphone {{ state.isDisplay ? '' : 'o_hide' }}"
              t-ref="phone-root">
@@ -29,6 +20,27 @@
                 </button>
             </div>
 
+            <!-- =========================== tab bar =========================== -->
+            <nav t-if="!isCallScreen" class="o_csp_tabs">
+                <button t-att-aria-pressed="state.activeTab === tabs.phone ? 'true' : 'false'"
+                        t-attf-class="o_csp_tab {{ state.activeTab === tabs.phone ? 'o_csp_tab_sel' : '' }}"
+                        aria-label="Keypad" title="Keypad" t-on-click="_onClickPhone">
+                    <t t-call="connect_twilio.icon_keypad"/>Keypad
+                </button>
+                <button t-att-aria-pressed="state.activeTab === tabs.calls ? 'true' : 'false'"
+                        t-attf-class="o_csp_tab {{ state.activeTab === tabs.calls ? 'o_csp_tab_sel' : '' }}"
+                        aria-label="Recent" title="Recent" t-on-click="_onClickHistory">
+                    <t t-call="connect_twilio.icon_recent"/>Recent
+                </button>
+                <button t-att-aria-pressed="state.activeTab === tabs.favorites ? 'true' : 'false'"
+                        t-attf-class="o_csp_tab {{ state.activeTab === tabs.favorites ? 'o_csp_tab_sel' : '' }}"
+                        aria-label="Favourites" title="Favourites" t-on-click="_onClickFavorites">
+                    <t t-if="state.activeTab === tabs.favorites" t-call="connect_twilio.icon_star_filled"/>
+                    <t t-else="" t-call="connect_twilio.icon_star"/>
+                    Favourites
+                </button>
+            </nav>
+
             <!-- ============================= body ============================= -->
             <div class="o_csp_bd">
 
@@ -46,11 +58,12 @@
                     the input and writes into it from endCall() and the
                     backspace handler.
                 -->
-                <div t-attf-class="o_csp_dialfield {{ screen === 'contacts' ? 'o_csp_dialfield_sm' : '' }} {{ showDialField ? '' : 'o_hide' }}">
+                <div t-attf-class="o_csp_dialfield {{ showDialField ? '' : 'o_hide' }}">
                     <div class="o_csp_num">
                         <input class="o_csp_val" type="tel" t-ref="connect-phone-input"
                                t-on-keyup="debounceEnterPhoneNumber"
-                               placeholder="Name, number or extension" autocomplete="off"/>
+                               t-att-placeholder="screen === 'dtmf' ? 'Enter DTMF digits' : 'Name, number or extension'"
+                               t-att-aria-label="screen === 'dtmf' ? 'DTMF' : 'Name, number or extension'" autocomplete="off"/>
                         <button t-if="state.phoneNumber" class="o_csp_bsp" aria-label="Backspace"
                                 title="Backspace" t-on-click="_onClickBackSpace">
                             <t t-call="connect_twilio.icon_backspace"/>
@@ -59,7 +72,7 @@
                     <div t-if="screen === 'dtmf'" class="o_csp_match o_csp_match_muted">
                         Tones sent to <t t-out="liveCallName"/>
                     </div>
-                    <div t-elif="state.dialMatch" class="o_csp_match">
+                    <div t-elif="state.dialMatch and screen === 'keypad'" class="o_csp_match">
                         <b t-out="state.dialMatch.name"/>
                         <span t-if="state.dialMatch.exten" class="o_csp_ext" t-out="state.dialMatch.exten"/>
                         <t t-elif="state.dialMatch.sub">· <t t-out="state.dialMatch.sub"/></t>
@@ -67,56 +80,41 @@
                 </div>
 
                 <div t-if="screen === 'keypad' or screen === 'dtmf'" class="o_csp_keys">
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="1" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">1</span><span class="o_csp_key_l"/>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="2" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">2</span><span class="o_csp_key_l">ABC</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="3" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">3</span><span class="o_csp_key_l">DEF</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="4" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">4</span><span class="o_csp_key_l">GHI</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="5" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">5</span><span class="o_csp_key_l">JKL</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="6" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">6</span><span class="o_csp_key_l">MNO</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="7" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">7</span><span class="o_csp_key_l">PQRS</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="8" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">8</span><span class="o_csp_key_l">TUV</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="9" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">9</span><span class="o_csp_key_l">WXYZ</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="*" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">*</span><span class="o_csp_key_l"/>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="0" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">0</span><span class="o_csp_key_l">+</span>
                     </button>
-                    <button class="o_csp_key" t-on-click="_onClickKeypadButton">
+                    <button class="o_csp_key" aria-label="#" t-on-click="_onClickKeypadButton">
                         <span class="o_csp_key_d">#</span><span class="o_csp_key_l"/>
-                    </button>
-                </div>
-
-                <!-- idle keypad: SMS / call / WhatsApp -->
-                <div t-if="screen === 'keypad'" class="o_csp_dialbar">
-                    <button t-if="state.phoneNumber" class="o_csp_mini" aria-label="Send SMS" title="Send SMS"
-                            t-on-click="_onClickSendSms">
-                        <t t-call="connect_twilio.icon_sms"/>
-                    </button>
-                    <button class="o_csp_fab" aria-label="Call" title="Call" t-on-click="_onClickMakeCall">
-                        <t t-call="connect_twilio.icon_phone"/>
-                    </button>
-                    <button t-if="state.phoneNumber" class="o_csp_mini" aria-label="Send WhatsApp" title="Send WhatsApp"
-                            t-on-click="_onClickSendWhatsapp">
-                        <t t-call="connect_twilio.icon_whatsapp"/>
                     </button>
                 </div>
 
@@ -128,6 +126,27 @@
                 -->
                 <div t-attf-class="o_csp_screen {{ showContacts ? '' : 'o_hide' }}">
                     <Contacts bus="bus" isForward="state.isForward"/>
+                </div>
+
+                <!-- Keep the dial action centred between the messaging shortcuts. -->
+                <div t-if="showDialActions" class="o_csp_dialbar">
+                    <button t-if="state.phoneNumber" class="o_csp_mini" aria-label="Send SMS" title="Send SMS"
+                            t-on-click="_onClickSendSms">
+                        <t t-call="connect_twilio.icon_sms"/>
+                    </button>
+                    <button class="o_csp_fab" aria-label="Call" title="Call" t-on-click="_onClickMakeCall">
+                        <t t-call="connect_twilio.icon_phone"/>Call
+                    </button>
+                    <button t-if="state.phoneNumber" class="o_csp_mini" aria-label="Send WhatsApp" title="Send WhatsApp"
+                            t-on-click="_onClickSendWhatsapp">
+                        <t t-call="connect_twilio.icon_whatsapp"/>
+                    </button>
+                    <button t-else="" class="o_csp_mini" aria-label="Mute ringer"
+                            t-att-aria-pressed="state.isSoundMute ? 'true' : 'false'"
+                            t-att-title="state.isSoundMute ? 'Unmute ringer' : 'Mute ringer'" t-on-click="_onClickSoundMute">
+                        <t t-if="state.isSoundMute" t-call="connect_twilio.icon_volume_off"/>
+                        <t t-else="" t-call="connect_twilio.icon_volume"/>
+                    </button>
                 </div>
 
                 <!-- DTMF: the only way back is the call itself -->
@@ -187,13 +206,13 @@
                         <div class="o_csp_gap"/>
                     </div>
                     <div class="o_csp_answerbar">
-                        <button class="o_csp_ans o_csp_ans_no" aria-label="Reject call" title="Reject"
-                                t-on-click="_onClickRejectIncoming">
-                            <t t-call="connect_twilio.icon_close"/>Decline
-                        </button>
                         <button class="o_csp_ans o_csp_ans_yes" aria-label="Take call" title="Accept"
                                 t-on-click="_onClickAcceptIncoming">
                             <t t-call="connect_twilio.icon_phone"/>Answer
+                        </button>
+                        <button class="o_csp_ans o_csp_ans_no" aria-label="Reject call" title="Reject"
+                                t-on-click="_onClickRejectIncoming">
+                            <t t-call="connect_twilio.icon_close"/>Decline
                         </button>
                     </div>
                 </t>
@@ -260,6 +279,7 @@
 
                         <button t-if="state.phone_status === status.accepted"
                                 t-attf-class="o_csp_ctrl {{ state.isMicrophoneMute ? 'o_csp_ctrl_active' : '' }}"
+                                t-att-aria-pressed="state.isMicrophoneMute ? 'true' : 'false'"
                                 t-att-title="state.isMicrophoneMute ? 'Unmute microphone' : 'Mute microphone'"
                                 t-on-click="_onClickMicrophoneMute">
                             <t t-if="state.isMicrophoneMute" t-call="connect_twilio.icon_mic_off"/>
@@ -275,7 +295,7 @@
                             Sound
                         </button>
 
-                        <button t-attf-class="o_csp_ctrl {{ isRecordingOn() ? 'o_csp_ctrl_active' : 'o_csp_ctrl_off' }}"
+                        <button class="o_csp_ctrl" t-att-class="{o_csp_ctrl_active: isRecordingOn()}"
                                 t-att-aria-pressed="isRecordingOn() ? 'true' : 'false'"
                                 t-att-title="getRecordingTitle()"
                                 t-att-disabled="isRecordingButtonDisabled()"
@@ -300,24 +320,6 @@
                 </div>
 
             </div>
-
-            <!-- =========================== tab bar =========================== -->
-            <nav t-if="!isCallScreen" class="o_csp_tabs">
-                <button t-attf-class="o_csp_tab {{ state.activeTab === tabs.phone ? 'o_csp_tab_sel' : '' }}"
-                        aria-label="Keypad" title="Keypad" t-on-click="_onClickPhone">
-                    <t t-call="connect_twilio.icon_keypad"/>Keypad
-                </button>
-                <button t-attf-class="o_csp_tab {{ state.activeTab === tabs.calls ? 'o_csp_tab_sel' : '' }}"
-                        aria-label="Recent" title="Recent" t-on-click="_onClickHistory">
-                    <t t-call="connect_twilio.icon_recent"/>Recent
-                </button>
-                <button t-attf-class="o_csp_tab {{ state.activeTab === tabs.favorites ? 'o_csp_tab_sel' : '' }}"
-                        aria-label="Favourites" title="Favourites" t-on-click="_onClickFavorites">
-                    <t t-if="state.activeTab === tabs.favorites" t-call="connect_twilio.icon_star_filled"/>
-                    <t t-else="" t-call="connect_twilio.icon_star"/>
-                    Favourites
-                </button>
-            </nav>
         </div>
     </t>
 

@@ -57,10 +57,22 @@ def _content_text(content) -> str:
 
 def build_payload(room_name, channel_sid, history, duration_secs,
                   summary="") -> dict:
+    messages = extract_messages(history)
+    if not summary:
+        # Keep a short extract of the caller's request and the agent's reply
+        # without sending the transcript to another model on shutdown.
+        first = next((i for i, msg in enumerate(messages)
+                      if msg["role"] == "user"), None)
+        if first is not None:
+            summary = "Caller: " + messages[first]["text"][:300]
+            reply = next((msg["text"] for msg in reversed(messages[first + 1:])
+                          if msg["role"] == "assistant"), "")
+            if reply:
+                summary += " / Agent: " + reply[:300]
     return {
         "room_name": room_name,
         "channel_sid": channel_sid,
-        "messages": extract_messages(history),
+        "messages": messages,
         "summary": summary or "",
         "duration_secs": int(duration_secs or 0),
     }

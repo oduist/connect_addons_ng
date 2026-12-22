@@ -50,12 +50,10 @@ class TestDomainWhatsappRouting(TwilioTestCommon):
             'Direction': 'inbound',
             'CallStatus': 'in-progress',
         }
-        License = type(self.env['oduist.license'])
         Call = type(self.env['connect.call'])
         Number = type(self.env['connect.twilio.number'])
         Exten = type(self.env['connect.twilio.exten'])
-        with patch.object(License, 'check_license', return_value=True), \
-                patch.object(Call, 'on_call_status', return_value=None), \
+        with patch.object(Call, 'on_call_status', return_value=None), \
                 patch.object(Number, 'render', return_value=BY_NUMBER), \
                 patch.object(Exten, 'render', return_value=BY_EXTEN):
             return self.Domain.route_call(request)

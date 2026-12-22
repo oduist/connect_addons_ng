@@ -1,7 +1,7 @@
 # Pipecat AI Agent Setup
 
 The Pipecat integration requires the `connect_pipecat` addon, a FreeSWITCH
-image containing `mod_audio_fork`, and the `oduist/pipecat-agent:1.0.0`
+image containing `mod_audio_fork`, and the `oduist/pipecat-agent:1.0.1`
 sidecar. Pipecat does not run inside Odoo.
 
 ## 1. Build the images
@@ -21,7 +21,7 @@ Build the sidecar:
 
 ```bash
 docker build --platform linux/amd64 --provenance=false --sbom=false \
-  -t oduist/pipecat-agent:1.0.0 connect_pipecat/deploy
+  -t oduist/pipecat-agent:1.0.1 connect_pipecat/deploy
 ```
 
 `connect_pipecat/deploy/oduflow-preset.yaml` contains the service variables and
@@ -39,7 +39,7 @@ Open **Connect → FreeSWITCH → Configuration → Settings → Pipecat AI**.
 4. Set `ODOO_URL` in the sidecar to Odoo's HTTPS base URL.
 5. Enter API keys for every provider used by an agent.
 6. Restart the sidecar and click **CHECK STATUS**. A healthy service reports
-   `UP (1.0.0)`.
+   `UP (1.0.1)`.
 
 The token authenticates both directions: FreeSWITCH uses Basic auth to open
 the media WebSocket; the sidecar uses Bearer auth for Odoo and `/health`.
@@ -75,3 +75,10 @@ Check these logs when diagnosing failures:
 The acceptance target is first agent audio in under 1.4 seconds with working
 barge-in. Measure this in the deployment because provider and network latency
 dominate the result.
+
+Upgrade the Odoo module and the worker together. The maximum duration also
+limits how long the caller can stay parked if the sidecar is unavailable.
+A successful transfer ends that timer. The worker retries delivery while
+waiting for the human call to finish for up to about two hours. Avoid
+restarting it during that period if results are still pending. The call
+keeps the transcript even when no audio recording is available.

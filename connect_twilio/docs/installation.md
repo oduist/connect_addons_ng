@@ -29,10 +29,6 @@ command line:
 odoo -d <database> -i connect_twilio
 ```
 
-On install a `post_init_hook` runs, which stamps the module install date and
-refreshes the Oduist license status. Twilio is a **licensed** Oduist module —
-outbound origination checks the `connect` license before placing a call, so make
-sure your license is valid (see [Maintenance ▸ Licensing](maintenance.md#licensing)).
 
 ## 3. What the install adds
 
@@ -54,10 +50,17 @@ Telnyx, Asterisk, etc.) in one database. In a multi-provider database:
 - Per-user **click-to-call provider** (`originate_provider`) selects which module
   places outbound calls.
 - Per-user **message provider** (`message_provider`) selects which module sends
-  SMS/WhatsApp.
+  SMS/WhatsApp. When Twilio and Telnyx are both installed, set this before
+  composing messages. The sender list stays empty until you choose.
 - The Twilio **web phone** is enabled by default *only* when Twilio is the sole
   installed telephony module. With several providers installed you enable it
   explicitly per user (see [Users, SIP & Web Phone](users-and-sip.md)).
+
+When upgrading an existing database, upgrade Connect and the installed
+providers together. The upgrade also sets database defaults for required
+Twilio timing, priority, edge and region fields. This lets Odoo load users
+and settings before all providers are available. Current devices, region
+choices and ringing times stay unchanged.
 
 ## Version note
 

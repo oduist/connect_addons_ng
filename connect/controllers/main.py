@@ -1,6 +1,5 @@
 import json
 import logging
-from urllib.parse import urlparse
 
 from werkzeug.exceptions import NotFound
 from odoo import http, release
@@ -54,29 +53,25 @@ class ConnectController(http.Controller):
         went wrong in the log instead of answering a bare 404.
         """
         import requests as req
-        # Signed URLs carry a query string; keep it out of the file name.
-        media_name = '{}.wav'.format(urlparse(media_url).path.split('/')[-1])
         auth = http.request.env['connect.settings'].sudo().get_media_auth(
             media_url)
         try:
             response = req.get(media_url, auth=auth, timeout=30)
-        except Exception:
-            logger.exception('Cannot reach recording media at %s', media_url)
+        except Exception as error:
+            # URLs and exception messages can contain signed credentials.
+            logger.warning('Cannot fetch provider audio (%s)', type(error).__name__)
             return http.Response(status=502)
         if response.status_code != 200:
-            logger.error(
-                'Recording media at %s answered HTTP %s%s. The player will '
-                'show a 0-second recording until it is reachable.',
-                media_url, response.status_code,
-                '' if auth else ' (fetched without credentials)',
-            )
+            logger.warning('Provider audio request returned HTTP %s', response.status_code)
             return http.Response(status=502)
-        res = http.Response(response.content, content_type='audio/wav')
-        res.headers['Content-Disposition'] = http.content_disposition(media_name)
+        mime = response.headers.get('Content-Type', '').partition(';')[0].lower()
+        if mime not in ('audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/mp4', 'audio/webm'):
+            mime = 'audio/wav'
+        ext = {'audio/mpeg': 'mp3', 'audio/mp4': 'm4a'}.get(mime, mime.split('/')[1])
+        res = http.Response(response.content, content_type=mime)
+        res.headers['Content-Disposition'] = http.content_disposition('recording.' + ext)
+        res.headers['Cache-Control'] = 'private, no-store'
+        res.headers['X-Content-Type-Options'] = 'nosniff'
+        res.make_conditional(http.request.httprequest.environ, accept_ranges=True,
+                             complete_length=len(response.content))
         return res
-
-    @http.route('/connect/<string:uid>/', methods=['GET', 'POST'], type='http',
-                auth='public', csrf=False)
-    def health_check(self, uid):
-        instance_uid = http.request.env['connect.settings'].sudo().get_param('instance_uid')
-        return "True" if uid == instance_uid else "False"

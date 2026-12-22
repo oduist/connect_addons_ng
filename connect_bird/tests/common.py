@@ -37,7 +37,7 @@ class FakeResponse:
 
 
 class BirdApiMock:
-    """Callable that replaces connect.settings.bird_request.
+    """Callable that replaces connect.settings._bird_request.
 
     ``responses`` maps (method, path) to a dict/False or a callable
     receiving (payload, params); unmatched calls return ``default``.
@@ -74,7 +74,7 @@ def bird_sign(webhook_id, timestamp, body, secret=TEST_SIGNING_SECRET):
 
 
 def patch_bird_request(mock):
-    return patch.object(BirdSettings, 'bird_request', new=mock)
+    return patch.object(BirdSettings, '_bird_request', new=mock)
 
 
 class BirdTestCommon(TransactionCase):

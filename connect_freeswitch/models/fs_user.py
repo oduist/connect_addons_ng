@@ -4,6 +4,7 @@ import secrets
 from xml.sax.saxutils import escape as xml_escape
 
 import jinja2
+from markupsafe import Markup
 from odoo import models, fields, api
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,14 @@ class User(models.Model):
                 if not rec.webrtc_password and not vals.get('webrtc_password'):
                     vals['webrtc_password'] = secrets.token_urlsafe(16)
                     break
-        return super().write(vals)
+        result = super().write(vals)
+        if 'freeswitch_exten' in vals or 'active' in vals:
+            self.env['connect.fs_fifo']._refresh_consumers(self)
+        return result
+
+    def unlink(self):
+        self.env['connect.fs_fifo']._refresh_consumers(self)
+        return super().unlink()
 
     def _rotate_webrtc_password(self):
         """Generate, store and broadcast a fresh WebRTC/Verto password.
@@ -116,32 +124,33 @@ class User(models.Model):
         self.ensure_one()
         if not self.user:
             return ''
-        local = (self.user.login or '').split('@', 1)[0] or 'user'
-        return '{}{}'.format(local, self.user.id)
+        return self._verto_login_for_user(self.user)
+
+    @api.model
+    def _verto_login_for_user(self, user):
+        local = (user.login or '').split('@', 1)[0] or 'user'
+        if local[-1].isdigit():
+            # The trailing underscore distinguishes these logins from every
+            # legacy login while separating a numeric local suffix from the ID.
+            return '{}_{}_'.format(local, user.id)
+        return '{}{}'.format(local, user.id)
 
     @api.model
     def _resolve_verto_login(self, login_str):
-        """Reverse of ``_get_verto_login``: find res.users by the Verto login.
+        """Resolve only canonical Verto logins (ADR-016)."""
+        users = self.env['res.users']
+        match = re.search(r'(?:_([0-9]{1,10})_|(?<=\D)([0-9]{1,10}))$', login_str or '')
+        if not match:
+            return users
+        uid = int(match.group(1) or match.group(2))
+        if not 0 < uid <= 2147483647:
+            return users
+        user = users.sudo().browse(uid).exists()
+        if user and self._verto_login_for_user(user) == login_str:
+            return user
+        return users
 
-        Splits the string into ``<local><id>`` where ``<id>`` is the longest
-        run of trailing digits, then verifies the local part matches
-        ``user.login.split('@')[0]``. Returns an empty ``res.users`` recordset
-        on miss.
-        """
-        if not login_str:
-            return self.env['res.users']
-        m = re.match(r'^(.+?)(\d+)$', login_str)
-        if not m:
-            return self.env['res.users']
-        local, uid = m.group(1), int(m.group(2))
-        user = self.env['res.users'].sudo().browse(uid).exists()
-        if not user:
-            return self.env['res.users']
-        expected = (user.login or '').split('@', 1)[0] or 'user'
-        if local != expected:
-            return self.env['res.users']
-        return user
-
+    @api.private
     def generate_dialplan(self, params, exten=None):
         """Generate FreeSWITCH dialplan to bridge to this user's endpoints."""
         self.ensure_one()
@@ -181,4 +190,4 @@ class User(models.Model):
         environment = jinja2.Environment(autoescape=False)
         template = environment.from_string(self.voicemail_prompt or '')
         prompt = template.render({'user': self})
-        return xml_escape(prompt, {'"': '&quot;', "'": '&apos;'})
+        return Markup(xml_escape(prompt, {'"': '&quot;', "'": '&apos;'}))

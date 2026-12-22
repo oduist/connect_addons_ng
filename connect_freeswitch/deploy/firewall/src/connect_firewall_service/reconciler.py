@@ -14,13 +14,21 @@ import asyncio
 import logging
 import time
 
-from . import ipset_manager
+from . import ipset_manager, iptables_manager
 from .config import (
     ServiceSettings,
     runtime_cache_keys,
     save_runtime_cache,
 )
-from .constants import IPSET_BLACKLIST, IPSET_WHITELIST, IPV6_SET_SUFFIX
+from .constants import (
+    IPSET_AUTHENTICATED,
+    IPSET_BANNED,
+    IPSET_BLACKLIST,
+    IPSET_EXPIRE_LONG,
+    IPSET_EXPIRE_SHORT,
+    IPSET_WHITELIST,
+    IPV6_SET_SUFFIX,
+)
 from .net_utils import normalize_entry
 from .odoo_client import OdooClient
 
@@ -67,20 +75,69 @@ def _sync_list(base_set: str, rows: list) -> tuple[int, int]:
     return a4 + a6, r4 + r6
 
 
+def _install_baseline(settings: ServiceSettings) -> None:
+    # Every set exists per address family: base name = IPv4 (inet),
+    # "6"-suffixed twin = IPv6 (inet6).
+    for family, suffix in (("inet", ""), ("inet6", IPV6_SET_SUFFIX)):
+        ipset_manager.ensure_set(
+            IPSET_WHITELIST + suffix, family=family, set_type="hash:net",
+        )
+        ipset_manager.ensure_set(
+            IPSET_BLACKLIST + suffix, family=family, set_type="hash:net",
+        )
+        ipset_manager.ensure_set(
+            IPSET_AUTHENTICATED + suffix, family=family,
+            timeout=settings.firewall_authenticated_timeout,
+        )
+        ipset_manager.ensure_set(
+            IPSET_BANNED + suffix, family=family,
+            timeout=settings.firewall_banned_timeout,
+        )
+        ipset_manager.ensure_set(
+            IPSET_EXPIRE_SHORT + suffix, family=family,
+            timeout=settings.firewall_expire_short_timeout,
+        )
+        ipset_manager.ensure_set(
+            IPSET_EXPIRE_LONG + suffix, family=family,
+            timeout=settings.firewall_expire_long_timeout,
+        )
+    iptables_manager.apply_baseline(
+        settings.firewall_tcp_ports, settings.firewall_udp_ports,
+    )
+
+
 class Reconciler:
     def __init__(self, settings: ServiceSettings, odoo: OdooClient):
         self.settings = settings
         self.odoo = odoo
         self._event = asyncio.Event()
         self._pending_scope = "all"
+        self._applied: tuple[bool, str, str] | None = None
         self.last_sync_at: float | None = None
         self.last_sync_scope: str | None = None
         self.last_sync_error: str | None = None
 
     def trigger(self, scope: str = "all") -> None:
         """Wake the reconciler to sync the given scope soon."""
+        if self._event.is_set() and self._pending_scope != scope:
+            scope = "all"
         self._pending_scope = scope
         self._event.set()
+
+    def apply_baseline(self) -> None:
+        """Apply changes once. Retry a failed kernel update on the next sync."""
+        enabled = self.settings.firewall_enabled
+        desired = (enabled, self.settings.firewall_tcp_ports, self.settings.firewall_udp_ports)
+        if self._applied == desired:
+            return
+        # If any command fails, the last known state may now be partial.
+        # A retry must also work if the operator restores the old values.
+        self._applied = None
+        if enabled:
+            _install_baseline(self.settings)
+        else:
+            iptables_manager.teardown()
+        self._applied = desired
 
     async def _apply_settings(self, cfg: dict) -> None:
         changed = False
@@ -89,7 +146,10 @@ class Reconciler:
                 continue
             value = cfg[key]
             current = getattr(self.settings, key, None)
-            if isinstance(current, bool):
+            # Odoo serializes a cleared Char field as false.
+            if key in ("firewall_tcp_ports", "firewall_udp_ports"):
+                value = ",".join(port.strip() for port in str(value or "").split(","))
+            elif isinstance(current, bool):
                 value = bool(value)
             elif isinstance(current, int):
                 try:
@@ -99,7 +159,9 @@ class Reconciler:
             if value != current:
                 setattr(self.settings, key, value)
                 changed = True
-        if changed:
+        # Cache the first authoritative response even if every field is
+        # at its default, so an explicit disable survives an offline restart.
+        if changed or self._applied is None:
             save_runtime_cache(
                 self.settings.config_cache_path,
                 {k: getattr(self.settings, k) for k in runtime_cache_keys()},
@@ -108,8 +170,15 @@ class Reconciler:
     async def _sync_once(self, scope: str) -> None:
         if scope in ("all", "settings"):
             cfg = await self.odoo.get("/config")
-            if isinstance(cfg, dict):
+            if isinstance(cfg, dict) and "firewall_enabled" in cfg:
+                was_enabled = self._applied and self._applied[0]
                 await self._apply_settings(cfg)
+                self.apply_baseline()
+                if not was_enabled and self.settings.firewall_enabled:
+                    # Lists may have changed while filtering was disabled.
+                    scope = "all"
+        if not self.settings.firewall_enabled:
+            return
         if scope in ("all", "whitelist"):
             wl = await self.odoo.get("/whitelist") or []
             added, removed = _sync_list(IPSET_WHITELIST, wl)

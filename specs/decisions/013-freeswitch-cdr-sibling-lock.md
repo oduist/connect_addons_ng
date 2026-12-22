@@ -149,3 +149,12 @@ never approaches it (CDRs fire at call end, not at call start).
   uncommitted state at that point.
 - Requires the FS dialplan to be regenerated on deployed installations
   after the template change.
+
+## Audio uploads
+
+A CDR holds the chain lock and a separate channel lock, in that order.
+An upload takes only the channel lock, since its filename identifies the
+leg and carries no chain information. Both refresh their database snapshot
+after acquiring locks and commit before releasing them. Roll back failed
+transactions before executing session unlocks so a pooled connection
+cannot retain a failed request's locks.

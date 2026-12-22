@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="elevenlabs_exten_form" model="ir.ui.view">
+        <field name="name">elevenlabs.twilio.exten.form</field>
+        <field name="model">connect.twilio.exten</field>
+        <field name="inherit_id" ref="connect_twilio.view_twilio_exten_form"/>
+        <field name="arch" type="xml">
+            <field name="dst" position="after">
+                <field name="is_published" string="Published for ElevenLabs"/>
+            </field>
+        </field>
+    </record>
+</odoo>

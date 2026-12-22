@@ -28,6 +28,9 @@ The call type is shown on the call form and is available as an optional
 2. Dial a number on the keypad or search for a contact
 3. Click **Call**
 
+With the FreeSWITCH phone, click **Call** or press Enter once the status
+shows **Ready**. You can enter a number while the phone reconnects.
+
 ### Click-to-Call
 
 Click any phone number field on a partner form, lead, call, channel, or other
@@ -75,7 +78,8 @@ Telnyx account to restore calling.
 
 ## Call Transfer
 
-During an active call:
+Use the **Transfer** control in a supported provider phone during an active call.
+The call history form does not transfer calls.
 
 1. Click **Transfer**
 2. Enter the destination number or extension
@@ -95,12 +99,12 @@ Each call record shows:
 | **Direction** | Incoming, outgoing, or internal. |
 | **Call Type** | Phone or WhatsApp. Hidden by default in the list — switch it on from the column picker at the right end of the header row; the choice is remembered. |
 | **Caller / Called** | Phone numbers or extension names. On an outgoing click-to-call, **Called** is the number you dialed, not the extension the system rang to reach you. |
-| **Status** | Completed, busy, failed, no-answer, canceled. |
+| **Status** | Ringing, in progress, completed, busy, failed, no-answer or canceled. A second device declining does not end a live conversation. |
 | **Duration** | Call length in human-readable format (e.g., "2m 30s"). |
 | **Partner** | Linked contact, if recognized. |
+| **Summary** | AI-generated call summary, when available. |
+| **Transcript** | Full AI-generated transcript, when available. It is retained even when the audio recording is deleted. |
 | **Recording** | Inline audio player, if the call was recorded. |
-| **Transcript** | Full AI-generated transcript, retained even when the audio recording is deleted. |
-| **Summary** | AI-generated call summary, if transcription is enabled. |
 
 ### Where Calls Are Logged
 
@@ -155,3 +159,50 @@ If your administrator configured working schedules for inbound numbers,
 calendar: green *Available* windows, all-day *Closed* markers, plus the
 underlying working-schedule, public-holiday and special-working-day layers.
 Use the search filters to toggle the layers or focus on one schedule.
+
+## Call Analysis
+
+Open **Connect → Calls → Call Analysis**. Each row of the history counts
+once, even when several phones rang. The pivot shows the call count, total
+seconds and average seconds by direction and status. Select a count to
+inspect the calls behind it. Switch to the graph for daily trends or the
+calendar to find a call by date.
+
+Use the search menu to narrow the period, select a direction or show calls
+with recordings. Search by phone, contact, caller, answering employee,
+status or the contact's current country. A call with no linked contact has
+no contact country. Times use the creation date of the call in Odoo.
+Duration follows the original call and includes any waiting time the provider counts. A later update from an individual phone does not replace it with that phone's talk time.
+
+Your selected companies and your role determine which calls and recordings
+you can open. When you change companies the list and reports update together.
+Employees can play their permitted recordings without seeing service costs.
+
+### Call dashboard
+
+Open **Connect → Calls → Call Dashboard**. Choose Today, 7, 30 or 90 days,
+or open **Filters** and apply inclusive start and end dates. Odoo compares
+the same number of preceding local dates. The range includes today even
+if it has not ended. Select direction, status, employee, contact, contact
+country or recordings. Clear filters to keep the period and remove filters.
+
+Select a metric to compare the daily trend with the previous period.
+Move across the chart or use the arrow keys to inspect a day and press
+Enter to see its calls. **View calls** opens the selected metric for the
+whole period. Select an employee or country to see its conversations.
+
+A related attempt such as a consultation stays in the detailed history.
+The dashboard counts its original conversation once. Handled calls include
+answered employee calls and completed outgoing calls. Employee rankings
+use the caller for outgoing calls and the answering employee for other
+directions. Duration uses the original call and can include waiting time.
+Records without an employee or country still contribute to the totals.
+
+### Company totals for supervisors
+
+Open the dashboard and select **Company totals**. The banner lists the
+companies selected in Odoo. Only conversations assigned to those companies
+are counted. Calls with no company or a contact private to another company
+are excluded. Use a period, direction, status, employee or country to
+compare results. Select **Company totals** again to return to your usual
+dashboard and its call links. Changing the view resets the filters.

@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 
-from livekit import agents
+from livekit import agents, api
 from livekit.agents import Agent, JobContext, WorkerOptions
 
 from .config import AgentSettings
@@ -49,6 +50,29 @@ def _find_sip_channel_sid(ctx: JobContext) -> str:
         if attrs.get("sip.callID"):
             return attrs["sip.callID"]
     return ""
+
+
+async def _speak(session, config: dict, text: str):
+    if config.get("mode") == "realtime":
+        # OpenAI Realtime has no separate TTS plugin for session.say().
+        await session.generate_reply(instructions="Say exactly: " + text)
+    else:
+        await session.say(text)
+
+
+async def _start_recording(ctx: JobContext):
+    try:
+        await ctx.api.egress.start_room_composite_egress(
+            api.RoomCompositeEgressRequest(
+                room_name=ctx.room.name,
+                audio_only=True,
+                file_outputs=[api.EncodedFileOutput(
+                    file_type=api.EncodedFileType.OGG,
+                    filepath="/out/{room_name}-{time}",
+                )],
+            ))
+    except Exception:
+        logger.exception("Could not start recording for %s", ctx.room.name)
 
 
 async def entrypoint(ctx: JobContext, settings: AgentSettings | None = None):
@@ -93,6 +117,8 @@ async def entrypoint(ctx: JobContext, settings: AgentSettings | None = None):
 
     time_limit = int(config.get("time_limit_secs") or 1800)
     delivered = {"done": False}
+    room_name = ctx.room.name
+    started_at = time.monotonic()
 
     async def deliver_transcript():
         if delivered["done"]:
@@ -101,10 +127,10 @@ async def entrypoint(ctx: JobContext, settings: AgentSettings | None = None):
         try:
             history = getattr(session, "history", None)
             payload = transcript_mod.build_payload(
-                room_name=ctx.room.name,
+                room_name=room_name,
                 channel_sid=get_channel_sid(),
                 history=history,
-                duration_secs=0,
+                duration_secs=time.monotonic() - started_at,
             )
             await odoo.post_transcript(int(agent_id), tool_token, payload)
         except Exception as exc:
@@ -112,17 +138,27 @@ async def entrypoint(ctx: JobContext, settings: AgentSettings | None = None):
 
     ctx.add_shutdown_callback(deliver_transcript)
 
-    await session.start(agent=agent, room=ctx.room)
-    greeting = config.get("greeting")
-    if greeting:
-        await session.say(greeting)
-
-    # Enforce the call time limit, then say goodbye and end the room.
+    # A caller hanging up closes the session before the timeout. On timeout
+    # delete the room so the carrier leg cannot continue without the agent.
+    closed = asyncio.Event()
+    session.on("close", lambda *_: closed.set())
     try:
-        await asyncio.sleep(time_limit)
-        await session.say("Thank you for calling. Goodbye!")
-    except asyncio.CancelledError:
-        pass
+        if config.get("record_calls"):
+            await _start_recording(ctx)
+        await session.start(agent=agent, room=ctx.room)
+        greeting = config.get("greeting")
+        if greeting:
+            await _speak(session, config, greeting)
+        remaining = max(0, time_limit - (time.monotonic() - started_at))
+        try:
+            await asyncio.wait_for(closed.wait(), timeout=remaining)
+        except asyncio.TimeoutError:
+            try:
+                await asyncio.wait_for(
+                    _speak(session, config, "Thank you for calling. Goodbye!"),
+                    timeout=5)
+            finally:
+                await ctx.api.room.delete_room(api.DeleteRoomRequest(room=room_name))
     finally:
         await deliver_transcript()
         await ctx.room.disconnect()

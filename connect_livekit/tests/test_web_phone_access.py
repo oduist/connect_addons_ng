@@ -1,4 +1,4 @@
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 
 from .common import LivekitTestCommon
@@ -24,6 +24,33 @@ class TestLivekitWebPhoneAccess(LivekitTestCommon):
         config = self.env['connect.user'].with_user(
             self.plain_user).get_livekit_phone_config()
         self.assertEqual(config, {})
+
+    def test_token_rotation_requires_admin(self):
+        agent = self._create_agent()
+        with self.assertRaises(AccessError):
+            agent.with_user(self.plain_user).action_rotate_tool_token()
+        with self.assertRaises(AccessError):
+            self.settings.with_user(self.plain_user).action_generate_livekit_agent_token()
+
+    def test_privileged_helpers_are_not_public_rpc_methods(self):
+        for model, method in (
+                ('connect.settings', 'livekit_create_token'),
+                ('connect.settings', 'livekit_api_call'),
+                ('connect.call', 'on_livekit_webhook'),
+                ('connect.channel', 'livekit_process_event'),
+                ('connect.recording', 'livekit_store_recording_file'),
+                ('connect.recording', 'on_livekit_egress'),
+                ('connect.call', 'livekit_apply_agent_transcript')):
+            self.assertFalse(hasattr(self.env[model], method), method)
+
+    def test_phone_cannot_join_or_close_a_meeting_by_room_name(self):
+        room = self.env['connect.livekit.room'].create({'name': 'Private'})
+        self.connect_user.livekit_client_enabled = True
+        phone = self.env['connect.user'].with_user(self.admin_user)
+        with self.assertRaises(ValidationError):
+            phone.get_livekit_room_token(room.room_name)
+        with self.assertRaises(ValidationError):
+            phone.livekit_hangup_room(room.room_name)
 
     def test_room_token_refused_for_plain_user(self):
         with self.assertRaises(ValidationError):

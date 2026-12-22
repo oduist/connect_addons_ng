@@ -36,3 +36,10 @@ via xml_curl on every call and need no reload.
 - A brief module reload on each queue change; negligible at human edit rates, and deduped.
 - No schema change, no migration. ODU-43 (reachability) + ODU-44 (this) together make the
   FS Queue work end-to-end.
+
+## Member addresses
+
+Static consumers also depend on member extension numbers, endpoint logins,
+active status and the FreeSWITCH domain. Reuse the same post-commit reload
+for changes to those inputs and member deletion. Restrict member-triggered
+reloads to records actually configured as consumers.

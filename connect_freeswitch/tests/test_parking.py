@@ -181,6 +181,13 @@ class ParkingSlotTestCase(TransactionCase):
         self.assertFalse(self.slot_701.parked_caller_number)
         self.assertFalse(self.slot_701.parked_caller_name)
 
+    def test_old_release_does_not_clear_new_occupant(self):
+        self.slot_701.parked_uuid = 'current'
+        self.Slot.on_parking_released(exten='701', uuid='previous')
+        self.assertEqual(self.slot_701.parked_uuid, 'current')
+        self.Slot.on_parking_released(exten='701', uuid='current')
+        self.assertFalse(self.slot_701.parked_uuid)
+
     def test_webhook_released_idempotent_on_empty_slot(self):
         """Releasing an already-empty slot is safe."""
         result = self.Slot.on_parking_released(exten='701')

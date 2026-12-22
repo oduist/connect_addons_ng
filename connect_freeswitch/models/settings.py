@@ -8,12 +8,10 @@ import xml.etree.ElementTree as ET
 import xmlrpc.client
 
 from odoo import api, fields, models
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import PROTECTED_FIELDS
 
 from ..constants import FREESWITCH_XMLRPC_PUBLIC_PORT, FREESWITCH_XMLRPC_USER
 
-ODUIST_MODULES.append('connect_freeswitch')
 
 # Mask the firewall service token the same way the core module masks openai_api_key.
 if "display_firewall_service_token" not in PROTECTED_FIELDS:
@@ -304,6 +302,8 @@ class Settings(models.Model):
                     label="FreeSWITCH Webhook Token",
                 )
         res = super().write(vals)
+        if "freeswitch_domain" in vals and self.env['connect.fs_fifo'].sudo().search([], limit=1):
+            self.env['connect.fs_fifo']._trigger_fifo_reload()
         # Notify the firewall service that settings changed.
         if any(k.startswith("firewall_") or k == "display_firewall_service_token"
                for k in vals):
@@ -321,6 +321,7 @@ class Settings(models.Model):
             number, res_model=res_model, res_id=res_id)
 
     @api.model
+    @api.private
     def get_recording_webhook_url(self):
         """Recording upload base URL including the auth token path segment.
 
@@ -338,6 +339,7 @@ class Settings(models.Model):
             base_url if base_url.endswith('/') else base_url + '/', token)
 
     @api.model
+    @api.private
     def get_voicemail_webhook_url(self):
         """Voicemail upload base URL including the auth token path segment."""
         base_url = self.env['ir.config_parameter'].sudo().get_param(
@@ -379,7 +381,7 @@ class Settings(models.Model):
         try:
             server = xmlrpc.client.ServerProxy(url, context=context)
             result = server.freeswitch.api(command, args)
-            logger.info("FreeSWITCH API %s %s: %s", command, args, result)
+            logger.debug("FreeSWITCH API %s completed", command)
             return result, None
         except xmlrpc.client.ProtocolError as e:
             # HTTP-level error from mod_xml_rpc; 401 means bad credentials.
@@ -394,10 +396,11 @@ class Settings(models.Model):
             return None, 'UNREACHABLE'
         except Exception as e:
             # xmlrpc.client.Fault, malformed XML, parse errors, etc.
-            logger.error("FreeSWITCH XML-RPC invalid response: %s", e)
+            logger.error("FreeSWITCH XML-RPC invalid response: %s", type(e).__name__)
             return None, 'INVALID RESPONSE'
 
     @api.model
+    @api.private
     def freeswitch_api(self, command, args=''):
         """Execute a FreeSWITCH API command via mod_xml_rpc.
 

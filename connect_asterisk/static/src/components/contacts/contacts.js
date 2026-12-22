@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import {_t} from "@web/core/l10n/translation"
 import {useService} from "@web/core/utils/hooks"
 import {setFocus} from "@connect_asterisk/js/utils"
 import {Component, useState, useRef, onWillStart} from "@odoo/owl"
@@ -94,62 +95,59 @@ export class Contacts extends Component {
         if (this.state.partners.length + this.state.users.length === 1) {
             if (this.state.partners.length) {
                 const contact = this.state.partners[0]
-                phoneNumber = contact.phone ? contact.phone : contact.mobile
+                phoneNumber = contact.phone_sanitized
             } else {
-                phoneNumber = this.state.users[0].exten
+                phoneNumber = this.state.users[0].exten_number
             }
-        } else {
+        } else if (!this.state.partners.length && !this.state.users.length && /^\+?[0-9*#]+$/.test(this.searchQuery)) {
             phoneNumber = this.searchQuery
         }
 
-        if (this.isTransfer) {
-            this._onClickMakeTransfer(phoneNumber)
-        } else if (this.isContact) {
-            this._onClickMakeCall(phoneNumber)
-        } else if (this.isForward) {
-            this._onClickMakeForward(phoneNumber)
-        }
+        this._onClickContact(phoneNumber)
+    }
+
+    get actionLabel() {
+        return this.isForward ? _t('Forward') : _t('Call')
+    }
+
+    _onClickContact(phoneNumber) {
+        if (!phoneNumber) return
+        if (this.isForward) this._onClickMakeForward(phoneNumber)
+        else if (this.isTransfer) this._onClickMakeTransfer(phoneNumber)
+        else this._onClickMakeCall(phoneNumber)
     }
 
     searchPartner() {
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.partners) return
         const self = this
-        if (self.searchQuery) {
+        const query = self.searchQuery
+        self.state.partners = []
+        if (query) {
             self.orm.searchRead(
                 "res.partner",
                 [
-                    ['phone_mobile_search', '=ilike', `%${self.searchQuery}%`],
-                    ['name', '=ilike', `%${self.searchQuery}%`],
+                    ['phone_sanitized', '!=', false],
+                    '|',
+                    ['phone_mobile_search', '=ilike', `%${query}%`],
+                    ['name', '=ilike', `%${query}%`],
                 ],
                 ['id', 'name', 'email', 'phone_sanitized'],
                 {order: 'name asc', limit: 10}
             ).then((records) => {
-                self.state.partners = records
+                if (self.searchQuery === query) self.state.partners = records
             })
-        } else {
-            self.state.partners = []
         }
     }
 
     searchUser() {
         if (this.contactSearch !== searching.all && this.contactSearch !== searching.extensions) return
         const self = this
-        if (self.searchQuery) {
-            self.orm.searchRead(
-                "connect.user",
-                [
-                    '|', ['asterisk_exten_number', '=ilike', `%${self.searchQuery}%`],
-                    ['user', '=ilike', `%${self.searchQuery}%`]
-                ],
-                ['id', 'name', 'asterisk_exten_number', 'user'],
-                {order: 'asterisk_exten_number asc', limit: 10}
-            ).then((records) => {
-                // Templates render user.exten_number; expose the provider field under the legacy key.
-                records.forEach((r) => { r.exten_number = r.asterisk_exten_number })
-                self.state.users = records
+        const query = self.searchQuery
+        self.state.users = []
+        if (query) {
+            self.orm.call("connect.user", "search_pbx_users", [query]).then((records) => {
+                if (self.searchQuery === query) self.state.users = records
             })
-        } else {
-            self.state.users = []
         }
     }
 

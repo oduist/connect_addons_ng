@@ -15,6 +15,7 @@ FROM ${DOGRAH_BASE_IMAGE}
 USER root
 
 COPY --chown=dograh:dograh providers/freeswitch /app/api/services/telephony/providers/freeswitch
+COPY --chown=dograh:dograh media.py /app/api/services/telephony/providers/freeswitch/media.py
 COPY register_freeswitch_provider.py /tmp/register_freeswitch_provider.py
 RUN python /tmp/register_freeswitch_provider.py /app \
  && rm /tmp/register_freeswitch_provider.py

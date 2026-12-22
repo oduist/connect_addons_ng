@@ -31,7 +31,7 @@ hide:
 <section class="mod-system not-prose">
   <p class="mod-kicker">The module system</p>
   <h2 class="mod-h2">A periodic table of Connect elements.</h2>
-  <p class="mod-intro">Every square is one Odoo module from <code>connect_addons_ng</code>. Providers plug in under a technology-agnostic core; agents, apps, and memory sit on top. Click a category to isolate it, or a square to open its documentation.</p>
+  <p class="mod-intro">Each square opens a module family. Providers plug in under a technology-agnostic core; agents, apps, and memory sit on top. Click a category to isolate it, or a square to open its documentation.</p>
   <div class="mod-legend" id="mod-legend">
     <button type="button" class="mod-leg" data-cat="core" style="--c:#e66767"><span class="mod-dot"></span>Core</button>
     <button type="button" class="mod-leg" data-cat="provider" style="--c:#3987e5"><span class="mod-dot"></span>Providers</button>
@@ -53,21 +53,15 @@ hide:
     <a href="Vonage/admin/vonage-setup/" class="mod-tile" data-cat="provider" style="--c:#3987e5" data-code="connect_vonage" data-label="Providers" data-tip="NCCO telephony, browser calling, IVR and SMS."><span class="mod-sym">Vo</span><span class="mod-nm">Vonage</span><span class="mod-code">connect_<wbr>vonage</span></a>
     <a href="LiveKit/admin/livekit-setup/" class="mod-tile" data-cat="provider" style="--c:#3987e5" data-code="connect_livekit" data-label="Providers" data-tip="Realtime video, SIP, browser phone and native LiveKit Agents."><span class="mod-sym">LK</span><span class="mod-nm">LiveKit</span><span class="mod-code">connect_<wbr>livekit</span></a>
     <a href="ElevenLabs/" class="mod-tile" data-cat="agent" style="--c:#9085e9" data-code="connect_elevenlabs" data-label="AI agents" data-tip="Conversational voice agents in 27 languages, over your telephony transport."><span class="mod-sym">11</span><span class="mod-nm">ElevenLabs</span><span class="mod-code">connect_<wbr>elevenlabs</span></a>
-    <a href="elevenlabs-helpdesk/" class="mod-tile" data-cat="agent" style="--c:#9085e9" data-code="connect_elevenlabs_helpdesk" data-label="AI agents" data-tip="Agents that open and update helpdesk tickets."><span class="mod-sym">11h</span><span class="mod-nm">ElevenLabs · Helpdesk</span><span class="mod-code">connect_<wbr>elevenlabs_<wbr>helpdesk</span></a>
-    <a href="elevenlabs-knowledge/" class="mod-tile" data-cat="agent" style="--c:#9085e9" data-code="connect_elevenlabs_knowledge" data-label="AI agents" data-tip="Ground agents in your Odoo knowledge base."><span class="mod-sym">11k</span><span class="mod-nm">ElevenLabs · Knowledge</span><span class="mod-code">connect_<wbr>elevenlabs_<wbr>knowledge</span></a>
-    <a href="elevenlabs-sales/" class="mod-tile" data-cat="agent" style="--c:#9085e9" data-code="connect_elevenlabs_sale" data-label="AI agents" data-tip="Agents that find products and place sales orders."><span class="mod-sym">11s</span><span class="mod-nm">ElevenLabs · Sales</span><span class="mod-code">connect_<wbr>elevenlabs_<wbr>sale</span></a>
     <a href="Dograh/admin/dograh-setup/" class="mod-tile" data-cat="agent" style="--c:#9085e9" data-code="connect_dograh" data-label="AI agents" data-tip="External voice agent framework, bridged via FreeSWITCH."><span class="mod-sym">Dg</span><span class="mod-nm">Dograh</span><span class="mod-code">connect_<wbr>dograh</span></a>
     <a href="Pipecat/admin/pipecat-setup/" class="mod-tile" data-cat="agent" style="--c:#9085e9" data-code="connect_pipecat" data-label="AI agents" data-tip="Open-source voice agent pipeline, bridged via FreeSWITCH."><span class="mod-sym">Pc</span><span class="mod-nm">Pipecat</span><span class="mod-code">connect_<wbr>pipecat</span></a>
     <a href="CRM/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_crm" data-label="Odoo apps" data-tip="Calls link to leads; summaries land in the chatter."><span class="mod-sym">CRM</span><span class="mod-nm">CRM</span><span class="mod-code">connect_<wbr>crm</span></a>
-    <a href="crm-twilio-bridge/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_crm_twilio" data-label="Odoo apps" data-tip="Auto-installed bridge routing Twilio messages to CRM leads."><span class="mod-sym">CTw</span><span class="mod-nm">CRM · Twilio</span><span class="mod-code">connect_<wbr>crm_<wbr>twilio</span></a>
-    <a href="freeswitch-website/admin/working-schedule/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_freeswitch_website" data-label="Odoo apps" data-tip="Publish phone status and opening hours on your Odoo website."><span class="mod-sym">Web</span><span class="mod-nm">FreeSWITCH · Website</span><span class="mod-code">connect_<wbr>freeswitch_<wbr>website</span></a>
     <a href="Helpdesk/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_helpdesk" data-label="Odoo apps" data-tip="Match or create tickets by phone number."><span class="mod-sym">HD</span><span class="mod-nm">Helpdesk</span><span class="mod-code">connect_<wbr>helpdesk</span></a>
     <a href="Sales/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_sale" data-label="Odoo apps" data-tip="Turn a conversation into a quotation or order."><span class="mod-sym">Sal</span><span class="mod-nm">Sales</span><span class="mod-code">connect_<wbr>sale</span></a>
     <a href="Project/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_project" data-label="Odoo apps" data-tip="Attach conversations to project tasks."><span class="mod-sym">Prj</span><span class="mod-nm">Project</span><span class="mod-code">connect_<wbr>project</span></a>
     <a href="HR/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_hr" data-label="Odoo apps" data-tip="Employee directory and internal calling."><span class="mod-sym">HR</span><span class="mod-nm">HR</span><span class="mod-code">connect_<wbr>hr</span></a>
     <a href="Accounting/" class="mod-tile" data-cat="app" style="--c:#199e70" data-code="connect_account" data-label="Odoo apps" data-tip="Payment reminders and finance context on the line."><span class="mod-sym">Acc</span><span class="mod-nm">Accounting</span><span class="mod-code">connect_<wbr>account</span></a>
-    <a href="customer-memory/admin/memory-setup/" class="mod-tile" data-cat="memory" style="--c:#c98500" data-code="connect_memory" data-label="Memory" data-tip="Hindsight builds durable, long-term memory from every interaction."><span class="mod-sym">Mem</span><span class="mod-nm">Customer Memory</span><span class="mod-code">connect_<wbr>memory</span></a>
-    <a href="memory-sales/" class="mod-tile" data-cat="memory" style="--c:#c98500" data-code="connect_memory_sale" data-label="Memory" data-tip="Feeds orders, invoices and payment behaviour into memory."><span class="mod-sym">Ms</span><span class="mod-nm">Memory · Sales</span><span class="mod-code">connect_<wbr>memory_<wbr>sale</span></a>
+    <a href="hindsight/admin/memory-setup/" class="mod-tile" data-cat="memory" style="--c:#c98500" data-code="connect_hindsight" data-label="Hindsight" data-tip="Hindsight builds durable, long-term memory from every interaction."><span class="mod-sym">Hs</span><span class="mod-nm">Hindsight</span><span class="mod-code">connect_<wbr>memory</span></a>
   </div>
   <div class="mod-tip" id="mod-tip" role="status" aria-live="polite"></div>
 </section>
@@ -84,13 +78,18 @@ Connect consists of a core module plus provider integrations:
 | **connect_freeswitch** | FreeSWITCH integration. Owns its numbers, extensions, call flows, endpoints and caller IDs; adds Verto WebRTC client, XML dialplan generation, SIP gateways. |
 | **connect_asterisk** | Asterisk integration for existing PBXs. Owns its endpoints and DID mappings; adds JsSIP web phone and AMI event pipeline via a sidecar agent. |
 | **connect_telnyx** | Telnyx integration. Owns its numbers, extensions, call flows and caller IDs; adds Telnyx WebRTC phone widget, SIP domains (credential connections), TeXML apps, SMS, WhatsApp, RCS, native AI Assistants. |
+| **connect_telnyx_calendar** | Let a Telnyx assistant book private staff appointments within Connect working hours and available Calendar time. |
+| **connect_telnyx_crm** | Show confirmed request details from an accessible Telnyx recording on the linked CRM opportunity. |
+| **connect_telnyx_crm_product** | Share product cards or a carousel by RCS from CRM and follow the customer's replies on the opportunity. |
+| **connect_telnyx_sale** | Let a voice assistant check public list prices and read order status after the buyer approves the call in the portal. |
+| **connect_telnyx_sale_stock** | Check current product availability at a selected warehouse and share delivery progress with the buyer's approval. |
 | **connect_livekit** | LiveKit integration. Self-hosted realtime stack: video rooms with guest links, SIP telephony via the livekit-sip bridge, browser web phone, native LiveKit voice agents. |
 | **connect_infobip** | Infobip integration. Event-driven Calls API, per-user WebRTC identities, SMS and WhatsApp. |
 | **connect_bird** | Bird.com integration. SMS and WhatsApp messaging, voice-call ledger, callback click-to-call. |
 | **connect_vonage** | Vonage integration. NCCO-driven voice, browser calling, IVR and SMS. |
 | **connect_3cx** | 3CX integration for existing 3CX V20 PBXs. Contact sync, call journaling, click-to-call. |
 
-The AI-agent modules (ElevenLabs, Dograh, Pipecat), Odoo-app bridges (CRM, Helpdesk, Sales, Project, HR, Accounting) and Customer Memory sit on top — see the module grid above.
+The AI-agent modules (ElevenLabs, Dograh, Pipecat), Odoo-app bridges (CRM, Helpdesk, Sales, Project, HR, Accounting) and Hindsight sit on top — see the module grid above.
 
 Install the **connect** core module plus the integration module(s) matching your telephony provider — several providers can coexist in one database. Each integration adds its own submenu (**Twilio**, **FreeSWITCH**, **Asterisk**, **Telnyx**, **LiveKit**, …) inside the **Connect** app, after **Calls** and in installation order.
 

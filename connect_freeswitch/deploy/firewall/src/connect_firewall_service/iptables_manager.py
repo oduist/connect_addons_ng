@@ -12,6 +12,7 @@ ipv6.disable=1) the IPv6 family is skipped with an error log and the
 service keeps protecting IPv4 — no configuration flag involved.
 """
 import logging
+import shlex
 import subprocess
 
 from .constants import (
@@ -66,16 +67,15 @@ def _family_available(binary: str) -> bool:
     return True
 
 
-def _detach_input(binary: str, tcp_ports: str, udp_ports: str) -> None:
-    """Remove our jump rules from INPUT, ignoring 'no such rule' errors."""
-    for proto, ports in (("tcp", tcp_ports), ("udp", udp_ports)):
-        if not ports:
+def _detach_input(binary: str) -> None:
+    """Remove only our own hooks, including stale or duplicated port lists."""
+    rules = _run([binary, "-S", "INPUT"], check=True)
+    for line in rules.stdout.splitlines():
+        rule = shlex.split(line)
+        if rule[:2] != ["-A", "INPUT"] or rule[-2:] != ["-j", IPTABLES_CHAIN]:
             continue
-        _run([
-            binary, "-D", "INPUT",
-            "-p", proto, "-m", "multiport", "--dports", ports,
-            "-j", IPTABLES_CHAIN,
-        ])
+        if "--dports" in rule and "multiport" in rule:
+            _run([binary, "-D", *rule[1:]], check=True)
 
 
 def _ensure_chain(binary: str) -> None:
@@ -94,7 +94,7 @@ def _attach_input(binary: str, tcp_ports: str, udp_ports: str) -> None:
             binary, "-I", "INPUT",
             "-p", proto, "-m", "multiport", "--dports", ports,
             "-j", IPTABLES_CHAIN,
-        ])
+        ], check=True)
 
 
 def _populate_chain(binary: str, set_suffix: str) -> None:
@@ -117,10 +117,24 @@ def _populate_chain(binary: str, set_suffix: str) -> None:
 
 def apply_baseline(tcp_ports: str, udp_ports: str) -> None:
     """Idempotently install (or re-install) both chains and INPUT hooks."""
+    # Validate both lists before removing a previously working hook.
+    # Multiport accepts 15 slots, with each inclusive range taking two.
+    for ports in (tcp_ports, udp_ports):
+        if not ports:
+            continue
+        slots = 0
+        for item in ports.split(","):
+            bounds = item.split(":")
+            slots += len(bounds)
+            if slots > 15 or len(bounds) > 2 or any(
+                not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535
+                for port in bounds
+            ) or int(bounds[0]) > int(bounds[-1]):
+                raise ValueError("Invalid multiport list")
     for binary, set_suffix in FAMILIES:
         if not _family_available(binary):
             continue
-        _detach_input(binary, tcp_ports, udp_ports)
+        _detach_input(binary)
         _ensure_chain(binary)
         _populate_chain(binary, set_suffix)
         _attach_input(binary, tcp_ports, udp_ports)
@@ -130,11 +144,9 @@ def apply_baseline(tcp_ports: str, udp_ports: str) -> None:
         )
 
 
-def teardown(tcp_ports: str, udp_ports: str) -> None:
-    """Remove the chains and our INPUT references (intended for shutdown)."""
+def teardown() -> None:
+    """Remove service-owned INPUT hooks when the operator disables filtering."""
     for binary, _set_suffix in FAMILIES:
         if not _family_available(binary):
             continue
-        _detach_input(binary, tcp_ports, udp_ports)
-        _run([binary, "-F", IPTABLES_CHAIN])
-        _run([binary, "-X", IPTABLES_CHAIN])
+        _detach_input(binary)

@@ -1,5 +1,4 @@
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
 from odoo.tests import HttpCase, tagged
@@ -36,20 +35,17 @@ class TestTelnyxRecording(TelnyxTestCommon):
             'call_type': 'phone',
         })
 
-    def _recording_client(self, media_url):
-        client = MagicMock()
-        client.recordings.retrieve.return_value = SimpleNamespace(
-            data=SimpleNamespace(
-                id='recording-1',
-                call_control_id=None,
-                call_leg_id='uuid-api-leg-id',
-                download_urls=SimpleNamespace(mp3=media_url, wav=None),
-                duration_millis=9000,
-                source='call',
-                status='completed',
-            )
-        )
-        return client
+    def test_unlinked_recording_keeps_core_permissions(self):
+        user = self._create_connect_user('telnyx_recording_reader').user
+        self._grant_group(user, 'connect.group_user')
+        recording = self.env['connect.recording'].with_context(
+            skip_transcription=True).create({'sid': 'unlinked-recording'})
+        domain = [('id', '=', recording.id)]
+        admin = self.env.ref('base.user_admin')
+        self.assertTrue(recording.with_user(admin).has_access('read'))
+        self.assertEqual(recording.with_user(admin).search(domain), recording)
+        self.assertFalse(recording.with_user(user).has_access('read'))
+        self.assertFalse(recording.with_user(user).search(domain))
 
     def test_debug_payload_redacts_recording_url_without_mutation(self):
         payload = {
@@ -69,7 +65,6 @@ class TestTelnyxRecording(TelnyxTestCommon):
         webhook_url = (
             'https://example.test/webhook.mp3?X-Amz-Signature=webhook-secret'
         )
-        api_url = 'https://example.test/api.mp3?X-Amz-Signature=api-secret'
         params = {
             'RecordingSid': 'recording-1',
             'CallSid': self.channel.sid,
@@ -82,17 +77,21 @@ class TestTelnyxRecording(TelnyxTestCommon):
             type(self.settings),
             'get_telnyx_client',
             autospec=True,
-            return_value=self._recording_client(api_url),
-        ):
-            self.env['connect.recording'].on_telnyx_recording_status(params)
+        ) as client:
+            self.env['connect.recording']._on_telnyx_recording_status(params)
+            self.env['connect.recording']._on_telnyx_recording_status(params)
 
         recording = self.env['connect.recording'].search([
             ('sid', '=', 'recording-1'),
         ])
+        self.assertEqual(len(recording), 1)
         self.assertEqual(recording.call, self.call)
         self.assertEqual(recording.channel, self.channel)
         self.assertEqual(recording.call_sid, self.channel.sid)
-        self.assertEqual(recording.media_url, api_url)
+        client.assert_not_called()
+        self.assertEqual(recording.media_url, '/connect/recording/%d' % recording.id)
+        self.assertEqual(recording.duration, 10)
+        self.assertEqual(recording.source, 'call')
         self.assertEqual(recording.telnyx_recording_id, 'recording-1')
         self.assertEqual(self.call.recording, recording)
 
@@ -123,7 +122,7 @@ class TestTelnyxRecording(TelnyxTestCommon):
             autospec=True,
             return_value=self.channel,
         ):
-            channel_model.on_telnyx_call_status(params)
+            channel_model._on_telnyx_call_status(params)
 
         debug_record = self.env['connect.debug'].search([
             ('message', 'ilike', 'On channel status'),
@@ -180,7 +179,7 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
 
     def _patch_api(self, **kwargs):
         return patch.object(
-            type(self.settings), 'telnyx_api_request', autospec=True,
+            type(self.settings), '_telnyx_api_request', autospec=True,
             **kwargs)
 
     def test_player_points_at_proxy_without_api_call(self):
@@ -212,6 +211,11 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
         with self._patch_api(side_effect=ValidationError('down')):
             self.assertEqual(
                 recording._get_media_download_url(), self.STALE_URL)
+
+    def test_proxy_path_is_never_used_as_a_download_url(self):
+        recording = self._recording(media_url='/connect/recording/123')
+        with self._patch_api(side_effect=ValidationError('down')):
+            self.assertFalse(recording._get_media_download_url())
 
     def test_attachment_recording_is_served_from_odoo(self):
         recording = self._recording(
@@ -245,6 +249,9 @@ class TestTelnyxRecordingLinks(TelnyxTestCommon):
         })
         self.assertEqual(
             self.call.telnyx_voicemail_recording_id, 'vm-recording-1')
+        self.assertEqual(self.call.voicemail_url, '/connect/voicemail/%d' % self.call.id)
+        with self._patch_api(side_effect=ValidationError('down')):
+            self.assertFalse(self.call._get_voicemail_download_url())
         self.settings.set_param('proxy_recordings', False)
         with self._patch_api(side_effect=AssertionError('API called')):
             self.call.invalidate_recordset(['voicemail_widget'])
@@ -283,7 +290,7 @@ class TestTelnyxRecordingProxy(HttpCase):
         from odoo.addons.connect.controllers.main import ConnectController
         self.authenticate('admin', 'admin')
         with patch.object(
-                type(settings), 'telnyx_get_recording_download_url',
+                type(settings), '_telnyx_get_recording_download_url',
                 autospec=True, return_value=self.FRESH_URL), \
                 patch.object(ConnectController, '_serve_media', serve):
             response = self.url_open(

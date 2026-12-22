@@ -19,8 +19,9 @@ class InfobipWhatsappComposer(models.TransientModel):
         domain="[('no_sync', '=', False)]"
     )
     phone = fields.Char(string='To', required=True)
-    template_id = fields.Many2one('connect.infobip.whatsapp_template', string='Template',
-                                  domain="[('status', '=', 'APPROVED')]")
+    template_id = fields.Many2one(
+        'connect.infobip.whatsapp_template', string='Template',
+        domain="[('status', '=', 'APPROVED'), ('sender_id', '=', whatsapp_sender_id)]")
     template_variables = fields.Text(string='Template Variables (JSON)')
     body = fields.Text(string='Message')
 
@@ -69,6 +70,11 @@ class InfobipWhatsappComposer(models.TransientModel):
             key = match.group(1).strip()
             return str(mapping.get(key, match.group(0)))
         return re.sub(r"{{\s*(\d+)\s*}}", repl, template_body)
+
+    @api.onchange('whatsapp_sender_id')
+    def _onchange_sender(self):
+        if self.template_id and self.template_id.sender_id != self.whatsapp_sender_id:
+            self.template_id = False
 
     @api.onchange('template_id')
     def _onchange_template(self):

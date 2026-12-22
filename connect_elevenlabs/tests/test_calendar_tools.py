@@ -22,9 +22,12 @@ class TestCalendarTools(HttpCase):
             'elevenlabs_agent_token', AGENT_TOKEN)
         cls.organizer = new_test_user(
             cls.env, login='el_calendar_owner', groups='base.group_user')
+        cls.caller = cls.env['res.partner'].create({'name': 'Calendar caller'})
+        cls.call = cls.env['connect.call'].create({'partner': cls.caller.id})
 
     def _post(self, path, payload, token=AGENT_TOKEN):
         headers = {'Content-Type': 'application/json'}
+        payload = {'call_id': str(self.call.id), **payload}
         if token:
             headers['x-elevenlabs-agent-token'] = token
         return self.url_open(
@@ -58,6 +61,39 @@ class TestCalendarTools(HttpCase):
         # agent booked for -- not to the public user the request ran as.
         self.assertEqual(str(event.start), '2026-08-25 12:00:00')
         self.assertEqual(event.create_uid, self.organizer)
+        self.assertIn(self.caller, event.partner_ids)
+
+    def test_calendar_tools_are_scoped_to_the_call_partner(self):
+        appointment = {
+            'user_id': self.organizer.id, 'name': 'Only my appointment',
+            'start': '2026-08-31 13:00:00', 'stop': '2026-08-31 14:00:00',
+            'timezone': 'UTC',
+        }
+        self.assertEqual(self._post('create_event', appointment).json()['status'], 201)
+        conflict = dict(appointment, start='2026-08-31 13:30:00', stop='2026-08-31 14:30:00')
+        self.assertEqual(self._post('create_event', conflict).json()['status'], 409)
+        events = self._post('get_meetings', {}).json()['meetings']
+        self.assertEqual(len(events), 1)
+        event_id = events[0]['id']
+        stranger = self.env['res.partner'].create({'name': 'Another caller'})
+        other = self.env['connect.call'].create({'partner': stranger.id})
+        foreign = {'call_id': other.id, 'partner_id': self.caller.id, 'event_id': event_id}
+        self.assertFalse(self._post('get_meetings', foreign).json()['meetings'])
+        self.assertEqual(self._post('remove_meeting', foreign).json()['status'], 404)
+        self.assertEqual(self._post('get_meetings', {'call_id': ''}).json()['status'], 400)
+        self.assertEqual(self._post('remove_meeting', {'event_id': event_id}).json()['status'], 200)
+
+    def test_busy_intervals_are_clipped_and_merged(self):
+        for start, stop in [('01 22:00', '02 10:00'), ('02 09:00', '02 09:30'),
+                            ('02 16:00', '02 19:00'), ('02 20:00', '02 21:00')]:
+            self.env['calendar.event'].with_user(self.organizer).sudo().create({
+                'name': 'Busy', 'user_id': self.organizer.id,
+                'start': '2026-09-' + start + ':00', 'stop': '2026-09-' + stop + ':00',
+            })
+        slots = self._post('get_available_slots', {
+            'user_id': self.organizer.id, 'start': '2026-09-02', 'timezone': 'UTC',
+        }).json()
+        self.assertEqual(slots, [{'start': '2026-09-02 10:00:00', 'stop': '2026-09-02 16:00:00'}])
 
     def test_create_event_is_idempotent(self):
         payload = {

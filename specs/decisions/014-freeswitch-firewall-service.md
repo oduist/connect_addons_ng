@@ -157,3 +157,17 @@ tables and an `ip6tables` chain in service 1.2.0.
 - ADR-004 `freeswitch-xml-rpc.md` — Odoo↔FreeSWITCH XML-RPC channel used by other features.
 - ADR-008 `freeswitch-gateway-acl.md` — static ACL precedent at the SIP layer.
 - ADR-015 `firewall-token-controllers.md` — the replacement control plane.
+
+## Applying the master switch and runtime changes
+
+Keep the control channel, dashboard and heartbeat running when disabled.
+Detach the service's own INPUT jumps and stop applying registration events.
+Keep the ipsets so existing timeouts continue to age. On re-enable, refresh
+both static lists, including edits made while disabled. Read timeout settings
+when processing each event so an edit affects new and renewed entries
+without extending or deleting existing ones.
+
+Use the last known configuration at restart. Without a cached or explicit
+switch value, wait for the first successful Odoo config pull before changing
+existing kernel rules. Reconcile owned jumps from the actual INPUT rules
+so old ports are removable even across restarts.

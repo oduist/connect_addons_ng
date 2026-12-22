@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- connect.8x8.script access rules -->
+    <record id="access_connect_8x8_script_admin" model="ir.model.access">
+        <field name="name">connect.8x8.script admin</field>
+        <field name="model_id" ref="model_connect_8x8_script"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_connect_8x8_script_user" model="ir.model.access">
+        <field name="name">connect.8x8.script user</field>
+        <field name="model_id" ref="model_connect_8x8_script"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_connect_8x8_script_webhook" model="ir.model.access">
+        <field name="name">connect.8x8.script webhook</field>
+        <field name="model_id" ref="model_connect_8x8_script"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <!-- connect.8x8.exten access rules -->
+    <record id="access_connect_8x8_exten_admin" model="ir.model.access">
+        <field name="name">connect.8x8.exten admin</field>
+        <field name="model_id" ref="model_connect_8x8_exten"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_connect_8x8_exten_user" model="ir.model.access">
+        <field name="name">connect.8x8.exten user</field>
+        <field name="model_id" ref="model_connect_8x8_exten"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_connect_8x8_exten_webhook" model="ir.model.access">
+        <field name="name">connect.8x8.exten webhook</field>
+        <field name="model_id" ref="model_connect_8x8_exten"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <!-- connect.8x8.callflow access rules -->
+    <record id="access_connect_8x8_callflow_admin" model="ir.model.access">
+        <field name="name">connect.8x8.callflow admin</field>
+        <field name="model_id" ref="model_connect_8x8_callflow"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_connect_8x8_callflow_user" model="ir.model.access">
+        <field name="name">connect.8x8.callflow user</field>
+        <field name="model_id" ref="model_connect_8x8_callflow"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_connect_8x8_callflow_webhook" model="ir.model.access">
+        <field name="name">connect.8x8.callflow webhook</field>
+        <field name="model_id" ref="model_connect_8x8_callflow"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <!-- connect.8x8.callflow_choice access rules -->
+    <record id="access_connect_8x8_callflow_choice_admin" model="ir.model.access">
+        <field name="name">connect.8x8.callflow_choice admin</field>
+        <field name="model_id" ref="model_connect_8x8_callflow_choice"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_connect_8x8_callflow_choice_user" model="ir.model.access">
+        <field name="name">connect.8x8.callflow_choice user</field>
+        <field name="model_id" ref="model_connect_8x8_callflow_choice"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_connect_8x8_callflow_choice_webhook" model="ir.model.access">
+        <field name="name">connect.8x8.callflow_choice webhook</field>
+        <field name="model_id" ref="model_connect_8x8_callflow_choice"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <!-- connect.8x8.number access rules -->
+    <record id="access_connect_8x8_number_admin" model="ir.model.access">
+        <field name="name">connect.8x8.number admin</field>
+        <field name="model_id" ref="model_connect_8x8_number"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_connect_8x8_number_user" model="ir.model.access">
+        <field name="name">connect.8x8.number user</field>
+        <field name="model_id" ref="model_connect_8x8_number"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_connect_8x8_number_webhook" model="ir.model.access">
+        <field name="name">connect.8x8.number webhook</field>
+        <field name="model_id" ref="model_connect_8x8_number"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <!-- connect.8x8.outgoing_callerid access rules -->
+    <record id="access_connect_8x8_outgoing_callerid_admin" model="ir.model.access">
+        <field name="name">connect.8x8.outgoing_callerid admin</field>
+        <field name="model_id" ref="model_connect_8x8_outgoing_callerid"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <record id="access_connect_8x8_outgoing_callerid_user" model="ir.model.access">
+        <field name="name">connect.8x8.outgoing_callerid user</field>
+        <field name="model_id" ref="model_connect_8x8_outgoing_callerid"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <record id="access_connect_8x8_outgoing_callerid_webhook" model="ir.model.access">
+        <field name="name">connect.8x8.outgoing_callerid webhook</field>
+        <field name="model_id" ref="model_connect_8x8_outgoing_callerid"/>
+        <field name="group_id" ref="connect.group_webhook"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+
+    <!-- connect.8x8.message_configuration access rules -->
+    <record id="access_connect_8x8_message_configuration_admin" model="ir.model.access">
+        <field name="name">connect.8x8.message_configuration admin</field>
+        <field name="model_id" ref="model_connect_8x8_message_configuration"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+    <!-- sms.composer access (for our override) -->
+    <record id="access_sms_composer_user" model="ir.model.access">
+        <field name="name">sms.composer connect 8x8 user</field>
+        <field name="model_id" ref="sms.model_sms_composer"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+
+</odoo>

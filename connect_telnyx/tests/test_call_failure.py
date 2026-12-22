@@ -61,6 +61,13 @@ class TestTelnyxCallFailure(TransactionCase):
                 self.plain_user).telnyx_check_call_failure()
         self.assertFalse(res['balance_blocked'])
 
+    def test_missing_credit_is_not_an_exhausted_balance(self):
+        for value in (None, '', 'not-a-number', 'NaN'):
+            with self.subTest(value=value), patch.object(
+                    Settings, 'get_telnyx_client', return_value=_client_with_credit(value)):
+                self.assertFalse(self.Settings.with_user(self.plain_user).telnyx_check_call_failure()[
+                    'balance_blocked'])
+
     def test_api_error_swallowed(self):
         with patch.object(Settings, 'get_telnyx_client',
                           side_effect=Exception('boom')):

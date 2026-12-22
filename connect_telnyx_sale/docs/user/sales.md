@@ -1,0 +1,35 @@
+# Ask about a product price
+
+Tell the voice assistant the public product reference, including the letters
+and dashes. Ask about one variant at a time. If two finishes have different
+references, give the one printed beside the finish you want.
+
+The assistant checks Odoo during the call. It can read the product name,
+unit, list price and currency. A variant surcharge is included. Ask a
+salesperson for a quotation, discounts, taxes and delivery charges.
+
+If a reference is missing, private or no longer on sale, ask for a
+salesperson. The assistant cannot look through the catalog for a similar
+description. Checking a price never creates an order or reserves a product.
+
+## Check an order during your call
+
+1. Ask for the status of an order. The assistant reads six digits to you.
+   You do not need to tell it your order number.
+2. Sign in to your usual Odoo customer portal independently. Go to
+   **My Orders**, open the order and find **Order status by phone**.
+   A shared order link alone cannot authorize a spoken answer.
+3. Enter the six digits, check what the assistant may share and click
+   **Approve once**. Tell the assistant that you have approved the request.
+   You can choose **Withdraw permission** until the assistant checks.
+4. The assistant can say whether the order is confirmed or cancelled.
+   Ask a salesperson if you have questions about payment or a delivery date.
+
+The digits link the call to the order you select. Never tell an assistant
+your password or a login code. Only approve calls that you initiated.
+The request expires three minutes after the assistant first reads the digits.
+Three failed attempts close the request. Ending the call ends permission.
+
+If the option is missing, check that you signed in as the buyer and that
+the call is still active. A shared phone number, a call from a different
+number or a second call can prevent approval. Ask a salesperson for help.

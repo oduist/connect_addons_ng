@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect FreeSWITCH',
-    'version': '19.0.2.1.6',
+    'version': '19.0.2.2.2',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'FreeSWITCH integration for Oduist Connect',
@@ -38,6 +38,9 @@
             'connect_freeswitch/static/src/xml/parking_panel.xml',
             'connect_freeswitch/static/src/widgets/phone_field/*',
             'connect_freeswitch/static/src/widgets/endpoint_password/*',
+        ],
+        'web.assets_web_dark': [
+            'connect_freeswitch/static/src/css/phone_systray.dark.css',
         ],
     },
     'post_init_hook': 'post_init_hook',

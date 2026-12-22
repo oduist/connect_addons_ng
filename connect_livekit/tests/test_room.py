@@ -43,6 +43,16 @@ class TestLivekitRoom(LivekitTestCommon):
         with self.assertRaises(ValidationError):
             room.action_start_recording()
 
+    def test_manual_stop_disables_auto_record_on_subsequent_joins(self):
+        room = self.env['connect.livekit.room'].create({
+            'name': 'Demo', 'state': 'active', 'egress_sid': 'EG_1',
+            'record': True,
+        })
+        with self.mock_api():
+            room.action_stop_recording()
+        self.assertFalse(room.record)
+        self.assertFalse(room.egress_sid)
+
     def test_close_marks_finished(self):
         room = self.env['connect.livekit.room'].create(
             {'name': 'Demo', 'state': 'active'})
@@ -52,8 +62,8 @@ class TestLivekitRoom(LivekitTestCommon):
 
     def test_get_room_by_guest_token(self):
         room = self.env['connect.livekit.room'].create({'name': 'Demo'})
-        found = self.env['connect.livekit.room'].get_room_by_guest_token(
+        found = self.env['connect.livekit.room']._get_room_by_guest_token(
             room.sudo().guest_token)
         self.assertEqual(found, room)
         self.assertFalse(
-            self.env['connect.livekit.room'].get_room_by_guest_token('nope'))
+            self.env['connect.livekit.room']._get_room_by_guest_token('nope'))

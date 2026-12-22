@@ -1,17 +1,53 @@
-import ast
 import logging
+import re
 
 import phonenumbers
-from markupsafe import Markup, escape
+from markupsafe import escape
 from phonenumbers import parse, format_number, PhoneNumberFormat
 
-from odoo import models, fields, api, SUPERUSER_ID, release
+from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError, UserError
 from odoo.tools import mail
 
 logger = logging.getLogger(__name__)
 
 mail.safe_attrs = mail.safe_attrs | frozenset(['controls'])
+
+
+def composer_recipient(wizard):
+    """Use exactly the editable destination, including an explicit clear."""
+    wizard.ensure_one()
+    value = wizard.recipient_single_number_itf
+    if not wizard.comment_single_recipient:
+        value = value or wizard.recipient_single_number
+    if not value:
+        return False
+    if release.version_info[0] < 17:
+        return re.sub(r"[^\d+]+", "", value)
+    if wizard.comment_single_recipient:
+        record = wizard._get_records()
+        if record and len(record) == 1:
+            record.check_access('read')
+            return record._phone_format(number=value)
+    return wizard._phone_format(number=value)
+
+
+def composer_numbers(wizard, parent, provider, number_model):
+    """Resolve the current user's sender list while building the selection."""
+    try:
+        selected = wizard.env['connect.settings']._get_message_provider()
+    except UserError:
+        # An unconfigured user may still need to open a contact. The send
+        # action will explain how to choose a messaging provider.
+        return []
+    if selected != provider:
+        fallback = getattr(parent, '_list_all_numbers', None)
+        return fallback() if fallback else []
+    numbers = wizard.env[number_model]
+    if not numbers.has_access('read'):
+        return []
+    rows = numbers.search([('phone_number', '!=', False)], order='phone_number')
+    return [(number, number) for number in dict.fromkeys(rows.mapped('phone_number'))]
 
 
 class ConnectMessage(models.Model):
@@ -94,15 +130,22 @@ class ConnectMessage(models.Model):
             else:
                 rec.ref = False
 
-    @api.depends('status', 'sender_user')
+    @api.model
+    def _owned_message_addresses(self):
+        return set()
+
+    @api.depends('status', 'sender_user', 'from_number')
     def _compute_direction(self):
+        owned = None
         for rec in self:
             if rec.sender_user:
                 rec.direction = 'outgoing'
             elif rec.status == 'received':
                 rec.direction = 'incoming'
             else:
-                rec.direction = 'incoming'
+                if owned is None:
+                    owned = self._owned_message_addresses()
+                rec.direction = 'outgoing' if rec.from_number in owned else 'incoming'
 
     @api.depends('direction')
     def _compute_direction_display(self):
@@ -187,6 +230,15 @@ class ConnectMessage(models.Model):
             'No messaging module can handle this message. Install a '
             'messaging module (Twilio, Bird) and select a messaging '
             'provider on the Connect user.')
+
+    @api.model
+    def _check_composer_provider(self, wizard, provider):
+        wizard.ensure_one()
+        if wizard.outgoing_callerid and wizard.outgoing_callerid not in dict(wizard._list_all_numbers()):
+            raise ValidationError('Select a sender available from your current messaging provider.')
+
+    def _check_retry_provider(self, provider):
+        self.check_access('read')
 
     def action_retry(self):
         for rec in self:

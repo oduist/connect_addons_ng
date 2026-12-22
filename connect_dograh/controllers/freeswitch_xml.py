@@ -19,5 +19,7 @@ class DograhFreeSwitchXMLController(FreeSwitchXMLController):
     def _route_internal(self, destination, params):
         if destination == 'dograh_outbound':
             return request.env['connect.freeswitch.template'].sudo().render(
-                'dialplan_dograh_outbound', {})
+                'dialplan_dograh_outbound', {
+                    'media_watchdog': params.get('variable_dograh_media_watchdog') == 'true',
+                })
         return super()._route_internal(destination, params)

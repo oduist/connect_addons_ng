@@ -15,14 +15,6 @@ rather than at call-completion time. Priced calls carry `price`, `price_unit`
 To change the cadence, edit the cron under **Settings ▸ Technical ▸ Scheduled
 Actions** (developer mode).
 
-## Licensing
-
-Twilio is a licensed Oduist module. Outbound origination calls
-`oduist.license.check_license("connect")` before placing a call, so an invalid or
-expired license blocks click-to-call. The `post_init_hook` refreshes the license
-status on install. If click-to-call fails with a license error, verify the
-`connect` license in the core settings.
-
 ## Recordings & transcription
 
 - Twilio recording webhooks (`/twilio/webhook/recordingstatus`) create

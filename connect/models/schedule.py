@@ -78,7 +78,7 @@ class Schedule(models.Model):
         self.ensure_one()
         tz = self._get_tz()
         start_dt = tz.localize(datetime.combine(date_start, time.min))
-        stop_dt = start_dt + timedelta(days=days)
+        stop_dt = tz.localize(datetime.combine(date_start + timedelta(days=days), time.min))
         calendar = self.calendar_id
         attendances = calendar._attendance_intervals_batch(
             start_dt, stop_dt)[False]
@@ -111,7 +111,7 @@ class Schedule(models.Model):
         for offset in range(days):
             day = date_start + timedelta(days=offset)
             day_start = tz.localize(datetime.combine(day, time.min))
-            day_stop = day_start + timedelta(days=1)
+            day_stop = float_to_local_datetime(day, 24.0, tz)
             day_att = [(s, e) for s, e, _r in attendances
                        if s < day_stop and e > day_start]
             day_leaves = [(max(s, day_start), min(e, day_stop), r)
@@ -278,7 +278,7 @@ class Schedule(models.Model):
             for day in rec.get_day_data(today, horizon):
                 day_start = tz.localize(
                     datetime.combine(day['date'], time.min))
-                day_stop = day_start + timedelta(days=1)
+                day_stop = float_to_local_datetime(day['date'], 24.0, tz)
                 for start, stop in day['windows']:
                     vals_list.append({
                         'schedule_id': rec.id,

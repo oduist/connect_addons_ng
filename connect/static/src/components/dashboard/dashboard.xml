@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect.CallDashboard">
+        <main class="o_action overflow-auto o_connect_dashboard" t-att-aria-busy="state.loading">
+            <div class="cd_body">
+                <header class="cd_header">
+                    <div class="me-auto">
+                        <h1 class="h2 mb-1" t-out="title"/>
+                        <div t-if="state.report" class="text-muted">
+                            <t t-out="range(state.report.current)"/> compared with <t t-out="range(state.report.previous)"/>
+                            <span class="ms-2" t-out="state.report.tz"/>
+                        </div>
+                    </div>
+                    <button t-if="state.report?.can_supervise" class="btn" type="button"
+                            t-att-class="state.company ? 'btn-primary' : 'btn-secondary'"
+                            t-att-disabled="state.loading" t-att-aria-pressed="state.company"
+                            t-on-click="switchScope" title="Toggle company totals">
+                        <i class="fa fa-building-o me-2"/>Company totals
+                    </button>
+                    <div class="btn-group" role="group" aria-label="Period">
+                        <button t-foreach="[1,7,30,90]" t-as="d" t-key="d" type="button"
+                                t-attf-class="btn {{state.days === d ? 'btn-primary' : 'btn-secondary'}}"
+                                t-on-click="() => this.preset(d)">
+                            <t t-if="d === 1">Today</t><t t-else=""><t t-out="d"/> days</t>
+                        </button>
+                    </div>
+                    <button class="btn btn-secondary" type="button" t-on-click="() => this.state.expanded = !this.state.expanded"
+                            t-att-aria-expanded="state.expanded">
+                        <i class="fa fa-sliders me-2"/>Filters
+                        <span class="badge text-bg-primary ms-2" t-if="filterCount" t-out="filterCount"/>
+                    </button>
+                    <button class="btn btn-secondary" type="button" title="Refresh" aria-label="Refresh" t-on-click="reload" t-att-disabled="state.loading">
+                        <i t-attf-class="fa fa-refresh {{state.loading ? 'fa-spin' : ''}}"/>
+                    </button>
+                </header>
+                <form class="cd_panel cd_filters" t-if="state.expanded" t-on-submit.prevent="() => this.preset(0)">
+                    <label>From<input type="date" class="form-control" t-model="state.start"/></label>
+                    <label>Through<input type="date" class="form-control" t-model="state.end"/></label>
+                    <button type="submit" class="btn btn-secondary">Apply dates</button>
+                    <label>Direction
+                        <select aria-label="Direction" class="form-select" t-on-change="e => this.input('direction', e.target.value)">
+                            <option value="">All directions</option>
+                            <option value="incoming" t-att-selected="state.filters.direction === 'incoming'">Incoming</option>
+                            <option value="outgoing" t-att-selected="state.filters.direction === 'outgoing'">Outgoing</option>
+                            <option value="internal" t-att-selected="state.filters.direction === 'internal'">Internal</option>
+                        </select>
+                    </label>
+                    <label>Status
+                        <select aria-label="Status" class="form-select" t-on-change="e => this.input('status', e.target.value)">
+                            <option value="">All statuses</option>
+                            <option t-foreach="['completed','busy','no-answer','failed','canceled','in-progress','ringing','initiated','queued']"
+                                    t-as="status" t-key="status" t-att-value="status" t-att-selected="state.filters.status === status" t-out="status"/>
+                        </select>
+                    </label>
+                    <div t-foreach="selectors" t-as="field" t-key="field.key">
+                        <label t-att-for="'cd_' + field.key" t-out="field.label"/>
+                        <div class="cd_search">
+                            <Many2XAutocomplete resModel="field.model" fieldString="field.label" id="'cd_' + field.key"
+                                    value="state.selected[field.key] || ''" activeActions="{create:false,createEdit:false,write:false}"
+                                    getDomain="() => field.domain || []" placeholder="field.label"
+                                    update="rows => this.select(field.key, rows &amp;&amp; rows[0])"/>
+                        </div>
+                    </div>
+                    <label class="form-check" t-if="!state.company">
+                        <input type="checkbox" class="form-check-input" t-att-checked="state.filters.recorded"
+                               t-on-change="e => this.input('recorded', e.target.checked)"/>With recording
+                    </label>
+                    <button type="button" class="btn btn-link" t-on-click="clear">Clear filters</button>
+                </form>
+                <div class="alert alert-danger" role="alert" t-if="state.error"><t t-out="state.error"/></div>
+                <t t-if="state.report and !state.error">
+                    <t t-set="r" t-value="state.report"/>
+                    <div t-if="r.aggregate_only" class="cd_scope">
+                        <strong t-out="r.companies.join(', ')"/>
+                        <span>Only calls assigned to the selected companies are counted. Individual calls and recordings stay private.</span>
+                    </div>
+                    <div class="cd_metrics">
+                        <button t-foreach="metrics" t-as="m" t-key="m.key"
+                                t-att-class="{'cd_stat': true, 'cd_active': state.key === m.key}"
+                                t-att-aria-pressed="state.key === m.key" t-att-data-metric="m.key"
+                                t-on-click="() => this.state.key = m.key">
+                            <span t-out="m.label"/>
+                            <strong t-out="format(m.key, r.current.summary[m.key])"/>
+                            <small>
+                                <span class="cd_delta" t-out="delta(m.key)"/>
+                                <span class="text-muted ms-1">vs <t t-out="format(m.key, r.previous.summary[m.key])"/></span>
+                            </small>
+                        </button>
+                    </div>
+                    <section class="cd_panel">
+                        <t t-set="plot" t-value="chart"/>
+                        <t t-set="selected" t-value="plot.now[index]"/>
+                        <div class="cd_heading">
+                            <h2 class="h4 mb-0" t-out="metric.label"/>
+                            <span class="cd_legend"><i/><t t-out="range(r.current)"/></span>
+                            <span class="cd_legend cd_prior"><i/><t t-out="range(r.previous)"/></span>
+                            <button t-if="!r.aggregate_only" class="btn btn-link ms-auto" t-on-click="() => this.open(this.metric.filter, this.metric.label)">
+                                View calls <i class="fa fa-arrow-right ms-1"/>
+                            </button>
+                        </div>
+                        <div class="cd_empty" t-if="!r.current.summary.total and !r.previous.summary.total">
+                            <i class="fa fa-phone me-2"/>No calls match these dates and filters.
+                        </div>
+                        <t t-else="">
+                            <div class="cd_chart">
+                                <div class="cd_tick" t-foreach="plot.ticks" t-as="tick" t-key="tick.y" t-att-style="'top:'+tick.y/1.6+'%'">
+                                    <span t-out="format(state.key, tick.value)"/>
+                                </div>
+                                <div class="cd_date" t-foreach="plot.dates" t-as="pt" t-key="pt.index" t-att-style="'left:'+pt.x/8.4+'%'">
+                                    <t t-out="date(pt.item.date)"/>
+                                </div>
+                                <svg viewBox="0 0 840 160" preserveAspectRatio="none" aria-hidden="true">
+                                    <polyline class="cd_before" t-att-points="plot.comparison"/>
+                                    <polygon class="cd_area" t-att-points="'0,160 ' + plot.path + ' 840,160'" t-if="plot.now.length > 1"/>
+                                    <polyline class="cd_now" t-att-points="plot.path"/>
+                                </svg>
+                                <div class="cd_cursor" t-att-style="'left:'+selected.x/8.4+'%'"/>
+                                <i class="cd_dot cd_prior" t-att-style="'left:'+selected.x/8.4+'%;top:'+plot.before[index].y/1.6+'%'"/>
+                                <i class="cd_dot" t-att-style="'left:'+selected.x/8.4+'%;top:'+selected.y/1.6+'%'"/>
+                                <button class="cd_pointer" t-att-aria-label="r.aggregate_only ? 'Use arrow keys to select a day' : 'Use arrow keys to select a day and Enter to open calls'"
+                                        t-on-pointermove="pick" t-on-pointerdown="pick" t-on-keydown="move"
+                                        t-on-click="() => this.open(this.metric.filter, this.metric.label, selected.item)"/>
+                            </div>
+                            <div class="cd_selection">
+                                <span class="cd_legend"><i/><t t-out="date(selected.item.date)"/> <b t-out="format(state.key,selected.item[state.key])"/></span>
+                                <span class="cd_legend cd_prior"><i/><t t-out="date(plot.before[index].item.date)"/> <b t-out="format(state.key,plot.before[index].item[state.key])"/></span>
+                                <button t-if="!r.aggregate_only" class="btn btn-link" t-on-click="() => this.open(this.metric.filter, this.metric.label, selected.item)">Open day</button>
+                            </div>
+                        </t>
+                        <div class="cd_foot">
+                            <span>Handled includes employee answers and completed outgoing calls. Consultations count with the original call.</span>
+                            <button t-if="!r.aggregate_only" class="btn btn-link" t-on-click="() => this.open([['recording_ids', '!=', false]])">
+                                <i class="fa fa-microphone me-1"/>With recording · <t t-out="r.recorded"/>
+                            </button>
+                        </div>
+                    </section>
+                    <t t-if="panel" t-component="panel.component" report="r" open.bind="open"/>
+                    <div class="cd_ranks">
+                        <section t-foreach="ranks" t-as="rank" t-key="rank.key" class="cd_panel">
+                            <div class="cd_heading">
+                                <h2 class="h4 m-0" t-out="rank.label"/>
+                                <small class="ms-auto text-muted" t-out="rank.detail"/>
+                            </div>
+                            <div t-if="!r[rank.key].length" class="text-muted py-3">No attributed conversations.</div>
+                            <button t-foreach="r[rank.key]" t-as="row" t-key="row.id" class="cd_rank" t-att-disabled="r.aggregate_only"
+                                    t-on-click="() => this.open(row.filter, row.name)">
+                                <span class="text-truncate" t-out="row.name"/>
+                                <span class="cd_bar"><i t-att-style="'width:'+row.count*100/r[rank.key][0].count+'%'"/></span>
+                                <b t-out="row.count"/>
+                                <span class="text-muted" t-out="duration(row.seconds)"/>
+                            </button>
+                        </section>
+                    </div>
+                </t>
+            </div>
+        </main>
+    </t>
+</templates>

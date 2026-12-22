@@ -1,0 +1,75 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {chatRequest, forgetConversation, mayReply, selectConversation} from '../static/src/components/chat/session.js'
+
+const selected = {
+    id: 'one', channel: 'WhatsApp', sender: '+12025550060',
+    customer: '+12025550073', mode: 'mine', revision: 'first',
+}
+
+function fixture() {
+    return {rows: [{...selected}], chat: {...selected}, draft: 'Friday works'}
+}
+
+test('reloading a thread keeps the draft for the current operator and updates the list', () => {
+    const state = fixture()
+    selectConversation(state, {...selected, revision: 'second'})
+    assert.equal(state.draft, 'Friday works')
+    assert.equal(state.rows[0].revision, 'second')
+    assert.ok(mayReply(state))
+})
+
+test('changing any endpoint, thread or operator drops the draft', () => {
+    for (const change of [{customer: '+12025550077'}, {sender: '+12025550061'}, {channel: 'RCS'},
+                          {id: 'two'}, {mode: 'ai'}, {mode: 'other'}, null]) {
+        const state = fixture()
+        selectConversation(state, change && {...selected, ...change})
+        assert.equal(state.draft, '')
+        assert.ok(!mayReply(state))
+    }
+})
+
+test('an uncertain, pending, oversized, unowned or empty draft cannot be sent', () => {
+    for (const change of [{pending: true}, {stale: true}, {draft: ' '}, {draft: 'x'.repeat(1501)},
+                          {chat: {...selected, mode: 'other'}}, {chat: null}, {chat: {...selected, revision: ''}}]) {
+        assert.ok(!mayReply({...fixture(), ...change}))
+    }
+})
+
+test('a receipt in another tab blocks a duplicate draft until the next turn', () => {
+    for (const receipt of ['sent', 'check']) {
+        const state = fixture()
+        selectConversation(state, {...selected, receipt})
+        assert.equal(state.draft, '')
+        state.draft = 'Retry?'
+        assert.ok(!mayReply(state))
+    }
+})
+
+test('My Chats sends only a local record ID and cannot route to a provider profile', () => {
+    assert.deepEqual(chatRequest(null, 'list_assistant_chats', []),
+        ['connect.telnyx.ai.chat', 'list_assistant_chats', []])
+    assert.deepEqual(chatRequest(null, 'reply_assistant_chat', [7, 'revision', 'Hello']),
+        ['connect.telnyx.ai.chat', 'reply_assistant_chat', [[7], 'revision', 'Hello']])
+    for (const id of ['carrier-thread', '7', 0, -1, null]) {
+        assert.throws(() => chatRequest(null, 'read_assistant_chat', [id]))
+    }
+    assert.deepEqual(chatRequest(13, 'read_assistant_chat', ['carrier-thread']),
+        ['connect.telnyx.ai.messaging', 'read_assistant_chat', [[13], 'carrier-thread']])
+})
+
+test('revoking an open assignment clears the transcript, draft and stale status', () => {
+    const state = fixture()
+    state.chat.messages = [{text: 'Service request'}]
+    state.notice = 'Reply submitted'
+    state.rows.push({...selected, id: 'two'})
+    forgetConversation(state, 'two')
+    assert.equal(state.draft, 'Friday works')
+    assert.equal(state.chat.messages.length, 1)
+    forgetConversation(state, 'one')
+    assert.deepEqual(state.rows, [])
+    assert.equal(state.chat, null)
+    assert.equal(state.draft, '')
+    assert.equal(state.notice, '')
+    assert.ok(!mayReply(state))
+})

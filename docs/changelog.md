@@ -6,21 +6,93 @@ hide:
 
 # Changelog
 
-All notable changes to Oduist Connect are recorded here.
+Changes are grouped by the month they reached the `19.0` branch. Each module
+has its own version number. Open **Apps** in Odoo to check which version
+you have installed.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+## Unreleased
 
-!!! note "Why entries are dated rather than numbered"
-    Every module carries its own version and they move independently — core
-    `connect` is well ahead of the providers, and each provider ahead of the
-    ones added after it. No single number describes a release of "Connect" as a
-    whole, so entries are grouped by the month they shipped in. The version a
-    given module is at is shown on its card in **Apps**.
+### Changed
 
-Entries were reconstructed from the commit history of the `19.0` branch, read
-from the changes themselves rather than from commit subjects. Work nobody
-outside the repository would notice — refactoring, formatting, tests, CI,
-version bumps, repository moves — is deliberately left out.
+- **Connect Book** and the documentation site group integration guides
+  under their provider. For example, open **Telnyx → Integrations** to
+  find the Calendar, CRM and Sales guides.
+- **ElevenLabs** now includes knowledge documents. Administrators upgrading
+  from the separate Knowledge module can manage documents in ElevenLabs.
+- **Hindsight** and **Hindsight Sales** are the new names for the customer
+  memory modules.
+
+## 2026-12
+
+### Added
+
+- **connect_8x8** — Route incoming calls to a menu, a group or an employee.
+  For click-to-call, 8x8 rings your desk phone or mobile first and then
+  calls the contact. You can also send SMS from Odoo.
+- **connect_telnyx** — Route a recognized caller to the contact’s assigned
+  salesperson. A shared AI receptionist can answer when the employee is
+  busy, unavailable or does not pick up.
+- **connect_telnyx** — Use the visual flow designer to route calls by
+  working hours, queue callers and send unanswered calls to voicemail.
+  Operators can speak to a colleague before completing a transfer.
+- **connect_telnyx** — Use AI Gather in a call flow to collect typed
+  answers and choose the next step. A confirmed human callback creates an
+  assigned phone activity. Scheduled assistant calls and SMS have their own
+  approval, retry and cancellation controls.
+- **connect_telnyx** — Review structured intake and call quality, test
+  a pinned assistant version in web chat and choose whether to send a
+  fraction of live traffic to a passing version.
+- **connect_telnyx** — Give voice assistants approved answers and route
+  callers to a specialist or a person. Staff can take over assigned
+  WhatsApp and RCS conversations, reply and hand them back to the assistant.
+- **connect_telnyx** — Use optional live captions on eligible calls and
+  check web phone quality. Assigned supervisors can request to listen,
+  coach or join. The employee must approve each request.
+- **connect_telnyx** — Review number transfers, sender profiles, SMS
+  opt-outs and account alerts in Odoo. Administrators can check which
+  assignments a sync would change before applying it.
+- **connect_crm_telnyx** — Review what the caller requested, including the
+  quantity and requested date, on the linked opportunity. Private calls
+  stay out of the panel.
+- **connect_calendar_telnyx** — Offer appointments over the phone using
+  Connect working hours and the employee's actual calendar. A confirmed
+  visit creates a private meeting. Employees can move their own appointments.
+- **connect_crm_telnyx_product** — Preview product cards or a carousel
+  before sending by RCS. Review the customer's choice on the opportunity.
+- **connect_sale_telnyx** and **connect_sale_stock_telnyx** — Answer
+  questions about public list prices and availability during a call.
+  A signed-in buyer can approve one order or delivery status check
+  from the customer portal.
+
+### Changed
+
+- **connect** — Connect no longer requires activation. The updated
+  [Business Source License](https://oduist.com/terms/#connect-license)
+  permits free production use, including commercial use. For an older
+  version, check the `LICENSE` file shipped with that module.
+
+### Fixed
+
+- **connect_vonage** — The module installs again. When multiple providers
+  are installed, click-to-call follows the employee’s provider setting.
+- **connect_telnyx** — A missing Number Calls application can be restored
+  during an authorized click-to-call. Incomplete carrier lists no longer
+  remove local senders, templates or caller IDs.
+- **connect_telnyx** — Assistant settings stay private to administrators.
+  Manual messages respect access to the linked document. WhatsApp
+  free-form replies require a recent inbound message on the same line.
+- **connect_twilio** — When several providers are installed, the SMS
+  composer respects the selected provider and sender.
+
+## 2026-11
+
+### Fixed
+
+- **connect_freeswitch** — A call that arrives while Odoo loads appears
+  when the phone panel opens. You can enter a number during reconnection
+  and press Enter or click **Call** once the phone shows **Ready**.
+- **connect_freeswitch** — The browser console no longer logs Verto
+  credentials.
 
 ## 2026-10
 

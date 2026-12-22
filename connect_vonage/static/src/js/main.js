@@ -15,7 +15,7 @@ export const phoneService = {
     async start(env, {orm}) {
         const pathname = document.location.pathname
         if (pathname.includes("/odoo")) {
-            const token_data = await orm.call('connect.user', 'get_client_token')
+            const token_data = await orm.call('connect.user', 'vonage_get_client_token')
             if (token_data.token) {
                 let bus = new EventBus()
                 sysTrayRegistry.add('connectVonagePhoneSysTray', {Component: PhoneSysTray, props: {bus}})

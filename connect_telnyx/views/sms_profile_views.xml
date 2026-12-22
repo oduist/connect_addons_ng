@@ -1,0 +1,116 @@
+<odoo>
+    <record id="view_telnyx_sms_profile" model="ir.ui.view">
+        <field name="name">connect.telnyx.sms.profile.form</field>
+        <field name="model">connect.telnyx.sms.profile</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <header>
+                    <button name="action_refresh" string="Refresh from Telnyx" type="object"
+                            confirm="Reload profile and number information? This resets requested carrier changes."/>
+                    <button name="action_apply" string="Apply to Telnyx" type="object" class="btn-primary"
+                            invisible="not pending or uncertain"
+                            confirm="Change this account's messaging profile at Telnyx? Disabling sticky sender clears existing assignments. Masked incoming webhooks prevent contact matching and local STOP detection."/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name" string="SMS and MMS profile"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="not uncertain">
+                        Telnyx did not confirm the requested settings. Odoo masks new messages and pauses pooled
+                        sending. Check the carrier settings and refresh before continuing.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="enabled">
+                        This messaging profile is disabled at Telnyx.
+                    </div>
+                    <group>
+                        <group string="Carrier settings">
+                            <field name="enabled"/>
+                            <field name="carrier_pool"/>
+                            <field name="sticky"/>
+                            <field name="redaction" invisible="not redaction_available"/>
+                            <field name="redaction_available"/>
+                        </group>
+                        <group string="Phone numbers">
+                            <field name="count_total"/>
+                            <field name="count_eligible"/>
+                            <field name="count_attached"/>
+                            <field name="company_id" invisible="not company_id"/>
+                            <field name="checked_at"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="alert" invisible="count_attached">
+                        No senders are attached to this profile. Review messaging capabilities in Sync before using SMS.
+                    </div>
+                    <div class="alert alert-warning" role="alert" invisible="company_id or not count_attached">
+                        The pool requires active SMS senders assigned to one company. Check for ignored,
+                        duplicate, unassigned or assistant-only numbers.
+                    </div>
+                    <group>
+                        <group string="Odoo settings">
+                            <field name="offer_pool" readonly="not sticky or not company_id or uncertain or not enabled"/>
+                            <field name="mask_local" readonly="uncertain or redaction == '2'"/>
+                            <div colspan="2" class="text-muted">
+                                Masking hides the external number's last four digits, text and media on new
+                                ordinary messages. It skips contact matching and chatter. Administrators retain
+                                the separate opt-out history. Existing records stay unchanged.
+                            </div>
+                        </group>
+                        <group string="Proposed carrier changes">
+                            <field name="want_sticky" readonly="uncertain or (not sticky and (not company_id or not enabled))"/>
+                            <field name="want_redaction" invisible="not redaction_available" readonly="uncertain"/>
+                            <div colspan="2" class="text-muted" invisible="redaction_available">
+                                Carrier redaction is unavailable. Contact Telnyx to enable it for this account.
+                            </div>
+                            <div colspan="2" class="text-muted">
+                                Sticky sender uses a number pool. A new pool uses equal weights for local and toll-free numbers
+                                and skips unhealthy senders. Existing weights are preserved.
+                            </div>
+                        </group>
+                    </group>
+                    <div class="alert alert-warning" role="alert" invisible="redaction != '2' and want_redaction != '2'">
+                        Masking inbound webhooks disables local opt-out matching, customer routing and scheduled SMS.
+                        Telnyx still enforces carrier blocks.
+                    </div>
+                    <separator string="SMS and MMS opt-outs"/>
+                    <div class="d-flex align-items-center flex-wrap gap-3 mb-2">
+                        <button name="action_import_optouts" string="Recover opt-outs" type="object"
+                                class="btn-secondary" icon="fa-refresh"
+                                invisible="mask_local or redaction != 'off' or uncertain"
+                                confirm="Read the full list of blocked recipients for this profile from Telnyx? New blocks withdraw matching reminders and scheduled messages. This cannot opt anyone back in."/>
+                        <span class="text-muted" invisible="not optout_checked_at">
+                            Last checked <field name="optout_checked_at" class="oe_inline"/>
+                        </span>
+                    </div>
+                    <field name="optout_summary" readonly="1" nolabel="1" invisible="not optout_checked_at"/>
+                    <p class="text-muted">
+                        Recover missing blocks in SMS Subscription History on an unmasked profile.
+                        A missing entry never grants permission to send.
+                    </p>
+                    <separator string="US business texting · 10DLC"/>
+                    <div class="d-flex align-items-center gap-3 mb-2">
+                        <button name="action_check_ten_dlc" string="Check US 10DLC" type="object"
+                                class="btn-secondary" icon="fa-refresh"/>
+                        <span class="text-muted" invisible="not ten_dlc_checked_at">
+                            Last checked <field name="ten_dlc_checked_at" class="oe_inline"/>
+                        </span>
+                    </div>
+                    <p class="text-muted" invisible="ten_dlc_checked_at">
+                        Check this account's brands, campaigns and US local numbers. This only reads Telnyx records.
+                    </p>
+                    <field name="ten_dlc_report" widget="html" readonly="1" nolabel="1"
+                           invisible="not ten_dlc_checked_at"/>
+                    <group groups="base.group_no_one"><field name="profile_sid"/></group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_telnyx_sms_profile" model="ir.actions.server">
+        <field name="name">SMS Profile</field>
+        <field name="model_id" ref="model_connect_telnyx_sms_profile"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_current()</field>
+    </record>
+    <menuitem id="menu_telnyx_sms_profile" name="SMS Profile" parent="menu_telnyx_messages"
+              action="action_telnyx_sms_profile" groups="connect.group_admin" sequence="21"/>
+</odoo>

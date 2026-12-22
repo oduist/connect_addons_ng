@@ -1,355 +1,278 @@
-.o_phone_systray {
-    position: relative;
-}
+.o_phone_systray { position: relative; }
 
-/* Dropdown mode: positioned top-right near systray, with overlay */
 .o_phone_mode_dropdown .o_phone_dialpad_overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    inset: 0;
     z-index: 1050;
 }
 
-.o_phone_mode_dropdown .o_phone_dialpad {
+.o_phone_mode_dropdown .o_fs_phone {
     position: fixed;
-    top: 50px;
-    right: 16px;
+    top: var(--fs-top, 50px);
+    right: clamp(0px, (100vw - 356px) / 2, 16px);
     z-index: 1051;
+    max-height: calc(100dvh - var(--fs-top, 50px));
 }
 
-/* Float mode: positioned bottom-left, no overlay */
 .o_phone_mode_float {
     position: fixed;
-    bottom: 16px;
-    left: 16px;
+    bottom: clamp(0px, 100dvh - 548px, 16px);
+    left: clamp(0px, (100vw - 356px) / 2, 16px);
     z-index: 1100;
 }
 
-.o_phone_mode_float .o_phone_dialpad_overlay {
-    display: none;
+.o_phone_mode_float .o_phone_dialpad_overlay { display: none; }
+
+.o_fs_phone {
+    --fs-paper: #fff;
+    --fs-ink: #232938;
+    --fs-muted: #596377;
+    --fs-key: #f2f4f8;
+    --fs-hover: #e8e4ed;
+    --fs-accent: #674361;
+    --fs-line: #d5d9e3;
+    display: flex;
+    flex-direction: column;
+    width: 356px;
+    max-width: 100vw;
+    height: 548px;
+    max-height: 100dvh;
+    overflow: hidden;
+    border-radius: 16px;
+    background: var(--fs-paper);
+    color: var(--fs-ink);
+    box-shadow: 0 12px 48px rgba(27,21,41,.22), 0 2px 8px rgba(27,21,41,.12);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
 }
 
-.o_phone_mode_float .o_phone_dialpad {
-    position: static;
-}
-
-/* Shared dialpad styles */
-.o_phone_dialpad {
-    width: 280px;
-    background: white;
-    border: 1px solid #dee2e6;
-    border-radius: 8px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-    padding: 15px;
-}
-
-.o_phone_dialpad_header {
+.o_fs_phone button {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    margin-bottom: 15px;
+    justify-content: center;
+    gap: 6px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.o_fs_phone button:focus-visible { outline: 2px solid #337dc5; outline-offset: -2px; }
+.o_fs_phone button:disabled { opacity: .55; cursor: default; }
+.o_fs_phone .o_phone_dialpad_header {
+    display: flex;
+    align-items: center;
     gap: 8px;
+    min-height: 46px;
+    padding: 6px 10px 6px 16px;
+    color: white;
+    background: #443348;
 }
 
-.o_phone_dialpad_title {
-    font-weight: 600;
-    font-size: 16px;
-}
-
-.o_phone_status {
-    font-size: 11px;
-}
-
-.o_phone_dialpad_display {
-    margin-bottom: 15px;
-}
-
-.o_phone_number input {
-    font-size: 20px;
-    font-weight: 500;
-    letter-spacing: 1px;
-    border: none;
-    background: #f8f9fa;
-}
-
-.o_phone_number input:focus {
-    box-shadow: none;
-    background: #f0f0f0;
-}
-
-.o_phone_call_status {
-    text-align: center;
-    font-size: 14px;
-    color: #6c757d;
-    margin-top: 8px;
-}
-
-.o_phone_incoming_info {
-    text-align: center;
-    padding: 15px;
-    background: #f8f9fa;
+.o_fs_phone .o_phone_status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    font-size: 12px;
+    padding: 4px 8px;
     border-radius: 8px;
+    background: rgba(255,255,255,.1);
 }
 
-.o_incoming_caller_name {
+.o_fs_phone .o_phone_status i { font-size: 8px; color: #ffce68; }
+.o_fs_phone .o_phone_status[data-state="registered"] i { color: #78ebc5; }
+.o_fs_phone .o_phone_status:is([data-state="error"],[data-state="disconnected"]) i { color: #ffa89f; }
+.o_fs_phone .o_phone_dialpad_header button { width: 30px; height: 30px; border-radius: 8px; }
+.o_fs_phone .o_phone_dialpad_header button:hover { background: rgba(255,255,255,.16); }
+
+.o_fs_phone .o_phone_panel_tabs {
+    display: flex;
+    padding: 0 6px;
+    border-bottom: 1px solid var(--fs-line);
+}
+
+.o_fs_phone .o_phone_panel_tab {
+    flex: 1;
+    flex-direction: column;
+    min-height: 58px;
+    font-size: 12px;
+    color: var(--fs-muted);
+}
+
+.o_fs_phone .o_phone_panel_tab i { font-size: 18px; }
+.o_fs_phone .o_phone_panel_tab:hover { background: var(--fs-key); }
+.o_fs_phone .o_phone_panel_tab[aria-pressed="true"] {
+    box-shadow: inset 0 -3px var(--fs-accent);
+    color: var(--fs-accent);
+    font-weight: 600;
+}
+
+.o_fs_phone .o_phone_dialpad {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    padding: 14px 16px 16px;
+    overflow: auto;
+}
+
+.o_fs_phone .o_phone_number {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+    padding: 4px 8px;
+    border: 1px solid var(--fs-line);
+    border-radius: 10px;
+}
+
+.o_fs_phone .o_phone_number:focus-within {
+    border-color: var(--fs-accent);
+    box-shadow: 0 0 0 2px var(--fs-hover);
+}
+
+.o_fs_phone .o_phone_number input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    color: inherit;
+    background: transparent;
     font-size: 18px;
-    font-weight: 600;
-    color: #212529;
 }
 
-.o_incoming_caller_number {
-    font-size: 14px;
-    color: #495057;
-}
+.o_fs_phone .o_phone_number input::placeholder { font-size: 15px; color: var(--fs-muted); }
+.o_fs_phone .o_phone_number button { height: 34px; color: var(--fs-muted); }
 
-.o_phone_dialpad_keys {
-    margin-bottom: 15px;
-}
-
-.o_dialpad_row {
-    display: flex;
-    justify-content: center;
-    gap: 10px;
-    margin-bottom: 8px;
-}
-
-.o_dialpad_key {
-    width: 60px;
-    height: 50px;
-    font-size: 20px;
-    font-weight: 500;
-    border-radius: 8px;
-}
-
-.o_dialpad_key:hover {
-    background: #e9ecef;
-}
-
-.o_dialpad_key:active {
-    background: #dee2e6;
-}
-
-.o_dialpad_key_sm {
-    width: 50px;
-    height: 40px;
-    font-size: 16px;
-}
-
-.o_phone_incall_keys .o_dialpad_row {
-    margin-bottom: 5px;
-}
-
-.o_phone_dialpad_actions {
-    display: flex;
-    justify-content: center;
-    gap: 10px;
-}
-
-.o_phone_call_btn,
-.o_phone_answer_btn {
+.o_fs_phone .o_phone_dialpad_keys {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-auto-rows: 1fr;
     flex: 1;
-    padding: 12px;
-    font-size: 16px;
+    min-height: 200px;
+    gap: 8px;
+    overflow: auto;
 }
 
-.o_phone_hangup_btn {
-    flex: 1;
-    padding: 12px;
-    font-size: 16px;
-}
-
-.o_phone_mute_btn {
-    width: 50px;
-    padding: 12px;
-}
-
-.o_phone_recording_btn {
-    align-items: center;
-    display: inline-flex;
-    justify-content: center;
-    padding: 4px;
-    width: 50px;
-}
-
-.o_phone_recording_btn_idle {
-    border-color: transparent;
-}
-
-.o_phone_recording_btn.o_phone_recording_btn_active {
-    background-color: transparent;
-    border-color: transparent;
-    color: var(--o-brand-odoo, #714b67);
-}
-
-.o_phone_recording_idle {
-    align-items: center;
-    background-color: var(--o-brand-odoo, #714b67);
-    border-radius: 50%;
-    color: #fff;
-    display: inline-flex;
-    gap: 2px;
-    height: 30px;
-    justify-content: center;
-    width: 30px;
-}
-
-.o_phone_recording_idle_dot {
-    background-color: currentColor;
-    border-radius: 50%;
-    flex: 0 0 5px;
-    height: 5px;
-    width: 5px;
-}
-
-.o_phone_recording_idle_label {
-    font-size: 8px;
-    font-weight: 700;
-    letter-spacing: 0.15px;
+.o_fs_phone .o_dialpad_key {
+    flex-direction: column;
+    gap: 3px;
+    background: var(--fs-key);
+    border-radius: 12px;
+    font-size: 27px;
     line-height: 1;
 }
 
-.o_phone_dialpad:has(.o_phone_answer_btn) .o_phone_incoming_info {
-    background: #d4edda;
+.o_fs_phone .o_dialpad_key small {
+    min-height: 10px;
+    color: var(--fs-muted);
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    font-weight: 600;
 }
 
-/* Panel container with tabs (Dialer / Parking) */
-.o_phone_mode_dropdown .o_phone_panel_container {
-    position: fixed;
-    top: 50px;
-    right: 16px;
-    z-index: 1051;
-    width: 320px;
-    background: white;
-    border: 1px solid #dee2e6;
-    border-radius: 8px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-    overflow: hidden;
-}
-
-.o_phone_mode_float .o_phone_panel_container {
-    width: 320px;
-    background: white;
-    border: 1px solid #dee2e6;
-    border-radius: 8px;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-    overflow: hidden;
-}
-
-.o_phone_panel_tabs {
-    display: flex;
-    border-bottom: 1px solid #dee2e6;
-}
-
-.o_phone_panel_tab {
+.o_fs_phone .o_phone_incoming_info {
     flex: 1;
-    background: #f8f9fa;
-    border: none;
-    padding: 10px;
-    font-size: 14px;
-    font-weight: 500;
-    color: #495057;
-    cursor: pointer;
-    transition: background 0.15s;
-}
-
-.o_phone_panel_tab:hover {
-    background: #e9ecef;
-}
-
-.o_phone_panel_tab.active {
-    background: white;
-    color: #212529;
-    border-bottom: 2px solid #0d6efd;
-}
-
-.o_phone_panel_body .o_phone_dialpad {
-    position: static;
-    border: none;
-    box-shadow: none;
-    padding: 15px;
-    width: 100%;
-}
-
-/* Parking panel */
-.o_parking_panel {
-    padding: 15px;
-}
-
-.o_parking_hint {
-    font-size: 12px;
-    color: #495057;
-    margin-bottom: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: 6px;
+    min-height: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
     text-align: center;
+    font-size: 17px;
 }
 
-.o_parking_hint_muted {
-    color: #6c757d;
-}
+.o_fs_phone .o_phone_incoming_info > * { max-width: 100%; }
+.o_fs_phone .o_phone_incoming_info i { font-size: 72px; color: var(--fs-accent); margin-bottom: 12px; }
+.o_fs_phone .o_phone_incoming_info strong { font-size: 21px; }
+.o_fs_phone .o_phone_call_status { font-size: 15px; color: var(--fs-muted); }
 
-.o_parking_grid {
+.o_fs_phone .o_fs_compact {
+    flex: none;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 0 8px;
+    text-align: start;
+    font-size: 14px;
+}
+
+.o_fs_phone .o_fs_compact strong { font-size: 17px; }
+.o_fs_phone .o_fs_compact .o_phone_call_status { grid-column: 2; grid-row: 1 / 3; }
+.o_fs_phone .o_fs_compact > :first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.o_fs_phone .o_fs_compact + .o_phone_dialpad_keys { min-height: 44px; gap: 5px; }
+.o_fs_phone .o_fs_compact + .o_phone_dialpad_keys button { flex-direction: row; font-size: 21px; min-height: 36px; gap: 6px; }
+
+.o_fs_phone .o_phone_dialpad_actions, .o_fs_phone .o_fs_controls {
+    display: flex;
     gap: 8px;
 }
 
-.o_parking_slot {
-    border: 1px solid #dee2e6;
-    border-radius: 8px;
-    padding: 10px;
-    cursor: pointer;
-    background: #f8f9fa;
-    transition: background 0.15s, border-color 0.15s;
-    text-align: center;
-}
-
-.o_parking_slot:hover {
-    background: #e9ecef;
-}
-
-.o_parking_slot_exten {
-    font-size: 18px;
-    font-weight: 700;
-}
-
-.o_parking_slot_label {
+.o_fs_phone .o_fs_controls button {
+    flex: 1;
+    flex-direction: column;
+    min-height: 52px;
+    border-radius: 12px;
+    background: var(--fs-key);
+    color: var(--fs-muted);
     font-size: 12px;
-    margin: 4px 0;
-    min-height: 1em;
 }
 
-.o_parking_slot_name {
-    font-size: 10px;
-    color: #6c757d;
+.o_fs_phone .o_fs_controls i { font-size: 18px; }
+.o_fs_phone .o_fs_controls button:where(:hover:not(:disabled)), .o_fs_phone .o_dialpad_key:hover { background: var(--fs-hover); }
+.o_fs_phone .o_fs_controls button[aria-pressed="true"], .o_fs_phone button.o_dialpad_key:active {
+    background: var(--fs-accent);
+    color: var(--fs-paper);
 }
 
-.o_parking_slot_occupied {
-    background: #fff3cd;
-    border-color: #ffc107;
+.o_fs_phone .o_dialpad_key:active small { color: inherit; }
+.o_fs_phone .o_phone_dialpad_actions button {
+    flex: 1;
+    min-height: 48px;
+    border-radius: 12px;
+    background: #087958;
+    color: white;
+    font-size: 16px;
+    font-weight: 600;
 }
 
-.o_parking_slot_occupied:hover {
-    background: #ffe69c;
+.o_fs_phone .o_phone_dialpad_actions button:hover:not(:disabled) { filter: brightness(.9); }
+.o_fs_phone .o_phone_dialpad_actions .o_phone_hangup_btn { background: #bf3543; }
+.o_fs_phone .o_phone_dialpad_actions i { font-size: 21px; }
+.o_fs_phone .o_phone_hangup_btn i { transform: rotate(135deg); }
+
+.o_fs_phone .o_parking_panel { padding: 16px; overflow: auto; }
+.o_fs_phone .o_parking_hint, .o_fs_phone .o_parking_empty { color: var(--fs-muted); text-align: center; }
+.o_fs_phone .o_parking_empty { padding: 36px 8px; font-weight: 600; }
+.o_fs_phone .o_parking_grid {
+    margin-top: 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 8px;
 }
 
-.o_parking_slot_parkable {
-    background: #d1e7dd;
-    border-color: #198754;
-}
-
-.o_parking_slot_parkable:hover {
-    background: #a3cfbb;
-}
-
-.o_parking_slot_idle {
-    cursor: default;
-    opacity: 0.7;
-}
-
-.o_parking_empty {
-    text-align: center;
-    color: #6c757d;
+.o_fs_phone .o_parking_slot {
+    flex-direction: column;
+    border-radius: 12px;
+    padding: 12px 6px;
+    background: var(--fs-key);
     font-size: 13px;
-    padding: 20px;
+}
+
+.o_fs_phone .o_parking_slot:hover { box-shadow: inset 0 0 0 2px currentColor; }
+.o_fs_phone .o_parking_slot_exten { font-size: 19px; font-weight: 600; }
+.o_fs_phone .o_parking_slot_name { font-size: 12px; }
+.o_fs_phone .o_parking_slot_occupied { background: #fff3cd; color: #694500; }
+.o_fs_phone .o_parking_slot_parkable { background: #d9f3e8; color: #086344; }
+
+/* Let the overlay cover the navbar on short displays so all tones fit. */
+@media (max-height: 530px) {
+    .o_phone_mode_dropdown .o_fs_phone { --fs-top: 0px; }
+    .o_fs_phone .o_phone_dialpad { gap: 8px; padding-block: 8px; }
+    .o_fs_phone .o_phone_dialpad_keys { min-height: 44px; }
+    .o_fs_phone .o_dialpad_key { min-height: 42px; }
 }

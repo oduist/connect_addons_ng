@@ -192,3 +192,11 @@ which now reads as e.g. `litnimax42` instead of a bare `42`.
   on `@` to derive the realm).
 - ADR-010 ("autoanswer-webrtc-refactor") — context for the
   `verto_h_auto_answer=true` header used by click-to-call.
+
+## Local parts ending in digits
+
+The digit suffix cannot distinguish `sales2` and user 42 from `sales`
+and user 242. Keep the existing login for local parts ending in a
+non-digit. For a digit-ending local part, use `<local>_<id>_`, whose
+trailing underscore cannot collide with any of the original logins.
+Directory resolution verifies the complete canonical login after lookup.

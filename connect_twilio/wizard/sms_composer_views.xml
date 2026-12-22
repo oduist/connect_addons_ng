@@ -6,7 +6,10 @@
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
             <xpath expr="//field[@name='body']" position="before">
-                <field name="outgoing_callerid"/>
+                <field name="twilio_can_send_sms" invisible="1"/>
+                <group invisible="not twilio_can_send_sms">
+                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID"/>
+                </group>
             </xpath>
         </field>
     </record>

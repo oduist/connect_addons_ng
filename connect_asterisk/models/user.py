@@ -71,10 +71,11 @@ class User(models.Model):
                     has_group('connect.group_admin')]):
             raise ValidationError(
                 'Only Connect users can search other Connect users!')
-        domain = ['|', ('name', 'ilike', search_query),
+        domain = [('asterisk_exten_number', '!=', False),
+                  '|', ('name', 'ilike', search_query),
                   ('asterisk_exten_number', 'ilike', search_query)]
         results = self.sudo().search_read(
-            domain, ['id', 'name', 'asterisk_exten_number'],
+            domain, ['id', 'name', 'asterisk_exten_number', 'user'],
             limit=10, order='asterisk_exten_number asc')
         # Keep the historical key used by the web phone contacts widget.
         for rec in results:

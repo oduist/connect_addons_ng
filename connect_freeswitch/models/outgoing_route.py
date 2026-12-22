@@ -1,6 +1,7 @@
 import logging
 import re
-from odoo import fields, models
+from odoo import api, fields, models
+from odoo.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,26 @@ class FreeSwitchOutgoingRoute(models.Model):
     prefix = fields.Char(help='Prefix to add after stripping')
     active = fields.Boolean(default=True)
 
+    @api.constrains('pattern')
+    def _check_pattern(self):
+        for route in self:
+            try:
+                re.compile(route.pattern)
+            except re.error as exc:
+                raise ValidationError("Invalid outgoing route pattern: %s" % exc) from exc
+
+    @api.model
+    def _matching_route(self, destination):
+        routes = self.sudo().search([('active', '=', True), ('gateway.active', '=', True)])
+        for route in routes:
+            try:
+                if re.match(route.pattern, destination):
+                    return route
+            except re.error:
+                # A legacy invalid expression must not block later routes.
+                logger.warning("Skipping invalid FreeSWITCH route %s", route.id)
+        return self.browse()
+
     @classmethod
     def _build_bridge_data(cls, gateway_name, destination, strip=0, prefix=''):
         """Build bridge string with strip/prefix applied."""
@@ -28,10 +49,14 @@ class FreeSwitchOutgoingRoute(models.Model):
             number = prefix + number
         return 'sofia/gateway/{}/{}'.format(gateway_name, number)
 
+    @api.private
     def generate_dialplan(self, params):
         """Generate outgoing route dialplan for matching routes. Returns XML string or empty string."""
-        destination = params.get('Caller-Destination-Number', '')
-        routes = self.sudo().search([('active', '=', True)])
+        destination = params.get('Hunt-Destination-Number') or params.get(
+            'Caller-Destination-Number', '')
+        route = self._matching_route(destination)
+        if not route:
+            return ''
 
         # Resolve the calling user's configured outgoing CallerID so the
         # called party sees the right number on PSTN. The directory entry
@@ -62,19 +87,13 @@ class FreeSwitchOutgoingRoute(models.Model):
         if callerid:
             cid_num = callerid.number or ''
 
-        for route in routes:
-            if not re.match(route.pattern, destination):
-                continue
+        bridge_data = self._build_bridge_data(
+            route.gateway.name, destination,
+            strip=route.strip, prefix=route.prefix or '')
 
-            bridge_data = self._build_bridge_data(
-                route.gateway.name, destination,
-                strip=route.strip, prefix=route.prefix or '')
-
-            return self.env['connect.freeswitch.template'].render('dialplan_outgoing_route', {
-                'route_id': route.id,
-                'pattern': route.pattern,
-                'bridge_data': bridge_data,
-                'cid_num': cid_num,
-            })
-
-        return ''
+        return self.env['connect.freeswitch.template'].render('dialplan_outgoing_route', {
+            'route_id': route.id,
+            'pattern': route.pattern,
+            'bridge_data': bridge_data,
+            'cid_num': cid_num,
+        })

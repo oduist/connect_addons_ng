@@ -12,6 +12,12 @@ exposes **only** the ElevenLabs fields (opened via `open_elevenlabs_form()`).
     conversation-initiation webhook and the post-call webhook) are built from
     this value, as are the URLs of every server tool.
 
+!!! warning "After upgrading to 1.0.2"
+    Run **SYNC** to rotate the token and publish the updated transfer and
+    calendar parameters. Open **Connect ▸ Twilio ▸ Extensions** and mark
+    approved transfer targets **Published for ElevenLabs**. Check that each
+    agent has its own registered virtual number in the SIP tab.
+
 ## API tab
 
 | Field | Description |
@@ -30,7 +36,7 @@ shared voice library.
 
 | Button | Method | What it does |
 |--------|--------|--------------|
-| **SYNC** | `elevenlabs_sync` | Full sync: imports voices, **regenerates the agent token** and re-pushes both webhooks, syncs all non-system tools, then updates every agent in ElevenLabs. Skipped if the license check fails. |
+| **SYNC** | `elevenlabs_sync` | Full sync: imports voices, **regenerates the agent token** and re-pushes both webhooks, syncs all non-system tools, then updates every agent in ElevenLabs. |
 | **UNBIND ACCOUNT** | `elevenlabs_unbind_account` | Clears all local `agent_uid` and tool `tool_id` values so records can be re-synced to a **different** ElevenLabs account. Does not touch the remote account. |
 | **REGENERATE PROMPTS** | `elevenlabs_regenerate_prompts` | Re-generates the ElevenLabs TTS audio files for every Twilio call-flow prompt, invalid-input and voicemail message. |
 | **SYNC TOOLS** | `elevenlabs_sync_tools` | Creates or updates every non-system tool in ElevenLabs (system tools are managed inside agent config, not as standalone tools). |
@@ -55,7 +61,9 @@ secret token is registered; ElevenLabs echoes it back as the
 `x-elevenlabs-agent-token` header on every webhook and server-tool call
 (conversation initiation, transfer, create-partner, the calendar tools). To
 rotate the token, run **SYNC** again — it regenerates the token and re-pushes it
-to the workspace settings and to every server tool.
+to the workspace settings and to every internal server tool. If the
+initiation webhook update fails, SYNC reports the failure and rolls back
+the local token change. External tool URLs get no Odoo credential.
 
 See [Webhooks & Security](webhooks-security.md) for the full route list and how
 each webhook is authenticated.
@@ -75,4 +83,4 @@ Enabling the integration also adds **ElevenLabs** as an option on the core
 **Transcript Provider** setting. When set to `elevenlabs`, recording
 transcription uses ElevenLabs Speech-to-Text (`scribe_v1`) with an OpenAI-written
 summary; otherwise the core provider is used. See
-[Maintenance ▸ Transcription](maintenance.md#recordings-transcription).
+[Maintenance ▸ Transcription](maintenance.md#recordings-and-transcription).

@@ -7,7 +7,6 @@ import {Favorites} from "@connect_twilio/components/phone/favorites/favorites"
 import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
-import {useDebounced} from "@web/core/utils/timing"
 import {user} from "@web/core/user"
 
 const uid = user.userId
@@ -176,9 +175,7 @@ export class Phone extends Component {
             }
         }
 
-        this.debounceEnterPhoneNumber = useDebounced((ev) => {
-            this._onEnterPhoneNumber(ev)
-        }, 400)
+        this.debounceEnterPhoneNumber = (ev) => this._onEnterPhoneNumber(ev)
 
         onWillStart(async () => {
             await loadJS('/connect_twilio/static/src/lib/twilio.min.js')
@@ -219,10 +216,6 @@ export class Phone extends Component {
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
                 self.isDown = true
-                // Measured, not read off offsetLeft: the panel is zoomed, so
-                // its own coordinates and the pointer's are not the same
-                // scale, and the two only agree at the start of a drag by
-                // accident.
                 const rect = phoneRoot.getBoundingClientRect()
                 self.offset = [rect.left - e.clientX, rect.top - e.clientY]
             }, true)
@@ -427,18 +420,13 @@ export class Phone extends Component {
     }
 
     /**
-     * Move the panel to a position measured on screen.
-     *
-     * `left`/`top` resolve in the panel's own coordinates, which the zoom
-     * scales afterwards, so the zoom has to be divided back out -- otherwise
-     * the panel lands short of the pointer, by more the further it is dragged.
+     * Position the panel in viewport coordinates.
      */
     _moveTo(left, top) {
         const el = this.phoneRoot.el
         const [x, y] = this._clampToViewport(left, top)
-        const zoom = parseFloat(getComputedStyle(el).zoom) || 1
-        el.style.left = (x / zoom) + "px"
-        el.style.top = (y / zoom) + "px"
+        el.style.left = x + "px"
+        el.style.top = y + "px"
     }
 
     /**
@@ -490,6 +478,11 @@ export class Phone extends Component {
     get showDialField() {
         const screen = this.screen
         return screen === 'keypad' || screen === 'contacts' || screen === 'dtmf'
+    }
+
+    get showDialActions() {
+        return this.screen === 'keypad' ||
+            (this.screen === 'contacts' && /^[+0-9*#().\s-]+$/.test(this.state.phoneNumber.trim()))
     }
 
     /** The two screens the search results belong to. */
@@ -1026,6 +1019,57 @@ export class Phone extends Component {
 
             self.state.callPhoneNumber = phoneNumber
 
+            let ended = false
+            session.on("accept", async function (data) {
+                // console.log('incoming -> accept: ', data)
+                self.createCallCounter(phoneNumber)
+                self.state.phone_status = self.status.accepted
+                await self.setCallStatus("Answered")
+                // Show the configured recording state immediately, then let the
+                // Twilio sync confirm or correct it in the background.
+                self.applyExpectedRecordingState()
+                // Not awaited: it polls for up to a minute and must not hold up
+                // the rest of the accept handler; it updates state reactively.
+                self.syncRecordingState()
+            })
+            session.on("disconnect", async function (data) {
+                ended = true
+                // console.log('incoming -> ended: ', data)
+                self.state.phone_status = self.status.ended
+                await self.setCallStatus("Canceled")
+                await self.endCall()
+                self.session = null
+                if (self.suppressBroadcastChannel) {
+                    self.suppressBroadcastChannel = false
+                } else {
+                    self.bc.postMessage({event: "tbcEndCall"})
+                }
+            })
+            session.on("cancel", async function (data) {
+                ended = true
+                // console.log('incoming -> failed: ', data)
+                self.state.phone_status = self.status.ended
+                await self.setCallStatus("Canceled")
+                const index = self.sipSessions.indexOf(self.id)
+                self.sipSessions.splice(index, 1)
+                const params = {id: self.id, action: 'pop'}
+                self.bc.postMessage({event: 'tbcSipSession', params})
+                self.session = null
+                await self.endCall()
+            })
+            session.on("reject", async function (data) {
+                ended = true
+                // console.log('incoming -> reject')
+                self.state.phone_status = self.status.ended
+                await self.setCallStatus("Rejected")
+                const index = self.sipSessions.indexOf(self.id)
+                self.sipSessions.splice(index, 1)
+                const params = {id: self.id, action: 'pop'}
+                self.bc.postMessage({event: 'tbcSipSession', params})
+                self.session = null
+                await self.endCall()
+            })
+
             // Treat the caller as a known partner only when a real numeric
             // Partner id was supplied. A missing/empty/'false'/non-numeric
             // value (e.g. a code path that omits the parameter) must fall
@@ -1043,7 +1087,12 @@ export class Phone extends Component {
                 }
             } else {
                 self.state.callerId = {phoneNumber}
-                await self.searchPartner(phoneNumber)
+                try {
+                    await self.searchPartner(phoneNumber)
+                } catch (error) {
+                    console.warn("Caller lookup failed", error)
+                }
+                if (ended || self.session !== session) return
             }
 
             self.state.isDisplayLastState = self.state.isDisplay
@@ -1056,54 +1105,6 @@ export class Phone extends Component {
             self.state.inIncoming = true
             self.state.isDialingPanel = true
             self.startCall()
-            // incoming call here
-            session.on("accept", async function (data) {
-                // console.log('incoming -> accept: ', data)
-                self.createCallCounter(phoneNumber)
-                self.state.phone_status = self.status.accepted
-                await self.setCallStatus("Answered")
-                // Show the configured recording state immediately, then let the
-                // Twilio sync confirm or correct it in the background.
-                self.applyExpectedRecordingState()
-                // Not awaited: it polls for up to a minute and must not hold up
-                // the rest of the accept handler; it updates state reactively.
-                self.syncRecordingState()
-            })
-            session.on("disconnect", async function (data) {
-                // console.log('incoming -> ended: ', data)
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                await self.endCall()
-                self.session = null
-                if (self.suppressBroadcastChannel) {
-                    self.suppressBroadcastChannel = false
-                } else {
-                    self.bc.postMessage({event: "tbcEndCall"})
-                }
-            })
-            session.on("cancel", async function (data) {
-                // console.log('incoming -> failed: ', data)
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Canceled")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
-            session.on("reject", async function (data) {
-                // console.log('incoming -> reject')
-                self.state.phone_status = self.status.ended
-                await self.setCallStatus("Rejected")
-                const index = self.sipSessions.indexOf(self.id)
-                self.sipSessions.splice(index, 1)
-                const params = {id: self.id, action: 'pop'}
-                self.bc.postMessage({event: 'tbcSipSession', params})
-                self.session = null
-                await self.endCall()
-            })
-
             if (autoAnswer === 'yes') {
                 // console.log('Auto Answer')
                 session.accept()

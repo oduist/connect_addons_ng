@@ -64,7 +64,7 @@ services:
 
   # SIP brute-force protection; see docs/admin/firewall.md.
   firewall:
-    image: oduist/freeswitch-firewall:2.1.1
+    image: oduist/freeswitch-firewall:2.1.7
     container_name: firewall
     network_mode: host
     restart: unless-stopped

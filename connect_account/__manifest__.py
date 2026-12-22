@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Account',
-    'version': '19.0.1.0.2',
+    'version': '19.0.1.0.3',
     'category': 'Phone',
     'summary': 'Accounting integration for Oduist Connect',
     'author': 'Oduist',
@@ -10,7 +10,6 @@
         'views/account_move_views.xml',
         'views/call_views.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

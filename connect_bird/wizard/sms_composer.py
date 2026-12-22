@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-import re
-from odoo import api, models, fields, release
+from odoo import api, models, fields
+from odoo.exceptions import ValidationError
 
 
 class SendSMS(models.TransientModel):
@@ -16,21 +16,26 @@ class SendSMS(models.TransientModel):
         parent = super()
         numbers = (parent._list_all_numbers()
                    if hasattr(parent, '_list_all_numbers') else [])
+        if not self.env.su and not self.env.user.has_group('connect.group_user'):
+            return numbers
         bird_numbers = self.env['connect.bird.number'].search([])
         existing = {n[0] for n in numbers}
         numbers += [
             (n.number, n.number) for n in bird_numbers
             if n.number and n.number not in existing
-            and (n.has_capability('sms') or n.has_capability('whatsapp'))]
+            and n.has_capability('sms')]
         return numbers
 
     def _action_send_sms(self):
-        number = self.recipient_single_number or self.recipient_single_number_itf
-        if release.version_info[0] < 17:
-            number = re.sub(r"[^\d+]+", "", number)
-        else:
-            number = self._phone_format(number=number)
-        # connect.message.send() dispatches by the user's message_provider,
-        # so this override stays correct when several providers are installed.
-        self.env['connect.message'].send(
+        self.ensure_one()
+        if (self.composition_mode != 'comment'
+                or not (self.recipient_single_number_itf or self.recipient_single_number)
+                or not (self.env.su or self.env.user.has_group('connect.group_user'))
+                or self.env['connect.settings']._get_message_provider() != 'bird'):
+            return super()._action_send_sms()
+        number = self._phone_format(
+            number=self.recipient_single_number_itf or self.recipient_single_number)
+        if not number:
+            raise ValidationError('Enter a valid recipient number including its country code.')
+        return self.env['connect.message'].send(
             number, self.body, self.res_id, self.res_model, self.outgoing_callerid)
