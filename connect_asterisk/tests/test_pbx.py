@@ -1,3 +1,4 @@
+from datetime import datetime
 import json
 
 from odoo.exceptions import AccessError, ValidationError
@@ -13,6 +14,36 @@ class TestOduistPBX(AsteriskTestCommon):
         self.settings = self.Settings.sudo().search([], limit=1)
         self.Ext = self.env['connect.asterisk.exten']
         self.ext = self.Ext.create({'name': 'Alice', 'number': '101', 'user_id': self.connect_user.id})
+
+    def test_two_replayed_calls_keep_their_original_local_days(self):
+        self.settings.asterisk_managed = True
+        # Midnight in Chisinau occurs at 22:00 UTC in January.
+        times = [datetime(2025, 1, 25, 21, 59, 59), datetime(2025, 1, 25, 22, 0, 1)]
+        calls = self.Call.with_context(tz='Europe/Chisinau')
+        rows = calls.browse()
+        for i, when in enumerate(times):
+            stamp = (when - datetime(1970, 1, 1)).total_seconds()
+            event = self._ami_event('Newchannel', 'replay-%s' % i, exten='102', event_time=stamp)
+            self.Channel._on_ami_new_channel(event)
+            self.Channel._on_ami_new_channel(dict(event, EventTime=stamp + 90))
+            self.Channel._on_ami_hangup(dict(event, EventTime=stamp + 100, Cause='19'))
+            call = self.Channel._asterisk_get(event['Uniqueid']).call
+            self.assertEqual(call.started_at, when)
+            self.assertNotEqual(call.started_at, call.create_date)
+            rows |= call
+        report = calls.call_dashboard(start='2025-01-25', end='2025-01-26')['current']
+        self.assertEqual(len(report['days']), 2)
+        self.assertEqual(len(rows), 2)
+        for day, expected in zip(report['days'], rows):
+            self.assertEqual(calls.search(day['period'] + [('id', 'in', rows.ids)]), expected)
+
+    def test_invalid_start_time_uses_odoo_clock(self):
+        for i, value in enumerate((None, True, 'invalid', -1, 10 ** 30, float('nan'))):
+            event = self._ami_event('Newchannel', f'bad-start-{i}', exten='102', event_time=value)
+            self.Channel._on_ami_new_channel(event)
+            call = self.Channel._asterisk_get(event['Uniqueid']).call
+            self.assertTrue(call)
+            self.assertEqual(call.started_at, call.create_date)
 
     def test_selective_recording_policy(self):
         self.settings.asterisk_managed = True

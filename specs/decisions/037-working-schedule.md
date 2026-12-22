@@ -160,6 +160,6 @@ Without an extension the route plays the holiday or closed message and
 hangs up. Detect cycles at render time as well, since an extension can be
 retargeted independently of the flow.
 
-## Oduist PBX (ADR-103)
+## Oduist PBX (ADR-104)
 
 Oduist PBX consumes the shared schedule as rolling Unix time windows. Asterisk evaluates them locally during Odoo outages and uses the closed destination after expiry.

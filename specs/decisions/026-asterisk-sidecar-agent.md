@@ -152,6 +152,6 @@ delivery can be retried without committing partial call histories.
   ported; their role belongs to future platform-agnostic `connect_*`
   modules built on the core models.
 
-## Oduist PBX (ADR-103)
+## Oduist PBX (ADR-104)
 
 External mode keeps the thin AMI sidecar and customer-owned files. The dedicated image starts the agent with a local configuration publisher and fixed CLI operations.

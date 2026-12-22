@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.6.1
+- **Version:** 19.0.4.6.3
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -110,6 +110,7 @@ Order: `id desc`
 | Field | Type | Notes |
 |-------|------|-------|
 | `name` | Char | Computed |
+| `started_at` | Datetime | Required, indexed UTC start of the first leg. The provider may supply it at ingestion. Defaults to the Odoo transaction time. |
 | `channels` | One2many | `connect.channel` |
 | `recording` | Many2one | `connect.recording`, computed |
 | `transcript` | Text | Stored durable call transcript |
@@ -173,7 +174,7 @@ Order: `id desc`
 | `get_widget_calls()` | Return data for phone widget |
 | `get_widget_fields()` | Return field list for phone widget |
 | `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
-| `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |
+| `process_call_event(channel, error_data=None, *, started_at=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |
 | `_determine_direction(channel)` | Derive `outgoing`/`incoming` from the channel's `technical_direction` and whether the caller resolves to a PBX user |
 
 ---
@@ -887,7 +888,14 @@ record rules apply to all aggregations. The pivot counts call IDs, sums
 `duration` and averages the stored Float `average_seconds` (including zero
 seconds). `contact_country` follows the current partner country and
 `recording_ids` is the inverse of `connect.recording.call`. The calendar
-uses `create_date`. Providers extend the search view for their own outcomes.
+uses `started_at`. Providers extend the search view for their own outcomes.
+
+On upgrade `_init_column` fills `started_at` from the original `create_date`
+before the required constraint is applied. Audit timestamps remain intact.
+The history, widget order, graph, date filters, day grouping and dashboard
+share this start time. Widget results retain `create_date` as well.
+The server controls the timestamp for ordinary users, including context
+defaults. Repeat events and subsequent legs never move it.
 
 When several devices ring together, a connected child leg takes priority
 over a declined or timed-out sibling in the live call status. A ringing

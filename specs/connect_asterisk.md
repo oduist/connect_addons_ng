@@ -18,9 +18,16 @@ product. The shared ledger models (`connect.channel`, `connect.user`,
 `connect.recording`, `connect.settings`) are extended via `_inherit`;
 since ADR-031 the module also **owns its PBX configuration models** as
 independent `connect.asterisk.*` models. See ADR-026 for the external
-AMI sidecar and ADR-103 for managed mode.
+AMI sidecar and ADR-104 for managed mode.
 
-## Managed Oduist PBX (ADR-103)
+## Managed Oduist PBX (ADR-104)
+
+Install with Connect 4.6.3 or later. Asterisk supplies the UTC event time
+from the first Newchannel to `connect.call.process_call_event` as
+`started_at`. Missing or invalid timestamps and clock leads above one
+minute use Odoo's transaction time. Pre-created click-to-call timestamps
+stay unchanged. The live dashboard uses the call start for elapsed seconds
+and report windows, including delayed delivery from the persistent outbox.
 
 The default external mode keeps the customer's dialplan and uses the
 standalone AMI sidecar. Oduist PBX is an opt-in deployment of one Asterisk
@@ -65,7 +72,7 @@ Every five seconds the worker sends a Bearer-authenticated POST to
 on both sides. Swap a staged hash:net set for manual blocks. Check expiry
 before releasing a timed ban. Persist only the validated policy and revision.
 The bridge image *firewall/Dockerfile.oduflow* runs the non-root PBX and a
-separate worker in the same private namespace. See ADR-103.
+separate worker in the same private namespace. See ADR-104.
 
 The optional `acl` field of the firewall poll identifies the worker
 session, confirmed and trial IDs and worker error state. Older agents
@@ -193,7 +200,7 @@ endpoint. External agents keep their existing contract.
    offline archive helper uses both volumes and requires a fresh restore target.
 
 See [operator guide](../connect_asterisk/docs/admin/oduist-pbx.md) and
-[ADR-103](decisions/103-oduist-pbx.md).
+[ADR-104](decisions/104-oduist-pbx.md).
 
 ## Shared features
 
@@ -504,7 +511,7 @@ dialplan changes.
 `test_recording_webhook.py`, `test_endpoint.py`, `test_settings.py`,
 `test_agent_api.py`, `test_phone_config.py` (+ `common.py`).
 
-### Managed health history (ADR-103)
+### Managed health history (ADR-104)
 
 The authenticated PBX status POST accepts optional `peers` (applied AOR,
 state, nullable SIP RTT in milliseconds) and `disk` (logical bytes by
@@ -564,7 +571,7 @@ registration sample. It suppresses an initial Unregistered reading, not
 an explicit rejection. PBX trace actions are shown only on calls with
 stored diagnostics. Render trace times in the user's timezone to milliseconds.
 
-### Managed SIP profiles (ADR-103)
+### Managed SIP profiles (ADR-104)
 
 Provider and endpoint options include a typed proxy host and port, ordered
 codec list, DTMF mode, OPTIONS frequency, rport, symmetric RTP, Contact
@@ -610,7 +617,7 @@ employee leg access only after successful notice playback. Reset the
 previous notice and survey before each new inbound schedule decision.
 PBXSupervision events carry Ref, State and EventTime instead of call events.
 Unconfirmed requests expire after two minutes and lost session endings
-after the PBX time limit plus two minutes. See ADR-103.
+after the PBX time limit plus two minutes. See ADR-104.
 
 ### Selective recording
 

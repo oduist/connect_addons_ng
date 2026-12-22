@@ -190,7 +190,7 @@ class Supervision(models.Model):
                      'Waiting' if root.asterisk_queue_number else 'Routing' if root.asterisk_route else 'Ringing')
             calls.append(dict(id=root.id, call=root.call.id, caller=root.caller, called=root.called,
                               queue=root.asterisk_queue_number, state=state,
-                              seconds=max(0, int((now - root.create_date).total_seconds())),
+                              seconds=max(0, int((now - (root.call.started_at or root.create_date)).total_seconds())),
                               operator=children[:1].called_user.name or root.caller_user.name,
                               target=match[0].id if match else False))
         agents = self.env['connect.asterisk.queue.agent'].search([('queue', '=', queue)] if queue else [])
@@ -198,7 +198,7 @@ class Supervision(models.Model):
         roster = [dict(id=a.id, queue=a.queue, number=a.member, name=a.owner_id.name,
                        status=labels.get(a.observed), code=a.observed, taken=a.handled) for a in agents]
         queues = [dict(number=n, **metrics[n]) for n in sorted(metrics) if not queue or queue == n]
-        period = base + [('create_date', '>=', now - timedelta(days=days))]
+        period = base + [('call.started_at', '>=', now - timedelta(days=days))]
         answered = channels._read_group(period + [('status', '=', 'completed'), ('asterisk_operator', '!=', False)],
                                         ['asterisk_operator'], ['__count', 'duration:sum'])
         stats = [dict(uid=employee.id, name=employee.name, calls=count, seconds=duration or 0)

@@ -3,7 +3,7 @@
 Track the dedicated Asterisk server, its agents and the Connect Asterisk
 module here. Odoo owns configuration. Asterisk must keep taking calls
 during an Odoo outage. Keep the existing external PBX integration usable
-independently. See [ADR-103](../specs/decisions/103-oduist-pbx.md).
+independently. See [ADR-104](../specs/decisions/104-oduist-pbx.md).
 
 The milestones are proposed product targets, not published image tags.
 Check off a task when it is implemented, documented and tested. P0 covers

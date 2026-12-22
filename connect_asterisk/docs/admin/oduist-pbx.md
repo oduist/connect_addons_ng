@@ -115,7 +115,9 @@ both approval fields to withdraw permission, then publish again.
 
 ## Start the server
 
-1. Install or upgrade **Oduist Connect Asterisk**.
+1. Install or upgrade **Oduist Connect** (4.6.3 or later) and **Oduist
+   Connect Asterisk** together. Upgrade the two modules in the same Odoo
+   run to initialize the start times in the shared call history.
 2. Read `env['connect.settings'].sudo().get_param('asterisk_agent_token')`
    in a private Odoo shell. Store the value as `ASTERISK_AGENT_TOKEN` in
    your deployment secret store. Set `ODOO_URL` to the HTTPS origin that
@@ -265,6 +267,10 @@ Disabling management stops new publications. It does not erase the last
 configuration or stop calls. Stop the service explicitly before retiring
 the server. During an Odoo outage, phones can still call and the agent
 buffers events on disk. Live Odoo lookups and Odoo actions need connectivity.
+Keep the PBX clock synchronized with Odoo. The original Newchannel time
+determines the call date on replay. The list's **Logged in Odoo** column
+shows the import time. A missing, invalid or more than one minute fast
+start time falls back to the Odoo clock.
 
 ## Back up, restore and upgrade
 

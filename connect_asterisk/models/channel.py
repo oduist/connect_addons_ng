@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 import re
+import time
 from datetime import datetime, timezone
 
 from odoo import api, fields, models
@@ -29,9 +30,11 @@ def _event_time(event):
     omit it entirely — fall back to now.
     """
     value = event.get('EventTime')
-    if isinstance(value, (int, float)):
-        return datetime.fromtimestamp(value, tz=timezone.utc).replace(
-            tzinfo=None)
+    if type(value) in (int, float):
+        try:
+            return datetime.fromtimestamp(value, tz=timezone.utc).replace(tzinfo=None)
+        except (OverflowError, OSError, ValueError):
+            pass
     return fields.Datetime.now()
 
 
@@ -224,7 +227,11 @@ class Channel(models.Model):
                 params['caller_pbx_user_id'] = connect_user.id
         channel = self.with_context(asterisk_event=True).process_channel_event(params)
         channel.sudo().asterisk_channel = channel_name
-        self.env['connect.call'].process_call_event(channel)
+        # The durable agent can replay several days of calls in one transaction.
+        stamp = event.get('EventTime')
+        started = (_event_time(event) if type(stamp) in (int, float) and 0 < stamp <= time.time() + 60
+                   else None)
+        self.env['connect.call'].process_call_event(channel, started_at=started)
         channel._asterisk_relink_orphans()
         return channel.id
 

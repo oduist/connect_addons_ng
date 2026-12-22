@@ -16,6 +16,10 @@ class Call(models.Model):
     _order = 'id desc'
 
     name = fields.Char(compute='_get_name')
+    started_at = fields.Datetime(
+        string='Call started', required=True, index=True, readonly=True, copy=False,
+        default=lambda self: self.env.cr.now(),
+        help='Start of the original conversation. Delayed events can arrive after this time.')
     routing_company_id = fields.Many2one(
         'res.company', ondelete='restrict', readonly=True, copy=False,
         groups='connect.group_admin,connect.group_webhook')
@@ -83,10 +87,23 @@ class Call(models.Model):
     error_code = fields.Char(readonly=True)
     error_message = fields.Text(readonly=True)
 
+    def _init_column(self, column_name):
+        if column_name == 'started_at':
+            # Keep each historical call in its original reporting period on upgrade.
+            self.env.cr.execute("""
+                UPDATE connect_call
+                   SET started_at = COALESCE(create_date, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+                 WHERE started_at IS NULL
+            """)
+            return
+        return super()._init_column(column_name)
+
+    @api.depends('status', 'direction', 'started_at')
+    @api.depends_context('tz', 'uid')
     def _get_name(self):
         for rec in self:
             try:
-                started = fields.Datetime.context_timestamp(rec, rec.create_date)
+                started = fields.Datetime.context_timestamp(rec, rec.started_at)
                 formatted_time = fields.Datetime.to_string(started)
                 rec.name = '{} {} call at {}'.format(rec.status, rec.direction, formatted_time).capitalize()
             except Exception:
@@ -297,11 +314,20 @@ class Call(models.Model):
             call.company_id = (call.routing_company_id or call.partner.company_id
                                or call.caller_user.company_id or call.answered_user.company_id)
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        # A normal user's defaults cannot backdate events in reports.
+        if not self.env.su:
+            vals_list = [dict(vals, started_at=self.env.cr.now()) for vals in vals_list]
+        return super().create(vals_list)
+
     def write(self, vals):
+        if 'started_at' in vals and not self.env.su:
+            raise AccessError('Only the call event handler can set the start time.')
         return super().write(vals)
 
     @api.model
-    def process_call_event(self, channel, error_data=None):
+    def process_call_event(self, channel, error_data=None, *, started_at=None):
         """Process call event after channel has been created/updated.
 
         Provider modules call this after process_channel_event() to create
@@ -310,6 +336,7 @@ class Call(models.Model):
         Args:
             channel: connect.channel record
             error_data: optional dict with 'error_code', 'error_message'
+            started_at: optional naive UTC start time for a new conversation
 
         Returns:
             call id or False
@@ -324,6 +351,7 @@ class Call(models.Model):
             # First leg: create a new call
             direction = self._determine_direction(channel)
             call = self.with_context(tracking_disable=True).create({
+                'started_at': started_at or self.env.cr.now(),
                 'partner': channel.partner.id,
                 'called': channel.called_number,
                 'caller': channel.caller_number,
@@ -441,7 +469,7 @@ class Call(models.Model):
         try:
             notify_users = []
             message = [channel.call.status.capitalize(), channel.call.direction,
-                       'call at {}, '.format(channel.create_date.strftime('%Y-%m-%d %H:%M:%S'))]
+                       'call at {} UTC, '.format(fields.Datetime.to_string(channel.call.started_at))]
             if channel.call.caller_user:
                 message.append('caller: {}, '.format(channel.call.caller_user.name))
             if channel.call.duration:
@@ -559,7 +587,7 @@ class Call(models.Model):
         )
 
     @api.model
-    def get_widget_calls(self, domain, limit=None, offset=0, order='id desc', fields=[]):
+    def get_widget_calls(self, domain, limit=None, offset=0, order='started_at desc, id desc', fields=[]):
         calls = self.search(domain, offset, limit, order)
         payload = []
         read_fields = self.get_widget_fields()
@@ -583,5 +611,6 @@ class Call(models.Model):
             "called_users",
             "partner",
             "create_date",
+            "started_at",
             "direction"
         ]

@@ -1,4 +1,4 @@
-# ADR-103 — Oduist PBX
+# ADR-104 — Oduist PBX
 
 ## Context
 
@@ -313,3 +313,12 @@ fixed delivery outcomes and include only an opaque reference and
 timestamps. A keypad acknowledgement is distinct from completing a
 prompt. A recipient's refusal takes precedence over any other result.
 Neither the general AMI proxy nor a phone can invoke this context.
+
+### Calls replayed after an outage
+
+The managed agent timestamps Newchannel before adding it to the durable
+queue. Pass the original UTC time to the common ledger on creation
+(ADR-073). Keep the original creation time of a pre-created click-to-call.
+Use the same call start for the supervisor's elapsed time and reporting
+periods. Restarting a PBX or draining its outbox cannot start a second
+conversation or reset its clock.

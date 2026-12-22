@@ -3,6 +3,11 @@
 Open **Connect → Asterisk → Oduist PBX → Extensions** to find a listed
 number. Dial it from the web phone or your desk phone.
 
+Calls can continue on desk phones when Odoo is offline. After recovery,
+the call history and the phone's recent calls show the original start
+times. In the call list, enable **Logged in Odoo** to see when the
+delayed entries arrived.
+
 For a new desk phone, ask a Connect administrator to enroll it. Show
 them the model and MAC printed on the device. After setup, check the
 extension on the screen and dial the echo code to test audio. Report

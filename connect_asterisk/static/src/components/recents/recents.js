@@ -1,6 +1,7 @@
 /** @odoo-module **/
 
 import {useService} from "@web/core/utils/hooks"
+import {deserializeDateTime, today} from "@web/core/l10n/dates"
 import {Component, useState, onWillStart, onWillDestroy} from "@odoo/owl"
 import {user} from "@web/core/user"
 import {contactInitial, contactTone} from "@connect_asterisk/js/utils"
@@ -66,11 +67,10 @@ export class Recents extends Component {
 
     async _getCalls() {
         const domain = ["|", ["caller_user", "=", this.user], ["called_users", "=", this.user]]
-        // Ordered by when the call happened, not by id: the list is cut into
-        // day groups from create_date, so that has to be the sort key too.
+        // Sort by the same instant used for local day groups, including offline calls.
         const records = await this.orm.call(
             "connect.call", "get_widget_calls",
-            [domain, 50, 0, 'create_date desc, id desc', ['status', 'duration_human']],
+            [domain, 50, 0, 'started_at desc, id desc', ['status', 'duration_human']],
         )
         this.state.calls = records.map((call) => this._present(call))
     }
@@ -118,8 +118,7 @@ export class Recents extends Component {
             avatar = `/web/image?model=res.users&field=avatar_128&id=${peerUserId}`
         }
 
-        // get_widget_calls returns naive UTC; the list is read in local time.
-        const when = new Date(`${call.create_date} UTC`)
+        const when = deserializeDateTime(call.started_at)
         const outcome = OUTCOMES[call.status]
         const connected = !outcome
         const side = isIncoming ? 'incoming' : 'outgoing'
@@ -145,23 +144,17 @@ export class Recents extends Component {
             partnerId: call.partner ? call.partner[0] : false,
             userId: peerUserId,
             favorite: this.favorites.includes(number),
-            dayKey: this._dayKey(when),
+            dayKey: when.toISODate(),
             dayLabel: this._dayLabel(when),
-            time: when.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}),
+            time: when.toLocaleString({hour: '2-digit', minute: '2-digit'}),
         }
     }
 
-    _dayKey(date) {
-        return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
-    }
-
     _dayLabel(date) {
-        const today = new Date()
-        const yesterday = new Date()
-        yesterday.setDate(today.getDate() - 1)
-        if (this._dayKey(date) === this._dayKey(today)) return 'Today'
-        if (this._dayKey(date) === this._dayKey(yesterday)) return 'Yesterday'
-        return date.toLocaleDateString([], {day: 'numeric', month: 'long'})
+        const current = today()
+        if (date.hasSame(current, 'day')) return 'Today'
+        if (date.hasSame(current.minus({days: 1}), 'day')) return 'Yesterday'
+        return date.toLocaleString({day: 'numeric', month: 'long'})
     }
 
     /**
