@@ -1,0 +1,38 @@
+# CRM product offers over RCS
+
+See [ADR-097](decisions/097-telnyx-rcs-product-offers.md). The auto-install bridge extends
+`crm.lead`, `connect.telnyx.rcs_composer` and `connect.message`. No new user roles, models or routes.
+The CRM tab queries only visible outgoing receipts for this record and active company. Existing message
+access rules apply to the ledger. Only the server creates outcome and snapshot fields.
+
+The wizard binds the reviewed product, normalized phone, lead, company, seller, price, media, message,
+sender, agent, profile and API URL together. Five minutes after Check Device, or after a change, require
+review again. Explicit channel permission and a locked, single-use wizard precede a committed receipt.
+The post-commit callback checks permissions, dispatch conditions and current catalog values again.
+It sends one [RCS message](https://developers.telnyx.com/api-reference/rcs/send-an-rcs-message)
+or the explicitly chosen SMS. No cross-channel retry. An uncertain receipt needs manual reconciliation.
+Reject explicit addressing conflicts on submission and signed delivery updates.
+Do not bind a reused provider ID or a failed submission. On small screens the
+same access-filtered receipts appear as cards in the lead's embedded kanban.
+
+On signed message.received the bridge accepts a bounded base64-encoded or decoded suggestion containing
+a server-generated choice signature. Only the first matching answer from the same subscriber and
+profile to the same agent on an unchanged CRM contact is stored. The response label comes from the
+server. A button never posts a note, generates a sale, creates another lead or invokes the AI.
+
+## Multiple products
+
+The primary variant and `additional_product_ids` form an ordered selection
+of up to ten active sale variants. Drop caller-supplied product context.
+Bind all names, prices, currencies, image hashes and positions in the review.
+Show escaped previews and the complete numbered text. Recheck all items
+after commit. Send a single `carousel_card` only with explicit support.
+Use one medium-width carousel with an individually signed media link and
+three signed options per card. Unsupported carousels fall back to the
+reviewed text while unsupported RCS still requires separate SMS consent.
+
+Private `telnyx_offer_items` freezes the receipt. Each carousel token adds
+its one-based index and signs the corresponding item. Under the message
+row lock preserve the first reply overall and the first valid answer for
+each index in `telnyx_offer_answers`. The CRM list displays authorized
+rows via `telnyx_offer_breakdown`. Legacy single-card tokens stay valid.

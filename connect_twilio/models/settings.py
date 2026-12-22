@@ -8,6 +8,7 @@ from odoo.exceptions import ValidationError
 from twilio.rest import Client
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,10 @@ def strip_number(number):
 
 class Settings(models.Model):
     _inherit = "connect.settings"
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, ('twilio_region', 'twilio_edge', 'aws_region'))
 
     account_sid = fields.Char(string="Account SID")
     # Never grant this to connect.group_webhook: the webhook user is the

@@ -113,13 +113,21 @@ class TestTelnyxWebhookAccess(TelnyxTestCommon):
                 ).telnyx_on_call_action(
                     self.user.id,
                     {
-                        'CallStatus': 'completed',
+                        'CallStatus': 'in-progress',
                         'DialCallStatus': status,
                     },
                 )
 
             self.assertEqual(result, 'next-step')
             render.assert_called_once()
+
+    def test_user_call_action_does_not_advance_after_caller_hangup(self):
+        with patch.object(type(self.env['connect.user']), 'telnyx_render', autospec=True) as render:
+            response = self._as_webhook('connect.user').telnyx_on_call_action(
+                self.user.id, {'CallStatus': 'completed', 'DialCallStatus': 'no-answer'},
+            )
+        render.assert_not_called()
+        self.assertIn('<Hangup', response)
 
     def test_user_call_action_unknown_or_missing_status_hangs_up(self):
         requests = (

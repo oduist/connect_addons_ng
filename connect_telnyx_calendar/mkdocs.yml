@@ -1,0 +1,6 @@
+site_name: Telnyx Calendar
+nav:
+  - User Guide:
+      - Handle customer appointments: user/appointments.md
+  - Admin Guide:
+      - Enable appointment booking: admin/configure.md

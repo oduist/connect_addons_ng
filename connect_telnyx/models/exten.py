@@ -16,6 +16,9 @@ class Exten(models.Model):
 
     name = fields.Char(compute='_get_name', copy=False)
     number = fields.Char('Extension Number', required=True, copy=False)
+    mailboxes = fields.One2many('connect.telnyx.mailbox', 'exten', readonly=True)
+    queues = fields.One2many('connect.telnyx.queue', 'exten', readonly=True)
+    ring_groups = fields.One2many('connect.telnyx.ring_group', 'exten', readonly=True)
     model = fields.Char('AppModel')
     model_friendly = fields.Char('Model', compute='_get_model_friendly', store=True, copy=False)
     res_id = fields.Integer()
@@ -26,6 +29,9 @@ class Exten(models.Model):
         selection=[
             ('connect.user', 'User'),
             ('connect.telnyx.callflow', 'Call Flow'),
+            ('connect.telnyx.ring_group', 'Ring Group'),
+            ('connect.telnyx.queue', 'Queue'),
+            ('connect.telnyx.mailbox', 'Mailbox'),
             ('connect.telnyx.texml', 'TeXML'),
             ('connect.telnyx.ai_assistant', 'AI Assistant'),
         ],
@@ -272,6 +278,7 @@ class Exten(models.Model):
                 logger.warning('Cannot render exten: %s', e)
                 rec.dialplan = 'Render error (normal case with dynamic values)'
 
+    @api.private
     def render(self, request=None, params=None):
         self.ensure_one()
         if not self.dst:

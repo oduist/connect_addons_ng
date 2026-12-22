@@ -44,7 +44,7 @@ handles their messaging (`message_provider`).
 | **`connect_pipecat`** | 1.0.0 | **Pipecat** AI voice agents on FreeSWITCH (`mod_audio_fork` + Pipecat sidecar). |
 | **`connect_bird`** | 1.0.0 | **Bird.com** (ex-MessageBird) integration. SMS & WhatsApp send/receive on the Bird developer platform (template-first), voice-call ledger, click-to-call via two-leg callback originate (no web phone — Bird has no WebRTC SDK), Standard-Webhooks signatures. |
 | **`connect_crm`** | 1.0.0 | Bridges Connect with Odoo **CRM** — call/message history and routing on leads. Depends on `crm`, `utm`. |
-| **`connect_crm_twilio`** | 1.0.0 | Auto-installed glue (`connect_crm` + `connect_twilio`): message routing to CRM leads. |
+| **`connect_twilio_crm`** | 1.0.0 | Auto-installed glue (`connect_crm` + `connect_twilio`): message routing to CRM leads. |
 | **`connect_helpdesk`** | 1.0.0 | Bridges Connect with Odoo **Helpdesk** — call/message history on tickets. |
 
 Provider modules (`connect_twilio`, `connect_freeswitch`, `connect_asterisk`,

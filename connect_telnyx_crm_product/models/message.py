@@ -1,0 +1,208 @@
+import base64
+import binascii
+import hmac
+import re
+import time
+
+from markupsafe import Markup
+from odoo import api, fields, models, tools
+from odoo.exceptions import AccessError, ValidationError
+from odoo.addons.connect_telnyx.models.ai_results import IDENTIFIER
+from odoo.addons.connect_telnyx.models.message import check_message_destination
+from odoo.addons.connect_telnyx.models.mms import media_base
+
+
+CHOICES = [('yes', 'Interested'), ('details', 'Need details'), ('no', 'Not now')]
+TOKEN = re.compile(r'offer\.([0-9a-f]{32})\.(?:([1-9]|10)\.)?(yes|details|no)\.([0-9a-f]{24})')
+PREFIX = 'telnyx_offer_'
+
+
+class Message(models.Model):
+    _inherit = 'connect.message'
+
+    telnyx_offer_company = fields.Many2one('res.company', readonly=True, copy=False, index=True)
+    telnyx_offer_product = fields.Many2one('product.product', readonly=True, copy=False)
+    telnyx_offer_title = fields.Char('Product', readonly=True, copy=False)
+    telnyx_offer_price = fields.Char('Catalog price', readonly=True, copy=False)
+    telnyx_offer_mode = fields.Selection(
+        [('card', 'RCS card'), ('carousel', 'RCS carousel'), ('text', 'RCS text'), ('sms', 'SMS')],
+        string='Submitted as', readonly=True, copy=False)
+    telnyx_offer_key = fields.Char(index='btree_not_null', copy=False, groups='base.group_no_one')
+    telnyx_offer_reply = fields.Selection(CHOICES, string='Customer reply', readonly=True, copy=False)
+    telnyx_offer_at = fields.Datetime(string='Replied at', readonly=True, copy=False)
+    telnyx_offer_items = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
+    telnyx_offer_answers = fields.Json(copy=False, readonly=True, groups='base.group_no_one')
+    telnyx_offer_breakdown = fields.Html(string='Products and replies', compute='_compute_offer_breakdown')
+
+    @api.depends('telnyx_offer_items', 'telnyx_offer_answers', 'telnyx_offer_title', 'telnyx_offer_price',
+                 'telnyx_offer_reply', 'telnyx_offer_mode')
+    def _compute_offer_breakdown(self):
+        labels = dict(CHOICES)
+        for row in self:
+            row.telnyx_offer_breakdown = False
+            if not row.telnyx_offer_mode:
+                continue
+            items = row.sudo().telnyx_offer_items or [
+                {'title': row.telnyx_offer_title, 'price': row.telnyx_offer_price}]
+            answers = row.sudo().telnyx_offer_answers or {}
+            lines = []
+            for index, item in enumerate(items, 1):
+                reply = row.telnyx_offer_reply if len(items) == 1 else answers.get(str(index), {}).get('choice')
+                label = (Markup('<span class="badge rounded-pill text-bg-info">{}</span>').format(labels[reply])
+                         if reply in labels else '')
+                lines.append(Markup(
+                    '<div class="d-flex flex-wrap gap-1 align-items-center mb-1">'
+                    '<strong class="text-break">{}</strong> <span class="text-muted">{}</span> {}</div>'
+                ).format(item['title'], item['price'], label))
+            row.telnyx_offer_breakdown = Markup('').join(lines)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su and (
+                any(key.startswith('default_' + PREFIX) for key in self.env.context) or
+                any(key.startswith(PREFIX) for vals in vals_list for key in vals)):
+            raise AccessError('Create offers from CRM.')
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su and (any(k.startswith(PREFIX) for k in vals) or self.filtered('telnyx_offer_mode')):
+            raise AccessError('Product offer receipts are read-only.')
+        return super().write(vals)
+
+    def action_retry(self):
+        if self.filtered('telnyx_offer_mode'):
+            raise ValidationError('Review the delivery in Telnyx before preparing a new offer in CRM.')
+        return super().action_retry()
+
+    def _choice_signature(self, choice, position=None):
+        context = (
+            self.id, self.telnyx_offer_key, self.res_id, self.telnyx_offer_company.id,
+            self.from_number, self.to_number, self.telnyx_sms_profile_sid, choice)
+        if position:
+            item = self.telnyx_offer_items[position - 1]
+            context += (position, item['id'], item['title'], item['price'])
+        return tools.hmac(self.env, 'connect.telnyx.rcs.offer', context)[:24]
+
+    def _suggestion(self, choice, label, position=None):
+        prefix = '%d.' % position if position else ''
+        raw = 'offer.%s.%s%s.%s' % (self.telnyx_offer_key, prefix, choice, self._choice_signature(choice, position))
+        return {'reply': {'text': label, 'postback_data': base64.b64encode(raw.encode()).decode()}}
+
+    def _rich_cards(self, base, text):
+        items = self.telnyx_offer_items or []
+        single = self.telnyx_offer_mode == 'card'
+        if (self.telnyx_mms_until <= int(time.time()) or len(items) != self.num_media
+                or not 1 <= len(items) <= 10 or single != (len(items) == 1)):
+            raise ValidationError('Prepare a new offer with a photo for every product.')
+        cards = []
+        urls = self._mms_urls(media_base(base))
+        for index, (item, url) in enumerate(zip(items, urls), 1):
+            if not self._mms_file(index):
+                raise ValidationError('Prepare a new offer with an available image for each card.')
+            cards.append({
+                'title': item['title'], 'description': item['price'] + '\n' + text,
+                'media': {'height': 'MEDIUM', 'content_info': {'file_url': url}},
+                'suggestions': [self._suggestion(*option, position=None if single else index) for option in CHOICES],
+            })
+        if single:
+            return {'standalone_card': {
+                'card_orientation': 'VERTICAL', 'thumbnail_image_alignment': 'LEFT', 'card_content': cards[0]}}
+        return {'carousel_card': {'card_width': 'MEDIUM', 'card_contents': cards}}
+
+    def _post_telnyx_offer(self, base, text, sender):
+        self.ensure_one()
+        payload = {'to': self.to_number, 'messaging_profile_id': self.telnyx_sms_profile_sid}
+        if self.telnyx_offer_mode == 'sms':
+            path = 'messages'
+            payload.update({'from': self.from_number, 'text': self.body, 'type': 'SMS'})
+        else:
+            path = 'messages/rcs'
+            content = {'text': self.body}
+            if self.telnyx_offer_mode in ('card', 'carousel'):
+                content = {'rich_card': self._rich_cards(base, text)}
+            payload.update(type='RCS', agent_id=self.from_number, agent_message={'content_message': content})
+            if sender:
+                payload['sms_fallback'] = {'from': sender, 'text': self.body}
+        result = self.env['connect.settings']._telnyx_api_request(
+            'POST', path, payload=payload, idempotency_key=self.telnyx_offer_key)
+        data = result.get('data') if isinstance(result, dict) else None
+        if (not isinstance(data, dict) or result.get('errors') or data.get('errors')
+                or not isinstance(data.get('id'), str)
+                or not IDENTIFIER.fullmatch(data['id'])
+                or data.get('messaging_profile_id', self.telnyx_sms_profile_sid) != self.telnyx_sms_profile_sid
+                or self.search_count([('message_sid', '=', data['id'])], limit=1)):
+            raise ValidationError('Review the unconfirmed offer in Telnyx.')
+        check_message_destination(data, payload['type'], self.from_number, self.to_number)
+        self.write({'message_sid': data['id'], 'status': 'queued'})
+
+    def _receive_offer_reply(self, payload, matched):
+        if not self.env['connect.call']._telnyx_signed_event() or not matched:
+            return
+        key, slot, choice, signature = matched.groups()
+        position = int(slot) if slot else None
+        row = self.sudo().search([('telnyx_offer_key', '=', key)], limit=2)
+        origin, dest = payload.get('from'), payload.get('to')
+        if (len(row) != 1 or row.telnyx_offer_mode != ('carousel' if position else 'card')
+                or (position and position > len(row.telnyx_offer_items or []))
+                or row.res_model != 'crm.lead' or row.message_type != 'RCS' or not row.message_sid
+                or row.direction != 'outgoing' or payload.get('direction') != 'inbound'
+                or not isinstance(payload.get('id'), str) or not IDENTIFIER.fullmatch(payload['id'])
+                or payload.get('messaging_profile_id') != row.telnyx_sms_profile_sid
+                or not isinstance(origin, dict) or origin.get('phone_number') != row.to_number
+                or not isinstance(dest, list) or len(dest) != 1 or not isinstance(dest[0], dict)
+                or dest[0].get('agent_id') != row.from_number
+                or not hmac.compare_digest(signature, row._choice_signature(choice, position))):
+            return
+        lead = self.env['crm.lead'].sudo().browse(row.res_id).exists()
+        if (not lead or not lead.active or lead.company_id != row.telnyx_offer_company
+                or lead.phone_normalized != row.to_number or lead.partner_id != row.partner):
+            return
+        # A concurrent write retries under Odoo's transaction isolation.
+        row.flush_recordset(['telnyx_offer_reply', 'telnyx_offer_answers'])
+        row.env.cr.execute('SELECT id FROM connect_message WHERE id=%s FOR UPDATE', (row.id,))
+        if not row.env.cr.fetchone():
+            return
+        row.invalidate_recordset(['telnyx_offer_reply', 'telnyx_offer_answers'])
+        answers = row.telnyx_offer_answers or {}
+        if (position and slot in answers) or (not position and row.telnyx_offer_reply):
+            return
+        now = fields.Datetime.now()
+        values = {}
+        if position:
+            values['telnyx_offer_answers'] = {
+                **answers, slot: {'choice': choice, 'at': fields.Datetime.to_string(now)}}
+        if not row.telnyx_offer_reply:
+            values.update(telnyx_offer_reply=choice, telnyx_offer_at=now)
+        row.write(values)
+
+    @api.model
+    def _telnyx_receive(self, event):
+        data = event.get('data') if isinstance(event, dict) else None
+        payload = data.get('payload') if isinstance(data, dict) else None
+        if isinstance(payload, dict) and data.get('event_type') == 'message.received' and payload.get('type') == 'RCS':
+            body = payload.get('body')
+            suggestion = body.get('suggestion_response') if isinstance(body, dict) else None
+            value = suggestion.get('postback_data') if isinstance(suggestion, dict) else None
+            if isinstance(value, str) and len(value) <= 2048:
+                if not value.startswith('offer.'):
+                    try:
+                        value = base64.b64decode(value, validate=True).decode('ascii')
+                    except (binascii.Error, ValueError):
+                        value = ''
+                if value.startswith('offer.'):
+                    self._receive_offer_reply(payload, TOKEN.fullmatch(value))
+                    return ''
+        if (isinstance(payload, dict) and data.get('event_type') in ('message.sent', 'message.finalized')
+                and isinstance(payload.get('id'), str) and payload['id']):
+            offer = self.sudo().search([
+                ('message_sid', '=', payload['id']), ('telnyx_offer_mode', '!=', False)], limit=1)
+            if offer:
+                if (not self.env['connect.call']._telnyx_signed_event()
+                        or payload.get('messaging_profile_id') != offer.telnyx_sms_profile_sid):
+                    return ''
+                try:
+                    check_message_destination(payload, offer.message_type.upper(), offer.from_number,
+                                              offer.to_number, delivery=True)
+                except ValidationError:
+                    return ''
+        return super()._telnyx_receive(event)

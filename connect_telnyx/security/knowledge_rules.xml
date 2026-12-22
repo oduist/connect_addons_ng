@@ -1,0 +1,7 @@
+<odoo>
+    <record id="rule_telnyx_knowledge_company" model="ir.rule">
+        <field name="name">Assistant knowledge in selected companies</field>
+        <field name="model_id" ref="model_connect_telnyx_knowledge_article"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>
