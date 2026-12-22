@@ -57,6 +57,8 @@ def managed_action(action):
         return False
     if not (re.fullmatch(r"PJSIP/[A-Za-z0-9_.-]+", str(action.get("Channel")))
             and not action["Channel"].startswith("PJSIP/provider-")
+            and all(not str(action.get(key, '')).startswith(('pbx-notice-', 'pbx-coach-'))
+                    for key in ('ChannelId', 'OtherChannelId'))
             and re.fullmatch(r"[+]?[0-9]{1,20}", str(action.get("Exten")))):
         return False
     return all(re.fullmatch(r"__(REALCALLERIDNUM|CALLERIDNUMINTERNAL)=[0-9]+", str(v))

@@ -233,4 +233,31 @@
         <field name="perm_create" eval="True"/>
         <field name="perm_unlink" eval="True"/>
     </record>
+    <record id="access_pbx_announcement_admin" model="ir.model.access">
+        <field name="name">pbx_announcement_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_announcement"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="access_pbx_consent_admin" model="ir.model.access">
+        <field name="name">pbx_consent_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_announcement_contact"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="access_pbx_delivery_admin" model="ir.model.access">
+        <field name="name">pbx_delivery_admin</field>
+        <field name="model_id" ref="model_connect_asterisk_announcement_attempt"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
 </odoo>

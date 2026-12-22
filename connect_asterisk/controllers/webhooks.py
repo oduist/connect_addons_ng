@@ -106,6 +106,10 @@ class AsteriskWebhooksController(http.Controller):
                         request.env['connect.asterisk.supervision'].sudo()._observe(event)
                         processed += 1
                         continue
+                    if managed and event.get('Event') == 'PBXAnnouncement':
+                        request.env['connect.asterisk.announcement.attempt'].sudo()._observe(event)
+                        processed += 1
+                        continue
                     if managed and event.get('Event') == 'ContactStatus':
                         request.env['connect.asterisk.health'].sudo()._contact(event)
                         processed += 1
@@ -282,9 +286,13 @@ class AsteriskWebhooksController(http.Controller):
         except (ValueError, KeyError, TypeError, OverflowError):
             return self._json({'error': 'bad_payload'}, status=400)
         capabilities = data.get('capabilities')
+        supported = [name for name in ('applications', 'announcements')
+                     if isinstance(capabilities, list) and name in capabilities]
+        session = data.get('announcement_session')
+        if not isinstance(session, str) or not re.fullmatch(r'[0-9a-f]{32}', session):
+            session = False
         settings.write({**health, 'asterisk_pbx_applied': revision,
-                        'asterisk_pbx_capabilities': ['applications'] if isinstance(capabilities, list)
-                        and 'applications' in capabilities else [],
+                        'asterisk_pbx_capabilities': supported, 'asterisk_announcement_session': session,
                         'asterisk_tls_ready': data.get('sip_tls') is True,
                         'asterisk_pbx_warning': ' '.join(warnings) or False,
                         'asterisk_pbx_status': str(data.get('status') or '')[:128],
@@ -292,7 +300,12 @@ class AsteriskWebhooksController(http.Controller):
         capture = request.env['connect.asterisk.capture'].sudo()._pending()
         pauses = request.env['connect.asterisk.queue.agent'].sudo()._report(
             settings, revision, data.get('queue_status'))
-        reply = self._json({'ok': True, 'capture': capture or None, 'queue_pauses': pauses})
+        result = {'ok': True, 'capture': capture or None, 'queue_pauses': pauses}
+        job = request.env['connect.asterisk.announcement'].sudo()._offer(
+            settings, revision, data.get('announcement_nonce') if session and not data.get('pending') else None)
+        if job:
+            result['announcement'] = job
+        reply = self._json(result)
         reply.headers['Cache-Control'] = 'no-store'
         return reply
 

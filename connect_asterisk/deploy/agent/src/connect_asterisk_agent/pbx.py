@@ -19,7 +19,7 @@ from .audio import InvalidAudio
 from .config import AgentSettings
 from .diagnostics import DiskUsage, peers
 from .features import Features
-from . import queue_status, supervision
+from . import announcement, queue_status, supervision
 from .sip import check_sources
 from .dialplan import Snapshot, generate
 
@@ -137,10 +137,14 @@ class Publisher:
         self.revision = 0
         self.disk = DiskUsage(HOME, MAIL.parent)
         self.capture = Capture()
+        self.session = secrets.token_hex(16)
+        self.announcements = {}
         self.warming_until = time.monotonic() + 20
         meta = HOME / 'stable' / 'checks.json'
         if meta.exists():
-            self.revision = json.loads(meta.read_text())['revision']
+            checks = json.loads(meta.read_text())
+            self.revision = checks['revision']
+            self.announcements = checks.get('announcements', {})
 
     def apply(self, payload, digest):
         if self.blocked:
@@ -172,6 +176,7 @@ class Publisher:
                 'revision': spec.revision,
                 'features': spec.features.model_dump(),
                 'supervision': supervision.permissions(spec),
+                'announcements': announcement.permissions(spec),
                 'peers': [p.login for d in spec.destinations for p in d.peers]
                          + [f'provider-{t.id}' for t in spec.trunks],
                 'registrations': [f'provider-{t.id}' for t in spec.trunks if t.registration],
@@ -191,6 +196,7 @@ class Publisher:
                     (HOME / 'blocked').touch()
                 raise
             self.revision = spec.revision
+            self.announcements = checks['announcements']
             self.status = 'Applied'
             self.warming_until = time.monotonic() + 20
         finally:
@@ -222,8 +228,14 @@ class Publisher:
         contacts = await asyncio.to_thread(cli, 'contacts')
         registrations = await asyncio.to_thread(cli, 'registrations')
         queues = await queue_status.observe(ami)
+        calls = await asyncio.to_thread(cli, 'calls')
+        nonce = None
+        if (self.announcements and ami and ami.is_connected and not self.blocked
+                and re.search(r'^0 active channels', calls, re.M) and not odoo.outbox_depth()):
+            nonce = secrets.token_hex(16)
         reply = await odoo.post('/asterisk/webhook/pbx', {
-            'capabilities': ['applications'],
+            'capabilities': ['applications', 'announcements'],
+            'announcement_session': self.session, 'announcement_nonce': nonce,
             'queue_status': queues,
             'revision': self.revision, 'status': self.status,
             'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),
@@ -232,11 +244,13 @@ class Publisher:
             'contacts': contacts, 'registrations': registrations,
             'peers': self.observe_peers(contacts, registrations),
             'disk': await asyncio.to_thread(self.disk.sample),
-            'calls': await asyncio.to_thread(cli, 'calls'),
+            'calls': calls,
             'queues': re.sub(r'\x1b\[[0-9;]*m', '', await asyncio.to_thread(cli, 'members')),
         })
         self.capture.offer(odoo, reply)
         if isinstance(reply, dict):
+            if nonce and reply.get('announcement'):
+                await announcement.deliver(ami, odoo, self.announcements, reply['announcement'], nonce)
             await queue_status.reconcile(ami, queues, reply.get('queue_pauses'))
 
 

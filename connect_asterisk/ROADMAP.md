@@ -96,11 +96,12 @@ separate deployments.
   for applied and draft configurations with incoming and outgoing number tracing.
 - [x] [Constrained dialplan application editor](docs/admin/oduist-pbx.md#build-a-call-application)
   with validated steps and internal destinations.
+- [x] [Outbound voice announcements](docs/admin/announcements.md) with
+  opt-in review, a delivery log and recipient opt-out.
 
 ## Additional candidates (P2, unscheduled)
 
 - [ ] IAX2 interoperability if a deployment requires it.
-- [ ] Outbound announcement campaigns.
 
 The [reference add-on catalog](https://docs.mikopbx.com/mikopbx/modules/miko)
 lists active calls, phone provisioning, missed-call callbacks, campaigns,

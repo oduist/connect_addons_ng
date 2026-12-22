@@ -730,3 +730,30 @@ the dialplan never accepts a supplied filename or application name.
 An application answer by itself does not count as an employee answer.
 Technical traces include the ReadExten, SayDigits, Wait and MusicOnHold
 application names with the same argument redaction as Playback.
+
+### Opt-in service announcements
+
+An outgoing route's optional `announcement_sound_id` enables a typed
+announcement descriptor in the publication. Require a caller ID,
+explicit prefix, fixed length and preservation of destination digits.
+No failover. Agents advertise `announcements`, report a per-boot
+session and offer a random nonce only when connected and idle.
+
+Connect Admin owns the `connect.asterisk.announcement.contact` consent
+register, `connect.asterisk.announcement` campaigns and read-only
+`connect.asterisk.announcement.attempt` log. Unique numbers, permanent
+suppression, explicit review and a second action to start. One active
+campaign per database. Bind it to the acknowledged revision, contact
+list, route, agent session and a 15-minute window. A locked claim on
+the managed heartbeat returns at most one eligible attempt, no more
+often than every 30 seconds. No number list in the publication.
+
+Agent and Odoo check first-match routing and the original E.164 digits.
+The response carries only the contact number, opaque reference, poll
+nonce, expiration, route ID and revision. Persist the reserved reference
+in the agent's SQLite outbox database before using an internal AMI
+Originate. The isolated `pbx-announcement` context plays the published
+sound and accepts a single digit. The agent reports fixed outcomes via
+`PBXAnnouncement` events, excluding the service channel from employee
+history. Refusal supersedes other outcomes and skips queued deliveries
+to that contact. No automatic retry of an uncertain or expired attempt.

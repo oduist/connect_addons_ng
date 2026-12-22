@@ -229,6 +229,13 @@
                         <field name="prefix"/><field name="length"/><field name="strip"/>
                         <field name="prepend"/><field name="caller_id"/><field name="backup_id"/>
                     </group>
+                    <group string="Voice announcements" invisible="direction != 'out' and not announcement_sound_id">
+                        <field name="announcement_sound_id" placeholder="Disabled" options="{'no_quick_create':True}"/>
+                        <p colspan="2" class="text-muted" invisible="not announcement_sound_id">
+                            Include instructions to press 1 to confirm and 9 to opt out. Publish this rule before reviewing a campaign.
+                            Ordinary calls do not play this prompt.
+                        </p>
+                    </group>
                     <group string="Call quality" groups="connect.group_admin">
                         <field name="notice_id" placeholder="Supervision disabled"/>
                         <field name="survey_id" invisible="direction != 'in'" placeholder="Survey disabled"/>

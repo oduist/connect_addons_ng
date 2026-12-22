@@ -148,8 +148,12 @@ class PersistentClient(OdooClient):
         self.db = sqlite3.connect(spool, isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT)")
+        self.db.execute("CREATE TABLE IF NOT EXISTS announcements (ref TEXT PRIMARY KEY)")
         self.pending = asyncio.Event()
         self.pending.set()
+
+    def reserve_announcement(self, ref):
+        return self.db.execute("INSERT OR IGNORE INTO announcements(ref) VALUES (?)", (ref,)).rowcount == 1
 
     def enqueue_event(self, event):
         self.db.execute("INSERT INTO events(payload) VALUES (?)", (json.dumps(event),))

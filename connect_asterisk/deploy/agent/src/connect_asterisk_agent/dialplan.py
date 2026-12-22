@@ -167,6 +167,11 @@ class Trunk(Spec):
     login_from: bool = False
 
 
+class Announcement(Spec):
+    route: Id
+    sound: Id
+
+
 class Route(Spec):
     direction: Literal['in', 'out']
     trunk: Id
@@ -184,6 +189,7 @@ class Route(Spec):
     cascade: bool = False
     notice: Id | None = None
     survey: Id | None = None
+    announcement: Announcement | None = None
 
 
 class Snapshot(Spec):
@@ -280,7 +286,16 @@ class Snapshot(Spec):
                 raise ValueError('Invalid shared inbound source')
             if bool(t.login) != bool(t.password) or (t.registration and not t.login):
                 raise ValueError('Invalid trunk credentials')
+        approved = set()
         for index, r in enumerate(self.routes):
+            if r.announcement:
+                if (r.direction != 'out' or not re.fullmatch(r'\+[1-9][0-9]{6,14}', r.caller or '')
+                        or not re.fullmatch(r'[+]?[1-9][0-9]{0,14}', r.match)
+                        or not 7 <= r.length <= 15 or r.prepend or r.backup
+                        or r.strip not in (0, int(r.match.startswith('+')))
+                        or str(r.announcement.sound) not in self.media or r.announcement.route in approved):
+                    raise ValueError('Unsafe announcement route')
+                approved.add(r.announcement.route)
             if r.trunk not in ids or (r.backup and r.backup not in ids):
                 raise ValueError('Unknown trunk')
             if r.direction == 'in' and (r.target not in plan or (r.closed and r.closed not in plan)):
@@ -620,6 +635,18 @@ def generate(s, directory):
             lines += [f'exten => {mode},1,Answer()', 'same => n,Set(TIMEOUT(absolute)=3600)',
                       'same => n,Playback(beep)',
                       'same => n,ChanSpy(${PBX_WATCH},qubESg(oduist-coaching)' + option + ')',
+                      'same => n,Hangup()']
+    announcements = [r.announcement for r in s.routes if r.announcement]
+    if announcements:
+        lines += ['[pbx-announcement]']
+        for item in announcements:
+            if (directory / f'sound-{item.sound}.wav').stat().st_size > 180 * 16000 + 44:
+                raise ValueError('Announcement prompt exceeds three minutes')
+            lines += [f'exten => {item.route},1,Set(PBX_ANNOUNCEMENT=answered)',
+                      f'same => n,Read(PBX_RESPONSE,{ROOT}/sound-{item.sound},1,,1,5)',
+                      'same => n,ExecIf($["${PBX_RESPONSE}"="9"]?Set(PBX_ANNOUNCEMENT=refused))',
+                      'same => n,ExecIf($["${PBX_RESPONSE}"="1"]?Set(PBX_ANNOUNCEMENT=confirmed))',
+                      'same => n,ExecIf($["${READSTATUS}"="TIMEOUT"]?Set(PBX_ANNOUNCEMENT=played))',
                       'same => n,Hangup()']
     lines += routes(s, start, users)
     for name, items in [('pjsip', pjsip(s)), ('queues', queue),

@@ -15,6 +15,7 @@ import time
 from .call_state import CallState
 from .constants import DEFAULT_EVENTS, FORWARDED_FIELDS, event_passes
 from .supervision import session_event
+from .announcement import delivery_event
 from .odoo_client import OdooClient
 from .recordings import RecordingUploader
 from .trace import CallLogs, VARIABLES, technical_event
@@ -52,6 +53,8 @@ class AMIHandler:
         name = event.get("Event", "")
         if self.managed:
             audit = session_event(event)
+            if audit is None:
+                audit = delivery_event(event)
             if audit is not None:
                 if audit:
                     self.odoo.enqueue_event(audit)

@@ -289,3 +289,27 @@ Advertise support in the managed status report before publishing an
 application. Leave previous snapshots and unrelated deployments usable
 without the new field. Keep edits, activation and rollback on the same
 revision lifecycle as queues and menus.
+
+### Opt-in outbound announcements
+
+Separate a service announcement from employee click-to-call. Put the
+prompt and the allowed route on the published PBX. Keep the consent
+register, campaign membership and delivery log in Odoo, restricted to
+Connect Admin. A campaign has an explicit review step, a manual start
+and a limited sending window. No import may activate contacts, start a
+campaign or undo a suppression. An opt-out applies to every campaign
+in the database. Do not mix these service calls with employee history.
+
+Use the authenticated managed heartbeat to claim one item when idle.
+Validate the published revision, agent session, first matching route,
+number, caller ID and time window. Bind the reply to a single poll.
+Reserve each attempt durably before AMI Originate. Favor a missed
+delivery over a duplicate if an acknowledgement is lost. No automated
+retries, failover dialing, concurrent batches or scheduled starts.
+Reboot or revision change pauses pending work for manual review.
+
+Use an isolated, generated playback context. Map its AMI events to
+fixed delivery outcomes and include only an opaque reference and
+timestamps. A keypad acknowledgement is distinct from completing a
+prompt. A recipient's refusal takes precedence over any other result.
+Neither the general AMI proxy nor a phone can invoke this context.

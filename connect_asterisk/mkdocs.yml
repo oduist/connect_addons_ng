@@ -5,6 +5,7 @@ nav:
   - Oduist PBX: admin/oduist-pbx.md
   - SIP Profiles: admin/sip-profiles.md
   - Desk Phone Provisioning: admin/provisioning.md
+  - Voice Announcements: admin/announcements.md
   - SIP Firewall: admin/sip-firewall.md
   - PBX Diagnostics: admin/diagnostics.md
   - Live Calls and Supervision: admin/supervision.md

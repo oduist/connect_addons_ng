@@ -189,6 +189,8 @@ class RouteMap:
                                 ('Strip', str(r['strip'])), ('Prepend', r['prepend'] or 'None')]
             if r.get('notice'):
                 rule['details'].append(('Supervision notice', 'Enabled'))
+            if r.get('announcement'):
+                rule['details'].append(('Voice announcements', 'Enabled'))
             if not target:
                 rule['children'].append(stop('Empty destination'))
                 return root

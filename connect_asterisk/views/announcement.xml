@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="pbx_consent_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.announcement.contact.list</field>
+        <field name="model">connect.asterisk.announcement.contact</field>
+        <field name="arch" type="xml">
+            <list delete="false">
+                <field name="name"/><field name="number"/>
+                <field name="state" widget="badge" decoration-danger="state == 'blocked'" decoration-success="state == 'approved'"/>
+                <field name="approved_by"/><field name="approved_at"/><field name="blocked_at"/>
+                <field name="recipient_refusal"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_consent_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.announcement.contact.form</field>
+        <field name="model">connect.asterisk.announcement.contact</field>
+        <field name="arch" type="xml">
+            <form delete="false" duplicate="false">
+                <header>
+                    <button string="Confirm opt-in" type="object" name="action_confirm" invisible="state != 'draft'" class="btn-primary"
+                            confirm="Has the person at this number explicitly agreed to receive automated voice announcements?"/>
+                    <button string="Do not call" type="object" name="action_block" invisible="state == 'blocked'"
+                            confirm="Permanently exclude this number from all voice announcements and skip its queued calls?"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-info" role="status" invisible="state != 'blocked'">This number is excluded from all voice announcements.</div>
+                    <group>
+                        <group>
+                            <field name="name" readonly="state != 'draft'"/>
+                            <field name="number" placeholder="+12025550123" readonly="state != 'draft'"/>
+                            <field name="evidence" placeholder="When and how the person opted in, with a reference" readonly="state != 'draft'"/>
+                        </group>
+                        <group invisible="state == 'draft'">
+                            <field name="approved_at"/><field name="approved_by"/>
+                            <field name="blocked_at" invisible="state != 'blocked'"/>
+                            <field name="blocked_by" invisible="state != 'blocked' or recipient_refusal"/>
+                            <field name="recipient_refusal" invisible="state != 'blocked'"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_consent" model="ir.actions.act_window">
+        <field name="name">Recipient Consent</field>
+        <field name="res_model">connect.asterisk.announcement.contact</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Register a recipient</p>
+            <p>Document permission to receive voice announcements or add a number to the do-not-call list.</p>
+        </field>
+    </record>
+    <record id="pbx_announcement_list" model="ir.ui.view">
+        <field name="name">connect.asterisk.announcement.list</field>
+        <field name="model">connect.asterisk.announcement</field>
+        <field name="arch" type="xml">
+            <list delete="false">
+                <field name="name"/>
+                <field name="route_id"/>
+                <field name="state" widget="badge" decoration-info="state == 'running'" decoration-success="state == 'finished'"/>
+                <field name="caller"/>
+                <field name="started_by"/><field name="started_at"/>
+                <field name="note"/>
+            </list>
+        </field>
+    </record>
+    <record id="pbx_announcement_form" model="ir.ui.view">
+        <field name="name">connect.asterisk.announcement.form</field>
+        <field name="model">connect.asterisk.announcement</field>
+        <field name="arch" type="xml">
+            <form delete="false" duplicate="false">
+                <header>
+                    <button type="object" name="action_review" string="Prepare for review" class="btn-primary" invisible="state != 'draft'"/>
+                    <button type="object" name="action_start" string="Start calls" class="btn-primary" invisible="state not in ('ready','paused')"
+                            confirm="Start calling the eligible numbers in this delivery log for up to 15 minutes? Each call may incur charges."/>
+                    <button type="object" name="action_pause" string="Pause" class="btn-primary" invisible="state != 'running'"/>
+                    <button type="object" name="action_cancel" string="Cancel campaign" invisible="state in ('cancelled','finished')"
+                            confirm="Skip every queued recipient? An already dispatched call can still finish."/>
+                    <button type="object" name="action_refresh" string="Refresh" invisible="state == 'draft'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,ready,running,finished"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="Service maintenance update" readonly="state != 'draft'"/></h1>
+                    </div>
+                    <p class="text-muted" invisible="state != 'draft'">Select a published outgoing route and opted-in recipients. Preparing the log places no calls.</p>
+                    <p class="alert alert-info" role="status" invisible="state != 'ready'">Review the caller ID and every dialed number before starting.</p>
+                    <p class="alert alert-info" role="status" invisible="state != 'running'">One call at a time while the PBX is idle. Pause or cancel to stop queued calls. A dispatched call can still finish.</p>
+                    <div role="status" class="alert alert-warning" invisible="not note"><field name="note" nolabel="1"/></div>
+                    <group>
+                        <group>
+                            <field name="route_id" options="{'no_create':True}" readonly="state != 'draft'"/>
+                            <field name="sound_id"/>
+                            <field name="caller" invisible="state == 'draft'"/>
+                            <field name="revision_id" invisible="state == 'draft'"/>
+                        </group>
+                        <group invisible="state == 'draft'">
+                            <field name="reviewed_by"/><field name="reviewed_at"/>
+                            <field name="started_by" invisible="not started_at"/>
+                            <field name="started_at" invisible="not started_at"/>
+                            <field name="until" invisible="state != 'running'"/>
+                        </group>
+                    </group>
+                    <group invisible="state != 'draft'">
+                        <field name="contact_ids" widget="many2many_tags" options="{'no_create':True}"/>
+                        <div class="d-flex align-items-baseline gap-2" colspan="2">
+                            <field name="verified" class="w-auto"/><label for="verified"/>
+                        </div>
+                    </group>
+                    <group string="Delivery log" invisible="state == 'draft'">
+                        <field name="attempt_ids" nolabel="1" colspan="2" readonly="1">
+                            <list create="false" edit="false" delete="false" open_form_view="false">
+                                <field name="contact_id"/><field name="target"/>
+                                <field name="state" widget="badge" decoration-danger="state in ('failed','refused','unknown')"
+                                       decoration-success="state == 'confirmed'" decoration-info="state in ('calling','answered')"/>
+                                <field name="sent_at"/><field name="answered_at"/><field name="finished_at"/>
+                            </list>
+                        </field>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_pbx_announcement" model="ir.actions.act_window">
+        <field name="name">Voice Announcements</field>
+        <field name="res_model">connect.asterisk.announcement</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Prepare a service announcement</p>
+            <p>Publish a route with an announcement prompt and record recipient consent first.</p>
+        </field>
+    </record>
+    <menuitem id="menu_pbx_announcements" parent="menu_pbx" groups="connect.group_admin" name="Announcements" sequence="67"/>
+    <menuitem id="menu_pbx_announcement" parent="menu_pbx_announcements" groups="connect.group_admin"
+              name="Voice Announcements" action="action_pbx_announcement" sequence="1"/>
+    <menuitem id="menu_pbx_consent" parent="menu_pbx_announcements" groups="connect.group_admin"
+              name="Recipient Consent" action="action_pbx_consent" sequence="2"/>
+</odoo>

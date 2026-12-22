@@ -2,12 +2,14 @@
 import asyncio
 import hashlib
 import json
+import time
 from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
 
 from connect_asterisk_agent import pbx
+from connect_asterisk_agent import announcement
 from connect_asterisk_agent.dialplan import Snapshot, generate
 from connect_asterisk_agent.http_server import managed_action
 from connect_asterisk_agent.odoo_client import PersistentClient
@@ -160,6 +162,84 @@ def sample_with_prompt():
     spec = sample()
     spec['media'] = {'1': base64.b64encode(buf.getvalue()).decode()}
     return spec
+
+
+def notice_plan():
+    spec = sample_with_prompt()
+    spec['routes'][1].update(match='+1555', caller='+15551112222', length=11, strip=1,
+                             announcement={'route': 32, 'sound': 1})
+    return spec
+
+
+def notice_command():
+    return dict(nonce='f' * 32, revision=1, ref='a' * 32, route=32, number='+15551234567',
+                expires=int(time.time()) + 20)
+
+
+def test_announcement_context_and_exact_route(tmp_path):
+    spec = Snapshot(**notice_plan())
+    generate(spec, tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    assert '[pbx-announcement]' in plan and 'PBX_ANNOUNCEMENT=refused' in plan
+    assert 'include => pbx-announcement' not in plan
+    policy = announcement.permissions(spec)
+    assert 'password' not in json.dumps(policy)
+    command = notice_command()
+    request = announcement.originate(policy, command, command['nonce'])
+    assert request['Channel'] == 'PJSIP/15551234567@provider-3'
+    assert request['Context'] == 'pbx-announcement' and request['Exten'] == '32'
+    assert request['CallerID'] == '+15551112222'
+    assert not managed_action(request)
+    assert not managed_action(dict(Action='Originate', Priority=1, Context='from-internal',
+                                   Channel='PJSIP/desk', Exten='101', ChannelId=request['ChannelId']))
+    for bad in [dict(route=12), dict(nonce='c' * 32), dict(number='+14441234567'), dict(expires=100),
+                dict(revision=True), dict(number='+15551234567\n'), dict(ref='x'), dict(override='ignored')]:
+        assert not announcement.originate(policy, dict(command, **bad), command['nonce'])
+    policy['routes'].insert(0, dict(key=None, prefix='+1', length=0))
+    assert not announcement.originate(policy, command, command['nonce'])
+
+
+@pytest.mark.parametrize('bad', [
+    dict(direction='in'), dict(caller=None), dict(backup=3), dict(strip=2), dict(prepend='9'),
+    dict(length=0), dict(match=''), dict(announcement=dict(route=32, sound=8)),
+])
+def test_reject_unsafe_notice_routes(bad):
+    spec = notice_plan()
+    spec['routes'][1].update(bad)
+    with pytest.raises(ValidationError):
+        Snapshot(**spec)
+
+
+async def test_delivery_is_reserved_before_originate_even_on_timeout_and_restart(tmp_path):
+    args = dict(base_url='http://invalid', token='test', spool=tmp_path / 'notices.sqlite')
+    client = PersistentClient(**args)
+    ami = AsyncMock()
+    ami.action.side_effect = [[], TimeoutError()]
+    policy = announcement.permissions(Snapshot(**notice_plan()))
+    job = notice_command()
+    await announcement.deliver(ami, client, policy, job, job['nonce'])
+    assert ami.action.await_count == 2
+    assert json.loads(client.db.execute('SELECT payload FROM events').fetchone()[0])['State'] == 'unknown'
+    await client.close()
+    client = PersistentClient(**args)
+    client.db.execute('DELETE FROM events')
+    await announcement.deliver(ami, client, policy, job, job['nonce'])
+    assert ami.action.await_count == 2
+    ami.action.side_effect = [[{'Channel': 'busy'}]]
+    await announcement.deliver(ami, client, policy, dict(job, ref='d' * 32), job['nonce'])
+    assert ami.action.await_count == 3 and client.outbox_depth() == 1
+    await client.close()
+
+
+def test_announcement_events_are_minimal():
+    uid = 'pbx-notice-' + 'e' * 32
+    assert announcement.delivery_event(dict(Event='Newchannel', Uniqueid='normal')) is None
+    assert announcement.delivery_event(dict(Event='Newchannel', Uniqueid=uid)) == {}
+    rejected = announcement.delivery_event(dict(Event='VarSet', Variable='PBX_ANNOUNCEMENT', Uniqueid=uid,
+                                                 CallerIDNum='+15551234567', Value='refused'))
+    assert rejected['State'] == 'refused' and rejected['Ref'] == 'e' * 32
+    assert set(rejected) == {'Event', 'EventTime', 'State', 'Ref'}
+    assert announcement.delivery_event(dict(Event='Hangup', Cause='16', Uniqueid=uid))['State'] == 'ended'
 
 
 def test_call_application(tmp_path):

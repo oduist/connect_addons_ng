@@ -19,3 +19,4 @@ from . import archive
 from . import provisioning
 from . import application
 from . import routing_map
+from . import announcement

@@ -551,7 +551,8 @@ class Settings(models.Model):
                        for r in routes[index + 1:]):
                 raise ValidationError(f'Add a later matching inbound rule after {route.name}.')
         audio = (extensions.sound_id | extensions.music_id | extensions.periodic_id
-                 | self.asterisk_pbx_music_id | routes.greeting_id | routes.notice_id | routes.survey_id)
+                 | self.asterisk_pbx_music_id | routes.greeting_id | routes.notice_id | routes.survey_id
+                 | routes.announcement_sound_id)
         audio |= extensions.filtered(lambda d: d.kind == 'application').app_step_ids.filtered(
             lambda step: step.operation in ('play', 'music')).sound_id
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
@@ -591,7 +592,8 @@ class Settings(models.Model):
                 lines.append(f"In  provider {r['trunk']}  {r['match'] or '*'} → {dest}{extra}")
             else:
                 lines.append(f"Out  {r['match'] or '*'}  strip {r['strip']}  "
-                             f"prepend {r['prepend'] or '–'} → provider {r['trunk']}")
+                             f"prepend {r['prepend'] or '–'} → provider {r['trunk']}"
+                             + (' · announcements enabled' if r.get('announcement') else ''))
         for d in spec['destinations']:
             if d.get('steps'):
                 lines.append(d['number'] + ' — ' + ' → '.join(
@@ -608,6 +610,9 @@ class Settings(models.Model):
         if ('applications' not in (self.asterisk_pbx_capabilities or [])
                 and any(d['kind'] == 'application' for d in spec['destinations'])):
             raise ValidationError('Upgrade Oduist PBX and wait for application support before publishing.')
+        if ('announcements' not in (self.asterisk_pbx_capabilities or [])
+                and any(r.get('announcement') for r in spec['routes'])):
+            raise ValidationError('Upgrade Oduist PBX and wait for announcement support before publishing.')
 
     def action_pbx_apply(self):
         spec, calendars, users = self._pbx_snapshot()
