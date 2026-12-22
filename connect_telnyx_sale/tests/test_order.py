@@ -107,6 +107,18 @@ class TestTelnyxOrderStatus(OrderCase):
         })
         self.assertEqual(self.check(), DENIED)
 
+    def test_portal_rule_rechecked_after_approval(self):
+        self.assertEqual(self.approve(), 'approved')
+        self.env['ir.access'].create({
+            'operation': 'crud',
+            'name': 'Withdraw access to the selected order',
+            'model_id': self.env['ir.model']._get_id('sale.order'),
+            'domain': "[('id', '!=', %s)] if user.id == %s else []" % (self.order.id, self.portal.id),
+        })
+        self.assertFalse(self.own.has_access('read'))
+        self.assertFalse(self.own._voice_panel())
+        self.assertEqual(self.check(), DENIED)
+
     def test_permission_lost_before_speaking(self):
         self.assertEqual(self.approve(), 'approved')
         self.portal.active = False
