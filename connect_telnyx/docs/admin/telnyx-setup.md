@@ -68,6 +68,11 @@ Assistant and configures its dynamic-variable and tool webhooks. Odoo is the
 source of truth: edit assistants in Odoo and use **Push to Telnyx** or account
 sync. Assistants created only in Mission Control are not imported or changed.
 
+Assistants reuse the **Number Calls** application and its outbound voice
+profile. If Odoo says this application is missing, sync the Telnyx account
+in Settings before publishing the assistant. This avoids requesting a second
+profile on accounts limited to one (Telnyx error 10039).
+
 To answer an existing Telnyx number with an assistant, open the number and set
 **Destination** to **AI Assistant**. The number remains attached to the Odoo
 TeXML routing application; do not assign it directly to the assistant in

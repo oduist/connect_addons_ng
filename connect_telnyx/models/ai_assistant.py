@@ -1032,7 +1032,17 @@ class TelnyxAIAssistant(models.Model):
         """
         self.ensure_one()
         settings = self.env["connect.settings"]
+        # Without an explicit TeXML app, Telnyx can provision another
+        # outbound voice profile and hit the account limit (10039).
+        app = self.env["connect.telnyx.number"].get_number_app(create=False)
+        if not app.sid:
+            raise ValidationError(self.env._(
+                "Sync the Telnyx account to set up the Number Calls "
+                "application before publishing an AI assistant."))
+        self._ensure_summary_group()
+        self._sync_transfer_tool()
         payload = self._remote_payload()
+        payload["telephony_settings"]["default_texml_app_id"] = app.sid
         try:
             return self._unwrap(
                 settings._telnyx_api_request("POST", path, payload=payload))
@@ -1066,15 +1076,12 @@ class TelnyxAIAssistant(models.Model):
 
     def _create_remote(self):
         self.ensure_one()
-        self._ensure_summary_group()
-        self._sync_transfer_tool()
         self._apply_remote_data(self._push_remote("ai/assistants"))
 
     def _update_remote(self):
         self.ensure_one()
         if not self.sid:
             return self._create_remote()
-        self._sync_transfer_tool()
         self._apply_remote_data(
             self._push_remote("ai/assistants/{}".format(self.sid)))
 
@@ -1167,7 +1174,6 @@ class TelnyxAIAssistant(models.Model):
         for rec in self.search([]):
             try:
                 with self.env.cr.savepoint():
-                    self._ensure_summary_group()
                     rec._update_remote()
             except Exception as e:
                 if self.env.context.get("telnyx_switch_account"):

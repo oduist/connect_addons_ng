@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Telnyx
 - **Technical:** `connect_telnyx`
-- **Version:** 19.0.1.4.16
+- **Version:** 19.0.1.4.17
 - **Depends:** `connect`
 - **Python deps:** `telnyx`, `nacl` (PyNaCl)
 - **Application:** False
@@ -75,6 +75,11 @@ published as a Boolean. `voice_speed` is constrained to `[0.5, 1.5]` and a
 remote value is clamped into that range on read, because a speed the selected
 voice cannot honor makes Telnyx fail greeting synthesis and end the call after
 one second with `Reason=greeting_error` (ADR-057).
+
+Assistant creates, updates and voice retries set
+`telephony_settings.default_texml_app_id` to the Number Calls TeXML SID.
+This shares the outbound profile already attached by account sync. If the
+SID is missing, publishing stops before creating summary or transfer resources.
 
 `voice` is chosen through the same catalog-backed `telnyx_voice` widget as
 System Voice, filtered by the non-published `voice_language` /
