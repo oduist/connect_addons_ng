@@ -1,4 +1,4 @@
-from types import SimpleNamespace
+import base64
 from unittest.mock import patch
 
 from odoo.exceptions import AccessError, ValidationError
@@ -11,10 +11,10 @@ class TestKnowledge(TransactionCase):
     def setUp(self):
         super().setUp()
         self.docs = self.env['connect.elevenlabs_knowledge']
-        client = patch.object(type(self.env['connect.settings']), 'get_elevenlabs_client')
+        client = patch.object(type(self.env['connect.settings']), '_elevenlabs_api')
         self.client = client.start()
         self.addCleanup(client.stop)
-        self.remote = self.client.return_value.conversational_ai.knowledge_base
+        self.remote = self.client.return_value
 
     def _active(self):
         return self.docs.with_context(skip_elevenlabs=True).create({
@@ -38,50 +38,69 @@ class TestKnowledge(TransactionCase):
         doc = self._active()
         with self.assertRaises(ValidationError):
             doc.with_context(skip_elevenlabs=True).write({'text': 'Replacement'})
-        self.remote.documents.create_from_text.return_value.id = 'doc2'
         clone = doc.copy()
+        self.assertFalse(clone.knowledge_id)
+        self.remote.request.assert_not_called()
+        self.remote.request.return_value = {'id': 'doc2'}
+        clone.action_upload()
         self.assertEqual(clone.knowledge_id, 'doc2')
         self.assertEqual(doc.knowledge_id, 'doc1')
-        self.remote.documents.create_from_text.assert_called_once()
+        self.remote.request.assert_called_once_with('create_text_document_route', body={
+            'name': clone.name, 'text': 'Test', 'parent_folder_id': None})
 
     def test_file_upload_preserves_original_content(self):
-        self.remote.documents.create_from_file.return_value.id = 'doc-file'
+        self.remote.request.return_value = {'id': 'doc-file'}
         data = b'Quarterly update\n'
         doc = self.docs.create({
             'name': 'Notes', 'document_type': 'file',
             'file_name': 'notes.txt', 'file': BinaryBytes(data),
         })
+        doc.action_upload()
         self.assertEqual(doc.knowledge_id, 'doc-file')
-        uploaded = self.remote.documents.create_from_file.call_args.kwargs['file']
-        self.assertEqual((uploaded.name, uploaded.getvalue()), ('notes.txt', data))
+        self.remote.request.assert_called_once_with('create_file_document_route', body={
+            'name': 'Notes', 'parent_folder_id': None,
+            'file': {'filename': 'notes.txt', 'data': base64.b64encode(data).decode('ascii')},
+        })
 
     def test_paginated_sync_preserves_local_description(self):
         doc = self._active()
-        metadata = SimpleNamespace(size_bytes=23)
-        self.remote.list.side_effect = [
-            SimpleNamespace(has_more=True, next_cursor='p2', documents=[
-                SimpleNamespace(id='doc1', name='Updated', type='text', metadata=metadata),
-                SimpleNamespace(type='folder'),
-            ]),
-            SimpleNamespace(has_more=False, documents=[
-                SimpleNamespace(id='doc2', name='Manual', type='file', metadata=metadata),
-            ]),
+        self.remote.pages.return_value = [
+            {'id': 'doc1', 'name': 'Updated', 'type': 'text', 'metadata': {'size_bytes': 23}},
+            {'id': 'doc2', 'name': 'Manual', 'type': 'file', 'metadata': {'size_bytes': 23}, 'folder_parent_id': 'f'},
+            {'id': 'f', 'name': 'Folder', 'type': 'folder'},
         ]
-        self.assertEqual(self.docs.sync_with_elevenlabs(), {'synced_count': 1, 'total_found': 2})
-        self.assertEqual(self.remote.list.call_args.kwargs['cursor'], 'p2')
+        self.assertEqual(self.docs.sync_with_elevenlabs(), {'synced_count': 2, 'total_found': 3})
+        self.assertEqual(self.docs.sync_with_elevenlabs(), {'synced_count': 0, 'total_found': 3})
         self.assertEqual(doc.description, 'Preserve me')
         self.assertEqual(doc.name, 'Updated')
         manual = self.docs.search([('knowledge_id', '=', 'doc2')])
+        self.assertEqual(manual.parent_id.knowledge_id, 'f')
         self.assertEqual((manual.document_type, manual.document_size), ('file', 23))
-        self.remote.documents.update.assert_not_called()
+        self.remote.request.assert_not_called()
 
-    def test_missing_remote_document_can_be_removed(self):
+    def test_external_document_is_local_only(self):
         doc = self._active()
-        missing = Exception('not found')
-        missing.status_code = 404
-        self.remote.documents.delete.side_effect = missing
+        with self.assertRaises(ValidationError):
+            doc.action_delete_remote()
         doc.unlink()
         self.assertFalse(doc.exists())
+        self.remote.request.assert_not_called()
+
+    def test_rag_query_and_dependencies(self):
+        doc = self.docs.create({'name': 'Notes', 'document_type': 'text', 'text': 'Open at noon'})
+        self.remote.request.return_value = {'id': 'notes'}
+        doc.action_upload()
+        self.remote.pages.return_value = [{'id': 'agent_notes', 'name': 'Reception'}]
+        doc.action_dependencies()
+        self.assertIn('Reception', doc.dependencies)
+        with self.assertRaises(ValidationError):
+            doc.action_delete_remote()
+        agent = self.env['connect.elevenlabs_agent'].create({
+            'name': 'Reception', 'agent_uid': 'agent_notes', 'retrieval_query': 'Hours?'})
+        self.remote.request.return_value = {'chunks': [{'text': 'Open at noon', 'vector_distance': 0.1}]}
+        agent.action_test_retrieval()
+        self.assertIn('Open at noon', agent.retrieval_results)
+        self.assertEqual(self.remote.request.call_args.args[0], 'query_agent_knowledge_base_rag_route')
 
     def test_unrelated_agent_update_keeps_remote_knowledge(self):
         agent = self.env['connect.elevenlabs_agent'].new({'prompt': 'Hello'})

@@ -5,6 +5,8 @@ twilio
 vonage
 telnyx
 pynacl
+# Keep pyOpenSSL compatible when pip installs a newer cryptography than Odoo's image.
+pyOpenSSL>=26.5.1
 livekit-api
-elevenlabs
+elevenlabs==2.85.0
 boto3

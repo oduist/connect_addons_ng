@@ -16,6 +16,25 @@
         <field name="model">connect.recording</field>
         <field name="inherit_id" ref="connect.view_connect_recording_form"/>
         <field name="arch" type="xml">
+            <field name="transcription_error" position="before">
+                <field name="elevenlabs_stt_state" invisible="not elevenlabs_stt_state"/>
+                <field name="elevenlabs_stt_used" invisible="not elevenlabs_stt_used"/>
+                <field name="elevenlabs_stt_language" invisible="not elevenlabs_stt_language"/>
+            </field>
+            <group name="technical" position="inside">
+                <field name="elevenlabs_stt_id" groups="connect.group_admin" invisible="not elevenlabs_stt_state"
+                       readonly="elevenlabs_stt_state != 'unknown'"/>
+                <button name="action_recover_scribe" type="object" groups="connect.group_admin"
+                        string="Fetch verified transcript" invisible="elevenlabs_stt_state != 'unknown'"
+                        confirm="I verified that the provider transcript belongs to this recording and customer."/>
+                <button name="action_clear_scribe" type="object" groups="connect.group_admin"
+                        string="Clear unconfirmed submission" invisible="elevenlabs_stt_state != 'unknown'"
+                        confirm="I verified that ElevenLabs did not process this recording. Allow another submission?"/>
+            </group>
+            <group name="transcript" position="inside">
+                <field name="elevenlabs_stt_words" widget="json" groups="connect.group_admin"
+                       invisible="not elevenlabs_stt_words"/>
+            </group>
             <group name="summary" position="after">
                 <group name="elevenlabs_summary" string="Agent Summary"
                        invisible="not elevenlabs_summary">
