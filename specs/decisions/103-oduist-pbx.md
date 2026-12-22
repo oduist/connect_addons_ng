@@ -49,3 +49,21 @@ its actual unique ID so recording upload and recovery agree. It normalizes
 child links and forwards the dialplan half's NewCallerid event. Odoo owns
 direction and number selection. Nested helpers and external sidecars keep
 the existing Local filter.
+
+### Optional SIP firewall
+
+Use the AMI security stream and kernel ipset timeouts from the earlier
+OdooPBX 4.0 design. A separate local service subscribes with a dedicated
+read-only AMI identity and is the only container given NET_ADMIN. Asterisk
+and the agent retain their existing permissions. Reuse the AMI client at
+build time. Do not send authentication messages to the call ledger or
+expose a privileged HTTP endpoint. Filtering continues without Odoo.
+
+Scope enforcement to direct IPv4 SIP on the managed UDP/TCP listeners.
+A challenge is normal in digest authentication. Count explicit failures
+within a bounded time window and clear pending failures on successful
+authentication. A single mistyped password should not disconnect an office
+behind NAT. A successful registration must not permanently exempt an entire
+address either. Leave exemptions to the operator. Drop only banned traffic,
+preserving the host's decision on all other packets. A proxy needs a
+separate policy at the point where the client address is known.
