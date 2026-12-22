@@ -15,7 +15,9 @@ creates a dedicated credential connection.
 - Website designers control `telnyx_call_label`, `telnyx_call_team`,
   `telnyx_call_color` and `telnyx_call_position`. The layout and the
   `s_telnyx_call` snippet mount the same Owl component. Edit mode previews
-  the controls. Odoo removes the static picker preview when adding the
+  the controls. The stored flag `telnyx_call_has_logo` selects a custom
+  website logo or a themed headset without reading image data per request.
+  Odoo removes the static picker preview when adding the
   block. The Telnyx SDK loads on demand after microphone permission.
 - `connect.telnyx.website.session` is restricted to Connect Admin in active
   companies. The daily vacuum clears sessions older than a day. It stores

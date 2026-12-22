@@ -226,6 +226,11 @@ msgid "Credential"
 msgstr "Учётные данные"
 
 #. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_website__telnyx_call_has_logo
+msgid "Custom website logo"
+msgstr "Собственный логотип сайта"
+
+#. module: connect_telnyx_website
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_website__telnyx_call_team
 msgid "Department"
 msgstr "Отдел"

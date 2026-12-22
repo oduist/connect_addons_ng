@@ -32,10 +32,19 @@ class Website(models.Model):
 
     telnyx_call_label = fields.Char('Button text', translate=True, size=48)
     telnyx_call_team = fields.Char('Department', translate=True, size=80)
+    telnyx_call_has_logo = fields.Boolean(
+        'Custom website logo', compute='_compute_telnyx_call_has_logo', store=True)
     telnyx_call_color = fields.Char('Button color', help='Leave empty to follow the site theme.')
     telnyx_call_position = fields.Selection([
         ('right', 'Bottom right'), ('left', 'Bottom left'), ('inline', 'Page block only'),
     ], string='Call button', required=True, default='right')
+
+    @api.depends('logo')
+    def _compute_telnyx_call_has_logo(self):
+        # Compare once on logo changes instead of loading the binary on every page.
+        placeholder = self._default_logo()
+        for site in self:
+            site.telnyx_call_has_logo = bool(site.logo and site.logo != placeholder)
 
     @api.constrains('telnyx_call_color')
     def _check_telnyx_call_color(self):

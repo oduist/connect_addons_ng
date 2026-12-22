@@ -1,6 +1,7 @@
 # Call from a website
 
-Open **Call us** or the call card on the contact page. Choose **Start call**
+Open **Call us** or find the call card with the company logo or headset
+on the contact page. Choose **Start call**
 and allow microphone access. You can speak through your browser without
 signing in or entering your phone number.
 

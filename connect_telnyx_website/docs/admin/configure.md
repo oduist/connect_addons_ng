@@ -38,8 +38,9 @@ Choose **Page block only** to show the card only where you add it.
 In the website editor, choose **Contact & Forms → Call Us** and place the
 block on a page. The preview disables the call button and the phone link.
 Save and leave edit mode to test the microphone.
-The card uses the site's logo. Translate its label and department with the
-website's language tools.
+The card uses the site's logo. Until you upload one, visitors see a headset
+in the button color. Translate the label and department with the website's
+language tools.
 
 The widget and settings include English, Polish and Russian. Install the
 desired languages and enable them on the website. Use an empty button
