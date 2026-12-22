@@ -1,0 +1,131 @@
+from unittest.mock import Mock, patch
+
+from odoo.exceptions import ValidationError
+from odoo.tests import TransactionCase, tagged
+
+from ..api.changes import merge
+from ..api.client import ProviderError
+
+
+@tagged('post_install', '-at_install')
+class TestPublication(TransactionCase):
+    def setUp(self):
+        super().setUp()
+        self.agent = self.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Reception', 'agent_uid': 'agent_q', 'text_only': True, 'required_tests': 't1'})
+        self.remote = dict(self.agent._local_config(), branch_id='b1', version_id='v2', main_branch_id='main',
+                           agent_id='agent_q', workflow={'edges': {}, 'nodes': {}})
+        self.agent._save_baseline(self.agent._local_config(), self.remote)
+        self.client = Mock()
+        factory = patch.object(type(self.env['connect.settings']), '_elevenlabs_api', return_value=self.client)
+        factory.start()
+        self.addCleanup(factory.stop)
+        self.client.request.side_effect = self._request
+        self.test = {'id': 't1', 'type': 'llm', 'success_condition': 'Hello'}
+        self.status = 'pending'
+        self.actions = []
+        self.version = dict(self.remote, version_id='v1', name='Older')
+
+    def _request(self, operation, path=None, query=None, body=None, **kw):
+        if operation == 'get_agent_route':
+            return self.version if (query or {}).get('version_id') else self.remote
+        if operation == 'get_agent_response_test_route':
+            return self.test
+        if operation == 'get_branches_route':
+            return {'meta': {'total': 1, 'page': 1}, 'results': [{'id': 'main', 'current_live_percentage': 100}]}
+        if operation in ('run_agent_test_suite_route', 'get_test_invocation_route'):
+            if body:
+                self.candidate = body['agent_config_override']
+            return {'id': 'run1', 'agent_id': 'agent_q', 'test_runs': [
+                {'test_id': 't1', 'status': self.status, 'credits_used': 3,
+                 'condition_result': {'rationale': {'summary': 'Expected a greeting'}}}]}
+        if operation == 'merge_preview_route':
+            return dict(self.remote, source_tip_version_id='v2', target_tip_version_id='other', conflicts=[])
+        self.actions.append((operation, body))
+        if operation == 'patch_agent_settings_route':
+            self.remote = merge(self.remote, body)
+            return self.remote
+        return {}
+
+    def test_require_tests_and_preserve_unversioned_agents(self):
+        self.remote.update(branch_id=None, version_id=None, main_branch_id=None)
+        self.agent.action_reload_agent()
+        self.agent.first_message = 'Good morning'
+        self.agent.action_review()
+        with self.assertRaises(ValidationError):
+            self.agent.update_elevenlabs_agent()
+        self.agent.action_run_tests()
+        self.assertEqual(self.candidate['conversation_config']['agent']['first_message'], 'Good morning')
+        self.status = 'failed'
+        self.agent.test_runs.action_refresh()
+        self.assertEqual(self.agent.test_runs.state, 'failed')
+        self.assertIn('Expected a greeting', self.agent.test_runs.details)
+        with self.assertRaises(ValidationError):
+            self.agent.update_elevenlabs_agent()
+        self.status = 'passed'
+        self.agent.action_run_tests()
+        self.test['success_condition'] = 'A new requirement'
+        with self.assertRaises(ValidationError):
+            self.agent.update_elevenlabs_agent()
+        self.assertFalse(self.actions)
+        self.agent.action_run_tests()
+        self.agent.update_elevenlabs_agent()
+        self.assertEqual(self.actions, [('patch_agent_settings_route', {
+            'conversation_config': {'agent': {'first_message': 'Good morning'}}})])
+
+    def test_simulation_cannot_use_live_tools(self):
+        self.agent.name = 'Edited'
+        self.agent.action_review()
+        self.test.update(type='simulation', tool_mock_config={'mocking_strategy': 'selected'})
+        with self.assertRaises(ValidationError):
+            self.agent.action_run_tests()
+        self.test['tool_mock_config'] = {'mocking_strategy': 'all', 'fallback_strategy': 'call_real_tool'}
+        with self.assertRaises(ValidationError):
+            self.agent.action_run_tests()
+        self.test['tool_mock_config']['fallback_strategy'] = 'raise_error'
+        self.agent.action_run_tests()
+        self.assertEqual(self.agent.test_runs.state, 'pending')
+
+    def test_rollback_checks_tip_and_candidate(self):
+        self.agent.write({'release_action': 'restore', 'restore_version': 'v1'})
+        self.agent.action_preview_release()
+        with self.assertRaises(ValidationError):
+            self.agent.action_apply_release()
+        self.status = 'passed'
+        self.agent.action_run_tests()
+        self.remote['version_id'] = 'v3'
+        with self.assertRaises(ValidationError):
+            self.agent.action_apply_release()
+        self.remote['version_id'] = 'v2'
+        self.agent.action_apply_release()
+        self.assertEqual(self.actions, [('revert_branch_route', {'version_id': 'v1', 'expected_tip_version_id': 'v2'})])
+        self.assertFalse(self.agent.baseline)
+
+    def test_merge_and_split(self):
+        self.agent.write({'release_action': 'merge', 'target_branch': 'main', 'required_tests': False})
+        self.agent.action_preview_release()
+        self.agent.action_apply_release()
+        self.assertEqual(self.actions[-1], ('merge_branch_into_target', {
+            'source_tip_id': 'v2', 'target_tip_id': 'other', 'force': False}))
+        self.agent.write({'release_action': 'traffic', 'traffic_percentage': 25})
+        self.agent.action_preview_release()
+        self.agent.traffic_percentage = 80
+        with self.assertRaises(ValidationError):
+            self.agent.action_apply_release()
+        self.agent.traffic_percentage = 25
+        self.agent.action_apply_release()
+        parts = self.actions[-1][1]['deployment_request']['requests']
+        self.assertEqual([x['deployment_strategy']['traffic_percentage'] for x in parts], [25, 75])
+
+    def test_ambiguous_test_request_is_not_resubmitted(self):
+        self.agent.name = 'Timeout'
+        self.agent.action_review()
+        def request(operation, *args, **kwargs):
+            if operation == 'run_agent_test_suite_route':
+                raise ProviderError(operation)
+            return self._request(operation, *args, **kwargs)
+        self.client.request.side_effect = request
+        self.agent.action_run_tests()
+        self.assertEqual(self.agent.test_runs.state, 'unknown')
+        with self.assertRaises(ValidationError):
+            self.agent.action_run_tests()

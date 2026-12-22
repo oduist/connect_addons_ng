@@ -197,3 +197,20 @@ expected agent and channel. For Connect User the ir.rule extension intersects
 selected companies with a current-user subquery over calls or messages.
 Unlinked sessions are private. Connect Admin can manage sessions for the
 selected companies. An expiry tombstone prevents redelivery restoring content.
+
+## Agent quality and release control
+
+A remote branch and version identify the imported configuration. The admin
+can create and switch branches, save a reviewed branch draft, preview a
+merge, deploy a two-way traffic split or restore a version with an expected
+tip. The same agent form still publishes to unversioned resources. Agent
+delivery changes join the reviewed PATCH. The review digest includes the
+proposed content and the current remote configuration.
+
+connect.elevenlabs_test_run is an admin-only log of provider invocations.
+Only privileged code writes results. Test definitions must match the latest
+successful run for the reviewed candidate. Simulation requires all tools
+mocked and no live fallback. A changed definition, failed or missing test,
+cancelled invocation, timeout or stale configuration blocks release. Suite
+completion never triggers publication. Traffic and rollback are separate
+explicit actions. Version and test metadata on agents is admin-only.

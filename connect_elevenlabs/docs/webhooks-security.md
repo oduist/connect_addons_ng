@@ -2,8 +2,8 @@
 
 Set the public Connect API URL to HTTPS. On the Delivery tab, register
 or verify the signed endpoint. Odoo stores the HMAC signing secret on
-the server. On a linked agent, use **Publication → Set agent webhooks**.
-This selects initiation and post-call delivery for that agent. Use
+the server. On a linked agent, use **Publication → Review agent webhooks**.
+Review and publish to select initiation and post-call delivery for that agent. Use
 **Replace workspace defaults** only if every agent using workspace
 defaults should point to this database.
 

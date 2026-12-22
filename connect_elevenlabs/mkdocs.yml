@@ -12,3 +12,4 @@ nav:
   - Knowledge Base: knowledge/index.md
   - Managing Knowledge: knowledge/knowledge-base.md
   - Conversations: user/conversations.md
+  - Tests and versions: versions.md

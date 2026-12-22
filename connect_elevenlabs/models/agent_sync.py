@@ -33,6 +33,7 @@ class AgentSync(models.Model):
     version_id = fields.Char(groups=ADMIN, copy=False, readonly=True)
     main_branch_id = fields.Char(groups=ADMIN, copy=False, readonly=True)
     enable_versioning = fields.Boolean(groups=ADMIN, default=True)
+    include_delivery = fields.Boolean(groups=ADMIN, copy=False, string='Publish agent webhooks')
 
     def _local_config(self):
         self.ensure_one()
@@ -188,13 +189,23 @@ class AgentSync(models.Model):
             raise ValidationError('Load the remote agent before editing this legacy link. Copy drafts first.')
         else:
             delta, report, conflicts = compare(self.baseline, local, remote)
-        token = digest([self.agent_uid, self.branch_id, self.enable_versioning, delta, local, remote])
+        if self.include_delivery:
+            hooks = self.env['connect.settings']._elevenlabs_hooks()
+            delta = merge(delta, {'platform_settings': {
+                'workspace_overrides': hooks,
+                'overrides': {'enable_conversation_initiation_client_data_from_webhook': True},
+            }})
+            report += '\nReplace initiation and post-call delivery for this agent.'
+        comparable = {key: remote.get(key) for key in (
+            'conversation_config', 'platform_settings', 'workflow', 'version_id', 'tags', 'procedures', 'name',
+        )}
+        token = digest([self.agent_uid, self.branch_id, self.enable_versioning, delta, local, comparable])
         return remote, local, delta, report, conflicts, token
 
     def action_review(self):
         client = self.env['connect.settings']._elevenlabs_api()
         remote, local, delta, report, conflicts, token = self._proposal(client)
-        self.write({'review': report, 'review_token': token if delta and not conflicts else False})
+        self.write({'review': report, 'review_kind': 'publish', 'review_token': token if delta and not conflicts else False})
         return notice('Resolve conflicting fields before publishing.' if conflicts else 'Review the Publication tab.',
                       'warning' if conflicts else 'success')
 
@@ -226,6 +237,7 @@ class AgentSync(models.Model):
             except ProviderError:
                 # A successful write must not be repeated because a follow-up GET failed.
                 result = merge(remote, delta)
+        self.include_delivery = False
         self._save_baseline(local, result)
         return notice('Agent published.')
 
@@ -252,14 +264,6 @@ class AgentSync(models.Model):
 
     def action_set_agent_hooks(self):
         self.ensure_one()
-        settings = self.env['connect.settings']
-        client = settings._elevenlabs_api()
-        if not self.agent_uid or not self.baseline or self._local_config() != self.baseline['local']:
-            raise ValidationError('Load or publish the agent before configuring its delivery.')
-        body = {'platform_settings': {'workspace_overrides': settings._elevenlabs_hooks(), 'overrides': {
-            'enable_conversation_initiation_client_data_from_webhook': True,
-        }}}
-        result = client.request('patch_agent_settings_route', {'agent_id': self.agent_uid},
-                                query={'branch_id': self.branch_id} if self.branch_id else {}, body=body)
-        self._save_baseline(self._local_config(), result)
-        return notice('Delivery configured for this agent.')
+        self.env['connect.settings']._check_elevenlabs_admin()
+        self.include_delivery = True
+        return self.action_review()

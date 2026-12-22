@@ -7,3 +7,4 @@ from . import test_integration
 from . import test_knowledge
 from . import test_contract, test_sync
 from . import test_history
+from . import test_quality

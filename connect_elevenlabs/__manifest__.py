@@ -35,6 +35,7 @@
         'views/voice.xml',
         'views/history.xml',
         'views/agent.xml',
+        'views/quality.xml',
         'views/agent_prompt.xml',
         'views/agent_transfer.xml',
         'views/agent_template.xml',

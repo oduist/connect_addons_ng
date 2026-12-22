@@ -34,7 +34,7 @@
             <form>
                 <header>
                     <button name="action_review" type="object" string="Review changes" class="btn-primary" groups="connect.group_admin"/>
-                    <button name="update_elevenlabs_agent" type="object" string="Publish" invisible="not review_token"
+                    <button name="update_elevenlabs_agent" type="object" string="Publish" invisible="not review_token or review_kind != 'publish'"
                             groups="connect.group_admin" confirm="Publish the reviewed changes to ElevenLabs?"/>
                     <button name="action_reload_agent" type="object" string="Load remote" invisible="not agent_uid"
                             groups="connect.group_admin" confirm="Replace this local draft with the remote configuration?"/>
@@ -133,13 +133,15 @@
                                 <group>
                                     <field name="agent_uid"/>
                                     <field name="review_token" invisible="1"/>
+                                    <field name="review_kind" invisible="1"/>
+                                    <field name="include_delivery"/>
                                     <field name="enable_versioning" invisible="agent_uid"/>
                                     <field name="branch_id" invisible="not branch_id"/>
                                     <field name="version_id" invisible="not version_id"/>
                                 </group>
                                 <group invisible="not agent_uid">
-                                    <button name="action_set_agent_hooks" type="object" string="Set agent webhooks"
-                                            confirm="Replace delivery for this agent using the endpoint registered in Settings?"/>
+                                    <button name="action_set_agent_hooks" type="object" string="Review agent webhooks"
+                                            confirm="Include the endpoint registered in Settings in the next publication?"/>
                                     <button name="action_detach_agent" type="object" string="Detach in Odoo"
                                             confirm="Detach this draft? Remote resources will remain in ElevenLabs."/>
                                     <button name="delete_elevenlabs_agent" type="object" string="Delete in ElevenLabs" class="btn-danger"
