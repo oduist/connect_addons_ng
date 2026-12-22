@@ -53,6 +53,7 @@ docker compose ps
 docker compose logs --tail 20 firewall
 ```
 
+The health check verifies the AMI connection and both rules.
 The service installs two DROP rules for the timed set `oduist_pbx_ban4`.
 It never flushes INPUT or adds ACCEPT rules. The installer uses NET_RAW
 for the iptables set match and SETPCAP to discard both setup capabilities.
@@ -65,7 +66,7 @@ The AMI worker retains only NET_ADMIN. The PBX receives no new capabilities.
 | SIP_TRUSTED_NETWORKS | empty | Comma-separated IPv4 addresses or CIDRs, for example `192.0.2.5/32,198.51.100.0/28`. Private addresses are not implicitly trusted. |
 | SIP_MAX_FAILURES | 5 | Failures per source before blocking, 1–100 |
 | SIP_WINDOW_SECONDS | 60 | Rolling window, 1–3600 seconds |
-| SIP_BAN_SECONDS | 3600 | Kernel expiry, 1–2592000 seconds |
+| SIP_BAN_SECONDS | 3600 | Kernel expiry, 1–2147483 seconds |
 
 Only InvalidPassword, InvalidAccountID and ChallengeResponseFailed count.
 ChallengeSent is normal during registration. Successful password authentication

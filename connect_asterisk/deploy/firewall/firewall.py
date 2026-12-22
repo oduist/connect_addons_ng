@@ -42,7 +42,7 @@ class Policy:
         self.window = int(env.get('SIP_WINDOW_SECONDS', 60))
         self.duration = int(env.get('SIP_BAN_SECONDS', 3600))
         if not (1 <= self.threshold <= 100 and 1 <= self.window <= 3600
-                and 1 <= self.duration <= 2592000):
+                and 1 <= self.duration <= 2147483):
             raise ValueError('Invalid SIP firewall limits')
         self.trusted = tuple(IPv4Network(s.strip()) for s in
                              env.get('SIP_TRUSTED_NETWORKS', '').split(',') if s.strip())

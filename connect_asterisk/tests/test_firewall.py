@@ -78,7 +78,7 @@ class TestSIPFirewall(TransactionCase):
     def test_invalid_configuration(self):
         for key, value in (('SIP_TRUSTED_NETWORKS', 'invalid'),
                            ('SIP_MAX_FAILURES', '-1'), ('SIP_BAN_SECONDS', '0'),
-                           ('SIP_WINDOW_SECONDS', '3601')):
+                           ('SIP_WINDOW_SECONDS', '3601'), ('SIP_BAN_SECONDS', '2147484')):
             with self.assertRaises(ValueError):
                 firewall.Policy({key: value})
 

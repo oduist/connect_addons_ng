@@ -5,6 +5,7 @@ name=oduist_pbx_ban4
 action="${1:-start}"
 case "$action" in
     start) ipset create "$name" hash:ip family inet timeout 3600 maxelem 65536 -exist ;;
+    check) test -f /run/connected ;;
     remove) ;;
     *) exit 2 ;;
 esac
@@ -14,8 +15,11 @@ for transport in udp tcp; do
         if [ "$action" = remove ]; then iptables -w 5 -D "$@"; fi
     elif [ "$action" = start ]; then
         iptables -w 5 -I "$@"
+    elif [ "$action" = check ]; then
+        exit 1
     fi
 done
+if [ "$action" = check ]; then exit 0; fi
 if [ "$action" = remove ]; then
     ipset destroy "$name"
     exit 0
