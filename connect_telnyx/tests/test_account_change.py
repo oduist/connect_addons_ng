@@ -313,7 +313,7 @@ class TestAccountChange(TelnyxTestCommon):
             'destination': 'user', 'user': user.id,
         } for digit in ('1', '2')])
         article = self.env['connect.telnyx.knowledge_article'].create({
-            'name': 'Hours?', 'answer': 'Weekdays', 'assistant_id': assistant.id,
+            'name': 'Hours?', 'answer': 'Weekdays', 'lang_id': self.env.ref('base.lang_en').id, 'assistant_id': assistant.id,
         })
         profile = self.env['connect.telnyx.ai.messaging'].create({
             'name': 'Support', 'assistant_id': assistant.id, 'profile_sid': 'old-profile', 'whatsapp_id': sender.id,
