@@ -18,6 +18,7 @@ class TestCalendarTools(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('elevenlabs_enabled', True)
         cls.env['connect.settings'].sudo().set_param(
             'elevenlabs_agent_token', AGENT_TOKEN)
         cls.organizer = new_test_user(

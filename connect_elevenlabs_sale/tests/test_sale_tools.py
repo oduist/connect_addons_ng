@@ -11,6 +11,7 @@ class TestElevenlabsSaleTools(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('elevenlabs_enabled', True)
         cls.token = 'test-elevenlabs-token'
         cls.env['connect.settings'].sudo().set_param(
             'elevenlabs_agent_token', cls.token)

@@ -18,7 +18,7 @@ def example(spec):
         return spec['const']
     file = {'filename': 'sample.wav', 'data': 'YXVkaW8='}
     return {
-        'integer': spec.get('minimum', 1), 'number': spec.get('minimum', 1),
+        'integer': int(spec.get('minimum', 1)), 'number': spec.get('minimum', 1),
         'string': 'x' * max(1, spec.get('minLength', 1)), 'array': ['x'] * max(1, spec.get('minItems', 1)),
         'object': {}, 'boolean': True, 'file': file, 'files': [file], 'any': 'example', 'null': None,
     }[spec['type'].split('|')[0]]
