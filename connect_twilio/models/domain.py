@@ -358,9 +358,8 @@ class Domain(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         rec = super().create(vals_list)
-        client = self.env["connect.settings"].get_client()
         if not self.env.context.get("no_twilio_create"):
-            rec.create_domain(client)
+            rec.create_domain(self.env["connect.settings"].get_client())
         return rec
 
     def unlink(self):

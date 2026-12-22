@@ -113,3 +113,14 @@ class TestMessageEvents(TwilioTestCommon):
         self.messages.receive(dict(self.inbound, SmsSid='SMhtml', Body='<b>inbound</b>'))
         post = self.env['mail.message'].search([('connect_message.message_sid', '=', 'SMhtml')])
         self.assertIn('&lt;b&gt;', post.body)
+
+    def test_preview_uses_default_us_messaging_hosts_only_in_us1(self):
+        for region in ('us1', 'ie1'):
+            client = MagicMock(region=region, edge='ashburn' if region == 'us1' else 'dublin')
+            with patch.object(type(self.settings), 'get_client', side_effect=[self.client, client]):
+                self.settings.search([], limit=1).action_twilio_preview()
+            self.assertEqual(client.edge, None if region == 'us1' else 'dublin')
+            self.assertEqual(client.region, None if region == 'us1' else 'ie1')
+            client.messaging.v2.channels_senders.list.assert_called_once_with(
+                limit=51, page_size=51, channel='whatsapp')
+            client.messages.create.assert_not_called()

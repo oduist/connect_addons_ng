@@ -150,14 +150,19 @@ class Settings(models.Model):
         self.ensure_one()
         self.check_access('write')
         client = self.get_client()
+        messaging = self.get_client()
+        # The default US1 Messaging and Content hosts do not use the
+        # selected Voice edge. Keep explicit non-US data regions intact.
+        if messaging.region == 'us1':
+            messaging.edge = messaging.region = None
         probes = (
             ('Numbers', lambda: client.incoming_phone_numbers),
             ('TwiML Apps', lambda: client.applications),
             ('SIP domains', lambda: client.sip.domains),
             ('Caller IDs', lambda: client.outgoing_caller_ids),
-            ('Messaging Services', lambda: client.messaging.v1.services),
-            ('WhatsApp senders', lambda: client.messaging.v2.channels_senders),
-            ('Content templates', lambda: client.content.v1.contents),
+            ('Messaging Services', lambda: messaging.messaging.v1.services),
+            ('WhatsApp senders', lambda: messaging.messaging.v2.channels_senders),
+            ('Content templates', lambda: messaging.content.v1.contents),
         )
         lines = []
         unavailable = False
