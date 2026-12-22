@@ -1,0 +1,66 @@
+"""Guest credentials always belong to an isolated, parked connection."""
+import re
+import secrets
+
+from odoo import fields, models
+from odoo.exceptions import UserError
+
+ADMIN = 'connect.group_admin'
+
+
+class Settings(models.Model):
+    _inherit = 'connect.settings'
+
+    telnyx_website_connection = fields.Char(
+        'Guest connection ID', groups=ADMIN, copy=False,
+        help='Use a separate Telnyx credential connection for website calls. '
+             'Enable outbound call parking and leave the outbound voice profile and webhooks empty.')
+
+    def _website_call_ready(self):
+        return (self._telnyx_binding_state() == 'ready'
+                and self.get_param('telnyx_verify_requests')
+                and self.get_param('telnyx_public_key')
+                and self.get_param('telnyx_account_sid')
+                and (self.get_param('api_url') or '').startswith('https://')
+                and self.env['connect.telnyx.number'].get_number_app(create_if_missing=False).sid)
+
+    def _check_guest_connection(self):
+        connection = self.get_param('telnyx_website_connection')
+        if (not self._website_call_ready() or not re.fullmatch(r'[0-9]{1,32}', connection or '')
+                or self.env['connect.telnyx.domain'].search_count([('sid', '=', connection)], limit=1)):
+            raise UserError(self.env._('Check your Telnyx account, webhook verification and guest connection.'))
+        data = self._telnyx_api_request('GET', 'credential_connections/' + connection, timeout=5)['data']
+        outbound = data.get('outbound') or {}
+        if (data.get('id') != connection or data.get('active') is not True
+                or data.get('sip_uri_calling_preference') != 'unrestricted'
+                or outbound.get('call_parking_enabled') is not True or outbound.get('outbound_voice_profile_id')
+                or data.get('webhook_event_url') or data.get('webhook_event_failover_url')):
+            raise UserError(self.env._('Use an active, separate connection with SIP URI calling unrestricted, '
+                                      'outbound calls parked, and empty outbound profile and webhook fields.'))
+        return connection
+
+    def action_setup_website_calls(self):
+        self.ensure_one()
+        self._telnyx_require_admin()
+        self.check_access('write')
+        settings = self.sudo()
+        if not settings._website_call_ready():
+            raise UserError(self.env._('Authorize this database and configure HTTPS, signed webhooks and Number Calls.'))
+        if not self.telnyx_website_connection:
+            # One connection per installation. Never adopt or patch an employee connection.
+            settings.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE', [self.id])
+            name = 'Odoo website ' + secrets.token_hex(6)
+            data = settings._telnyx_api_request('POST', 'credential_connections', payload={
+                'connection_name': name,
+                'user_name': 'web' + secrets.token_hex(8),
+                'password': 'Aa7' + secrets.token_hex(10),
+                'sip_uri_calling_preference': 'unrestricted',
+                'outbound': {'call_parking_enabled': True},
+            }, timeout=10)['data']
+            self.telnyx_website_connection = data['id']
+        settings._check_guest_connection()
+        return {'type': 'ir.actions.client', 'tag': 'display_notification', 'params': {
+            'title': self.env._('Website calls'),
+            'message': self.env._('Guest connection verified. Assign a website on the Telnyx number.'),
+            'type': 'success', 'next': {'type': 'ir.actions.client', 'tag': 'reload'},
+        }}

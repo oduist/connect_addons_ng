@@ -1,0 +1,43 @@
+# Website calls
+
+Install **Oduist Connect Telnyx Website** on an Odoo Website with HTTPS.
+The Telnyx account needs a verified public key, signed requests, an authorized
+database, a public HTTPS Connect API URL and the **Number Calls** TeXML
+application. Check the existing number's incoming route and working hours.
+
+## Connect administrator
+
+1. Open **Connect → Telnyx → Configuration → Settings → Website Calls**.
+   Choose **Create guest connection**. To reuse a dedicated connection,
+   enter its ID and choose **Verify connection**.
+2. Open the incoming Telnyx number. Set **Inbound company** and select
+   the sites in **Call from website**. Save to publish the button and
+   the public phone link. Each site can have one number.
+3. Test in a private browser window. Answer the call, check audio both
+   ways and inspect the website in the Calls list. Check the closed
+   route separately if the number has a working schedule.
+
+To unpublish, remove the site from the number. Paused and released numbers
+also stop accepting new website calls. Keep the guest connection dedicated
+to visitors. Odoo checks that SIP URI calling is unrestricted, outbound
+calls are parked, and the outbound voice profile and event webhook URLs
+are empty. Telnyx usage charges apply to calls and configured services.
+
+## Website designer
+
+Open **Website → Configuration → Websites**, select the site and open
+**Call Button**. Set a department name, button label, color and corner.
+Choose **Page block only** to show the card only where you add it.
+
+In the website editor, drag **Contact & Forms → Call Us** onto a page.
+The editor shows a preview. Save and leave edit mode to test the microphone.
+The card uses the site's logo. Translate its label and department with the
+website's language tools.
+
+## Troubleshooting
+
+If the phone link works but browser calls fail, verify the guest connection
+again. Allow the browser to reach Telnyx WebRTC and confirm that the
+`/telnyx/webhook/website/voice` and `/telnyx/webhook/website/status` URLs
+receive signed POST requests. A site admits up to 30 attempts per minute,
+with up to eight per network address and four per browser session.

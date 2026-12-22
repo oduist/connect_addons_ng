@@ -1,0 +1,114 @@
+// Run with node --test connect_telnyx_website/tests/guest_phone.test.mjs (Node 22+).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { GuestPhone } from "../static/src/widget/guest_phone.js";
+
+function fixture(t) {
+    const phases = [];
+    const listeners = {};
+    const track = { stop: t.mock.fn() };
+    const stream = { getTracks: () => [track] };
+    const client = {
+        on: (name, cb) => { listeners[name] = cb; },
+        connect: t.mock.fn(),
+        disconnect: t.mock.fn(),
+    };
+    globalThis.window = {
+        isSecureContext: true,
+        RTCPeerConnection: class {},
+        odoo: { csrf_token: "site" },
+        TelnyxWebRTC: { TelnyxRTC: class { constructor() { return client; } } },
+    };
+    Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true, value: { getUserMedia: t.mock.fn(async () => stream) },
+    });
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (url, opts) => {
+        requests.push([url, opts.body.toString()]);
+        const result = {
+            session: { ticket: "ticket", token: "jwt" },
+            invite: { invite: "unique" },
+            state: { state: "waiting" },
+        }[url.split("/").at(-1)];
+        return { ok: true, json: async () => result };
+    });
+    const phone = new GuestPhone({}, (phase) => phases.push(phase));
+    const call = (value) => ({
+        state: "ringing", direction: "inbound",
+        options: { customHeaders: [{ name: "X-Connect-Website", value }] },
+        answer: t.mock.fn(async () => {}), hangup: t.mock.fn(),
+        muteAudio: t.mock.fn(), unmuteAudio: t.mock.fn(),
+    });
+    t.after(() => phone.stop());
+    return { phone, phases, client, listeners, call, requests, track, stream };
+}
+
+test("denied permission does not load the SDK or request a guest session", async (t) => {
+    const { phone, phases, requests } = fixture(t);
+    navigator.mediaDevices.getUserMedia = async () => { throw new Error("blocked"); };
+    const loadSDK = t.mock.fn();
+    await phone.start(loadSDK);
+    assert.deepEqual(phases, ["microphone", "denied"]);
+    assert.equal(loadSDK.mock.callCount(), 0);
+    assert.deepEqual(requests, []);
+});
+
+test("cancel and competing widgets release late microphone grants", async (t) => {
+    const { phone, phases, track, stream, requests } = fixture(t);
+    const start = phone.start();
+    await new GuestPhone({}, (state) => phases.push(state)).start();
+    phone.stop();
+    await start;
+    assert.deepEqual(phases, ["microphone", "occupied", "ended"]);
+    assert.equal(track.stop.mock.callCount(), 1);
+    assert.deepEqual(requests, []);
+});
+
+test("an early inbound call waits for exactly one server invitation", async (t) => {
+    const { phone, phases, listeners, client, call, requests, track, stream } = fixture(t);
+    await phone.start(async () => {});
+    const unwanted = call("unique");
+    phone.onCall(unwanted);
+    assert.equal(unwanted.hangup.mock.callCount(), 1);
+    const request = listeners["telnyx.ready"]();
+    await listeners["telnyx.ready"]();
+    const guest = call("unique");
+    phone.onCall(guest);
+    assert.equal(guest.answer.mock.callCount(), 0);
+    await request;
+    assert.equal(guest.answer.mock.callCount(), 1);
+    assert.equal(guest.options.localStream, stream);
+    assert.deepEqual(requests, [
+        ["/telnyx/website/session", "csrf_token=site"],
+        ["/telnyx/website/invite", "csrf_token=site&ticket=ticket"],
+    ]);
+    guest.state = "active";
+    phone.onCall(guest);
+    await new Promise(setImmediate);
+    assert.deepEqual(phases, ["microphone", "connecting", "connected", "waiting"]);
+    phone.mute(true);
+    phone.mute(false);
+    assert.equal(guest.muteAudio.mock.callCount(), 1);
+    assert.equal(guest.unmuteAudio.mock.callCount(), 1);
+    phone.stop();
+    phone.stop();
+    assert.equal(guest.hangup.mock.callCount(), 1);
+    assert.equal(client.disconnect.mock.callCount(), 1);
+    assert.equal(track.stop.mock.callCount(), 1);
+});
+
+test("unrelated and ambiguous inbound calls are never answered", async (t) => {
+    const { phone, listeners, call } = fixture(t);
+    await phone.start(async () => {});
+    await listeners["telnyx.ready"]();
+    const duplicate = call("unique");
+    duplicate.options.customHeaders.push({ name: "x-connect-website", value: "unique" });
+    for (const other of [call("wrong"), duplicate]) {
+        phone.onCall(other);
+        assert.equal(other.hangup.mock.callCount(), 1);
+        assert.equal(other.answer.mock.callCount(), 0);
+    }
+    const right = call("unique");
+    phone.onCall(right);
+    assert.equal(right.answer.mock.callCount(), 1);
+});

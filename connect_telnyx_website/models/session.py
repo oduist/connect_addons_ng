@@ -1,0 +1,210 @@
+"""Short-lived correlation between a website, a browser and one TeXML leg."""
+from datetime import timedelta
+import logging
+import re
+import secrets
+from urllib.parse import urljoin
+
+from psycopg2.extensions import TransactionRollbackError
+
+from odoo import api, fields, models, tools
+from odoo.exceptions import UserError
+
+from odoo.addons.connect.models.call import CALL_END_STATUSES
+
+_logger = logging.getLogger(__name__)
+HANGUP = '<Response><Hangup/></Response>'
+VISITOR = 'Website visitor'
+SID = re.compile(r'[A-Za-z0-9._+/:=-]{1,256}')
+
+
+class GuestSession(models.Model):
+    _name = 'connect.telnyx.website.session'
+    _description = 'Telnyx website call session'
+    _rec_name = 'website_id'
+
+    website_id = fields.Many2one('website', required=True, index=True, ondelete='cascade')
+    company_id = fields.Many2one('res.company', required=True, ondelete='cascade')
+    number_id = fields.Many2one('connect.telnyx.number', required=True, ondelete='cascade')
+    phone = fields.Char(required=True)
+    browser = fields.Char(required=True, index=True)
+    address = fields.Char(required=True, index=True)
+    ticket = fields.Char(required=True, index=True, copy=False)
+    sip_username = fields.Char(copy=False)
+    connection = fields.Char(copy=False)
+    started = fields.Boolean(copy=False)
+    sid = fields.Char(copy=False, index=True)
+    routed = fields.Boolean(copy=False)
+    call_id = fields.Many2one('connect.call', ondelete='set null', copy=False)
+
+    @api.autovacuum
+    def _expire_guests(self):
+        self.search([('create_date', '<', fields.Datetime.now() - timedelta(days=1))]).unlink()
+
+    @api.model
+    def _reserve(self, website, number, browser, address, ticket):
+        """Serialize short quota reservations across workers, before any provider I/O."""
+        self.env.cr.execute('UPDATE website SET write_date = write_date WHERE id = %s', [website.id])
+        now = fields.Datetime.now()
+        recent = [('website_id', '=', website.id), ('create_date', '>=', now - timedelta(minutes=1))]
+        if (self.search_count(recent, limit=30) >= 30
+                or self.search_count(recent + [('address', '=', address)], limit=8) >= 8
+                or self.search_count(recent + [('browser', '=', browser)], limit=4) >= 4
+                or self.search_count([('browser', '=', browser), ('website_id', '=', website.id),
+                                      ('create_date', '>=', now - timedelta(seconds=3))], limit=1)):
+            return self.browse()
+        return self.create({
+            'website_id': website.id, 'company_id': website.company_id.id,
+            'number_id': number.id, 'phone': number.phone_number,
+            'browser': browser, 'address': address,
+            'ticket': tools.hmac(self.env, self._name, ticket),
+        })
+
+    @api.model
+    def _open(self, website, browser, address):
+        number = website._telnyx_route()
+        if not number:
+            return {'error': 'unavailable'}
+        ticket = secrets.token_hex(24)
+        # Commit the attempt first. A failed token request must still consume quota.
+        with self.env.registry.cursor() as cr:
+            guest = self.with_env(self.env(cr=cr))._reserve(website, number, browser, address, ticket)
+            guest_id = guest.id
+        if not guest_id:
+            return {'error': 'rate'}
+        with self.env.registry.cursor() as cr:
+            guest = self.with_env(self.env(cr=cr)).browse(guest_id)
+            token = guest._issue()
+        return {'token': token, 'ticket': ticket}
+
+    def _issue(self):
+        self.ensure_one()
+        settings = self.env['connect.settings']
+        connection = settings._check_guest_connection()
+        expires = fields.Datetime.now() + timedelta(minutes=10)
+        data = settings._telnyx_api_request('POST', 'telephony_credentials', payload={
+            'connection_id': connection, 'expires_at': expires.isoformat() + 'Z',
+            'name': 'Website call ' + secrets.token_hex(8),
+        }, timeout=6)['data']
+        if not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', data.get('sip_username') or ''):
+            raise UserError(self.env._('Telnyx returned an invalid guest address.'))
+        token = settings.get_telnyx_client().telephony_credentials.create_token(data['id'], timeout=6)
+        if not isinstance(token, str) or not token:
+            raise UserError(self.env._('Telnyx could not register this browser.'))
+        self.write({'connection': connection, 'sip_username': data['sip_username']})
+        return token
+
+    @api.model
+    def _find(self, website, browser, ticket):
+        if not re.fullmatch(r'[a-f0-9]{48}', ticket or ''):
+            return self.browse()
+        return self.search([('ticket', '=', tools.hmac(self.env, self._name, ticket)),
+                            ('browser', '=', browser), ('website_id', '=', website.id),
+                            ('company_id', '=', website.company_id.id)], limit=1)
+
+    def _current(self):
+        return (self.create_date >= fields.Datetime.now() - timedelta(seconds=90)
+                and self.number_id == self.website_id._telnyx_route()
+                and self.company_id == self.website_id.company_id
+                and self.phone == self.number_id.phone_number
+                and self.connection == self.env['connect.settings'].get_param('telnyx_website_connection'))
+
+    def _invite(self):
+        if not self or self.started or not self.sip_username or not self._current():
+            return {'error': 'expired'}
+        self.started = True
+        self.flush_recordset(['started'])
+        settings = self.env['connect.settings']
+        app = settings._website_call_ready()
+        if not app:
+            return {'error': 'unavailable'}
+        account = settings.get_param('telnyx_account_sid')
+        base = urljoin(settings.get_param('api_url'), 'telnyx/webhook/website/')
+        nonce = secrets.token_hex(16)
+        payload = {
+            'ApplicationSid': app, 'From': self.phone,
+            'To': f'sip:{self.sip_username}@sip.telnyx.com?X-Connect-Website={nonce}',
+            'Url': base + 'voice', 'UrlMethod': 'POST',
+            'StatusCallback': base + 'status', 'StatusCallbackMethod': 'POST',
+            'StatusCallbackEvent': 'answered completed',
+            'Timeout': 20, 'TimeLimit': settings.get_param('call_duration_limit'),
+        }
+        try:
+            result = settings._telnyx_api_request(
+                'POST', f'texml/Accounts/{account}/Calls', payload=payload,
+                timeout=10, idempotency_key=self.ticket)
+        except TransactionRollbackError:
+            raise
+        except UserError as error:
+            _logger.warning('Website call invitation failed (%s)', type(error).__name__)
+            return {'error': 'unavailable'}
+        sid = (result.get('data') or result).get('sid')
+        if not isinstance(sid, str) or not SID.fullmatch(sid):
+            return {'error': 'unavailable'}
+        self.sid = sid
+        return {'invite': nonce}
+
+    def _state(self):
+        if not self or not self.started:
+            return {'error': 'expired'}
+        call = self.call_id
+        if not call:
+            return {'state': 'connecting'}
+        if call.status in ('busy', 'no-answer', 'failed', 'canceled'):
+            return {'state': call.status}
+        if call.telnyx_queue_state in ('waiting', 'ringing'):
+            return {'state': 'waiting'}
+        if call.telnyx_queue_state in ('timeout', 'overflow'):
+            return {'state': 'no-answer'}
+        if call.status in ('queued', 'ringing', 'initiated'):
+            return {'state': 'connecting'}
+        return {'state': 'active'}
+
+    @api.model
+    def _event(self, form, *, progress):
+        """Accept only the root that Odoo originated, under its signed account."""
+        calls = self.env['connect.call']
+        settings = self.env['connect.settings']
+        sid = form.get('CallSid', '')
+        account = settings.get_param('telnyx_account_sid')
+        if (not calls._telnyx_signed_event() or not account or form.get('AccountSid') != account
+                or not SID.fullmatch(sid) or form.get('ParentCallSid') or form.get('DialCallSid')
+                or form.get('Direction', 'outbound-api') != 'outbound-api'
+                or not re.fullmatch(r'[0-9]{1,8}', form.get('CallDuration') or '0')
+                or form.get('CallStatus') not in ('initiated', 'ringing', 'in-progress', *CALL_END_STATUSES)):
+            return HANGUP
+        guest = self.search([('sid', '=', sid), ('started', '=', True)], limit=2)
+        if len(guest) != 1:
+            return HANGUP
+        if (form.get('From', guest.phone) != guest.phone
+                or (form.get('To') and form['To'].split('?')[0] != f'sip:{guest.sip_username}@sip.telnyx.com')):
+            return HANGUP
+        # The answer status and the first instruction request can arrive together.
+        self.env.cr.execute('UPDATE connect_telnyx_website_session SET routed = routed WHERE id = %s', [guest.id])
+        if not guest.call_id and not guest._current():
+            return HANGUP
+        if not progress and (guest.routed or not guest._current() or not settings._website_call_ready()):
+            return HANGUP
+        existing = calls._telnyx_call_for_sid(sid)
+        if existing != guest.call_id:
+            return HANGUP
+        calls = calls.with_context(allowed_company_ids=[guest.company_id.id],
+                                   default_telnyx_website_id=guest.website_id.id)
+        # Never pass the temporary SIP address, its headers or a provider
+        # supplied caller name to the ledger or downstream dial plan.
+        params = {key: form[key] for key in ('AccountSid', 'CallSid', 'CallStatus', 'CallDuration',
+                                             'Timestamp', 'SequenceNumber', 'ErrorCode') if key in form}
+        params.update(Direction='inbound', Caller=VISITOR, From=VISITOR, CallerId=VISITOR,
+                      Called=guest.phone, To=guest.phone)
+        call_id = calls._on_telnyx_call_status(params)
+        call = calls.browse(call_id)
+        if (not call or call.direction != 'incoming' or call.telnyx_website_id != guest.website_id
+                or call._telnyx_route_company() != guest.company_id or call.telnyx_call_sid != sid):
+            return HANGUP
+        if not guest.call_id:
+            guest.call_id = call
+            call.caller = VISITOR
+        if progress or call.status in CALL_END_STATUSES:
+            return HANGUP
+        guest.routed = True
+        return guest.number_id.with_env(calls.env).render(request=params)

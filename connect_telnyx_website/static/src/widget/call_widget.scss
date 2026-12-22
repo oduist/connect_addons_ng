@@ -1,0 +1,242 @@
+.o_tnx_call {
+    --call-accent: #186450;
+    --call-ink: #fff;
+    --call-soft: #f0f3f5;
+    --call-text: #16242c;
+    display: flex;
+    color: var(--call-text);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+    text-align: start;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+
+    &:not(.is-inline) {
+        position: fixed;
+        bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+        right: 24px;
+        z-index: 1040;
+        max-width: calc(100vw - 48px);
+
+        &.is-left {
+            right: auto;
+            left: 24px;
+        }
+    }
+
+    &.is-inline {
+        justify-content: center;
+        .o_tnx_panel {
+            border: 1px solid rgba(22, 36, 44, .14);
+            box-shadow: none;
+            width: 380px;
+            max-height: none;
+        }
+    }
+
+    audio { display: none; }
+
+    button, .o_tnx_number {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        border: 0;
+        padding: 0;
+        background: transparent;
+        font: inherit;
+        color: inherit;
+        text-align: center;
+        transition: filter .16s ease, transform .16s ease, background-color .16s ease;
+        &:focus-visible { outline: 3px solid #1972c9; outline-offset: 3px; }
+    }
+
+    button {
+        cursor: pointer;
+        &:active { transform: scale(.97); }
+        &:disabled { opacity: .65; cursor: default; }
+    }
+
+    .o_tnx_launcher, .o_tnx_start {
+        padding: 14px 22px;
+        min-height: 52px;
+        font-weight: 650;
+        background-color: var(--call-accent);
+        color: var(--call-ink);
+        .fa { font-size: 21px; }
+        &:hover:enabled { filter: brightness(.91); }
+    }
+
+    .o_tnx_launcher {
+        border-radius: 40px;
+        box-shadow: 0 5px 16px rgba(8, 24, 32, .21);
+    }
+
+    .o_tnx_panel {
+        box-sizing: border-box;
+        width: 348px;
+        max-width: 100%;
+        max-height: calc(100dvh - 48px);
+        overflow-y: auto;
+        padding: 22px;
+        border-radius: 18px;
+        background: #fff;
+        box-shadow: 0 12px 48px rgba(8, 24, 32, .2), 0 2px 6px rgba(8, 24, 32, .08);
+        outline: none;
+        animation: o-tnx-reveal .19s cubic-bezier(.16, 1, .3, 1);
+    }
+
+    .o_tnx_start {
+        border-radius: 12px;
+        width: 100%;
+    }
+
+    .o_tnx_identity {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        strong {
+            font-size: 20px;
+            line-height: 1.2;
+            letter-spacing: -.025em;
+            flex: 1;
+            color: var(--call-text);
+        }
+    }
+
+    .o_tnx_logo {
+        width: auto;
+        max-width: 76px;
+        height: 40px;
+        object-fit: contain;
+    }
+
+    .o_tnx_close {
+        border-radius: 50%;
+        width: 40px;
+        height: 40px;
+        flex: none;
+        margin-inline-end: -8px;
+        color: #52616e;
+        &:hover { background-color: var(--call-soft); }
+    }
+
+    .o_tnx_status {
+        margin: 16px 0 20px;
+        font-size: 15px;
+        color: #465563;
+    }
+
+    .o_tnx_number {
+        flex-wrap: wrap;
+        gap: 3px 8px;
+        width: 100%;
+        padding: 10px 0;
+        margin: 8px 0 -10px;
+        font-size: 14px;
+        color: #465563;
+        text-decoration: none;
+        bdi { text-decoration: underline; text-underline-offset: 3px; }
+        &:hover { color: #16242c; }
+    }
+
+    .o_tnx_time {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        margin-bottom: 20px;
+        font-size: 30px;
+        line-height: 1.1;
+        font-weight: 600;
+    }
+
+    .o_tnx_wave {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        height: 26px;
+        i {
+            width: 4px;
+            height: 12px;
+            background: var(--call-accent);
+            border-radius: 4px;
+            animation: o-tnx-voice .67s ease-in-out infinite alternate;
+            &:nth-child(2) { animation-delay: -.4s; height: 19px; }
+            &:nth-child(3) { animation-delay: -.2s; height: 26px; }
+            &:nth-child(4) { animation-delay: -.6s; height: 17px; }
+        }
+        &.is-muted i { animation: none; height: 4px; background: #64737b; }
+    }
+
+    .o_tnx_controls {
+        display: flex;
+        gap: 8px;
+    }
+
+    .o_tnx_action {
+        flex: 1 1 0;
+        flex-direction: column;
+        gap: 6px;
+        padding: 12px 4px;
+        border-radius: 12px;
+        font-size: 13px;
+        font-weight: 600;
+        background: var(--call-soft);
+        .fa { font-size: 21px; }
+        &:hover { filter: brightness(.94); }
+        &[aria-pressed="true"] { background: var(--call-text); color: white; }
+        &.o_tnx_end {
+            background: #bb2535;
+            color: #fff;
+            .fa { transform: rotate(135deg); }
+        }
+    }
+
+    .o_tnx_pad {
+        display: grid;
+        gap: 6px;
+        grid-template-columns: repeat(3, 1fr);
+        margin: 0 0 18px;
+        output {
+            grid-column: 1 / -1;
+            text-align: center;
+            height: 1.5em;
+            direction: ltr;
+            letter-spacing: .1em;
+        }
+        button {
+            height: 44px;
+            background-color: var(--call-soft);
+            font-size: 19px;
+            border-radius: 10px;
+            &:hover { background-color: #e2e8eb; }
+        }
+    }
+}
+
+@keyframes o-tnx-reveal {
+    from { opacity: .4; transform: translateY(10px); }
+}
+
+@keyframes o-tnx-voice {
+    to { transform: scaleY(.35); }
+}
+
+@media (max-width: 575px) {
+    .o_tnx_call:not(.is-inline) {
+        right: 12px;
+        max-width: calc(100vw - 24px);
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        &.is-left { left: 12px; }
+        .o_tnx_panel { width: calc(100vw - 24px); max-height: calc(100dvh - 32px); }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .o_tnx_call {
+        .o_tnx_panel, .o_tnx_wave i { animation: none; }
+        button { transition: none; }
+    }
+}

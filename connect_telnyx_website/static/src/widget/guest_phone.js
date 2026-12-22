@@ -1,0 +1,215 @@
+/** @odoo-module **/
+
+// A page can contain several call blocks. Only the active one owns the microphone.
+let currentPhone;
+
+async function post(action, ticket, signal) {
+    const body = new URLSearchParams({ csrf_token: window.odoo.csrf_token });
+    if (ticket) {
+        body.set("ticket", ticket);
+    }
+    const response = await fetch(`/telnyx/website/${action}`, {
+        method: "POST",
+        body,
+        signal,
+        cache: "no-store",
+    });
+    if (!response.ok) {
+        throw new Error("Website call request failed");
+    }
+    return response.json();
+}
+
+function release(stream) {
+    stream?.getTracks().forEach((track) => track.stop());
+}
+
+export class GuestPhone {
+    constructor(audio, update) {
+        this.audio = audio;
+        this.update = update;
+        this.abort = new AbortController();
+    }
+
+    async start(loadSDK) {
+        if (currentPhone) {
+            this.update("occupied");
+            return;
+        }
+        currentPhone = this;
+        this.update("microphone");
+        if (!window.isSecureContext || !window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) {
+            this.stop("unsupported");
+            return;
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (this.finished) {
+                release(stream);
+                return;
+            }
+            this.stream = stream;
+        } catch {
+            this.stop("denied");
+            return;
+        }
+        this.update("connecting");
+        this.timeout = setTimeout(() => this.stop("no-answer"), 45000);
+        try {
+            await loadSDK();
+            if (this.finished) {
+                return;
+            }
+            const result = await post("session", null, this.abort.signal);
+            if (this.finished) {
+                return;
+            }
+            if (!result.token || !result.ticket) {
+                this.stop(result.error === "rate" ? "rate" : "failed");
+                return;
+            }
+            this.ticket = result.ticket;
+            const client = new window.TelnyxWebRTC.TelnyxRTC({
+                login_token: result.token,
+                hangupOnBeforeUnload: false,
+            });
+            this.client = client;
+            client.remoteElement = this.audio;
+            client.on("telnyx.ready", () => this.invite());
+            client.on("telnyx.error", (event) => {
+                if ((event.error || event).fatal !== false) {
+                    this.stop("failed");
+                }
+            });
+            client.on("telnyx.notification", (event) => {
+                if (event.type === "callUpdate" && !this.finished) {
+                    this.onCall(event.call);
+                }
+            });
+            await client.connect();
+        } catch {
+            this.stop("failed");
+        }
+    }
+
+    async invite() {
+        if (this.requested || this.finished) {
+            return;
+        }
+        this.requested = true;
+        try {
+            const result = await post("invite", this.ticket, this.abort.signal);
+            if (this.finished) {
+                return;
+            }
+            if (!result.invite) {
+                this.stop("failed");
+                return;
+            }
+            this.nonce = result.invite;
+            if (this.pending) {
+                this.onCall(this.pending);
+            }
+        } catch {
+            this.stop("failed");
+        }
+    }
+
+    onCall(call) {
+        if (call.state === "ringing" && call.direction === "inbound" && !this.call) {
+            const headers = (call.options.customHeaders || []).filter(
+                (header) => header.name?.toLowerCase() === "x-connect-website"
+            );
+            if (!this.requested || headers.length !== 1 || (this.pending && this.pending !== call)) {
+                call.hangup();
+                return;
+            }
+            // The SIP invitation can beat the HTTP response that confirms it.
+            if (!this.nonce) {
+                this.pending = call;
+                return;
+            }
+            this.pending = null;
+            if (headers[0].value !== this.nonce) {
+                call.hangup();
+                return;
+            }
+            this.call = call;
+            call.options.localStream = this.stream;
+            call.options.remoteElement = this.audio;
+            call.answer().catch(() => this.stop("failed"));
+            return;
+        }
+        if (call !== this.call) {
+            if (call.state === "ringing" && call.direction === "inbound") {
+                call.hangup();
+            }
+            return;
+        }
+        if (call.state === "active" && !this.connected) {
+            this.connected = true;
+            clearTimeout(this.timeout);
+            this.update("connected");
+            this.checkState();
+        }
+        if (["hangup", "destroy", "purge"].includes(call.state)) {
+            const reason = call.causeCode === 17 ? "busy" : "no-answer";
+            this.stop(this.outcome || (this.connected ? "ended" : reason));
+        }
+    }
+
+    async checkState() {
+        // The guest leg can be active while the company still has the call on hold.
+        try {
+            const { state } = await post("state", this.ticket, this.abort.signal);
+            if (this.finished) {
+                return;
+            }
+            if (state === "active") {
+                this.update("active");
+                return;
+            }
+            if (state === "waiting") {
+                this.update("waiting");
+            }
+            this.outcome = ["busy", "no-answer", "failed"].includes(state) ? state : null;
+        } catch {
+            // Voice and DTMF remain usable through a temporary HTTP failure.
+        }
+        if (!this.finished) {
+            this.poll = setTimeout(() => this.checkState(), 2000);
+        }
+    }
+
+    mute(muted) {
+        if (muted) {
+            this.call.muteAudio();
+        } else {
+            this.call.unmuteAudio();
+        }
+    }
+
+    stop(reason = "ended") {
+        if (this.finished) {
+            return;
+        }
+        this.finished = true;
+        this.abort.abort();
+        clearTimeout(this.timeout);
+        clearTimeout(this.poll);
+        if (currentPhone === this) {
+            currentPhone = null;
+        }
+        const call = this.call || this.pending;
+        if (call && !["hangup", "destroy", "purge"].includes(call.state)) {
+            Promise.resolve(call.hangup()).catch(() => {});
+        }
+        release(this.stream);
+        if (call?.localStream !== this.stream) {
+            release(call?.localStream);
+        }
+        this.audio.srcObject = null;
+        Promise.resolve(this.client?.disconnect()).catch(() => {});
+        this.update(reason);
+    }
+}

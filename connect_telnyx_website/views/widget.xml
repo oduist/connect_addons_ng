@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="website_call_button" inherit_id="website.layout" name="Telnyx website call button">
+        <xpath expr="//div[@id='wrapwrap']" position="inside">
+            <t t-set="call_number" t-value="website and website._telnyx_route()"/>
+            <div t-if="call_number" id="o_telnyx_website_call" class="o_not_editable"
+                 t-att-data-number="call_number.phone_number"
+                 t-att-data-team="website.telnyx_call_team or website.name"
+                 t-att-data-label="website.telnyx_call_label"
+                 t-att-data-color="website.telnyx_call_color"
+                 t-att-data-position="website.telnyx_call_position">
+                <owl-component t-if="website.telnyx_call_position != 'inline'"
+                               name="connect_telnyx_website.CallWidget"/>
+            </div>
+        </xpath>
+    </template>
+
+    <template id="s_telnyx_call" name="Call Us">
+        <section class="s_telnyx_call pt32 pb32">
+            <div class="container">
+                <owl-component name="connect_telnyx_website.CallWidget" props='{"inline":true}'/>
+            </div>
+        </section>
+    </template>
+
+    <template id="snippets" inherit_id="website.snippets" name="Telnyx website blocks">
+        <xpath expr="//snippets[@id='snippet_structure']" position="inside">
+            <t t-snippet="connect_telnyx_website.s_telnyx_call" string="Call Us" group="contact_and_forms"
+               t-thumbnail="/connect_telnyx_website/static/description/icon.png">
+                <keywords>phone, telnyx, voice, support, call, microphone</keywords>
+            </t>
+        </xpath>
+    </template>
+</odoo>

@@ -255,6 +255,9 @@ connect.freeswitch.number gains (ADR-037): schedule_enabled, schedule_id
 (→ connect.schedule), closed_* after-hours destination fields,
 schedule_prompt_language. connect_freeswitch_website (separate module,
 depends website) adds the public snippets/endpoints on top.
+The optional connect_telnyx_website bridge adds guest browser calls to
+company-owned Telnyx numbers (ADR-105). Website dependencies belong to
+these two bridges.
 ```
 
 ### Asterisk models (`connect_asterisk`)

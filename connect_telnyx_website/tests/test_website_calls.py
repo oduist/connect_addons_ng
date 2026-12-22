@@ -1,0 +1,197 @@
+import base64
+from datetime import timedelta
+import time
+from unittest.mock import patch
+from urllib.parse import urlencode
+from xml.etree import ElementTree as ET
+
+from nacl.signing import SigningKey
+
+from odoo import fields
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import HttpCase, new_test_user, tagged
+
+from odoo.addons.connect_telnyx.tests.common import TelnyxTestCommon
+
+from ..models.session import VISITOR
+
+
+PHONE = '+12025550129'
+ACCOUNT = 'guest-account'
+CONNECTION = '451230000'
+TICKET = 'c' * 48
+GUEST = 'sip:guest-A@sip.telnyx.com'
+
+
+def configure(env, public_key):
+    settings = env['connect.settings'].sudo()
+    settings.set_param('telnyx_auto_sync', False)
+    settings.set_param('telnyx_api_key', 'website-test-key')
+    settings.set_param('telnyx_public_key', public_key)
+    settings.set_param('telnyx_account_sid', ACCOUNT)
+    settings.set_param('telnyx_verify_requests', True)
+    settings.set_param('telnyx_website_connection', CONNECTION)
+    config = env['ir.config_parameter'].sudo()
+    config.set_param('connect.api_url', 'https://odoo.example.test/')
+    config.set_param('connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
+    numbers = env['connect.telnyx.number'].sudo()
+    app = numbers.get_number_app(create_if_missing=False)
+    if not app:
+        app = numbers.with_context(install_mode=True).get_number_app()
+    app.sid = '987654321'
+    site = env.ref('website.default_website')
+    numbers.with_context(active_test=False).search([('website_ids', 'in', site.ids)]).write({
+        'website_ids': [(3, site.id)]})
+    flow = env['connect.telnyx.callflow'].create({'name': 'Visitors'})
+    number = numbers.create({
+        'phone_number': PHONE, 'sid': 'did-visitor', 'destination': 'callflow',
+        'callflow': flow.id, 'routing_company_id': site.company_id.id, 'website_ids': [(4, site.id)]})
+    return settings, site, number
+
+
+@tagged('post_install', '-at_install')
+class TestWebsiteCalls(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.settings, cls.site, cls.number = configure(cls.env, base64.b64encode(b'a' * 32).decode())
+        cls.sessions = cls.env['connect.telnyx.website.session']
+        cls.guest = cls.sessions._reserve(cls.site, cls.number, 'browser', 'address', TICKET)
+        cls.employee = new_test_user(cls.env, login='visitor_operator', groups='base.group_user,connect.group_user')
+
+    def test_company_publication_and_access(self):
+        self.assertEqual(self.site._telnyx_route(), self.number)
+        for user in [self.employee, self.env.ref('base.public_user')]:
+            with self.assertRaises(AccessError):
+                self.guest.with_user(user).read(['ticket'])
+            with self.assertRaises(AccessError):
+                self.number.with_user(user).write({'website_ids': [(5, 0, 0)]})
+        with self.assertRaises(AccessError):
+            self.settings.search([], limit=1).with_user(self.employee).action_setup_website_calls()
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.number.copy({'phone_number': '+12025550128', 'website_ids': [(4, self.site.id)]})
+        other = self.env['res.company'].create({'name': 'Other website company'})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.number.routing_company_id = other
+        self.number.action_pause_inbound()
+        self.assertFalse(self.site._telnyx_route())
+
+    def test_isolation_and_throttle(self):
+        self.assertNotEqual(self.guest.ticket, TICKET)
+        self.assertFalse(self.sessions._reserve(self.site, self.number, 'browser', 'other', 'd' * 48))
+        self.assertFalse(self.sessions._find(self.site, 'different', TICKET))
+        self.assertEqual(self.sessions._find(self.site, 'browser', TICKET), self.guest)
+        other = self.env['website'].create({'name': 'Second site'})
+        self.assertFalse(other._telnyx_route())
+        self.assertFalse(self.sessions._find(other, 'browser', TICKET))
+        for index in range(7):
+            self.assertTrue(self.sessions._reserve(self.site, self.number, str(index), 'address', str(index)))
+        self.assertFalse(self.sessions._reserve(self.site, self.number, 'another', 'address', 'other'))
+
+    def test_fail_closed_before_provisioning(self):
+        safe = {'id': CONNECTION, 'active': True, 'sip_uri_calling_preference': 'unrestricted',
+                'outbound': {'call_parking_enabled': True}}
+        for changes in [{'active': False}, {'id': '123'}, {'outbound': {}},
+                        {'webhook_event_url': 'https://example.test'},
+                        {'outbound': {'call_parking_enabled': True, 'outbound_voice_profile_id': '1'}}]:
+            with patch.object(type(self.settings), '_telnyx_api_request',
+                              return_value={'data': dict(safe, **changes)}) as api:
+                with self.assertRaises(UserError):
+                    self.guest._issue()
+                api.assert_called_once_with('GET', 'credential_connections/' + CONNECTION, timeout=5)
+
+    def test_single_use_and_fixed_destination(self):
+        self.guest.write({'connection': CONNECTION, 'sip_username': 'guest-A'})
+        with patch.object(type(self.settings), '_telnyx_api_request', return_value={'sid': 'v3:guest'}) as api:
+            result = self.guest._invite()
+            self.assertEqual(self.guest._invite(), {'error': 'expired'})
+            api.assert_called_once()
+            payload = api.call_args.kwargs['payload']
+            self.assertEqual(payload['From'], PHONE)
+            self.assertEqual(payload['To'], GUEST + '?X-Connect-Website=' + result['invite'])
+            self.assertEqual(payload['Url'], 'https://odoo.example.test/telnyx/webhook/website/voice')
+            self.assertEqual(self.guest.sid, 'v3:guest')
+
+    def test_stale_route_and_timeouts(self):
+        self.guest.write({'connection': CONNECTION, 'sip_username': 'guest-A'})
+        with patch.object(type(self.settings), '_telnyx_api_request') as api:
+            with patch.object(fields.Datetime, 'now', return_value=self.guest.create_date + timedelta(seconds=95)):
+                self.assertEqual(self.guest._invite(), {'error': 'expired'})
+            self.number.website_ids = False
+            self.assertEqual(self.guest._invite(), {'error': 'expired'})
+            api.assert_not_called()
+
+
+@tagged('post_install', '-at_install')
+class TestWebsiteCallHTTP(HttpCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.key = SigningKey.generate()
+        cls.settings, cls.site, cls.number = configure(cls.env, base64.b64encode(bytes(cls.key.verify_key)).decode())
+        cls.guest = cls.env['connect.telnyx.website.session']._reserve(
+            cls.site, cls.number, 'browser', 'address', TICKET)
+        cls.guest.write({'connection': CONNECTION, 'sip_username': 'guest-A', 'started': True, 'sid': 'v3:guest'})
+        cls.params = {'AccountSid': ACCOUNT, 'CallSid': cls.guest.sid, 'Direction': 'outbound-api',
+                      'CallStatus': 'in-progress', 'From': PHONE, 'To': GUEST}
+
+    def hook(self, kind, data, signed=True, extra=''):
+        body = (urlencode(data) + extra).encode()
+        headers = {'Content-Type': 'application/x-www-form-urlencoded'}
+        if signed:
+            stamp = str(int(time.time()))
+            signature = self.key.sign(stamp.encode() + b'|' + body).signature
+            headers.update({'telnyx-timestamp': stamp, 'telnyx-signature-ed25519': base64.b64encode(signature).decode()})
+        result = self.url_open('/telnyx/webhook/website/' + kind, data=body, headers=headers)
+        self.assertEqual(result.status_code, 200)
+        return result.text
+
+    def test_unsigned_mismatched_and_replayed_forms(self):
+        self.assertIn('Hangup', self.hook('voice', self.params, signed=False))
+        self.assertIn('Hangup', self.hook('voice', self.params, extra='&From=123'))
+        for key in ('AccountSid', 'CallSid', 'From', 'To', 'Direction', 'ParentCallSid'):
+            self.assertIn('Hangup', self.hook('voice', dict(self.params, **{key: 'wrong'})))
+        self.env.invalidate_all()
+        self.assertFalse(self.guest.call_id)
+        self.hook('status', self.params)
+        self.hook('voice', self.params)
+        self.assertIn('Hangup', self.hook('voice', self.params))
+        self.env.invalidate_all()
+        call = self.guest.call_id
+        self.assertTrue(self.guest.routed)
+        self.assertEqual((call.caller, call.called, call.direction), (VISITOR, PHONE, 'incoming'))
+        self.assertEqual(call.routing_company_id, self.site.company_id)
+        self.assertEqual(call.telnyx_website_id, self.site)
+        self.assertFalse(call.partner)
+        self.assertEqual(len(call.channels), 1)
+        self.number.website_ids = False
+        end = dict(self.params, CallStatus='completed', CallDuration='23')
+        self.hook('status', end)
+        self.hook('status', end)
+        self.env.invalidate_all()
+        self.assertEqual((call.status, call.duration), ('completed', 23))
+        self.assertEqual(self.env['connect.call'].search([('telnyx_call_sid', '=', 'v3:guest')]), call)
+        with self.assertRaises(UserError):
+            call.redial()
+
+    def test_queue_and_device_identity(self):
+        employee = self.env['connect.user'].with_context(no_telnyx_create=True).create({
+            'user': new_test_user(self.env, login='website_call_agent').id,
+            'telnyx_domain': self.env['connect.telnyx.domain'].with_context(no_telnyx_create=True).create({
+                'friendly_name': 'Website test agent', 'subdomain': 'web-guest',
+                'sid': 'worker-connection', 'application': self.number.get_number_app().id}).id,
+            'telnyx_client_enabled': True, 'telnyx_client_username': 'employee-test'})
+        group = self.env['connect.telnyx.ring_group'].create({
+            'name': 'Visitors', 'members': [(0, 0, {'employee': employee.id})]})
+        queue = self.env['connect.telnyx.queue'].create({'name': 'Web', 'ring_group': group.id})
+        self.number.write({'destination': 'queue', 'queue': queue.id})
+        with patch.object(type(employee), '_telnyx_registration_status', return_value={'registered': True}):
+            xml = ET.fromstring(self.hook('voice', self.params))
+        dial = xml.find('Dial')
+        self.assertIsNotNone(dial)
+        self.assertEqual(dial.get('callerId'), PHONE)
+        self.assertEqual(dial.get('fromDisplayName'), VISITOR)
+        self.assertIn('X-From=Website%20visitor', dial.find('Sip').text)
+        self.env.invalidate_all()
+        self.assertEqual(self.guest.call_id.telnyx_queue_id, queue)
+        self.assertEqual(self.guest._state(), {'state': 'waiting'})

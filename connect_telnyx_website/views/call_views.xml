@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="call_website_source" model="ir.ui.view">
+        <field name="name">connect.call.website.source</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_form"/>
+        <field name="arch" type="xml">
+            <field name="caller" position="attributes">
+                <attribute name="invisible" add="telnyx_website_id" separator=" or "/>
+            </field>
+            <field name="caller" position="after">
+                <field name="caller" id="website_caller" invisible="not telnyx_website_id"/>
+                <field name="telnyx_website_id" invisible="not telnyx_website_id" options="{'no_open': True}"/>
+            </field>
+        </field>
+    </record>
+    <record id="call_website_list" model="ir.ui.view">
+        <field name="name">connect.call.website.list</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="connect.view_connect_call_tree"/>
+        <field name="arch" type="xml">
+            <field name="called" position="after">
+                <field name="telnyx_website_id" optional="hide"/>
+            </field>
+        </field>
+    </record>
+</odoo>
