@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Asterisk',
-    'version': '18.0.2.1.3',
+    'version': '18.0.2.1.4',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Asterisk integration for Oduist Connect',
@@ -22,8 +22,12 @@
             'connect_asterisk/static/src/lib/jssip.min.js',
             'connect_asterisk/static/src/js/utils.js',
             'connect_asterisk/static/src/components/*/*',
+            ('remove', 'connect_asterisk/static/src/components/phone/phone.dark.scss'),
             'connect_asterisk/static/src/js/core.js',
             'connect_asterisk/static/src/widgets/phone_field/*',
+        ],
+        'web.assets_web_dark': [
+            'connect_asterisk/static/src/components/phone/phone.dark.scss',
         ],
     },
     'post_init_hook': 'post_init_hook',

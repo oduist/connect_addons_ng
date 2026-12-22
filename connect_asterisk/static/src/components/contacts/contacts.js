@@ -1,5 +1,6 @@
 /** @odoo-module **/
 
+import {_t} from "@web/core/l10n/translation"
 import {useService} from "@web/core/utils/hooks"
 import {setFocus} from "@connect_asterisk/js/utils"
 import {Component, useState, useRef, onWillStart} from "@odoo/owl"
@@ -98,18 +99,22 @@ export class Contacts extends Component {
             } else {
                 phoneNumber = this.state.users[0].exten_number
             }
-        } else {
+        } else if (!this.state.partners.length && !this.state.users.length && /^\+?[0-9*#]+$/.test(this.searchQuery)) {
             phoneNumber = this.searchQuery
         }
 
+        this._onClickContact(phoneNumber)
+    }
+
+    get actionLabel() {
+        return this.isForward ? _t('Forward') : _t('Call')
+    }
+
+    _onClickContact(phoneNumber) {
         if (!phoneNumber) return
-        if (this.isTransfer) {
-            this._onClickMakeTransfer(phoneNumber)
-        } else if (this.isContact) {
-            this._onClickMakeCall(phoneNumber)
-        } else if (this.isForward) {
-            this._onClickMakeForward(phoneNumber)
-        }
+        if (this.isForward) this._onClickMakeForward(phoneNumber)
+        else if (this.isTransfer) this._onClickMakeTransfer(phoneNumber)
+        else this._onClickMakeCall(phoneNumber)
     }
 
     searchPartner() {
