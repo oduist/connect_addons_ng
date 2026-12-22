@@ -35,8 +35,9 @@ Open **Website → Configuration → Websites**, select the site and open
 **Call Button**. Set a department name, button label, color and corner.
 Choose **Page block only** to show the card only where you add it.
 
-In the website editor, drag **Contact & Forms → Call Us** onto a page.
-The editor shows a preview. Save and leave edit mode to test the microphone.
+In the website editor, choose **Contact & Forms → Call Us** and place the
+block on a page. The preview disables the call button and the phone link.
+Save and leave edit mode to test the microphone.
 The card uses the site's logo. Translate its label and department with the
 website's language tools.
 

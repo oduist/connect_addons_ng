@@ -234,6 +234,30 @@ class TestWebsiteCallHTTP(HttpCase):
         with self.assertRaises(UserError):
             call.redial()
 
+    def test_signed_call_requires_verification_and_live_route(self):
+        self.settings.set_param('telnyx_verify_requests', False)
+        self.assertIn('Hangup', self.hook('voice', self.params))
+        self.settings.set_param('telnyx_verify_requests', True)
+        self.number.action_pause_inbound()
+        self.assertIn('Hangup', self.hook('voice', self.params))
+        self.env.invalidate_all()
+        self.assertFalse(self.guest.call_id)
+        self.assertFalse(self.guest.routed)
+
+    def test_website_call_uses_the_numbers_closed_route(self):
+        schedule = self.env['connect.schedule'].create({
+            'name': 'Reception', 'calendar_id': self.site.company_id.resource_calendar_id.id,
+        })
+        self.number.write({'schedule_id': schedule.id, 'closed_message': 'Reception is closed.'})
+        with patch.object(type(schedule), 'get_status', return_value={'available': False}):
+            xml = ET.fromstring(self.hook('voice', self.params))
+        self.assertIn('Reception is closed.', ''.join(xml.itertext()))
+        self.assertIsNotNone(xml.find('Hangup'))
+        self.assertIsNone(xml.find('Dial'))
+        self.env.invalidate_all()
+        self.assertEqual(self.guest.call_id.telnyx_hours_state, 'closed')
+        self.assertEqual(self.guest.call_id.telnyx_hours_point, 'number')
+
     def test_queue_and_device_identity(self):
         employee = self.env['connect.user'].with_context(no_telnyx_create=True).create({
             'user': new_test_user(self.env, login='website_call_agent').id,

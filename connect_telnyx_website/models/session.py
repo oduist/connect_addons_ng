@@ -61,7 +61,9 @@ class GuestSession(models.Model):
         for guest in batch:
             if monotonic() > deadline:
                 break
-            if not GUEST_ID.fullmatch(guest.credential_id):
+            if (not GUEST_ID.fullmatch(guest.credential_id)
+                    or any(leg.sid == guest.sid and leg.status not in CALL_END_STATUSES
+                           for leg in guest.call_id.channels)):
                 continue
             path = 'telephony_credentials/' + guest.credential_id
             try:

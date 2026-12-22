@@ -15,14 +15,15 @@ creates a dedicated credential connection.
 - Website designers control `telnyx_call_label`, `telnyx_call_team`,
   `telnyx_call_color` and `telnyx_call_position`. The layout and the
   `s_telnyx_call` snippet mount the same Owl component. Edit mode previews
-  the controls. The Telnyx SDK loads on demand after microphone permission.
+  the controls. Odoo removes the static picker preview when adding the
+  block. The Telnyx SDK loads on demand after microphone permission.
 - `connect.telnyx.website.session` is restricted to Connect Admin in active
   companies. The daily vacuum clears sessions older than a day. It stores
   keyed digests for the ticket, browser and IP address, the ephemeral SIP
   username and credential ID, the route snapshot, carrier SID and call link.
   Login tokens and SIP passwords stay out of the model. A two-minute cron
   matches the remote ID, guest name, connection and username before deleting
-  an expired credential. It skips unbound databases.
+  an expired credential. It skips unbound databases and live calls.
 
 ## HTTP and voice
 

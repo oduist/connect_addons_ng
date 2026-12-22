@@ -19,6 +19,19 @@
     <template id="s_telnyx_call" name="Call Us">
         <section class="s_telnyx_call pt32 pb32">
             <div class="container">
+                <!-- The snippet picker does not start Owl. Odoo removes this preview on drop. -->
+                <div class="s_dialog_preview o_tnx_call is-inline" aria-hidden="true">
+                    <div class="o_tnx_panel">
+                        <div class="o_tnx_identity">
+                            <i class="fa fa-headphones" aria-hidden="true"/>
+                            <strong>Call us</strong>
+                        </div>
+                        <div class="o_tnx_status">Use your microphone to talk with us.</div>
+                        <button class="o_tnx_start" type="button" tabindex="-1">
+                            <i class="fa fa-phone" aria-hidden="true"/>Start call
+                        </button>
+                    </div>
+                </div>
                 <owl-component name="connect_telnyx_website.CallWidget" props='{"inline":true}'/>
             </div>
         </section>

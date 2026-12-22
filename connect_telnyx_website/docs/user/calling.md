@@ -9,6 +9,10 @@ Keep the page open during the call. Use **Mute** to turn off your microphone,
 Minimize the floating card to continue reading. Its timer reopens the call.
 Leaving the page ends the call.
 
+You can also use your keyboard. With the card focused, type digits,
+`*` or `#` for the voice menu. **Escape** closes the keypad first,
+then minimizes the floating card without ending the conversation.
+
 If the microphone is blocked, allow it in the browser's site settings and try
 again. **Dial by phone** opens the same number in your device's dialer.
 When the team is busy or no one answers, use **Try again**. If the

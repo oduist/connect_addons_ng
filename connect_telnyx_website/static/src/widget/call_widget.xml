@@ -48,14 +48,14 @@
                     </div>
                 </t>
                 <t t-else="">
-                    <button type="button" class="o_tnx_start" t-on-click="start"
-                            t-att-disabled="preview || state.phase === 'unsupported'">
+                    <button t-if="state.phase !== 'unsupported'" type="button" class="o_tnx_start"
+                            t-on-click="start" t-att-disabled="preview">
                         <i class="fa fa-phone" aria-hidden="true"/>
                         <t t-if="state.phase === 'idle'">Start call</t>
                         <t t-elif="state.phase === 'ended'">Call again</t>
                         <t t-else="">Try again</t>
                     </button>
-                    <a t-if="config" class="o_tnx_number" t-att-href="preview ? null : 'tel:' + config.number">
+                    <a t-if="config" class="o_tnx_number" t-att="preview ? {} : {href: 'tel:' + config.number}">
                         <span>Dial by phone</span>
                         <bdi dir="ltr" t-esc="config.number"/>
                     </a>

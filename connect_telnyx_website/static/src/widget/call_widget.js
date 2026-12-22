@@ -1,6 +1,8 @@
 /** @odoo-module **/
 
-import { Component, onWillUnmount, useExternalListener, useRef, useState } from "@odoo/owl";
+import {
+    Component, onPatched, onWillPatch, onWillUnmount, useExternalListener, useRef, useState,
+} from "@odoo/owl";
 import { loadJS } from "@web/core/assets";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
@@ -30,6 +32,16 @@ export class CallWidget extends Component {
             elapsed: "00:00", digits: "",
         });
         this.keys = [..."123456789*0#"];
+        onWillPatch(() => {
+            this.hadFocus = this.panel.el?.contains(document.activeElement);
+        });
+        onPatched(() => {
+            // The launcher, start and end buttons are replaced as the call changes.
+            if (this.focusNext || (this.hadFocus && document.activeElement === document.body)) {
+                (this.state.open ? this.panel : this.button).el?.focus({ preventScroll: true });
+                this.focusNext = false;
+            }
+        });
         useExternalListener(window, "pagehide", () => this.phone?.stop());
         onWillUnmount(() => this.phone?.stop());
     }
@@ -78,8 +90,8 @@ export class CallWidget extends Component {
     }
 
     toggle() {
+        this.focusNext = true;
         this.state.open = !this.state.open;
-        requestAnimationFrame(() => (this.state.open ? this.panel : this.button).el?.focus());
     }
 
     start() {

@@ -131,6 +131,7 @@ msgstr "Звонок с сайта"
 #. module: connect_telnyx_website
 #. odoo-javascript
 #: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.s_telnyx_call
 #: model_terms:ir.ui.view,arch_db:connect_telnyx_website.website_call_appearance
 msgid "Call us"
 msgstr "Позвонить нам"
@@ -399,6 +400,7 @@ msgstr "Имя пользователя SIP"
 #. module: connect_telnyx_website
 #. odoo-javascript
 #: code:addons/connect_telnyx_website/static/src/widget/call_widget.xml:0
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.s_telnyx_call
 msgid "Start call"
 msgstr "Начать звонок"
 
@@ -476,6 +478,7 @@ msgstr "Используйте отдельное активное подклю�
 #. module: connect_telnyx_website
 #. odoo-javascript
 #: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
+#: model_terms:ir.ui.view,arch_db:connect_telnyx_website.s_telnyx_call
 msgid "Use your microphone to talk with us."
 msgstr "Чтобы поговорить с нами, нужен микрофон."
 
