@@ -23,8 +23,12 @@ class TestCatalog(TransactionCase):
             self.registry.enter_test_mode(self.env.cr)
             self.addCleanup(self.registry.leave_test_mode)
         self.settings = self.env['connect.settings'].sudo()._elevenlabs_settings()
-        self.settings.write({'elevenlabs_enabled': True, 'elevenlabs_api_key': secrets.token_hex(12),
-                             'elevenlabs_workspace': False})
+        # Exercise the unconfigured paths on upgrades of configured companies too.
+        self.settings.write({
+            'elevenlabs_enabled': True, 'elevenlabs_api_key': secrets.token_hex(12),
+            'elevenlabs_workspace': False, 'elevenlabs_reception_workspace': False,
+            'elevenlabs_reseller_enabled': False,
+        })
         self.client = Mock()
         factory = patch.object(type(self.settings), '_elevenlabs_api', return_value=self.client)
         factory.start()
