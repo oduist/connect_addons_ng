@@ -39,8 +39,12 @@ class ElevenlabsVoice(models.Model):
 
     @api.model
     def get_voices(self):
-        client = self.env['connect.settings']._elevenlabs_api()
-        known = {v.voice_id: v for v in self.search([])}
+        settings = self.env['connect.settings']
+        settings._check_elevenlabs_admin()
+        client = settings._elevenlabs_api()
+        # The voice catalog is read-only even for administrators. Elevate
+        # only provider-derived values, after checking the import permission.
+        known = {v.voice_id: v for v in self.sudo().search([])}
         seen = set()
         new = []
         for voice in client.pages('get_user_voices_v2', 'voices', query={'page_size': 100},
@@ -63,5 +67,5 @@ class ElevenlabsVoice(models.Model):
                 new.append(dict(vals, voice_id=uid))
         self.create(new)
         if seen:
-            self.search([('voice_id', 'not in', list(seen)), ('available', '=', True)]).write({'available': False})
+            self.sudo().search([('voice_id', 'not in', list(seen)), ('available', '=', True)]).write({'available': False})
         return len(seen)

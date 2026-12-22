@@ -164,3 +164,22 @@ class TestAgentSync(TransactionCase):
         rec.elevenlabs_memory_days = 60
         rec.elevenlabs_apply_memory_policy()
         self.client.request.assert_called_with('update_settings_route', body={'user_memory': {'retention_days': 60}})
+
+    def test_import_voices_twice_with_real_admin_acl(self):
+        admin = new_test_user(self.env, login='el_voice_admin', groups='connect.group_admin')
+        voices = self.env['connect.elevenlabs_voice'].with_user(admin)
+        self.client.pages.return_value = [{'voice_id': 'qa_voice_1', 'name': 'First'},
+                                          {'voice_id': 'qa_voice_2', 'name': 'Second'}]
+        self.assertEqual(voices.get_voices(), 2)
+        linked = voices.search([('voice_id', '=', 'qa_voice_1')])
+        self.assertEqual(voices.get_voices(), 2)
+        self.assertEqual(voices.search([('voice_id', '=', 'qa_voice_1')]), linked)
+        self.client.pages.return_value = [{'voice_id': 'qa_voice_1', 'name': 'New name'}]
+        self.assertEqual(voices.get_voices(), 1)
+        self.assertEqual(linked.name, 'New name')
+        self.assertFalse(voices.search([('voice_id', '=', 'qa_voice_2')]).available)
+        with self.assertRaises(AccessError):
+            linked.write({'name': 'Manual override'})
+        reader = new_test_user(self.env, login='el_voice_reader', groups='connect.group_user')
+        with self.assertRaises(AccessError):
+            voices.with_user(reader).get_voices()
