@@ -728,3 +728,5 @@ terminal transfer or hangup. Prefix matching uses a literal numeric
 prefix with an optional leading plus. Media is revision-owned and
 the dialplan never accepts a supplied filename or application name.
 An application answer by itself does not count as an employee answer.
+Technical traces include the ReadExten, SayDigits, Wait and MusicOnHold
+application names with the same argument redaction as Playback.

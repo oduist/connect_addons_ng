@@ -57,6 +57,11 @@ After updating from an older image, restore the active publication from
 **Configuration History** to regenerate the dialplan with correlation tags.
 This keeps any unpublished edits out of the running configuration.
 
+For applications and voice menus, follow **ReadExten**, **Playback**,
+**SayDigits**, **Wait** and **MusicOnHold** in the dialplan trace.
+Only the action name, context and priority appear. Compare these with
+the application steps in the routing map.
+
 **Diagnostics → Call Quality** shows each media leg when Asterisk supplies
 RTP statistics. Inspect packet counts, inbound loss, loss reported by the
 other end, jitter and RTCP round-trip time in milliseconds. Use **Provider

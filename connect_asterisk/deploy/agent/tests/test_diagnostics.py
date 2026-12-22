@@ -80,6 +80,14 @@ def test_private_call_log_reduction(tmp_path):
     assert logs.read() == []
 
 
+def test_call_application_trace_contains_only_the_step_type():
+    from connect_asterisk_agent.trace import technical_event
+    for action in ['SayDigits', 'Wait', 'MusicOnHold', 'ReadExten']:
+        data = technical_event(dict(Event='Newexten', Application=action, Context='pbx',
+                                    AppData='SECRET', Priority='3', Extension='SECRET'))
+        assert data == dict(Event='Newexten', Application=action, Context='pbx', Priority='3')
+
+
 def test_trace_never_forwards_freeform_data():
     from connect_asterisk_agent.call_state import CallState
     client = MagicMock()

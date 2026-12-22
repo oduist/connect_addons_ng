@@ -11,7 +11,8 @@ import time
 LOG = logging.getLogger(__name__)
 APPS = {'Answer', 'Background', 'BackGround', 'ConfBridge', 'Dial', 'Echo', 'ExecIf',
         'Goto', 'GotoIf', 'Hangup', 'Park', 'Pickup', 'Playback', 'Queue', 'Read',
-        'Record', 'WaitExten', 'MixMonitor', 'StopMixMonitor'}
+        'ReadExten', 'SayDigits', 'Wait', 'MusicOnHold', 'Record', 'WaitExten',
+        'MixMonitor', 'StopMixMonitor'}
 VARIABLES = {'PBX_LOGID', 'PBX_SIPID', 'RTPAUDIOQOS', 'DIALSTATUS'}
 LOG_ENTRY = re.compile(rb'\] (NOTICE|WARNING|ERROR)\[\d+\]\[C-([0-9a-fA-F]{8})\]:? '
                        rb'([A-Za-z0-9_./-]{1,80}\.c)(?::(\d{1,8}))?[: ]')
