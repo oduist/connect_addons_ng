@@ -634,7 +634,9 @@ object per recording. Enqueue only new managed uploads with the feature
 enabled. Snapshot keep_local and expires_at at ingestion. The five-minute
 job locks ten due items with SKIP LOCKED, verifies an entire S3 GET
 against the source size and SHA-256, records any VersionId and releases
-the attachment only when requested. A failed transfer keeps the original
+the attachment only when requested. A failed verification discards the
+unverified upload while keeping the local attachment. The archive shows
+the linked call and local audio availability. A failed transfer keeps the original
 for retry. Expiry or removal of the recording deletes its verified object.
 Operators have no archive or connection ACL.
 

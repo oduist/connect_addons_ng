@@ -16,10 +16,12 @@
         <field name="model">connect.asterisk.archive</field>
         <field name="arch" type="xml">
             <list create="false" delete="false" edit="false">
-                <field name="recording_id"/>
+                <field name="call_id"/>
+                <field name="recording_id" optional="hide"/>
                 <field name="state" widget="badge" decoration-success="state == 'ready' and not error"
                        decoration-warning="error" decoration-muted="state == 'expired'"/>
                 <field name="size"/>
+                <field name="local_copy"/>
                 <field name="archived_at"/>
                 <field name="expires_at"/>
                 <field name="restored_at" optional="hide"/>
@@ -35,13 +37,14 @@
             <form create="false" delete="false" edit="false">
                 <header>
                     <button string="Restore audio to Odoo" name="action_restore" type="object" class="btn-primary"
-                            invisible="state != 'ready' or keep_local or restored_at or not recording_id"/>
+                            invisible="state != 'ready' or local_copy or not recording_id"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
                     <group>
                         <group>
-                            <field name="recording_id"/><field name="size"/><field name="keep_local"/>
+                            <field name="call_id"/><field name="recording_id"/><field name="size"/>
+                            <field name="local_copy"/><field name="keep_local"/>
                             <field name="error" invisible="not error"/>
                         </group>
                         <group>

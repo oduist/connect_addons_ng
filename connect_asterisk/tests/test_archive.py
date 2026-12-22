@@ -81,12 +81,14 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.client.corrupt = True
         self.items._process()
         self.assertEqual(item.state, 'failed')
+        self.assertFalse(self.client.objects)
         self.assertEqual(self.rec.recording_attachment, self.wav)
         self.assertTrue(item.retry_at)
         item.retry_at = False
         self.client.corrupt = False
         self.items._process()
         self.assertEqual(item.state, 'ready')
+        self.assertFalse(item.local_copy)
         self.assertFalse(self.rec.recording_attachment)
         self.assertEqual(item.version, 'v1')
         with self.assertRaises(ValidationError):
@@ -106,6 +108,7 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.assertFalse(self.rec.recording_attachment)
         self.client.corrupt = False
         item.action_restore()
+        self.assertTrue(item.local_copy)
         self.assertEqual(self.rec.recording_attachment, self.wav)
         self.assertTrue(item.restored_at)
         item.expires_at = fields.Datetime.now() - timedelta(seconds=1)

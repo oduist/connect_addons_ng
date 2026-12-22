@@ -186,6 +186,8 @@ class Archive(models.Model):
     _rec_name = 'recording_id'
 
     recording_id = fields.Many2one('connect.recording', ondelete='set null', index=True, readonly=True)
+    call_id = fields.Many2one(related='recording_id.call', string='Call')
+    local_copy = fields.Boolean(compute='_local_copy', string='Audio in Odoo')
     key = fields.Char(required=True, copy=False, readonly=True)
     version = fields.Char(readonly=True, copy=False)
     sha256 = fields.Char(readonly=True, copy=False)
@@ -215,6 +217,11 @@ class Archive(models.Model):
         self.create(dict(recording_id=recording.id, key=ROOT + uuid.uuid4().hex + '.wav',
                          keep_local=config.keep_local, expires_at=expires))
 
+    @api.depends('recording_id.recording_attachment')
+    def _local_copy(self):
+        for item in self:
+            item.local_copy = bool(item.recording_id.with_context(bin_size=True).recording_attachment)
+
     def _target(self):
         self.ensure_one()
         return _object(self.env.ref(CONFIG).bucket, self.key, self.version)
@@ -236,7 +243,7 @@ class Archive(models.Model):
 
     def _run(self):
         self.ensure_one()
-        rec = self.recording_id.with_context(bin_size=False)
+        rec = self.recording_id.with_context(bin_size=False).with_prefetch(self.recording_id.ids)
         config = self.env.ref(CONFIG)
         if self._due() or not rec:
             # Do not let an extended outage silently turn an unverified upload into data loss.
@@ -258,11 +265,18 @@ class Archive(models.Model):
         with config._client() as client:
             response = client.put_object(Bucket=config.bucket, Key=self.key, Body=content, ContentType='audio/wav')
             version = response.get('VersionId')
-            _read_back(client, _object(config.bucket, self.key, version), len(content), digest, None)
+            target = _object(config.bucket, self.key, version)
+            try:
+                _read_back(client, target, len(content), digest, None)
+            except Exception:
+                # Only discard our new upload. The original attachment is still authoritative.
+                client.delete_object(**target)
+                raise
         self.write(dict(version=version, sha256=digest, size=len(content), state='ready',
                         retry_at=False, error=False, archived_at=fields.Datetime.now()))
         if not self.keep_local:
             rec.write({'recording_attachment': False})
+        rec.invalidate_recordset(['recording_attachment'])
 
     @api.model
     def _process(self, limit=10):
@@ -293,6 +307,7 @@ class Archive(models.Model):
         if not rec or rec.source != 'asterisk' or rec.with_context(bin_size=True).recording_attachment:
             raise ValidationError('Choose an archived recording without a local copy.')
         rec.check_access('write')
+        self.env.cr.execute("SELECT id FROM connect_asterisk_archive WHERE id = %s FOR UPDATE", (self.id,))
         with tempfile.TemporaryFile() as output:
             self.sudo()._download(output)
             output.seek(0)

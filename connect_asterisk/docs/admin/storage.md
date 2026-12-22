@@ -29,7 +29,8 @@ uploads from the managed PBX only. Existing audio stays in Odoo.
    queues its verified archive object for removal.
 6. Enable **Archive new PBX recordings**. Save and place a test call.
    Check **Recording archive** after the next job or click **Process
-   pending items**. The job checks ten items every five minutes. It
+   pending items**. The archive shows the call and whether a local
+   copy is available. The job checks ten items every five minutes. It
    retries errors after fifteen minutes. If verification fails, the local
    attachment stays available. Investigate any upload still failing at
    expiry. Disabling storage pauses transfers and cleanup. Existing
