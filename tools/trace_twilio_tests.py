@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the Odoo tests with a passive SDK trace. Use a disposable database.
 
-Only the five symbolic parts consumed by check_twilio_coverage.py are emitted.
+Emit symbolic references, field names, HTTP status codes and the SDK version only.
 Never log URLs, resource identifiers, values, headers, arguments or response data.
 This script is not imported by the addon.
 """
@@ -28,7 +28,7 @@ def endpoints():
             spec, operation, method, host, path = row[3:8]
             parts = re.split(r'\{[^{}]+\}', path)
             pattern = re.compile('[^/]+'.join(map(re.escape, parts)))
-            index.setdefault((method, host), []).append((pattern, spec, operation))
+            index.setdefault((method, host), []).append((pattern, sum(map(len, parts)), spec, operation))
     return index
 
 
@@ -63,13 +63,22 @@ def locations(frame):
     return source, test
 
 
+def identifiers(mapping):
+    if not isinstance(mapping, dict):
+        return []
+    return sorted(key for key, value in mapping.items() if value is not None
+                  and re.fullmatch(r'[A-Za-z][A-Za-z0-9._-]{0,80}[<>]?', key))
+
+
 def main():
     if '--stop-after-init' not in sys.argv or not any(arg.split('=')[0] == '--test-tags' for arg in sys.argv):
         sys.exit('Run on a test database with --stop-after-init --test-tags /connect_twilio,/connect_twilio_crm')
     import odoo.cli
     from requests.sessions import Session
+    from twilio import __version__
     from twilio.base.client_base import ClientBase
 
+    print('TWILIO_SDK', __version__, flush=True)
     index = endpoints()
     original = ClientBase.request
     send = Session.send
@@ -82,20 +91,23 @@ def main():
 
     def trace(client, method, uri, *args, **kwargs):
         result = original(client, method, uri, *args, **kwargs)
-        if not isinstance(result.status_code, int) or not 200 <= result.status_code < 300:
+        if not isinstance(result.status_code, int) or not 200 <= result.status_code < 600:
             return result
         location = urlsplit(uri)
-        matches = [(spec, op) for pattern, spec, op in index.get((method, location.hostname), [])
-                   if pattern.fullmatch(location.path)]
-        if len(matches) > 1:
-            raise AssertionError('Ambiguous Twilio operation in baseline')
+        # A concrete Recording route must win over the generic {Type} alias.
+        matches = sorted(((length, spec, op) for pattern, length, spec, op
+                          in index.get((method, location.hostname), []) if pattern.fullmatch(location.path)),
+                         reverse=True)
+        if len(matches) > 1 and matches[0][0] == matches[1][0]:
+            print('TWILIO_AMBIGUOUS', flush=True)
+            return result
         if matches:
             source, test = locations(sys._getframe().f_back)
             if source and test:
-                data = kwargs.get('data')
-                fields = sorted(key for key, value in data.items() if value is not None
-                                and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', key)) if isinstance(data, dict) else []
-                print('TWILIO_TEST', json.dumps([*matches[0], source, test, fields]), flush=True)
+                fields = identifiers(kwargs.get('data'))
+                query = identifiers(kwargs.get('params'))
+                row = [*matches[0][1:], source, test, fields, query, result.status_code]
+                print('TWILIO_TEST', json.dumps(row), flush=True)
         return result
 
     ClientBase.request = trace
