@@ -15,6 +15,12 @@ sending again. An acknowledgment can be lost even after Twilio accepts the
 message. A warning means the outcome still needs checking. A fresh click
 on Send is a new request.
 
+For a **failed** or **undelivered** immediate text or template, use **Retry**
+once and check the new receipt. Tracking stays on when you retry a tracked
+SMS. A failed scheduled message needs a new time in the composer. For
+attachments, review and select the files again. Phone shortcuts are hidden
+on old-account and unconfirmed receipts.
+
 ## Replying and calling on WhatsApp
 
 Open the incoming message or use **WhatsApp Reply** in its discussion.

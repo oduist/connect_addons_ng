@@ -301,6 +301,12 @@ A concurrent call status may win the unique leg constraint. In that case
 merge business context after commit into the existing leg, keeping its
 status. Separate requests and process failures require manual reconciliation.
 
+On an explicit retry of a failed or undelivered Twilio receipt, check
+the sender and document, lock the original row, and set twilio_retried
+on creation of its replacement. Preserve SMS Feedback enrollment. Refuse
+a scheduled retry without a new choice of time. Hide phone shortcuts on
+unconfirmed, deleted, inaccessible and other-account Twilio cards.
+
 `connect.twilio.message.media` is admin-only. Unique slots and remote SIDs
 are scoped by message. A signed inbound webhook or explicit inventory check
 queues metadata for the minute job. Use a canonical API URL from identifiers,

@@ -66,6 +66,9 @@ class TestMessageEvents(TwilioTestCommon):
         self.assertEqual(request, self.client.messages.create.call_args.kwargs)
         self.assertEqual(self.client.messages.create.call_count, 2)
         self.assertEqual(msg.status, 'undelivered')
+        with self.assertRaisesRegex(ValidationError, 'was retried'):
+            msg.action_retry()
+        self.assertEqual(self.client.messages.create.call_count, 2)
         with self.assertRaises(ValidationError):
             self.sender.send_whatsapp(self.number, 'preview', content_sid=template.sid, content_variables='[]')
 

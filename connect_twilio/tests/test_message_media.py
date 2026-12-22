@@ -417,6 +417,50 @@ class TestMessageMedia(TwilioTestCommon):
         first.expires_at = fields.Datetime.now()
         self.assertFalse(first._fetch_allowed(token))
 
+    def test_retry_once_per_receipt_keeps_feedback_and_requires_the_sender(self):
+        msg = self._send(twilio_feedback=True)
+        msg.sudo()._apply_twilio_status('undelivered', '30003', 'unavailable')
+        with self.assertRaises(AccessError):
+            msg.with_user(self.bob).action_retry()
+        with self.assertRaises(AccessError):
+            msg.twilio_retried = True
+        self.api.fail_send = 'rejected'
+        with self.assertRaises(ValidationError):
+            msg.action_retry()
+        self.assertFalse(msg.twilio_retried)
+        self.api.fail_send = None
+        msg.action_retry()
+        self.assertTrue(msg.twilio_retried)
+        self.assertEqual(self.api.requests[0], self.api.requests[-1])
+        self.assertTrue(self.api.requests[-1][2]['ProvideFeedback'])
+        with self.assertRaisesRegex(ValidationError, 'was retried'):
+            msg.action_retry()
+        self.assertEqual(len(self.api.requests), 3)
+        new = self.messages.search([('account_sid', '=', self.account), ('id', '!=', msg.id)])
+        self.assertEqual(new.twilio_feedback, 'pending')
+        self.assertFalse(new.twilio_retried)
+        self.assertEqual(new.sender_user, self.alice)
+
+    def test_missing_retry_response_consumes_the_retry(self):
+        msg = self._send()
+        msg.sudo()._apply_twilio_status('failed', '30003', 'unavailable')
+        self.api.fail_send = 'timeout'
+        msg.action_retry()
+        with self.assertRaisesRegex(ValidationError, 'was retried'):
+            msg.action_retry()
+        self.assertEqual(len(self.api.requests), 2)
+        new = self.messages.search([('account_sid', '=', self.account), ('id', '!=', msg.id)])
+        self.assertEqual(new.status, 'unconfirmed')
+        self.assertFalse(new.message_sid)
+
+    def test_retry_never_sends_a_scheduled_message_immediately(self):
+        msg = self._send(twilio_send_at=fields.Datetime.now() + timedelta(days=1))
+        msg.sudo()._apply_twilio_status('failed', '30003', 'unavailable')
+        with self.assertRaisesRegex(ValidationError, 'choose a new time'):
+            msg.action_retry()
+        self.assertFalse(msg.twilio_retried)
+        self.assertEqual(len(self.api.requests), 1)
+
     def test_timeout_keeps_immediate_text_for_manual_receipt_matching(self):
         self.api.fail_send = 'timeout'
         with patch.object(type(self.settings), 'connect_notify') as notify:

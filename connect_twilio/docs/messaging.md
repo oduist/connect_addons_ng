@@ -21,8 +21,11 @@ Check the message card for the latest delivery status and any provider
 error. Queued means Twilio has accepted the request. A delivery receipt
 can arrive later. For **failed** or **undelivered** text or template messages,
 **Retry** starts a new send with the original account, sender, recipient and
-template variables. The original receipt stays in the ledger. An uncertain
-send should be checked in Twilio before you send another copy.
+template variables. For SMS, it also retains customer action tracking.
+The original receipt stays in the ledger and allows only one retry.
+If the new receipt also fails, inspect it before trying again. Recompose
+scheduled messages and attachments explicitly. Check an unconfirmed
+send in Twilio before you send another copy.
 
 ## WhatsApp
 

@@ -26,6 +26,7 @@ class ConnectMessage(models.Model):
     twilio_parent_external_user_id = fields.Char('Parent external user ID', readonly=True)
     twilio_call_request = fields.Boolean(readonly=True)
     twilio_identity_verified = fields.Boolean(readonly=True, copy=False)
+    twilio_retried = fields.Boolean('Retried', readonly=True, copy=False)
     twilio_wa_hidden = fields.Boolean('WhatsApp number hidden', compute='_compute_call_permission')
     twilio_call_permission = fields.Selection([
         ('unknown', 'Not requested'), ('accepted', 'Allowed'),
@@ -309,9 +310,21 @@ class ConnectMessage(models.Model):
             raise ValidationError('Check the message and its linked document before retrying.')
         if self.direction != 'outgoing' or (self.num_media and not self.twilio_content_sid):
             raise ValidationError('Only outgoing text and template messages can be retried here.')
+        if self.account_sid:
+            if not self.twilio_own_send:
+                raise AccessError('Only the sender or a Connect administrator can retry this message.')
+            if self.twilio_send_at:
+                raise ValidationError('Open a new composer and choose a new time for this scheduled message.')
+            # A second RPC must see the retry marker before it can submit.
+            # A concurrent update restarts the transaction in Odoo.
+            self._twilio_lock()
+            if self.twilio_retried:
+                raise ValidationError('This message was retried. Check the latest receipt before sending again.')
         self.env['connect.message'].send(
             recipient=self.to_number, body=self.body or '', res_id=self.res_id or None,
             res_model=self.res_model or None, outgoing_callerid=self.from_number,
             whatsapp=self.message_type == 'WhatsApp', content_sid=self.twilio_content_sid,
-            content_variables=self.twilio_content_variables)
+            content_variables=self.twilio_content_variables, twilio_feedback=bool(self.twilio_feedback))
+        if self.account_sid:
+            self.sudo().twilio_retried = True
         return True

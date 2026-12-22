@@ -14,6 +14,7 @@
                 <field name="twilio_can_access" invisible="1"/>
                 <field name="twilio_can_reply" invisible="1"/>
                 <field name="twilio_own_send" invisible="1"/>
+                <field name="twilio_retried" invisible="1"/>
                 <field name="twilio_deleted" invisible="not twilio_deleted"/>
                 <field name="twilio_redacted" invisible="not twilio_redacted"/>
                 <field name="twilio_send_at" invisible="not twilio_send_at"/>
@@ -30,15 +31,17 @@
             </xpath>
             <xpath expr="//field[@name='from_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
-                <attribute name="invisible">account_sid and message_type == 'WhatsApp'</attribute>
+                <attribute name="invisible">account_sid and (message_type == 'WhatsApp' or not twilio_can_access or status == 'unconfirmed')</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
-                <attribute name="invisible">account_sid and message_type == 'WhatsApp'</attribute>
+                <attribute name="invisible">account_sid and (message_type == 'WhatsApp' or not twilio_can_access or status == 'unconfirmed')</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="after">
-                <field name="from_number" readonly="1" invisible="not account_sid or message_type != 'WhatsApp'"/>
-                <field name="to_number" readonly="1" invisible="not account_sid or message_type != 'WhatsApp'"/>
+                <field name="from_number" readonly="1"
+                       invisible="not account_sid or (message_type != 'WhatsApp' and twilio_can_access and status != 'unconfirmed')"/>
+                <field name="to_number" readonly="1"
+                       invisible="not account_sid or (message_type != 'WhatsApp' and twilio_can_access and status != 'unconfirmed')"/>
             </xpath>
             <xpath expr="//field[@name='partner']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
@@ -95,16 +98,25 @@
                     This message is from another Twilio account. Local history and permitted files are still available.
                 </div>
                 <div class="alert alert-warning" role="status" invisible="not account_sid or status != 'unconfirmed'">
-                    The send is unconfirmed. Check Twilio with your administrator before sending again.
+                    Twilio has not confirmed this send. Check Twilio with your administrator before sending again.
+                </div>
+                <div class="alert alert-info" role="status" invisible="not account_sid or not twilio_retried">
+                    This message was retried. Check the new receipt for its delivery status.
+                </div>
+                <div class="alert alert-warning" role="status"
+                     invisible="not twilio_can_access or not twilio_send_at or status not in ['failed', 'undelivered']">
+                    This scheduled send failed. To send again, choose a new time in the composer.
                 </div>
             </xpath>
             <xpath expr="//sheet" position="inside">
                 <group invisible="not account_sid" groups="connect.group_admin" string="Twilio account">
                     <field name="twilio_can_match" invisible="1"/>
-                    <field name="twilio_candidate_sid" invisible="not twilio_can_match"/>
-                    <button name="action_twilio_match_send" type="object" string="Match existing send"
-                            invisible="not twilio_can_match"
-                            confirm="Link this receipt to the existing Twilio send without resending the message?"/>
+                    <label for="twilio_candidate_sid" invisible="not twilio_can_match"/>
+                    <div class="d-flex flex-wrap gap-2 align-items-center" invisible="not twilio_can_match">
+                        <field name="twilio_candidate_sid" class="mb-0 flex-grow-1" placeholder="SM… or MM…"/>
+                        <button name="action_twilio_match_send" type="object" string="Match existing send"
+                                confirm="Link this receipt to the existing Twilio send without resending the message?"/>
+                    </div>
                     <field name="twilio_unmatched" invisible="not twilio_unmatched"/>
                     <field name="twilio_received_at" invisible="not twilio_received_at"/>
                     <div class="d-flex flex-wrap gap-2" colspan="2" invisible="not twilio_can_access or not message_sid">
@@ -135,7 +147,7 @@
                 </group>
             </xpath>
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="invisible">(status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or direction != 'outgoing' or (num_media and not twilio_content_sid)))</attribute>
+                <attribute name="invisible">(status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or (num_media and not twilio_content_sid)))</attribute>
             </xpath>
         </field>
     </record>
