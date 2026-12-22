@@ -109,10 +109,11 @@ class TestTelnyxOrderStatus(OrderCase):
 
     def test_portal_rule_rechecked_after_approval(self):
         self.assertEqual(self.approve(), 'approved')
-        self.env['ir.rule'].create({
+        self.env['ir.access'].create({
+            'operation': 'crud',
             'name': 'Withdraw access to the selected order',
             'model_id': self.env['ir.model']._get_id('sale.order'),
-            'domain_force': "[('id', '!=', %s)] if user.id == %s else []" % (self.order.id, self.portal.id),
+            'domain': "[('id', '!=', %s)] if user.id == %s else []" % (self.order.id, self.portal.id),
         })
         self.assertFalse(self.own.has_access('read'))
         self.assertFalse(self.own._voice_panel())
