@@ -53,8 +53,8 @@ is a feature reference only. Keep the implementation independent.
 
 ## 2.6.0 • Call routing (P1)
 
-- [ ] Cascade inbound rules on no answer with per-rule timeout and greeting.
-- [ ] Allow extension dialing in IVR, multi-digit choices and configurable
+- [x] Cascade inbound rules on no answer with per-rule timeout and greeting.
+- [x] Allow extension dialing in IVR, multi-digit choices and configurable
   retries. Keep external destinations outside arbitrary caller input.
 - [ ] Forward to an employee's mobile through authorized outbound routes.
 - [ ] Configure pickup groups and transfer, pickup and parking codes.

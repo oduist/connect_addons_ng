@@ -72,17 +72,28 @@ on the same SIP or RTP ports needs a dedicated server.
    queue positions, select a hold track and set the interval in seconds.
    Zero disables announcements. The image includes English voice prompts.
 4. Upload 8 kHz, 16-bit mono PCM WAV files up to 10 MB in **Sound Files**.
-   Assign a greeting and keys to a voice menu. A second invalid entry or
-   timeout sends the call to **No answer**. A missing fallback ends the call.
+   Assign a greeting and keys to a voice menu. Keys accept 1–15 digits,
+   including leading zeros. **Allow listed employee extensions** lets
+   callers dial published employee numbers as well. If a key already
+   uses a listed number, both destinations must agree. Set **Menu attempts**
+   to 1–10 (default 2). Invalid input and timeouts consume one attempt each.
+   The last failure sends the caller to **No answer** or ends the call.
 5. Add a provider. Use a static IP peer or set
    login and password. Enable registration if your operator requires it.
    **Use login in SIP From** places the login in the From header and sends
    caller ID in P-Asserted-Identity. Clear it for a provider that expects
    the caller ID in From. See [SIP profiles](sip-profiles.md) for shared IPs, TLS, media and header selection.
-6. In **Call Routes**, order rules by priority. The first matching rule wins.
+6. In **Call Routes**, order rules by priority. Start with the first match.
    For incoming calls, choose a provider and optionally a DID from **Numbers**.
    Leave the DID empty for a catch-all. Select a schedule and a closed
-   destination if required. For outgoing calls set the prefix, digit count
+   destination if required. An optional greeting plays after the schedule
+   check. For a phone or queue, set **Ring timeout** in seconds (0 uses
+   the destination default). Enable **Try next matching rule if unanswered**
+   to skip the destination's personal forwards and try the next matching
+   rule on busy, no answer, unavailability, queue overflow or timeout.
+   Leave it off on the last step. A closed schedule immediately sends
+   callers to the closed destination.
+   For outgoing calls set the prefix, digit count
    (zero accepts variable length), characters to strip, replacement prefix
    and caller ID. The backup provider is tried on congestion or unavailability.
    Without a matching rule the call is rejected.

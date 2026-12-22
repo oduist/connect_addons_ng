@@ -1,0 +1,72 @@
+import base64
+import io
+import wave
+
+from odoo.exceptions import ValidationError
+from odoo.tests import tagged
+
+from .common import AsteriskTestCommon
+
+
+def greeting():
+    buffer = io.BytesIO()
+    with wave.open(buffer, 'wb') as stream:
+        stream.setparams((1, 2, 8000, 0, 'NONE', ''))
+        stream.writeframes(bytes(1600))
+    return base64.b64encode(buffer.getvalue())
+
+
+@tagged('post_install', '-at_install', 'connect_asterisk')
+class TestManagedRouting(AsteriskTestCommon):
+    def setUp(self):
+        super().setUp()
+        self.s = self.Settings.sudo().search([], limit=1)
+        self.s.asterisk_managed = True
+        self.E = self.env['connect.asterisk.exten']
+        self.R = self.env['connect.asterisk.route']
+        self.trunk = self.env['connect.asterisk.trunk'].create(dict(name='Local', host='pbx.example'))
+        self.employee = self.E.create(dict(name='Desk', number='101', user_id=self.connect_user.id))
+        self.audio = self.env['connect.asterisk.sound'].create(dict(name='Welcome', audio=greeting()))
+
+    def test_inbound_chain_requires_matching_successor(self):
+        first = self.R.create(dict(name='First', trunk_id=self.trunk.id, target_id=self.employee.id,
+                                   ring_timeout=4, greeting_id=self.audio.id, cascade=True))
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+        self.R.create(dict(name='Overflow', trunk_id=self.trunk.id, target_id=self.employee.id))
+        spec = self.s._pbx_snapshot()[0]
+        self.assertTrue(spec['routes'][0]['cascade'])
+        self.assertEqual(spec['routes'][0]['timeout'], 4)
+        self.assertIn(str(self.audio.id), spec['media'])
+        first.ring_timeout = 3601
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+
+    def test_menu_choices_and_directory(self):
+        room = self.E.create(dict(name='Conference', kind='conference', number='303'))
+        ivr = self.E.create(dict(name='Greeting', kind='ivr', sound_id=self.audio.id, number='600',
+                                 ivr_extensions=True, ivr_attempts=3,
+                                 choice_ids=[(0, 0, dict(digit='0101', target_id=room.id))]))
+        self.assertEqual(ivr._export()['choices'], {'0101': '303', '101': '101'})
+        self.assertEqual(ivr._export()['attempts'], 3)
+        self.employee.listed = False
+        self.assertEqual(ivr._export()['choices'], {'0101': '303'})
+        self.employee.listed = True
+        ivr.choice_ids.digit = '101'
+        with self.assertRaises(ValidationError):
+            self.s._pbx_snapshot()
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            ivr.choice_ids.digit = '1*'
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            ivr.ivr_attempts = 11
+
+    def test_greeting_is_not_talk_time(self):
+        event = self._ami_event('Newchannel', 'greeting', 'PJSIP/provider-5-0001', caller='12025550123',
+                                exten='123', event_time=1700010000)
+        self.Channel._on_ami_new_channel(event)
+        self.Channel._on_ami_var_set(dict(event, Variable='PBX_DEST', Value='greeting-1'))
+        self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=1700010008))
+        channel = self.Channel._asterisk_get('greeting')
+        self.assertEqual(channel.call.status, 'no-answer')
+        self.assertEqual(channel.duration, 0)

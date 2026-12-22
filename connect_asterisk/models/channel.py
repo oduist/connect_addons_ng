@@ -320,7 +320,7 @@ class Channel(models.Model):
                 channel.asterisk_wait = max(0, int((stop - channel.asterisk_queue_at).total_seconds()))
             last_step = channel.asterisk_route.split(' → ')[-1]
             if not legs and not last_step.startswith('conference-') and any(
-                    x in channel.asterisk_route for x in ('queue-', 'ivr-', 'mailbox-')):
+                    x in channel.asterisk_route for x in ('queue-', 'ivr-', 'mailbox-', 'greeting-')):
                 unanswered_route = True
                 if channel.asterisk_queue_at and not channel.asterisk_queue_result:
                     channel.asterisk_queue_result = 'ABANDON'
@@ -333,7 +333,7 @@ class Channel(models.Model):
         if answered:
             status = 'completed'
         elif unanswered_route:
-            status = ('no-answer' if 'mailbox-' in channel.asterisk_route
+            status = ('no-answer' if any(step in channel.asterisk_route for step in ('mailbox-', 'greeting-'))
                       or channel.asterisk_queue_result in ('TIMEOUT', 'JOINEMPTY', 'LEAVEEMPTY')
                       else 'canceled')
         else:

@@ -146,3 +146,37 @@ def test_offline_recording_and_retention(tmp_path):
     files[2].write_bytes(b'changed')
     restored.expire_uploaded(tmp_path)
     assert [p.exists() for p in files] == [True, False, True, True]
+
+
+def test_ivr_and_cascade(tmp_path):
+    import base64
+    import io
+    import wave
+
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as stream:
+        stream.setparams((1, 2, 8000, 0, 'NONE', ''))
+        stream.writeframes(bytes(1600))
+    spec = sample()
+    spec['media'] = {'1': base64.b64encode(buf.getvalue()).decode()}
+    menu = dict(number='600', kind='ivr', sound=1, attempts=4, choices={'01': '101', '1': '700'})
+    spec['destinations'].append(menu)
+    spec['routes'] = [
+        dict(direction='in', trunk=3, match='001', target='101', timeout=6, greeting=1, cascade=True),
+        dict(direction='in', trunk=3, match='001', target='700', timeout=8, cascade=True),
+        dict(direction='in', trunk=3, match='001', target='600')]
+    generate(Snapshot(**spec), tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    assert 'ReadExten(PBX_INPUT,' in plan and 'menu-600,p,25' in plan
+    assert '[menu-600]\nexten => 01,1,NoOp()\nexten => 1,1,NoOp()' in plan
+    assert '?pbx,101,1)' in plan and '?pbx,${PBX_INPUT}' not in plan
+    assert '${TRIES}<4' in plan
+    incoming = plan.split('[in-3]')[1]
+    assert incoming.index('Playback(') < incoming.index('Dial(PJSIP/desk&PJSIP/web,6,')
+    assert 'NOANSWER' in incoming and 'TIMEOUT' in incoming and ',,,8)' in incoming
+    assert 'outbound' not in incoming and 'Goto(pbx,600,1)' in incoming
+    for changes in (dict(attempts=0), dict(choices={'1#': '101'}), dict(choices={'1': '99999'})):
+        with pytest.raises(ValidationError):
+            Snapshot(**dict(spec, destinations=spec['destinations'][:-1] + [dict(menu, **changes)]))
+    with pytest.raises(ValidationError, match='Missing next'):
+        Snapshot(**dict(spec, routes=spec['routes'][:1]))

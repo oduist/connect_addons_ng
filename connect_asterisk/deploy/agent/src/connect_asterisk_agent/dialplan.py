@@ -55,7 +55,8 @@ class Destination(Spec):
     kind: Literal['user', 'queue', 'ivr', 'mailbox', 'conference']
     peers: list[Peer] = []
     members: list[Number] = []
-    choices: dict[Annotated[str, Field(pattern=r'^[0-9]$')], Number] = {}
+    choices: dict[Number, Number] = {}
+    attempts: Annotated[int, Field(ge=1, le=10)] = 2
     timeout: Seconds = 25
     ring: Seconds = 15
     strategy: Literal['ringall', 'linear', 'rrmemory', 'leastrecent', 'fewestcalls'] = 'ringall'
@@ -101,6 +102,9 @@ class Route(Spec):
     closed: Number | None = None
     windows: list[list[Id]] = []
     backup: Id | None = None
+    timeout: Seconds | None = None
+    greeting: Id | None = None
+    cascade: bool = False
 
 
 class Snapshot(Spec):
@@ -166,13 +170,21 @@ class Snapshot(Spec):
                 raise ValueError('Invalid shared inbound source')
             if bool(t.login) != bool(t.password) or (t.registration and not t.login):
                 raise ValueError('Invalid trunk credentials')
-        for r in self.routes:
+        for index, r in enumerate(self.routes):
             if r.trunk not in ids or (r.backup and r.backup not in ids):
                 raise ValueError('Unknown trunk')
             if r.direction == 'in' and (r.target not in plan or (r.closed and r.closed not in plan)):
                 raise ValueError('Invalid incoming route')
             if r.direction == 'in' and incoming.setdefault((owners[r.trunk], r.match), r.trunk) != r.trunk:
                 raise ValueError('Ambiguous shared DID')
+            if r.greeting and str(r.greeting) not in self.media:
+                raise ValueError('Missing inbound greeting')
+            if (r.timeout or r.cascade) and (r.direction != 'in' or plan[r.target].kind not in ('user', 'queue')):
+                raise ValueError('An inbound attempt must ring a phone or queue')
+            if r.cascade and not any(later.direction == 'in' and owners.get(later.trunk) == owners[r.trunk]
+                                     and (not r.match or not later.match or r.match == later.match)
+                                     for later in self.routes[index + 1:]):
+                raise ValueError('Missing next inbound rule')
             if any(len(w) != 2 or w[1] <= w[0] for w in r.windows):
                 raise ValueError('Invalid schedule')
         return self
@@ -227,28 +239,40 @@ def jump(number):
     return f'Goto(pbx,{number},1)' if number else 'Hangup()'
 
 
-def destination(d, users):
+def attempt(d, users, timeout):
     n = d.number
     body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
-        body += [f'Dial({users[n]},{d.timeout},tb(pbx-trace^s^1)' + '${PBX_TRANSFER})']
+        body += [f'Dial({users[n]},{timeout},tb(pbx-trace^s^1)' + '${PBX_TRANSFER})']
+    else:
+        body += ['Answer()', f'Set(PBX_QUEUE={n})',
+                 f'Queue(q{n},{"t" if d.music or d.announce else "tr"}b(pbx-trace^s^1),,,{timeout})',
+                 'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})']
+    return body
+
+
+def destination(d, users):
+    n = d.number
+    if d.kind in ('user', 'queue'):
+        limit = '${IF($["${PBX_LIMIT}"=""]?' + str(d.timeout) + ':${PBX_LIMIT})}'
+        body = attempt(d, users, limit) + ['Set(PBX_LIMIT=)']
+    else:
+        body = [f'Set(PBX_DEST={d.kind}-{n})']
+    if d.kind == 'user':
         for status, target in [('BUSY', d.busy), ('CHANUNAVAIL', d.unavailable)]:
             if target:
                 body.append('ExecIf($["${DIALSTATUS}"="' + status + '"]?' + jump(target) + ')')
         body += ['GotoIf($["${DIALSTATUS}"="ANSWER"]?done)']
     elif d.kind == 'queue':
-        body += ['Answer()', f'Set(PBX_QUEUE={n})',
-                 f'Queue(q{n},{"t" if d.music or d.announce else "tr"}b(pbx-trace^s^1),,,{d.timeout})',
-                 'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})']
         if d.unavailable:
             body += ['ExecIf($["${QUEUESTATUS}"="JOINEMPTY" | "${QUEUESTATUS}"="LEAVEEMPTY"]?'
                      + jump(d.unavailable) + ')']
     elif d.kind == 'ivr':
         body += ['Answer()', 'Set(TRIES=0)',
-                 f'Read(DIGIT,{ROOT}/sound-{d.sound},1,,1,{d.timeout})']
+                 f'ReadExten(PBX_INPUT,{ROOT}/sound-{d.sound},menu-{n},p,{d.timeout})']
         for digit, number in d.choices.items():
-            body += ['GotoIf($["${DIGIT}"="' + digit + f'"]?pbx,{number},1)']
-        body += ['Set(TRIES=$[${TRIES}+1])', 'GotoIf($[${TRIES}<2]?4)']
+            body += ['GotoIf($["x${PBX_INPUT}"="x' + digit + f'"]?pbx,{number},1)']
+        body += ['Set(TRIES=$[${TRIES}+1])', 'GotoIf($[${TRIES}<' + str(d.attempts) + ']?4)']
     elif d.kind == 'conference':
         body += ['Answer()']
         if d.pin:
@@ -266,7 +290,7 @@ def destination(d, users):
         for i, app in enumerate(body[1:], 1)]
 
 
-def routes(s, start):
+def routes(s, start, users):
     lines = ['[outbound]', 'exten => _[+0-9]!,1,NoOp(Outbound)',
              'same => n,GotoIf($[${REGEX("^[+]?[0-9]{1,20}$" ${EXTEN})}]?valid)',
              'same => n,Hangup(21)', 'same => n(valid),NoOp()']
@@ -288,7 +312,7 @@ def routes(s, start):
             lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,Tb(pbx-trace^s^1)))')
         lines += ['same => n,Hangup()', f'same => n(next{i}),NoOp()']
     lines += ['same => n(blocked),Hangup(21)']
-    lines += inbound_routes(s, start)
+    lines += inbound_routes(s, start, lambda d, limit: attempt(d, users, limit))
     return lines
 
 
@@ -343,7 +367,11 @@ def generate(s, directory):
         if d.music:
             add_music(f'q{d.number}', d.music)
             queue += [f'musicclass=q{d.number}']
-    lines += routes(s, start)
+    for d in s.destinations:
+        if d.kind == 'ivr':
+            # ReadExten resolves prefix overlaps only within this finite menu.
+            lines += [f'[menu-{d.number}]'] + [f'exten => {key},1,NoOp()' for key in d.choices]
+    lines += routes(s, start, users)
     for key, data in s.media.items():
         if not key.isascii() or not key.isdecimal() or len(key) > 20:
             raise ValueError('Invalid audio ID')

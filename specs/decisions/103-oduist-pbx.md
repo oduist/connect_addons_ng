@@ -140,3 +140,20 @@ caller after source identification using a fixed menu of headers,
 bounded digits and prefix edits. Restrict destinations to published
 routes. Keep the chosen provider in the technical trace and the normalized
 numbers in the common history. This does not change external PBXs.
+
+### Boundaries for caller input and follow-me routing
+
+An incoming rule may try an employee or queue once, play a greeting
+and continue on an unanswered attempt. A cascade owns its fallback order.
+The final destination keeps normal forwarding. Schedule closure still
+takes precedence over an open-hours greeting. The menu context includes
+only fixed choices and explicitly listed employee destinations. Never
+route an entered digit string into the outbound context.
+
+A mobile fallback is an administrator-approved number and specific outbound
+rule. Only the employee's own preference can activate that authorization
+besides an administrator. Resolve and check the number at publication on
+both sides of the contract. The phone never supplies an outbound target.
+Keep call features and parking in the same versioned publication as the
+dialplan. Web phone actions must use the active codes during a pending
+publication. These additions default to the previous routing behavior.

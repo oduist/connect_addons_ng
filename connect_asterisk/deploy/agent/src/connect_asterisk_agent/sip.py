@@ -82,7 +82,8 @@ def incoming_number(name, header, strip, prepend):
     return lines + [f'same => n({label}-done),NoOp()']
 
 
-def inbound_routes(snapshot, start):
+def inbound_routes(snapshot, start, attempt):
+    plan = {d.number: d for d in snapshot.destinations}
     lines = []
     owners = {t.id: t.ingress or t.id for t in snapshot.trunks}
     for t in snapshot.trunks:
@@ -97,12 +98,31 @@ def inbound_routes(snapshot, start):
             if r.direction != 'in' or owners[r.trunk] != t.id:
                 continue
             if r.match:
-                lines.append('same => n,GotoIf($["${PBX_DID}"!="' + r.match + f'"]?skip{i})')
+                lines.append('same => n,GotoIf($["x${PBX_DID}"!="x' + r.match + f'"]?skip{i})')
             lines += [f'same => n,Set(PBX_PROVIDER=provider-{r.trunk})']
             if r.closed:
                 for begin, end in r.windows:
                     lines.append('same => n,GotoIf($[${EPOCH}>=' + str(begin)
-                                 + ' & ${EPOCH}<' + str(end) + f']?pbx,{r.target},1)')
-            lines += [f'same => n,Goto(pbx,{r.closed or r.target},1)', f'same => n(skip{i}),NoOp()']
+                                 + ' & ${EPOCH}<' + str(end) + f']?open{i})')
+                lines += [f'same => n,Goto(pbx,{r.closed},1)', f'same => n(open{i}),NoOp()']
+            if r.greeting:
+                lines += [f'same => n,Set(PBX_DEST=greeting-{r.greeting})',
+                          f'same => n,Playback(/var/lib/connect-asterisk/current/sound-{r.greeting})']
+            if r.cascade:
+                target = plan[r.target]
+                lines += ['same => n,' + step for step in attempt(target, r.timeout or target.timeout)]
+                if target.kind == 'user':
+                    statuses = ('BUSY', 'CHANUNAVAIL', 'CONGESTION', 'NOANSWER')
+                    variable = 'DIALSTATUS'
+                else:
+                    statuses = ('JOINEMPTY', 'LEAVEEMPTY', 'JOINUNAVAIL', 'LEAVEUNAVAIL', 'FULL', 'TIMEOUT')
+                    variable = 'QUEUESTATUS'
+                condition = ' | '.join('"${' + variable + '}"="' + value + '"' for value in statuses)
+                lines += ['same => n,GotoIf($[' + condition + f']?skip{i})', 'same => n,Hangup()']
+            else:
+                if r.timeout:
+                    lines += [f'same => n,Set(PBX_LIMIT={r.timeout})']
+                lines += [f'same => n,Goto(pbx,{r.target},1)']
+            lines += [f'same => n(skip{i}),NoOp()']
         lines.append('same => n(bad-number),Hangup(21)')
     return lines

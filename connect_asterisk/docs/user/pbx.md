@@ -11,7 +11,9 @@ number. Dial it from the web phone or your desk phone.
   dial timeout. Hang up to finish or press **\*\*** to cancel.
 - Transfer a call to **7000** to park it. Dial its slot (7001–7020) to retrieve it.
 - Enter a conference number and its PIN if required.
-- For a voice menu, press the digit that selects your department.
+- In a voice menu, enter the announced digits or a listed employee
+  extension if enabled. Press **#** to finish a short choice that also
+  starts a longer number. Listen for another prompt after invalid input.
 
 Open **My Forwarding** to select destinations for busy, unavailable and
 unanswered calls. A blank choice uses the administrator's default. Saved

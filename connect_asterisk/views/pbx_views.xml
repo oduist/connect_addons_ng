@@ -49,7 +49,9 @@
                         <field name="announce"/>
                     </group>
                     <group groups="connect.group_admin" invisible="kind != 'ivr'" string="Menu keys">
-                        <field name="choice_ids" nolabel="1">
+                        <field name="ivr_extensions"/>
+                        <field name="ivr_attempts"/>
+                        <field name="choice_ids" nolabel="1" colspan="2">
                             <list editable="bottom"><field name="digit"/><field name="target_id"/></list>
                         </field>
                     </group>
@@ -176,6 +178,9 @@
                     <group string="Incoming" invisible="direction != 'in'">
                         <field name="number_id" placeholder="All numbers"/>
                         <field name="target_id" required="direction == 'in'"/>
+                        <field name="greeting_id"/>
+                        <field name="ring_timeout"/>
+                        <field name="cascade"/>
                         <field name="schedule_id"/><field name="closed_id" required="direction == 'in' and schedule_id"/>
                     </group>
                     <group string="Outgoing" invisible="direction != 'out'">

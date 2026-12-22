@@ -92,6 +92,8 @@ class Extension(models.Model):
     user_id = fields.Many2one('connect.user', ondelete='restrict', groups=ADMIN)
     member_ids = fields.Many2many(EXT, 'asterisk_queue_member_rel', 'queue_id', 'member_id',
                                   domain=[('kind', '=', 'user')], groups=ADMIN)
+    ivr_extensions = fields.Boolean(string='Allow listed employee extensions', groups=ADMIN)
+    ivr_attempts = fields.Integer(string='Menu attempts', groups=ADMIN, default=2, required=True)
     choice_ids = fields.One2many('connect.asterisk.choice', 'menu_id', groups=ADMIN)
     timeout = fields.Integer(default=25, required=True, groups=ADMIN)
     ring = fields.Integer(default=15, required=True, groups=ADMIN, string='Agent ring time')
@@ -118,13 +120,15 @@ class Extension(models.Model):
         for rec in self:
             rec.display_name = f'{rec.number} · {rec.name}'
 
-    @api.constrains('number', 'timeout', 'ring', 'announce', 'kind', 'pin', 'user_id')
+    @api.constrains('number', 'timeout', 'ring', 'announce', 'kind', 'pin', 'user_id', 'ivr_attempts')
     def _validate_extension(self):
         for d in self:
             if not re.fullmatch(r'[0-9]{1,15}', d.number) or 7000 <= int(d.number) <= 7020:
                 raise ValidationError('Use 1–15 digits. Numbers 7000–7020 are reserved for parking.')
             if not 1 <= d.timeout <= 3600 or not 1 <= d.ring <= 3600:
                 raise ValidationError('Timeout must be between 1 and 3600 seconds.')
+            if not 1 <= d.ivr_attempts <= 10:
+                raise ValidationError('Use 1–10 menu attempts.')
             if not 0 <= d.announce <= 3600:
                 raise ValidationError('Use an announcement interval between 0 and 3600 seconds.')
             if d.kind in ('user', 'mailbox') and not d.user_id:
@@ -177,9 +181,15 @@ class Extension(models.Model):
             data['sound'] = d.sound_id.id or None
         if d.kind == 'ivr':
             choices = {c.digit: c.target_id.number for c in d.choice_ids}
-            if not choices or len(choices) != len(d.choice_ids) or not d.sound_id:
+            if len(choices) != len(d.choice_ids) or not d.sound_id:
                 raise ValidationError(f'Check greeting and unique keys for menu {d.number}.')
-            data['choices'] = choices
+            if d.ivr_extensions:
+                for user in self.search([('kind', '=', 'user'), ('listed', '=', True)]):
+                    if choices.setdefault(user.number, user.number) != user.number:
+                        raise ValidationError(f'Menu {d.number} already uses extension {user.number}.')
+            if not choices:
+                raise ValidationError(f'Add menu choices or listed extensions to {d.number}.')
+            data.update(choices=choices, attempts=d.ivr_attempts)
         if d.kind in ('user', 'ivr', 'queue'):
             data['fallback'] = d.fallback_id.number or None
         if d.kind == 'mailbox':
@@ -196,7 +206,14 @@ class Choice(models.Model):
     _description = 'Asterisk Voice Menu Key'
 
     menu_id = fields.Many2one(EXT, required=True, ondelete='cascade')
-    digit = fields.Selection([(str(i), str(i)) for i in range(10)], required=True)
+    digit = fields.Char(string='Digits', required=True)
+
+    @api.constrains('digit')
+    def _check_digit(self):
+        for rec in self:
+            if not re.fullmatch(r'[0-9]{1,15}', rec.digit or ''):
+                raise ValidationError('A menu choice must be 1–15 digits.')
+
     target_id = fields.Many2one(EXT, required=True, ondelete='restrict')
 
 
@@ -218,6 +235,10 @@ class Route(models.Model):
     caller_id = fields.Char(string='Outgoing caller ID')
     backup_id = fields.Many2one(TRUNK, ondelete='restrict', string='Backup provider')
     target_id = fields.Many2one(EXT, ondelete='restrict', string='Destination')
+    greeting_id = fields.Many2one(SOUND, ondelete='restrict', string='Greeting')
+    ring_timeout = fields.Integer(string='Ring timeout (s)', default=0,
+                                  help='Zero uses the employee or queue timeout.')
+    cascade = fields.Boolean(string='Try next matching rule if unanswered')
     schedule_id = fields.Many2one('connect.schedule', ondelete='restrict')
     closed_id = fields.Many2one(EXT, ondelete='restrict', string='Closed destination')
 
@@ -227,7 +248,12 @@ class Route(models.Model):
         if self.direction == 'in':
             if not self.target_id or (self.number_id and not self.number_id.active):
                 raise ValidationError(f'Check destination and DID on {self.name}.')
-            data.update(match=self.number_id.phone_number or '', target=self.target_id.number)
+            if not 0 <= self.ring_timeout <= 3600 or (
+                    (self.cascade or self.ring_timeout) and self.target_id.kind not in ('user', 'queue')):
+                raise ValidationError(f'Use 0–3600 seconds. A timeout or cascade needs an employee or queue on {self.name}.')
+            data.update(match=self.number_id.phone_number or '', target=self.target_id.number,
+                        greeting=self.greeting_id.id or None, timeout=self.ring_timeout or None,
+                        cascade=self.cascade)
             if self.schedule_id:
                 if not self.closed_id:
                     raise ValidationError('Choose a destination outside working hours.')
@@ -388,7 +414,15 @@ class Settings(models.Model):
         routes = self.env['connect.asterisk.route'].search([])
         trunks = self.env[TRUNK].search([])
         trunks._check_ingress(routes)
-        audio = extensions.sound_id | extensions.music_id | self.asterisk_pbx_music_id
+        for index, route in enumerate(routes):
+            if route.direction != 'in' or not route.cascade:
+                continue
+            if not any(r.direction == 'in' and
+                       (r.trunk_id.ingress_id or r.trunk_id) == (route.trunk_id.ingress_id or route.trunk_id)
+                       and (not r.number_id or not route.number_id or r.number_id == route.number_id)
+                       for r in routes[index + 1:]):
+                raise ValidationError(f'Add a later matching inbound rule after {route.name}.')
+        audio = extensions.sound_id | extensions.music_id | self.asterisk_pbx_music_id | routes.greeting_id
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
                     music=self.asterisk_pbx_music_id.id or None,
                     destinations=list(destinations.values()), trunks=[t._export() for t in trunks],
@@ -411,7 +445,10 @@ class Settings(models.Model):
                 dest = r['target']
                 if r.get('closed'):
                     dest += ' / closed → ' + r['closed']
-                lines.append(f"In  provider {r['trunk']}  {r['match'] or '*'} → {dest}")
+                extra = f" ({r['timeout']} s)" if r.get('timeout') else ''
+                if r.get('cascade'):
+                    extra += ' → next on no answer'
+                lines.append(f"In  provider {r['trunk']}  {r['match'] or '*'} → {dest}{extra}")
             else:
                 lines.append(f"Out  {r['match'] or '*'}  strip {r['strip']}  "
                              f"prepend {r['prepend'] or '–'} → provider {r['trunk']}")

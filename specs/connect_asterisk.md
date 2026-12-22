@@ -87,10 +87,10 @@ All new models have the *connect.asterisk.* prefix.
 | exten | Unique internal number, employee or service, destinations, queue members, strategy, timers and optional position announcements | Read listed directory entries only |
 | forwarding | Overrides for busy, unavailable and no answer | Read and change own destinations to listed numbers |
 | voicemail | Individual WAV attachment and call link, unique by filename | Read own messages |
-| choice | Digit to destination in one voice menu | None |
+| choice | One to fifteen ASCII digits to a fixed destination in one voice menu | None |
 | sound | Greeting or hold audio in 8 kHz, mono, signed PCM16 WAV | None |
 | trunk | IP or registered PJSIP provider, optional login in From and caller ID in P-Asserted-Identity | None |
-| route | Ordered inbound DID or outbound prefix and length rule | None |
+| route | Ordered inbound DID, greeting, timeout and cascade or outbound prefix and length rule | None |
 | revision | Published JSON, SHA-256 digest and calendar references | None |
 
 Connect Admin manages these models. Expose no revision or credential fields
@@ -100,6 +100,14 @@ apart from the name and click-to-call flag. One employee number can ring
 several devices. Numbers 7000–7020 are reserved for parking. Inbound
 provider contexts can only reach PBX destinations. Outbound calls need an
 explicit matching rule. Backup trunks handle congestion and unavailability.
+
+On publication, `ivr_extensions` adds listed employees to a menu's finite
+choice map. `ReadExten` reads only that menu context with 1–10 attempts
+(`ivr_attempts`). Each successful key jumps to a literal internal extension.
+Inbound rules may set `greeting_id`, `ring_timeout` and `cascade`. Cascading
+steps attempt a phone or queue once, bypass personal fallbacks and resume
+matching on a failed attempt. Both ends validate a subsequent candidate
+on the same ingress. Greeting playback is excluded from talk time.
 
 ### Agent protocol version 1
 
