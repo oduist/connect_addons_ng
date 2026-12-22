@@ -66,6 +66,14 @@
                             <t t-esc="p.erase.exten"/> extensions, <t t-esc="p.erase.callflow"/> call flows
                             and <t t-esc="p.erase.ai_assistant"/> AI assistants will be removed.
                         </p>
+                        <p>
+                            This removes <t t-esc="p.erase['ai.messaging']"/> assistant messaging profiles,
+                            <t t-esc="p.erase.knowledge_article"/> knowledge articles and
+                            <t t-esc="p.erase['ai.test']"/> assistant tests.
+                            Queue and ring group fallback routes will be cleared.
+                            Additional phones and invitations will be retired locally.
+                            Revoke old credentials separately in Telnyx.
+                        </p>
                         This also clears user assignments, phone credentials, caller IDs, profiles,
                         messaging rules, senders, templates and custom TeXML apps. Even matching numbers lose their routes.
                     </div>
