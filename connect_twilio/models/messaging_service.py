@@ -37,7 +37,12 @@ def verify(row, account, prefix, sid=None):
 
 
 def changes(values, snapshot):
-    return '\n'.join('%s    %s → %s' % (key, shown(key, snapshot.get(key)), shown(key, value))
+    def display(key, value):
+        if isinstance(value, bool):
+            return 'on' if value else 'off'
+        return shown(key, value)
+
+    return '\n'.join('%s    %s → %s' % (key, display(key, snapshot.get(key)), display(key, value))
                      for key, value in values.items())
 
 
@@ -214,10 +219,13 @@ class MessagingService(models.Model):
     def _check_unused(self):
         if self.env['connect.settings'].get_param('twilio_message_service_sid') == self.sid:
             raise UserError('Remove this service from the scheduling settings first.')
+        self._check_pending_messages()
+
+    def _check_pending_messages(self):
         if self.env['connect.message'].sudo().search_count([
                 ('account_sid', '=', self.account_sid), ('messaging_service_sid', '=', self.sid),
                 ('status', 'in', ('unconfirmed', 'accepted', 'scheduled', 'queued', 'sending'))], limit=1):
-            raise UserError('Wait for pending messages or cancel scheduled messages before removing this service.')
+            raise UserError('Wait for pending messages or cancel scheduled messages before removing the service or a sender.')
 
     def action_unlink_service(self):
         self._lock_service()

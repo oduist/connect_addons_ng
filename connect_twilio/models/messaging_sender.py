@@ -151,18 +151,12 @@ class ServicePool(models.Model):
             return self._short_route(client, row, data)
         if self.operation != 'remove':
             raise ValidationError('Select a supported pool operation.')
-        self._check_pending_sender()
+        self._check_pending_messages()
         if member.kind in ('phone', 'short', 'channel') and not row.use_inbound_webhook_on_number:
             self._routing_allowed()
         text = 'Remove %s (%s) from this service only. Sender configuration is retained.' % (
             member.address, member.sid)
         return text, data, lambda: self._remove_sender(ref, member)
-
-    def _check_pending_sender(self):
-        if self.env['connect.message'].sudo().search_count([
-                ('account_sid', '=', self.account_sid), ('messaging_service_sid', '=', self.sid),
-                ('status', 'in', ('unconfirmed', 'accepted', 'scheduled', 'queued', 'sending'))], limit=1):
-            raise UserError('Resolve pending messages before removing a sender from their service.')
 
     def _short_route(self, client, row, data):
         self._routing_allowed()
