@@ -95,6 +95,15 @@
                                 </group>
                             </group>
                             <field name="asterisk_pbx_preview" nolabel="1"/>
+                            <group groups="connect.group_admin">
+                                <group string="Health monitoring">
+                                    <field name="asterisk_health_seen"/>
+                                    <field name="asterisk_low_space"/>
+                                </group>
+                                <group string="Disk usage">
+                                    <field name="asterisk_storage" nolabel="1" colspan="2"/>
+                                </group>
+                            </group>
                             <separator string="Phones, providers and queues"/>
                             <div class="overflow-auto">
                                 <field name="asterisk_pbx_diagnostics" nolabel="1"

@@ -42,7 +42,7 @@ is a feature reference only. Keep the implementation independent.
 - [ ] Open filtered Asterisk logs, linked channels, dialplan decisions,
   SIP messages and hangup causes from a call. Limit access and retention.
 - [ ] Add time-limited PCAP capture, export and cleanup.
-- [ ] Break disk use down by category and alert on low space.
+- [x] [Break disk use down by category and alert on low space.](docs/admin/diagnostics.md)
 
 ## 2.5.0 • SIP (P1)
 

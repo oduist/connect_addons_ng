@@ -4,5 +4,6 @@ nav:
   - Asterisk Integration: admin/asterisk-setup.md
   - Oduist PBX: admin/oduist-pbx.md
   - SIP Firewall: admin/sip-firewall.md
+  - PBX Diagnostics: admin/diagnostics.md
   - Calling with Asterisk: user/phone.md
   - Using Oduist PBX: user/pbx.md

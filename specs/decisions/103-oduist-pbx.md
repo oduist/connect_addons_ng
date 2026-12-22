@@ -98,3 +98,26 @@ Odoo or the worker dies. Replace only this table in one nft transaction.
 Bind confirmation to the observed trial and worker session. Persist only
 confirmed rules and reconcile their revision separately from the ban policy.
 This keeps recovery independent of an HTTP path that an ACL can interrupt.
+
+### Managed PBX diagnostics
+
+Only Connect Admin can open infrastructure history, technical traces and
+captures. Keep them out of the shared ledger. Operators can use their own
+presence and callback jobs. Authorize those records by owner on the server.
+
+The managed agent extends the authenticated PBX status report with optional
+observations of the running configuration and bounded disk measurements.
+Older agents can continue to report the original fields. Absence of a valid
+measurement is unknown, never evidence of a registration failure. Use
+changes and sampled latency for history. Send loss and recovery notifications
+inside Odoo to administrators only. Keep the current reading separate from
+the configured draft and expire old samples.
+
+For call diagnostics, retain a short, structured trace of Asterisk events
+correlated by channel ID, including decisions and end-of-call media counters.
+Never forward arbitrary dialplan arguments, raw SIP headers, audio or
+authentication material as diagnostics. SIP capture must be explicit, bounded
+locally even during an Odoo outage, and limited to the managed PBX. Export
+a reduced signaling trace, never a general network sniffer. Only the agent
+can issue the fixed local operations. Expire the trace and export independently
+of call history and recordings.

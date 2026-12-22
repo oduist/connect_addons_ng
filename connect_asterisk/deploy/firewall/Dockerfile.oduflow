@@ -4,6 +4,8 @@ USER root
 RUN apt-get update && apt-get install -y --no-install-recommends ipset iptables nftables \
     && rm -rf /var/lib/apt/lists/* && mkdir -p /var/lib/oduist-firewall
 COPY agent/src/connect_asterisk_agent/ami.py firewall/firewall.py firewall/service_acl.py firewall/rules.sh firewall/bridge.sh /app/
+# Ship the managed agent from this revision along with the firewall.
+COPY agent/src/connect_asterisk_agent/*.py /usr/local/lib/python3.12/site-packages/connect_asterisk_agent/
 HEALTHCHECK --interval=15s --timeout=6s --start-period=25s CMD /bin/sh /app/rules.sh check && curl -fsS http://127.0.0.1:8082/asterisk/healthz >/dev/null || exit 1
 ENTRYPOINT ["/usr/bin/tini", "-g", "--"]
 CMD ["/bin/bash", "/app/bridge.sh"]

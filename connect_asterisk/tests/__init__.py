@@ -9,3 +9,4 @@ from . import test_webhook_events
 from . import test_pbx
 from . import test_firewall
 from . import test_service_acl
+from . import test_diagnostics

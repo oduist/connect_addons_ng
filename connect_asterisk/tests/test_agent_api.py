@@ -117,3 +117,18 @@ class TestAgentAPI(HttpCase):
         self.assertEqual(reply.status_code, 200)
         self.assertEqual(reply.json()['policy']['SIP_MAX_FAILURES'], 5)
         self.assertEqual(reply.headers['Cache-Control'], 'no-store')
+
+    def test_health_report_auth_compatibility_and_validation(self):
+        url = self.base_url() + '/asterisk/webhook/pbx'
+        report = {'revision': 1, 'free_mb': 2000, 'pending': 0}
+        headers = {'Authorization': 'Bearer ' + AGENT_TOKEN}
+        settings = self.Settings.sudo().search([], limit=1)
+        settings.write({'asterisk_enabled': True, 'asterisk_managed': True})
+        self.assertEqual(self.opener.post(url, json=report).status_code, 401)
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
+        report['peers'] = [dict(peer='201', state='registered', latency_ms=-10)]
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 400)
+        report['peers'][0]['latency_ms'] = 0
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 200)
+        settings.asterisk_managed = False
+        self.assertEqual(self.opener.post(url, json=report, headers=headers).status_code, 401)

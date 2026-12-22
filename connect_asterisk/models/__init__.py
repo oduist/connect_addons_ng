@@ -8,3 +8,4 @@ from . import recording
 from . import res_users
 from . import pbx
 from . import firewall
+from . import diagnostics

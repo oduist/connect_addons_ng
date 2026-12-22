@@ -9,6 +9,7 @@ timestamp by default) and feeds the recording uploader.
 from __future__ import annotations
 
 import logging
+import re
 import time
 
 from .call_state import CallState
@@ -46,6 +47,17 @@ class AMIHandler:
 
     def handle(self, event: dict) -> None:
         name = event.get("Event", "")
+        if self.managed and name == "ContactStatus":
+            # Never include the contact URI, user agent or address in history.
+            peer = event.get("AOR", "")
+            status = event.get("ContactStatus", "")
+            if (not peer.startswith("provider-") and
+                    re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}", peer) and
+                    status in {"Reachable", "NonQualified", "Unreachable", "Removed"}):
+                self.odoo.enqueue_event({"Event": name, "AOR": peer, "ContactStatus": status,
+                                         "EventTime": time.time()})
+                self.forwarded_count += 1
+            return
         if self.trace:
             logger.debug("AMI recv: %s", event)
         if name not in self.allowed or not event_passes(event, managed=self.managed):

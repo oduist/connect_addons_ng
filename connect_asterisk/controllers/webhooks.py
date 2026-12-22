@@ -95,11 +95,16 @@ class AsteriskWebhooksController(http.Controller):
             return self._json({'error': 'bad_payload'}, status=400)
         webhook_user = request.env.ref('connect.user_connect_webhook')
         Channel = request.env['connect.channel'].with_user(webhook_user.id)
+        managed = request.env['connect.settings'].sudo().get_param('asterisk_managed')
         processed = 0
         try:
             with request.env.cr.savepoint():
                 for event in payload:
                     if not isinstance(event, dict):
+                        continue
+                    if managed and event.get('Event') == 'ContactStatus':
+                        request.env['connect.asterisk.health'].sudo()._contact(event)
+                        processed += 1
                         continue
                     handler = EVENT_HANDLERS.get(event.get('Event'))
                     if not handler:
@@ -245,8 +250,8 @@ class AsteriskWebhooksController(http.Controller):
             revision = int(data['revision'])
             free_mb = min(int(data['free_mb']), int(data.get('media_free_mb', data['free_mb'])))
             warnings = []
-            if free_mb < 1024:
-                warnings.append('Less than 1 GB of free PBX disk space.')
+            if free_mb < settings.asterisk_low_space:
+                warnings.append(f'Only {free_mb} MiB of free PBX disk space.')
             if int(data['pending']) >= 1000:
                 warnings.append('At least 1000 events are pending delivery.')
             if str(data.get('status', '')).startswith(('Rejected', 'Recovery required')):
@@ -254,9 +259,10 @@ class AsteriskWebhooksController(http.Controller):
             details = 'Free space: {} MB\nEvents pending: {}\n\n{}'.format(
                 free_mb, int(data['pending']),
                 '\n'.join(str(data.get(k) or '')[:16384] for k in ('calls', 'contacts', 'registrations', 'queues')))
-        except (ValueError, KeyError, TypeError):
+            health = settings._pbx_health(data)
+        except (ValueError, KeyError, TypeError, OverflowError):
             return self._json({'error': 'bad_payload'}, status=400)
-        settings.write({'asterisk_pbx_applied': revision,
+        settings.write({**health, 'asterisk_pbx_applied': revision,
                         'asterisk_pbx_warning': ' '.join(warnings) or False,
                         'asterisk_pbx_status': str(data.get('status') or '')[:128],
                         'asterisk_pbx_diagnostics': details})

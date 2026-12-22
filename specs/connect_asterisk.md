@@ -452,3 +452,23 @@ dialplan changes.
 `test_webhook_events.py`, `test_originate.py`,
 `test_recording_webhook.py`, `test_endpoint.py`, `test_settings.py`,
 `test_agent_api.py`, `test_phone_config.py` (+ `common.py`).
+
+### Managed health history (ADR-103)
+
+The authenticated PBX status POST accepts optional `peers` (applied AOR,
+state, nullable SIP RTT in milliseconds) and `disk` (logical bytes by
+category and a partial-scan flag). A missing or unreadable peer sample
+leaves current states in place. An empty complete sample retires removed
+peers. A one-minute cached scan skips symlinks, with a 50,000-entry and
+two-second budget. `asterisk_storage`, `asterisk_low_space` (MiB) and
+`asterisk_health_seen` are Connect Admin fields on `connect.settings`.
+
+Only the managed loopback AMI session requests system events. Forward
+only the device AOR, contact status and event time for ContactStatus.
+The existing ordered event outbox carries these transitions. The webhook
+checks managed mode before writing restricted diagnostic records.
+`connect.asterisk.health` is read-only for Connect Admin and private to
+the service for ingestion. Keep transition records and five-minute disk
+and provider samples for 30 days plus the last reading. Notify active
+internal administrators via their partner bus on provider loss, a stale
+agent (three minutes), low storage and recovery. No phone popups.

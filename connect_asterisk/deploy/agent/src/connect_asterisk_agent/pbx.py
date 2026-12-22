@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from .config import AgentSettings
+from .diagnostics import DiskUsage, peers
 from .dialplan import Snapshot, generate
 
 LOG = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def bootstrap(settings):
     (RUN / 'manager-local.conf').write_text(
         '[general]\nenabled=yes\nbindaddr=127.0.0.1\nport=5038\n'
         '[connect-agent]\nsecret=' + settings.ami_password + '\n'
-        'read=call,dialplan,user,agent\nwrite=originate,call,reporting\n')
+        'read=call,dialplan,user,agent,system\nwrite=originate,call,reporting\n')
     http = '[general]\nenabled=yes\nbindaddr=0.0.0.0\nbindport=8088\n'
     if (CERT / 'fullchain.pem').is_file():
         http += ('tlsenable=yes\ntlsbindaddr=0.0.0.0:8089\n'
@@ -103,6 +104,7 @@ class Publisher:
         self.blocked = (HOME / 'blocked').exists()
         self.status = 'Recovery required' if self.blocked else 'Ready'
         self.revision = 0
+        self.disk = DiskUsage(HOME, MAIL.parent)
         meta = HOME / 'stable' / 'checks.json'
         if meta.exists():
             self.revision = json.loads(meta.read_text())['revision']
@@ -128,6 +130,7 @@ class Publisher:
                 'revision': spec.revision,
                 'peers': [p.login for d in spec.destinations for p in d.peers]
                          + [f'provider-{t.id}' for t in spec.trunks],
+                'registrations': [f'provider-{t.id}' for t in spec.trunks if t.registration],
                 'queues': [d.number for d in spec.destinations if d.kind == 'queue'],
             }
             (staging / 'checks.json').write_text(json.dumps(checks))
@@ -160,13 +163,16 @@ class Publisher:
                 # Validation errors can contain credentials. Never echo the input.
                 self.status = 'Recovery required' if self.blocked else 'Rejected: ' + type(exc).__name__
                 LOG.error('PBX update failed (%s)', self.status)
+        contacts = await asyncio.to_thread(cli, 'contacts')
+        registrations = await asyncio.to_thread(cli, 'registrations')
         await odoo.post('/asterisk/webhook/pbx', {
             'revision': self.revision, 'status': self.status,
             'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),
             'media_free_mb': shutil.disk_usage(MAIL).free // (1024 * 1024),
             'pending': odoo.outbox_depth(),
-            'contacts': await asyncio.to_thread(cli, 'contacts'),
-            'registrations': await asyncio.to_thread(cli, 'registrations'),
+            'contacts': contacts, 'registrations': registrations,
+            'peers': peers(HOME / 'stable', contacts, registrations),
+            'disk': await asyncio.to_thread(self.disk.sample),
             'calls': await asyncio.to_thread(cli, 'calls'),
             'queues': re.sub(r'\x1b\[[0-9;]*m', '', await asyncio.to_thread(cli, 'members')),
         })

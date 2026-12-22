@@ -136,7 +136,7 @@ async def run(settings: AgentSettings) -> None:
         port=settings.ami_port,
         username=settings.ami_user,
         secret=settings.ami_password,
-        event_mask=AMI_EVENT_MASK,
+        event_mask=AMI_EVENT_MASK + (",system" if settings.managed_pbx else ""),
         ping_interval=settings.ami_ping_interval,
     )
     reconciler = Reconciler(
