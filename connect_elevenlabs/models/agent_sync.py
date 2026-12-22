@@ -115,7 +115,7 @@ class AgentSync(models.Model):
         if 'workspace_overrides' in extra.get('platform_settings', {}) or redact(extra) != extra:
             raise ValidationError('Use workspace secret references and the separate delivery settings.')
         _check_extension(extra, desired)
-        return merge(desired, extra)
+        return merge(desired, extra, extend_maps=True)
 
     def _check_config(self, patch, remote=None):
         config = patch.get('conversation_config') or {}

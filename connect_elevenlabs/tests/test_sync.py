@@ -242,7 +242,7 @@ class TestAgentSync(TransactionCase):
     def test_remote_locales_and_withheld_fields(self):
         lang = self.env['res.lang']._activate_lang('fr_FR')
         self.remote['conversation_config']['language_presets'] = {
-            'fr': {'overrides': {'agent': {'first_message': 'Bienvenue'}}},
+            'fr': {'overrides': {'agent': {'first_message': 'Bienvenue'}, 'tts': {'voice_id': 'other_voice'}}},
             'xx': {'overrides': {'agent': {'first_message': 'Other'}}},
         }
         agent = self._import()
@@ -256,10 +256,46 @@ class TestAgentSync(TransactionCase):
         self.assertEqual(agent.voice.voice_id, 'remote_voice')
         self.assertEqual(agent.with_context(lang='en_US').first_message, 'Welcome')
         agent.with_context(lang='fr_FR').first_message = 'Bonjour'
+        self.remote['conversation_config']['language_presets']['xx']['overrides']['agent']['first_message'] = 'New'
         agent.action_review()
         agent.update_elevenlabs_agent()
         self.assertEqual(self.writes, [{'conversation_config': {'language_presets': {
-            'fr': {'overrides': {'agent': {'first_message': 'Bonjour'}}}}}}])
+            'fr': {'overrides': {'agent': {'first_message': 'Bonjour'}, 'tts': {'voice_id': 'other_voice'}}},
+            'xx': {'overrides': {'agent': {'first_message': 'New'}}}}}}])
+
+    def test_removing_language_checks_remote_overrides_and_omits_only_that_locale(self):
+        self.env['res.lang']._activate_lang('fr_FR')
+        other = {'overrides': {'agent': {'first_message': 'Other'}}}
+        self.remote['conversation_config']['language_presets'] = {
+            'fr': {'overrides': {'agent': {'first_message': 'Bienvenue'}}}, 'xx': other}
+        agent = self._import()
+        agent.additional_languages = [Command.clear()]
+        self.remote['conversation_config']['language_presets']['fr']['overrides']['tts'] = {'voice_id': 'new_voice'}
+        agent.action_review()
+        self.assertIn('Conflict', agent.review)
+        self.assertFalse(agent.review_token)
+        agent.action_reload_agent()
+        agent.additional_languages = [Command.clear()]
+        agent.action_review()
+        self.assertIn('Remove · conversation_config.language_presets.fr', agent.review)
+        agent.update_elevenlabs_agent()
+        self.assertEqual(self.writes, [{'conversation_config': {'language_presets': {'xx': other}}}])
+        self.assertEqual(self.remote['conversation_config']['language_presets'], {'xx': other})
+
+    def test_placeholder_changes_keep_provider_values_and_clear_removed_keys(self):
+        profile = self.remote['conversation_config']['agent']
+        profile['prompt']['prompt'] = 'Hello {{name}} {{old}}'
+        profile['dynamic_variables'] = {
+            'dynamic_variable_placeholders': {'name': 'Customer', 'old': 'Old', 'extra': 'Keep'}}
+        agent = self._import()
+        agent.prompt = 'Hi {{name}} {{new}}'
+        agent.advanced_config = json.dumps({'conversation_config': {'agent': {
+            'dynamic_variables': {'dynamic_variable_placeholders': {'new': 'Local'}}}}})
+        agent.action_review()
+        agent.update_elevenlabs_agent()
+        placeholders = self.writes[0]['conversation_config']['agent']['dynamic_variables']
+        self.assertEqual(placeholders['dynamic_variable_placeholders'],
+                         {'name': 'Customer', 'extra': 'Keep', 'new': 'Local'})
 
     def test_review_includes_full_prompt_and_system_tool_removal(self):
         self.remote['conversation_config']['agent']['prompt']['built_in_tools'] = {

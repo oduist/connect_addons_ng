@@ -110,6 +110,13 @@ contract. ElevenLabs validates nested settings, plan limits and permissions.
   language alone. Check additional languages against the automatically
   selected version unless the preset has its own model. Existing drafts,
   text-only agents and standalone speech synthesis keep their settings.
+  ElevenLabs replaces the entire `language_presets` and
+  `dynamic_variable_placeholders` maps on PATCH. Compare individual edits,
+  then apply them to the latest remote maps. Preserve unknown locales and
+  sibling overrides. A removed entry is omitted from the resulting map,
+  including when the last removal leaves an empty object. Concurrent edits
+  anywhere inside a removed entry block publication. Drafts and tests use
+  the same replacement semantics. Extra local JSON extends the form first.
   Review text includes the entire redacted value and system tool removals.
 - `connect.elevenlabs_file` — TTS audio (`text_to_speech.stream`), public-read
   for `<Play>` playback of callflow prompts.

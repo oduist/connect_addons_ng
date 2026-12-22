@@ -98,6 +98,19 @@ class TestPublication(TransactionCase):
         with self.assertRaises(ValidationError):
             self.agent._override({'workflow': {'edges': {'edge': {'source': 'absent'}}}})
 
+    def test_removing_last_language_clears_the_draft_and_test_candidate(self):
+        self.env['res.lang']._activate_lang('fr_FR')
+        self.remote['conversation_config']['language_presets'] = {
+            'fr': {'overrides': {'agent': {'first_message': 'Bienvenue'}}}}
+        self.agent.action_reload_agent()
+        self.assertTrue(self.agent.additional_languages)
+        self.agent.additional_languages = False
+        self.agent.action_review()
+        self.agent.action_save_remote_draft()
+        self.assertEqual(self.actions[-1][1]['conversation_config']['language_presets'], {})
+        _, candidate, _, _ = self.agent._release_plan(self.client, 'publish')
+        self.assertEqual(candidate['conversation_config']['language_presets'], {})
+
     def test_rollback_checks_tip_and_candidate(self):
         self.agent.write({'release_action': 'restore', 'restore_version': 'v1'})
         self.agent.action_preview_release()

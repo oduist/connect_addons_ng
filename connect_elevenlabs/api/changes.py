@@ -15,6 +15,13 @@ SENSITIVE = re.compile(
     re.I,
 )
 
+# ElevenLabs replaces these dictionaries on PATCH, even for one changed entry.
+REPLACED_MAPS = {
+    'language_presets': ('conversation_config', 'language_presets'),
+    'dynamic_variable_placeholders': ('conversation_config', 'agent', 'dynamic_variables',
+                                      'dynamic_variable_placeholders'),
+}
+
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
@@ -48,12 +55,13 @@ def parse_object(text):
     raise ValidationError('Enter a JSON object with valid property names and values.')
 
 
-def merge(base, changes):
-    """Apply a nested partial configuration without replacing sibling fields."""
+def merge(base, changes, *, extend_maps=False):
+    """Apply an agent PATCH. Only local form composition extends replacement maps."""
     result = deepcopy(base)
     for name, value in changes.items():
-        if isinstance(value, dict) and isinstance(result.get(name), dict):
-            value = merge(result[name], value)
+        if (isinstance(value, dict) and isinstance(result.get(name), dict)
+                and (extend_maps or name not in REPLACED_MAPS)):
+            value = merge(result[name], value, extend_maps=extend_maps)
         result[name] = value
     return result
 
@@ -81,8 +89,8 @@ def _put(data, path, value):
     data[path[-1]] = value
 
 
-def _hashes(data):
-    return {json.dumps(path): digest(value) for path, value in _leaves(data)}
+def _hashes(data, prefix=()):
+    return {json.dumps(path): digest(value) for path, value in _leaves(data, prefix)}
 
 
 def snapshot(local, remote, previous=None):
@@ -128,6 +136,44 @@ def _references(path, previous, local, remote):
     return list(live.values()), conflict
 
 
+def _without_nulls(value):
+    if isinstance(value, dict):
+        return {key: _without_nulls(item) for key, item in value.items() if item is not None}
+    return value
+
+
+def _complete_maps(baseline, local, remote, patch, lines, conflicts):
+    """Overlay reviewed leaf changes onto the latest complete provider dictionaries."""
+    for field, path in REPLACED_MAPS.items():
+        old = _get(baseline['local'], path) or {}
+        selected = _get(local, path) or {}
+        live = _get(remote, path) or {}
+        changes = _get(patch, path)
+        if not isinstance(old, dict) or not isinstance(selected, dict):
+            raise ValidationError('Use a JSON object for %s.' % field)
+        removed = old.keys() - selected.keys()
+        if not changes and not removed:
+            continue
+        if not isinstance(live, dict) or any(
+                item[-1] == 'withheld' and value is True for item, value in _leaves(live)):
+            raise ValidationError('The provider has withheld part of %s. Reload with full access.' % field)
+        complete = merge(live, changes or {})
+        for key in sorted(removed):
+            complete.pop(key, None)
+            if key not in live:
+                continue
+            entry = path + (key,)
+            # Deleting a language also removes voice overrides not exposed on the form.
+            previous = {k: v for k, v in baseline['remote'].items()
+                        if tuple(json.loads(k)[:len(entry)]) == entry}
+            label = '.'.join(entry)
+            if previous != _hashes({key: live[key]}, path):
+                conflicts.append(label)
+            lines.append('Remove · ' + label)
+        if complete != live:
+            _put(patch, path, _without_nulls(complete) if field == 'language_presets' else complete)
+
+
 def compare(baseline, local, remote):
     """Return a minimal PATCH, display text and the conflicting paths."""
     previous = dict(_leaves(baseline['local']))
@@ -140,6 +186,11 @@ def compare(baseline, local, remote):
         changed = baseline['remote'].get(json.dumps(path), digest(None)) != digest(live)
         label = '.'.join(path)
         if path not in current and path[-1] == 'user_memory':
+            continue
+        if path not in current and any(
+                path[:len(root)] == root and _get(local, path[:len(root) + 1]) is None
+                for root in REPLACED_MAPS.values()):
+            # Handle removal of an entire entry, including its remote-only fields, below.
             continue
         if path not in current and 'built_in_tools' in path:
             # Remove an entire optional system tool, never each of its child fields.
@@ -165,6 +216,7 @@ def compare(baseline, local, remote):
         if desired != live:
             _put(patch, path, desired)
             lines.append('%s · %s → %s' % (label, _summary(live), _summary(desired)))
+    _complete_maps(baseline, local, remote, patch, lines, conflicts)
     if conflicts:
         lines.insert(0, 'Conflict · ' + ', '.join(conflicts))
     return patch, '\n'.join(lines) or 'No pending changes.', conflicts

@@ -35,6 +35,11 @@ TTS → Speech model** before publishing. ElevenLabs switches versions for
 
 Import maps translated greetings to installed Odoo languages when a locale
 is available. A preset without a matching locale stays in ElevenLabs.
+Editing a greeting preserves its voice overrides and the other languages.
+Removing an **Additional Language** removes that entire preset on publication,
+including its voice overrides. Review the removal first. If another editor
+changed the preset in ElevenLabs, reload it before removing it. Unrelated
+dynamic variable values remain in place when you change the prompt.
 Check the full prompt and any removed system tools in the review. The
 Advanced tab accepts additional fields. Edit a value already shown in the
 agent form through its own control. The publication check uses the token
