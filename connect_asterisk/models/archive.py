@@ -217,7 +217,7 @@ class Archive(models.Model):
         self.create(dict(recording_id=recording.id, key=ROOT + uuid.uuid4().hex + '.wav',
                          keep_local=config.keep_local, expires_at=expires))
 
-    @api.depends('recording_id.recording_attachment')
+    @api.depends('recording_id.recording_attachment', 'restored_at', 'state')
     def _local_copy(self):
         for item in self:
             item.local_copy = bool(item.recording_id.with_context(bin_size=True).recording_attachment)
@@ -312,5 +312,7 @@ class Archive(models.Model):
             self.sudo()._download(output)
             output.seek(0)
             rec.write({'recording_attachment': base64.b64encode(output.read())})
+            # Drop the bin_size lookup cached by the preflight check.
+            rec.invalidate_recordset(['recording_attachment'])
         self.sudo().restored_at = fields.Datetime.now()
         return dict(type='ir.actions.client', tag='reload')
