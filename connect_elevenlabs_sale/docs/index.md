@@ -61,8 +61,6 @@ From `__manifest__.py`:
    operation with `sudo()`, and returns a JSON result the agent reads back to
    the caller.
 
-The module also registers a `post_init_hook` that refreshes the Oduist license
-status on install; it does not affect runtime behavior.
 
 See [Agent Tools & Setup](tools.md) for the tool reference, callback routes,
 security and configuration steps.

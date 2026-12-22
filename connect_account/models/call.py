@@ -25,8 +25,6 @@ class AccountCall(models.Model):
 
     def _match_call_records(self):
         super()._match_call_records()
-        if not self.env['oduist.license'].check_license('connect_account', silent=True):
-            return
         call = self
         try:
             if not call.invoice_unlinked and not call.invoice and call.partner:
@@ -59,8 +57,6 @@ class AccountCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_account', silent=True):
-            return targets
         record = self.invoice
         if record:
             targets.append(record)

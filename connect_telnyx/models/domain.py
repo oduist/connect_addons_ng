@@ -107,6 +107,7 @@ class Domain(models.Model):
     def _set_app_subdomain(self, client, subdomain=None):
         """Push the SIP subdomain onto the routing TeXML application."""
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         app = self.application
         if not app.sid:
             app.update_telnyx_app(client)
@@ -131,8 +132,10 @@ class Domain(models.Model):
             'connect.settings']._ensure_telnyx_outbound_voice_profile()
         return {'outbound_voice_profile_id': profile_id} if profile_id else None
 
+    @api.private
     def create_telnyx_domain(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         username, password = self._generate_connection_credentials(self.subdomain)
         create_params = {
             'connection_name': self.friendly_name,
@@ -195,6 +198,7 @@ class Domain(models.Model):
                 debug(self, "Error creating Telnyx credential for user {}: {}".format(
                     user.name, str(e)), level="error")
 
+    @api.private
     def create_domain(self, client):
         self.ensure_one()
         try:
@@ -230,6 +234,7 @@ class Domain(models.Model):
             if rec.delete_protection and not self.env.context.get('force_delete'):
                 raise ValidationError("Remove delete protection to delete the domain!")
         users = self.env['connect.user'].search([('telnyx_domain', 'in', self.ids)])
+        users._check_linked_telnyx_devices()
         if any(user.telnyx_sip_enabled or user.telnyx_client_enabled for user in users):
             raise ValidationError('Disable the Telnyx phones on this domain first.')
         for user in users:
@@ -237,6 +242,7 @@ class Domain(models.Model):
         if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().unlink()
 
+        self.env['connect.settings']._telnyx_check_binding()
         client = self.env["connect.settings"].get_telnyx_client()
         for rec in self:
             try:
@@ -255,8 +261,10 @@ class Domain(models.Model):
                     raise ValidationError(format_connect_response(e))
         return super().unlink()
 
+    @api.private
     def update_telnyx_domain(self, client):
         self.ensure_one()
+        self.env['connect.settings']._telnyx_check_binding()
         try:
             update_params = {
                 'connection_name': self.friendly_name,
@@ -280,7 +288,11 @@ class Domain(models.Model):
                 raise
 
     def write(self, vals):
-        if not self.env["connect.settings"].get_param("telnyx_auto_sync") or self.env.context.get('skip_telnyx_sync'):
+        if 'sid' in vals:
+            moved = self.filtered(lambda domain: domain.sid != vals['sid'])
+            self.env['connect.user'].sudo().with_context(active_test=False).search([
+                ('telnyx_domain', 'in', moved.ids)])._check_linked_telnyx_devices()
+        if self.env.context.get('skip_telnyx_sync') or not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().write(vals)
         # Update only Telnyx fields.
         if not (
@@ -312,13 +324,15 @@ class Domain(models.Model):
         3. Update what exists in both
         """
         client = self.env["connect.settings"].get_telnyx_client()
+        self.env['connect.settings']._telnyx_require_admin()
+        self.env['connect.settings']._telnyx_check_binding()
         telnyx_records = list(client.credential_connections.list())
         telnyx_sids = set([k.id for k in telnyx_records])
         odoo_records = self.search([])
-        odoo_sids = {sid for sid in odoo_records.mapped("sid") if sid}
+        odoo_sids = {sid for sid in set(odoo_records.mapped("sid")) if sid}
+
         for domain in odoo_records.filtered(lambda rec: not rec.sid):
             domain.create_domain(client)
-
         only_in_telnyx = telnyx_sids - odoo_sids
         debug(self, "Only in Telnyx connection IDs (ignoring): {}".format(only_in_telnyx))
         only_in_odoo = odoo_sids - telnyx_sids
@@ -345,16 +359,19 @@ class Domain(models.Model):
                 odoo_domain.update_telnyx_domain(client)
 
     @api.model
+    @api.private
     def route_call(self, request, params={}):
-        if not self.env["oduist.license"].check_license('connect'):
-            return '<Response><Say>Service unavailable.</Say></Response>'
-        debug(self, "Domain call to %s" % request.get("To"))
-        # Create call + channel
-        self.env["connect.call"]._on_telnyx_call_status(request)
         to_val = request.get("To") or ''
         # Extract the dialed number from the SIP URI
         found = re.search(
             r"^(?:sip:)?(.+?)@(.+)\.sip\.telnyx\.com$", to_val)
+        if (found and found.group(1).startswith('*97*')
+                and not self.env['connect.telnyx.exten'].sudo().search_count([
+                    ('number', '=', found.group(1))], limit=1)):
+            return self.env['connect.channel']._dial_consultation(found.group(1), found.group(2), request)
+        debug(self, "Domain call to %s" % request.get("To"))
+        if not self.env['connect.call']._telnyx_route_active(request):
+            return '<Response><Hangup/></Response>'
         if found:
             found_num = found.group(1)
         else:
@@ -380,6 +397,14 @@ class Domain(models.Model):
             return ("<Response><Say>Call routing loop detected. "
                     "Check the Telnyx configuration. Goodbye!</Say></Response>")
         exten = self.env["connect.telnyx.exten"].sudo().search([("number", "=", found_num)])
+        if not exten and found and found_num.startswith('*98*'):
+            return self.env['connect.telnyx.mailbox']._mailbox_dial_code(
+                found_num, found.group(2), request)
+        if not exten and found and found_num.startswith('*7'):
+            command = self.env['connect.telnyx.queue']._agent_dial_code(
+                found_num, found.group(2), request)
+            if command is not None:
+                return command
         if not exten:
             # Get all extensions and match by pattern.
             all_extensions = self.env["connect.telnyx.exten"].sudo().search([])
@@ -419,6 +444,7 @@ class Domain(models.Model):
         else:
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
+    @api.private
     def originate_external_call(self, number, request, params={}):
         debug(self, "Outgoing call to %s" % number)
         default_number = self.env["connect.telnyx.outgoing_callerid"].search(
@@ -435,22 +461,15 @@ class Domain(models.Model):
         response = VoiceResponse()
         api_url = self.env["connect.settings"].get_param("api_url")
         status_url = urljoin(api_url, "telnyx/webhook/callstatus")
-        record_status_url = urljoin(api_url, "telnyx/webhook/recordingstatus")
-        call_duration_limit = int(self.env['connect.settings'].sudo().get_param('call_duration_limit'))
-        if user.record_calls:
-            dial = Dial(
-                timeout=60,
-                callerId=callerId,
-                timeLimit=call_duration_limit,
-                record="record-from-answer",
-                recordingStatusCallback=record_status_url,
-            )
-        else:
-            dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
+        settings = self.env['connect.settings']
+        call_duration_limit = int(settings.get_param('call_duration_limit'))
+        dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit,
+                    **settings._telnyx_dial_recording(user.record_calls, 'record-from-answer'))
         dial.number(
             number,
             statusCallback=status_url,
             statusCallbackEvent="initiated answered completed",
+            **self.env['connect.channel']._voice_check_attributes(user, number, request),
         )
         response.append(dial)
         debug(self, "Originate external: %s" % pretty_xml(str(response)))

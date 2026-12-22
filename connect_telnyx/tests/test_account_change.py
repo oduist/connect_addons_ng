@@ -43,9 +43,9 @@ class TestAccountChange(TelnyxTestCommon):
         self.client = MagicMock()
         self.inventory = [SimpleNamespace(
             id='new-id', phone_number='+15550000001', customer_reference='Test')]
-        self.client.phone_numbers.list.return_value = self.inventory
-        self._mock(patch('odoo.addons.connect_telnyx.wizard.account_change.Telnyx',
-                         return_value=self.client))
+        self.client.texml_applications.list.return_value = []
+        self.catalog = self._mock(patch.object(type(self.settings), '_telnyx_inventory',
+                                               side_effect=self._inventory))
         self._mock(patch.object(type(self.settings), 'get_telnyx_client', return_value=self.client))
         self.api_request = self.settings._telnyx_api_request
         self.request = self._mock(patch.object(type(self.settings), '_telnyx_api_request',
@@ -54,6 +54,13 @@ class TestAccountChange(TelnyxTestCommon):
                                           return_value='https://example.test/audio.wav'))
         self.download = self._mock(patch('odoo.addons.connect_telnyx.models.recording.requests.get'))
         self.download.side_effect = AssertionError('Account changes must not download media')
+
+    def _inventory(self, path, **kwargs):
+        if path == 'phone_numbers':
+            return {item.id: dict(vars(item)) for item in self.inventory}
+        if path == 'texml_applications':
+            return {item.id: dict(vars(item)) for item in self.client.texml_applications.list()}
+        return {}
 
     def change(self, *args, **kwargs):
         return self.wizard.telnyx_change_account(self.key, self.public, *args, **kwargs)
@@ -68,11 +75,11 @@ class TestAccountChange(TelnyxTestCommon):
         with self.assertRaises(ValidationError):
             self.wizard.telnyx_change_account(self.key, 'bad')
         self.request.assert_not_called()
-        self.client.phone_numbers.list.side_effect = ValueError(self.key)
+        self.catalog.side_effect = ValueError(self.key)
         with self.assertRaises(ValidationError) as caught:
             self.change()
         self.assertNotIn(self.key, str(caught.exception))
-        self.client.phone_numbers.list.side_effect = None
+        self.catalog.side_effect = self._inventory
         preview = self.change()
         self.assertTrue(preview['switching'])
         self.assertGreaterEqual(preview['recordings'], 1)
@@ -80,6 +87,19 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertEqual(self.settings.telnyx_api_key, 'old-test-key')
         self.request.assert_called_with('GET', 'whoami', api_key=self.key)
         self.url.assert_not_called()
+
+    def test_neutralized_installation_cannot_switch(self):
+        self.env['ir.config_parameter'].sudo().set_param('database.is_neutralized', 'True')
+        with self.assertRaisesRegex(ValidationError, 'neutralized'):
+            self.change()
+        self.request.assert_not_called()
+
+    def test_modified_or_expired_review_cannot_authorize(self):
+        preview = self.change()
+        for invalid in (dict(preview, when=0), dict(preview, signature='invalid')):
+            with self.assertRaisesRegex(ValidationError, 'Test the connection again'):
+                self.change(invalid, confirmed=True)
+        self.assertEqual(self.settings.telnyx_account_sid, 'old')
 
     def test_inventory_changed(self):
         preview = self.change()
@@ -204,7 +224,10 @@ class TestAccountChange(TelnyxTestCommon):
         numbers = self.env['connect.telnyx.number'].with_context(telnyx_switch_account=True)
         ported = numbers.create({'phone_number': '+15550000003', 'sid': 'old-ported',
                                  'destination': 'texml', 'texml': self.domain.application.id})
-        numbers._sync_numbers([])
+        self.inventory.clear()
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
+        numbers.sync()
         self.assertTrue(ported.exists())
         self.assertFalse(ported.active)
         self.assertFalse(ported.sid)
@@ -233,7 +256,9 @@ class TestAccountChange(TelnyxTestCommon):
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False)
         archived = numbers.create({'phone_number': self.inventory[0].phone_number,
                                    'sid': 'new-id', 'active': False})
-        numbers._sync_numbers(self.inventory)
+        self.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', self.settings._telnyx_installation_key())
+        numbers.with_context(telnyx_switch_account=True, active_test=True).sync()
         self.assertEqual(numbers.search([('sid', '=', 'new-id')]), archived)
         self.assertFalse(archived.active)
 
@@ -297,6 +322,7 @@ class TestAccountChange(TelnyxTestCommon):
         self.assertGreaterEqual(preview['erase']['number'], 2)
         result = self.change(preview, confirmed=True)
         self.assertIn('Voice catalog', result['warnings'])
+        self.assertEqual(self.settings._telnyx_binding_state(), 'ready')
         self.assertFalse(self.voicemail.telnyx_voicemail_audio)
         self.assertEqual(self.voicemail.telnyx_voicemail_recording_id, 'archive-voicemail')
         self.assertFalse(self.voicemail._get_voicemail_src(True))

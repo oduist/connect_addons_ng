@@ -88,7 +88,7 @@ On the **Connect call** form (**Connect ▸ Calls**):
 - **Ticket** button — creates or opens the ticket for this call. If the call has
   no ticket yet, it first tries to match an existing open ticket by number; if
   none is found it opens a new ticket form pre-filled with the call's partner
-  and number, and links it to the call on save. Requires an active license.
+  and number, and links it to the call on save.
 - **Helpdesk** notebook page — shows the linked `ticket` and an **Unlink**
   button to detach it.
 - The call list gains a **Ticket** column (shown by default).
@@ -101,3 +101,16 @@ Automatic matching runs in the current company before the call log is posted,
 even if the first event arrives at hangup. The Calls button counts only calls
 the current user can open.
 Creating a linked record requires access to the call and preserves an existing link.
+
+## Company-specific routes
+
+For a call with an explicit company, use a **Default Helpdesk Team** in
+that company. When the default is missing, inactive or belongs elsewhere,
+Connect uses the only active team of that company. If no team qualifies
+or several qualify, Connect keeps the call without creating a ticket.
+An operator can select the right team from the call. A default assignee
+outside the company is omitted.
+
+An existing ticket has to belong to the same company. The customer
+contact can be shared. Calls without a routing company retain their
+existing behavior.

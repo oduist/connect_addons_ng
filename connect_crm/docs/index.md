@@ -20,7 +20,7 @@ alongside one or several of them at once.
 | **UTM attribution** | A phone number can be attached to a `utm.source`; inbound calls to that number set the call's (and any created lead's) source. |
 | **Lead UI** | A "Calls" stat button on the lead form, a "CRM" tab and "Lead" button on the call form, and lead/source columns in the call list. |
 | **Call summaries** | When core produces an OpenAI call summary, it is posted to the linked lead's chatter. |
-| **Message routing** | Inbound messages can create/route to leads — the Twilio-specific glue lives in the auto-installed `connect_crm_twilio` bridge. |
+| **Message routing** | Inbound messages can create/route to leads — the Twilio-specific glue lives in the auto-installed `connect_twilio_crm` bridge. |
 
 ## Dependencies
 
@@ -41,9 +41,6 @@ From `__manifest__.py`:
   telephony provider configured.
 - The **CRM** and **UTM** apps installed (pulled in automatically as
   dependencies).
-- A valid Oduist Connect license — CRM behavior (matching, auto-create, summary
-  posting) is gated on `check_license('connect_crm')`. Without a valid license
-  the overrides fall through and do nothing.
 
 ## Guide contents
 
@@ -56,3 +53,9 @@ From `__manifest__.py`:
     (**Connect ▸ Configuration ▸ Settings**, Connect Administrator only).
     Call-to-lead links appear on the standard **CRM** and **Connect** call
     screens; UTM phone numbers are edited under the standard Odoo UTM sources.
+
+## CRM in the phone
+
+A compatible Connect phone shows CRM under **Number details** for
+the exact customer. The count includes readable records
+in selected companies and shared records. Allow creation in Odoo to enable **New opportunity**.

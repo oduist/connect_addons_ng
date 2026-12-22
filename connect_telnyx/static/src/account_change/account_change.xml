@@ -32,6 +32,24 @@
                     <dt class="col-4">Verified account</dt><dd class="col-8 text-break" t-esc="p.target"/>
                     <dt class="col-4">Phone numbers</dt><dd class="col-8" t-esc="p.numbers.length"/>
                 </dl>
+                <p>Confirming authorizes <strong t-esc="p.plan.database"/> at <strong t-esc="p.plan.url"/>
+                    to apply these routes. A new authorization disables automatic sync and paid operations.</p>
+                <details open="open">
+                    <summary>Review changes in Telnyx</summary>
+                    <ul class="text-break">
+                        <li t-foreach="p.plan.services" t-as="item" t-key="item_index">
+                            <strong t-esc="item.name"/> — <t t-esc="item.before || 'New'"/> → <t t-esc="item.after"/>
+                            <div t-if="item.next_status">Status callback — <t t-esc="item.status || 'New'"/> → <t t-esc="item.next_status"/></div>
+                        </li>
+                        <li t-foreach="p.plan.rows" t-as="row" t-key="row_index">
+                            <strong t-esc="row.phone"/> — <t t-esc="row.action"/>
+                            <t t-if="row.after"> · Voice <t t-esc="row.before || 'None'"/> → <t t-esc="row.after"/>
+                                · Messaging <t t-esc="row.profile || 'None'"/> → <t t-esc="row.next_profile || 'None'"/></t>
+                        </li>
+                    </ul>
+                    <p t-if="p.plan.domains.length">Domains to sync — <t t-esc="p.plan.domains.join(', ')"/></p>
+                    <p t-if="p.plan.assistants.length">Assistants to sync — <t t-esc="p.plan.assistants.join(', ')"/></p>
+                </details>
                 <div t-if="!p.switching and p.missing.length" class="alert alert-warning text-break">
                     These numbers will be archived because they are missing from the account.
                     <strong t-esc="p.missing.join(', ')"/>

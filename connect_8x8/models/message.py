@@ -53,8 +53,6 @@ class ConnectMessage(models.Model):
     @api.model
     def eightx8_receive(self, event):
         """Process an 8x8 SMS webhook (inbound message or delivery receipt)."""
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return ''
         try:
             event_type = event.get('eventType') or ''
             payload = event.get('payload') or {}
@@ -183,7 +181,6 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
         recipient = to_e164(recipient)
         sender = outgoing_callerid or self._eightx8_default_sender(sender_user)

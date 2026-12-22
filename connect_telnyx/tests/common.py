@@ -13,11 +13,14 @@ class TelnyxTestCommon(TransactionCase):
         # no test is allowed to reach the network, so its value is fake.
         settings.set_param('telnyx_api_key', 'test-api-key')
         settings.set_param('telnyx_auto_sync', False)
+        settings.set_param('telnyx_recording_policy', 'legacy')
         # api_url is a non-stored compute: a set_param only lands in the
         # compute cache, so write the backing config parameter instead to
         # survive cache invalidation within a test.
         cls.env['ir.config_parameter'].sudo().set_param(
             'connect.api_url', 'https://odoo.example.test/')
+        cls.env['ir.config_parameter'].sudo().set_param(
+            'connect_telnyx.provisioning_binding', settings._telnyx_installation_key())
         routing_app = cls.env['connect.telnyx.texml'].with_context(
             install_mode=True).create({
                 'name': 'Test Domain Routing',
@@ -57,3 +60,18 @@ class TelnyxTestCommon(TransactionCase):
         }
         vals.update(kwargs)
         return cls._create_connect_user(login, **vals)
+
+
+def subscription(keyword='STOP', sid='sms-stop', recipient='+12025550137', sender='+12025550129',
+                 time='2026-03-04T10:01:02.455Z', profile='sms-default'):
+    return {'event_type': 'message.received', 'occurred_at': time, 'payload': {
+        'id': sid, 'from': {'phone_number': recipient}, 'to': [{'phone_number': sender}],
+        'type': 'SMS', 'text': keyword, 'messaging_profile_id': profile,
+    }}
+
+
+def receive_subscription(env, **kwargs):
+    from ..models.queue_agent import SIGNED_DOMAIN
+
+    return env['connect.telnyx.sms.consent'].with_user(env.ref('connect.user_connect_webhook')).with_context(
+        telnyx_signed_domain=SIGNED_DOMAIN)._receive(subscription(**kwargs))

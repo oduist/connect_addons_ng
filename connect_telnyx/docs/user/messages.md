@@ -1,0 +1,150 @@
+# Messaging
+
+## Your assigned WhatsApp and RCS chats
+
+Ask a Connect administrator to refresh the list of senders or agents and
+to submit new WhatsApp templates for approval.
+
+For a manual WhatsApp reply, select the number that received the customer's
+message in the last 24 hours. Otherwise choose an approved template for the
+same business account. When you send from a document, you need permission
+to post there. For RCS, you need permission to edit the document.
+
+1. Open **Connect → Telnyx → Messages → My Chats** and select a customer.
+   Use **Refresh** to see new messages.
+2. Choose **Take over chat**. Wait for **AI paused** before replying.
+3. Enter a reply and select **Send reply**. WhatsApp requires an open service
+   window. When a receipt replaces the reply box, wait for the next message.
+   Ask an administrator to check uncertain delivery before resending.
+   If your session disconnects while sending, reopen **My Chats** and
+   refresh. An unconfirmed reply may already have reached the customer.
+4. Clear any unsent draft and select **Return to AI** when finished.
+   Closing your browser leaves the assistant paused.
+
+You can read, take over, reply to and return only the conversations assigned
+to you in your selected companies. You cannot delete or reassign a chat,
+change the sender or manage the AI profile. An assignment covers one active
+conversation. A new conversation with the same customer needs its own
+assignment. If an administrator removes your access, stop using that chat
+and refresh your list.
+
+## Check the line before texting
+
+Open the saved contact and choose **Phone checks**. If your administrator
+has enabled it, choose **Check phone** or **Check mobile** and confirm the
+paid request. For local numbers, set the contact's country first. Each result
+belongs to that number and is reused until midnight UTC.
+
+Check the carrier and SMS guidance for **Phone** and **Mobile** separately.
+A mobile line can often receive texts.
+For a fixed line or an uncertain result, ask which channel the person prefers.
+An opt-out on the default profile takes priority. A carrier check does not
+give you permission to send or prove that someone owns a number. Your
+contact details and notes remain as entered.
+
+For eligible US numbers, **Check caller name** requests the registered
+caller ID label. This is a separate paid check. Confirm the number before
+proceeding. Only you see the result. After you dismiss it, the label cannot
+be retrieved again that UTC day, even from a second contact. It can be
+outdated or shared by several people. Never use it to identify a customer
+or authorize access to documents.
+
+When you compose an SMS or MMS from the saved contact, check **To**.
+The number you see is the one used for this message. Editing it leaves the
+contact unchanged. Clearing it hides **Send** until you enter a number.
+If both Telnyx and Twilio are installed, **From** shows numbers for your
+selected messaging provider. If that selection changes while you have
+files or a sender pool in the draft, sending stops. Check the provider
+and review the draft before sending it again.
+If the composer asks you to choose a provider, have your administrator
+set **Messaging Provider** on your Connect user before you reopen the form.
+A number outside the saved
+phone and mobile fields gets a reminder to verify the destination.
+For a saved number the composer reuses available line guidance without a
+new paid request. An uncertain line type is a warning. A current opt-out
+blocks sending.
+
+## When a customer opts out of text messages
+
+If a customer texts STOP, SMS and MMS from every number on that messaging
+profile are blocked. This includes retries and service images. Wait for
+the customer to opt back in. Changing the sender does not remove a block.
+You can see a default-profile block on **Phone checks** even if paid
+checks are disabled. The contact must be saved in the current company
+or shared across companies.
+An earlier opt-out can also be recovered by your administrator. The same
+restrictions apply even when there is no STOP in the conversation.
+Check the status of scheduled texts before following up. A withdrawn
+message cannot be rescheduled. Ask an administrator to review uncertain
+cancellations. Voice calls have separate permission requirements.
+
+## Select a consistent SMS sender
+
+If your administrator has enabled it, choose **Use sticky sender pool** in
+the SMS composer. Telnyx chooses the sender and tries to reuse it for that
+recipient. Check **From** in message history for the number actually used.
+**Awaiting Telnyx sender** means the carrier has not reported it yet.
+A customer can still opt out across the entire pool.
+
+Copies of the same inbound message appear once in the conversation.
+Odoo keeps the confirmed sender when older delivery updates arrive.
+A yellow question mark in the list means **Delivery unconfirmed**.
+The recipient may already have the SMS or MMS. Ask an administrator to
+check the original message before sending another one.
+
+With message masking enabled, only a partial customer number and delivery
+details appear. The message is absent from contact chatter. Use a new
+message to follow up after verifying the recipient and their permission.
+
+## Send and open several MMS files
+
+In the SMS window for one customer, choose an MMS-capable number, type
+a short note and upload up to ten JPEG, PNG, WebP or PDF files. Keep the
+combined size below 5 MiB. Smaller files are more likely to reach a phone.
+Odoo removes image metadata. Check PDFs for private details before sending.
+One MMS can carry several files. Carrier charges and limits apply.
+
+Open the message in Connect to download each file. A received message can
+show **Receiving files** while processing. **Files unavailable** means the
+complete set could not be verified. **Delivery unconfirmed** on an outgoing
+message requires checking the carrier log before you send again. When
+masking is enabled, message history does not offer a file download.
+
+Attaching a file switches the composer from SMS segments to a single MMS.
+Use **From** to select the sender. A warning replaces the send action if
+the selected number or pool cannot deliver the files.
+
+If a message fails with a registration or 10DLC warning, give the sender
+number and error code to your administrator. They can check the brand,
+campaign and number assignment. Repeated sends cannot resolve a registration
+problem.
+
+## Check RCS delivery
+
+Choose the agent and destination and use **Check Device**. The result
+distinguishes rich cards, text-only RCS, unavailable RCS and a check that
+could not be completed. Changing the agent or number clears the result.
+For several CRM products, review the carousel or the single text version
+shown for that phone. Some devices support only one card at a time.
+Enable SMS fallback only with the customer's permission and a verified SMS
+number on the same messaging profile. A STOP also applies to the fallback.
+
+## Call a contact through WhatsApp
+
+When your administrator assigns a WhatsApp voice line, open a contact and click **WhatsApp Call**.
+Review the business number and the customer number. Select **Check permission** to check with Meta.
+A conversation or an earlier phone call alone does not authorize an outbound WhatsApp call.
+
+Only **Permitted now** enables **Call via WhatsApp**. Confirm within two minutes. Your web phone
+rings first. If permission has changed the call is blocked. There is no automatic telephone fallback.
+If the result is uncertain, ask an administrator to check Telnyx before making another attempt.
+
+The call log shows **WhatsApp** as the call type for calls you start through
+WhatsApp and incoming calls on a dedicated WhatsApp route. A shared line keeps
+the default **Phone** type. On its Telnyx tab, **Shared phone and WhatsApp line**
+means the caller could have used either route. Normal redial and phone buttons
+use your usual telephone route.
+
+Use the **WhatsApp inbound** filter for calls through a dedicated external
+WhatsApp route. These calls use the published flow selected by your administrator.
+An incoming call alone never enables a return call through WhatsApp.

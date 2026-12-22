@@ -8,6 +8,8 @@
                 <group>
                     <field name="rcs_agent_id"/>
                     <field name="phone" widget="phone"/>
+                    <field name="capability" invisible="not capability"/>
+                    <field name="checked_at" invisible="not capability"/>
                     <field name="body"/>
                     <field name="sms_fallback"/>
                     <field name="sms_fallback_from" invisible="not sms_fallback"
@@ -17,6 +19,8 @@
                 </group>
                 <footer>
                     <button name="action_send_rcs" string="Send" type="object" class="btn-primary"/>
+                    <button name="action_check_device" string="Check Device" type="object"
+                            confirm="Check RCS support for this number with Telnyx?"/>
                     <button string="Cancel" class="btn-secondary" special="cancel"/>
                 </footer>
             </form>

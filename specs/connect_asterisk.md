@@ -7,12 +7,8 @@
 - **Version:** 19.0.2.1.2
 - **Depends:** `connect`, `web`
 - **Application:** False
-- **License:** Proprietary
-- **post_init_hook:** resets the module `create_date` (trial clock),
-  refreshes `oduist.license` status and calls `setup_agent_token(env)`
-  (`__init__.py`) — an idempotent bootstrap, shared with the per-version
-  post-migration scripts, that generates the shared
-  `asterisk_agent_token` if missing
+- **License:** Business Source License 1.1
+- **post_init_hook:** Creates the Asterisk agent token on installation.
 
 ## Overview
 
@@ -241,11 +237,14 @@ aligned with the `connect_twilio` phone widget (already core-wired):
   `res.users.get_sip_user_config`; registers systray + main component;
 - `components/phone/` — JsSIP UA (WSS to the customer's Asterisk),
   call control, transfer/forward DTMF sequences, BroadcastChannel
-  multi-tab coordination;
+  multi-tab coordination and a draggable, theme-aware panel. The panel
+  switches between Keypad, Recent and Favourites when idle. Incoming and
+  active calls replace the tabs. Forward and DTMF retain the caller and
+  timer. Keypad buttons send the digit alone, excluding letter labels;
 - `components/{contacts,favorites,tray}/` — core-model-wired
   (`connect.favorite`, `res.partner.api_get_partner`, `connect.user`);
-  the Calls history tab is imported from core
-  (`@connect/components/calls/calls`, `connect.call.get_widget_calls`);
+- `components/recents/` — searchable history grouped by day, backed by
+  `connect.call.get_widget_calls`, with redial, call details and favourites;
 - `widgets/phone_field/` — web phone for users selecting Asterisk,
   otherwise server-side `connect.settings.originate_call` and execution of
   any returned Odoo action;

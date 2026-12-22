@@ -1,7 +1,8 @@
 import base64
 from contextlib import contextmanager
 
-from telnyx import Telnyx
+import secrets
+import time
 
 from odoo import api, models
 from odoo.exceptions import AccessError, ValidationError
@@ -36,7 +37,7 @@ class TelnyxAccountChange(models.Model):
         self._check_telnyx_admin()
         return {'type': 'ir.actions.client', 'tag': 'connect_telnyx.change_account'}
 
-    def _telnyx_identity(self, key):
+    def _candidate_identity(self, key):
         data = self._telnyx_api_request('GET', 'whoami', api_key=key).get('data') or {}
         identity = data.get('organization_id') or data.get('user_id')
         if not identity:
@@ -45,6 +46,8 @@ class TelnyxAccountChange(models.Model):
 
     def _telnyx_account_preview(self, key, public):
         self.ensure_one()
+        if self._telnyx_binding_state() == 'disabled':
+            raise ValidationError(self.env._('This database is neutralized.'))
         if not key or not key.strip('*') or any(c.isspace() for c in key):
             raise ValidationError(self.env._('Enter the new Telnyx API key.'))
         try:
@@ -56,13 +59,9 @@ class TelnyxAccountChange(models.Model):
         if not (self.get_param('api_url') or '').startswith('https://') or self.check_api_url():
             raise ValidationError(self.env._('Configure a public HTTPS API URL before switching.'))
         try:
-            target = self._telnyx_identity(key)
-            client = Telnyx(api_key=key, public_key=public, timeout=20, max_retries=0)
-            inventory = list(client.phone_numbers.list())
-            numbers = sorted(item.phone_number for item in inventory)
-            if (len(set(numbers)) != len(numbers)
-                    or not all(item.id and item.phone_number for item in inventory)):
-                raise ValueError('Incomplete number inventory')
+            target = self._candidate_identity(key)
+            inventory = self._telnyx_number_inventory(api_key=key)
+            numbers = sorted(item['phone_number'] for item in inventory.values())
         except Exception:
             # Never reflect a provider response, request body or secret to the browser.
             raise ValidationError(self.env._(
@@ -75,7 +74,7 @@ class TelnyxAccountChange(models.Model):
             current = target
         elif not current and self.telnyx_api_key:
             try:
-                current = self._telnyx_identity(self.telnyx_api_key)
+                current = self._candidate_identity(self.telnyx_api_key)
             except Exception:
                 # A revoked key must not prevent recovery using a replacement.
                 pass
@@ -96,7 +95,7 @@ class TelnyxAccountChange(models.Model):
                     apps = set(env['connect.telnyx.texml'].search([('sid', '!=', False)]).mapped('sid'))
                     if (linked or apps) and set(linked).isdisjoint(numbers):
                         stale_setup = not apps or apps.isdisjoint(
-                            str(app.id) for app in client.texml_applications.list())
+                            self._telnyx_inventory('texml_applications', api_key=key))
             except Exception:
                 raise ValidationError(self.env._(
                     'Cannot verify the saved Telnyx setup. Check API access and try again.'
@@ -114,7 +113,14 @@ class TelnyxAccountChange(models.Model):
                 ('telnyx_voicemail_recording_id', '!=', False), ('voicemail_url', '!=', False),
                 ('telnyx_voicemail_audio', '=', False),
             ])
+        try:
+            plan = self._telnyx_sync_snapshot(candidate=(target, key, inventory), reset=switching)
+        except Exception:
+            raise ValidationError(self.env._(
+                'Cannot verify the Telnyx routes. Check access to applications and messaging profiles.'
+            )) from None
         preview = {
+            'plan': plan,
             'current': current, 'target': target, 'switching': switching,
             'stale_setup': stale_setup, 'missing_profile': missing_profile,
             'numbers': numbers,
@@ -128,7 +134,7 @@ class TelnyxAccountChange(models.Model):
                              'message_configuration', 'outgoing_callerid')
             } if switching else {},
         }
-        return preview, inventory, recordings, voicemails
+        return preview, recordings, voicemails
 
     def _telnyx_reset_bindings(self):
         """Only change local bindings. Never revoke or delete old provider resources."""
@@ -137,6 +143,8 @@ class TelnyxAccountChange(models.Model):
             # Disable unlink hooks before removing anything. Drop the key as
             # well so an unexpected sync cannot reach the old account.
             'telnyx_auto_sync': False, 'telnyx_api_key': False,
+            'telnyx_meta_access_token': False, 'display_telnyx_meta_access_token': False,
+            'telnyx_intake_group_id': False, 'telnyx_intake_insight_id': False,
             'display_telnyx_api_key': False, 'telnyx_public_key': False,
             'telnyx_account_sid': False, 'telnyx_balance': False,
             'telnyx_fetch_call_prices': False,
@@ -160,7 +168,10 @@ class TelnyxAccountChange(models.Model):
             'telnyx_whatsapp_sender_id': False, 'telnyx_outgoing_callerid': False,
             'telnyx_exten': False,
         }
-        configured = users.filtered(lambda user: any(user[field] for field in bindings))
+        for outcome in ('busy', 'no_answer', 'unreachable'):
+            bindings['telnyx_%s_action' % outcome] = 'default'
+            bindings['telnyx_%s_exten' % outcome] = False
+        configured = users.filtered(lambda user: any(user[field] != value for field, value in bindings.items()))
         configured.write({
             **bindings,
             'telnyx_sip_priority': '2', 'telnyx_client_priority': '1',
@@ -191,10 +202,19 @@ class TelnyxAccountChange(models.Model):
         if preview is not None:
             self.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE NOWAIT',
                                 [settings.id])
-        verified, inventory, recordings, voicemails = settings._telnyx_account_preview(key, public)
+        verified, recordings, voicemails = settings._telnyx_account_preview(key, public)
+        # Bind the read-only preview to this installation, administrator and
+        # candidate credentials, using the same expiry as the route review.
+        signed = [verified, key, public]
         if preview is None:
-            return verified
-        if preview != verified:
+            when = int(time.time())
+            return dict(verified, when=when, signature=settings._telnyx_plan_signature(signed, when))
+        preview = dict(preview)
+        when = preview.pop('when', None)
+        signature = preview.pop('signature', None)
+        if (preview != verified or type(when) is not int or not 0 <= time.time() - when <= 300
+                or not isinstance(signature, str) or not signature.isascii()
+                or not secrets.compare_digest(signature, settings._telnyx_plan_signature(signed, when))):
             raise ValidationError(self.env._('Account details changed. Test the connection again.'))
         if verified['switching'] and confirmed is not True:
             raise ValidationError(self.env._('Select “Are you sure?” to confirm erasing the old Telnyx setup from Odoo.'))
@@ -218,8 +238,11 @@ class TelnyxAccountChange(models.Model):
                 'telnyx_verify_requests': True,
             })
             try:
-                warnings = settings.with_context(telnyx_switch_account=True)._sync_telnyx_account(
-                    inventory=inventory)
+                plan = verified['plan']
+                if verified['switching'] or settings._telnyx_binding_state() != 'ready':
+                    settings._telnyx_authorize_installation(plan)
+                reviewed = settings._telnyx_reviewed_settings(plan)
+                warnings = reviewed.with_context(telnyx_switch_account=True)._sync_telnyx_account()
             except Exception:
                 raise ValidationError(self.env._(
                     'Telnyx sync failed. Odoo will keep its previous settings. Check voice, '

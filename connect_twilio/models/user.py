@@ -15,6 +15,7 @@ from twilio.jwt.access_token.grants import VoiceGrant
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
     MAX_EXTEN_LEN, TWILIO_EDGES, strip_number, format_connect_response)
 from .twiml import pretty_xml
@@ -27,6 +28,12 @@ SIP_TWILIO_EDGES.insert(0, ['roaming', 'Global Low-latency Roaming'])
 
 class User(models.Model):
     _inherit = 'connect.user'
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, (
+            'sip_priority', 'client_priority', 'sip_ring_timeout', 'client_ring_timeout', 'twilio_edge',
+        ))
 
     # Not field-level required: with several telephony modules installed a
     # user may have no Twilio account at all. Username/domain become

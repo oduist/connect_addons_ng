@@ -91,9 +91,6 @@ with the ARNs in `build_iam_policy`.
 
 ### 2. `s3_settings.py` — `_inherit = 'connect.settings'`
 
-Licensed as part of `connect_twilio`; it no longer registers a module of its
-own in `ODUIST_MODULES`.
-
 **Fields**
 
 | Field | Type | Notes |
@@ -140,7 +137,7 @@ core `PROTECTED_FIELDS` list is not touched.
 | `_twilio_auth()` | Internal: the `(account_sid, auth_token)` pair for the Twilio accounts API, or raise when unset. |
 | `_aws_credentials_or_raise()` | Internal: the `(access_key, secret)` pair, or raise when either is missing. |
 | `_create_twilio_credential()` / `_list_twilio_credentials()` / `_delete_twilio_credential()` | Internal wrappers around `accounts.twilio.com/v1/Credentials/AWS` (POST / GET / DELETE) used by the two credential actions. |
-| `open_s3_form()` | Returns the act_window for the module's own settings form, following `connect_memory.open_memory_form()`. |
+| `open_s3_form()` | Returns the act_window for the module's own settings form, following `connect_hindsight.open_memory_form()`. |
 
 The Twilio account credentials these actions use (`account_sid`, `auth_token`)
 live on `connect_twilio`'s `connect.settings` extension — available because of

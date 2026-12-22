@@ -113,8 +113,6 @@ class Number(models.Model):
 
     def render(self, request={}, params={}):
         self.ensure_one()
-        if not self.env['oduist.license'].check_license('connect'):
-            return [{'action': 'talk', 'text': 'Service unavailable.'}]
         if self.destination == 'ncco' and self.ncco:
             return self.ncco.render(request, params)
         elif self.destination == 'user' and self.user:

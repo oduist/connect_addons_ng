@@ -2,12 +2,12 @@
 site_name: Core
 nav:
   - Admin Guide:
-      - Installation: admin/installation.md
-      - Licensing & Trial: admin/licensing.md
+      - Set up Connect: admin/installation.md
+      - Licensing: admin/licensing.md
       - Core Configuration: admin/core-setup.md
       - Security: admin/security.md
   - User Guide:
-      - Getting Started: user/getting-started.md
+      - Make your first call: user/getting-started.md
       - Making and Receiving Calls: user/calls.md
       - Messages (SMS & WhatsApp): user/messages.md
       - Recordings & Transcriptions: user/recordings.md

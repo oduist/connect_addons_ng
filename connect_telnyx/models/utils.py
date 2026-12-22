@@ -4,24 +4,58 @@ from odoo.addons.connect.models.res_partner import format_number
 
 
 REDACTED = '[redacted]'
-FAILED_DIAL_STATUSES = frozenset({'busy', 'canceled', 'failed', 'no-answer'})
+PAY_FIELDS = frozenset({
+    'payresult', 'payerrorcode', 'paymentmethod', 'paymentconnector', 'paymentstep',
+    'paymentcardnumber', 'paymentcardtype', 'expirationdate', 'securitycode',
+    'paymentcardpostalcode', 'bankaccountnumber', 'bankroutingnumber', 'bankaccounttype',
+    'paymenterror', 'paymentconfirmationcode', 'paymenttoken', 'tokenid', 'chargeid',
+    'cardnumber', 'creditcardnumber', 'cvv', 'cvc',
+})
+REGISTRATION_BUDGET = 0.8
+# Highest priority first when multiple devices report different outcomes.
+DIAL_OUTCOMES = [('no_answer', 'No answer'), ('busy', 'Busy'), ('unreachable', 'Unreachable')]
+
+
+def dial_outcome(request):
+    """Only explicit child failures can continue a live call."""
+    parent = request.get('CallStatus')
+    if parent in ('completed', 'canceled'):
+        return None
+    return {
+        'busy': 'busy',
+        'no-answer': 'no_answer',
+        'failed': 'unreachable',
+        'canceled': 'unreachable',
+    }.get(request.get('DialCallStatus') or parent)
+
+
+def payment_form(payload):
+    """Do not route a Pay callback to an ordinary TeXML endpoint."""
+    return any(''.join(c for c in str(key).lower() if c.isalnum()) in PAY_FIELDS for key in payload)
 
 
 def redact_telnyx_debug_payload(payload):
-    """Return a debug-safe copy without signed recording URLs."""
+    """Omit entire payment events, including arbitrary processor messages."""
     if isinstance(payload, dict):
+        if payment_form(payload):
+            return REDACTED
         redacted = {}
         for key, value in payload.items():
             normalized_key = ''.join(
                 char for char in str(key).lower() if char.isalnum()
             )
-            if normalized_key == 'recordingurl':
+            if normalized_key in ('recordingurl', 'digits', 'dtmf', 'pin', 'phonepin',
+                                   'base64result', 'base64messagehistory',
+                                   'sipheaderxrtccallid', 'sipheaderxrtcsessid', 'sipheaderxconnectvoice',
+                                   'deepfakeresult', 'deepfakescore', 'deepfakeconsistency', 'deepfakeerror'):
                 redacted[key] = REDACTED
             else:
                 redacted[key] = redact_telnyx_debug_payload(value)
         return redacted
     if isinstance(payload, (list, tuple)):
         return [redact_telnyx_debug_payload(value) for value in payload]
+    if isinstance(payload, str) and '*97*' in payload:
+        return REDACTED
     return payload
 
 
@@ -29,11 +63,16 @@ def format_telnyx_debug_payload(payload):
     return json.dumps(redact_telnyx_debug_payload(payload), indent=2)
 
 
-def find_partner_matches(partners, phone, country):
-    found = partners.search([('phone_mobile_search', '=', phone)])
+def find_partner_matches(partners, phone, country, company=None):
+    # Odoo's phone_mobile_search executes SQL while translating the domain,
+    # before the ORM can flush the phone columns used by that SQL.
+    partners.flush_model([name for name in ('phone', 'mobile', 'phone_sanitized')
+                          if name in partners._fields and partners._fields[name].store])
+    domain = [('company_id', 'in', [False, company.id])] if company else []
+    found = partners.search(domain + [('phone_mobile_search', '=', phone)])
     normalized = format_number(partners, phone, country)
     if normalized and normalized != phone:
-        found |= partners.search([('phone_mobile_search', '=', normalized)])
+        found |= partners.search(domain + [('phone_mobile_search', '=', normalized)])
     if normalized and 'phone_sanitized' in partners._fields:
-        found |= partners.search([('phone_sanitized', '=', normalized)])
+        found |= partners.search(domain + [('phone_sanitized', '=', normalized)])
     return found

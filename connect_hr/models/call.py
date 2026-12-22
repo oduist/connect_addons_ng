@@ -25,8 +25,6 @@ class HrCall(models.Model):
 
     def _match_call_records(self):
         super()._match_call_records()
-        if not self.env['oduist.license'].check_license('connect_hr', silent=True):
-            return
         call = self
         try:
             if not call.employee_unlinked and not call.employee:
@@ -55,8 +53,6 @@ class HrCall(models.Model):
 
     def _get_registration_targets(self):
         targets = super()._get_registration_targets()
-        if not self.env['oduist.license'].check_license('connect_hr', silent=True):
-            return targets
         record = self.employee
         if record:
             targets.append(record)

@@ -9,13 +9,11 @@ import requests
 from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
 
 from .callflow_response import Callflow, apply_say_voice, pretty_json
 from .utils import strip_number, to_e164, format_eightx8_debug_payload
 
-ODUIST_MODULES.append('connect_8x8')
 
 logger = logging.getLogger(__name__)
 
@@ -409,7 +407,6 @@ class Settings(models.Model):
         if self._get_originate_provider(user) != '8x8':
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         number = strip_number(number)
         if len(number) <= MAX_EXTEN_LEN:
             # Internal call: resolve the extension to the user's phone.

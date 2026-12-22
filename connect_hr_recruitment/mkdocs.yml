@@ -1,0 +1,6 @@
+site_name: Connect Recruitment
+nav:
+  - User Guide:
+      - Recruitment in the phone: user/phone.md
+  - Admin Guide:
+      - Enable Recruitment: admin/setup.md

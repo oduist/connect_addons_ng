@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect 8x8',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': '8x8 CPaaS integration for Oduist Connect',
@@ -20,7 +20,6 @@
         'wizard/sms_composer_views.xml',
         'data/ir_cron.xml',
     ],
-    'post_init_hook': 'post_init_hook',
     'images': ['static/description/icon.png'],
     'installable': True,
     'application': False,

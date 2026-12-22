@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from odoo.tests import tagged
 
 from .common import ConnectTestCommon
@@ -40,6 +42,20 @@ class TestMessage(ConnectTestCommon):
     def test_direction_incoming(self):
         """Test direction is incoming for received messages."""
         self.assertEqual(self.message.direction, 'incoming')
+
+    def test_direction_uses_owned_addresses_once_and_respects_explicit_evidence(self):
+        messages = self.env['connect.message']
+        own, other = '+12025550183', '+12025550184'
+        values = {'from_number': own, 'to_number': other, 'status': 'sent'}
+        with patch.object(type(messages), '_owned_message_addresses', return_value={own}) as get_addresses:
+            rows = messages.create([
+                values, dict(values, from_number=other), dict(values, status='received'),
+                dict(values, from_number=other, sender_user=self.admin_user.id),
+            ])
+            self.assertEqual(rows.mapped('direction'), ['outgoing', 'incoming', 'incoming', 'outgoing'])
+            get_addresses.assert_called_once()
+            rows[1].from_number = own
+            self.assertEqual(rows[1].direction, 'outgoing')
 
     def test_direction_outgoing_with_sender(self):
         """Test direction is outgoing when sender_user is set."""

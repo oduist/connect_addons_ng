@@ -1,0 +1,19 @@
+<odoo>
+    <record id="rule_telnyx_callback_company" model="ir.rule">
+        <field name="name">Callbacks in selected companies</field>
+        <field name="model_id" ref="model_connect_telnyx_callback"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_telnyx_callback_user" model="ir.rule">
+        <field name="name">Handle assigned callbacks</field>
+        <field name="model_id" ref="model_connect_telnyx_callback"/>
+        <field name="domain_force">[('user_id', '=', user.id)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_callback_admin" model="ir.rule">
+        <field name="name">Manage all callbacks in selected companies</field>
+        <field name="model_id" ref="model_connect_telnyx_callback"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+</odoo>

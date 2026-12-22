@@ -6,16 +6,22 @@ You can also call a colleague, queue, or menu by its extension.
 
 ## Browser phone
 
-Open the phone icon and wait for **Ready**. Enter a number and press **Call**.
-Allow microphone access when prompted. **Hang Up** cancels the call even
-while the browser is waiting for microphone permission.
+Open the phone icon and wait for **Ready**. On **Dialer**, type a number
+or use the keypad. **Backspace** removes the last digit. Select **Call**
+or press Enter. Allow microphone access when prompted. **End call**
+also works while the browser is waiting for microphone permission.
 
-The phone handles one conversation at a time. If another call arrives, the
-browser returns busy for that call and keeps your current conversation open.
-The timer starts when the call connects. The microphone icon shows whether
-your current microphone is muted. Each new call starts unmuted.
+An incoming call opens **Dialer** even if you were viewing **Parking**.
+Select **Answer** or **Decline**. The phone handles one conversation at
+a time. A second caller receives a busy signal. If you decline a direct
+call and nobody else answers, the call history shows **Busy**.
 
-Use **REC** during a call to start recording. Click the stop icon to finish
-that segment. A failed stop leaves the stop button available so you can retry.
+Once connected, the timer starts and the keys send tones for voice menus.
+Use **Mute** and **Unmute** to control your microphone. Each new call
+starts unmuted. **Record** starts a recording segment and **Stop recording**
+finishes it. If stopping fails, the button stays available so you can retry.
+
+The minus button hides either tab without ending your call. The phone
+follows the Odoo colour scheme.
 
 To put a caller on hold for a colleague, see [Call Parking](parking.md).

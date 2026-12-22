@@ -8,7 +8,6 @@ import { _t } from "@web/core/l10n/translation";
 export class PhoneDialpad extends Component {
     static template = "connect_freeswitch.PhoneDialpad";
     static props = {
-        close: Function,
         vertoClient: { type: Object, optional: true },
         state: String,
         callState: String,
@@ -29,6 +28,12 @@ export class PhoneDialpad extends Component {
             recordingPath: "",
         });
 
+        this.keys = [
+            ["1", ""], ["2", "ABC"], ["3", "DEF"],
+            ["4", "GHI"], ["5", "JKL"], ["6", "MNO"],
+            ["7", "PQRS"], ["8", "TUV"], ["9", "WXYZ"],
+            ["*", ""], ["0", "+"], ["#", ""],
+        ];
         this.numberInput = useRef("numberInput");
         this.durationInterval = null;
         this.lastRecordingCallId = null;
@@ -53,19 +58,11 @@ export class PhoneDialpad extends Component {
         }
     }
 
-    get isConnected() {
-        return this.props.state === "registered" || this.props.state === "reconnecting";
-    }
-
     get canCall() {
         return Boolean(this.state.number)
             && this.props.state === "registered"
             && this.props.callState === "idle"
             && this.props.vertoClient?.state === "registered";
-    }
-
-    get isCallActive() {
-        return ["calling", "ringing", "active"].includes(this.props.callState);
     }
 
     get isIncoming() {
@@ -77,11 +74,13 @@ export class PhoneDialpad extends Component {
             this.props.vertoClient?.sendDTMF(digit);
         } else if (this.props.callState === "idle") {
             this.state.number += digit;
+            this.numberInput.el?.focus();
         }
     }
 
     onBackspace() {
         this.state.number = this.state.number.slice(0, -1);
+        this.numberInput.el?.focus();
     }
 
     onClear() {
@@ -264,17 +263,6 @@ export class PhoneDialpad extends Component {
         return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
 
-    getStateText() {
-        switch (this.props.state) {
-            case "disconnected": return _t("Disconnected");
-            case "connecting": return _t("Connecting...");
-            case "reconnecting": return _t("Reconnecting...");
-            case "registered": return _t("Ready");
-            case "error": return _t("Error");
-            default: return this.props.state;
-        }
-    }
-
     getCallStateText() {
         switch (this.props.callState) {
             case "idle": return "";
@@ -287,7 +275,8 @@ export class PhoneDialpad extends Component {
     }
 
     get displayCallerName() {
-        return this.props.callerName || _t("Unknown");
+        return this.props.callerName || this.props.callerNumber
+            || this.props.vertoClient?.currentCall?.destination || _t("Unknown");
     }
 }
 

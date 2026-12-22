@@ -88,11 +88,6 @@ class Number(models.Model):
 
     def render(self, request=None, params=None):
         self.ensure_one()
-        if not self.env['oduist.license'].check_license('connect'):
-            flow = Callflow()
-            flow.say('Service unavailable.')
-            flow.hangup()
-            return flow
         if self.destination == 'script' and self.script:
             return self.script.render(request, params)
         elif self.destination == 'user' and self.user:

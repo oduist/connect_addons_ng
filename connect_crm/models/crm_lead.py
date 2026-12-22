@@ -39,8 +39,6 @@ class Lead(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        if not self.env['oduist.license'].check_license('connect_crm', silent=True):
-            return super().create(vals_list)
         call = None
         if self.env.context.get('connect_call_id'):
             call = self.env['connect.call'].browse(
@@ -91,6 +89,9 @@ class Lead(models.Model):
             ('phone_normalized', '=', number),
             ('mobile_normalized', '=', number),
         ]
+        if self.env.context.get('connect_scoped_call'):
+            domain.extend([('company_id', '=', self.env.company.id), '|',
+                           ('partner_id', '=', False), ('partner_id.company_id', 'in', [False, self.env.company.id])])
         found = self.search(domain, order='id desc')
         if len(found) > 1:
             logger.warning('[CONNECT_CRM] MULTIPLE LEADS FOUND BY NUMBER %s', number)
