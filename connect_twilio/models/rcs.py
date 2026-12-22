@@ -29,7 +29,7 @@ def evidence(source, status, media, count=None):
     """The channel is only known from the reported sender, never from To or the receipt SID."""
     if is_agent(source):
         channel = 'rcs'
-    elif media and (count is None or status not in ('sent', 'delivered', 'read')):
+    elif media and (not str(count).isdecimal() or status not in ('sent', 'delivered', 'read')):
         channel = 'fallback'
     elif str(count).isdecimal() and int(count):
         channel = 'mms'
@@ -104,8 +104,12 @@ class RcsMessage(models.Model):
 
     def _rcs_checked(self, row):
         incoming = self.direction == 'incoming'
-        if (not row.direction or (row.direction == 'inbound') != incoming or not row.to
-                or self.messaging_service_sid and row.messaging_service_sid != self.messaging_service_sid):
+        route_matches = row.messaging_service_sid == self.messaging_service_sid
+        if incoming and not row.messaging_service_sid:
+            # An agent-addressed webhook need not include the service SID.
+            live = self._incoming_rcs_service(self.account_sid, False, self.to_number)
+            route_matches = bool(live and live.sid == self.messaging_service_sid)
+        if not row.direction or (row.direction == 'inbound') != incoming or not row.to or not route_matches:
             raise UserError('The RCS message and service do not match the ledger.')
         if incoming:
             if row.to != self.to_number or row.from_ != 'rcs:' + self.from_number:

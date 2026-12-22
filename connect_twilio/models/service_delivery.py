@@ -137,11 +137,15 @@ class ServiceReceipt(models.Model):
     twilio_actual_sender = fields.Char('Confirmed sender', readonly=True, copy=False)
 
     @api.depends('from_number', 'create_date', 'message_type', 'twilio_sender_policy',
-                 'twilio_actual_sender', 'twilio_service_name', 'status')
+                 'twilio_actual_sender', 'twilio_service_name', 'status', 'twilio_delivery_channel')
     def _compute_name(self):
         super()._compute_name()
         for rec in self:
-            if rec.twilio_sender_policy in ('pool', 'rcs') and not rec.twilio_actual_sender:
+            if rec.twilio_sender_policy == 'rcs' and rec.twilio_delivery_channel in ('sms', 'mms', 'fallback'):
+                channel = dict(rec._fields['twilio_delivery_channel'].selection)[rec.twilio_delivery_channel]
+                rec.name = '%s fallback via %s · %s · %s' % (channel, rec.twilio_service_name,
+                                                             rec.status, rec.create_date)
+            elif rec.twilio_sender_policy in ('pool', 'rcs') and not rec.twilio_actual_sender:
                 rec.name = '%s via %s · %s' % ((rec.message_type or 'SMS').upper(),
                                               rec.twilio_service_name or 'Messaging Service', rec.status)
 

@@ -1480,7 +1480,9 @@ actual sender and `twilio_delivery_channel` separately. Trusted REST data
 or a signed callback may replace an early RCS agent with a fallback sender.
 Keep the same SID and the same chatter entry. No second fallback POST.
 A missing sender is pending. A media fallback can remain ambiguous until
-a fetch confirms the count. Protect the original agent list and revision
+a fetch confirms the count. Show the requested and reported channels
+separately, with optional service and channel columns in the message list.
+Protect the original agent list and revision
 as admin fields. Do not match an unconfirmed RCS send by similarity.
 
 For received RCS messages, require a trusted message, a unique agent and

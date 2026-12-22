@@ -22,7 +22,7 @@ class SendSMS(models.TransientModel):
     twilio_rcs_alternatives = fields.Text('Fallback preview', compute='_compute_rcs_preview')
     outgoing_callerid = fields.Selection(selection='_list_all_numbers')
     twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_sms_file_rel', 'composer', 'attachment',
-                                         string='MMS files', copy=False)
+                                         string='Attach files', copy=False)
     twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
     twilio_service_label = fields.Char('Messaging Service', compute='_compute_twilio_options')
     twilio_auto_sender = fields.Boolean(compute='_compute_twilio_options')
@@ -36,6 +36,8 @@ class SendSMS(models.TransientModel):
         help='Use for an SMS with a measurable action. Confirm it on the receipt after the customer acts.')
     twilio_can_send_sms = fields.Boolean(compute='_compute_twilio_can_send_sms')
 
+    # Odoo 18 needs a form dependency to evaluate these flags on the initial onchange.
+    @api.depends('composition_mode', 'res_model')
     @api.depends_context('uid', 'company')
     def _compute_twilio_can_send_sms(self):
         try:
@@ -44,6 +46,7 @@ class SendSMS(models.TransientModel):
             selected = False
         self.twilio_can_send_sms = selected == 'twilio'
 
+    @api.depends('composition_mode', 'res_model')
     @api.depends_context('uid', 'company')
     def _compute_twilio_options(self):
         settings = self.env['connect.settings'].sudo()
@@ -69,6 +72,7 @@ class SendSMS(models.TransientModel):
         selection = self._rcs_selection()
         return selection and selection.digest
 
+    @api.depends('composition_mode', 'res_model')
     @api.depends_context('uid', 'company')
     def _compute_rcs_label(self):
         selection = self._rcs_selection()

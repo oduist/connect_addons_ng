@@ -132,10 +132,11 @@ up to 25 seconds. The action does not send the reply for you.
    when you clear the template. With uploads enabled you can also attach
    one JPEG, PNG or GIF to a text message.
 3. Choose **Send** once. Twilio can deliver by RCS, SMS or MMS.
-   Check **Messages** for the requested service, **Confirmed sender**,
+   Check **Messages** for **Requested channel**, the service, **Confirmed sender**,
    **Reported channel** and status. An early RCS attempt can still fall
    back. If a media message shows **SMS or MMS**, use **Refresh from Twilio**
-   after delivery to check the file count.
+   after delivery to check the file count. You can also enable **Reported
+   channel** and **Messaging Service** in the message list.
 
 Do not resend to force fallback. If the result is unconfirmed, ask an
 administrator to check the Twilio logs. An explicit retry of a failed

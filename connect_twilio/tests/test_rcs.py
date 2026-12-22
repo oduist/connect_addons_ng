@@ -135,6 +135,7 @@ class TestRcs(ServiceCommon):
             self.receipt(second.message_sid, PHONE)
         self.assertEqual((first.twilio_actual_sender, first.twilio_delivery_channel), (AGENT, 'rcs'))
         self.assertEqual((second.from_number, second.twilio_delivery_channel), (PHONE, 'sms'))
+        self.assertIn('SMS fallback', second.name)
         self.assertEqual((first.status, second.status), ('delivered', 'delivered'))
         self.receipt(first.message_sid, PHONE, 'sent')
         self.receipt(second.message_sid, AGENT, 'read')
@@ -233,6 +234,8 @@ class TestRcs(ServiceCommon):
         template = self.template()
         form = Form(self.composer.with_context(
             default_res_model='res.partner', default_res_id=self.partner.id, default_composition_mode='comment'))
+        self.assertTrue(form.twilio_can_send_sms)
+        self.assertEqual(form.twilio_rcs_label, 'Pickup notifications')
         self.assertFalse(form.twilio_use_rcs)
         form.body = 'Draft text'
         form.twilio_use_rcs = True

@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="view_connect_message_list_twilio" model="ir.ui.view">
+        <field name="name">connect.message.list.twilio</field>
+        <field name="model">connect.message</field>
+        <field name="inherit_id" ref="connect.view_connect_message_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='message_type']" position="after">
+                <field name="twilio_delivery_channel" optional="hide"/>
+                <field name="twilio_service_name" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
     <record id="view_connect_message_form_twilio" model="ir.ui.view">
         <field name="name">connect.message.form.twilio</field>
         <field name="model">connect.message</field>
@@ -8,7 +19,6 @@
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="not account_sid"/>
                 <field name="twilio_can_reply_rcs" invisible="1"/>
-                <field name="twilio_delivery_channel" invisible="not twilio_delivery_channel"/>
                 <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
                 <field name="twilio_button_text" invisible="not twilio_button_text"/>
                 <field name="twilio_button_type" invisible="not twilio_button_type"/>
@@ -41,6 +51,13 @@
                 <field name="twilio_parent_external_user_id" invisible="not twilio_parent_external_user_id"/>
                 <field name="twilio_external_user_id" invisible="not twilio_external_user_id"/>
                 <field name="twilio_call_permission" invisible="not twilio_can_access or not twilio_call_permission"/>
+            </xpath>
+            <xpath expr="//field[@name='message_type']" position="attributes">
+                <attribute name="invisible">twilio_sender_policy == 'rcs'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='message_type']" position="after">
+                <field name="message_type" string="Requested channel" invisible="twilio_sender_policy != 'rcs'"/>
+                <field name="twilio_delivery_channel" invisible="not twilio_delivery_channel or direction == 'incoming'"/>
             </xpath>
             <xpath expr="//field[@name='message_sid']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
@@ -82,7 +99,10 @@
             </xpath>
             <xpath expr="//field[@name='from_city']/.." position="before">
                 <group invisible="not account_sid">
-                    <group string="Message" invisible="not body" colspan="2">
+                    <group string="Message" invisible="not body or twilio_rcs_alternatives" colspan="2">
+                        <field name="body" nolabel="1" colspan="2" readonly="1"/>
+                    </group>
+                    <group string="RCS preview" invisible="not twilio_rcs_alternatives" colspan="2">
                         <field name="body" nolabel="1" colspan="2" readonly="1"/>
                     </group>
                     <group invisible="not twilio_rcs_alternatives" string="Fallback preview" colspan="2">
