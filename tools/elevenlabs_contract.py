@@ -8,10 +8,110 @@ contains parameter names, wire types, required keys, limits, and alternatives.
 The server retains responsibility for validating nested resource semantics.
 """
 import argparse
+import csv
+import hashlib
+import io
 import json
+import runpy
 from pathlib import Path
 
-OUTPUT = Path(__file__).resolve().parents[1] / 'connect_elevenlabs/api/operations.json'
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / 'connect_elevenlabs/api/operations.json'
+COVERAGE = ROOT / 'specs/elevenlabs_api.csv'
+PHASES = ('account', 'history', 'tools', 'quality', 'channels', 'speech')
+LABELS = {
+    'add_from_file': 'Add a pronunciation dictionary from a file',
+    'add_from_rules': 'Add a pronunciation dictionary from rules',
+    'get_knowledge_base_dependent_agents': 'List agents using a document',
+    'get_tool_dependent_agents_route': 'List agents using a tool',
+}
+ACRONYMS = {name.title(): name for name in (
+    'API', 'ID', 'IDs', 'LLM', 'LLMs', 'MCP', 'PLS', 'PVC', 'RAG', 'SIP', 'URL', 'WhatsApp', 'v2',
+)}
+
+# Dated, read-only observations. Never add an endpoint based on mock results.
+PREFLIGHT = set("""
+    get_agents_route get_knowledge_base_list_route get_live_count get_models
+    get_pronunciation_dictionaries_metadata get_settings_route get_tools_route
+    get_user_subscription_info get_user_voices_v2 get_workspace_batch_calls get_workspace_webhooks_route
+    list_analysis_items_route list_available_llms list_campaigns list_chat_response_tests_route
+    list_environments list_mcp_servers_route list_phone_numbers_page_route list_whatsapp_accounts
+    list_workspace_agent_issues_route
+""".split())
+CLIENT_GET = set("""
+    get_user_info get_models list_available_llms list_environments get_settings_route
+    get_user_voices_v2 get_pronunciation_dictionaries_metadata get_agents_route get_tools_route
+    get_knowledge_base_list_route list_phone_numbers_page_route list_whatsapp_accounts
+""".split())
+
+
+def schema_fingerprint(schema, operation):
+    """Include nested inputs and responses even when the form's top-level fields stay unchanged."""
+    refs = {}
+
+    def visit(value):
+        if isinstance(value, dict):
+            name = value.get('$ref')
+            if isinstance(name, str) and name.startswith('#/') and name not in refs:
+                target = schema
+                for part in name[2:].split('/'):
+                    target = target[part.replace('~1', '/').replace('~0', '~')]
+                refs[name] = target
+                visit(target)
+            for item in value.values():
+                visit(item)
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+
+    visit(operation)
+    raw = json.dumps([operation, refs], sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(raw.encode()).hexdigest()[:20]
+
+
+def coverage(schema, operations):
+    rules = runpy.run_path(str(OUTPUT.with_name('policy.py')))
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(['phase', 'area', 'operation_id', 'method', 'path', 'python', 'access',
+                     'interface', 'controls_or_workflow', 'mock_http_test', 'preflight_2026_12_22',
+                     'client_get_2026_12_22', 'openapi_sha256_prefix'])
+    if not PREFLIGHT | CLIENT_GET <= operations.keys():
+        raise ValueError('Review the dated observations before removing an operation.')
+    for name in sorted(operations, key=lambda op: (PHASES.index(operations[op]['area']), op)):
+        spec = operations[name]
+        options = rules['policy'](name)
+        if not options:
+            raise ValueError(f'Classify {name} in api/policy.py first.')
+        if name in PREFLIGHT | CLIENT_GET and spec['method'] != 'GET':
+            raise ValueError(f'Only verified GET requests belong in the dated observations: {name}')
+        raw = schema['paths'][spec['path']][spec['method'].lower()]
+        mode = options['mode']
+        access = 'Connect Admin'
+        if mode == 'catalog':
+            controls = ['Confirm preview' if options['review'] else 'Read']
+            if options['managed']:
+                controls.append('Managed ' + options['managed'])
+            if options['voice']:
+                controls.append('Sample rights')
+            if options['memory']:
+                controls.append('Identity and authority')
+            if options['mcp']:
+                controls.append('Workspace MCP')
+            notes = ' / '.join(controls)
+        elif mode == 'form':
+            notes = options['action']
+        else:
+            notes = options['reason']
+            access = 'Private Python only'
+            if name == 'register_twilio_call':
+                access = 'Verified Twilio webhook'
+        writer.writerow([PHASES.index(spec['area']) + 1, spec['area'], name, spec['method'], spec['path'],
+                         'Client.request / Client.stream', access, mode, notes,
+                         'test_contract.TestContract.test_all_reviewed_operations',
+                         'HTTP 200' if name in PREFLIGHT else 'Not run',
+                         'Success' if name in CLIENT_GET else 'Not run', schema_fingerprint(schema, raw)])
+    return out.getvalue()
 
 
 def area(path, method):
@@ -117,7 +217,8 @@ def generate(schema):
             operation = spec['operationId']
             if operation in operations:
                 raise ValueError(f'Duplicate operation {operation}')
-            entry = {'area': section, 'method': method, 'path': path, 'title': spec.get('summary', operation)}
+            title = ' '.join(ACRONYMS.get(word, word) for word in spec.get('summary', operation).split())
+            entry = {'area': section, 'method': method, 'path': path, 'title': LABELS.get(operation, title)}
             success = next((r for status, r in spec['responses'].items() if status.startswith('2')), {})
             mime = next(iter(success.get('content', {})), None)
             if mime and mime != 'application/json':
@@ -157,12 +258,15 @@ if __name__ == '__main__':
     parser.add_argument('schema', type=Path)
     parser.add_argument('--check', action='store_true')
     args = parser.parse_args()
-    ops = generate(json.loads(args.schema.read_text()))
+    source = json.loads(args.schema.read_text())
+    ops = generate(source)
     lines = [json.dumps(name) + ': ' + json.dumps(ops[name], separators=(',', ':')) for name in sorted(ops)]
     rendered = '{\n' + ',\n'.join(lines) + '\n}\n'
-    if args.check:
-        if OUTPUT.read_text() != rendered:
-            raise SystemExit('ElevenLabs API changed. Review the operation diff.')
-    else:
-        OUTPUT.write_text(rendered)
-    print(f'{len(ops)} active operations')
+    matrix = coverage(source, ops)
+    for path, data in [(OUTPUT, rendered), (COVERAGE, matrix)]:
+        if args.check:
+            if not path.exists() or path.read_text(encoding='utf-8') != data:
+                raise SystemExit(f'ElevenLabs contract or policy changed. Review {path.name}.')
+        else:
+            path.write_text(data, encoding='utf-8')
+    print(f'{len(ops)} active operations, {len(PREFLIGHT | CLIENT_GET)} dated GET observations')

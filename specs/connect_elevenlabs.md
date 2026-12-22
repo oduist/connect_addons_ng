@@ -26,6 +26,24 @@ Nested objects use the provider schema. The transport tests mock HTTP for
 each route and request variant. They do not establish live entitlements.
 Only safe reads retry. No paid operation may be retried on a network timeout.
 
+The generated [operation matrix](elevenlabs_api.csv) lists every selected
+method and route, its phase, access, interaction and transport test. The
+two dated GET columns distinguish preflight probes from calls through
+the Odoo transport. Every other operation is unverified on a live account.
+Of 348 operations, 276 have a catalog form, 45 open a dedicated workflow
+and 27 have no generic UI. One of the latter runs in the Twilio bridge.
+The SHA-256 prefix covers each OpenAPI operation and all of its reachable
+schemas, including nested inputs and responses. Refresh with
+
+```sh
+curl -fsS https://api.elevenlabs.io/openapi.json -o /tmp/elevenlabs.json
+python3 tools/elevenlabs_contract.py /tmp/elevenlabs.json --check
+```
+
+Review changes to the specification and request policy before regenerating
+both files without `--check`. The catalog checks the top-level wire
+contract. ElevenLabs validates nested settings, plan limits and permissions.
+
 ## Models (owned)
 
 - `connect.elevenlabs_agent` — the agent record. Fields: name, `voice`
@@ -293,7 +311,7 @@ Mutations and sensitive reads use short-lived HMAC confirmations bound to
 the payload, credentials, user and company. A partial unique index on the
 existing delivery log serializes identical uncertain submissions across
 workers. One-use ticket receipts are committed before dispatch, updated
-independently and retained for seven days. A failed delivery never replays
+independently and retained for seven days once resolved. A failed delivery never replays
 the operation automatically. Administrators can close an unknown outcome
 after reconciliation. No raw request, result, voice sample or API key is
 stored by the console.

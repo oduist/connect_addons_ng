@@ -130,6 +130,10 @@
                             </div>
                             <div class="mt-4" t-if="state.result">
                                 <h5 class="o_el_section text-success">Response received</h5>
+                                <div t-foreach="state.result.previews" t-as="sample" t-key="sample_index" class="mb-3">
+                                    <code t-esc="sample.id"/>
+                                    <audio controls="controls" t-att-src="sample.url" class="w-100"/>
+                                </div>
                                 <audio t-if="state.result.audio" controls="controls" t-att-src="state.result.url" class="w-100 mb-2"/>
                                 <img t-if="state.result.image" t-att-src="state.result.url" alt="Verification" class="img-fluid mb-2"/>
                                 <pre t-if="state.result.text" t-esc="state.result.text"/>

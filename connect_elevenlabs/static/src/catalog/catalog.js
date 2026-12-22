@@ -55,7 +55,7 @@ export class ApiCatalog extends Component {
         this.output = useRef("output");
         this.areas = AREA;
         this.catalog = [];
-        this.blobURL = null;
+        this.blobURLs = [];
         this.state = useState({
             area: "", search: "", mode: "", busy: false, error: "", op: null,
             values: {}, consent: {}, variant: 0, review: null, result: null, version: 0,
@@ -86,7 +86,7 @@ export class ApiCatalog extends Component {
                 const json = kinds.includes("object") || kinds.includes("array") || kinds.includes("any");
                 const file = kinds.includes("file") || kinds.includes("files");
                 const options = meta.enum || (kinds.includes("boolean") ? ["true", "false"] : null);
-                const secret = /(?:token|secret|password|api_key|^value$|^values$)/i.test(name)
+                const secret = /(?:token|secret|password|api_key|^value$|^values$|reference_audio_base64)/i.test(name)
                     && !/(_id|next_page_token)$/.test(name);
                 return { ...meta, group, name, key: group + "." + name, json, file, options, secret,
                     multiple: kinds.includes("files"),
@@ -129,10 +129,15 @@ export class ApiCatalog extends Component {
     }
 
     resetBlob() {
-        if (this.blobURL) {
-            URL.revokeObjectURL(this.blobURL);
-            this.blobURL = null;
-        }
+        this.blobURLs.forEach(url => URL.revokeObjectURL(url));
+        this.blobURLs.length = 0;
+    }
+
+    mediaURL(download) {
+        const bytes = Uint8Array.from(atob(download.data), c => c.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: download.type }));
+        this.blobURLs.push(url);
+        return url;
     }
 
     clearResult() {
@@ -205,13 +210,12 @@ export class ApiCatalog extends Component {
                     [...args, review?.ticket || null]);
                 const result = { next: data.next };
                 if (data.download) {
-                    const bytes = Uint8Array.from(atob(data.download.data), c => c.charCodeAt(0));
-                    this.blobURL = URL.createObjectURL(new Blob([bytes], { type: data.download.type }));
                     result.file = op.name + "." + data.download.extension;
-                    result.url = this.blobURL;
+                    result.url = this.mediaURL(data.download);
                     result.audio = data.download.type.startsWith("audio/");
                     result.image = data.download.type === "image/png";
                 }
+                result.previews = (data.previews || []).map(({ id, track }) => ({ id, url: this.mediaURL(track) }));
                 if (data.result !== undefined) {
                     result.text = JSON.stringify(data.result, null, 2);
                 }
@@ -221,13 +225,13 @@ export class ApiCatalog extends Component {
             this.state.error = error.data?.message || error.message || _t("Unable to complete this request.");
         } finally {
             this.state.busy = false;
-            requestAnimationFrame(() => this.output.el?.scrollIntoView({ block: "nearest" }));
+            requestAnimationFrame(() => requestAnimationFrame(() => this.output.el?.scrollIntoView({ block: "start" })));
         }
     }
 
     nextPage() {
         const { name, value } = this.state.result.next;
-        this.change("query." + name, value);
+        this.change("query." + name, String(value));
         return this.submit();
     }
 }

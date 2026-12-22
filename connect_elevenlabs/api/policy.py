@@ -130,7 +130,7 @@ VOICE_RIGHTS = set("""
     delete_pvc_voice_sample get_pvc_sample_audio start_speaker_separation get_pvc_sample_speakers
     get_speaker_audio get_pvc_sample_visual_waveform run_pvc_voice_training request_pvc_manual_verification
     verify_pvc_voice_captcha delete_sample get_audio_from_sample edit_voice get_similar_library_voices
-    speech_to_speech_full speech_to_speech_stream text_to_voice_remix create_voice
+    speech_to_speech_full speech_to_speech_stream text_to_voice_design text_to_voice_remix create_voice
     replicate_voice_to_isolated_environment
 """.split())
 MEMORY = set("""

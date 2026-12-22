@@ -67,6 +67,12 @@ class TestCatalog(TransactionCase):
             with self.assertRaises(ValidationError):
                 self.run_operation('get_models', params, {})
         with self.assertRaises(ValidationError):
+            self.review('speech_to_text', {'query': {'token': 'ignored'}, 'body': {'model_id': 'scribe_v2'}}, {})
+        with self.assertRaises(ValidationError):
+            self.run_operation('get_models', {}, {'extra': True})
+        stt = next(v for v in self.settings.elevenlabs_api_catalog() if v['name'] == 'speech_to_text')
+        self.assertNotIn('token', stt['query_params'])
+        with self.assertRaises(ValidationError):
             self.run_operation('unknown', {}, {})
         self.client.request.assert_not_called()
 
@@ -107,6 +113,8 @@ class TestCatalog(TransactionCase):
         new_ticket = self.review(name, params, {})['ticket']
         with self.assertRaises(ValidationError):
             self.run_operation(name, params, {}, new_ticket)
+        with self.assertRaises(ValidationError):
+            self.run_operation(name, dict(params, query={'enable_logging': None}), {}, new_ticket)
         self.client.request.assert_called_once()
         rec = self.env['connect.elevenlabs_event'].search([
             ('operation', '=', name), ('state', '=', 'unknown')], limit=1)
@@ -149,3 +157,29 @@ class TestCatalog(TransactionCase):
                               operations()['text_to_speech_stream_with_timestamps'], {})
         self.assertEqual(audio['download']['data'], 'YWI=')
         self.assertEqual(audio['result'], [{}, {}])
+        samples = format_result({'previews': [{'generated_voice_id': 'a', 'audio_base_64': 'Yg=='}]},
+                                operations()['text_to_voice_design'], {})
+        self.assertEqual(samples['previews'][0]['track']['data'], 'Yg==')
+        self.assertEqual(samples['result']['previews'], [{'generated_voice_id': 'a'}])
+
+    def test_pagination_flavors_and_identity(self):
+        for operation, response, query, key, value in [
+                ('get_workspace_batch_calls', {'has_more': True, 'next_doc': 'd'}, {}, 'last_doc', 'd'),
+                ('get_speech_history', {'has_more': True, 'last_history_item_id': 'h'}, {},
+                 'start_after_history_item_id', 'h'),
+                ('get_library_voices', {'has_more': True}, {}, 'page', 1),
+                ('get_audio_isolation_history', {'has_more': True}, {'page': 3}, 'page', 4),
+                ('get_branches_route', {'meta': {'total': 4, 'page_size': 2, 'page': 1}}, {}, 'page', 2)]:
+            result = format_result(response, operations()[operation], query)
+            self.assertEqual(result['next'], {'name': key, 'value': value})
+        self.assertNotIn('next', format_result({'has_more': False, 'next_doc': 'd'},
+                                               operations()['get_workspace_batch_calls'], {}))
+        titles = [item['title'] for item in self.settings.elevenlabs_api_catalog()]
+        self.assertEqual(len(titles), len(set(titles)))
+
+    def test_reference_voice_data_is_masked_in_review(self):
+        params = {'body': {'voice_description': 'A friendly original conversational voice',
+                           'reference_audio_base64': 'YXVkaW8='}}
+        with self.assertRaises(ValidationError):
+            self.review('text_to_voice_design', params, {})
+        self.assertNotIn('YXVkaW8=', str(self.review('text_to_voice_design', params, {'voice': True})))

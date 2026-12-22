@@ -24,7 +24,8 @@ MEDIA = {
     'application/octet-stream': ('application/octet-stream', 'bin'),
 }
 EXTRA_PRIVATE = {'value', 'values', 'auth', 'authorization', 'request_headers', 'response_headers',
-                 'api_key', 'access_token', 'signed_url', 'sensitive_data', 'request_body', 'response_body'}
+                 'api_key', 'access_token', 'signed_url', 'sensitive_data', 'request_body', 'response_body',
+                 'reference_audio_base64', 'audio_base_64', 'audio_base64', 'auth_connection', 'api_token'}
 
 
 def safe_display(value):
@@ -49,6 +50,25 @@ def download(data, media, extension):
     return {'data': base64.b64encode(data).decode('ascii'), 'type': media, 'extension': extension}
 
 
+def next_page(result, spec, query):
+    params = spec.get('query_params', {})
+    if result.get('has_more') is False:
+        return
+    for name, response_field in (
+        ('cursor', 'next_cursor'), ('next_page_token', 'next_page_token'), ('last_doc', 'next_doc'),
+        ('start_after_history_item_id', 'last_history_item_id'),
+    ):
+        value = result.get(response_field)
+        if name in params and value and value != query.get(name):
+            return {'name': name, 'value': value}
+    if 'page' in params:
+        meta = result.get('meta') or {}
+        default = 0 if spec['path'] == '/v1/shared-voices' else 1
+        page = meta.get('page', query.get('page', default))
+        if result.get('has_more') or page * meta.get('page_size', 0) < meta.get('total', 0):
+            return {'name': 'page', 'value': page + 1}
+
+
 def format_result(result, spec, query):
     media = spec.get('response')
     if media in MEDIA:
@@ -60,17 +80,22 @@ def format_result(result, spec, query):
         return {'download': download(result, mime, extension)}
     output = {}
     if isinstance(result, dict):
+        if isinstance(result.get('previews'), list):
+            result = dict(result, previews=[dict(item) for item in result['previews']])
+            for item in result['previews']:
+                encoded = item.pop('audio_base_64', None)
+                if encoded:
+                    track = format_result(base64.b64decode(encoded, validate=True), {'response': 'audio/mpeg'}, query)
+                    output.setdefault('previews', []).append({
+                        'id': item.get('generated_voice_id'), 'track': track['download'],
+                    })
         for key in ('audio_base64', 'audio_base_64'):
             if result.get(key):
                 result = dict(result)
                 data = base64.b64decode(result.pop(key), validate=True)
                 output.update(format_result(data, {'response': 'audio/mpeg'}, query))
-        cursor = result.get('next_cursor') or result.get('next_page_token')
-        if cursor and result.get('has_more', True):
-            for name in ('cursor', 'next_page_token'):
-                if name in spec.get('query_params', {}) and cursor != query.get(name):
-                    output['next'] = {'name': name, 'value': cursor}
-                    break
+        if page := next_page(result, spec, query):
+            output['next'] = page
     if media == 'application/x-ndjson' and isinstance(result, list):
         rows = [dict(item) for item in result]
         data = b''.join(base64.b64decode(item.pop('audio_base64', ''), validate=True) for item in rows)
@@ -91,7 +116,10 @@ class Catalog(models.Model):
         for name, spec in operations().items():
             options = policy(name)
             if options:
-                result.append(dict(spec, name=name, **options))
+                item = dict(spec, name=name, **options)
+                if 'token' in spec.get('query_params', {}):
+                    item['query_params'] = {k: v for k, v in spec['query_params'].items() if k != 'token'}
+                result.append(item)
         return result
 
     @api.model
@@ -104,14 +132,23 @@ class Catalog(models.Model):
             raise AccessError('Use the dedicated workflow for this operation.')
         if not isinstance(params, dict) or params.keys() - {'path', 'query', 'body'}:
             raise ValidationError('Provide only path, query and body parameters.')
-        if not isinstance(consent, dict) or (options['voice'] and consent.get('voice') is not True):
+        allowed = {key for key in ('voice', 'memory') if options[key]}
+        if not isinstance(consent, dict) or consent.keys() - allowed:
+            raise ValidationError('Unexpected consent fields.')
+        if options['voice'] and consent.get('voice') is not True:
             raise ValidationError('Confirm that you have permission to use these voice samples.')
         if options['memory'] and consent.get('memory') is not True:
             raise ValidationError('Confirm the data subject and your authority to access this memory.')
-        if len(json.dumps(params, ensure_ascii=False)) > MAX_BYTES * 4 // 3 + 65536:
+        try:
+            size = len(json.dumps(params, allow_nan=False, ensure_ascii=False).encode())
+        except (ValueError, RecursionError, TypeError):
+            raise ValidationError('Invalid request parameters.') from None
+        if size > MAX_BYTES * 4 // 3 + 65536:
             raise ValidationError('Reduce the request to 32 MiB or less.')
         prepare(operation, **params)
         path, query, body = (params.get(k) or {} for k in ('path', 'query', 'body'))
+        if 'token' in query:
+            raise ValidationError('The API catalog uses the configured server credentials.')
         if query.get('force') or body.get('force'):
             raise ValidationError('Resolve resource dependencies first.')
         if operation in MANAGED:
@@ -134,11 +171,16 @@ class Catalog(models.Model):
             config = body['config']
             endpoint = config.get('url')
             if isinstance(endpoint, str):
-                url = urlsplit(endpoint)
+                try:
+                    url = urlsplit(endpoint)
+                except ValueError:
+                    raise ValidationError('Enter an HTTPS MCP endpoint.') from None
                 if url.scheme != 'https' or not url.hostname or url.username or url.query or url.fragment:
                     raise ValidationError('Use an HTTPS MCP endpoint without inline credentials.')
             elif not isinstance(endpoint, dict) or not endpoint.get('secret_id'):
                 raise ValidationError('Use an HTTPS URL or a secret reference.')
+            if config.get('tool_approval_hashes'):
+                raise ValidationError('Approve tools individually after creating the MCP server.')
         if options['mcp'] and (body.get('config') or body).get('approval_policy') == 'auto_approve_all':
             raise ValidationError('Require MCP approval or approve individual tools.')
         if options['memory']:
@@ -155,7 +197,9 @@ class Catalog(models.Model):
     def _catalog_hash(self, operation, params, consent):
         rec = self._elevenlabs_settings()
         try:
-            value = digest([rec.elevenlabs_workspace, rec._elevenlabs_key(), operation, params, consent])
+            workspace = rec.elevenlabs_workspace or digest(rec._elevenlabs_key())
+            query = {key: value for key, value in (params.get('query') or {}).items() if value is not None}
+            value = digest([workspace, operation, params.get('path') or {}, query, params.get('body') or {}, consent])
         except (ValueError, RecursionError, TypeError):
             raise ValidationError('Invalid request parameters.') from None
         return auth_mac(self.sudo().env, 'connect.elevenlabs.api', value)
@@ -163,7 +207,7 @@ class Catalog(models.Model):
     @api.model
     def _review_signature(self, fingerprint, prefix):
         return auth_mac(self.sudo().env, 'connect.elevenlabs.review', (
-            self.env.uid, self.env.company.id, prefix, fingerprint))
+            self.env.uid, self.env.company.id, digest(self._elevenlabs_key()), prefix, fingerprint))
 
     @api.model
     def elevenlabs_api_review(self, operation, params, consent):
