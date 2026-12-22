@@ -145,6 +145,9 @@ class ContentAdmin(models.Model):
                 or current.get('name') or not isinstance(remote.types, dict)):
             raise ValidationError('Only a template never submitted for approval can be replaced.')
         payload = self._content_payload()
+        # Older catalog imports projected a single representation. A PUT replaces the whole object.
+        if not remote.types or set(remote.types) - set(payload['types']):
+            raise ValidationError('The original has other representations. Preserve them all or create a new SID.')
         text = ('Replace %s in Twilio. This affects future sends by every application using that SID.\n'
                 'Current name and types   %s   %s\nNew name and types   %s   %s' %
                 (sid, remote.friendly_name, ', '.join(sorted(remote.types)), self.friendly_name,

@@ -17,6 +17,9 @@ a representation supported by the delivery channel.
    local copy, examples and draft edits.
 3. For old records imported with a single body, check all representations in
    Twilio before editing. A saved local copy may predate rich content support.
+   Replacement stops if the new draft would drop an existing representation.
+   Duplicating a template gives you a local, unsubmitted copy without its SID
+   or pricing proposal.
 
 ## Create a card with a text alternative
 

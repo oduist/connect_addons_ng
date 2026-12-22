@@ -239,7 +239,18 @@ class TestContent(TwilioTestCommon):
         self.assertEqual(self.api.changes, [('PATCH', '/v1/Content/' + self.api.sid + '/ApprovalRequests/whatsapp',
                                              {'bid_amount': 4150})])
         self.assertFalse(template.twilio_bid_amount)
-        self.assertFalse(template.copy().twilio_bid_amount)
+        clone = template.copy()
+        self.assertFalse(clone.twilio_bid_amount or clone.sid or clone.twilio_account_sid or clone.twilio_content_preview)
+        self.assertEqual(clone.status, 'unsubmitted')
+
+    def test_replacement_does_not_drop_unknown_variants_after_a_legacy_import(self):
+        self.settings.twilio_allow_content_updates = True
+        old = self.draft(sid=self.api.sid, twilio_account_sid=ACCOUNT)
+        old.body = 'Local edit'
+        self.api.content['types']['twilio/card'] = EXAMPLES['twilio/card'][0]
+        with self.assertRaisesRegex(ValidationError, 'other representations'):
+            old.action_twilio_review_content()
+        self.assertFalse(self.api.changes)
 
     def test_never_replace_rejected_foreign_or_reimported_templates(self):
         self.settings.twilio_allow_content_updates = True

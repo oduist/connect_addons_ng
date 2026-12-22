@@ -1425,7 +1425,9 @@ providing raw type properties. Separate v1 inventory and legacy lookup,
 plus filtered v2 reads with or without approvals, leave the catalog alone.
 
 Edits detach the original. For an account-bound unsubmitted template the
-previous SID can be used in a reviewed PUT. A separate opt-in PATCH changes
+previous SID can be used in a reviewed PUT that preserves the full set of
+remote representation names. Duplicates drop the binding, approval
+metadata and proposed bid. A separate opt-in PATCH changes
 the marketing bid on an enrolled account. `models/content_admin.py`
 scopes both operations to the active account and reviewer, locks the row,
 checks the displayed revision within 15 minutes, fetches the resource and

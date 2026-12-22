@@ -78,14 +78,14 @@ class ConnectMessageContentTemplate(models.Model):
     twilio_can_remove = fields.Boolean(compute='_compute_twilio_can_remove', groups='connect.group_admin')
     twilio_account_sid = fields.Char(readonly=True, copy=False)
     # Retain legacy columns for upgrades. Never visit a URL stored on the record.
-    approval_create_link = fields.Char(readonly=True)
-    approval_fetch = fields.Char(readonly=True)
-    date_created = fields.Datetime(readonly=True)
-    date_updated = fields.Datetime(readonly=True)
+    approval_create_link = fields.Char(readonly=True, copy=False)
+    approval_fetch = fields.Char(readonly=True, copy=False)
+    date_created = fields.Datetime(readonly=True, copy=False)
+    date_updated = fields.Datetime(readonly=True, copy=False)
     category = fields.Selection(selection=WHATSAPP_CATEGORIES)
-    status = fields.Selection(selection=WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True)
-    rejection_reason = fields.Char(readonly=True)
-    allow_category_change = fields.Boolean(readonly=True)
+    status = fields.Selection(WHATSAPP_STATUSES, default='unsubmitted', required=True, readonly=True, copy=False)
+    rejection_reason = fields.Char(readonly=True, copy=False)
+    allow_category_change = fields.Boolean(readonly=True, copy=False)
     display_status = fields.Html(compute='_compute_display_status', sanitize=False)
 
     @api.depends('content_type', 'actions')
@@ -111,9 +111,11 @@ class ConnectMessageContentTemplate(models.Model):
             for name, value in others.items():
                 if name == rec.content_type or not isinstance(value, dict):
                     raise ValidationError('Use one JSON object per additional content type.')
-                for action in parsed(json.dumps(value.get('actions') or []), 'Actions', list):
-                    if not isinstance(action, dict) or str(action.get('type')) in CONSENT:
-                        raise ValidationError('Use a contact or permission request as the sole content type.')
+                actions = value.get('actions', [])
+                if not isinstance(actions, list) or not all(isinstance(item, dict) for item in actions):
+                    raise ValidationError('Use a JSON array of button objects for actions.')
+                if any(str(action.get('type')) in CONSENT for action in actions):
+                    raise ValidationError('Use a contact or permission request as the sole content type.')
 
     def _preview_body(self):
         self.ensure_one()
