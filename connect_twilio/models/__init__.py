@@ -23,3 +23,7 @@ from . import queue_api
 from . import voice
 from . import voice_history
 from . import voice_messages
+from . import conference
+from . import conference_controls
+from . import conference_routes
+from . import conference_recording

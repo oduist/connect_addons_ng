@@ -354,6 +354,11 @@ class Settings(models.Model):
                 twiml = self.get_external_call_route(
                     number, callerId, status_url
                 )
+        if (not exten and not whatsapp_call and self.sudo().get_param('twilio_conferences')
+                and self.sudo().get_param('twilio_conference_outbound')):
+            self.env['connect.twilio.conference'].sudo()._outgoing(
+                user.connect_user.sudo(), number, callerId, partner_id, to)
+            return
         record = user.connect_user.record_calls
         record_status_url = urljoin(
             api_url, "twilio/webhook/recordingstatus#e={}".format(edge)

@@ -171,6 +171,8 @@ class Channel(models.Model):
     @api.model
     def _softphone_recording_start_twilio(self, payload):
         channel = self._softphone_recording_channel(payload)
+        if channel.sudo().twilio_room_id:
+            raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
         channel.sudo().write({
             'recording_state': 'starting',
@@ -211,6 +213,8 @@ class Channel(models.Model):
     @api.model
     def _softphone_recording_stop_twilio(self, payload):
         channel = self._softphone_recording_channel(payload)
+        if channel.sudo().twilio_room_id:
+            raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
         channel.sudo().write({
             'recording_state': 'stopping',
@@ -258,6 +262,8 @@ class Channel(models.Model):
         # Same resolution and ownership checks the recording controls use:
         # the helper answers "which live leg is this softphone on, and may
         # this user touch it?", which is not specific to recording.
+        if channel.sudo().twilio_room_id:
+            raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
         number = (payload.get('number') or '').strip()
         if not number:

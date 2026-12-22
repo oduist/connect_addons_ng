@@ -290,6 +290,38 @@ to Members. `redirect/<entry_id>` requires the same caller and a pending
 or confirmed administrator exit. The next wait can also leave safely.
 A subsequent answer requires a confirmed first position and no exit.
 
+### Conferences (ADR-108)
+
+`connect.twilio.conference` belongs to one `connect.call`. It stores an
+account, opaque room name and Conference SID, participant channel links,
+current joined user IDs, state, time stamps and recording metadata.
+`connect.channel.twilio_room_id` associates reserved lines with that room.
+The customer can stay on the original business call after the first
+agent leaves. End-of-call registration runs once at room end. Ordinary
+Dial, blind transfer, recording controls and queue behavior are separate.
+
+`twilio_conferences` and a direct user number's `twilio_conference` flag
+enable inbound routing. Outbound external click-to-call additionally
+requires `twilio_conference_outbound`. Only a signed first join starts
+the next reserved invitation. Post-commit invitations are never retried
+on uncertain outcomes. Participant labels identify a reserved leg when
+a callback precedes the REST response. The customer ends the room on exit.
+Status, membership and recording events use signed POSTs below
+`/twilio/webhook/conference/<id>/` with allowlisted `event`,
+`leg/<channel>` and `recording` paths and active account validation.
+
+The conference rule grants Connect User read access only while joined.
+A company rule and existing linked-call checks apply. The operator can
+hold, resume and consult a Twilio user extension. A participant controls
+their own microphone. A transfer checks hold, current membership and
+the colleague's availability before removing the original operator.
+Resume requires a confirmed pair. The separate supervisor option calls
+the administrator's own endpoint for listen, coach or barge. No supervisor
+can join a private consultation. The admin can reconcile by exact name,
+inspect participants, end the room and manage its optional recording.
+The recording callback reuses the shared recording and S3 media paths.
+Remote recording removal requires opt-in and preserves external copies.
+
 ### 5. recording.py - `_inherit = 'connect.recording'`
 
 Twilio webhook/API adapter for the core recording ledger. **Adds no fields** —

@@ -252,13 +252,13 @@ class Channel(models.Model):
         client = settings.get_client()
         seen = set()
         for leg in legs:
-            sid = leg.sid if leg.twilio_queue_entry_id else (leg.parent_sid or leg.sid)
+            sid = leg.sid if leg.twilio_queue_entry_id or leg.twilio_room_id else (leg.parent_sid or leg.sid)
             if sid in seen:
                 continue
             seen.add(sid)
             try:
                 with self.env.cr.savepoint():
-                    if leg.twilio_queue_entry_id:
+                    if leg.twilio_queue_entry_id or leg.twilio_room_id:
                         leg._twilio_apply_snapshot(leg._twilio_fetch(client, leg.sid))
                     else:
                         leg._twilio_recover(client, sid)
@@ -296,7 +296,7 @@ class Call(models.Model):
         return roots if len(roots) == 1 else roots.browse()
 
     def _twilio_control_for(self, root):
-        if not root or root.twilio_log_deleted_at or root.status not in PROGRESS:
+        if not root or root.twilio_room_id or root.twilio_log_deleted_at or root.status not in PROGRESS:
             return False
         # An inbound parent can remain 'ringing' locally while the Dial
         # callback already confirms a connected operator.
@@ -342,6 +342,8 @@ class Call(models.Model):
 
     def action_twilio_refresh(self):
         root = self._twilio_action_root()
+        if root.twilio_room_id and not root.twilio_room_id.ended_at:
+            return root.twilio_room_id.with_env(self.env).action_refresh()
         client = self.env['connect.settings'].get_client()
         root._twilio_recover(client, root.sid)
         return {'type': 'ir.actions.client', 'tag': 'reload'}

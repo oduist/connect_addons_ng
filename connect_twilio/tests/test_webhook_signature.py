@@ -120,6 +120,41 @@ class TestWebhookSignature(HttpCase):
         entry.invalidate_recordset()
         self.assertEqual((entry.exit_reason, entry.result), ('digit', 'leave'))
 
+    def test_conference_event_signature_account_and_leg(self):
+        from uuid import uuid4
+
+        settings = self.env['connect.settings'].sudo()
+        account = 'AC' + uuid4().hex
+        settings.set_param('account_sid', account)
+        root = self.env['connect.channel'].sudo().create({
+            'sid': 'CA' + uuid4().hex, 'status': 'ringing', 'technical_direction': 'inbound',
+            'twilio_account_sid': account, 'called': '+12025550129', 'caller': '+12025550128'})
+        self.env['connect.call'].sudo().process_call_event(root)
+        room = self.env['connect.twilio.conference'].sudo().create({
+            'root_id': root.id, 'customer_id': root.id, 'account_sid': account,
+            'call_id': root.call.id, 'caller_id': root.called})
+        root.write({'twilio_room_id': room.id, 'twilio_role': 'customer', 'twilio_label': uuid4().hex})
+        base = dict(AccountSid=account, ConferenceSid='CF' + uuid4().hex, FriendlyName=room.name,
+                    StatusCallbackEvent='conference-start')
+
+        def post(path, payload, signed=True):
+            url = self.base_url() + '/twilio/webhook/conference/%s/%s' % (room.id, path)
+            signature = RequestValidator(AUTH_TOKEN).compute_signature(url.replace('http:', 'https:'), payload)
+            return self.url_open(url, data=payload, headers={'X-Twilio-Signature': signature if signed else 'bad'})
+
+        self.assertEqual(post('event', base, False).status_code, 403)
+        self.assertEqual(post('event', dict(base, AccountSid='AC' + uuid4().hex)).status_code, 403)
+        self.assertEqual(post('event', dict(base, FriendlyName='wrong')).status_code, 403)
+        self.assertEqual(post('event', base).status_code, 200)
+        joined = dict(base, CallSid=root.sid, ParticipantLabel=root.twilio_label,
+                      StatusCallbackEvent='participant-join')
+        self.assertEqual(post('event', joined).status_code, 200)
+        self.assertEqual(post('event', dict(joined, CallSid='CA' + uuid4().hex)).status_code, 403)
+        self.assertEqual(post('leg/999999999', joined).status_code, 403)
+        self.assertEqual(post('other', joined).status_code, 404)
+        settings.set_param('twilio_verify_requests', False)
+        self.assertEqual(post('event', joined).status_code, 403)
+
     def test_signed_voice_callbacks(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('account_sid', 'ACtest')

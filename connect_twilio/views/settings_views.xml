@@ -77,6 +77,29 @@
                             </group>
                             <field name="twilio_app_inventory" nolabel="1" invisible="not twilio_app_inventory"/>
                         </page>
+                        <page string="Conferences" name="twilio_conferences" groups="connect.group_admin">
+                            <group>
+                                <group string="Routing">
+                                    <field name="twilio_conferences"/>
+                                    <field name="twilio_conference_outbound" invisible="not twilio_conferences"/>
+                                    <field name="twilio_conference_music" invisible="not twilio_conferences"
+                                           placeholder="https://…/music.mp3"/>
+                                    <div colspan="2" class="text-muted">
+                                        Twilio charges for conferences. For inbound calls enable the conference
+                                        on each direct user number. The first enabled phone rings.
+                                    </div>
+                                </group>
+                                <group string="Supervision and recording">
+                                    <field name="twilio_conference_supervise" invisible="not twilio_conferences"/>
+                                    <field name="twilio_conference_record" invisible="not twilio_conferences"/>
+                                    <field name="twilio_conference_delete_recordings"/>
+                                    <div colspan="2" class="text-warning" invisible="not twilio_conference_record">
+                                        Recordings can include a private consultation while the customer is on hold.
+                                        Pause the recording first to exclude it.
+                                    </div>
+                                </group>
+                            </group>
+                        </page>
                         <page string="Call queues" name="twilio_queues" groups="connect.group_admin">
                             <group>
                                 <group string="Remote access">

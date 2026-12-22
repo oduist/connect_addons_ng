@@ -209,6 +209,8 @@ class Number(models.Model):
         elif self.destination == 'queue' and self.queue:
             return self.queue.render(request)
         elif self.destination == 'user' and self.user:
+            if self.sudo().twilio_conference and self.env['connect.settings'].sudo().get_param('twilio_conferences'):
+                return self.env['connect.twilio.conference'].sudo()._incoming(self.sudo(), request)
             return self.user.render(request)
         elif self.destination == 'callflow' and self.callflow:
             return self.callflow.render(request)

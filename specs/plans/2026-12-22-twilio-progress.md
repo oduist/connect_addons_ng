@@ -32,3 +32,15 @@
 | ListMember, FetchMember, UpdateMember | Проверка ожидающих, выбор точного участника, выход в приложение TwiML | `models/queue.py`, `models/queue_api.py`, `tests/test_queue.py`, `tests/test_queue_api.py` |
 
 Сценарии для сети Twilio — два абонента в очереди, запоздалый ответ оператора, выход по клавише, тайм-аут, переполнение и перенаправление одного из ожидающих. В тестах используются локальные подписанные запросы и имитация HTTP-ответов. См. [ADR-105](../decisions/105-twilio-enqueue.md).
+
+## V2 · Конференции · 19.0.2.10.0
+
+В коде добавлены обращения для оставшихся 12 операций V2. Маршрут конференции включается отдельно. При переводе у клиента остаётся одна карточка звонка.
+
+| Операции из реестра | Где использовать | Где проверять |
+|---|---|---|
+| ListConference, FetchConference, UpdateConference | Сверка комнаты по имени и SID, завершение | `models/conference_controls.py`, `tests/test_conference.py` |
+| ListParticipant, FetchParticipant, CreateParticipant, UpdateParticipant, DeleteParticipant | Оператор, удержание, микрофон, консультация, перевод и супервизор | `models/conference.py`, `models/conference_controls.py`, `tests/test_conference.py` |
+| ListConferenceRecording, FetchConferenceRecording, UpdateConferenceRecording, DeleteConferenceRecording | Поиск, пауза, продолжение и удаление записи с сохранением локальной истории | `models/conference_recording.py`, `tests/test_conference.py` |
+
+Для сетевой приёмки нужны тестовый номер, клиент, два оператора и супервизор. Подтвердить изоляцию звука при удержании и подсказке, возврат после занятости, перевод, длительность и запись на стороне Twilio и S3. Видео не входит в объём. См. [ADR-108](../decisions/108-twilio-conferences.md).

@@ -15,6 +15,12 @@ class Recording(models.Model):
 
     @api.model
     def prepare_data(self, rec):
+        conference_sid = getattr(rec, 'conference_sid', None)
+        if isinstance(conference_sid, str) and conference_sid:
+            room = self.env['connect.twilio.conference'].sudo().search([
+                ('account_sid', '=', rec.account_sid), ('sid', '=', conference_sid)], limit=1)
+            if room:
+                return room._recording_data(rec)
         data = {}
         for field in [
             'sid',
@@ -30,9 +36,9 @@ class Recording(models.Model):
             data[field] = getattr(rec, field)
             if field == 'start_time' and data[field] and data[field].tzinfo:
                 data[field] = data[field].astimezone(timezone.utc).replace(tzinfo=None)
-        channel = self.env['connect.channel'].search(
-            [('sid', '=', rec.call_sid)]
-        )
+        channel = self.env['connect.channel']
+        if rec.call_sid:
+            channel = channel.search([('sid', '=', rec.call_sid)], limit=1)
         data['call'] = channel.call.id
         data['channel'] = channel.id
         return data

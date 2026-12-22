@@ -45,3 +45,26 @@ a wait timeout or an administrator's redirect. **Result** is the final
 outcome from Twilio. A blank result means the final event has not arrived.
 A full queue can produce a result without any ringing attempts.
 Operators have read-only access to the queues they belong to and their journals.
+
+## Consult a colleague and transfer
+
+On a call routed through a conference, open **Conference** from the call
+card or use **Twilio → Conferences** while connected. The conference is
+visible to you only while you are a participant. The call stays in your
+usual history according to your access rights.
+
+- **Mute Me** silences your microphone. **Hold Customer** puts the
+  customer on music. Use **Resume Customer** when you are ready.
+- To consult, enter a colleague's Twilio user extension and choose
+  **Hold and Consult**. Wait for **Private consultation**. The customer
+  remains on hold. If recording is active, ask an administrator to pause
+  it first when the discussion must be excluded from the recording.
+- Use **Return to Customer** to cancel or leave the consultation. If the
+  colleague is busy, Connect checks the remaining participants and
+  returns the customer to you. If the state is uncertain, use **Refresh**.
+- After the colleague answers, **Complete Transfer** leaves the colleague
+  with the customer and removes you from the room. Keep your phone
+  connected until the transfer is confirmed. **End Conference** ends the
+  call for everyone.
+- The supervisor's name and mode appear when supervision is in use.
+  Wait for the supervisor to leave before starting a consultation.

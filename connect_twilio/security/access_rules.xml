@@ -374,6 +374,44 @@
         <field name="perm_unlink" eval="True"/>
     </record>
 
+    <record id="access_twilio_conference_user" model="ir.model.access">
+        <field name="name">Twilio conference participant</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="False"/>
+        <field name="perm_unlink" eval="False"/>
+    </record>
+    <record id="access_twilio_conference_admin" model="ir.model.access">
+        <field name="name">Twilio conference administration</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="True"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="twilio_conference_company" model="ir.rule">
+        <field name="name">Twilio conferences in selected companies</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="domain_force">['|', ('call_id.company_id', '=', False), ('call_id.company_id', 'in', company_ids),
+            '|', '|', ('call_id.partner', '=', False), ('call_id.partner.company_id', '=', False),
+            ('call_id.partner.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="twilio_conference_user" model="ir.rule">
+        <field name="name">Twilio conferences joined by this user</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+        <field name="domain_force">[('active_user_ids', 'in', [user.id]), ('ended_at', '=', False)]</field>
+    </record>
+    <record id="twilio_conference_admin" model="ir.rule">
+        <field name="name">All Twilio conferences for administrators</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
     <record id="access_connect_twilio_queue_user" model="ir.model.access">
         <field name="name">connect.twilio.queue user</field>
         <field name="model_id" ref="model_connect_twilio_queue"/>

@@ -32,6 +32,9 @@ All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`
 | `POST /twilio/webhook/message` | Incoming SMS / WhatsApp. |
 | `POST /twilio/webhook/message_status` | Message delivery status. |
 | `POST /twilio/webhook/outgoing_callerid` | Caller-ID validation status. |
+| `POST /twilio/webhook/conference/<id>/event` | Signed conference and participant events for the bound account and room name. |
+| `POST /twilio/webhook/conference/<id>/leg/<channel>` | Independent leg status for a reserved participant. |
+| `POST /twilio/webhook/conference/<id>/recording` | Conference recording availability. Odoo retrieves the media address from Twilio. |
 | `POST /twilio/webhook/queue/<id>/render_wait_app` | Waiting caller, position and agent selection. |
 | `POST /twilio/webhook/queue/<id>/leg_status/<channel>` | Apply agent leg events to the reserved channel in sequence. |
 | `POST /twilio/webhook/queue/<id>/answer/<channel>` | Check queue membership and reserve a single answering agent. |
@@ -95,6 +98,7 @@ Model access (`security/access_rules.xml`):
 | `connect.twilio.domain` | Read | Full | Read |
 | `connect.whatsapp_sender` | Read | Full | Read + Write + Create |
 | `connect.message_content_template` | Read | Full | — |
+| `connect.twilio.conference` | Read only while joined | Full within selected companies | Signed internal handlers only |
 | `connect.twilio.queue` and `connect.twilio.queue.entry` | Read assigned queues and their history | Full | Internal handlers only |
 | `connect.twilio.message.event` and `connect.twilio.whatsapp.permission` | — | Full | Internal handlers only |
 

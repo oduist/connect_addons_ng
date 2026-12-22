@@ -122,11 +122,44 @@ class ConnectTwilioController(Controller):
             return request.not_found()
         return request.make_response(str(flow._manager_result(data)), headers=[('Content-Type', 'text/xml')])
 
+    @route(['/twilio/webhook/conference/<int:room_id>/<string:action>',
+            '/twilio/webhook/conference/<int:room_id>/<string:action>/<int:leg_id>'],
+           methods=['POST'], type='http', auth='public', csrf=False)
+    def conference_webhook(self, room_id, action, leg_id=None, **kw):
+        # A conference start/end event and a recording need no CallSid.
+        settings = request.env['connect.settings'].sudo()
+        data = request.httprequest.form.to_dict()
+        if (not settings.get_param('twilio_verify_requests') or not self.check_signature()
+                or not data.get('AccountSid') or data['AccountSid'] != settings.get_param('account_sid')):
+            return request.make_response('Forbidden', status=403)
+        room = request.env['connect.twilio.conference'].with_user(
+            request.env.ref('connect.user_connect_webhook')).sudo().browse(room_id).exists()
+        if not room or room.account_sid != data['AccountSid']:
+            return request.not_found()
+        if action == 'event' and not leg_id:
+            accepted = room._event(data)
+        elif action == 'leg' and leg_id:
+            leg = room.leg_ids.filtered(lambda line: line.id == leg_id)
+            accepted = leg and room._leg_status(leg, data)
+        elif action == 'recording' and not leg_id:
+            accepted = room._recording_event(data)
+        else:
+            return request.not_found()
+        if not accepted:
+            return request.make_response('Rejected', status=403)
+        return 'OK'
+
     @route('/twilio/webhook/number', methods=['POST'], type='http', auth='public', csrf=False)
     def number_webhook(self, **kw):
         if not self.check_signature():
             return '<Response><Say>Invalid Twilio request!</Say></Response>'
-        res = request.env['connect.twilio.number'].with_user(request.env.ref("connect.user_connect_webhook")).route_call(kw)
+        settings = request.env['connect.settings'].sudo()
+        data = request.httprequest.form.to_dict()
+        if settings.get_param('twilio_verify_requests') and (
+                not data.get('AccountSid') or data['AccountSid'] != settings.get_param('account_sid')):
+            return request.make_response('Forbidden', status=403)
+        res = request.env['connect.twilio.number'].with_user(
+            request.env.ref("connect.user_connect_webhook")).route_call(data)
         return f'{res}'
 
     @route('/twilio/webhook/outgoing_callerid', methods=['POST'], type='http', auth='public', csrf=False)

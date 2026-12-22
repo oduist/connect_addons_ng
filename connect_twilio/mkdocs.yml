@@ -9,6 +9,7 @@ nav:
   - Users, SIP & Web Phone: users-and-sip.md
   - Numbers & Call Routing: numbers-and-routing.md
   - Call Flows & TwiML Apps: call-flows-twiml.md
+  - Conference Routing: admin/conferences.md
   - Messaging (SMS & WhatsApp): messaging.md
   - Webhooks & Security: webhooks-security.md
   - S3 Recording Storage: s3-recording-storage.md
