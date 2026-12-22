@@ -263,6 +263,12 @@ acknowledged since enabling retention. Zero retains them indefinitely.
 This setting does not delete Odoo attachments. Voice messages are deleted
 locally after upload and have separate permissions.
 
+Before restarting the service, wait for **Live Calls** to empty. Stop the
+container normally and allow at least ten seconds for shutdown. The agent
+stops accepting new requests, gives active HTTP requests up to three
+seconds to finish and closes its event queue. A service restart still
+interrupts any active calls.
+
 Disabling management stops new publications. It does not erase the last
 configuration or stop calls. Stop the service explicitly before retiring
 the server. During an Odoo outage, phones can still call and the agent

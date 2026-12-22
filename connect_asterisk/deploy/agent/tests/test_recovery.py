@@ -1,10 +1,14 @@
 """Reconciliation, recording preferences and upload retries without a live PBX."""
 import asyncio
+import signal
+import socket
 from unittest.mock import AsyncMock, MagicMock
 
+from fastapi import FastAPI
+import httpx
 import pytest
 
-from connect_asterisk_agent import recordings
+from connect_asterisk_agent import __main__ as agent, recordings
 from connect_asterisk_agent.ami import AMIClient
 from connect_asterisk_agent.ami_handler import AMIHandler
 from connect_asterisk_agent.call_state import CallState
@@ -22,6 +26,44 @@ def _reconciler(tmp_path):
     ami = AMIClient("localhost", 5038, "test", "test")
     ami.is_connected = True
     return Reconciler(settings, client, ami, handler, state)
+
+
+async def test_http_drain_completes_inflight_request_and_preserves_signal_handler():
+    app = FastAPI()
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    @app.get('/busy')
+    async def busy():
+        entered.set()
+        await finish.wait()
+        return {'result': 'saved'}
+
+    settings = AgentSettings(odoo_url='https://odoo.invalid', agent_token='test',
+                             http_bind_host='127.0.0.1', http_bind_port=0)
+    server = agent.http_server(settings, app)
+    original = signal.getsignal(signal.SIGTERM)
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        sock.listen()
+        url = f'http://127.0.0.1:{sock.getsockname()[1]}/busy'
+        serving = asyncio.create_task(server.serve(sockets=[sock]))
+        try:
+            async with httpx.AsyncClient(trust_env=False) as client:
+                request = asyncio.create_task(client.get(url))
+                await asyncio.wait_for(entered.wait(), 3)
+                assert signal.getsignal(signal.SIGTERM) == original
+                draining = asyncio.create_task(server.drain(serving))
+                await asyncio.sleep(0)
+                assert server.should_exit and not serving.done()
+                finish.set()
+                assert (await request).json() == {'result': 'saved'}
+                await draining
+                assert serving.done() and not serving.cancelled()
+                serving.result()
+        finally:
+            finish.set()
+            server.should_exit = True
+            await asyncio.wait_for(serving, 4)
 
 
 async def test_error_response_does_not_hang_up_live_calls(tmp_path):

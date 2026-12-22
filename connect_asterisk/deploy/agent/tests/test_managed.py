@@ -262,6 +262,45 @@ async def test_announcement_minimum_gap_measured_after_ami(monkeypatch, tmp_path
     clock = 85.0
     await agent.sync(client, 1, ami)
     assert deliver.await_count == 2
+    clock = 140.0
+    agent.stopping = True
+    await agent.sync(client, 1, ami)
+    assert client.post.call_args.args[1]['announcement_nonce'] is None
+    assert deliver.await_count == 2
+
+
+@pytest.mark.parametrize('shutdown', [True, False])
+async def test_supervisor_distinguishes_group_shutdown_from_server_loss(monkeypatch, shutdown):
+    from connect_asterisk_agent import __main__ as agent
+    stop = asyncio.Event()
+    running = asyncio.Event()
+    closed = asyncio.Event()
+
+    async def run(_settings, shared):
+        assert shared is stop
+        running.set()
+        await shared.wait()
+        closed.set()
+
+    async def exit_server():
+        await asyncio.wait_for(running.wait(), 2)
+        if shutdown:
+            stop.set()
+        return 0
+
+    server = MagicMock(returncode=0)
+    server.wait = exit_server
+    monkeypatch.setattr(pbx, 'bootstrap', lambda settings: None)
+    monkeypatch.setattr(pbx, 'cli', lambda name: 'fully booted')
+    monkeypatch.setattr(pbx.asyncio, 'create_subprocess_exec', AsyncMock(return_value=server))
+    monkeypatch.setattr(agent, 'shutdown_event', lambda: stop)
+    monkeypatch.setattr(agent, 'run', run)
+    if shutdown:
+        await asyncio.wait_for(pbx.supervise(None), 3)
+    else:
+        with pytest.raises(RuntimeError, match='Asterisk stopped unexpectedly'):
+            await asyncio.wait_for(pbx.supervise(None), 3)
+    assert closed.is_set()
 
 
 def test_announcement_events_are_minimal():

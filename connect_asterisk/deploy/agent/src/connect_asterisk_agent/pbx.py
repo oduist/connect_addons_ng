@@ -133,6 +133,7 @@ def reload_and_verify(path):
 class Publisher:
     def __init__(self):
         self.blocked = (HOME / 'blocked').exists()
+        self.stopping = False
         self.status = 'Recovery required' if self.blocked else 'Ready'
         self.revision = 0
         self.disk = DiskUsage(HOME, MAIL.parent)
@@ -231,7 +232,7 @@ class Publisher:
         queues = await queue_status.observe(ami)
         calls = await asyncio.to_thread(cli, 'calls')
         nonce = None
-        if (self.announcements and ami and ami.is_connected and not self.blocked
+        if (self.announcements and ami and ami.is_connected and not self.blocked and not self.stopping
                 and time.monotonic() >= self.next_announcement
                 and re.search(r'^0 active channels', calls, re.M) and not odoo.outbox_depth()):
             nonce = secrets.token_hex(16)
@@ -251,7 +252,7 @@ class Publisher:
         })
         self.capture.offer(odoo, reply)
         if isinstance(reply, dict):
-            if nonce and reply.get('announcement'):
+            if nonce and reply.get('announcement') and not self.stopping:
                 try:
                     await announcement.deliver(ami, odoo, self.announcements, reply['announcement'], nonce)
                 finally:
@@ -280,13 +281,16 @@ async def voicemail_worker(odoo):
 
 
 async def supervise(settings):
-    from .__main__ import run
+    from .__main__ import run, shutdown_event
 
+    stop = shutdown_event()
     bootstrap(settings)
     server = await asyncio.create_subprocess_exec('asterisk', '-f', '-g')
 
     async def start_agent():
         for _ in range(60):
+            if stop.is_set():
+                return
             try:
                 if 'fully booted' in await asyncio.to_thread(cli, 'ready'):
                     break
@@ -295,20 +299,23 @@ async def supervise(settings):
             await asyncio.sleep(0.5)
         else:
             raise RuntimeError('Asterisk startup failed')
-        await run(settings)
+        await run(settings, stop)
 
     agent = asyncio.create_task(start_agent())
     waiter = asyncio.create_task(server.wait())
     try:
         done, _ = await asyncio.wait([agent, waiter], return_when=asyncio.FIRST_COMPLETED)
-        if waiter in done:
+        # In a shared process group Tini may also signal Asterisk directly.
+        if waiter in done and not stop.is_set():
             raise RuntimeError('Asterisk stopped unexpectedly')
         await agent
     finally:
         if server.returncode is None:
             server.send_signal(signal.SIGTERM)
             await server.wait()
-        agent.cancel()
+        if not agent.done():
+            stop.set()
+            await asyncio.gather(agent, return_exceptions=True)
 
 
 if __name__ == '__main__':
