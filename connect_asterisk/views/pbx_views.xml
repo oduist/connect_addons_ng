@@ -71,6 +71,7 @@
             <list>
                 <field name="name"/>
                 <field name="host"/>
+                <field name="transport"/>
                 <field name="port"/>
                 <field name="register"/>
                 <field name="login"/>
@@ -82,12 +83,63 @@
         <field name="model">connect.asterisk.trunk</field>
         <field name="arch" type="xml">
             <form>
-                <sheet><group>
-                    <field name="name"/><field name="host"/><field name="port"/>
-                    <field name="register"/><field name="login"/>
-                    <field name="password" password="True"/>
-                    <field name="login_from" invisible="not login"/>
-                </group></sheet>
+                <sheet>
+                    <group>
+                        <group string="Provider">
+                            <field name="name"/>
+                            <field name="host"/>
+                            <field name="transport"/>
+                            <field name="port"/>
+                        </group>
+                        <group string="Authentication">
+                            <field name="register"/>
+                            <field name="login" required="register"/>
+                            <field name="password" password="True" required="register or login"/>
+                            <field name="login_from" invisible="not login"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="SIP and media">
+                            <group>
+                                <group string="Signaling">
+                                    <field name="pbx_proxy" placeholder="proxy.example.com"/>
+                                    <field name="pbx_proxy_port" invisible="not pbx_proxy"/>
+                                    <field name="pbx_qualify"/>
+                                    <field name="pbx_dtmf"/>
+                                </group>
+                                <group string="Media and NAT">
+                                    <field name="pbx_media"/>
+                                    <field name="pbx_codecs" placeholder="ulaw,alaw,g722"/>
+                                    <field name="pbx_rport"/>
+                                    <field name="pbx_rewrite"/>
+                                    <field name="pbx_symmetric"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Inbound identity">
+                            <group>
+                                <field name="ingress_id" options="{'no_create':True}"/>
+                                <field name="source_host" invisible="ingress_id" placeholder="Defaults to proxy or provider"/>
+                            </group>
+                            <div class="alert alert-info" role="alert" invisible="not ingress_id">
+                                The shared provider identifies the incoming IP, negotiates media and normalizes numbers.
+                                Its routes and this provider's routes run together in sequence order.
+                            </div>
+                            <group invisible="ingress_id">
+                                <group string="Called number">
+                                    <field name="did_source"/>
+                                    <field name="did_strip"/>
+                                    <field name="did_prepend"/>
+                                </group>
+                                <group string="Calling number">
+                                    <field name="caller_source"/>
+                                    <field name="caller_strip"/>
+                                    <field name="caller_prepend"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
             </form>
         </field>
     </record>

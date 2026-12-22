@@ -11,3 +11,4 @@ from . import test_firewall
 from . import test_service_acl
 from . import test_diagnostics
 from . import test_capture
+from . import test_sip_profiles

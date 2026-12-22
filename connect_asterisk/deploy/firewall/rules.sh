@@ -11,8 +11,8 @@ case "$action" in
     *) exit 2 ;;
 esac
 for name in oduist_pbx_ban4 oduist_pbx_deny4; do
-    for transport in udp tcp; do
-        set -- INPUT '!' -i lo -p "$transport" --dport 5060 -m set --match-set "$name" src -j DROP
+    for listener in udp:5060 tcp:5060 tcp:5061; do
+        set -- INPUT '!' -i lo -p "${listener%:*}" --dport "${listener#*:}" -m set --match-set "$name" src -j DROP
         if iptables -w 5 -C "$@" 2>/dev/null; then
             if [ "$action" = remove ]; then iptables -w 5 -D "$@"; fi
         elif [ "$action" = start ]; then

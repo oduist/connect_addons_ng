@@ -54,6 +54,13 @@ class TestSIPFirewall(TransactionCase):
                     LocalAddress='IPV4/TCP/192.0.2.1/5060')
         self.assertEqual(policy.observe(tcp, 2), IPv4Address('192.0.2.10'))
 
+    def test_direct_tls_only(self):
+        for proto in ('TLS', 'TCP'):
+            tls = event(RemoteAddress=f'IPV4/{proto}/192.0.2.10/12345',
+                        LocalAddress=f'IPV4/{proto}/192.0.2.1/5061')
+            self.assertEqual(firewall.source(tls), IPv4Address('192.0.2.10'))
+        self.assertIsNone(firewall.source(event(LocalAddress='IPV4/UDP/192.0.2.1/5061')))
+
     def test_exemptions_and_restart(self):
         policy = firewall.Policy({'SIP_MAX_FAILURES': '1',
                                   'SIP_TRUSTED_NETWORKS': '198.51.100.0/24, 192.0.2.10'})

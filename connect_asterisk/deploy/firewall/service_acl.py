@@ -10,6 +10,7 @@ import time
 # Service name, UI description, protocol and destination port (or range).
 SERVICES = {
     'sip': ('SIP', (('udp', '5060'), ('tcp', '5060'))),
+    'tls': ('SIP TLS', (('tcp', '5061'),)),
     'ws': ('WebSocket', (('tcp', '8088'),)),
     'wss': ('Secure WebSocket', (('tcp', '8089'),)),
     'rtp': ('RTP media', (('udp', '10000-10199'),)),

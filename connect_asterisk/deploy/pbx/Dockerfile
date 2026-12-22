@@ -48,7 +48,7 @@ COPY pbx/etc/ /etc/asterisk/
 ENV PYTHONUNBUFFERED=1 HTTP_BIND_HOST=0.0.0.0 MANAGED_PBX=true RECONCILE_INTERVAL=15
 USER pbx
 VOLUME ["/var/lib/connect-asterisk", "/var/spool/asterisk"]
-EXPOSE 5060/udp 5060/tcp 8082 8088 8089
+EXPOSE 5060/udp 5060/tcp 5061/tcp 8082 8088 8089
 HEALTHCHECK --interval=20s --timeout=6s --start-period=25s CMD curl -fsS http://127.0.0.1:8082/asterisk/healthz || exit 1
 ENTRYPOINT ["/usr/bin/tini","--"]
 CMD ["python", "-m", "connect_asterisk_agent.pbx"]

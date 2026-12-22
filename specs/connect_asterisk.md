@@ -40,7 +40,7 @@ manager configuration with the PBX. The dedicated loopback AMI login reads
 security events and has no write privileges. The existing AMI client handles
 reconnects. No Odoo API, configuration snapshot or ledger fields change.
 
-For PJSIP IPv4 UDP and TCP on port 5060 count InvalidPassword,
+For PJSIP IPv4 UDP/TCP 5060 and SIP TLS on TCP 5061 count InvalidPassword,
 InvalidAccountID and ChallengeResponseFailed per source in a sliding
 window (default 5 events in 60 seconds). Ignore ChallengeSent. SuccessfulAuth
 with UsingPassword=1 clears pending failures. Exclude loopback, local listener
@@ -511,3 +511,24 @@ A 20-second startup/publication grace ends on the first successful
 registration sample. It suppresses an initial Unregistered reading, not
 an explicit rejection. PBX trace actions are shown only on calls with
 stored diagnostics. Render trace times in the user's timezone to milliseconds.
+
+### Managed SIP profiles (ADR-103)
+
+Provider and endpoint options include a typed proxy host and port, ordered
+codec list, DTMF mode, OPTIONS frequency, rport, symmetric RTP, Contact
+rewrite and encryption. Older snapshots retain the existing transport
+defaults. WebRTC uses DTLS. SDES requires TLS in both validators. Separate
+`sip/` certificates enable the TLS 1.2 listener on TCP 5061 at startup,
+with upstream verification. The status report advertises `sip_tls` even
+at revision zero. Both publication and local activation check availability.
+Service ACLs, authentication bans and manual IP blocks cover TCP 5061.
+
+One IP identify section serves each primary source. Resolve IPv4 overlap
+at publication. `ingress_id` shares a primary source with independent
+outbound accounts. Reject chained ownership and ambiguous inbound DID
+ownership. The primary trunk controls header selection and bounded prefix
+rewriting. Generate only fixed PJSIP_HEADER and PJSIP_PARSE_URI expressions.
+Retain catch-all support for alphanumeric default Request URIs. Explicit
+header selection requires valid numbers. PBX_DID and PBX_CALLER update
+only the incoming provider channel, call numbers and partner. PBX_PROVIDER
+identifies the logical route provider in the administrator trace.

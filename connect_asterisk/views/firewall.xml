@@ -28,7 +28,7 @@
                     </div>
                     <notebook>
                         <page string="Active bans" name="active_bans">
-                            <div class="text-muted mb-2">Automatic bans on IPv4 SIP port 5060 (UDP and TCP). Use Policy to manage manual blocks.</div>
+                            <div class="text-muted mb-2">Automatic bans on IPv4 SIP ports 5060 (UDP and TCP) and 5061 (TLS). Use Policy to manage manual blocks.</div>
                             <div class="alert alert-warning" role="alert" invisible="total &lt;= 512">The worker reports up to 512 IPs per poll.</div>
                             <field name="ban_ids" nolabel="1">
                                 <list create="0" delete="0" edit="0">
@@ -89,6 +89,7 @@
                             <group>
                                 <group>
                                     <field name="acl_sip" readonly="acl_trial" placeholder="Carrier and office networks"/>
+                                    <field name="acl_tls" readonly="acl_trial" placeholder="Encrypted SIP clients"/>
                                     <field name="acl_rtp" readonly="acl_trial" placeholder="Media networks"/>
                                     <field name="acl_agent" readonly="acl_trial" placeholder="Odoo or proxy addresses"/>
                                 </group>

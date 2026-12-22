@@ -162,7 +162,7 @@ class Extension(models.Model):
                         or not p.asterisk_sip_transport):
                     raise ValidationError(f'Check PJSIP device {p.name}.')
                 peers.append(dict(login=p.asterisk_sip_user, password=p.asterisk_sip_password,
-                                  transport=p.asterisk_sip_transport))
+                                  transport=p.asterisk_sip_transport, options=p._sip_options()))
             data.update(peers=peers, busy=d.busy_id.number or None)
         if d.kind == 'queue':
             if not d.member_ids or any(m.kind != 'user' for m in d.member_ids):
@@ -387,8 +387,7 @@ class Settings(models.Model):
             validate(number, [])
         routes = self.env['connect.asterisk.route'].search([])
         trunks = self.env[TRUNK].search([])
-        if len(set(trunks.mapped('host'))) != len(trunks):
-            raise ValidationError('Use one provider per source host. Route individual DIDs separately.')
+        trunks._check_ingress(routes)
         audio = extensions.sound_id | extensions.music_id | self.asterisk_pbx_music_id
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
                     music=self.asterisk_pbx_music_id.id or None,
@@ -403,6 +402,10 @@ class Settings(models.Model):
         spec, _, _ = self._pbx_snapshot()
         lines = [f"{d['number']}  {d['kind']}  " + ', '.join(
             p['login'] for p in d.get('peers', [])) for d in spec['destinations']]
+        for trunk in spec['trunks']:
+            owner = trunk['ingress'] or trunk['id']
+            lines.append(f"Provider {trunk['id']}  {trunk['transport'].upper()}  "
+                         f"{','.join(trunk['options']['codecs'])}  incoming via {owner}")
         for r in spec['routes']:
             if r['direction'] == 'in':
                 dest = r['target']
@@ -416,6 +419,9 @@ class Settings(models.Model):
 
     def action_pbx_apply(self):
         spec, calendars, users = self._pbx_snapshot()
+        if not self.asterisk_tls_ready and any(p['transport'] == 'tls' for p in spec['trunks'] +
+                                              [p for d in spec['destinations'] for p in d.get('peers', [])]):
+            raise ValidationError('Configure the SIP TLS listener and wait for a PBX report before publishing.')
         for d in users:
             d.user_id.asterisk_exten_number = d.number
             Forward = self.env['connect.asterisk.forwarding']

@@ -69,7 +69,7 @@ class Reconciler:
         if self.settings.managed_pbx:
             if self.handler.recordings is not None:
                 self.handler.recordings.set_enabled(bool(config.get("recordings_enabled")))
-            if config.get("pbx_revision"):
+            if "pbx_revision" in config:
                 await self.publisher.sync(self.odoo, config["pbx_revision"])
             return
         ami = config.get("ami") or {}

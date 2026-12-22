@@ -6,7 +6,7 @@ Local enforcement continues when Odoo is offline. It requires a dedicated Linux 
 [Oduist PBX Compose deployment](oduist-pbx.md), ipset and the xt_set match
 in the kernel. Service access also requires nftables. Leave it disabled on a shared host or when the PBX sees
 a proxy IP instead of the real client. The rules apply to the entire
-network namespace on IPv4 TCP and UDP port 5060. They do not cover IPv6,
+network namespace on IPv4 TCP and UDP port 5060 and TCP 5061. They do not cover IPv6,
 WebRTC, RTP, SSH, the Odoo web interface or other ports.
 
 ## Manage the firewall from Odoo
@@ -41,6 +41,7 @@ A service list cannot override a ban or open an otherwise closed port.
 | Listener | Include in a restricted list |
 |---|---|
 | UDP and TCP 5060 | Carrier signaling ranges and office NAT addresses |
+| TCP 5061 | Direct SIP TLS clients and encrypted carrier connections |
 | TCP 8088 | The reverse proxy's address as seen by the PBX |
 | TCP 8089 | Direct secure WebSocket clients when configured |
 | UDP 10000–10199 | Media relays, office NAT and direct WebRTC peers |

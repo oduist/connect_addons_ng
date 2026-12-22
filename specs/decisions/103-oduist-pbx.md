@@ -121,3 +121,22 @@ locally even during an Odoo outage, and limited to the managed PBX. Export
 a reduced signaling trace, never a general network sniffer. Only the agent
 can issue the fixed local operations. Expire the trace and export independently
 of call history and recordings.
+
+### Managed SIP profiles and shared inbound addresses
+
+Keep transport, proxy, media, qualification and DTMF settings on the
+managed provider and device. The snapshot carries typed options with
+defaults for older publications. WebRTC keeps DTLS. Require TLS for SDES
+so keys are never intentionally sent over a clear signaling transport.
+A dedicated certificate mount opts into the direct SIP TLS listener.
+Keep server verification enabled and fail publication if the requested
+transport is absent. Extend both local bans and service ACLs to the listener.
+
+An inbound IP address must identify exactly one endpoint. An explicit
+shared ingress lets additional outbound accounts use that endpoint's
+inbound policy and a common DID routing table. Do not select an endpoint
+by a caller-controlled header alone. Resolve the incoming number and
+caller after source identification using a fixed menu of headers,
+bounded digits and prefix edits. Restrict destinations to published
+routes. Keep the chosen provider in the technical trace and the normalized
+numbers in the common history. This does not change external PBXs.

@@ -98,6 +98,7 @@
                             <group groups="connect.group_admin">
                                 <group string="Health monitoring">
                                     <field name="asterisk_health_seen"/>
+                                    <field name="asterisk_tls_ready"/>
                                     <field name="asterisk_low_space"/>
                                 </group>
                                 <group string="Disk usage">

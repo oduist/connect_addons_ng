@@ -6,6 +6,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .sip import endpoint, inbound_routes, proxy, source, uri
+
+Host = Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9.-]{0,251}$')]
+Prefix = Annotated[str, Field(pattern=r'^[+]?[0-9]{0,20}$')]
+Strip = Annotated[int, Field(ge=0, le=20)]
 Number = Annotated[str, Field(pattern=r'^[0-9]{1,15}$')]
 Login = Annotated[str, Field(pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$')]
 Secret = Annotated[str, Field(pattern=r'^[A-Za-z0-9._!@%+=/-]{4,128}$')]
@@ -18,10 +23,31 @@ class Spec(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, hide_input_in_errors=True)
 
 
+class Options(Spec):
+    proxy: Host | None = None
+    proxy_port: Annotated[int, Field(ge=0, le=65535)] = 0
+    codecs: list[Literal['ulaw', 'alaw', 'g722', 'gsm', 'opus']] = ['ulaw', 'alaw']
+    dtmf: Literal['rfc4733', 'auto', 'auto_info', 'info', 'inband'] = 'rfc4733'
+    media: Literal['no', 'sdes'] = 'no'
+    qualify: Annotated[int, Field(ge=0, le=3600)] = 30
+    rport: bool = True
+    symmetric: bool = True
+    rewrite: bool = True
+
+    def validate_for(self, transport):
+        if not self.codecs or len(set(self.codecs)) != len(self.codecs):
+            raise ValueError('Invalid codec order')
+        if self.media == 'sdes' and transport != 'tls':
+            raise ValueError('SDES requires TLS')
+        if self.proxy and transport == 'webrtc':
+            raise ValueError('Use the WebRTC gateway')
+
+
 class Peer(Spec):
     login: Login
     password: Secret
-    transport: Literal['udp', 'tcp', 'webrtc']
+    transport: Literal['udp', 'tcp', 'tls', 'webrtc']
+    options: Options = Field(default_factory=Options)
 
 
 class Destination(Spec):
@@ -45,7 +71,17 @@ class Destination(Spec):
 
 class Trunk(Spec):
     id: Id
-    host: Annotated[str, Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9.-]{0,251}$')]
+    host: Host
+    source: Host | None = None
+    ingress: Id | None = None
+    transport: Literal['udp', 'tcp', 'tls'] = 'udp'
+    options: Options = Field(default_factory=lambda: Options(qualify=60, rewrite=False))
+    did_source: Literal['request', 'to', 'called', 'diversion', 'original', 'direct'] = 'request'
+    caller_source: Literal['network', 'from', 'pai', 'rpid', 'direct'] = 'network'
+    did_strip: Strip = 0
+    caller_strip: Strip = 0
+    did_prepend: Prefix = ''
+    caller_prepend: Prefix = ''
     port: Annotated[int, Field(ge=1, le=65535)] = 5060
     login: Login | None = None
     password: Secret | None = None
@@ -99,6 +135,7 @@ class Snapshot(Spec):
             for peer in d.peers:
                 if peer.login in logins or peer.login.startswith(('provider-', 'transport-')) or peer.login == 'global':
                     raise ValueError('Duplicate or reserved peer')
+                peer.options.validate_for(peer.transport)
                 logins.add(peer.login)
             for key in (d.music, d.sound):
                 if key and str(key) not in self.media:
@@ -118,9 +155,15 @@ class Snapshot(Spec):
         for number in plan:
             walk(number, set())
         ids = {t.id for t in self.trunks}
-        if len(ids) != len(self.trunks) or len({t.host for t in self.trunks}) != len(ids):
+        primary = {t.id for t in self.trunks if not t.ingress}
+        if len(ids) != len(self.trunks) or len({source(t) for t in self.trunks if not t.ingress}) != len(primary):
             raise ValueError('Ambiguous trunk')
+        owners = {t.id: t.ingress or t.id for t in self.trunks}
+        incoming = {}
         for t in self.trunks:
+            t.options.validate_for(t.transport)
+            if t.ingress and t.ingress not in primary:
+                raise ValueError('Invalid shared inbound source')
             if bool(t.login) != bool(t.password) or (t.registration and not t.login):
                 raise ValueError('Invalid trunk credentials')
         for r in self.routes:
@@ -128,6 +171,8 @@ class Snapshot(Spec):
                 raise ValueError('Unknown trunk')
             if r.direction == 'in' and (r.target not in plan or (r.closed and r.closed not in plan)):
                 raise ValueError('Invalid incoming route')
+            if r.direction == 'in' and incoming.setdefault((owners[r.trunk], r.match), r.trunk) != r.trunk:
+                raise ValueError('Ambiguous shared DID')
             if any(len(w) != 2 or w[1] <= w[0] for w in r.windows):
                 raise ValueError('Invalid schedule')
         return self
@@ -147,37 +192,33 @@ def pjsip(s):
     lines = []
     for d in s.destinations:
         for p in d.peers:
-            webrtc = p.transport == 'webrtc'
             lines += [f'[{p.login}]', 'type=auth', 'auth_type=userpass',
                       f'username={p.login}', f'password={p.password}',
                       f'[{p.login}]', 'type=aor', 'max_contacts=1',
-                      'remove_existing=yes', 'qualify_frequency=30',
+                      'remove_existing=yes', f'qualify_frequency={p.options.qualify}', *proxy(p),
                       f'[{p.login}]', 'type=endpoint', 'context=from-internal',
                       f'callerid={d.number} <{d.number}>', f'aors={p.login}', f'auth={p.login}',
-                      'disallow=all', 'allow=ulaw,alaw', 'direct_media=no',
-                      'set_var=FORWARD_CONTEXT=pbx', 'rewrite_contact=yes', 'rtp_symmetric=yes', 'force_rport=yes',
+                      *endpoint(p), 'set_var=FORWARD_CONTEXT=pbx',
                       'call_group=1', 'pickup_group=1', 'allow_subscribe=yes',
                       'subscribe_context=from-internal', 'set_var=TRANSFER_CONTEXT=from-internal']
-            if webrtc:
-                lines += ['webrtc=yes', 'dtls_auto_generate_cert=yes']
-            else:
-                lines.append(f'transport=transport-{p.transport}')
     for t in s.trunks:
         name = f'provider-{t.id}'
         server = f'{t.host}:{t.port}'
-        lines += [f'[{name}]', 'type=aor', f'contact=sip:{server}', 'qualify_frequency=60',
-                  f'[{name}]', 'type=endpoint', f'context=in-{t.id}', f'aors={name}',
-                  'disallow=all', 'allow=ulaw,alaw', 'direct_media=no',
-                  'allow_transfer=no', 'redirect_method=user', 'rtp_symmetric=yes', 'force_rport=yes']
+        lines += [f'[{name}]', 'type=aor', 'contact=' + uri(server, t.transport),
+                  f'qualify_frequency={t.options.qualify}', *proxy(t),
+                  f'[{name}]', 'type=endpoint', f'context=in-{t.ingress or t.id}', f'aors={name}', 'identify_by=ip',
+                  *endpoint(t), 'allow_transfer=no', 'redirect_method=user']
         if t.login:
             if t.login_from:
                 lines += [f'from_user={t.login}', 'send_pai=yes']
             lines += [f'outbound_auth={name}', f'[{name}]', 'type=auth',
                       'auth_type=userpass', f'username={t.login}', f'password={t.password}']
-        lines += [f'[{name}]', 'type=identify', f'endpoint={name}', f'match={t.host}']
+        if not t.ingress:
+            lines += [f'[{name}]', 'type=identify', f'endpoint={name}', f'match={source(t)}']
         if t.registration:
             lines += [f'[{name}]', 'type=registration', f'outbound_auth={name}',
-                      f'server_uri=sip:{server}', f'client_uri=sip:{t.login}@{server}',
+                      'transport=transport-' + t.transport, *proxy(t),
+                      'server_uri=' + uri(server, t.transport), f'client_uri=sip:{t.login}@{server}',
                       f'contact_user={t.login}', 'retry_interval=60']
     return lines
 
@@ -247,20 +288,7 @@ def routes(s, start):
             lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,Tb(pbx-trace^s^1)))')
         lines += ['same => n,Hangup()', f'same => n(next{i}),NoOp()']
     lines += ['same => n(blocked),Hangup(21)']
-    for t in s.trunks:
-        lines += [f'[in-{t.id}]', 'exten => _[+0-9a-zA-Z]!,1,' + start,
-                  'same => n,Set(__TRANSFER_CONTEXT=pbx)', 'same => n,Set(__FORWARD_CONTEXT=pbx)']
-        for i, r in enumerate(s.routes):
-            if r.direction != 'in' or r.trunk != t.id:
-                continue
-            if r.match:
-                lines.append('same => n,GotoIf($["${EXTEN}"!="' + r.match + f'"]?skip{i})')
-            if r.closed:
-                for begin, end in r.windows:
-                    lines.append('same => n,GotoIf($[${EPOCH}>=' + str(begin)
-                                 + ' & ${EPOCH}<' + str(end) + f']?pbx,{r.target},1)')
-            lines += ['same => n,' + jump(r.closed or r.target), f'same => n(skip{i}),NoOp()']
-        lines.append('same => n,Hangup(21)')
+    lines += inbound_routes(s, start)
     return lines
 
 
@@ -269,11 +297,14 @@ def generate(s, directory):
              for d in s.destinations if d.kind == 'user'}
     start = ('MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b)'
              if s.record else 'NoOp(Oduist PBX)')
-    trace = 'Gosub(pbx-trace,s,1)'
+    trace = 'Gosub(pbx-trace,s,1(in))'
     start = trace + '\nsame => n,' + start
     lines = ['[pbx-trace]', 'exten => s,1,Set(PBX_LOGID=${CHANNEL(callid)})',
              'same => n,GotoIf($["${CHANNEL(channeltype)}"!="PJSIP"]?done)',
-             'same => n,Set(PBX_SIPID=${CHANNEL(pjsip,call-id)})', 'same => n(done),Return()',
+             'same => n,Set(PBX_SIPID=${CHANNEL(pjsip,call-id)})',
+             'same => n,GotoIf($["${ARG1}"!="in" | "${PBX_SECURE_ONLY}"!="1"]?done)',
+             'same => n,GotoIf($["${CHANNEL(pjsip,secure)}"="1"]?done)',
+             'same => n,Hangup(21)', 'same => n(done),Return()',
              '[from-internal]', 'exten => *8,1,' + trace, 'same => n,Pickup()',
              'exten => *43,1,' + trace, 'same => n,Answer()', 'same => n,Echo()']
     # Exact entries take precedence over the outbound wildcard in this context.

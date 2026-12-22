@@ -75,6 +75,8 @@ def _detail(event):
         return dict(kind='channel', log_id=value[1:-1], detail='Asterisk ' + value)
     if var == 'PBX_SIPID' and re.fullmatch(r'[0-9a-f]{32}', value):
         return dict(kind='channel', sip_key=value, detail='SIP dialog ' + value[:12])
+    if var == 'PBX_PROVIDER' and re.fullmatch(r'provider-[0-9]{1,10}', value):
+        return dict(kind='route', detail='Inbound · ' + value)
     if var == 'PBX_DEST' and re.fullmatch(r'[a-z]{2,20}-[0-9]{1,20}', value):
         return dict(kind='route', detail='Destination · ' + value)
     if var in ('DIALSTATUS', 'PBX_QUEUE_RESULT') and re.fullmatch(r'[A-Z_]{1,40}', value):

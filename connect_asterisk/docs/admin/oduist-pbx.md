@@ -25,7 +25,8 @@ docker compose -f connect_asterisk/deploy/pbx/compose.yml up -d --build
 docker compose -f connect_asterisk/deploy/pbx/compose.yml exec pbx asterisk -rx 'core show version'
 ```
 
-The example uses host networking. Reserve UDP and TCP 5060 for SIP and
+The example uses host networking. Reserve UDP and TCP 5060 for SIP,
+optional TCP 5061 for SIP TLS and
 UDP 10000–10199 for RTP. Limit SIP to permitted phones and carriers.
 Keep HTTP 8088 private. Use a TLS reverse proxy for the WebSocket path
 `/ws`, or mount a readable `fullchain.pem` and `privkey.pem` through
@@ -73,11 +74,11 @@ on the same SIP or RTP ports needs a dedicated server.
 4. Upload 8 kHz, 16-bit mono PCM WAV files up to 10 MB in **Sound Files**.
    Assign a greeting and keys to a voice menu. A second invalid entry or
    timeout sends the call to **No answer**. A missing fallback ends the call.
-5. Add a provider with a unique source host. Use a static IP peer or set
+5. Add a provider. Use a static IP peer or set
    login and password. Enable registration if your operator requires it.
    **Use login in SIP From** places the login in the From header and sends
    caller ID in P-Asserted-Identity. Clear it for a provider that expects
-   the caller ID in From. Providers sharing an IP need separate treatment.
+   the caller ID in From. See [SIP profiles](sip-profiles.md) for shared IPs, TLS, media and header selection.
 6. In **Call Routes**, order rules by priority. The first matching rule wins.
    For incoming calls, choose a provider and optionally a DID from **Numbers**.
    Leave the DID empty for a catch-all. Select a schedule and a closed

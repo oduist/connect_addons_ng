@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
+import re
 from datetime import datetime, timezone
 
 from odoo import api, fields, models
@@ -387,6 +388,26 @@ class Channel(models.Model):
     @api.model
     def _on_ami_var_set(self, event):
         """Track routing and the recording path for this channel."""
+        if (event.get('Variable') in ('PBX_DID', 'PBX_CALLER')
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            number = event.get('Value') or ''
+            channel = self._asterisk_get(event.get('Uniqueid'))
+            if (not channel or not re.fullmatch(r'[+]?[0-9]{1,20}', number)
+                    or channel.status in CALL_END_STATUSES or channel.parent_sid
+                    or channel.technical_direction != 'inbound'
+                    or not (channel.asterisk_channel or '').startswith('PJSIP/provider-')):
+                return False
+            if event['Variable'] == 'PBX_DID':
+                channel.write({'called': number, 'to': number})
+                if channel.call:
+                    channel.call.called = channel.called_number
+            elif channel.caller != number:
+                partner = channel.with_context(asterisk_event=True)._find_partner(
+                    False, False, number, channel.called, 'inbound')
+                channel.write({'caller': number, 'partner': partner.id})
+                if channel.call:
+                    channel.call.write({'caller': channel.caller_number, 'partner': partner.id})
+            return channel.id
         if (event.get('Variable') in ('PBX_DEST', 'PBX_QUEUE_RESULT')
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             channel = self._asterisk_get(event.get('Uniqueid'))

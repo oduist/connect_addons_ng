@@ -17,6 +17,7 @@ import time
 from .capture import Capture
 from .config import AgentSettings
 from .diagnostics import DiskUsage, peers
+from .sip import check_sources
 from .dialplan import Snapshot, generate
 
 LOG = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ COMMANDS = {
     'sip': 'module reload res_pjsip.so', 'register': 'module reload res_pjsip_outbound_registration.so', 'plan': 'dialplan reload', 'music': 'moh reload',
     'queues': 'queue reload all', 'revision': 'dialplan show pbx-revision@pbx',
     'phones': 'pjsip show endpoints', 'members': 'queue show',
+    'transports': 'pjsip show transports',
     'registrations': 'pjsip show registrations', 'contacts': 'pjsip show contacts',
 }
 
@@ -40,6 +42,24 @@ def cli(operation):
             or "Unable to connect" in result.stdout):
         raise RuntimeError('Unavailable CLI operation')
     return result.stdout
+
+
+def sip_tls(cert, nat):
+    """SIP TLS is a separate opt-in from HTTPS/WSS termination."""
+    pair = cert / 'sip'
+    if not all((pair / name).is_file() for name in ('fullchain.pem', 'privkey.pem')):
+        return ''
+    ca = pair / 'ca.pem'
+    if not ca.is_file():
+        ca = Path('/etc/ssl/certs/ca-certificates.crt')
+    return ('[transport-tls]\ntype=transport\nprotocol=tls\nbind=0.0.0.0:5061\n'
+            'method=tlsv1_2\nverify_server=yes\nverify_client=no\nrequire_client_cert=no\n'
+            f'cert_file={pair}/fullchain.pem\npriv_key_file={pair}/privkey.pem\n'
+            f'ca_list_file={ca}\n' + nat)
+
+
+def tls_available():
+    return bool(re.search(r'Transport:\s+transport-tls\s+tls\s+', cli('transports'), re.I))
 
 
 def bootstrap(settings):
@@ -64,6 +84,7 @@ def bootstrap(settings):
         nat = f'local_net={local}\nexternal_signaling_address={addr}\nexternal_media_address={addr}\n'
     (RUN / 'nat.conf').write_text(nat)
     (RUN / 'nat-tcp.conf').write_text(nat)
+    (RUN / 'sip-tls.conf').write_text(sip_tls(CERT, nat))
     MAIL.mkdir(exist_ok=True)
     if not (HOME / 'stable').exists():
         initial = HOME / 'initial'
@@ -125,6 +146,11 @@ class Publisher:
             return
         if 'Asterisk 24.' not in cli('version'):
             raise RuntimeError('Unsupported Asterisk version')
+        if (any(p.transport == 'tls' for p in spec.trunks + [p for d in spec.destinations for p in d.peers])
+                and not tls_available()):
+            raise RuntimeError('SIP TLS transport is unavailable')
+        if len(spec.trunks) > 1:
+            check_sources(spec.trunks)
         previous = (HOME / 'stable').resolve()
         staging = Path(tempfile.mkdtemp(dir=HOME, prefix='revision-'))
         try:
@@ -168,7 +194,7 @@ class Publisher:
         return readings
 
     async def sync(self, odoo, revision):
-        if revision != self.revision and not self.blocked:
+        if revision and revision != self.revision and not self.blocked:
             try:
                 data = await odoo.get('/asterisk/api/pbx')
                 await asyncio.to_thread(self.apply, data['snapshot'], data['digest'])
@@ -182,7 +208,7 @@ class Publisher:
             'revision': self.revision, 'status': self.status,
             'free_mb': shutil.disk_usage(HOME).free // (1024 * 1024),
             'media_free_mb': shutil.disk_usage(MAIL).free // (1024 * 1024),
-            'pending': odoo.outbox_depth(),
+            'pending': odoo.outbox_depth(), 'sip_tls': await asyncio.to_thread(tls_available),
             'contacts': contacts, 'registrations': registrations,
             'peers': self.observe_peers(contacts, registrations),
             'disk': await asyncio.to_thread(self.disk.sample),

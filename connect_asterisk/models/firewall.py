@@ -41,6 +41,7 @@ class Firewall(models.Model):
     log_ids = fields.One2many(LOG, 'firewall_id', readonly=True)
 
     acl_sip = fields.Text(string='SIP · UDP/TCP 5060')
+    acl_tls = fields.Text(string='SIP TLS · TCP 5061')
     acl_ws = fields.Text(string='WebSocket · TCP 8088')
     acl_wss = fields.Text(string='Secure WebSocket · TCP 8089')
     acl_rtp = fields.Text(string='RTP · UDP 10000–10199')

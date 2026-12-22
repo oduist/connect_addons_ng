@@ -11,3 +11,4 @@ from . import firewall
 from . import diagnostics
 from . import trace
 from . import capture
+from . import sip

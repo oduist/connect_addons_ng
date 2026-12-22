@@ -46,9 +46,9 @@ is a feature reference only. Keep the implementation independent.
 
 ## 2.5.0 • SIP (P1)
 
-- [ ] Configure outbound proxy, SIP TLS, SRTP, codec preferences, NAT,
+- [x] Configure outbound proxy, SIP TLS, SRTP, codec preferences, NAT,
   qualification and DTMF per provider and endpoint.
-- [ ] Extract DID and caller ID from selectable SIP headers with tested
+- [x] Extract DID and caller ID from selectable SIP headers with tested
   matching and rewriting rules. Handle providers sharing an IP.
 
 ## 2.6.0 • Call routing (P1)

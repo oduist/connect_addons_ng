@@ -27,6 +27,7 @@ AUTO_ANSWER_HEADERS = [
 SIP_TRANSPORT_SELECTION = [
     ('udp', 'UDP'),
     ('tcp', 'TCP'),
+    ('tls', 'TLS'),
     ('webrtc', 'WebRTC'),
 ]
 

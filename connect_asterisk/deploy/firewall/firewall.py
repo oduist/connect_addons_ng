@@ -32,8 +32,9 @@ def source(event):
     try:
         family, transport, remote, port = event.get('RemoteAddress', '').split('/')
         local_family, local_transport, local, listener = event.get('LocalAddress', '').split('/')
-        if (family != 'IPV4' or transport not in ('UDP', 'TCP')
-                or (local_family, local_transport, listener) != (family, transport, '5060')
+        if (family != 'IPV4' or (transport, listener) not in {
+                ('UDP', '5060'), ('TCP', '5060'), ('TLS', '5061'), ('TCP', '5061')}
+                or (local_family, local_transport) != (family, transport)
                 or not port.isdecimal() or not 1 <= int(port) <= 65535):
             return None
         address = IPv4Address(remote)
