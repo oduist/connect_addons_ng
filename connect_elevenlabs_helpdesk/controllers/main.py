@@ -29,8 +29,8 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         if not isinstance(data, dict):
             raise BadRequest('Expected a JSON object')
         call_id = self._record_id(data.get('call_id'))
-        call = http.request.env['connect.call'].sudo().browse(call_id).exists()
-        if not call:
+        call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(dict(data, call_id=call_id))
+        if not call or call.elevenlabs_agent.company_id != http.request.env.company:
             raise NotFound()
         if data.get('partner_id') and self._record_id(data['partner_id']) != call.partner.id:
             raise NotFound()
@@ -39,6 +39,8 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
     def _ticket(self, data, call):
         ticket_id = self._record_id(data.get('ticket_id'))
         ticket = http.request.env['helpdesk.ticket'].sudo().browse(ticket_id).exists()
+        if ticket and ticket.company_id and ticket.company_id != call.elevenlabs_agent.company_id:
+            return ticket.browse()
         if ticket and call.partner and ticket.partner_id == call.partner:
             return ticket
         if ticket and not call.partner and not ticket.partner_id and call.ticket == ticket:
@@ -94,7 +96,7 @@ class ConnectElevenlabsHelpdeskController(ConnectElevenlabsController):
         data, call = self._tool_request()
         if not call.partner:
             return http.request.make_json_response({'tickets': []})
-        domain = [('partner_id', '=', call.partner.id)]
+        domain = [('partner_id', '=', call.partner.id), ('company_id', 'in', [False, call.elevenlabs_agent.company_id.id])]
         if data.get('only_open'):
             domain += ['|', ('stage_id', '=', False), ('stage_id.fold', '=', False)]
         tickets = http.request.env['helpdesk.ticket'].sudo().search(domain, order='id desc', limit=10)

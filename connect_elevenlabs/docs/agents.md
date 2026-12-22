@@ -34,3 +34,15 @@ An imported external tool is a reference. Manage its configuration in
 ElevenLabs. Use **Check dependencies** before removing a tool. Detaching a
 link or deleting an Odoo record leaves the provider resource in place.
 Remote deletion is restricted to resources created by this database.
+
+## Updating customer tools
+
+After upgrading the provider and its Sales and Helpdesk extensions, publish
+the tools again. Customer actions require the call reference and channel
+identifier from the current phone leg. A supplied customer ID must match
+the call. The context expires when the conversation closes or after 24
+hours. A previously linked Odoo webhook can be updated if its name and
+URL still match. Other external tools remain read-only.
+
+Open **Recent executions** to check the latest 25 invocations, their
+latency and failures without recording request bodies.

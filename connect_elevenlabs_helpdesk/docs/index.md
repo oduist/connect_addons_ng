@@ -1,7 +1,7 @@
 # Oduist Connect ElevenLabs Helpdesk — Administrator Guide
 
 `connect_elevenlabs_helpdesk` is an add-on for **connect_elevenlabs** (the
-ElevenLabs Conversational-AI voice-agent add-on for Twilio). It lets an
+ElevenLabs Conversational-AI voice-agent integration). It lets an
 ElevenLabs voice agent read and write Odoo **Helpdesk** tickets during a live
 phone call, so callers can open, look up, update and comment on support tickets
 by talking to the agent.

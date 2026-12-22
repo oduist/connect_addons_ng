@@ -11,7 +11,7 @@ from odoo.addons.connect_elevenlabs.controllers.main import ConnectElevenlabsCon
 
 class ConnectElevenlabsSaleController(ConnectElevenlabsController):
 
-    def _sale_request(self):
+    def _sale_request(self, customer=True):
         if not self.check_tool_token():
             raise Unauthorized()
         try:
@@ -20,18 +20,26 @@ class ConnectElevenlabsSaleController(ConnectElevenlabsController):
             raise BadRequest('Expected a JSON object') from exc
         if not isinstance(data, dict):
             raise BadRequest('Expected a JSON object')
+        supplied_partner = 'partner_id' in data and data['partner_id'] != ''
         for field in ('partner_id', 'product_id'):
             value = str(data.get(field))
             if value.isascii() and value.isdigit() and len(value) <= 10 and 0 < int(value) <= 2147483647:
                 data[field] = int(value)
             else:
                 data[field] = False
+        if customer:
+            call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
+            if (not call or call.elevenlabs_agent.company_id != http.request.env.company or
+                    not call.partner or (supplied_partner and call.partner.id != data.get('partner_id'))):
+                data['partner_id'] = False
+            else:
+                data['partner_id'] = call.partner.id
         return data
 
     @http.route('/connect_elevenlabs_sale/get_products', methods=['POST'], type='http',
                 auth='public', csrf=False)
     def get_products(self):
-        self._sale_request()
+        self._sale_request(customer=False)
         products = http.request.env['product.product'].sudo().search([
             ('sale_ok', '=', True), ('product_tmpl_id.is_published', '=', True),
             ('company_id', 'in', [False, http.request.env.company.id]),

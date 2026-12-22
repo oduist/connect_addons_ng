@@ -35,7 +35,7 @@ class TestIntegration(TransactionCase):
             schema = internal._compute_agent_tools_config()['api_schema']
         self.assertEqual(schema['request_headers']['x-elevenlabs-agent-token'], 'test-token')
         self.assertEqual(schema['request_body_schema']['properties']['call_id']['dynamic_variable'],
-                         'call_id')
+                         'sip_connect_call_ref')
         tool = self.tools.new({'name': 'external', 'url': 'https://other.example/test',
                                'tool_type': 'webhook'})
         self.assertFalse(tool._compute_agent_tools_config()['api_schema']['request_headers'])

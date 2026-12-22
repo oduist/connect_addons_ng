@@ -19,6 +19,11 @@ class TestElevenlabsSaleTools(HttpCase):
             'name': 'Sale Caller',
             'phone': '+15550101010',
         })
+        cls.agent = cls.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Customer tools', 'agent_uid': 'agent_sale_tools'})
+        cls.call = cls.env['connect.call'].sudo().create({
+            'partner': cls.partner.id, 'elevenlabs_agent': cls.agent.id})
+        cls.channel = cls.env['connect.channel'].sudo().create({'call': cls.call.id, 'sid': 'CAsaletools'})
         cls.manager = cls.env['res.users'].with_context(
             no_reset_password=True).create({
                 'name': 'Sales Manager',
@@ -43,6 +48,8 @@ class TestElevenlabsSaleTools(HttpCase):
         cls.product = cls.template.product_variant_id
 
     def _post_json(self, path, payload):
+        if isinstance(payload, dict):
+            payload = {'call_id': self.call.id, 'channel_sid': self.channel.sid, **payload}
         return self.opener.post(
             self.base_url() + path,
             data=json.dumps(payload),
@@ -92,7 +99,7 @@ class TestElevenlabsSaleTools(HttpCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['orders'][0]['manager_extension'], '901' if self.exten else 'No extension')
 
-    def test_get_orders_does_not_require_call_id(self):
+    def test_get_orders_for_confirmed_caller(self):
         order = self.env['sale.order'].create({
             'partner_id': self.partner.id,
             'order_line': [(0, 0, {
@@ -125,3 +132,15 @@ class TestElevenlabsSaleTools(HttpCase):
             self.assertIn('error', self._post_json(path, payload).json())
         self.assertEqual(self._post_json(path, []).status_code, 400)
         self.assertFalse(self.env['sale.order'].search([('partner_id', '=', self.partner.id)]))
+
+    def test_customer_context_required(self):
+        stranger = self.env['res.partner'].create({'name': 'Other customer'})
+        order = self.env['sale.order'].create({'partner_id': stranger.id})
+        for payload in [
+                {'partner_id': stranger.id, 'order_name': order.name},
+                {'partner_id': self.partner.id, 'channel_sid': 'different'},
+                {'partner_id': self.partner.id, 'call_id': False}]:
+            self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_orders', payload).json())
+            self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_order', payload).json())
+        self.call.elevenlabs_conversation_id = 'closed'
+        self.assertIn('error', self._post_json('/connect_elevenlabs_sale/get_orders', {}).json())

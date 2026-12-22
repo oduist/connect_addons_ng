@@ -2,8 +2,6 @@ import logging
 from urllib.parse import urlencode
 
 from odoo import api, fields, models
-from odoo.addons.connect.models.settings import debug
-from odoo.addons.connect_twilio.models.twiml import pretty_xml
 from odoo.exceptions import AccessError
 from twilio.twiml.voice_response import Dial, VoiceResponse
 
@@ -99,7 +97,6 @@ class ElevenLabsAgent(models.Model):
         dial = Dial(callerId=self._resolve_caller_id(request))
         dial.sip(target_url)
         response.append(dial)
-        debug(self, pretty_xml(response))
         return response
 
     def _resolve_caller_id(self, request):
@@ -122,7 +119,6 @@ class ElevenLabsAgent(models.Model):
     def transfer(self, channel_sid=None, exten=None):
         if not self.env.su:
             raise AccessError('Transfers require an authenticated webhook.')
-        logger.info(f"Transfer request: exten={exten}, channel_sid={channel_sid}")
         if not channel_sid or not exten:
             return "Not all parameters passed. You must provide channel_sid and exten (only digits)"
         if not str(exten).strip().isdigit():
@@ -146,6 +142,5 @@ class ElevenLabsAgent(models.Model):
                 "CallSid": channel.sid,
             }
         )
-        debug(self, "Transfer to: {}".format(pretty_xml(twiml)))
         client.calls(channel_sid).update(twiml=str(twiml))
         return "Transfer Successful"

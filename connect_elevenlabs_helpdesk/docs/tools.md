@@ -1,5 +1,16 @@
 # Agent Tools & Setup
 
+## Upgrade and caller verification
+
+Upgrade this add-on with ElevenLabs. Open **Connect → ElevenLabs → Tools**
+and publish each customer tool again before taking calls. Each customer
+request now needs both `call_id` and `channel_sid` from the dynamic
+variables `sip_connect_call_ref` and `sip_connect_channel_sid`.
+The verified call supplies the customer. A supplied partner ID must match.
+The channel must belong to the same active agent call. Access ends when
+the conversation closes or after 24 hours. Keep the tool token secret.
+
+
 This add-on installs five agent tools and one agent template. All tools are
 `connect.elevenlabs_agent_tool` records of type **webhook**; each maps to a
 `/connect_elevenlabs_helpdesk/*` HTTP route.
@@ -39,7 +50,7 @@ Creates a new `helpdesk.ticket`. Route: `POST /connect_elevenlabs_helpdesk/creat
 | `team_name` | string | no | agent — exact team name in the current company |
 | `priority` | string | no | agent — 0 through 3 |
 | `partner_id` | integer | no | dynamic variable `partner_id` |
-| `call_id` | integer | yes | dynamic variable `call_id` |
+| `call_id` | integer | yes | dynamic variable `sip_connect_call_ref` |
 
 The partner must match the call. The ticket copies the partner’s contact
 details, using the call number when there is no phone. It is linked to the
@@ -52,7 +63,7 @@ Lists the caller's tickets. Route: `POST /connect_elevenlabs_helpdesk/search_tic
 
 | Parameter | Type | Required | Source |
 |-----------|------|----------|--------|
-| `partner_id` | integer | yes | dynamic variable `partner_id` |
+| `partner_id` | integer | no | dynamic variable `partner_id` |
 | `only_open` | boolean | no | agent — when true, includes open and unstaged tickets |
 
 Returns up to 10 tickets (newest first) with id, name, stage, create date and

@@ -73,13 +73,16 @@ class ConnectElevenlabsController(http.Controller):
         if not self.check_tool_token():
             raise Unauthorized()
         data = json.loads(http.request.httprequest.get_data(as_text=True))
-        call = http.request.env['connect.call'].sudo().browse(int(data['call_id']))
+        call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
+        if not call or call.partner or not data.get('name'):
+            raise BadRequest('An unassigned agent call and a contact name are required.')
         if call.direction == 'outgoing':
             data['partner_phone'] = call.called
         else:
             data['partner_phone'] = call.caller
         partner = http.request.env['res.partner'].sudo().with_context(
-            connect_call_id=int(data['call_id'])).create({
+            connect_call_id=call.id).create({
+                'company_id': call.elevenlabs_agent.company_id.id,
                 'name': data['name'],
                 'phone': data.get('partner_phone')
             })
@@ -106,6 +109,9 @@ class ConnectElevenlabsController(http.Controller):
         except ValueError:
             data = {}
         try:
+            if not data.get('agent_id'):
+                return http.request.make_json_response({
+                    'type': 'conversation_initiation_client_data', 'dynamic_variables': {}})
             sip_headers = data.get('sip_headers') or {}
             payload = http.request.env['connect.elevenlabs_agent'].sudo().build_initiation_payload(
                 caller=data.get('caller_id') or '',
@@ -113,6 +119,7 @@ class ConnectElevenlabsController(http.Controller):
                 agent_uid=data.get('agent_id') or '',
                 call_sid=data.get('call_sid') or '',
                 call_ref=sip_headers.get('X-Connect-Call-Ref') or '',
+                parent_sid=sip_headers.get('X-Connect-Channel-Sid') or '',
             )
         except Exception:
             logger.warning('Conversation initiation context unavailable')

@@ -72,6 +72,8 @@
                     <group invisible="not tool_id" groups="connect.group_admin">
                         <field name="remote_type" invisible="not remote_type"/>
                         <field name="dependencies"/>
+                        <button name="action_executions" type="object" string="Recent executions"/>
+                        <field name="executions" invisible="not executions"/>
                     </group>
                     <group string="Parameters" invisible="tool_type in ['system','linked']">
                         <field name="body_params_description"

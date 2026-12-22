@@ -6,6 +6,7 @@ import hashlib
 from odoo import models, fields, api, release
 from odoo.exceptions import ValidationError
 from .settings import notice
+from .conversation import display
 
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
@@ -19,6 +20,7 @@ class ElevenlabsAgentTool(models.Model):
     name = fields.Char(required=True)
     tool_id = fields.Char(copy=False, readonly=True, index=True)
     dependencies = fields.Text(readonly=True, copy=False, groups='connect.group_admin')
+    executions = fields.Text(readonly=True, copy=False, groups='connect.group_admin')
     remote_type = fields.Char(readonly=True, copy=False)
     synced = fields.Boolean(default=False, copy=False, string='Synced to ElevenLabs')
     description = fields.Text(required=True)
@@ -159,7 +161,14 @@ class ElevenlabsAgentTool(models.Model):
         body = {'tool_config': self._compute_agent_tools_config()}
         if self.tool_id:
             if not settings._elevenlabs_owned('tool', self.tool_id):
-                raise ValidationError('External tools are read-only. Publish a local copy to make changes.')
+                # An upgraded site knows its previous tool IDs. Permit an
+                # explicit update only after verifying the same Odoo endpoint.
+                # This never grants deletion rights to a legacy link.
+                if not self.path or not self.synced or self.tool_type != 'webhook':
+                    raise ValidationError('External tools are read-only. Publish a local copy to make changes.')
+                live = client.request('get_tool_route', {'tool_id': self.tool_id})['tool_config']
+                if live.get('name') != self.name or (live.get('api_schema') or {}).get('url') != self.get_tool_url():
+                    raise ValidationError('The linked tool no longer matches this Odoo endpoint.')
             client.request('update_tool_route', {'tool_id': self.tool_id}, body=body)
         else:
             response = client.request('add_tool_route', body=body)
@@ -171,6 +180,16 @@ class ElevenlabsAgentTool(models.Model):
         self._sync_to_elevenlabs()
         return notice('Tool published.')
 
+    def action_executions(self):
+        self.ensure_one()
+        client = self.env['connect.settings']._elevenlabs_api()
+        data = client.request('get_tool_executions_route', {'tool_id': self.tool_id}, query={'page_size': 25})
+        # Never persist tool arguments, customer data or request headers here.
+        self.executions = display([{key: row.get(key) for key in (
+            'conversation_id', 'agent_id', 'timestamp', 'latency_secs', 'is_error', 'error_type',
+        )} for row in data['executions']])
+        return True
+
     def _tool_dependencies(self):
         client = self.env['connect.settings']._elevenlabs_api()
         return list(client.pages('get_tool_dependent_agents_route', 'agents',
@@ -179,7 +198,7 @@ class ElevenlabsAgentTool(models.Model):
     def action_dependencies(self):
         self.ensure_one()
         deps = self._tool_dependencies()
-        self.dependencies = '\n'.join(item.get('name') or item['agent_id'] for item in deps) or 'No dependent agents'
+        self.dependencies = '\n'.join(item.get('name') or item.get('id') or 'Restricted agent' for item in deps) or 'No dependent agents'
         return True
 
     def action_unlink_remote(self):

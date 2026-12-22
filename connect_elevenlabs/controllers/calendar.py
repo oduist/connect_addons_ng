@@ -19,12 +19,21 @@ class CalendarController(http.Controller):
     def _caller_partner(data):
         # The call reference is supplied by the tool's dynamic variable.
         # Never use a contact ID selected by the language model.
-        try:
-            call_id = int(data.get('call_id'))
-        except (ValueError, TypeError):
+        call = http.request.env['connect.call'].sudo()._elevenlabs_tool_call(data)
+        if call and data.get('partner_id') and str(data['partner_id']) != str(call.partner.id):
             return False
-        call = http.request.env['connect.call'].sudo().browse(call_id).exists()
-        return call.partner if call else False
+        return call.partner if call and call.elevenlabs_agent.company_id == http.request.env.company else False
+
+    @staticmethod
+    def _organizer(data):
+        uid = str(data.get('user_id', ''))
+        if not (uid.isascii() and uid.isdigit() and len(uid) <= 10 and 0 < int(uid) <= 2147483647):
+            return False
+        organizer = http.request.env['res.users'].sudo().browse(int(uid)).exists()
+        if (not organizer or not organizer.active or organizer.share or
+                http.request.env.company not in organizer.company_ids):
+            return False
+        return organizer.id
 
     @staticmethod
     def _timezone(data):
@@ -48,7 +57,10 @@ class CalendarController(http.Controller):
         if not ConnectElevenlabsController.check_tool_token():
             raise Unauthorized()
         kwargs = json.loads(http.request.httprequest.get_data(as_text=True))
-        user_id = kwargs.get('user_id')
+        user_id = self._organizer(kwargs)
+        if not user_id:
+            return http.request.make_json_response({'status': 400, 'detail': 'Unavailable organizer.'})
+        kwargs['user_id'] = user_id
         tz = self._timezone(kwargs)
         if kwargs.get('start'):
             day = datetime.strptime(kwargs['start'], '%Y-%m-%d').date()
@@ -83,7 +95,10 @@ class CalendarController(http.Controller):
         if not ConnectElevenlabsController.check_tool_token():
             raise Unauthorized()
         kwargs = json.loads(http.request.httprequest.get_data(as_text=True))
-        user_id = kwargs.get('user_id')
+        user_id = self._organizer(kwargs)
+        if not user_id:
+            return http.request.make_json_response({'status': 400, 'detail': 'Unavailable organizer.'})
+        kwargs['user_id'] = user_id
         partner = self._caller_partner(kwargs)
         if not partner:
             return http.request.make_json_response(

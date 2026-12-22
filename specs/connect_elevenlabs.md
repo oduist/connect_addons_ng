@@ -121,6 +121,12 @@ The initiation response also supplies both SIP variables for webhook calls.
 The private tool configuration builder supplies the shared header for
 relative Odoo paths only. Tools support batch creation and typed constants.
 
+Tools with customer data validate `sip_connect_call_ref` together with
+`sip_connect_channel_sid`, the agent, company and active call lifetime.
+Initiation binds a native phone leg when the authenticated callback includes
+both numbers and a provider SID. A legacy Odoo webhook tool can only be
+republished when its name and URL still match. This gives no deletion rights.
+
 Calendar tools merge overlapping events within local 08:00–18:00.
 Create/list/cancel receive `call_id` from `sip_connect_call_ref`. The call
 partner is a required attendee, and creation rejects partial overlaps.
@@ -144,6 +150,12 @@ Settings (via `open_elevenlabs_form`).
 
 The provider owns `connect.elevenlabs_knowledge`, attachments, agent_knowledge_rel
 and the existing access rules (Connect User read, Connect Admin full).
+Document CRUD is local until an explicit upload, update, move or remote
+deletion. Import upserts folder, file, text and URL IDs and resolves parent
+folders in a second pass. Remote deletion rechecks dependent agents and
+folder contents and disallows force deletion. The admin can crawl websites,
+refresh URL sources, inspect indexes and test semantic or keyword retrieval
+on a published branch. Tool execution history omits arguments and bodies.
 The document API uses ElevenLabs. No Odoo Knowledge application is required.
 An agent without local links omits the knowledge list on unrelated updates.
 Explicitly clearing the links sends an empty list. Upgrade the parent first
@@ -156,7 +168,7 @@ to adopt the records of the former optional package (ADR-103).
 - `connect_elevenlabs_sale` — sale/product/partner agent tools; depends on
   `sale_management` and `website_sale` because the product listing exposes only
   published website products. `get_products` returns `product.product` variant
-  IDs for `create_order`. Order tools bind `partner_id` to the conversation variable. Odoo computes the unit and price for each eligible variant.
+  IDs for `create_order`. Order tools derive the partner from the verified call and channel pair. Odoo computes the unit and price for each eligible variant.
   Quotation creation requires an active partner available to the current
   company. Order and product payloads are excluded from request logs.
 

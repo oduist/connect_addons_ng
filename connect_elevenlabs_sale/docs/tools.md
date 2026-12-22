@@ -1,5 +1,16 @@
 # Agent Tools & Setup
 
+## Upgrade and caller verification
+
+Upgrade this add-on with ElevenLabs. Open **Connect → ElevenLabs → Tools**
+and publish each customer tool again before taking calls. Each customer
+request now needs both `call_id` and `channel_sid` from the dynamic
+variables `sip_connect_call_ref` and `sip_connect_channel_sid`.
+The verified call supplies the customer. A supplied partner ID must match.
+The channel must belong to the same active agent call. Access ends when
+the conversation closes or after 24 hours. Keep the tool token secret.
+
+
 This add-on installs four agent tools. All are `connect.elevenlabs_agent_tool`
 records of type **webhook**; each maps to a `/connect_elevenlabs_sale/*` HTTP
 route. Parameters are sent in the request **body** and each tool has a 20-second
@@ -33,7 +44,7 @@ Creates a `sale.order` for the caller. Route:
 |-----------|------|----------|-------|
 | `product_id` | integer | yes | Product **variant** id returned by `get_products` |
 | `product_quantity` | integer | yes | Ordered quantity (defaults to 1 if absent) |
-| `partner_id` | integer | yes | The caller's partner |
+| `partner_id` | integer | no | The caller's partner |
 
 The order is created with a single line for the given variant at its list price;
 invoice/shipping addresses default to the partner when those fields exist.
@@ -47,7 +58,7 @@ Fetches detail for one order. Route:
 
 | Parameter | Type | Required | Notes |
 |-----------|------|----------|-------|
-| `partner_id` | integer | yes | The caller's partner |
+| `partner_id` | integer | no | The caller's partner |
 | `order_name` | string | yes | Order reference, e.g. `S00001` |
 
 Both parameters are required; the search is scoped to the partner's own orders.
@@ -63,7 +74,7 @@ Lists a partner's order references. Route:
 
 | Parameter | Type | Required | Notes |
 |-----------|------|----------|-------|
-| `partner_id` | integer | yes | The caller's partner |
+| `partner_id` | integer | no | The caller's partner |
 
 Returns the list of order names for the partner. Returns an error message if no
 partner id is supplied or no orders exist.

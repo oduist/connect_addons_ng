@@ -8,15 +8,21 @@ class TestHelpdeskTools(HttpCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.env['connect.settings'].sudo().set_param('elevenlabs_enabled', True)
         cls.env['connect.settings'].sudo().set_param('elevenlabs_agent_token', 'helpdesk-test')
         cls.partner = cls.env['res.partner'].create({'name': 'Phone customer'})
-        cls.call = cls.env['connect.call'].create({'partner': cls.partner.id})
+        cls.agent = cls.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Customer tools', 'agent_uid': 'agent_helpdesk_tools'})
+        cls.call = cls.env['connect.call'].sudo().create({
+            'partner': cls.partner.id, 'elevenlabs_agent': cls.agent.id})
+        cls.channel = cls.env['connect.channel'].sudo().create({'call': cls.call.id, 'sid': 'CAhelpdesktools'})
         cls.other = cls.env['helpdesk.ticket'].create({
             'name': 'Other customer', 'partner_id': cls.env.company.partner_id.id,
         })
 
     def _post(self, tool, **data):
         data.setdefault('call_id', self.call.id)
+        data.setdefault('channel_sid', self.channel.sid)
         return self.url_open(
             '/connect_elevenlabs_helpdesk/' + tool, data=json.dumps(data),
             headers={'Content-Type': 'application/json', 'x-elevenlabs-agent-token': 'helpdesk-test'},
@@ -30,6 +36,7 @@ class TestHelpdeskTools(HttpCase):
         self.assertEqual(self._post('search_tickets', partner_id=self.other.partner_id.id).status_code, 404)
 
     def test_invalid_identifiers(self):
+        self.assertEqual(self._post('search_tickets', channel_sid='mismatch').status_code, 404)
         for invalid in ('', None, False, 'invalid', -1, 2 ** 32):
             self.assertEqual(self._post('search_tickets', call_id=invalid).status_code, 400)
         self.assertEqual(self._post('search_tickets', call_id=2147483647).status_code, 404)

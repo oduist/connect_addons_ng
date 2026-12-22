@@ -254,7 +254,7 @@ class ElevenlabsAgent(models.Model):
         return False
 
     @api.model
-    def build_initiation_payload(self, caller="", called="", agent_uid="", call_sid="", call_ref=""):
+    def build_initiation_payload(self, caller="", called="", agent_uid="", call_sid="", call_ref="", parent_sid=""):
         """Build the JSON envelope EL expects from the conversation_initiation webhook.
 
         Looks up the in-flight connect.call and its partner to populate
@@ -265,22 +265,30 @@ class ElevenlabsAgent(models.Model):
             raise AccessError('Call context requires an authenticated webhook.')
         agent = self.search([("agent_uid", "=", agent_uid)], limit=1) if agent_uid else self.browse()
         call = self.env["connect.call"]
-        # Prefer the connect.call id handed over via the X-Connect-Call-Ref SIP
-        # header (render()): on the SIP-trunk path EL reports the child leg's
-        # call_sid (absent from connect.channel) and the DID as caller_id, so
-        # this is the only reliable link back to the real inbound call.
+        if agent_uid and not agent:
+            return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
         if call_ref:
-            try:
-                call = self.env["connect.call"].sudo().browse(int(call_ref)).exists()
-            except (TypeError, ValueError):
-                call = self.env["connect.call"]
-        if not call and call_sid:
-            channel = self.env["connect.channel"].sudo().search(
-                [("sid", "=", call_sid)], limit=1)
-            if channel and channel.call:
-                call = channel.call
-        if call and agent and not call.elevenlabs_agent:
-            call.sudo().elevenlabs_agent = agent.id
+            if agent:
+                call = call._elevenlabs_tool_call({"call_id": call_ref, "channel_sid": parent_sid})
+                if not call or call.elevenlabs_agent != agent:
+                    return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
+            else:
+                # Local callers can render a preview without a provider session.
+                try:
+                    call = call.browse(int(call_ref)).exists()
+                except (TypeError, ValueError):
+                    call = self.env["connect.call"]
+        if not call and call_sid and agent:
+            call = call._elevenlabs_existing_call({"agent_id": agent_uid}, call_sid)
+            if not call and caller and called:
+                partner = call._elevenlabs_partner(caller, agent.company_id)
+                call = call.create({
+                    "caller": caller, "called": called, "direction": "incoming", "status": "in-progress",
+                    "partner": partner.id, "elevenlabs_agent": agent.id, "elevenlabs_native": True,
+                    "elevenlabs_call_sid": call_sid, "routing_company_id": agent.company_id.id,
+                })
+        if call and agent and (call.elevenlabs_agent != agent or call.company_id and call.company_id != agent.company_id):
+            return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
         # The SIP leg to EL carries the DID as caller id; use the real inbound
         # caller from the resolved call so partner lookup and caller_number are
         # about the actual caller, not the number they dialled.
@@ -314,9 +322,10 @@ class ElevenlabsAgent(models.Model):
             "available_extensions": "",
         }
         dyn.update(self._published_directory())
-        if caller and called:
+        if caller and called and agent and not agent.zero_retention and partner:
             prev = self.env["connect.call"].sudo().search([
-                ("caller", "=", caller),
+                ("elevenlabs_agent", "=", agent.id), ("partner", "=", partner.id),
+                ("company_id", "in", [False, agent.company_id.id]), ("caller", "=", caller),
                 ("called", "=", called),
                 ("elevenlabs_conversation_id", "!=", False),
             ], order="id desc", limit=1)

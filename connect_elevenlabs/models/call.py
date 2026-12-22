@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from markupsafe import escape
 
 from odoo import models, fields, release, api
@@ -107,6 +109,27 @@ class Call(models.Model):
         return call
 
     @api.model
+    def _elevenlabs_tool_call(self, data):
+        if not self.env.su or not isinstance(data, dict):
+            return self.browse()
+        key = str(data.get('call_id', ''))
+        sid = data.get('channel_sid')
+        if not (key.isascii() and key.isdigit() and len(key) <= 10 and 0 < int(key) <= 2147483647
+                and isinstance(sid, str) and sid and len(sid) < 512):
+            return self.browse()
+        call = self.browse(int(key)).exists()
+        if (not call or not call.elevenlabs_agent.agent_uid or call.elevenlabs_conversation_id or
+                call.create_date < fields.Datetime.now() - timedelta(hours=24)):
+            return self.browse()
+        company = call.elevenlabs_agent.company_id
+        if ((call.company_id and call.company_id != company) or
+                (call.partner.company_id and call.partner.company_id != company)):
+            return self.browse()
+        if (not call.elevenlabs_native or call.elevenlabs_call_sid != sid) and sid not in call.channels.mapped('sid'):
+            return self.browse()
+        return call
+
+    @api.model
     def _elevenlabs_partner(self, number, company):
         # Ambiguous numbers must never disclose another customer's context.
         contacts = self.env['res.partner'].sudo()
@@ -122,10 +145,16 @@ class Call(models.Model):
         init = data.get('conversation_initiation_client_data') or {}
         dynamic = init.get('dynamic_variables') or {}
         uid = data.get('agent_id')
+        if uid and call_sid:
+            native = self.search([('elevenlabs_native', '=', True), ('elevenlabs_call_sid', '=', call_sid),
+                                  ('elevenlabs_agent.agent_uid', '=', uid)], limit=1)
+            if native:
+                return native
         for sid in [call_sid, dynamic.get('sip_connect_channel_sid')]:
             if isinstance(sid, str) and sid:
                 channel = self.env['connect.channel'].search([('sid', '=', sid)], limit=1)
-                if channel.call and (not uid or channel.call.elevenlabs_agent.agent_uid == uid):
+                if channel.call and (not uid or (channel.call.elevenlabs_agent.agent_uid == uid and
+                                                not channel.call.elevenlabs_conversation_id)):
                     return channel.call
         for key in ('sip_connect_call_ref', 'call_id'):
             try:

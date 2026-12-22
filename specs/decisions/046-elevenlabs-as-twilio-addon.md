@@ -131,3 +131,14 @@ test does not establish a subscription entitlement or the outcome of a live
 call. Record those checks separately. Repeat only safe reads or requests with
 a stable provider idempotency key. For other ambiguous paid operations, show
 the unknown outcome for reconciliation before the next submission.
+
+### Scope customer tools to the active phone leg
+
+An authenticated tool token identifies a workspace. It cannot identify a
+customer on its own. Use the existing SIP call reference and channel
+identifier as a pair. The call must be routed to an agent, have an active
+customer context in that agent's company and match the provider leg. For
+native telephony, bind the provider call identifier on authenticated
+initiation. Use the call's contact for customer operations. Fail closed on
+a mismatch or after expiry. This changes the input contract of calendar,
+partner, sales and ticket tools. Deploy their definitions together.

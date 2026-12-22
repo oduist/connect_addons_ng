@@ -24,11 +24,15 @@ class TestCalendarTools(HttpCase):
         cls.organizer = new_test_user(
             cls.env, login='el_calendar_owner', groups='base.group_user')
         cls.caller = cls.env['res.partner'].create({'name': 'Calendar caller'})
-        cls.call = cls.env['connect.call'].create({'partner': cls.caller.id})
+        cls.agent = cls.env['connect.elevenlabs_agent'].sudo().create({
+            'name': 'Customer tools', 'agent_uid': 'agent_calendar_tools'})
+        cls.call = cls.env['connect.call'].sudo().create({
+            'partner': cls.caller.id, 'elevenlabs_agent': cls.agent.id})
+        cls.channel = cls.env['connect.channel'].sudo().create({'call': cls.call.id, 'sid': 'CAcalendartools'})
 
     def _post(self, path, payload, token=AGENT_TOKEN):
         headers = {'Content-Type': 'application/json'}
-        payload = {'call_id': str(self.call.id), **payload}
+        payload = {'channel_sid': self.channel.sid, 'call_id': str(self.call.id), **payload}
         if token:
             headers['x-elevenlabs-agent-token'] = token
         return self.url_open(
@@ -79,8 +83,8 @@ class TestCalendarTools(HttpCase):
         stranger = self.env['res.partner'].create({'name': 'Another caller'})
         other = self.env['connect.call'].create({'partner': stranger.id})
         foreign = {'call_id': other.id, 'partner_id': self.caller.id, 'event_id': event_id}
-        self.assertFalse(self._post('get_meetings', foreign).json()['meetings'])
-        self.assertEqual(self._post('remove_meeting', foreign).json()['status'], 404)
+        self.assertEqual(self._post('get_meetings', foreign).json()['status'], 400)
+        self.assertEqual(self._post('remove_meeting', foreign).json()['status'], 400)
         self.assertEqual(self._post('get_meetings', {'call_id': ''}).json()['status'], 400)
         self.assertEqual(self._post('remove_meeting', {'event_id': event_id}).json()['status'], 200)
 
