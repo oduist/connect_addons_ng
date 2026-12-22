@@ -3,6 +3,7 @@ from unittest.mock import patch
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, new_test_user, tagged
+from odoo.tools import SQL
 
 
 @tagged('post_install', '-at_install')
@@ -12,6 +13,24 @@ class TestBridge(TransactionCase):
         self.settings = self.env['connect.settings'].sudo()
         self.agents = self.env['connect.elevenlabs_agent'].sudo()
         self.calls = self.env['connect.call'].sudo()
+
+    def test_legacy_view_alias_waits_for_the_bridge_fields(self):
+        name = 'elevenlabs_user_form'
+        view = self.env.ref('connect_elevenlabs_twilio.' + name)
+        if not self.env.ref('connect_elevenlabs.' + name, raise_if_not_found=False):
+            self.env['ir.model.data'].create({
+                'module': 'connect_elevenlabs', 'name': name, 'model': 'ir.ui.view',
+                'res_id': view.id, 'noupdate': True})
+        self.assertEqual(self.env.ref('connect_elevenlabs.' + name), view)
+        parent = self.env.ref('connect_elevenlabs.connect_elevenlabs_agent_form')
+        query = self.env['ir.ui.view']._get_filter_xmlid_query()
+        modules = ('connect', 'connect_elevenlabs', 'connect_twilio', None)
+        for loaded in (False, True):
+            selected = modules + (('connect_elevenlabs_twilio',) if loaded else ())
+            self.env.cr.execute(SQL(query, res_ids=(parent.id, view.id), modules=selected))
+            ids = {row[0] for row in self.env.cr.fetchall()}
+            self.assertIn(parent.id, ids)
+            self.assertEqual(view.id in ids, loaded)
 
     def test_transfer_requires_authenticated_webhook(self):
         reader = new_test_user(self.env, login='el_bridge_reader', groups='connect.group_user')

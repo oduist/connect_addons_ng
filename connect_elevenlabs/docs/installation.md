@@ -29,7 +29,9 @@ Helpdesk with Odoo Enterprise Helpdesk.
 1. Back up the database and filestore. Install the pinned dependencies on
    each Odoo worker, deploy the main module and bridge together, restart
    Odoo and update the Apps list.
-2. Upgrade ElevenLabs and all installed ElevenLabs extensions. Check the
+2. Upgrade ElevenLabs and all installed ElevenLabs extensions. You can
+   include Connect and Twilio in the same upgrade. On older databases
+   include the former Knowledge extension if installed. Check the
    bridge if Twilio is present. Verify the existing knowledge links, agent
    IDs, number destinations and published extensions.
 3. Use **Settings → Test connection**. Keep the existing callback URL and

@@ -11,6 +11,9 @@ It owns all Twilio model extensions below, the extension backlink,
 `render`, `transfer`, the transfer route and its tool, the Twilio
 directory, WhatsApp routing and generated IVR and voicemail prompts.
 The upgrade retains legacy XML IDs and the same fields and table rows.
+The view loader's `_get_filter_xmlid_query` extension excludes bridge views
+until the bridge is loaded. A legacy alias alone would otherwise expose
+fields too early during combined module upgrades.
 `_manager_extension(user)` returns a published extension with the bridge
 or False. Sales tools report "No extension" when unavailable.
 

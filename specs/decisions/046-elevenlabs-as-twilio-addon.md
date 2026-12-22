@@ -90,6 +90,15 @@ Sales and Helpdesk independent of which transport answered the customer.
 The upgrade must preserve existing route values including the selection
 and reference metadata that Odoo normally cleans on removal.
 
+An upgraded database keeps the old external IDs as aliases to the bridge
+records. The Odoo view loader accepts a view as soon as *any* of its XML IDs
+belongs to a loaded module. In a combined upgrade ElevenLabs can load before
+Twilio, exposing views whose fields the bridge has yet to register. Use the
+view loader's XML ID filter to defer only bridge views until their owner
+loads. The same issue recurs on later upgrades, so a one-time migration
+that disables and reactivates views would leave a broken upgrade path.
+This keeps user-disabled views disabled and preserves downstream XML IDs.
+
 ### Ownership and publication
 
 Import and local editing must be safe with an existing workspace. Never rotate
