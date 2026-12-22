@@ -5,6 +5,13 @@ def migrate(cr, version):
     """)
     if cr.fetchone() not in [('installed',), ('to upgrade',)]:
         return
+    # A parent-only upgrade skips auto-install discovery when there is no
+    # newly installed dependency. The loader processes additional installs
+    # in the next graph pass. Both dependencies are already present here.
+    cr.execute("""
+        UPDATE ir_module_module SET state = 'to install'
+        WHERE name = 'connect_elevenlabs_twilio' AND state = 'uninstalled'
+    """)
     cr.execute("""
         SELECT state FROM ir_module_module WHERE name = 'connect_elevenlabs_twilio'
     """)
