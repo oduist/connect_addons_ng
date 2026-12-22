@@ -1,5 +1,5 @@
 """Bounded Telnyx insight templates and response validation."""
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import re
 
@@ -33,8 +33,45 @@ QUALITY_NUMBERS = {
 FAILURES = {'stt_failure': 'STT', 'llm_failure': 'LLM', 'tts_failure': 'TTS'}
 QUALITY_FIELDS = set(QUALITY_NUMBERS.values()) | {
     'telnyx_quality_at', 'telnyx_quality_attempt', 'telnyx_ai_version', 'telnyx_ai_end_reason',
-    'telnyx_ai_task', 'telnyx_ai_loop', 'telnyx_ai_failures', 'telnyx_quality_present',
+    'telnyx_ai_task', 'telnyx_ai_loop', 'telnyx_ai_failures', 'telnyx_quality_present', 'telnyx_ai_handoff',
+    'telnyx_ai_handoff_key',
 }
+
+
+def timestamp(raw):
+    if not isinstance(raw, str) or len(raw) > 40:
+        return None
+    try:
+        value = datetime.fromisoformat(raw.replace('Z', '+00:00'))
+        return value.astimezone(timezone.utc) if value.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def ordered_turns(messages, *, strict=False):
+    """Prefer actual speech time. Older single-agent exports had no timestamps."""
+    times = [timestamp(m.get('sent_at')) or timestamp(m.get('created_at')) for m in messages]
+    if not all(times):
+        return None if strict else messages
+    return [turn for _, turn in sorted(zip(times, messages), key=lambda row: row[0])]
+
+
+def speech_text(message):
+    """Keep spoken text from legacy strings and multimodal content blocks."""
+    text = message.get('text') or message.get('content')
+    if isinstance(text, str):
+        return text.strip()
+    if not isinstance(text, list):
+        return ''
+    parts = []
+    for item in text:
+        if isinstance(item, dict):
+            if item.get('type') not in (None, 'text', 'output_text'):
+                continue
+            item = item.get('text')
+        if isinstance(item, str) and item.strip():
+            parts.append(item.strip())
+    return ' '.join(parts)
 
 
 def parse_intake(raw):
