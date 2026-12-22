@@ -57,6 +57,31 @@
                 <field name="elevenlabs_permissions" string="Read access" nolabel="1" colspan="2"/>
               </group>
             </page>
+            <page name="speech" string="Speech">
+              <group>
+                <group string="Recordings">
+                  <field name="transcript_provider"/>
+                  <field name="transcript_calls"/>
+                  <field name="elevenlabs_stt_model"/>
+                  <field name="elevenlabs_language" placeholder="Auto"/>
+                  <field name="elevenlabs_secondary_languages" placeholder="en, fr" invisible="elevenlabs_stt_model != 'scribe_v3' and not elevenlabs_secondary_languages"/>
+                  <field name="elevenlabs_diarize"/>
+                  <field name="elevenlabs_speakers" invisible="not elevenlabs_diarize"/>
+                  <field name="elevenlabs_timestamps"/>
+                  <field name="elevenlabs_tag_events"/>
+                  <field name="elevenlabs_no_verbatim"/>
+                  <field name="elevenlabs_keyterms" placeholder="One term per line. Additional charges apply."/>
+                </group>
+                <group string="Public phone prompts">
+                  <field name="elevenlabs_tts_model" domain="[('kind','=','tts'), ('available','=',True)]"
+                         options="{'no_create':True}" placeholder="Eleven Multilingual v2"/>
+                  <field name="elevenlabs_tts_language" placeholder="Auto"/>
+                  <field name="elevenlabs_tts_dictionaries" widget="many2many_tags" options="{'no_create':True}"
+                         domain="[('kind','=','dictionary'), ('available','=',True)]"/>
+                  <p colspan="2">Use only public greeting text here. The default voice is set above. Check the IVR prompts list for queued synthesis.</p>
+                </group>
+              </group>
+            </page>
             <page name="history" string="Conversation history">
               <group>
                 <field name="elevenlabs_retention_days"/>

@@ -37,9 +37,9 @@ class ElevenLabsUser(models.Model):
             self = self.sudo()
             if not self.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
                 return super().get_voicemail_prompt(response)
-            if not self.voicemail_prompt_file or not self.voicemail_prompt_file.file:
-                self._generate_elevenlabs_voicemail_prompt()
+            if not self.voicemail_prompt_file.filename or not self.voicemail_prompt_file.file:
+                return super().get_voicemail_prompt(response)
             response.play(self.voicemail_prompt_file.get_file_url())
-        except Exception as e:
-            logger.error('Elevenlabs error: %s', e)
+        except Exception as error:
+            logger.warning('Prompt unavailable (%s)', type(error).__name__)
             return super().get_voicemail_prompt(response)

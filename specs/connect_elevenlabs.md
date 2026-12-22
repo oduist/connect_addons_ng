@@ -234,3 +234,18 @@ Other ambiguous attempts remain unknown. Refresh matches leads via
 recipient_id and links conversation IDs to partners. Legacy batches are
 imported, refreshed and cancelled in place. Single contact supports SIP,
 Twilio, Exotel and WhatsApp voice and template messages.
+
+## Scribe and IVR
+
+The Connect recording worker retains storage-provider hooks and runs Scribe
+with retries disabled. Manual requests enqueue work. A durable submitting
+state prevents a second submission after an interruption. Only confirmed
+missing requests can be reset. A verified transcript can be recovered by
+ID. Detailed speaker and time data are admin-only. Summaries are optional
+and reusable independently. For provider-owned transcripts the existing
+summary-only policy takes precedence.
+
+The public file model is exclusively for IVR and voicemail. A digest covers
+the text, voice, TTS model, language and dictionary versions. Its own cron
+streams MP3 with a size bound. The bridge falls back to native prompts until
+audio is ready. Both workers keep uncertain submissions for reconciliation.

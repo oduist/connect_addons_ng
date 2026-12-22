@@ -53,4 +53,27 @@
 
     <menuitem id="menu_elevenlabs_voice" parent="menu_connect_elevenlabs"
         name="Voices" action="action_elevenlabs_voice" sequence="30"/>
+    <record id="ivr_prompts" model="ir.ui.view">
+        <field name="name">connect.elevenlabs.file.list</field>
+        <field name="model">connect.elevenlabs_file</field>
+        <field name="arch" type="xml">
+            <list create="false" delete="false" decoration-warning="state == 'unknown'" decoration-danger="state == 'failed'">
+                <field name="text"/>
+                <field name="preview_audio" widget="html"/>
+                <field name="state"/>
+                <field name="submitted"/>
+                <field name="problem"/>
+                <button name="action_retry" type="object" string="Queue again" groups="connect.group_admin"
+                        invisible="state not in ['unknown','failed']"
+                        confirm="I checked speech history and confirm that this request should be submitted again. This may incur charges."/>
+            </list>
+        </field>
+    </record>
+    <record id="action_ivr_prompts" model="ir.actions.act_window">
+        <field name="name">IVR prompts</field>
+        <field name="res_model">connect.elevenlabs_file</field>
+        <field name="view_mode">list</field>
+    </record>
+    <menuitem id="menu_ivr_prompts" name="IVR prompts" parent="menu_connect_elevenlabs_config" groups="connect.group_admin"
+              action="action_ivr_prompts" sequence="45"/>
 </odoo>

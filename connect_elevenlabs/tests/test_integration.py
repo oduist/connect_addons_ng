@@ -85,10 +85,9 @@ class TestIntegration(TransactionCase):
             convert.side_effect = transcribe
             recording.transcribe_recording('test', 'summary')
             self.assertEqual(recording.transcript, 'A short call')
-            with self.assertLogs('odoo.addons.connect_elevenlabs.models.recording', level='ERROR'), \
-                    patch.object(type(recording), '_fetch_media_to', side_effect=ValueError('missing media')):
-                recording.transcribe_recording('test', 'summary')
-            self.assertEqual(recording.transcription_error, 'missing media')
+            recording.transcribe_recording('test', 'summary')
+            self.assertFalse(recording.transcription_error)
+            self.assertEqual(recording.elevenlabs_stt_state, 'done')
             self.settings.set_param('elevenlabs_enabled', False)
             with patch('odoo.addons.connect.models.recording.Recording.transcribe_recording') as core:
                 recording.transcribe_recording('test', 'summary')

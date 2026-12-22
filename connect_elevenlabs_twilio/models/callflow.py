@@ -73,11 +73,11 @@ class ElevenLabsCallflow(models.Model):
             self = self.sudo()
             if not self.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
                 return super().get_prompt_message(gather)
-            if not self.prompt_message_file or not self.prompt_message_file.file:
-                self._generate_elevenlabs_prompt_message()
+            if not self.prompt_message_file.filename or not self.prompt_message_file.file:
+                return super().get_prompt_message(gather)
             gather.play(self.prompt_message_file.get_file_url())
-        except Exception as e:
-            logger.error('Elevenlabs error: %s', e)
+        except Exception as error:
+            logger.warning('Prompt unavailable (%s)', type(error).__name__)
             return super().get_prompt_message(gather)
 
     def get_gather_invalid_input_message(self, response):
@@ -85,11 +85,11 @@ class ElevenLabsCallflow(models.Model):
             self = self.sudo()
             if not self.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
                 return super().get_gather_invalid_input_message(response)
-            if not self.invalid_input_message_file or not self.invalid_input_message_file.file:
-                self._generate_elevenlabs_invalid_input_message()
+            if not self.invalid_input_message_file.filename or not self.invalid_input_message_file.file:
+                return super().get_gather_invalid_input_message(response)
             response.play(self.invalid_input_message_file.get_file_url())
-        except Exception as e:
-            logger.error('Elevenlabs error: %s', e)
+        except Exception as error:
+            logger.warning('Prompt unavailable (%s)', type(error).__name__)
             return super().get_gather_invalid_input_message(response)
 
     def get_voicemail_prompt_message(self, response):
@@ -97,11 +97,11 @@ class ElevenLabsCallflow(models.Model):
             self = self.sudo()
             if not self.env['connect.settings'].sudo().get_param('elevenlabs_enabled'):
                 return super().get_voicemail_prompt_message(response)
-            if not self.voicemail_prompt_file or not self.voicemail_prompt_file.file:
-                self._generate_elevenlabs_voicemail_prompt()
+            if not self.voicemail_prompt_file.filename or not self.voicemail_prompt_file.file:
+                return super().get_voicemail_prompt_message(response)
             response.play(self.voicemail_prompt_file.get_file_url())
-        except Exception as e:
-            logger.error('Elevenlabs error: %s', e)
+        except Exception as error:
+            logger.warning('Prompt unavailable (%s)', type(error).__name__)
             return super().get_voicemail_prompt_message(response)
 
     def elevenlabs_regenerate_prompts(self):

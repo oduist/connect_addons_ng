@@ -9,3 +9,4 @@ from . import test_contract, test_sync
 from . import test_history
 from . import test_quality
 from . import test_campaign
+from . import test_speech

@@ -14,3 +14,4 @@ nav:
   - Conversations: user/conversations.md
   - Tests and versions: versions.md
   - Channels and campaigns: channels.md
+  - Speech and public prompts: speech.md
