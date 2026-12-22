@@ -72,7 +72,7 @@ class CatalogHTTP:
         if path == PREFIX + '/OutgoingCallerIds.json':
             if method == 'POST':
                 return response({'account_sid': ACCOUNT, 'phone_number': self.caller['phone_number'],
-                                 'validation_code': '987654'}, 201)
+                                 'validation_code': '987654'})
             return response({'outgoing_caller_ids': [self.caller]})
         if path == PREFIX + '/OutgoingCallerIds/' + CALLER + '.json':
             return response(None, 204) if method == 'DELETE' else response(self.caller)
@@ -81,7 +81,7 @@ class CatalogHTTP:
         if path == '/v2/Channels/Senders':
             return response({'senders': [self.sender], 'meta': {'key': 'senders', 'next_page_url': None}})
         if path == '/v2/Channels/Senders/' + SENDER:
-            return response(self.sender)
+            return response(self.sender, 202 if method == 'POST' else 200)
         if path == '/v1/ContentAndApprovals':
             return response({'contents': [self.content], 'meta': {'key': 'contents', 'next_page_url': None}})
         if path == '/v1/Services':
@@ -110,7 +110,7 @@ class CatalogHTTP:
         if path == '/v1/Trunks':
             return response({'trunks': [], 'meta': {'key': 'trunks', 'next_page_url': None}})
         if path == PREFIX + '/SIP/Domains/' + DOMAIN + '.json' or path == PREFIX + '/SIP/Domains.json':
-            return response(self.sip)
+            return response(self.sip, 201 if path.endswith('/Domains.json') else 200)
         if path == PREFIX + '/SIP/CredentialLists/' + LIST + '.json':
             return response(self.mapping)
         if path == PREFIX + '/SIP/CredentialLists.json':

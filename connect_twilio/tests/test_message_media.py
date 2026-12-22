@@ -81,7 +81,7 @@ class Transport:
                 self.rows[sid]['body'] = body['Body']
             return response(self.rows[sid])
         if parts[2] == 'Feedback':
-            return response(dict(message_sid=sid, account_sid=self.account, outcome=body['Outcome']), 201)
+            return response(dict(message_sid=sid, account_sid=self.account, outcome=body['Outcome']))
         if parts[2] == 'Media':
             if len(parts) == 3:
                 return response({'media_list': self.files[sid]})
