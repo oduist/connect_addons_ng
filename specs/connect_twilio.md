@@ -433,7 +433,7 @@ Live state is read from Twilio, never inferred from configuration. When the
 channel carries no control state of its own, `_softphone_recording_state_twilio`
 calls `_twilio_active_recording()`, which walks `_twilio_recording_call_sids()`
 — this leg and then its parent chain — lists each leg's recordings and keeps
-the ones whose `status` is `in-progress`. The filtering is done here, in
+the ones reported as `in-progress`, `processing` or `paused`. The filtering is done here, in
 Python: `CallRecordingList.list()` filters by date only, and passing it
 `status=` raises `TypeError`. The parent hop matters because a
 callflow emits `<Dial record='record-from-answer-dual'>` on the inbound leg
@@ -441,7 +441,11 @@ while the softphone holds the client child leg; without it a recorded callflow
 call reports `off`. `_softphone_recording_stop_twilio` resolves the same way, so
 stop targets the leg that actually carries the recording and falls back to
 `channel.sid` + `Twilio.CURRENT` only when no live recording is found. Lookup
-failures are logged and degrade to `off` rather than breaking the widget.
+failures leave the idle widget off and block a stop command. Never select
+the first of several active recordings. Validate the company and account
+before control and check recording responses against a bound leg. Reuse
+recording start confirmations across Odoo transaction retries. Display
+only sanitized provider errors.
 
 The phone renders `off` as a purple circular badge with a white dot and `REC`
 label, and `on` as a purple `fa-stop-circle` active action; transitions use a
@@ -1226,7 +1230,10 @@ Which leg moves is decided by `_forward_target_sid()`: the sibling channel from
 the ledger when there is exactly one live, otherwise Twilio is asked for our
 parent (inbound) or our live child (outbound). The ledger path costs no API
 round-trip mid-call; the fallback keeps a transfer working when a channel row
-is still in flight or a ring group left a third leg up.
+is still in flight. Validate the current account and active company before
+transfer. For a bound leg verify both sides of the remote parent relation.
+Refuse ambiguous children and ringing targets. Never replay a transfer
+automatically after a missing response.
 
 The caller hears `<Say>Transferring your call now.</Say>` and a one-second
 pause before the redirect, and the agent's own leg is ended afterwards — on an

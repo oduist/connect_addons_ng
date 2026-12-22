@@ -51,3 +51,13 @@ Apply the per-cursor replay guard from ADR-109 to a direct CreateCall.
 Keep synchronous visibility of the accepted SID. Reject a response for a
 different account. Reuse an existing signed event for the same leg even
 when it committed before the originating transaction saw its HTTP reply.
+
+### Recording and transfer controls on the softphone
+
+Enforce the current account and active companies on the existing browser
+actions as well. Use the channel's account binding to validate returned
+recordings, the selected peer, and remote changes. Preserve control of
+older, unbound Twilio channels while they finish. Never jump to a
+different account while following parent relationships. Reuse an accepted
+recording start or transfer on an Odoo transaction retry. A missing
+acknowledgment must be checked before the operator tries again.

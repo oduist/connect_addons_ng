@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 import logging
-from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from markupsafe import escape
 
@@ -12,6 +12,7 @@ from twilio.twiml.voice_response import VoiceResponse
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 from odoo.addons.connect.models.settings import debug
 from .settings import MAX_EXTEN_LEN
+from .twilio_api import callback_url, paid_request, request as api_request, valid_sid
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,23 @@ class Channel(models.Model):
             'parent_sid': params.get('ParentCallSid'),
         }
 
+    @api.model
+    def _twilio_softphone_channel(self, payload):
+        channel = self._softphone_recording_channel(payload)
+        account = self.env['connect.settings'].get_param('account_sid')
+        if (not channel.sid.startswith('CA') or channel.company_id and channel.company_id not in self.env.companies
+                or channel.twilio_account_sid and (not valid_sid(channel.sid, 'CA')
+                                                  or channel.twilio_account_sid != account)):
+            raise AccessError('Select a call in the current Twilio account and an active company.')
+        return channel
+
+    def _check_twilio_recording(self, row, call_sid, recording_sid=None):
+        if self.twilio_account_sid and (
+                row.account_sid != self.twilio_account_sid or row.call_sid != call_sid
+                or not valid_sid(row.sid, 'RE') or recording_sid and row.sid != recording_sid):
+            raise UserError('Twilio did not confirm the requested recording. Check its state before retrying.')
+        return row
+
     def _twilio_recording_call_sids(self):
         """Call SIDs that may carry a recording for this channel.
 
@@ -112,12 +130,13 @@ class Channel(models.Model):
             if not parent and channel.parent_sid:
                 parent = self.sudo().search(
                     [('sid', '=', channel.parent_sid)], limit=1)
-            if not parent or parent.sid in sids:
+            if (not parent or parent.sid in sids or parent.twilio_account_sid != self.twilio_account_sid
+                    or self.call and parent.call and self.call != parent.call):
                 break
             channel = parent
         return sids
 
-    def _twilio_active_recording(self):
+    def _twilio_active_recording(self, *, strict=False):
         """Return ``(call_sid, recording_sid)`` of a recording running now.
 
         Twilio is the only authority on this: recording may have been started
@@ -127,24 +146,15 @@ class Channel(models.Model):
         self.ensure_one()
         try:
             client = self.env['connect.settings'].sudo().get_client()
-        except Exception:
-            logger.exception('Twilio client unavailable for %s', self.sid)
+        except Exception as exc:
+            logger.warning('Twilio client unavailable (%s)', type(exc).__name__)
+            if strict:
+                raise UserError('Could not verify the current recording. Check Twilio and try again.') from None
             return '', ''
         for call_sid in self._twilio_recording_call_sids():
             try:
-                # CallRecordingList.list() filters by date only. Asking it for
-                # status='in-progress' raises TypeError, and the except below
-                # swallowed it -- so a recording running on the call was never
-                # seen and the softphone button stayed idle through a call the
-                # Record Calls option was recording.
-                # ...and matching only 'in-progress' was still wrong: Twilio
-                # reports a recording that is still running as 'processing'
-                # (duration -1). Measured on a live call — recording
-                # RE4df4b06d on an in-progress call came back 'processing',
-                # and across 50 recordings on the account only 'processing'
-                # (live) and 'completed' (finished) ever appeared, so the
-                # 'in-progress' test never matched and the button stayed on
-                # "Start Recording" for the whole call.
+                # The SDK cannot filter by status. A live call can also
+                # report 'processing' while the recording is running.
                 recordings = [
                     recording
                     for recording in client.calls(call_sid).recordings.list(
@@ -152,17 +162,20 @@ class Channel(models.Model):
                     if getattr(recording, 'status', '')
                     in TWILIO_LIVE_RECORDING_STATUSES
                 ]
-            except Exception:
-                logger.exception(
-                    'Twilio recording lookup failed for %s', call_sid)
+            except Exception as exc:
+                logger.warning('Twilio recording lookup failed (%s)', type(exc).__name__)
+                if strict:
+                    raise UserError('Could not verify the current recording. Check Twilio and try again.') from None
                 continue
+            if len(recordings) > 1:
+                raise UserError('Several live recordings match this call. Check Twilio before choosing one.')
             if recordings:
-                return call_sid, getattr(recordings[0], 'sid', '') or ''
+                return call_sid, self._check_twilio_recording(recordings[0], call_sid).sid
         return '', ''
 
     @api.model
     def _softphone_recording_state_twilio(self, payload):
-        channel = self._softphone_recording_channel(payload)
+        channel = self._twilio_softphone_channel(payload)
         result = channel._softphone_recording_payload()
         if result['state'] in ('off', '') and not result['recording_ref']:
             call_sid, recording_sid = channel._twilio_active_recording()
@@ -173,76 +186,73 @@ class Channel(models.Model):
 
     @api.model
     def _softphone_recording_start_twilio(self, payload):
-        channel = self._softphone_recording_channel(payload)
+        channel = self._twilio_softphone_channel(payload)
         if channel.sudo().twilio_room_id:
             raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
+        if channel.recording_state == 'on':
+            return channel._softphone_recording_payload()
         channel.sudo().write({
             'recording_state': 'starting',
             'recording_control_error': False,
         })
         try:
             settings = self.env['connect.settings'].sudo()
-            api_url = settings.get_param('api_url')
-            edge = settings.get_param('twilio_edge')
-            callback_url = urljoin(
-                api_url or '',
-                'twilio/webhook/recordingstatus#e={}'.format(edge or ''),
-            )
-            kwargs = {
-                'recording_channels': 'dual',
-            }
-            if api_url:
+            kwargs = {'recording_channels': 'dual'}
+            if settings.get_param('api_url'):
                 kwargs.update({
-                    'recording_status_callback': callback_url,
+                    'recording_status_callback': callback_url(self.env, 'recordingstatus'),
                     'recording_status_callback_event': ['completed'],
                 })
-            recording = settings.get_client().calls(
-                channel.sid).recordings.create(**kwargs)
+
+            def start():
+                resource = settings.get_client().calls(channel.sid).recordings
+                row = api_request('starting the recording', resource.create, **kwargs)
+                return {'sid': channel._check_twilio_recording(row, channel.sid).sid}
+
+            receipt = paid_request(self.env, 'CreateCallRecording', (channel.id, channel.sid), kwargs, start)
             channel.sudo().write({
                 'recording_state': 'on',
-                'recording_control_ref': getattr(recording, 'sid', '') or '',
+                'recording_control_ref': receipt['sid'],
                 'recording_control_error': False,
             })
-        except Exception as e:
-            logger.exception('Twilio recording start failed for %s', channel.sid)
-            channel.sudo().write({
-                'recording_state': 'error',
-                'recording_control_error': str(e),
-            })
-            raise UserError('Could not start recording: {}'.format(e))
+        except UserError as exc:
+            channel.sudo().write({'recording_state': 'error', 'recording_control_error': str(exc)})
+            raise
         return channel._softphone_recording_payload()
 
     @api.model
     def _softphone_recording_stop_twilio(self, payload):
-        channel = self._softphone_recording_channel(payload)
+        channel = self._twilio_softphone_channel(payload)
         if channel.sudo().twilio_room_id:
             raise UserError('Use the conference controls on the call card.')
         channel._check_softphone_recording_active()
+        call_sid, recording_ref = channel._twilio_active_recording(strict=True)
+        if not call_sid:
+            call_sid = channel.sid
+            recording_ref = channel.recording_control_ref or 'Twilio.CURRENT'
+        if recording_ref == 'manual-off':
+            return channel._softphone_recording_payload()
+        if channel.twilio_account_sid and recording_ref != 'Twilio.CURRENT' and not valid_sid(recording_ref, 'RE'):
+            raise UserError('Check the recording identifier before stopping.')
         channel.sudo().write({
             'recording_state': 'stopping',
             'recording_control_error': False,
         })
-        call_sid, recording_ref = channel._twilio_active_recording()
-        if not call_sid:
-            call_sid = channel.sid
-            recording_ref = channel.recording_control_ref or 'Twilio.CURRENT'
         try:
-            self.env['connect.settings'].sudo().get_client().calls(
-                call_sid).recordings(recording_ref).update(
-                    status='stopped')
+            client = self.env['connect.settings'].sudo().get_client()
+            ref = client.calls(call_sid).recordings(recording_ref)
+            row = api_request('stopping the recording', ref.update, status='stopped')
+            expected = None if recording_ref == 'Twilio.CURRENT' else recording_ref
+            channel._check_twilio_recording(row, call_sid, expected)
             channel.sudo().write({
                 'recording_state': 'off',
                 'recording_control_ref': 'manual-off',
                 'recording_control_error': False,
             })
-        except Exception as e:
-            logger.exception('Twilio recording stop failed for %s', channel.sid)
-            channel.sudo().write({
-                'recording_state': 'error',
-                'recording_control_error': str(e),
-            })
-            raise UserError('Could not stop recording: {}'.format(e))
+        except UserError as exc:
+            channel.sudo().write({'recording_state': 'error', 'recording_control_error': str(exc)})
+            raise
         return channel._softphone_recording_payload()
 
     def _softphone_forward_twilio(self, payload):
@@ -261,7 +271,7 @@ class Channel(models.Model):
         who should end up talking to the forward target, and our own leg drops
         as soon as the bridge goes away.
         """
-        channel = self._softphone_recording_channel(payload)
+        channel = self._twilio_softphone_channel(payload)
         # Same resolution and ownership checks the recording controls use:
         # the helper answers "which live leg is this softphone on, and may
         # this user touch it?", which is not specific to recording.
@@ -281,7 +291,9 @@ class Channel(models.Model):
             or self.env.user.connect_user
         )
         application = pbx_user.domain.application or pbx_user.application
-        if not application or application.twilio_linked or not application.voice_url:
+        account = self.env['connect.settings'].get_param('account_sid')
+        if (not application or application.twilio_linked or not application.voice_url
+                or application.twilio_account_sid and application.twilio_account_sid != account):
             raise UserError(
                 'No Twilio application is configured to route the forwarded '
                 'call. Set a SIP domain application in Connect settings.')
@@ -297,13 +309,16 @@ class Channel(models.Model):
             method='POST',
         )
 
-        try:
-            client.calls(other_sid).update(twiml=str(response))
-        except Exception as e:
-            logger.exception('Could not forward call %s to %s', other_sid, number)
-            raise UserError('Could not forward the call: {}'.format(e))
+        options = {'twiml': str(response)}
 
-        debug(self, 'Forwarded channel %s to %s' % (other_sid, number))
+        def forward():
+            row = api_request('call transfer', client.calls(other_sid).update, **options)
+            if channel.twilio_account_sid and (row.account_sid != channel.twilio_account_sid or row.sid != other_sid):
+                raise UserError('Twilio did not confirm the transfer. Check the call before retrying.')
+            return {'sid': other_sid}
+
+        paid_request(self.env, 'UpdateCall', (channel.id, other_sid), options, forward)
+        debug(self, 'Forwarded channel %s' % other_sid)
         return {'forwarded_to': number, 'channel_sid': other_sid}
 
     def _forward_target_sid(self, client):
@@ -325,16 +340,15 @@ class Channel(models.Model):
         siblings = (self.call.channels - self).filtered(
             lambda c: c.status not in CALL_END_STATUSES)
         if len(siblings) == 1:
+            if (siblings.twilio_account_sid != self.twilio_account_sid or not siblings.sid
+                    or siblings.sid == self.sid or self.twilio_account_sid and not valid_sid(siblings.sid, 'CA')):
+                raise UserError('Check the other call leg and its Twilio account before transferring.')
             return siblings.sid
 
         logger.info(
             'Ledger shows %s other live legs on call %s; asking Twilio which '
             'leg to forward', len(siblings), self.call.id)
-        try:
-            live = self._twilio_sibling_sid(client)
-        except Exception as e:
-            logger.exception('Could not ask Twilio for the other leg of %s', self.sid)
-            raise UserError('Could not work out which party to forward: {}'.format(e))
+        live = self._twilio_sibling_sid(client)
         if not live:
             raise UserError(
                 'This call cannot be forwarded: there is no other party on '
@@ -349,13 +363,28 @@ class Channel(models.Model):
         dialled out), so the other party is whichever of the two we are not.
         """
         self.ensure_one()
-        ours = client.calls(self.sid).fetch()
-        parent_sid = getattr(ours, 'parent_call_sid', None)
+        ours = api_request('call lookup', client.calls(self.sid).fetch)
+        account = self.twilio_account_sid
+        if account and (ours.account_sid != account or ours.sid != self.sid or ours.status != 'in-progress'):
+            raise UserError('Twilio could not confirm your active call.')
+        parent_sid = ours.parent_call_sid
         if parent_sid:
+            if parent_sid == self.sid or account and not valid_sid(parent_sid, 'CA'):
+                raise UserError('Twilio returned an unexpected parent call.')
+            if account and self._twilio_fetch(client, parent_sid).status != 'in-progress':
+                raise UserError('The parent call is no longer active.')
             return parent_sid
-        for child in client.calls.list(parent_call_sid=self.sid, limit=20):
-            if child.status not in CALL_END_STATUSES:
-                return child.sid
+        children = api_request('call legs', client.calls.list, parent_call_sid=self.sid, limit=21, page_size=21)
+        live = [child for child in children if child.status not in CALL_END_STATUSES]
+        if len(live) > 1 or len(children) > 20:
+            raise UserError('Several call legs may be active. Wait for one connected party before transferring.')
+        if live:
+            child = live[0]
+            if child.sid == self.sid or account and (
+                    child.account_sid != account or child.parent_call_sid != self.sid
+                    or child.status != 'in-progress' or not valid_sid(child.sid, 'CA')):
+                raise UserError('Twilio could not confirm the connected party.')
+            return child.sid
         return None
 
     @api.model

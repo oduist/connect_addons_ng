@@ -7,7 +7,6 @@ from xml.etree import ElementTree
 from odoo import fields, release
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
-
 from twilio.rest import Client
 
 from .common import TwilioTestCommon, response

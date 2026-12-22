@@ -65,7 +65,7 @@ class TestQueueAPI(TwilioTestCommon):
         self.settings.twilio_queue_management = True
         self.http.side_effect = [
             response({'queues': [self.row]}),
-            response({'queues': [], 'next_page_uri': '/2010-04-01/Queues.json?Page=1'}),
+            response({'queues': [], 'next_page_uri': '/2010-04-01/Accounts/%s/Queues.json?Page=1' % self.account}),
             TimeoutError('example token'), response(dict(self.row, account_sid='AC' + uuid4().hex)),
             response(dict(self.row, friendly_name='Someone else'))]
         for _ in range(2):
