@@ -1,4 +1,5 @@
 import secrets
+import unittest
 from unittest.mock import Mock, patch
 
 from odoo.exceptions import AccessError, ValidationError
@@ -99,7 +100,9 @@ class TestCatalog(TransactionCase):
         params = {'path': {'voice_id': 'sample'}, 'body': {'text': 'Test text'}}
         self.client.request.side_effect = ProviderError(name)
         ticket = self.review(name, params, {})['ticket']
-        with self.assertRaises(ProviderError):
+        # Odoo's assertRaises rolls back all nested cursor savepoints.
+        # Keep the simulated independent receipt after the expected error.
+        with unittest.TestCase.assertRaises(self, ProviderError):
             self.run_operation(name, params, {}, ticket)
         new_ticket = self.review(name, params, {})['ticket']
         with self.assertRaises(ValidationError):
