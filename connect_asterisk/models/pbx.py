@@ -131,6 +131,8 @@ class Extension(models.Model):
     mobile_timeout = fields.Integer(groups=ADMIN, default=20, required=True, string='Mobile ring time (s)')
     pickup_group = fields.Integer(groups=ADMIN, default=1, required=True,
                                   help='Phones in the same group (0–63) can pick up one another’s calls.')
+    supervisor = fields.Boolean(groups=ADMIN, string='Supervisor phone', copy=False)
+    coachable = fields.Boolean(groups=ADMIN, string='Allow coaching', copy=False)
     pin = fields.Char(groups=ADMIN, copy=False)
 
     if release.version_info[0] >= 19:
@@ -163,6 +165,8 @@ class Extension(models.Model):
         return dict(number=self.mobile_number, route=routes.ids.index(route.id), timeout=self.mobile_timeout)
 
     def write(self, vals):
+        if {'user_id', 'kind'} & vals.keys():
+            vals = dict(vals, supervisor=False, coachable=False)
         result = super().write(vals)
         if {'user_id', 'kind', 'mobile_number', 'mobile_route_id'} & vals.keys():
             # A reassignment cannot carry consent to a different number or employee.
@@ -223,7 +227,12 @@ class Extension(models.Model):
                     raise ValidationError(f'Check PJSIP device {p.name}.')
                 peers.append(dict(login=p.asterisk_sip_user, password=p.asterisk_sip_password,
                                   transport=p.asterisk_sip_transport, options=p._sip_options()))
+            if (d.supervisor or d.coachable) and not d.user_id.user:
+                raise ValidationError('Select an employee with an Odoo login.')
+            if d.supervisor and not d.user_id.user.has_group(ADMIN):
+                raise ValidationError('A supervisor phone requires a Connect administrator.')
             data.update(peers=peers, busy=d.busy_id.number or None, pickup_group=d.pickup_group,
+                        supervisor=d.supervisor, coachable=d.coachable,
                         owner=d.user_id.user.id or None)
         if d.kind == 'queue':
             if not d.member_ids or any(m.kind != 'user' for m in d.member_ids):
@@ -303,6 +312,10 @@ class Route(models.Model):
     backup_id = fields.Many2one(TRUNK, ondelete='restrict', string='Backup provider')
     target_id = fields.Many2one(EXT, ondelete='restrict', string='Destination')
     greeting_id = fields.Many2one(SOUND, ondelete='restrict', string='Greeting')
+    notice_id = fields.Many2one(SOUND, ondelete='restrict', string='Supervision notice',
+                                 help='Enables coaching on this route. Choose the announcement for the caller.')
+    survey_id = fields.Many2one(SOUND, ondelete='restrict', string='Satisfaction question',
+                                 help='Ask the caller to rate the conversation from 1 to 5 after the employee hangs up.')
     ring_timeout = fields.Integer(string='Ring timeout (s)', default=0,
                                   help='Zero uses the employee or queue timeout.')
     cascade = fields.Boolean(string='Try next matching rule if unanswered')
@@ -311,7 +324,7 @@ class Route(models.Model):
 
     def _export(self):
         self.ensure_one()
-        data = dict(direction=self.direction, trunk=self.trunk_id.id)
+        data = dict(direction=self.direction, trunk=self.trunk_id.id, notice=self.notice_id.id or None)
         if self.direction == 'in':
             if not self.target_id or (self.number_id and not self.number_id.active):
                 raise ValidationError(f'Check destination and DID on {self.name}.')
@@ -320,7 +333,7 @@ class Route(models.Model):
                 raise ValidationError(f'Use 0–3600 seconds. A timeout or cascade needs an employee or queue on {self.name}.')
             data.update(match=self.number_id.phone_number or '', target=self.target_id.number,
                         greeting=self.greeting_id.id or None, timeout=self.ring_timeout or None,
-                        cascade=self.cascade)
+                        cascade=self.cascade, survey=self.survey_id.id or None)
             if self.schedule_id:
                 if not self.closed_id:
                     raise ValidationError('Choose a destination outside working hours.')
@@ -421,6 +434,7 @@ class Revision(models.Model):
     def _publish(self, spec, calendars, name):
         require_admin(self.env)
         version = self.create({'name': name, 'calendar_ids': calendars, 'feature_codes': spec.get('features', {}),
+                               'phone_plan': self._phone_plan(spec),
                                'queue_plan': self._queue_plan(spec)})
         spec['revision'] = version.id
         payload = json.dumps(spec, separators=(',', ':'), sort_keys=True)
@@ -514,7 +528,7 @@ class Settings(models.Model):
                        for r in routes[index + 1:]):
                 raise ValidationError(f'Add a later matching inbound rule after {route.name}.')
         audio = (extensions.sound_id | extensions.music_id | extensions.periodic_id
-                 | self.asterisk_pbx_music_id | routes.greeting_id)
+                 | self.asterisk_pbx_music_id | routes.greeting_id | routes.notice_id | routes.survey_id)
         spec = dict(protocol=1, record=bool(self.asterisk_recordings_enabled),
                     features=self._pbx_features(extensions),
                     music=self.asterisk_pbx_music_id.id or None,

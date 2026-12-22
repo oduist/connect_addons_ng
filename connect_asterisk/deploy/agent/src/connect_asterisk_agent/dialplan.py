@@ -91,6 +91,8 @@ class Destination(Spec):
     rounds: Annotated[int, Field(ge=0, le=50)] = 0
     escalation: Number | None = None
     callback: Number | None = None
+    supervisor: bool = False
+    coachable: bool = False
     fallback: Number | None = None
     busy: Number | None = None
     unavailable: Number | None = None
@@ -135,6 +137,8 @@ class Route(Spec):
     timeout: Seconds | None = None
     greeting: Id | None = None
     cascade: bool = False
+    notice: Id | None = None
+    survey: Id | None = None
 
 
 class Snapshot(Spec):
@@ -159,6 +163,8 @@ class Snapshot(Spec):
         for d in self.destinations:
             if d.kind == 'user' and not d.peers:
                 raise ValueError('Missing phone')
+            if (d.supervisor or d.coachable) and (d.kind != 'user' or not d.owner):
+                raise ValueError('Supervision requires a named employee')
             if d.mobile:
                 if d.kind != 'user':
                     raise ValueError('Mobile forwarding requires an employee')
@@ -217,6 +223,9 @@ class Snapshot(Spec):
                 raise ValueError('Ambiguous shared DID')
             if r.greeting and str(r.greeting) not in self.media:
                 raise ValueError('Missing inbound greeting')
+            if (r.survey and r.direction != 'in') or any(
+                    key and str(key) not in self.media for key in (r.notice, r.survey)):
+                raise ValueError('Invalid notice or survey')
             if (r.timeout or r.cascade) and (r.direction != 'in' or plan[r.target].kind not in ('user', 'queue')):
                 raise ValueError('An inbound attempt must ring a phone or queue')
             if r.cascade and not any(later.direction == 'in' and owners.get(later.trunk) == owners[r.trunk]
@@ -271,7 +280,7 @@ def queue_call(d, limit, once=False):
     flags = 't' if d.music or d.announce or d.periodic else 'tr'
     if once:
         flags += 'n'
-    return f'Queue(q{d.number},{flags}b(pbx-trace^s^1),,,{limit})'
+    return f'Queue(q{d.number},{flags}b(pbx-trace^s^1)' + '${PBX_QUEUE_RETURN},,,' + str(limit) + ')'
 
 
 def queue_rounds(d):
@@ -291,12 +300,15 @@ def attempt(d, users, timeout, revision, cascade=False):
     n = d.number
     body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
-        body += [f'Dial({users[n]},{timeout},tb(pbx-trace^s^1)' + '${PBX_TRANSFER})']
+        body += [f'Dial({users[n]},{timeout},tb(pbx-trace^s^1)' + '${PBX_TRANSFER}${PBX_DIAL_RETURN})',
+                 'ExecIf($["${DIALSTATUS}"="ANSWER" & "${PBX_REVIEW}"!=""]?Gosub(pbx-review,s,1))']
     else:
         action = (f'Gosub(rounds-{n},s,1({timeout}))'
                   if d.rounds and not cascade else queue_call(d, timeout))
         body += [f'Set(PBX_QUEUE_INFO={revision}-{n})', 'Answer()', f'Set(PBX_QUEUE={n})', action,
-                 'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})']
+                 'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})',
+                 'ExecIf($["${QUEUESTATUS}"="CONTINUE" & "${ABANDONED}"!="TRUE"'
+                 ' & "${PBX_REVIEW}"!=""]?Gosub(pbx-review,s,1))']
     return body
 
 
@@ -382,9 +394,13 @@ def routes(s, start, users):
                   'same => n,Set(CALLERID(name)=)', 'same => n,GotoIf($["${DEST}"=""]?blocked)']
         if r.caller:
             lines.append(f'same => n,Set(CALLERID(num)={r.caller})')
-        lines.append('same => n,Dial(PJSIP/${DEST}@provider-' + str(r.trunk) + ',60,Tb(pbx-trace^s^1))')
+        flags = 'Tb(pbx-trace^s^1)'
+        if r.notice:
+            flags += f'A({ROOT}/sound-{r.notice})'
+            lines += ['same => n,Set(SPYGROUP=oduist-coaching)', 'same => n,Set(PBX_MONITOR_OK=1)']
+        lines.append('same => n,Dial(PJSIP/${DEST}@provider-' + str(r.trunk) + ',60,' + flags + ')')
         if r.backup:
-            lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,Tb(pbx-trace^s^1)))')
+            lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,' + flags + '))')
         lines += ['same => n,Hangup()', f'same => n(next{i}),NoOp()']
     lines += ['same => n(blocked),Hangup(21)']
     lines += inbound_routes(s, start, lambda d, limit: attempt(d, users, limit, s.revision, cascade=True))
@@ -461,6 +477,20 @@ def generate(s, directory):
         if d.kind == 'ivr':
             # ReadExten resolves prefix overlaps only within this finite menu.
             lines += [f'[menu-{d.number}]'] + [f'exten => {key},1,NoOp()' for key in d.choices]
+    if any(r.survey for r in s.routes):
+        lines += ['[pbx-review]', 'exten => s,1,Set(PBX_REVIEWING=1)',
+                  'same => n,ExecIf($["${MIXMONITOR_FILENAME}"!=""]?StopMixMonitor())',
+                  'same => n,Read(PBX_VOTE,' + ROOT + '/sound-${PBX_REVIEW},1,,1,6)',
+                  'same => n,GotoIf($["${READSTATUS}"!="OK"]?done)',
+                  'same => n,ExecIf($[${REGEX("^[1-5]$" ${PBX_VOTE})}]?Set(PBX_RATING=${PBX_VOTE}))',
+                  'same => n(done),Hangup()']
+    if any(d.supervisor for d in s.destinations):
+        lines += ['[pbx-coach]']
+        for mode, option in [('listen', ''), ('whisper', 'w')]:
+            lines += [f'exten => {mode},1,Answer()', 'same => n,Set(TIMEOUT(absolute)=3600)',
+                      'same => n,Playback(beep)',
+                      'same => n,ChanSpy(${PBX_WATCH},qubESg(oduist-coaching)' + option + ')',
+                      'same => n,Hangup()']
     lines += routes(s, start, users)
     for name, items in [('pjsip', pjsip(s)), ('queues', queue),
                         ('extensions', lines), ('musiconhold', music)]:

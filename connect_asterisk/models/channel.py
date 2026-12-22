@@ -44,6 +44,12 @@ class Channel(models.Model):
     asterisk_queue_number = fields.Char(readonly=True, groups='connect.group_admin')
     asterisk_queue_revision = fields.Many2one('connect.asterisk.revision', readonly=True,
                                                groups='connect.group_admin', ondelete='set null')
+    asterisk_monitor_ok = fields.Boolean(readonly=True, groups='connect.group_admin')
+    asterisk_review_at = fields.Datetime(readonly=True, groups='connect.group_admin')
+    asterisk_rating = fields.Integer(string='Caller rating', readonly=True, groups='connect.group_admin',
+                                     aggregator='avg')
+    asterisk_operator = fields.Many2one(related='call.answered_user', store=True, string='Operator',
+                                        groups='connect.group_admin')
     asterisk_queue_at = fields.Datetime(readonly=True, string='Entered Queue')
     asterisk_wait = fields.Integer(readonly=True, string='Queue Wait (s)')
     asterisk_channel = fields.Char(
@@ -339,7 +345,8 @@ class Channel(models.Model):
             elif legs:
                 if channel.asterisk_queue_at and not channel.asterisk_queue_result:
                     channel.asterisk_queue_result = 'ANSWERED'
-                duration = max(0, int((_event_time(event) - min(legs.mapped('asterisk_answered'))).total_seconds()))
+                finished = channel.sudo().asterisk_review_at or _event_time(event)
+                duration = max(0, int((finished - min(legs.mapped('asterisk_answered'))).total_seconds()))
         if answered:
             status = 'completed'
         elif click and unanswered_route and not route:
@@ -403,6 +410,23 @@ class Channel(models.Model):
     @api.model
     def _on_ami_var_set(self, event):
         """Track routing and the recording path for this channel."""
+        variable = event.get('Variable')
+        if variable in ('PBX_MONITOR_OK', 'PBX_REVIEWING', 'PBX_RATING'):
+            if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
+                return False
+            channel = self._asterisk_get(event.get('Uniqueid'))
+            if not channel or channel.parent_channel or channel.status in CALL_END_STATUSES:
+                return False
+            value = event.get('Value')
+            if variable == 'PBX_MONITOR_OK':
+                channel.asterisk_monitor_ok = value == '1'
+            elif (channel.asterisk_channel or '').startswith('PJSIP/provider-'):
+                if variable == 'PBX_REVIEWING' and value == '1' and not channel.asterisk_review_at:
+                    channel.asterisk_review_at = _event_time(event)
+                if (variable == 'PBX_RATING' and value in ('1', '2', '3', '4', '5')
+                        and channel.asterisk_review_at and not channel.asterisk_rating):
+                    channel.asterisk_rating = int(value)
+            return channel.id
         if (event.get('Variable') == 'PBX_QUEUE_INFO'
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             match = re.fullmatch(r'([1-9][0-9]{0,9})-([0-9]{1,15})', event.get('Value') or '')
@@ -441,7 +465,7 @@ class Channel(models.Model):
                 return False
             value = (event.get('Value') or '')[:60]
             if event['Variable'] == 'PBX_QUEUE_RESULT':
-                channel.asterisk_queue_result = value
+                channel.asterisk_queue_result = 'ANSWERED' if value == 'CONTINUE' else value
             else:
                 steps = (channel.asterisk_route or '').split(' → ') if channel.asterisk_route else []
                 if value not in steps:

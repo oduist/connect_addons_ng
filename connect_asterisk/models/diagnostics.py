@@ -149,6 +149,7 @@ class Health(models.Model):
     @api.model
     def _check_agent(self):
         self.env['connect.asterisk.capture'].sudo()._expire()
+        self.env['connect.asterisk.supervision'].sudo()._expire()
         settings = self.env['connect.settings'].sudo().search([], limit=1)
         if (settings.asterisk_enabled and settings.asterisk_managed and settings.asterisk_health_seen
                 and settings.asterisk_health_seen < fields.Datetime.now() - timedelta(minutes=3)):

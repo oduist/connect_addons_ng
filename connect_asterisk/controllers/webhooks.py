@@ -102,6 +102,10 @@ class AsteriskWebhooksController(http.Controller):
                 for event in payload:
                     if not isinstance(event, dict):
                         continue
+                    if managed and event.get('Event') == 'PBXSupervision':
+                        request.env['connect.asterisk.supervision'].sudo()._observe(event)
+                        processed += 1
+                        continue
                     if managed and event.get('Event') == 'ContactStatus':
                         request.env['connect.asterisk.health'].sudo()._contact(event)
                         processed += 1

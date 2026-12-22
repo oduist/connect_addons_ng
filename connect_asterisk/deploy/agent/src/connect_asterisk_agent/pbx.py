@@ -19,7 +19,7 @@ from .audio import InvalidAudio
 from .config import AgentSettings
 from .diagnostics import DiskUsage, peers
 from .features import Features
-from . import queue_status
+from . import queue_status, supervision
 from .sip import check_sources
 from .dialplan import Snapshot, generate
 
@@ -171,6 +171,7 @@ class Publisher:
             checks = {
                 'revision': spec.revision,
                 'features': spec.features.model_dump(),
+                'supervision': supervision.permissions(spec),
                 'peers': [p.login for d in spec.destinations for p in d.peers]
                          + [f'provider-{t.id}' for t in spec.trunks],
                 'registrations': [f'provider-{t.id}' for t in spec.trunks if t.registration],

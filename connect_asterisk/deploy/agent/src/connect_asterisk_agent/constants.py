@@ -58,7 +58,8 @@ def event_passes(event: dict, *, managed: bool = False) -> bool:
     if name == "VarSet":
         variable = event.get("Variable")
         return (variable in {"MIXMONITOR_FILENAME", "PBX_DEST", "PBX_QUEUE_RESULT"} or
-                (managed and variable in {"PBX_DID", "PBX_CALLER", "PBX_PROVIDER", "PBX_QUEUE_INFO"}
+                (managed and variable in {"PBX_DID", "PBX_CALLER", "PBX_PROVIDER", "PBX_QUEUE_INFO",
+                                          "PBX_REVIEWING", "PBX_RATING", "PBX_MONITOR_OK"}
                  and bool(event.get("Value"))))
     if name == "OriginateResponse":
         return event.get("Response") == "Failure"

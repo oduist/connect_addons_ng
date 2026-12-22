@@ -41,3 +41,9 @@ any conversation recording. The channel details show the route and queue
 waiting time for calls handled by Oduist PBX. When you leave a consultation
 and the other two people continue talking, the call stays active until
 they disconnect. The first channel shows the time of the transfer.
+
+If your team uses supervision, a supervisor can call in to listen or
+give you one-way coaching on announced customer calls. The customer
+does not hear the coaching. On incoming routes with a satisfaction
+survey, ask the caller to stay on the line and hang up first. The PBX
+plays the question and collects one rating from 1 to 5.

@@ -48,6 +48,11 @@
                         <field name="mobile_timeout" invisible="not mobile_number"/>
                         <p colspan="2" class="text-muted">Choose an outgoing route with a caller ID. The employee enables this option in My Forwarding.</p>
                     </group>
+                    <group string="Supervision" groups="connect.group_admin" invisible="kind != 'user'">
+                        <field name="supervisor"/>
+                        <field name="coachable"/>
+                        <p colspan="2" class="text-muted">Coaching also requires a notice on the call route. Only Connect administrators can use a supervisor phone.</p>
+                    </group>
                     <group string="Queue" groups="connect.group_admin" invisible="kind != 'queue'">
                         <field name="member_ids" widget="many2many_tags" options="{'no_create':True}"/>
                         <field name="strategy"/>
@@ -201,6 +206,10 @@
                     <group string="Outgoing" invisible="direction != 'out'">
                         <field name="prefix"/><field name="length"/><field name="strip"/>
                         <field name="prepend"/><field name="caller_id"/><field name="backup_id"/>
+                    </group>
+                    <group string="Call quality" groups="connect.group_admin">
+                        <field name="notice_id" placeholder="Supervision disabled"/>
+                        <field name="survey_id" invisible="direction != 'in'" placeholder="Survey disabled"/>
                     </group>
                 </sheet>
             </form>

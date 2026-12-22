@@ -19,6 +19,7 @@
         'views/settings.xml',
         'views/pbx_views.xml',
         'views/queue.xml',
+        'views/supervision.xml',
         'views/firewall.xml',
         'views/diagnostics.xml',
         'views/trace.xml',

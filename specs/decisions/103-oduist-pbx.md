@@ -187,3 +187,25 @@ that task. Only an explicit operator action starts an outbound call, using
 the existing Asterisk click-to-call checks. An answered return visit resolves
 the open request. Operators can read and act only on their own availability
 and assigned tasks. Rules, journal data and aggregate state stay admin-only.
+
+### Supervisor controls and call surveys
+
+Keep the live view inside Connect's dashboard design and the provider
+module. Restrict its data, session audit and survey results to Connect
+Admin. Supervision is off by default. In addition to admin membership,
+require a published supervisor phone, a coachable employee and a route
+with a caller notice. Only allow the exact connected employee channel
+of an active two-party provider bridge. The managed agent verifies current
+membership and bridge state locally before originating the supervisor leg.
+No arbitrary AMI action, application, target pattern, file name or argument
+is accepted from the UI. A separate dialplan context offers listen and
+one-way whisper. Omit barge-in. The supervisor leg never becomes a
+customer call or recording. Commit an append-only request with the reason
+before dispatch and update it from correlated AMI lifecycle events.
+
+A route can opt into a post-call satisfaction question. Only a caller
+remaining on an answered inbound call can enter a 1–5 rating. Stop the
+conversation recording first. Keep the score on the original channel
+and exclude the prompt and voting time from talk time. Drop invalid
+digits and timeouts. Never enable supervision or surveys on existing
+routes during an upgrade.

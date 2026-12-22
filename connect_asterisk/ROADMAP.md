@@ -62,9 +62,9 @@ is a feature reference only. Keep the implementation independent.
 
 ## 2.7.0 • Queues (P1)
 
-- [ ] Add wrap-up time, agent status and in-call policy, estimated wait
+- [x] Add wrap-up time, agent status and in-call policy, estimated wait
   announcements, periodic prompts and escalation after unanswered attempts.
-- [ ] Queue callbacks for missed calls and avoid duplicate callbacks.
+- [x] Queue callbacks for missed calls and avoid duplicate callbacks.
 
 ## 2.8.0 • Supervisor (P1)
 

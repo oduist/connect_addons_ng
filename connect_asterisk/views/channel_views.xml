@@ -14,6 +14,7 @@
                 <field name="asterisk_queue_result" invisible="not asterisk_queue_result"/>
                 <field name="asterisk_wait" invisible="not asterisk_queue_at"/>
                 <field name="asterisk_queue_at" invisible="not asterisk_queue_at"/>
+                <field name="asterisk_rating" invisible="not asterisk_rating" groups="connect.group_admin"/>
             </field>
         </field>
     </record>

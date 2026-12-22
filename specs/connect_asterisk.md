@@ -583,3 +583,27 @@ Retain catch-all support for alphanumeric default Request URIs. Explicit
 header selection requires valid numbers. PBX_DID and PBX_CALLER update
 only the incoming provider channel, call numbers and partner. PBX_PROVIDER
 identifies the logical route provider in the administrator trace.
+
+## Live calls and supervision
+
+The admin-only client action `connect_asterisk.supervisor` reads current
+root channels, acknowledged queue metrics, assignments and period totals
+from `connect.asterisk.supervision.dashboard`. Direct and queued calls use
+one root for counting, talk time and rating. The route's optional survey
+returns control after the employee hangs up. Stop MixMonitor before Read.
+PBX_REVIEWING anchors the end of conversation and PBX_RATING records the
+first valid answer on an inbound root. The stored operator follows the
+Connect call's answered user. Restrict results and the audit to Connect
+Admin.
+
+On publication, project owner IDs, extension numbers and supervisor and
+coachable flags into revision.phone_plan. Use acknowledged assignments
+and recheck live ownership. Require a route notice, a recent heartbeat,
+two connected parties and a reason. Commit the read-only request first.
+POST /api/supervision on the managed agent accepts ref, revision, actor,
+phone, target unique ID and listen/whisper mode, with the existing bearer
+token. Check the applied bindings, current two-party bridge and SPYGROUP
+before originating the supervisor leg to a closed dialplan context.
+PBXSupervision events carry Ref, State and EventTime instead of call events.
+Unconfirmed requests expire after two minutes and lost session endings
+after the PBX time limit plus two minutes. See ADR-103.

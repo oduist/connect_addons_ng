@@ -14,3 +14,4 @@ from . import capture
 from . import sip
 from . import features
 from . import queue
+from . import supervision

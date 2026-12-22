@@ -17,6 +17,7 @@ AMI user's write classes in manager.conf.
 from __future__ import annotations
 
 import logging
+import json
 import re
 from pathlib import Path
 import secrets
@@ -147,6 +148,21 @@ def build_app(
                            action.get("Action"), exc)
             return JSONResponse({"error": str(exc)}, status_code=502)
         return {"response": response}
+
+    @app.post("/api/supervision")
+    async def supervision(request: Request):
+        if not settings.managed_pbx:
+            return JSONResponse({"error": "not_managed"}, status_code=404)
+        from .pbx import HOME
+        from .supervision import request_session
+        try:
+            data = await request.json()
+            meta = json.loads((HOME / "stable" / "checks.json").read_text())
+            if await request_session(ami, meta, data):
+                return {"ok": True}
+        except Exception as exc:
+            logger.warning("Supervision unavailable (%s)", type(exc).__name__)
+        return JSONResponse({"error": "ineligible_call"}, status_code=409)
 
     @app.post("/originate")
     async def originate(request: Request):

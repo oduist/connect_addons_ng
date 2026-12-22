@@ -105,6 +105,17 @@ def inbound_routes(snapshot, start, attempt):
                     lines.append('same => n,GotoIf($[${EPOCH}>=' + str(begin)
                                  + ' & ${EPOCH}<' + str(end) + f']?open{i})')
                 lines += [f'same => n,Goto(pbx,{r.closed},1)', f'same => n(open{i}),NoOp()']
+            if any(rule.notice for rule in snapshot.routes):
+                lines += ['same => n,Set(__SPYGROUP=)', 'same => n,Set(PBX_MONITOR_OK=0)']
+            if r.notice:
+                lines += [f'same => n,Set(PBX_DEST=greeting-{r.notice})',
+                          f'same => n,Playback(/var/lib/connect-asterisk/current/sound-{r.notice})',
+                          'same => n,ExecIf($["${PLAYBACKSTATUS}"="SUCCESS"]?Set(__SPYGROUP=oduist-coaching))',
+                          'same => n,ExecIf($["${PLAYBACKSTATUS}"="SUCCESS"]?Set(PBX_MONITOR_OK=1))']
+            if any(rule.survey for rule in snapshot.routes):
+                lines += [f'same => n,Set(PBX_REVIEW={r.survey or ""})',
+                          f'same => n,Set(PBX_DIAL_RETURN={"g" if r.survey else ""})',
+                          f'same => n,Set(PBX_QUEUE_RETURN={"c" if r.survey else ""})']
             if r.greeting:
                 lines += [f'same => n,Set(PBX_DEST=greeting-{r.greeting})',
                           f'same => n,Playback(/var/lib/connect-asterisk/current/sound-{r.greeting})']
