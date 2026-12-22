@@ -12,7 +12,8 @@ class Call(models.Model):
     elevenlabs_agent = fields.Many2one('connect.elevenlabs_agent', string='Agent', readonly=True)
     elevenlabs_summary = fields.Html(readonly=True)
     elevenlabs_transcript = fields.Text(compute='_get_elevenlabs_recording_data')
-    elevenlabs_conversation_id = fields.Char(readonly=True)
+    elevenlabs_conversation_id = fields.Char(readonly=True, index=True, copy=False)
+    elevenlabs_call_sid = fields.Char(readonly=True, index=True, copy=False)
     if release.version_info[0] >= 17.0:
         elevenlabs_recording_widget = fields.Html(compute='_get_elevenlabs_recording_data', sanitize=False, string='Agent Recording')
     else:
@@ -87,7 +88,7 @@ class Call(models.Model):
                 'direction': 'incoming',
                 'status': status,
                 'duration': duration,
-                'call_sid': call_sid,
+                'elevenlabs_call_sid': call_sid,
                 'elevenlabs_conversation_id': conversation_id,
                 'elevenlabs_summary': summary,
                 'partner': partner.id if partner else False,

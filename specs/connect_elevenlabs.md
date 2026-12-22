@@ -49,7 +49,8 @@ or False. Sales tools report "No extension" when unavailable.
   `selection_add('elevenlabs')`.
 - `connect.call` — `elevenlabs_agent` / `elevenlabs_summary` /
   `elevenlabs_conversation_id` / transcript widgets; `create_from_elevenlabs_inbound`
-  (post-call logging → `connect.call` + `connect.recording`).
+  (native SIP legs store their own `elevenlabs_call_sid` independently of Twilio,
+  post-call logging → `connect.call` + `connect.recording`).
 - `connect.recording` — `transcribe_recording` override: `speech_to_text.convert`
   (`scribe_v1`) + OpenAI summary when `transcript_provider == 'elevenlabs'`.
 - `connect.twilio.callflow` — ElevenLabs TTS for prompt / invalid-input / voicemail.
