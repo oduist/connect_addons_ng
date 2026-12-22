@@ -139,7 +139,8 @@ class QueueEntry(models.Model):
     last_attempt = fields.Datetime()
     attempts = fields.Integer()
     dispatch_error = fields.Char()
-    channel_ids = fields.One2many('connect.channel', 'twilio_queue_entry_id')
+    channel_ids = fields.One2many('connect.channel', 'twilio_queue_entry_id',
+                                  groups='connect.group_admin')
     reserved_sid = fields.Char('Answering leg SID')
     assigned_agent_id = fields.Many2one('connect.user', string='Connected agent')
     connected_at = fields.Datetime()

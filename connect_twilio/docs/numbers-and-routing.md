@@ -37,7 +37,9 @@ Use **Sync** on the number list to import numbers from the Twilio account.
 5. Save, then use **Create Extension** or choose **Queue** on the inbound number. Test on a dedicated route before switching an existing number.
 
 Operators can open assigned queues and read **Queue history** for all agents
-in those queues. A ringing agent is not yet a connected agent. The result
+in those queues. Open a row for the caller, timestamps and connection result.
+Only administrators can inspect the associated technical channel links.
+A ringing agent is not yet a connected agent. The result
 arrives after the parties disconnect. If **Dispatch error** stays **unknown**,
 check the Twilio call log before taking further action. Connect will not
 repeat an unconfirmed paid request for that queue visit.

@@ -13,6 +13,38 @@
             </list>
         </field>
     </record>
+    <record id="view_twilio_queue_entry_form" model="ir.ui.view">
+        <field name="name">connect.twilio.queue.entry.form</field>
+        <field name="model">connect.twilio.queue.entry</field>
+        <field name="arch" type="xml">
+            <form string="Queue entry" create="0" edit="0" delete="0">
+                <sheet>
+                    <group>
+                        <group string="Caller">
+                            <field name="queue_id" options="{'no_open': True}"/>
+                            <field name="caller_number"/>
+                            <field name="entered_at"/>
+                            <field name="position"/>
+                            <field name="wait_seconds" string="Wait (s)"/>
+                        </group>
+                        <group string="Routing">
+                            <field name="attempts"/>
+                            <field name="last_attempt"/>
+                            <field name="assigned_agent_id" options="{'no_open': True}"/>
+                            <field name="connected_at"/>
+                            <field name="completed_at"/>
+                            <field name="result"/>
+                            <field name="dispatch_error" invisible="not dispatch_error"/>
+                        </group>
+                    </group>
+                    <group string="Twilio" groups="connect.group_admin">
+                        <field name="caller_sid"/>
+                        <field name="reserved_sid"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
     <record id="view_twilio_queue_form" model="ir.ui.view">
         <field name="name">connect.twilio.queue.form</field>
         <field name="model">connect.twilio.queue</field>

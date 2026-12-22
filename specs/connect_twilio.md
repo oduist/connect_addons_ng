@@ -210,6 +210,8 @@ DequeingCallSid before setting assigned_agent_id and cancelling other legs.
 Optional TwiML apps cover wait, pre-bridge and exit. Dial recording uses the
 standard recording callback. Admins manage both models. Group rules scope
 read-only member access via agents.user and queue_id.agents.user.
+The entry form exposes caller and routing details to queue members.
+The reverse channel_ids field shares the admin restriction of its inverse.
 
 ### 5. recording.py - `_inherit = 'connect.recording'`
 

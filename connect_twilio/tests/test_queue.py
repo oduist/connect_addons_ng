@@ -122,6 +122,11 @@ class TestQueue(TwilioTestCommon):
         for name in ('connect.twilio.message.event', 'connect.twilio.whatsapp.permission'):
             with self.assertRaises(AccessError):
                 self.env[name].with_user(alice).search([])
+        # Opening a journal row must not try to read the admin-only
+        # channel back-link through the reverse one2many.
+        row = mine.with_user(alice).read()[0]
+        self.assertNotIn('channel_ids', row)
+        self.assertEqual(row['caller_number'], self.data['From'])
         self.queue.agents = self.bob
         self.assertFalse(mine.with_user(alice).has_access('read'))
 
