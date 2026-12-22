@@ -2,7 +2,7 @@
 
 from datetime import timedelta, timezone
 
-from odoo import api, fields, models
+from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .message_event import ORDER, TERMINAL
@@ -157,7 +157,7 @@ class MessageApi(models.Model):
     @api.depends_context('uid')
     @api.depends('sender_user', 'direction')
     def _compute_twilio_own_send(self):
-        admin = self.env.user.has_group(ADMIN)
+        admin = self.env.uid == SUPERUSER_ID or self.env.user.has_group(ADMIN)
         for msg in self:
             msg.twilio_own_send = msg.direction == 'outgoing' and (msg.sender_user == self.env.user or admin)
 

@@ -441,6 +441,16 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertFalse(new.twilio_retried)
         self.assertEqual(new.sender_user, self.alice)
 
+    def test_ownerless_failure_does_not_authorize_an_operator_retry(self):
+        msg = self._send()
+        msg.sudo().write({'sender_user': False, 'status': 'failed'})
+        self.assertFalse(msg.twilio_own_send)
+        with self.assertRaises(AccessError):
+            msg.action_retry()
+        self.assertEqual(len(self.api.requests), 1)
+        msg.with_user(self.env.ref('base.user_root')).action_retry()
+        self.assertEqual(len(self.api.requests), 2)
+
     def test_missing_retry_response_consumes_the_retry(self):
         msg = self._send()
         msg.sudo()._apply_twilio_status('failed', '30003', 'unavailable')
