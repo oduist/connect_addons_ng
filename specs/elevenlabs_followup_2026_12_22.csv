@@ -1,0 +1,29 @@
+operation_id,method,path,effect,client_http,response_schema,requests,observation,openapi_sha256_prefix
+create_agent_draft_route,POST,/v1/convai/agents/{agent_id}/drafts,Write,200,Open schema,1,Published draft response is unconstrained. Checked presence and removal of the unpublished draft.,e0ee2a2165089d6c1454
+create_agent_response_test_route,POST,/v1/convai/agent-testing/create,Write,200,Match,1,,5b7e24805e24565eecef
+create_agent_route,POST,/v1/convai/agents/create,Write,200,Match,1,,803d24c579975ec948ca
+create_branch_route,POST,/v1/convai/agents/{agent_id}/branches,Write,200,Match,1,,f75be8ad1279d7176d27
+dubbing_project_list,GET,/v1/dubbing/project,Read,200,Match,1,,d2d8e61ea5b5bf058a7d
+get_agent_llm_expected_cost_calculation,POST,/v1/convai/agent/{agent_id}/llm-usage/calculate,Read,200,Difference,1,Unexpected enum value in the estimate.,04f242db0983d0f13095
+get_agent_llm_expected_cost_calculation_scoped,POST,/v1/convai/scoped/agent/{agent_id}/llm-usage/calculate,Read,200,Difference,1,Unexpected enum value in the estimate.,f373798fb540ce2065f8
+get_agent_response_test_route,GET,/v1/convai/agent-testing/{test_id},Read,200,Match,2,,c826588e7a47a4bedde3
+get_agent_route,GET,/v1/convai/agents/{agent_id},Read,200,Match,5,,822fa35f0d42c3cda40f
+get_agent_scoped_route,GET,/v1/convai/scoped/agents/{agent_id},Read,200,Difference,1,Scoped response contains a different field type.,2576c1650aa548deec6e
+get_projects,GET,/v1/studio/projects,Read,403,Error response,1,invalid_subscription,37c82c9ac30f7a679882
+get_public_llm_expected_cost_calculation,POST,/v1/convai/llm-usage/calculate,Read,200,Difference,1,Unexpected enum value in the estimate.,74f3214f20e27cedb1e5
+list_available_llms,GET,/v1/convai/llm/list,Read,200,Match,1,,dc3e6743b4facf57d503
+list_requesters,GET,/v1/support/requesters,Read,403,Error response,1,feature_not_available,4c7113aca1e099ef40f7
+list_text_to_speech_generations,GET,/v1/flows/text-to-speech,Read,402,Error response,1,paid_plan_required,592ba0c8a2aa33d0399d
+list_ticket_sla_policies,GET,/v1/support/sla-policies,Read,403,Error response,1,feature_not_available,89abaf87e15cd9a84480
+list_ticket_tags,GET,/v1/support/tags,Read,403,Error response,1,feature_not_available,d0d6a91b7e7ffce84bc2
+list_tickets,GET,/v1/support/tickets,Read,403,Error response,1,feature_not_available,67865f6daaabd830aba3
+merge_preview_route,GET,/v1/convai/agents/{agent_id}/branches/{source_branch_id}/merge-preview,Read,200,Match,1,,845e2a23766259bf0948
+merge_preview_scoped_route,GET,/v1/convai/scoped/agents/{agent_id}/branches/{source_branch_id}/merge-preview,Read,200,Difference,1,Scoped response contains a different field type.,d825d4174fd6e441efea
+patch_agent_scoped_route,PATCH,/v1/convai/scoped/agents/{agent_id},Write,200,Difference,1,Scoped response contains a different field type.,adc050e96d9274510bbe
+patch_agent_settings_route,PATCH,/v1/convai/agents/{agent_id},Write,200,Match,2,,f3c7262c0df7e7ffeea5
+rebase_preview_route,GET,/v1/convai/agents/{agent_id}/branches/{branch_id}/rebase-preview,Read,200,Match,1,,a02a0e6da2b0431d15c3
+rebase_preview_scoped_route,GET,/v1/convai/scoped/agents/{agent_id}/branches/{branch_id}/rebase-preview,Read,200,Difference,1,Scoped response contains a different field type.,248a0a51e8055b0580b8
+search_groups,GET,/v1/workspace/groups/search,Read,200,Match,1,,59ca892e6b3f621d2ce1
+smb_list_reseller_tier_ladder,GET,/v1/reception/reseller/tier-ladder,Read,403,Error response,1,not_a_reseller_api_key,b31d56f8cfa27c02bfbd
+smb_list_reseller_workspaces,GET,/v1/reception/reseller/workspaces,Read,403,Error response,1,not_a_reseller_api_key,449664a14a3523cfb991
+update_agent_response_test_route,PUT,/v1/convai/agent-testing/{test_id},Write,200,Match,1,,61aa56df65368d14fcd5
