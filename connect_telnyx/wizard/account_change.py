@@ -4,10 +4,13 @@ from contextlib import contextmanager
 import secrets
 import time
 
-from odoo import api, models
+from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools.convert import convert_file
 
+from ..models.ai_release import PENDING
+from ..models.device import LINKED
+from ..models.number_order import FINAL, INTERNAL, LINE, ORDER
 from ..models.settings import DEFAULT_AI_SUMMARY_INSTRUCTIONS, TELNYX_SYSTEM_VOICE_DEFAULT
 
 
@@ -104,6 +107,20 @@ class TelnyxAccountChange(models.Model):
         recordings = self.env['connect.recording']
         voicemails = self.env['connect.call']
         if switching:
+            # Respect history and in-flight operation guards before offering a reset.
+            if env[ORDER].search_count([('state', 'not in', FINAL)], limit=1):
+                raise ValidationError(self.env._('Finish or cancel outstanding number orders before switching.'))
+            if env['connect.telnyx.ai.messaging'].search_count([('state', '=', 'active')], limit=1):
+                raise ValidationError(self.env._('Disconnect active assistant messaging profiles before switching.'))
+            if env['connect.telnyx.ai.test'].search_count([
+                    '|', ('deployment', '!=', False), ('state', 'in', PENDING + ('review',))], limit=1):
+                raise ValidationError(self.env._('Resolve active assistant tests and rollouts before switching.'))
+            if env['connect.telnyx.scheduled_call'].search_count([], limit=1):
+                raise ValidationError(self.env._('Scheduled call records require their assistant and caller ID. '
+                                                  'Resolve linked scheduled events before switching.'))
+            if env['connect.telnyx.callflow'].search_count([('published_version_id', '!=', False)], limit=1):
+                raise ValidationError(self.env._('Published call flows must be kept for history. '
+                                                  'Account switching is unavailable in this database.'))
             recordings = recordings.search([
                 ('telnyx_recording_id', '!=', False),
                 ('media_url', '!=', False),
@@ -131,7 +148,8 @@ class TelnyxAccountChange(models.Model):
                 name: env['connect.telnyx.' + name].search_count([])
                 for name in ('number', 'domain', 'exten', 'callflow', 'ai_assistant',
                              'texml', 'whatsapp_template', 'whatsapp_sender', 'rcs_agent',
-                             'message_configuration', 'outgoing_callerid')
+                             'message_configuration', 'outgoing_callerid', 'ai.messaging',
+                             'knowledge_article', 'ai.test')
             } if switching else {},
         }
         return preview, recordings, voicemails
@@ -156,6 +174,12 @@ class TelnyxAccountChange(models.Model):
             'telnyx_ai_summary_insight_id': False, 'telnyx_ai_summary_group_id': False,
         })
         env = self.with_context(active_test=False, skip_telnyx_sync=True, skip_telnyx_ai_sync=True).env
+        # Local retirement only. The previous account may no longer be accessible.
+        devices = env['connect.telnyx.device'].search([('state', 'in', LINKED)])
+        devices._change(state='revoked', revoked_at=fields.Datetime.now(), revoked_by=env.uid,
+                        invitation=False, expires_at=False, username=False, credential_sid=False)
+        env[LINE].search([('number_id', '!=', False)]).with_context(
+            telnyx_order_internal=INTERNAL).write({'number_id': False})
         users = env['connect.user'].search([])
         for field in ('originate_provider', 'message_provider'):
             users.filtered(lambda user: user[field] == 'telnyx').write({field: False})
@@ -180,7 +204,16 @@ class TelnyxAccountChange(models.Model):
 
         # Rules restrict number/extension deletion. Unlink extensions while
         # their destinations still exist, and domains before their applications.
-        for name in ('message_configuration', 'whatsapp_sender', 'whatsapp_template',
+        env['connect.telnyx.callflow'].search([]).write({
+            'silence_action': 'continue', 'exhausted_action': 'continue',
+            'silence_exten': False, 'invalid_exten': False, 'exhausted_exten': False, 'closed_exten': False,
+        })
+        env['connect.telnyx.queue'].search([]).write({
+            'overflow_exten': False, 'timeout_exten': False, 'closed_exten': False,
+        })
+        env['connect.telnyx.ring_group'].search([]).write({'fallback_exten': False, 'closed_exten': False})
+        for name in ('ai.messaging', 'ai.test', 'knowledge_article',
+                     'message_configuration', 'whatsapp_sender', 'whatsapp_template',
                      'rcs_agent', 'number', 'outgoing_callerid', 'callflow_choice',
                      'exten', 'user_callflow', 'ai_assistant', 'callflow', 'domain', 'texml'):
             records = env['connect.telnyx.' + name].search([])

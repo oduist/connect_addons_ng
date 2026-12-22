@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
 
+from ..models.number_order import INTERNAL, LINE, ORDER
 from .common import TelnyxTestCommon
 
 
@@ -271,7 +272,14 @@ class TestAccountChange(TelnyxTestCommon):
         extension = self.env['connect.telnyx.exten'].create({
             'model': 'connect.user', 'res_id': user.id, 'number': '998765',
         })
-        flow = self.env['connect.telnyx.callflow'].create({'name': 'Old flow'})
+        device = self.env['connect.telnyx.device'].create({'name': 'Desk', 'employee_id': user.id})
+        device._change(state='invited', invitation='old-invite')
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Old flow', 'silence_action': 'extension', 'silence_exten': extension.id,
+            'invalid_exten': extension.id, 'closed_exten': extension.id,
+        })
+        queue = self.env['connect.telnyx.queue'].create({'name': 'Queue', 'overflow_exten': extension.id})
+        group = self.env['connect.telnyx.ring_group'].create({'name': 'Group', 'fallback_exten': extension.id})
         choice = self.env['connect.telnyx.callflow_choice'].create({
             'callflow': flow.id, 'exten': extension.id, 'choice_digits': '1',
         })
@@ -304,6 +312,22 @@ class TestAccountChange(TelnyxTestCommon):
             'phone_number': '+1555000000' + digit, 'sid': 'old-' + digit,
             'destination': 'user', 'user': user.id,
         } for digit in ('1', '2')])
+        article = self.env['connect.telnyx.knowledge_article'].create({
+            'name': 'Hours?', 'answer': 'Weekdays', 'assistant_id': assistant.id,
+        })
+        profile = self.env['connect.telnyx.ai.messaging'].create({
+            'name': 'Support', 'assistant_id': assistant.id, 'profile_sid': 'old-profile', 'whatsapp_id': sender.id,
+        })
+        order = self.env[ORDER].with_context(telnyx_order_internal=INTERNAL).create({
+            'company_id': self.env.company.id, 'reference': 'switch-test', 'mode': 'purchase',
+            'country': 'US', 'kind': 'local', 'quantity': 1, 'state': 'submitted',
+        })
+        line = self.env[LINE].with_context(telnyx_order_internal=INTERNAL).create({
+            'order_id': order.id, 'phone': matched.phone_number, 'number_id': matched.id,
+        })
+        with self.assertRaisesRegex(ValidationError, 'outstanding number orders'):
+            self.change()
+        order.write({'state': 'succeeded'})
         missing.active = False
         rule = self.env['connect.telnyx.message_configuration'].create({'number': matched.id})
         self.settings.set_param('telnyx_auto_sync', True)
@@ -346,6 +370,12 @@ class TestAccountChange(TelnyxTestCommon):
         for record in (self.domain, app, extension, choice, flow, assistant, sender, template,
                        agent, callerid, matched, missing, rule):
             self.assertFalse(record.exists(), record._name)
+        self.assertFalse(article.exists() or profile.exists())
+        self.assertEqual(device.state, 'revoked')
+        self.assertFalse(device.invitation)
+        self.assertFalse(queue.overflow_exten or group.fallback_exten)
+        self.assertEqual(line.phone, '+15550000001')
+        self.assertFalse(line.number_id)
         self.assertTrue(user.exists())
         for field in ('telnyx_domain', 'telnyx_exten', 'telnyx_sip_enabled', 'telnyx_client_enabled',
                       'telnyx_sip_password', 'telnyx_client_credential_sid', 'telnyx_fallback_assistant',

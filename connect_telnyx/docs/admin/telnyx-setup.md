@@ -42,6 +42,15 @@ account untouched. Odoo keeps calls, messages, voicemails, summaries and
 saved audio. Audio stored only on the old account stops playing in Odoo.
 Reauthorization turns off automatic sync and paid operations.
 
+Before switching, finish or cancel open number orders, disconnect active
+assistant messaging profiles and resolve active tests or rollouts. Scheduled
+call records and published flows prevent a reset because they require the
+original configuration. Keep a backup of assistant knowledge and tests.
+A confirmed reset removes them along with assistant messaging profiles,
+clears queue and ring group fallback routes and retires additional phones
+and invitations locally. Revoke old phone credentials separately in Telnyx.
+Completed order history stays in Odoo.
+
 Assistants reuse the **Number Calls** application and its outbound profile.
 **Review and sync account** restores a missing application even on accounts
 without numbers. This avoids a second profile request (Telnyx error 10039).
