@@ -5,6 +5,8 @@ from markupsafe import escape
 from odoo import models, fields, release, api
 from odoo.exceptions import AccessError, ValidationError
 
+from ..api.history import utc
+
 
 class Call(models.Model):
     _inherit = 'connect.call'
@@ -82,6 +84,17 @@ class Call(models.Model):
                 status=status, duration=duration, elevenlabs_call_sid=sid, elevenlabs_native=True,
                 routing_company_id=company.id,
             ))
+            if meta.get('start_time_unix_secs'):
+                # Connect reports by create_date. Odoo strips this audit field
+                # from create/write even under sudo once the registry is ready.
+                # Only backdate the row we just inserted, never a carrier leg.
+                call.flush_recordset(['create_date'])
+                self.env.cr.execute(
+                    'UPDATE connect_call SET create_date = %s WHERE id = %s',
+                    (utc(meta['start_time_unix_secs']), call.id),
+                )
+                call.invalidate_recordset(['create_date'])
+                call.modified(['create_date'])
         else:
             if call.elevenlabs_native:
                 if duration:

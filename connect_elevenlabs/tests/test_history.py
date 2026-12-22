@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import json
 import time
-from datetime import timedelta
+from datetime import timedelta, timezone
 from unittest.mock import patch
 
 from odoo import fields
@@ -70,6 +70,31 @@ class TestHistory(HttpCase):
         self.assertIn('Hello', rec.transcript)
         self.assertEqual(self.calls.search_count([('elevenlabs_conversation_id', '=', 'conv_history')]), 1)
         self.assertEqual(self.env['connect.recording'].search_count([('call', '=', rec.call.id)]), 1)
+
+    def test_recovery_dates_calls_and_recordings_by_provider_start(self):
+        started = fields.Datetime.now() - timedelta(days=4, minutes=23)
+        stamp = int(started.replace(tzinfo=timezone.utc).timestamp())
+        detail = dict(self.detail, metadata=dict(self.detail['metadata'], start_time_unix_secs=stamp))
+        rec = self.sessions.with_context(tz='Asia/Tokyo')._ingest(self.agent, detail, 'history')
+        self.assertEqual(rec.started_at, started)
+        self.assertEqual(rec.call.create_date, started)
+        self.assertEqual(rec.recording.start_time, started)
+        self.assertEqual(self.calls.search([('id', '=', rec.call.id), ('create_date', '=', started)]), rec.call)
+        self.sessions._ingest(self.agent, detail, 'history')
+        self.assertEqual(rec.call.create_date, started)
+        self.assertEqual(rec.recording.start_time, started)
+
+    def test_recovery_preserves_carrier_ledger_date(self):
+        call = self.calls.create({'caller': '101', 'called': '777', 'elevenlabs_agent': self.agent.id})
+        original = call.create_date
+        self.env['connect.channel'].create({'sid': 'provider-leg', 'call': call.id})
+        phone = dict(self.detail['metadata']['phone_call'], call_sid='provider-leg')
+        meta = dict(self.detail['metadata'], phone_call=phone, start_time_unix_secs=int(time.time()) - 86400)
+        rec = self.sessions._ingest(self.agent, dict(self.detail, metadata=meta), 'history')
+        self.assertEqual(rec.call, call)
+        self.assertNotEqual(rec.started_at, original)
+        self.assertEqual(rec.call.create_date, original)
+        self.assertEqual(rec.recording.start_time, original)
 
     def test_lite_event_retries_without_acknowledging_processing(self):
         event = self.events.browse(self.events._accept({'data': {

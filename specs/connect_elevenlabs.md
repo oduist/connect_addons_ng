@@ -286,6 +286,11 @@ Requires a real Twilio number + public URL.
 
 ## Conversation ingestion and access
 
+When ingesting a phone conversation, use metadata.start_time_unix_secs
+in UTC for a newly created ledger row's create_date and recording start.
+Keep the ORM date if the timestamp is absent. Never redate an existing
+leg when reconciling a delivery or recovering history.
+
 The HTTP handler authenticates the raw body and rejects stale timestamps
 or a mismatched owner. The admin-only connect.elevenlabs_event inbox inserts
 with a unique digest and ON CONFLICT DO NOTHING in the request transaction.

@@ -1,5 +1,12 @@
 """Keep only history fields used by the local ledger, before persisting a delivery."""
+from datetime import datetime, timezone
+
 from .changes import redact
+
+
+def utc(value):
+    """Convert provider epoch seconds to the naive UTC value used by Odoo."""
+    return datetime.fromtimestamp(value, tz=timezone.utc).replace(tzinfo=None)
 
 
 def pick(source, keys):

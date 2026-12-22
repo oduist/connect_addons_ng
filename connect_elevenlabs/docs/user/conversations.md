@@ -11,6 +11,10 @@ and collected fields. Audio and files appear when an administrator has
 enabled storage and the provider supplies the content. Text chats do not
 create phone calls.
 
+To find a recovered call in reports or the calendar, use the day of the
+call. If ElevenLabs supplied no start time, use the import date. Calls
+already logged by a carrier keep their original date.
+
 You can read a conversation only if you can open a linked call or message
 in a selected company. Ask the administrator to check delivery if a
 recent conversation is missing. Expired conversations retain a ledger

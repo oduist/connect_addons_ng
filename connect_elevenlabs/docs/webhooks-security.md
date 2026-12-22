@@ -37,6 +37,8 @@ marks them reconciled.
 
 Use **Settings → Conversation history** to recover a date range for one
 agent or all linked agents. Each recovered ID goes through the same inbox.
+New phone calls and their recordings use the original start time when
+available. Existing call dates are preserved on import and replay.
 The default local retention is 30 days. An earlier provider deletion time
 wins. The hourly cleanup clears expired Odoo conversation content, including
 the related ElevenLabs transcript and summary. The phone ledger remains.

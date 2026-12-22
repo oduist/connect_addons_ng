@@ -1,19 +1,15 @@
 import base64
 import binascii
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 
 from odoo import Command, api, fields, models, release
 from odoo.exceptions import AccessError, ValidationError
 
 from ..api.changes import redact
 from ..api.client import MAX_BYTES
-from ..api.history import history_payload
+from ..api.history import history_payload, utc
 from .settings import ADMIN, notice
-
-
-def utc(value):
-    return datetime.fromtimestamp(value, tz=timezone.utc).replace(tzinfo=None)
 
 
 def display(value):
