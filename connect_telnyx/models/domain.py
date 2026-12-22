@@ -193,6 +193,8 @@ class Domain(models.Model):
             try:
                 user._ensure_telnyx_credentials(client=client)
             except Exception as e:
+                if self.env.context.get('telnyx_switch_account'):
+                    raise
                 debug(self, "Error creating Telnyx credential for user {}: {}".format(
                     user.name, str(e)), level="error")
 
@@ -290,7 +292,7 @@ class Domain(models.Model):
             moved = self.filtered(lambda domain: domain.sid != vals['sid'])
             self.env['connect.user'].sudo().with_context(active_test=False).search([
                 ('telnyx_domain', 'in', moved.ids)])._check_linked_telnyx_devices()
-        if not self.env["connect.settings"].get_param("telnyx_auto_sync"):
+        if self.env.context.get('skip_telnyx_sync') or not self.env["connect.settings"].get_param("telnyx_auto_sync"):
             return super().write(vals)
         # Update only Telnyx fields.
         if not (
@@ -329,6 +331,8 @@ class Domain(models.Model):
         odoo_records = self.search([])
         odoo_sids = {sid for sid in set(odoo_records.mapped("sid")) if sid}
 
+        for domain in odoo_records.filtered(lambda rec: not rec.sid):
+            domain.create_domain(client)
         only_in_telnyx = telnyx_sids - odoo_sids
         debug(self, "Only in Telnyx connection IDs (ignoring): {}".format(only_in_telnyx))
         only_in_odoo = odoo_sids - telnyx_sids

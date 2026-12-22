@@ -470,7 +470,8 @@ class Settings(models.Model):
 
     @api.model
     def _telnyx_api_request(self, method, path, payload=None, params=None,
-                            timeout=20, form=False, idempotency_key=None, allow_missing=False):
+                            timeout=20, form=False, idempotency_key=None, allow_missing=False,
+                            *, api_key=None):
         """Call Telnyx v2 endpoints not consistently exposed by SDK releases.
 
         The account key never appears in error messages or debug output.  The
@@ -485,7 +486,10 @@ class Settings(models.Model):
                 'whatsapp/', 'credential_connections', 'telephony_credentials', 'outbound_voice_profiles',
                 'external_requirements', 'number_order_phone_numbers', 'sub_number_orders', 'comments'))
             self._telnyx_check_binding(required=provisioning)
-        api_key = self.sudo().get_param("telnyx_api_key")
+        if api_key is None:
+            api_key = self.sudo().get_param("telnyx_api_key")
+        elif method.upper() != "GET":
+            raise ValidationError("Account previews are read-only.")
         if not api_key:
             raise ValidationError("Set Telnyx API key first!")
         url = urljoin(TELNYX_API_BASE, path.lstrip("/"))
@@ -557,6 +561,10 @@ class Settings(models.Model):
         self._telnyx_require_admin()
         if not self.env.su and self.env.context.get('telnyx_confirmed_sync') is not CONFIRMED_SYNC:
             return self.action_telnyx_review_sync()
+        self._sync_telnyx_account()
+
+    def _sync_telnyx_account(self):
+        warnings = []
         self._telnyx_check_binding()
         if not self.sudo().get_param("telnyx_api_key"):
             raise ValidationError("You must set the Telnyx API key!")
@@ -569,11 +577,14 @@ class Settings(models.Model):
             except Exception as e:
                 # Click-to-call needs it, the rest of the sync does not.
                 logger.warning('Cannot resolve the Telnyx account SID: %s', e)
-            self._ensure_telnyx_outbound_voice_profile()
+            profile = self._ensure_telnyx_outbound_voice_profile()
+            if self.env.context.get('telnyx_switch_account') and not profile:
+                raise ValidationError("Unable to configure the outbound voice profile.")
             self._ensure_telnyx_messaging_profile()
             try:
                 self._sync_telnyx_tts_voices()
             except Exception as e:
+                warnings.append("Voice catalog")
                 logger.warning(
                     "Cannot refresh the Telnyx TTS voice catalog: %s", e)
             # Checked after the numbers are known, at the end of the sync.
@@ -595,13 +606,17 @@ class Settings(models.Model):
                     with self.env.cr.savepoint():
                         self.env[model].sync()
                 except Exception as e:
+                    warnings.append(title)
                     logger.warning('%s sync failed: %s', title, e)
                     self.connect_notify(
                         "{} sync failed: {}".format(title, e),
                         title="Sync Warning", warning=True, sticky=True)
-            self._check_telnyx_outbound_destinations()
-            self.connect_notify(
-                "Telnyx account synced successfully", title="Sync Complete")
+            if not self._check_telnyx_outbound_destinations():
+                warnings.append("Outbound destinations")
+            if not self.env.context.get('telnyx_switch_account'):
+                self.connect_notify(
+                    "Telnyx account synced successfully", title="Sync Complete")
+            return warnings
         except ValidationError:
             raise
         except Exception as e:
@@ -699,7 +714,8 @@ class Settings(models.Model):
             logger.warning('Cannot read the outbound voice profile: %s', e)
             return False
         destinations = ', '.join(profile.get('whitelisted_destinations') or [])
-        self.sudo().set_param('telnyx_outbound_destinations', destinations)
+        self.sudo().with_context(skip_protected_fields=True).set_param(
+            'telnyx_outbound_destinations', destinations)
         return destinations
 
     def _push_telnyx_outbound_destinations(self, destinations):
