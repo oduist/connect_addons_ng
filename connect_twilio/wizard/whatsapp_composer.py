@@ -2,6 +2,8 @@
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
+from ..models.whatsapp import address, is_bsuid, is_phone
+
 
 class ConnectWhatsappComposer(models.TransientModel):
     _name = 'connect.whatsapp_composer'
@@ -17,7 +19,7 @@ class ConnectWhatsappComposer(models.TransientModel):
     )
     phone = fields.Char(string='To', required=True)
     content_template_id = fields.Many2one('connect.message_content_template', string='Template',
-                                          domain="[('sid', '!=', False), '|', ('status', '=', 'approved'), ('is_call_request', '=', True)]")
+                                          domain="[('sid', '!=', False), '|', ('status', '=', 'approved'), '&', ('status', '=', 'unsubmitted'), '|', ('is_call_request', '=', True), ('is_contact_request', '=', True)]")
     content_variables = fields.Text(string='Content Variables (JSON)')
     body = fields.Text(string='Message')
     twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_whatsapp_file_rel', 'composer', 'attachment',
@@ -26,10 +28,15 @@ class ConnectWhatsappComposer(models.TransientModel):
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
 
+    @api.depends('content_template_id')
     def _compute_twilio_options(self):
         settings = self.env['connect.settings'].sudo()
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
-        self.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid'))
+        for wizard in self:
+            wizard.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid')
+                                              and wizard.content_template_id.status == 'approved'
+                                              and not wizard.content_template_id.is_contact_request
+                                              and not wizard.content_template_id.is_call_request)
 
     @api.model
     def default_get(self, fields_list):
@@ -46,8 +53,9 @@ class ConnectWhatsappComposer(models.TransientModel):
             if not phone and res_model and res_id and res_model in self.env:
                 rec = self.env[res_model].browse(res_id)
                 phone = rec.phone_sanitized
-            if phone and not ('.' in phone and not phone.startswith('+')):
-                phone = self.env['res.partner']._phone_format(number=phone)
+            phone = address(phone)
+            if phone and not is_bsuid(phone) and not is_phone(phone) and not any(c.isalpha() for c in phone):
+                phone = self.env['res.partner']._phone_format(number=phone, force_format='E164') or phone
         except Exception:
             pass
         if phone:
@@ -67,6 +75,9 @@ class ConnectWhatsappComposer(models.TransientModel):
 
     @api.onchange('content_template_id')
     def _onchange_content_template(self):
+        if not self.content_template_id or self.content_template_id.status != 'approved' or (
+                self.content_template_id.is_call_request or self.content_template_id.is_contact_request):
+            self.twilio_send_at = False
         if self.content_template_id:
             tmpl_vars_json = (self.content_template_id.variables or '').strip()
             parsed = None

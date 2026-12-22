@@ -18,9 +18,9 @@
                         <field name="res_model" invisible="1"/>
                         <field name="res_id" invisible="1"/>
                         <field name="whatsapp_sender_id" options="{'no_create': True}" required="1"/>
-                        <field name="phone" widget="phone" required="1"/>
+                        <field name="phone" placeholder="+12025550123 or US.ABC123" required="1"/>
                         <field name="content_template_id" options="{'no_create': True}"
-                               domain="[('sid', '!=', False), '|', ('status', '=', 'approved'), ('is_call_request', '=', True), '|', ('model_name', '=', res_model), ('model_id', '=', False), '|', ('sender_id','=', False), ('sender_id','=', whatsapp_sender_id)]"/>
+                               domain="[('sid', '!=', False), '|', ('status', '=', 'approved'), '&amp;', ('status', '=', 'unsubmitted'), '|', ('is_call_request', '=', True), ('is_contact_request', '=', True), '|', ('model_name', '=', res_model), ('model_id', '=', False), '|', ('sender_id','=', False), ('sender_id','=', whatsapp_sender_id)]"/>
                         <field name="content_variables" placeholder='{"name": "Max"}' invisible="not content_template_id"/>
                         <field name="body" widget="text" nolabel="0" placeholder="Type your message..."
                                readonly="content_template_id != False" required="not content_template_id and not twilio_upload_ids"/>

@@ -223,3 +223,46 @@ class TestWebhookSignature(HttpCase):
         self.assertEqual(leg.twilio_sdk_sequence, 1)
         settings.set_param('twilio_verify_requests', False)
         self.assertEqual(post(payload).status_code, 403)
+
+    def test_signed_whatsapp_browser_domain_and_application(self):
+        from xml.etree import ElementTree
+        from uuid import uuid4
+
+        settings = self.env['connect.settings'].sudo()
+        account = 'AC' + uuid4().hex
+        for key, value in {'account_sid': account, 'twilio_auto_sync': False,
+                           'twilio_browser_whatsapp': True}.items():
+            settings.set_param(key, value)
+        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        settings.invalidate_model(['api_url'])
+        domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
+            'friendly_name': 'Signed WhatsApp', 'subdomain': 'signedwhatsapp'})
+        sender = self.env['connect.whatsapp_sender'].create({'number': '+12025550180', 'status': 'ONLINE'})
+        self.pbx_user.write({'username': 'signedagent', 'domain': domain.id, 'client_enabled': True,
+                             'whatsapp_sender_id': sender.id})
+        caller = 'client:' + self.pbx_user.get_client_identity()
+        target = '+12025550187'
+        data = {'Caller': caller, 'From': caller, 'AccountSid': account, 'Direction': 'inbound',
+                'CallStatus': 'in-progress', 'To': 'whatsapp:' + target, 'Called': 'whatsapp:' + target,
+                'ConnectWaSender': sender.number}
+        grant = self.env['connect.twilio.whatsapp.permission'].create({
+            'account_sid': account, 'message_sid': 'SM' + uuid4().hex, 'sender': sender.number,
+            'recipient': target, 'decision': 'accepted'})
+
+        def post(path, **values):
+            url = self.base_url() + '/twilio/webhook/' + path
+            payload = dict(data, CallSid='CA' + uuid4().hex, **values)
+            signature = RequestValidator(AUTH_TOKEN).compute_signature(url.replace('http:', 'https:'), payload)
+            return self.url_open(url, data=payload, headers={'X-Twilio-Signature': signature})
+
+        for path in ('domain', 'twiml/%s' % domain.application.id):
+            self.assertEqual(post(path, AccountSid='ACforeign').status_code, 403)
+            self.assertNotIn('<Dial', self.url_open('/twilio/webhook/' + path, data=data).text)
+            response = post(path)
+            self.assertEqual(response.status_code, 200)
+            dial = ElementTree.fromstring(response.text).find('Dial')
+            self.assertIsNotNone(dial, response.text)
+            self.assertEqual(dial.attrib['callerId'], 'whatsapp:' + sender.number)
+            self.assertEqual(dial.find('WhatsApp').text, target)
+        grant.decision = 'rejected'
+        self.assertNotIn('<Dial', post('domain').text)

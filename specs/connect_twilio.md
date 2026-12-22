@@ -242,7 +242,14 @@ can advance delivered. Read, failed, undelivered and canceled are final.
 A new send creates a new ledger row. A template retry uses twilio_content_sid
 and twilio_content_variables. Incoming WhatsApp external IDs are stored
 separately. An opaque address never creates a phone contact.
-`action_twilio_reply()` preselects the original sender and address.
+`action_twilio_reply()` and `action_twilio_chatter_reply()` verify the linked
+document and preselect the original sender and address. `whatsapp.py` checks
+E.164, BSUID and parent BSUID syntax. `_twilio_identity_scope()` uses only
+signed inbound pairings (`twilio_identity_verified`) scoped to account and
+business sender. A conflicting phone or ambiguous thread requires review.
+`twilio_wa_hidden` selects the contact action on incoming messages. An
+identity association is for document routing only. Both the dial target
+and the 24-hour window remain scoped to the exact addresses.
 
 Only the verified controller can register an interactive VOICE_CALL_REQUEST
 decision. The latest decision for account, business sender and customer
@@ -773,7 +780,15 @@ Twilio SIP domain management for SIP trunking.
 | `sync()` | Sync SIP domains from Twilio API |
 | `route_call()` | Route incoming SIP call to user extension; inbound WhatsApp falls back to `connect.twilio.number` |
 | `originate_external_call()` | Originate outbound call via SIP domain |
-| `originate_whatsapp_call()` | Originate WhatsApp call via domain |
+| `prepare_whatsapp_call()` | Authorize the current employee before Device.connect. Pin the selected sender as ConnectWaSender |
+| `originate_whatsapp_call()` | Opt-in `twilio_browser_whatsapp`. Verify account, enabled browser identity, unchanged sender and current grant before returning TwiML |
+
+Both browser and click-to-call routes use `dial_whatsapp()` with an E.164
+WhatsApp noun and a prefixed business caller ID. The message action pins
+the sender through `twilio_message_id` and checks the calling provider.
+Domain and TwiML app POSTs require the configured AccountSid when verification
+is enabled. A SIP employee starts outbound WhatsApp through click-to-call.
+Inbound WhatsApp skips number-level conference mode.
 | `get_domain_app()` | Get or create the domain's TwiML application |
 
 `route_call()` resolves the dialled value to `found_num` and looks it up in
@@ -955,7 +970,10 @@ setting is enabled.
 
 ### data/whatsapp_templates.xml
 
-Default WhatsApp content template: `voice_call_request` - used for voice call consent request.
+Local drafts `voice_call_request` and `request_contact_info` use exclusive
+call-to-action buttons. An administrator creates the content in Twilio
+explicitly. `is_call_request` and `is_contact_request` templates require
+a current service window and reject scheduling.
 
 ---
 
@@ -985,7 +1003,7 @@ Default WhatsApp content template: `voice_call_request` - used for voice call co
 | `views/whatsapp_sender_views.xml` | List + form for WhatsApp senders (profile, status, sync) |
 | `views/message_content_template_views.xml` | List + form + search for WhatsApp templates (approval workflow) |
 | `wizard/sms_composer_views.xml` | SMS composer form (moved from core) |
-| `wizard/whatsapp_composer_views.xml` | WhatsApp message sending wizard form (sender, recipient with `phone` widget, template, body) |
+| `wizard/whatsapp_composer_views.xml` | WhatsApp message sending wizard form (sender, phone number or business-scoped ID, template, body) |
 
 ### Menu Items
 

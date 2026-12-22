@@ -6,6 +6,29 @@ its linked document in an active company. Each file has its own status.
 A pending download does not change delivery. A blocked or failed file may
 need administrator review.
 
+## Replying and calling on WhatsApp
+
+Open the incoming message or use **WhatsApp Reply** in its discussion.
+The composer keeps the original business sender and customer address.
+An address such as `US.ABC123` is a business-scoped ID (BSUID). Leave it
+unchanged. If the customer hides their number, use **Request contact info**.
+Review the message and select **Send**. With no contact template configured,
+the composer offers editable text. A text response by itself grants no
+permission to call.
+
+Once a message from the phone number is available, choose **Request calling
+permission**. Send the request during the 24 hours after a customer message
+to that business number. Check **WhatsApp calling** and reopen the card if
+a response has just arrived. With **Allowed**, choose **Call via WhatsApp**
+and confirm. The call uses the card's original business number even if
+your default is different. Answer on your own browser or SIP phone.
+
+If the administrator enables WhatsApp calls from the dial pad, enter the
+international number on the web phone. Choose the WhatsApp icon labelled
+**Call**. The other WhatsApp icon opens the message composer. The dial pad
+uses your preferred or default business sender, so use the message card
+for a specific sender. A declined or expired permission blocks the call.
+
 ## Sending files
 
 Use the SMS composer to send text with up to ten MMS attachments. Keep the

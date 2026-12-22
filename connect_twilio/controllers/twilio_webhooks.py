@@ -39,10 +39,19 @@ class ConnectTwilioController(Controller):
                 logger.error('Twilio request is not valid!')
         return request_valid
 
+    @staticmethod
+    def _wrong_voice_account():
+        settings = request.env['connect.settings'].sudo()
+        account = request.httprequest.form.get('AccountSid')
+        return (settings.get_param('twilio_verify_requests')
+                and (not account or account != settings.get_param('account_sid')))
+
     @route('/twilio/webhook/domain', methods=['POST'], type='http', auth='public', csrf=False)
     def domain_webhook(self, **kw):
         if not self.check_signature():
             return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if self._wrong_voice_account():
+            return request.make_response('Invalid account', status=403)
         domain = request.env['connect.twilio.domain'].with_user(request.env.ref("connect.user_connect_webhook"))
         res = domain.route_call(kw)
         return f'{res}'
@@ -224,6 +233,8 @@ class ConnectTwilioController(Controller):
     def twiml_webhook(self, twiml_id, **kw):
         if not self.check_signature():
             return '<Response><Say>Invalid Twilio request!</Say></Response>'
+        if self._wrong_voice_account():
+            return request.make_response('Invalid account', status=403)
         twiml = request.env['connect.twilio.twiml'].with_user(request.env.ref("connect.user_connect_webhook"))
         res = twiml.browse(twiml_id).render(kw)
         return f'{res}'

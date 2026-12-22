@@ -3,6 +3,8 @@ from datetime import timedelta
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
 
+from .whatsapp import is_phone
+
 ORDER = {'accepted': 1, 'scheduled': 2, 'queued': 3, 'sending': 4,
          'sent': 5, 'delivered': 6, 'read': 7}
 ERRORS = ('failed', 'undelivered')
@@ -95,7 +97,8 @@ class WhatsAppPermission(models.Model):
 
     @api.model
     def _record_reply(self, message, data):
-        if (message.body != 'VOICE_CALL_REQUEST'
+        if (not is_phone(message.to_number) or not is_phone(message.from_number)
+                or message.body != 'VOICE_CALL_REQUEST'
                 or data.get('ButtonPayload') not in ('ACCEPTED', 'REJECTED')):
             return
         accepted = data['ButtonPayload'] == 'ACCEPTED'
@@ -122,5 +125,7 @@ class WhatsAppPermission(models.Model):
     @api.model
     def _require_grant(self, sender, recipient):
         account = self.env['connect.settings'].get_param('account_sid')
+        if not is_phone(sender) or not is_phone(recipient):
+            raise ValidationError('WhatsApp calling requires two international phone numbers.')
         if not account or self._state(account, sender, recipient) != 'accepted':
             raise ValidationError('Request WhatsApp calling permission from this customer first.')

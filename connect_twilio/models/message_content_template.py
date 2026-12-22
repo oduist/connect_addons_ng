@@ -60,6 +60,7 @@ class ConnectMessageContentTemplate(models.Model):
     body = fields.Text(string='Body')
     actions = fields.Text(string='Actions (JSON)')
     is_call_request = fields.Boolean(compute='_compute_call_request', store=True)
+    is_contact_request = fields.Boolean(compute='_compute_call_request', store=True)
     # Twilio returned fields
     sid = fields.Char(string="SID", readonly=True)
     approval_create_link = fields.Char(readonly=True)
@@ -79,10 +80,10 @@ class ConnectMessageContentTemplate(models.Model):
                 actions = json.loads(rec.actions or '[]')
             except ValueError:
                 actions = []
-            rec.is_call_request = (rec.content_type == 'twilio/call-to-action'
-                                   and isinstance(actions, list)
-                                   and any(isinstance(a, dict) and a.get('type') == 'VOICE_CALL_REQUEST'
-                                           for a in actions))
+            kind = (actions[0].get('type') if rec.content_type == 'twilio/call-to-action'
+                    and isinstance(actions, list) and len(actions) == 1 and isinstance(actions[0], dict) else None)
+            rec.is_call_request = kind == 'VOICE_CALL_REQUEST'
+            rec.is_contact_request = kind == 'REQUEST_CONTACT_INFO'
 
     @api.constrains('variables')
     def _check_variables_json(self):
@@ -95,16 +96,24 @@ class ConnectMessageContentTemplate(models.Model):
                 except Exception as e:
                     raise ValidationError('Variables must be valid JSON: {}'.format(e))
 
-    @api.constrains('actions')
+    @api.constrains('actions', 'content_type', 'body')
     def _check_actions_json(self):
         for rec in self:
             if rec.actions:
                 try:
                     val = json.loads(rec.actions)
-                    if not isinstance(val, list):
-                        raise ValidationError('Actions must be a JSON list (array) of objects.')
-                except Exception as e:
-                    raise ValidationError('Actions must be valid JSON: {}'.format(e))
+                except ValueError:
+                    raise ValidationError('Actions must be valid JSON.') from None
+                if not isinstance(val, list) or not all(isinstance(item, dict) for item in val):
+                    raise ValidationError('Actions must be a JSON list of objects.')
+                for item in val:
+                    if item.get('type') in ('VOICE_CALL_REQUEST', 'REQUEST_CONTACT_INFO'):
+                        if rec.content_type != 'twilio/call-to-action' or len(val) != 1:
+                            raise ValidationError('Use this request as the only button in a call-to-action template.')
+                        if item['type'] == 'VOICE_CALL_REQUEST' and not str(item.get('title') or '').strip():
+                            raise ValidationError('A voice permission request requires a button title.')
+                        if not (rec.body or '').strip():
+                            raise ValidationError('Enter the request text.')
 
     def _compute_display_status(self):
         icon_map = {
@@ -220,7 +229,8 @@ class ConnectMessageContentTemplate(models.Model):
         if self.env.context.get('skip_twilio_create') or self.env.context.get('install_mode'):
             return records
         for rec in records:
-            rec.create_in_twilio()
+            if not (rec.is_call_request or rec.is_contact_request):
+                rec.create_in_twilio()
         return records
 
     def _twilio_submit_for_approval(self):
@@ -259,8 +269,8 @@ class ConnectMessageContentTemplate(models.Model):
         for rec in self:
             if not rec.sid:
                 rec.create_in_twilio()
-            if rec.is_call_request:
-                # The special call request is sent only in a live conversation.
+            if rec.is_call_request or rec.is_contact_request:
+                # These special requests are sent only in a live conversation.
                 continue
             # If previously rejected: remove in Twilio, recreate, then submit again
             if rec.status == 'rejected':

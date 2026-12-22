@@ -12,6 +12,7 @@ if release.version_info[0] >= 19:
     from odoo.models import Constraint
 
 from odoo.addons.connect.models.settings import debug
+from .whatsapp import address, is_bsuid, is_phone
 
 logger = logging.getLogger(__name__)
 
@@ -249,7 +250,11 @@ class ConnectWhatsappSender(models.Model):
                       content_sid=None, content_variables=None, composer_id=None, send_at=None):
         self.ensure_one()
         self.check_access('read')
-        if not self.number or self.no_sync or self.status != 'ONLINE':
+        recipient = address(recipient)
+        hidden = is_bsuid(recipient)
+        if not hidden and not is_phone(recipient):
+            raise ValidationError('Use a WhatsApp business-scoped ID or a phone number including + and country code.')
+        if not is_phone(self.number) or self.no_sync or self.status != 'ONLINE':
             raise ValidationError('Select an online WhatsApp sender.')
         account = self.env['connect.settings'].get_param('account_sid')
         template = self.env['connect.message_content_template']
@@ -257,14 +262,24 @@ class ConnectWhatsappSender(models.Model):
             template = template.search([('sid', '=', content_sid)], limit=1)
             if not template or (template.sender_id and template.sender_id != self):
                 raise ValidationError('Select a template available for this sender.')
-            if not template.is_call_request and template.status != 'approved':
+            if template.model_id and template.model_name != res_model:
+                raise ValidationError('Choose a template for this document type.')
+            if hidden and (template.is_call_request or template.content_type == 'whatsapp/authentication'
+                           or template.category == 'AUTHENTICATION'):
+                raise ValidationError('This template requires a phone number.')
+            if template.is_contact_request and not hidden:
+                raise ValidationError('Request contact details only when the phone number is hidden.')
+            session = template.is_call_request or template.is_contact_request
+            if session and send_at:
+                raise ValidationError('Send contact and voice permission requests during the conversation.')
+            if template.status != 'approved' and not (session and template.status == 'unsubmitted'):
                 raise ValidationError('Select an approved WhatsApp template.')
         messages = self.env['connect.message']
         pair = [('account_sid', '=', account), ('message_type', '=', 'WhatsApp')]
         now = fields.Datetime.now()
-        if not content_sid or template.is_call_request:
+        if not content_sid or template.is_call_request or template.is_contact_request:
             window = pair + [('from_number', '=', recipient), ('to_number', '=', self.number),
-                             ('direction', '=', 'incoming'), ('status', '=', 'received'),
+                             ('direction', '=', 'incoming'), ('status', '=', 'received'), ('twilio_unmatched', '=', False),
                              '|', ('twilio_received_at', '>', now - timedelta(hours=24)),
                              '&', ('twilio_received_at', '=', False),
                              ('create_date', '>', now - timedelta(hours=24))]

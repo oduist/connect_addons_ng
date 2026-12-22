@@ -11,6 +11,8 @@ from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from .settings import format_connect_response, TWILIO_EDGES
 from .twiml import pretty_xml
+from .twilio_api import account_sid, callback_url, verified_callbacks
+from .whatsapp import dial_whatsapp
 
 
 logger = logging.getLogger(__name__)
@@ -509,6 +511,9 @@ class Domain(models.Model):
         # forwarded call is routed by exactly the rules below rather than by a
         # parallel implementation. Everything else about the request still
         # describes the live call, which is what the ledger wants.
+        if request.get('forward_to') and any((request.get(key) or '').startswith('whatsapp:')
+                                             for key in ('From', 'Caller', 'To', 'Called', 'forward_to')):
+            return '<Response><Say>WhatsApp calls cannot be forwarded.</Say></Response>'
         to_val = request.get("forward_to") or request.get("To") or ''
         # Extract number for SIP or WhatsApp channels
         found = re.search(r"^sip:(.+)@(.+)\.sip\.((.+)\.)?twilio\.com", to_val)
@@ -518,6 +523,8 @@ class Domain(models.Model):
         elif isinstance(to_val, str) and to_val.startswith('whatsapp:'):
             found_num = to_val.split(':', 1)[1]
             is_whatsapp = True
+            if not (request.get('Caller') or request.get('From') or '').startswith('whatsapp:'):
+                return self.originate_whatsapp_call(found_num, request)
         else:
             found_num = to_val
         exten = self.env["connect.twilio.exten"].sudo().search([("number", "=", found_num)])
@@ -559,12 +566,7 @@ class Domain(models.Model):
             res = exten.render(request=request, params=params)
             return res
         elif isinstance(found_num, str) and found_num.startswith("+"):
-            # Decide call type (phone vs WhatsApp)
-            call_type = 'whatsapp' if (isinstance(to_val, str) and to_val.startswith('whatsapp:')) else 'phone'
-            if call_type == 'whatsapp':
-                return self.originate_whatsapp_call(found_num, request, params=params)
-            else:
-                return self.originate_external_call(found_num, request, params=params)
+            return self.originate_external_call(found_num, request, params=params)
         else:
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
@@ -602,41 +604,50 @@ class Domain(models.Model):
         debug(self, "Originate external: %s" % pretty_xml(str(response)))
         return response
 
-    def originate_whatsapp_call(self, number, request, params={}):
-        """Originate a WhatsApp call using WhatsApp sender as Caller ID.
-        number: E.164 without prefix (e.g., +123...)
-        """
-        debug(self, "Outgoing WhatsApp call to %s" % number)
-        # Resolve caller's preferred WhatsApp sender
-        pbx_user = self.env['connect.user'].get_user_by_uri(request.get('Caller'))
-        sender = self.env['connect.whatsapp_sender'].get_default_sender(pbx_user)
-        caller_number = sender.number if sender else False
-        if not caller_number:
-            return "<Response><Say>You must configure a WhatsApp sender!</Say></Response>"
-        self.env['connect.twilio.whatsapp.permission']._require_grant(caller_number, number)
-        response = VoiceResponse()
-        api_url = self.env["connect.settings"].get_param("api_url")
-        edge = self.env['connect.settings'].get_param('twilio_edge')
-        status_url = urljoin(api_url, "twilio/webhook/callstatus#e={}".format(edge))
-        record_status_url = urljoin(api_url, "twilio/webhook/recordingstatus#e={}".format(edge))
-        call_duration_limit = int(self.env['connect.settings'].sudo().get_param('call_duration_limit'))
-        # Reuse recording preference from user's settings if available
-        record_calls = bool(getattr(pbx_user, 'record_calls', False))
-        if record_calls:
-            dial = Dial(
-                timeout=60,
-                callerId=f"whatsapp:{caller_number}",
-                timeLimit=call_duration_limit,
-                record="record-from-answer",
-                recordingStatusCallback=record_status_url,
-            )
-        else:
-            dial = Dial(timeout=60, callerId=f"whatsapp:{caller_number}", timeLimit=call_duration_limit)
-        dial.add_child(
-            'WhatsApp', number,
-            statusCallback=status_url,
-            statusCallbackEvent="initiated answered completed",
-        )
-        response.append(dial)
-        debug(self, "Originate WhatsApp: %s" % pretty_xml(str(response)))
-        return response
+    @api.model
+    def _whatsapp_sender(self, employee, number):
+        verified_callbacks(self.env)
+        if (not self.env['connect.settings'].sudo().get_param('twilio_browser_whatsapp')
+                or len(employee) != 1 or not employee.client_enabled or not employee.user.active
+                or not employee.username or not employee.domain):
+            raise ValidationError('WhatsApp calling is unavailable on this device.')
+        sender = self.env['connect.whatsapp_sender'].get_default_sender(employee)
+        if not sender:
+            raise ValidationError('Select an online WhatsApp sender.')
+        self.env['connect.twilio.whatsapp.permission']._require_grant(sender.number, number)
+        return sender
+
+    @api.model
+    def prepare_whatsapp_call(self, number):
+        """Refuse before Device.connect, then check again on the signed request."""
+        if not self.env.user.has_group('connect.group_user') and not self.env.user.has_group('connect.group_admin'):
+            raise ValidationError('Only Connect employees can use the web phone.')
+        sender = self._whatsapp_sender(self.env.user.connect_user, number)
+        target = 'whatsapp:' + number
+        return {'To': target, 'Called': target, 'ConnectWaSender': sender.number}
+
+    def originate_whatsapp_call(self, number, request, params=None):
+        denied = '<Response><Say>Check your browser, WhatsApp sender and calling permission.</Say></Response>'
+        caller = request.get('Caller') or request.get('From') or ''
+        # A SIP INVITE carries an endpoint-supplied From header. For a SIP
+        # phone, start the employee leg through authenticated click-to-call.
+        if (self.env.user != self.env.ref('connect.user_connect_webhook')
+                or not caller.startswith('client:') or request.get('From', caller) != caller
+                or request.get('forward_to') or request.get('SipDomainSid')
+                or request.get('To') != 'whatsapp:' + number):
+            return denied
+        try:
+            if request.get('AccountSid') != account_sid(self.env):
+                return denied
+            employee = self.env['connect.user'].sudo().get_user_by_uri(caller)
+            sender = self._whatsapp_sender(employee, number)
+            if (caller != 'client:' + employee.get_client_identity()
+                    or request.get('ConnectWaSender') != sender.number):
+                return denied
+            options = {'timeout': 60}
+            if employee.record_calls:
+                options.update(record='record-from-answer',
+                               recording_status_callback=callback_url(self.env, 'recordingstatus'))
+            return dial_whatsapp(self.env, sender, number, callback_url(self.env, 'callstatus'), **options)
+        except ValidationError:
+            return denied

@@ -11,6 +11,7 @@ from twilio.http.http_client import TwilioHttpClient
 
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
+from .whatsapp import dial_whatsapp
 
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,8 @@ class Settings(models.Model):
     twilio_verify_requests = fields.Boolean(
         default=True, string="Verify Twilio Requests"
     )
+    twilio_browser_whatsapp = fields.Boolean('WhatsApp calls from the dial pad',
+        help='Allow registered Twilio browser clients to call customers with active WhatsApp calling permission.')
     twilio_amd = fields.Selection([
         ('off', 'Off'), ('Enable', 'Identify who answered'),
         ('DetectMessageEnd', 'Detect the end of the greeting'),
@@ -326,23 +329,18 @@ class Settings(models.Model):
             twiml = exten.sudo().render(request={'Caller': callerId, 'Called': number})
         else:
             if whatsapp_call:
-                pbx_user = user.connect_user
-                sender = self.env['connect.whatsapp_sender'].get_default_sender(
-                    pbx_user
-                )
-                caller_number = sender.number if sender else False
-                if not caller_number:
-                    raise ValidationError(
-                        "You must configure a WhatsApp sender!"
-                    )
-                self.env['connect.twilio.whatsapp.permission']._require_grant(caller_number, number)
-                callerId = "whatsapp:{}".format(caller_number)
-                twiml = """<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-    <Dial callerId="{}">
-        <WhatsApp statusCallback="{}" statusCallbackEvent="ringing answered completed">{}</WhatsApp>
-    </Dial>
-</Response>""".format(callerId, status_url, number)
+                message_id = kwargs.get('twilio_message_id')
+                if message_id:
+                    if type(message_id) is not int or user != self.env.user:
+                        raise ValidationError('Call from your own WhatsApp message card.')
+                    message = self.env['connect.message'].browse(message_id).exists()
+                    if not message or message.from_number != number:
+                        raise ValidationError('The recipient does not match the WhatsApp message.')
+                    sender = message._twilio_reply_sender()
+                else:
+                    sender = self.env['connect.whatsapp_sender'].get_default_sender(user.connect_user)
+                twiml = dial_whatsapp(self.env, sender, number, status_url)
+                callerId = 'whatsapp:' + sender.number
             else:
                 default_number = self.env[
                     "connect.twilio.outgoing_callerid"

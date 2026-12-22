@@ -80,6 +80,7 @@
                         <page string="Messages" name="twilio_messages" groups="connect.group_admin">
                             <group>
                                 <group string="Sending">
+                                    <field name="twilio_browser_whatsapp"/>
                                     <field name="twilio_allow_uploads"/>
                                     <field name="twilio_message_service_sid" placeholder="MG…"/>
                                     <field name="twilio_allow_message_removal"/>

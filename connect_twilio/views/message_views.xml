@@ -17,6 +17,8 @@
                 <field name="twilio_feedback" invisible="not twilio_feedback"/>
                 <field name="twilio_checked" invisible="not twilio_checked"/>
                 <field name="twilio_content_sid" invisible="not twilio_content_sid"/>
+                <field name="twilio_wa_hidden" invisible="1"/>
+                <field name="twilio_parent_external_user_id" invisible="not twilio_parent_external_user_id"/>
                 <field name="twilio_external_user_id" invisible="not twilio_external_user_id"/>
                 <field name="twilio_call_permission" invisible="not twilio_call_permission"/>
             </xpath>
@@ -25,9 +27,15 @@
             </xpath>
             <xpath expr="//field[@name='from_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
+                <attribute name="invisible">account_sid and message_type == 'WhatsApp'</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
+                <attribute name="invisible">account_sid and message_type == 'WhatsApp'</attribute>
+            </xpath>
+            <xpath expr="//field[@name='to_number']" position="after">
+                <field name="from_number" readonly="1" invisible="not account_sid or message_type != 'WhatsApp'"/>
+                <field name="to_number" readonly="1" invisible="not account_sid or message_type != 'WhatsApp'"/>
             </xpath>
             <xpath expr="//field[@name='partner']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
@@ -71,6 +79,13 @@
                         invisible="not twilio_own_send or twilio_feedback != 'pending' or status not in ['sent', 'delivered', 'read'] or twilio_deleted"/>
                 <button name="action_twilio_reply" type="object" string="Reply via WhatsApp"
                         invisible="direction != 'incoming' or message_type != 'WhatsApp' or not account_sid"/>
+                <button name="action_twilio_request_contact" type="object" string="Request contact info"
+                        invisible="direction != 'incoming' or not twilio_wa_hidden"/>
+                <button name="action_twilio_request_permission" type="object" string="Request calling permission"
+                        invisible="direction != 'incoming' or not twilio_call_permission or twilio_call_permission == 'accepted'"/>
+                <button name="action_twilio_whatsapp_call" type="object" string="Call via WhatsApp"
+                        class="btn-primary" confirm="Call this customer via WhatsApp using the original business sender?"
+                        invisible="direction != 'incoming' or twilio_call_permission != 'accepted'"/>
             </xpath>
             <xpath expr="//sheet" position="inside">
                 <group invisible="not account_sid" groups="connect.group_admin" string="Twilio account">

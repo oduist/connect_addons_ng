@@ -33,3 +33,24 @@ Use the provider timestamp for the WhatsApp service window. Recovery
 cannot manufacture a voice grant. A Connect user must not be able to
 fabricate account ownership or change the document against which media
 access is checked by editing a ledger entry.
+
+## WhatsApp identity and voice routing
+
+Treat a business-scoped user ID (BSUID) as a messaging address. Accept
+regular and parent IDs. Resolve changes in address presentation only
+through a trusted inbound pairing for the same Twilio account and business
+sender, without searching by the digits of a BSUID. If identities conflict,
+leave the document unassigned. Keep replies addressed to the original
+incoming address. Keep voice permissions keyed by the exact phone pair.
+A hidden address can request contact details through the composer. It
+does not inherit permission to call a previously disclosed number.
+
+Twilio uses the same domain callback for customer calls to the business
+and browser calls to the customer. Dispatch a customer to a local
+destination. Only a verified employee browser can dial out directly.
+A SIP From header is supplied by the device, so ring the configured SIP
+device from an authenticated Odoo click-to-call instead. Both dial
+paths check the original business identity and the customer's exact E.164
+grant before ringing. The TwiML noun contains the E.164 number. Only its
+caller ID carries the WhatsApp prefix. Require a deliberate send for every
+contact or permission request, including from the message card.

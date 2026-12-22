@@ -73,6 +73,21 @@ The **WhatsApp composer** (`connect.whatsapp_composer`) sends a message through
 number**, optionally a **template**, and a **body**. Sent and received messages
 are posted to the partner's chatter and stored in the `connect.message` ledger.
 
+### WhatsApp identity and contact sharing
+
+Connect accepts phone numbers, [business-scoped and parent IDs](https://www.twilio.com/docs/whatsapp/key-concepts).
+A verified inbound message can associate a number and either ID for the
+same business sender and account. A conflict leaves the message for review.
+Replies go to the exact address on the message. Authentication templates
+and calls require a phone number.
+
+To offer a [contact sharing button](https://www.twilio.com/docs/content/twilio-call-to-action),
+open **request_contact_info** and select **Create in Twilio**. This publishes
+only the template. The agent reviews each request in the composer. With no
+published template the request is a text draft. Send contact and calling
+requests separately within the active 24-hour window. Neither can be scheduled.
+The contact request does not confer voice permission.
+
 ### WhatsApp voice calls
 
 Open an incoming message and use **Reply via WhatsApp** to retain its business
@@ -89,8 +104,20 @@ or until revoked for a permanent grant. A rejection blocks further calls.
 Permission granted before installation must be obtained again if it was
 never recorded here. Availability also depends on Twilio and the country.
 See [WhatsApp Business Calling](https://www.twilio.com/docs/voice/whatsapp-business-calling).
-Users place one with the **WhatsApp Call** action next to any phone number
-(see [Making and Receiving Calls](../Core/user/calls.md)).
+Use **Call via WhatsApp** on the incoming message to retain the sender.
+The **WhatsApp Call** action next to a phone number uses the employee's
+preferred or default sender (see [Making and Receiving Calls](../Core/user/calls.md)).
+
+For direct WebRTC calls, enable **WhatsApp calls from the dial pad** on the
+**Messages** tab of Twilio settings. Enable request verification, use a public
+HTTPS URL and set the registered browser user's voice application to the
+domain router. Reload the browser. The web phone checks permission before
+connecting. The signed domain request checks it again with the employee
+identity and same sender. For SIP devices start a call from the Odoo form.
+The [SIP From header](https://www.twilio.com/docs/voice/api/sip-twiml) alone
+cannot identify an employee. Keep WhatsApp destinations on browser or SIP
+endpoints. Avoid PSTN forwarding. Inbound WhatsApp calls bypass the
+conference option on the number.
 
 How the call is placed:
 
