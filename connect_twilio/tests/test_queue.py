@@ -26,6 +26,8 @@ class TestQueue(TwilioTestCommon):
             'name': 'Sales & Service', 'agents': [(6, 0, (self.alice | self.bob).ids)], 'record_calls': True})
         self.data = {'CallSid': 'CAcaller', 'QueueSid': 'QUtest', 'QueuePosition': '1',
                      'From': '+12025550129'}
+        self.client.queues.return_value.members.return_value.fetch.return_value = SimpleNamespace(
+            queue_sid='QUtest', call_sid='CAcaller', position=1, wait_time=2)
         self.client.calls.create.side_effect = [SimpleNamespace(sid='CAleg%s' % n) for n in range(10)]
         # TransactionCase does not commit. Run each reserved operation inline.
         self.startPatcher(patch.object(type(self.env['connect.twilio.queue.entry']), '_after_commit',

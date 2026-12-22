@@ -268,7 +268,8 @@ class TwiML(models.Model):
             ('connect.twilio.domain', 'application'), ('connect.user', 'application'),
             ('connect.twilio.number', 'twiml'), ('connect.whatsapp_sender', 'voice_application'),
             ('connect.twilio.queue', 'wait_app'), ('connect.twilio.queue', 'connect_app'),
-            ('connect.twilio.queue', 'disconnect_app'),
+            ('connect.twilio.queue', 'disconnect_app'), ('connect.twilio.queue', 'timeout_app'),
+            ('connect.twilio.queue', 'overflow_app'), ('connect.twilio.queue', 'exit_app'),
         ):
             if self.env[model].sudo().with_context(active_test=False).search_count([(field, '=', self.id)], limit=1):
                 raise UserError('This application is still used by %s.' % self.env[model]._description)

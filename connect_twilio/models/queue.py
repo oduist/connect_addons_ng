@@ -28,6 +28,12 @@ class Queue(models.Model):
     wait_app = fields.Many2one('connect.twilio.twiml', ondelete='restrict')
     connect_app = fields.Many2one('connect.twilio.twiml', ondelete='restrict')
     disconnect_app = fields.Many2one('connect.twilio.twiml', ondelete='restrict')
+    timeout_app = fields.Many2one('connect.twilio.twiml', ondelete='restrict', string='On wait timeout')
+    overflow_app = fields.Many2one('connect.twilio.twiml', ondelete='restrict', string='When full')
+    exit_app = fields.Many2one('connect.twilio.twiml', ondelete='restrict', string='On requested exit')
+    wait_limit = fields.Integer('Maximum wait (seconds)', default=0,
+        help='Zero means unlimited. Checked each time Twilio requests the wait instructions.')
+    exit_digit = fields.Char('Exit digit', help='Offer a keypad exit in the built-in waiting prompt.')
     record_calls = fields.Boolean()
     exten = fields.Many2one('connect.twilio.exten', readonly=True, copy=False)
     exten_number = fields.Char(related='exten.number')
@@ -40,9 +46,14 @@ class Queue(models.Model):
     else:
         _sql_constraints = [('name_unique', 'UNIQUE(name)', 'Use a distinct Twilio queue name.')]
 
-    @api.constrains('ring_timeout', 'name')
+    @api.constrains('ring_timeout', 'name', 'wait_limit', 'exit_digit', 'wait_app')
     def _check_queue(self):
         for queue in self:
+            if queue.wait_limit < 0:
+                raise ValidationError('The maximum wait cannot be negative.')
+            if queue.exit_digit and (len(queue.exit_digit) != 1 or queue.exit_digit not in '0123456789'
+                                     or queue.wait_app):
+                raise ValidationError('Use one digit from 0 to 9 with the built-in waiting prompt.')
             if not 5 <= queue.ring_timeout <= 60:
                 raise ValidationError('The ring timeout must be between 5 and 60 seconds.')
             if not queue.name.strip() or len(queue.name) > 64:
@@ -54,8 +65,8 @@ class Queue(models.Model):
 
     def _get_urls(self):
         for queue in self:
-            queue.action_url = queue._url('on_action')
-            queue.wait_url = queue._url('render_wait_app')
+            queue.action_url = queue._url('on_action') if queue.id else False
+            queue.wait_url = queue._url('render_wait_app') if queue.id else False
 
     def create_extension(self):
         self.ensure_one()
@@ -64,6 +75,8 @@ class Queue(models.Model):
 
     def render(self, request=None, params=None):
         self.ensure_one()
+        if not self._queue_matches({}):
+            return HANGUP
         response = VoiceResponse()
         response.enqueue(self.name, action=self.action_url, wait_url=self.wait_url)
         response.hangup()
@@ -78,6 +91,7 @@ class Queue(models.Model):
     def _entry(self, data):
         """One queue visit per call. The action can arrive without a wait."""
         self.ensure_one()
+        self._observe_queue(data)
         entries = self.env['connect.twilio.queue.entry']
         entry = entries.search([('queue_id', '=', self.id), ('caller_sid', '=', data['CallSid'])], limit=1)
         if not entry:
@@ -95,24 +109,31 @@ class Queue(models.Model):
                   self.env.uid, self.env.uid))
             entry = entries.browse(self.env.cr.fetchone()[0])
             self.invalidate_recordset(['entry_ids'])
-        if data.get('QueueSid') and self.sid != data['QueueSid']:
-            self.sid = data['QueueSid']
         return entry
 
     def _wait(self, data):
         entry = self._entry(data)
-        if entry.completed_at:
+        if entry.completed_at or entry.connected_at:
             return HANGUP
         position = int(data.get('QueuePosition') or 0)
-        if entry.position != position:
-            entry.position = position
-        if position == 1 and not entry.connected_at:
+        elapsed = entry._elapsed(data)
+        if entry.position != position or elapsed != entry.wait_seconds:
+            entry.write({'position': position, 'wait_seconds': elapsed})
+        if entry.exit_reason or (self.wait_limit and elapsed >= self.wait_limit):
+            return entry._leave('timeout')
+        if position == 1 and self.sid:
             entry._schedule_round()
         if self.wait_app:
             return self.wait_app.render(data)
         response = VoiceResponse()
-        response.say('Thank you for waiting. Please stay on the line.')
-        response.pause(length=8)
+        pause = min(8, self.wait_limit - elapsed) if self.wait_limit else 8
+        if self.exit_digit:
+            gather = response.gather(num_digits=1, input='dtmf', timeout=pause,
+                action=self._url('digit/%s' % entry.id), method='POST')
+            gather.say('Thank you for waiting. To leave this queue, press %s.' % self.exit_digit)
+        else:
+            response.say('Thank you for waiting. Please stay on the line.')
+            response.pause(length=pause)
         return response.to_xml()
 
     def _finish(self, data):
@@ -120,9 +141,17 @@ class Queue(models.Model):
         if not entry.completed_at:
             entry.write({'result': data.get('QueueResult') or 'unknown',
                          'completed_at': fields.Datetime.now(),
-                         'wait_seconds': int(data.get('QueueTime') or 0)})
+                         'wait_seconds': max(entry.wait_seconds, int(data.get('QueueTime') or 0))})
             entry._cancel_pending()
-        return self.disconnect_app.render(data) if self.disconnect_app else HANGUP
+        app = self.disconnect_app
+        if entry.result == 'queue-full':
+            app = self.overflow_app or app
+        elif entry.result == 'leave':
+            app = (self.timeout_app if entry.exit_reason == 'timeout' else self.exit_app) or app
+        elif entry.result == 'redirected' and entry.exit_reason == 'admin':
+            # Twilio requests the separate redirect URL to continue the call.
+            return '<Response/>'
+        return app.render(data) if app else HANGUP
 
 
 class QueueEntry(models.Model):
@@ -147,6 +176,35 @@ class QueueEntry(models.Model):
     completed_at = fields.Datetime()
     wait_seconds = fields.Integer()
     result = fields.Char()
+    exit_reason = fields.Selection([('digit', 'Keypad'), ('timeout', 'Wait timeout'),
+                                    ('admin', 'Administrator')], readonly=True, copy=False)
+    exit_requested_at = fields.Datetime(readonly=True, copy=False)
+
+    def _elapsed(self, data):
+        if data.get('QueueTime') not in (False, None, ''):
+            return max(self.wait_seconds, int(data['QueueTime']))
+        return max(self.wait_seconds, int((fields.Datetime.now() - self.entered_at).total_seconds()))
+
+    def _leave(self, reason):
+        if self.completed_at or self.connected_at:
+            return HANGUP
+        if not self.exit_reason:
+            self.write({'exit_reason': reason, 'exit_requested_at': fields.Datetime.now()})
+            self._cancel_pending()
+        response = VoiceResponse()
+        response.leave()
+        return response.to_xml()
+
+    def _digit(self, data):
+        if self.caller_sid != data['CallSid'] or self.completed_at or self.connected_at:
+            return HANGUP
+        queue = self.queue_id
+        if queue.wait_limit and self._elapsed(data) >= queue.wait_limit:
+            return self._leave('timeout')
+        if queue.exit_digit and data.get('Digits') == queue.exit_digit:
+            return self._leave('digit')
+        # Empty TwiML hands control back to the repeated waitUrl.
+        return '<Response/>'
 
     if release.version_info[0] >= 19:
         _visit_unique = models.Constraint('UNIQUE(queue_id, caller_sid)', 'Duplicate queue entry.')
@@ -216,7 +274,8 @@ class QueueEntry(models.Model):
         leg = self.env['connect.channel'].browse(leg_id).exists()
         if not leg or leg.sid or leg.twilio_queue_entry_id != self:
             return
-        if self.completed_at or self.reserved_sid or self.position != 1 or self.dispatch_error == 'unknown':
+        if (self.completed_at or self.reserved_sid or self.position != 1 or self.exit_reason
+                or self.dispatch_error == 'unknown' or not self.queue_id._queue_matches({})):
             leg.status = 'canceled'
             return
         queue = self.queue_id
@@ -274,6 +333,7 @@ class QueueEntry(models.Model):
             leg = self.channel_ids.filtered(lambda c: c.sid == sid)
         if (not leg or leg.twilio_queue_entry_id != self or (leg.sid and leg.sid != sid)
                 or leg.status in CALL_END_STATUSES or self.completed_at or self.connected_at
+                or self.exit_reason or not self.queue_id._queue_matches({})
                 or (self.reserved_sid and self.reserved_sid != sid)):
             return HANGUP
         if not leg.sid:
@@ -284,7 +344,12 @@ class QueueEntry(models.Model):
         # callback. Do not send it to the next caller in the FIFO.
         try:
             client = self.env['connect.settings'].get_client()
-            client.queues(self.queue_id.sid).members(self.caller_sid).fetch()
+            member = client.queues(self.queue_id.sid).members(self.caller_sid).fetch()
+            if (member.queue_sid != self.queue_id.sid or member.call_sid != self.caller_sid
+                    or member.position != 1):
+                return HANGUP
+            if self.queue_id.wait_limit and member.wait_time >= self.queue_id.wait_limit:
+                return HANGUP
         except Exception:
             _logger.warning('Cannot confirm queue membership for entry %s', self.id)
             return HANGUP
@@ -302,7 +367,8 @@ class QueueEntry(models.Model):
 
     def _bridge(self, data):
         sid = data.get('DequeingCallSid')
-        if not sid or sid != self.reserved_sid or data['CallSid'] != self.caller_sid or self.completed_at:
+        if (not sid or sid != self.reserved_sid or data['CallSid'] != self.caller_sid
+                or self.completed_at or self.exit_reason):
             return HANGUP
         if not self.connected_at:
             leg = self.channel_ids.filtered(lambda c: c.sid == sid)
@@ -310,7 +376,7 @@ class QueueEntry(models.Model):
                 return HANGUP
             self.write({'assigned_agent_id': leg.called_pbx_user.id,
                         'connected_at': fields.Datetime.now(),
-                        'wait_seconds': int(data.get('QueueTime') or 0)})
+                        'wait_seconds': max(self.wait_seconds, int(data.get('QueueTime') or 0))})
             if leg.status not in CALL_END_STATUSES:
                 leg.status = 'in-progress'
                 if leg.call:
@@ -326,6 +392,8 @@ class QueueEntry(models.Model):
             self._after_commit(QueueEntry._cancel_legs, pending)
 
     def _cancel_legs(self, sids):
+        if not self.queue_id._queue_matches({}):
+            return
         client = self.env['connect.settings'].get_client()
         for sid in sids:
             try:

@@ -77,6 +77,24 @@
                             </group>
                             <field name="twilio_app_inventory" nolabel="1" invisible="not twilio_app_inventory"/>
                         </page>
+                        <page string="Call queues" name="twilio_queues" groups="connect.group_admin">
+                            <group>
+                                <group string="Remote access">
+                                    <field name="twilio_queue_management"/>
+                                    <div colspan="2" class="text-muted">
+                                        Changes to Twilio and caller redirects require a separate action on the queue.
+                                    </div>
+                                </group>
+                                <group string="Discovery">
+                                    <button name="action_twilio_list_queues" type="object" string="List Queues"
+                                            class="btn-secondary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        Copy the queue name and SID into a local call queue to link it.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_queue_inventory" nolabel="1" invisible="not twilio_queue_inventory"/>
+                        </page>
                         <page string="Voice tools" name="twilio_voice_tools" groups="connect.group_admin">
                             <group>
                                 <group string="Browser phones">

@@ -44,6 +44,50 @@ arrives after the parties disconnect. If **Dispatch error** stays **unknown**,
 check the Twilio call log before taking further action. Connect will not
 repeat an unconfirmed paid request for that queue visit.
 
+### Wait limits and caller exits
+
+**Maximum wait** is separate from the time an agent's phone rings. Zero
+keeps the existing unlimited wait. Twilio sends the elapsed queue time
+when it requests wait instructions. At the limit Connect returns
+`<Leave>`. A long custom wait track delays this check until the next
+request. Use short prompts when timing matters.
+
+Set **Exit digit** to one digit from 0 to 9 to offer the caller a keypad
+exit during the built-in prompt. Use either this option or a custom wait
+application. Choose local TwiML apps for **On wait timeout**, **When full**
+and **On requested exit**. For example, route overflow to voicemail.
+The **Other exits** app is the fallback. Without an appropriate app,
+the call ends. Test each route with a dedicated caller first.
+
+### Inspect or manage a Twilio queue
+
+1. Open **Twilio → Settings → Call queues → List Queues**. The first 200
+   entries show the SID, name and current size against capacity.
+2. On the local queue use the exact same name. Under **Twilio**, enter
+   the SID and use **Link Queue**. A first signed wait can also establish
+   this link. **Refresh** checks the name, account and capacity.
+   **Check Members** lists up to 200 waiting calls with positions, call
+   identifiers and wait times. It does not import unrelated calls into
+   the operator journal.
+3. For deliberate remote changes, enable **Manage remote queues** under
+   settings. **Create on Twilio** provisions a new name. With an existing
+   link, enter a new name or capacity and use **Apply Changes**. Use
+   1–5000 for capacity, or zero to keep the current value. Rename only
+   an empty queue. Verify all external routes after a rename.
+4. To redirect a waiting caller, first configure **On requested exit**.
+   Open their history row and click **Check Caller**, then **Send to Exit
+   App**. The action targets that exact caller. If the network result is
+   uncertain the next wait instruction also lets the caller leave. The
+   journal records the requested exit and the confirmed result separately.
+5. **Detach Queue** keeps the remote queue. Enqueue still routes by name.
+   Before **Delete from Twilio**, remove number and extension routes,
+   check external integrations and wait for all calls to end. Deletion
+   is permanent. Both actions keep local history.
+
+See [Queues](https://www.twilio.com/docs/voice/api/queue-resource),
+[Members](https://www.twilio.com/docs/voice/api/member-resource) and
+[Enqueue](https://www.twilio.com/docs/voice/twiml/enqueue).
+
 ## Extensions
 
 Manage internal extension routing under **Connect ▸ Twilio ▸ Extensions**

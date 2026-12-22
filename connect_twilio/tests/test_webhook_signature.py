@@ -97,6 +97,29 @@ class TestWebhookSignature(HttpCase):
         grants = self.env['connect.twilio.whatsapp.permission']
         self.assertEqual(grants._state('ACtest', '+12025550128', '+12025550129'), 'accepted')
 
+    def test_signed_queue_digit_and_wrong_binding(self):
+        self.env['connect.settings'].sudo().set_param('account_sid', 'ACtest')
+        queue = self.env['connect.twilio.queue'].create({'name': 'Digit queue', 'exit_digit': '0'})
+
+        def post(path, **values):
+            url = self.base_url() + '/twilio/webhook/queue/%s/%s' % (queue.id, path)
+            data = dict(PAYLOAD, AccountSid='ACtest', QueuePosition='2', QueueSid='QUfirst')
+            data.update(values)
+            signature = RequestValidator(AUTH_TOKEN).compute_signature(url.replace('http:', 'https:'), data)
+            return self.url_open(url, data=data, headers={'X-Twilio-Signature': signature})
+
+        self.assertIn('Gather', post('render_wait_app').text)
+        self.assertEqual(post('render_wait_app', QueueSid='QUother').status_code, 403)
+        entry = self.env['connect.twilio.queue.entry'].search([('queue_id', '=', queue.id)])
+        path = 'digit/%s' % entry.id
+        self.assertIn('Hangup', post(path, Digits='0', CallSid='CAother').text)
+        self.assertIn('Leave', post(path, Digits='0').text)
+        self.assertEqual(post('redirect/%s' % entry.id, AccountSid='ACother').status_code, 403)
+        self.assertEqual(post('unsupported/%s' % entry.id).status_code, 404)
+        self.assertEqual(post('on_action', QueueResult='leave').status_code, 200)
+        entry.invalidate_recordset()
+        self.assertEqual((entry.exit_reason, entry.result), ('digit', 'leave'))
+
     def test_signed_voice_callbacks(self):
         settings = self.env['connect.settings'].sudo()
         settings.set_param('account_sid', 'ACtest')

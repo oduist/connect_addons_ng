@@ -36,6 +36,8 @@ All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`
 | `POST /twilio/webhook/queue/<id>/leg_status/<channel>` | Apply agent leg events to the reserved channel in sequence. |
 | `POST /twilio/webhook/queue/<id>/answer/<channel>` | Check queue membership and reserve a single answering agent. |
 | `POST /twilio/webhook/queue/<id>/bridge/<entry>` | Identify both parties before the bridge. |
+| `POST /twilio/webhook/queue/<id>/digit/<entry>` | Accept a single exit digit from this caller. |
+| `POST /twilio/webhook/queue/<id>/redirect/<entry>` | Run the selected exit app after an administrator requested a dequeue for this caller. |
 | `POST /twilio/webhook/queue/<id>/on_action` | Queue exit result. |
 
 Queue callbacks require a matching account and valid signature even in

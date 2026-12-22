@@ -35,3 +35,13 @@ During a browser call, a Connect administrator can send you a short note.
 Select **Acknowledge** to let them know you saw it. The customer cannot
 hear or see the note. A new note replaces the previous one. The notice
 closes when the call ends. Closing it manually leaves it unacknowledged.
+
+## Follow a waiting caller
+
+Open **Twilio → Call Queues** and select one of your assigned queues.
+In **Queue history**, open a caller to see their position, waiting time,
+attempts and connected agent. **Exit reason** shows a keypad request,
+a wait timeout or an administrator's redirect. **Result** is the final
+outcome from Twilio. A blank result means the final event has not arrived.
+A full queue can produce a result without any ringing attempts.
+Operators have read-only access to the queues they belong to and their journals.

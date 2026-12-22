@@ -20,6 +20,7 @@ from . import test_s3_recording
 from . import test_shared_defaults
 from . import test_sms_composer
 from . import test_queue
+from . import test_queue_api
 from . import test_message_events
 from . import test_voice_control
 from . import test_voice_routing

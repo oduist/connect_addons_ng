@@ -273,6 +273,23 @@ read-only member access via agents.user and queue_id.agents.user.
 The entry form exposes caller and routing details to queue members.
 The reverse channel_ids field shares the admin restriction of its inverse.
 
+V2 extends the same two models. A signed queue SID is pinned to
+`twilio_queue_account`. `wait_limit` is measured in seconds on wait
+callbacks. `exit_digit` enables `digit/<entry_id>` on the built-in Gather.
+`exit_reason` and `exit_requested_at` record the request separately from
+the final provider result. Choose `timeout_app` for elapsed wait,
+`overflow_app` for queue-full and `exit_app` for the digit or an admin
+redirect. The original disconnect app is the fallback.
+
+`queue_api.py` adds administrator-only queue listing, exact SID/name
+binding, snapshots and membership inspection. `twilio_queue_management`
+defaults off and gates creating, updating, deleting and redirecting.
+Check local routes and both local and remote occupancy before deletion.
+An explicit redirect commits the request first and posts the caller SID
+to Members. `redirect/<entry_id>` requires the same caller and a pending
+or confirmed administrator exit. The next wait can also leave safely.
+A subsequent answer requires a confirmed first position and no exit.
+
 ### 5. recording.py - `_inherit = 'connect.recording'`
 
 Twilio webhook/API adapter for the core recording ledger. **Adds no fields** —

@@ -1,5 +1,12 @@
 # -*- coding: utf-8 -*-
+import json
+
 from odoo.tests import TransactionCase, new_test_user
+from twilio.http.response import Response
+
+
+def response(payload=None, status=200):
+    return Response(status, json.dumps(payload) if payload is not None else '', {})
 
 
 class TwilioTestCommon(TransactionCase):

@@ -225,6 +225,8 @@ class ConnectTwilioController(Controller):
             env.ref('connect.user_connect_webhook')).sudo().browse(queue_id).exists()
         if not queue:
             return request.not_found()
+        if not queue._queue_matches(data):
+            return request.make_response('Forbidden', status=403)
         if action == 'render_wait_app' and not entry_id:
             result = queue._wait(data)
         elif action == 'on_action' and not entry_id:
@@ -238,11 +240,16 @@ class ConnectTwilioController(Controller):
                 entry._leg_status(leg, data)
                 return 'OK'
             result = entry._answer(data, leg)
-        elif entry_id and action == 'bridge':
+        elif entry_id and action in ('bridge', 'digit', 'redirect'):
             entry = queue.env['connect.twilio.queue.entry'].browse(entry_id).exists()
             if not entry or entry.queue_id != queue:
                 return request.not_found()
-            result = entry._bridge(data)
+            if action == 'digit':
+                result = entry._digit(data)
+            elif action == 'redirect':
+                result = entry._redirect(data)
+            else:
+                result = entry._bridge(data)
         else:
             return request.not_found()
         return request.make_response(str(result), headers=[('Content-Type', 'text/xml')])
