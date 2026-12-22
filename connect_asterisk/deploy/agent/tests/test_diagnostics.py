@@ -85,6 +85,7 @@ def test_call_application_trace_contains_only_the_step_type():
     for action in ['SayDigits', 'Wait', 'MusicOnHold', 'ReadExten']:
         data = technical_event(dict(Event='Newexten', Application=action, Context='pbx',
                                     AppData='SECRET', Priority='3', Extension='SECRET'))
+        assert data.pop('EventTime') > 0
         assert data == dict(Event='Newexten', Application=action, Context='pbx', Priority='3')
 
 
