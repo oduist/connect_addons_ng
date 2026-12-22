@@ -4,14 +4,12 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.5.0
+- **Version:** 19.0.2.5.2
 - **Depends:** `connect`
 - **Python deps:** `twilio`; optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
 - **Application:** False
-- **License:** Other proprietary
-- **post_init_hook:** stamps the module install date and refreshes the Oduist
-  license status (`update_license_status`)
+- **License:** Business Source License 1.1
 - **Migrations:** `migrations/19.0.2.0.1/post-migration.py` — drops the obsolete
   `is_default` column from `connect_twilio_number` (outbound defaults are owned
   by `connect.twilio.outgoing_callerid`);
@@ -40,6 +38,12 @@ models** as independent `connect.twilio.*` models: `connect.twilio.exten`,
 The exten dst-Reference mechanics, the callflow language list and the E.164
 caller-ID constraint are deliberate copies of the FreeSWITCH counterparts —
 **no shared mixin**; fixes must be applied in both modules (ADR-031).
+
+On install or upgrade, the `connect.user` initializer mirrors the two
+priorities, ring timeouts and edge as SQL defaults. The settings initializer
+does the same for region, edge and S3 region. Both call their parent and
+use the core helper for partial registries. No device activation or
+credential is derived from these defaults.
 
 This module handles: Twilio REST API client, webhook handlers for calls/messages/recordings,
 TwiML generation, SIP domain management, WhatsApp integration, Twilio Voice SDK (frontend),
@@ -162,8 +166,8 @@ Extends core message with Twilio message handling - implements the abstract `sen
 | `receive()` | Twilio webhook: process incoming SMS/WhatsApp messages. Runs as the webhook user, so the `connect.twilio.message_configuration` lookup is `sudo()`d — that model is admin-only by design, and reading it unprivileged raised an `AccessError` the handler's own `except` swallowed, silently discarding the message while still answering 200 (so Twilio never retried) |
 | `send()` | **Implements abstract:** Send message via Twilio API. Dispatch guard: when `connect.settings._get_message_provider()` is not `'twilio'`, falls through to `super()` (co-installation with other messaging providers, e.g. `connect_bird`). |
 | `client_send()` | Low-level: `client.messages.create()` wrapper |
-| `action_retry()` | Re-send `failed` messages through `send()` (same recipient/body/target, original `from_number` as caller ID); non-`failed` records are skipped |
-| `_compute_direction()` | Override: check against Twilio-owned numbers to determine direction |
+| `action_retry()` | Delegate unless Twilio is selected. Run all receipt checks before retrying failed rows with the original caller ID. Account or service identifiers prevent a retry through another participating provider. |
+| `_owned_message_addresses()` | Add Twilio numbers and WhatsApp senders to the common direction fallback. |
 
 ---
 
@@ -489,7 +493,7 @@ Incoming-message routing, formerly core `connect.message_configuration`:
 (`res.partner`), `default_values` (Text holding a **Python dict literal**,
 validated by a constraint via `ast.literal_eval` — not JSON). The CRM
 extension of this model lives in the auto-installed bridge module
-`connect_crm_twilio` (depends on `connect_crm` + `connect_twilio`).
+`connect_twilio_crm` (depends on `connect_crm` + `connect_twilio`).
 
 ---
 
@@ -667,14 +671,15 @@ twice and no URL carrying one can validate (ADR-059).
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `outgoing_callerid` | Selection | List of available outgoing numbers (raw SQL over the `connect_twilio_number` table) |
+| `outgoing_callerid` | Selection | Readable numbers for the current messaging provider, checked again before sending |
+| `twilio_can_send_sms` | Boolean | Computed per user to show the labeled From group only for the chosen transport |
 
 **Methods:**
 
 | Method | Description |
 |--------|-------------|
 | `_list_all_numbers()` | Return available outgoing numbers for selection |
-| `_action_send_sms()` | Override: send SMS via `connect.message.send()` (Twilio implementation) |
+| `_action_send_sms()` | Delegate unless Twilio is selected. Format the visible single-recipient number with the source record's country. Reject a cleared destination. |
 
 ### whatsapp_composer.py - `connect.whatsapp_composer` (TransientModel)
 
@@ -826,10 +831,13 @@ The phone widget uses the Twilio Voice JavaScript SDK (`@twilio/voice-sdk`) to:
 
 #### Panel layout
 
-The panel is laid out at 380×700 and stays on **one light ground** throughout,
-idle or on a call. A single getter, `Phone.screen`, picks exactly one body
-screen; `Phone.isCallScreen` says whether a call is live, which is what hides
-the tab bar — during a call there is nowhere else to go.
+The Twilio panel uses the Telnyx phone dimensions and visual hierarchy
+with provider-specific templates, SVG icons and theme variables. The header
+shows registration, extension or call status. The selected tab is underlined
+below it. `Phone.screen` selects the body and `Phone.isCallScreen` hides the
+tabs during calls. The idle keypad places the ringer toggle next to Call.
+With digits entered, SMS and WhatsApp flank Call. `showDialActions` keeps
+the same controls below numeric search results and hides them for name searches.
 
 | `screen` | Tab bar | Shown when |
 |----------|---------|------------|
@@ -875,46 +883,16 @@ the lookup that resolves the caller by number.
 the `connect.user` id, which would have opened an unrelated contact had
 anything followed it.
 
-A live call is told apart by the header text, the timer and the green dot, not
-by inverting the panel. `--csp-raised` (`#F0EDF3`) is the surface the call
-controls, the on-air strip and the quiet buttons sit on.
-
 #### Size and position
 
-The panel is **drawn at 380×700 and shown at nine tenths of it**, through
-`zoom: var(--csp-zoom)` on `.o_connect_softphone`. Scaling the whole thing
-keeps every proportion — type, icons, spacing, the keypad lattice — in step,
-and leaves one number to tune rather than two hundred lengths to keep aligned
-by hand. The type ramp is set a size or so larger to pay the zoom back, so the
-panel loses a tenth of its footprint on screen while a row name still reads at
-about 14px.
+The panel measures 356 × 548 CSS pixels, capped at the viewport width
+and dynamic viewport height. The keypad rows share the space between the
+dial field and the action bar. Caller details scroll independently above
+the controls when space is limited.
 
-Two calculations live in a different coordinate space because of it, and both
-divide the zoom back out:
-
-- `max-height` is `calc((100vh - 48px) / var(--csp-zoom))`. `vh` is **not**
-  rescaled inside a zoomed element — it stays the real viewport height,
-  measured in the panel's own coordinates — so the plain clamp left the panel a
-  tenth shorter than the space it had.
-- `_moveTo()` writes `left`/`top` divided by the computed zoom, because those
-  resolve in the panel's coordinates and are scaled afterwards. Without it the
-  panel lands short of the pointer, by more the further it is dragged.
-
-**The panel is kept inside the window.** `_clampToViewport()` measures the
-panel (`getBoundingClientRect()`) instead of assuming a size: it is positioned
-only from its top-left, and its height follows the window through `max-height`,
-so both far edges have to be worked out at the time. The constants this
-replaced described a 300×520 panel that has not existed since the redesign,
-which is why the phone could be dragged 80px past the right edge and 180px past
-the bottom one. The same clamp runs from three places — the drag, a `resize`
-listener, and `onPatched` when the panel is shown again, since a hidden panel
-is `display: none`, measures zero and cannot be clamped while it is away.
-
-A panel that has never been dragged has no `left`/`top` of its own and is left
-alone: it is parked on `bottom: 0`, which no resize can push off screen.
-
-The other providers' phones keep the older 300×520 chrome, where those same
-constants still describe the panel, so the drag code there is untouched.
+`_moveTo()` uses viewport coordinates directly. `_clampToViewport()` measures
+the visible panel during dragging, resize and redisplay. The default position
+is anchored to the bottom of the viewport.
 
 #### Recent list
 
@@ -1021,21 +999,9 @@ The `web.assets_backend` globs end with
 `components/phone/*/*` glob sweeps the dark override into the light bundle and
 darkens the panel for everyone.
 
-Nearly all of the theme is a token remap, because screens read
-`--csp-bg` / `--csp-fg` / `--csp-muted` / `--csp-line` and never a raw colour.
-Two tokens exist purely to survive the inversion:
-
-- `--csp-stop-ink` — the stop red **as text**, which must lift on a dark ground
-  for contrast, while `--csp-stop` stays solid because it also fills the End
-  call and Decline buttons and a lifted red there reads as washed out.
-- `--csp-elevated` — a surface that sits *above* the panel (the dial bar's
-  SMS/WhatsApp buttons), as opposed to `--csp-raised`, which sits just off it.
-
-`.o_csp_ctrl_active` is `background: var(--csp-fg); color: var(--csp-bg)`, so
-"active means inverted" holds on either ground with no dark counterpart.
-
-Colour discipline: green appears at most once per screen and only ever means
-"a call can start or is running"; red only ever ends something.
+Dark mode remaps the panel, keys, text and accent colours. Call and
+Answer keep their dark green background with white text in both themes.
+Decline and End call use solid red. Active controls use the theme accent.
 
 **Avatars fall back to a coloured initial, never to an image file.** The path
 every module points at, `/connect/static/src/images/default_contact.jpg`, does

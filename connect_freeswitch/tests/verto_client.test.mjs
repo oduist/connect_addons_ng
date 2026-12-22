@@ -25,6 +25,19 @@ test("cancel while microphone permission is pending releases the late stream", a
     assert.deepEqual(client.sent, []);
 });
 
+test("decline sends the rejection cause alongside dialogParams only before answer", async () => {
+    for (const state of ["incoming", "active"]) {
+        const client = phone();
+        client.currentCall = { callId: "in" };
+        client._setCallState(state);
+        await client.hangup();
+        const { method, params } = client.sent[0];
+        assert.equal(method, "verto.bye");
+        assert.deepEqual(params.dialogParams, { callID: "in" });
+        assert.equal(params.cause, state === "incoming" ? "CALL_REJECTED" : undefined);
+    }
+});
+
 test("declining a second call and receiving its BYE preserves the active call", async () => {
     const client = phone();
     client.currentCall = { callId: "first" };
@@ -32,6 +45,7 @@ test("declining a second call and receiving its BYE preserves the active call", 
     await client._handleInvite({ callID: "second" });
     assert.equal(client.sent[0].method, "verto.bye");
     assert.equal(client.sent[0].params.dialogParams.callID, "second");
+    assert.equal(client.sent[0].params.cause, "USER_BUSY");
     client._handleEvent({ method: "verto.bye", params: { callID: "second" } });
     assert.equal(client.getCallId(), "first");
     assert.equal(client.callState, "active");

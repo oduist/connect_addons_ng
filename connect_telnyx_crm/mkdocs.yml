@@ -1,0 +1,6 @@
+site_name: CRM Telnyx Bridge
+nav:
+  - User Guide:
+      - Review a caller's request: user/intake.md
+  - Admin Guide:
+      - Configure CRM intake: admin/setup.md

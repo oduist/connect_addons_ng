@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.OrderComments">
+        <section class="o_telnyx_comments p-3 overflow-auto" style="max-height: 75vh">
+            <t t-set="thread" t-value="state.thread"/>
+            <header class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <h3 class="h5 mb-0 text-break" t-if="thread" t-out="thread.reference"/>
+                <button class="btn btn-secondary ms-auto" t-on-click="() => this.reload()" t-att-disabled="state.busy">
+                    <i class="fa fa-refresh me-1"/>Refresh
+                </button>
+            </header>
+            <div t-if="state.notice" role="status" class="alert alert-success" t-out="state.notice"/>
+            <div t-if="state.error and !(thread and thread.pending)" role="alert" class="alert alert-warning" t-out="state.error"/>
+            <t t-if="thread">
+                <div t-if="thread.pending" role="alert" class="alert alert-warning">
+                    <p class="mb-1">Delivery is uncertain. Odoo will not resend this reply. Check it in Mission Control before starting another.</p>
+                    <button t-if="thread.can_review" class="btn btn-secondary" t-on-click="acknowledge" t-att-disabled="state.busy">
+                        Confirm manual review
+                    </button>
+                    <span t-else="">Refresh after one minute to confirm your review.</span>
+                </div>
+                <p t-if="!thread.rows.length" class="text-muted">No comments from Telnyx or your account yet.</p>
+                <article t-foreach="thread.rows" t-as="row" t-key="row.id" class="p-3 mb-2 border rounded"
+                         t-att-class="{'bg-light': row.carrier}">
+                    <div class="d-flex flex-wrap justify-content-between gap-2 mb-1">
+                        <strong t-if="row.carrier">Telnyx Number Operations</strong>
+                        <strong t-else="">Your Telnyx account</strong>
+                        <small class="text-muted" t-out="row.time"/>
+                    </div>
+                    <div class="text-break" style="white-space: pre-wrap" t-esc="row.body"/>
+                </article>
+                <div t-if="thread.signature" class="mt-3">
+                    <label class="fw-bold" for="tnx_order_reply">Reply to Telnyx</label>
+                    <textarea id="tnx_order_reply" class="form-control my-2" t-model="state.body" rows="3"
+                              maxlength="500" t-att-disabled="state.busy"
+                              placeholder="Leave out personal details and document contents."/>
+                    <div class="d-flex gap-2 align-items-center flex-wrap">
+                        <button class="btn btn-primary" t-on-click="reply"
+                                t-att-disabled="state.busy || !state.body.trim()">Review reply</button>
+                        <span class="text-muted"><t t-out="state.body.length"/> / 500</span>
+                    </div>
+                </div>
+                <p class="text-muted" t-elif="!thread.pending">Replies require an open request and enabled number operations.</p>
+                <p class="small text-muted mt-2 mb-0">Messages are read from Telnyx. Local notes on the History tab stay in Odoo.</p>
+            </t>
+            <a class="d-inline-block mt-3" href="https://portal.telnyx.com/" target="_blank" rel="noopener noreferrer">
+                Open Mission Control <i class="fa fa-external-link"/>
+            </a>
+        </section>
+    </t>
+</templates>

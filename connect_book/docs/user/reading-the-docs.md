@@ -6,37 +6,44 @@ modules that are actually installed on your database — so what you read always
 matches what you run. There is nothing to install separately and nothing to
 keep in sync by hand.
 
-## Opening a book
+## Choose a module
 
-Everything sits under the **Connect** top menu, in the **Documentation**
-section. The whole **Connect** menu is reserved for people who have a Connect
-role, so if you cannot see it at all, ask your administrator to give you one.
+Open **Connect → Documentation**. Connect Alchemy shows one tile per
+module family with a guide you can read. Open **Integrations** in the preview
+to jump to an installed extension. The tile counts the main module only.
+Choose a category to filter the
+table. Hover or focus a tile to see the module description, local code and
+file counts, and related modules. Select **+5** on a tile with five integrations
+to browse them directly. On a phone, use the count or the information button.
 
-- **Connect ▸ Documentation ▸ User Guide** — the everyday guides, for everyone
-  who can open Connect. The page you are reading now is one of them.
-- **Connect ▸ Documentation ▸ Admin Guide** — setup and configuration, for
-  Connect administrators only. The menu is hidden if you are not one.
+Select a tile to open its guide. Use the grid button beside the module
+selector to return to the table. **Continue reading** reopens the last
+page you visited in this database. A shared article link opens directly.
 
-## Finding your way around
+Expand **User Guide** for everyday tasks. Connect administrators can also
+expand **Admin Guide** for setup and troubleshooting.
 
-The window has two panes.
+Select a page on the left. **On this page** lists its headings and highlights
+your current section as you scroll. Choose a heading to jump there, then
+copy the browser URL to share it with a colleague who has access.
+Odoo remembers the last page you selected in this browser.
 
-On the left is the table of contents: the installed modules in order, each with
-its own pages underneath. The first page is opened for you when the window
-loads. Click any other line to switch to it.
+On a narrow screen, open the **On this page** list above the article.
+On a phone, **Contents** shows the list of pages.
 
-On the right is the page itself.
+## Find a feature
 
-!!! tip "The search box filters the contents, not the text"
-    Type a few letters in the box above the table of contents and the list
-    narrows down. A module whose **name** matches keeps all of its pages;
-    otherwise only the **pages** whose title matches stay, and modules left
-    with nothing drop out of the list. The match is case-insensitive and can be
-    anywhere in the name.
+Type the name of a button or a phrase in the search box. Matching module
+names keep their whole list. Matching page titles open from the top.
+From two characters onward the reader also looks inside other pages and
+shows the first match in each section. Matches in headings come before
+mentions in paragraphs. Case and extra spaces do not matter.
 
-    It does not search inside the text of the pages. To find a word on the page
-    you are reading, use your browser's own find — `Ctrl+F` (`Cmd+F` on a
-    Mac).
+Click an excerpt to jump to the highlighted passage. Press **Enter** for
+the first result or **Esc** to clear the search. Use your browser's find
+command to step through every occurrence on a single page.
+
+Search covers all installed modules and both guides you have access to.
 
 ## Following a cross-reference
 
@@ -57,7 +64,7 @@ The Book only shows what is on your database:
 
 - a module that is **not installed** contributes no pages at all;
 - a module that ships **no documentation** does not appear in the list;
-- the **Admin Guide** menu is invisible unless you are a Connect administrator.
+- the **Admin Guide** section is invisible unless you are a Connect administrator.
 
 If a page you expected is not there, that is what to check first — with your
 administrator if need be.

@@ -87,63 +87,9 @@ class Call(models.Model):
         return slot.action_park_channel_uuid(uuid)
 
     @api.model
-    def originate_call(self, number, res_model=None, res_id=None):
-        """Originate a call via FreeSWITCH.
-
-        Rings the current user's endpoints (a-leg), then bridges to the
-        target number via the matching outgoing route (b-leg).
-        For internal extensions, bridges directly without a gateway.
-        """
-        self.env['oduist.license'].check_license('connect', silent=False)
-        settings = self.env['connect.settings']
-
-        number = re.sub(r'[\s()\-]', '', number or '')
-        if not number:
-            raise UserError("No phone number provided.")
-        # The number is interpolated into the FreeSWITCH originate
-        # dialstring (channel variables and bridge data) via str.format,
-        # so it must not carry originate metacharacters ({}[]<>,&'|" etc.).
-        # Restrict to an optional leading '+' followed by digits and the
-        # DTMF feature-code characters '*'/'#' (ADR-026).
-        if not re.fullmatch(r'\+?[0-9*#]{1,20}', number):
-            raise UserError("Invalid phone number: {}".format(number))
-
-        domain = settings.get_param('freeswitch_domain')
-        if not domain:
-            raise UserError("FreeSWITCH domain is not configured.")
-
-        # Resolve partner
-        partner_id = False
-        caller_name = ''
-        if res_model and res_id:
-            obj = self.env[res_model].browse(res_id)
-            if obj.exists():
-                if res_model == 'res.partner':
-                    partner_id = res_id
-                    caller_name = obj.display_name
-                elif hasattr(obj, 'partner_id') and obj.partner_id:
-                    partner_id = obj.partner_id.id
-                    caller_name = obj.partner_id.display_name
-                elif hasattr(obj, 'partner') and obj.partner:
-                    partner_id = obj.partner.id
-                    caller_name = obj.partner.display_name
-
-        # Get current user's connect_user and endpoints
-        user = self.env.user
-        connect_user = self.env['connect.user'].search([
-            ('user', '=', user.id),
-            ('active', '=', True),
-        ], limit=1)
-        if not connect_user:
-            raise UserError("You don't have a Connect user configured.")
-
-        # Build a-leg (user's ringable endpoints + WebRTC)
+    def _fs_callback_legs(self, connect_user, domain, display_name, display_number):
+        """Build the user's callback for click-to-call and parking retrieval."""
         a_leg_parts = []
-
-        # Display target number/partner on user's phone (a-leg caller ID)
-        display_name = caller_name or number
-        display_number = number
-
         # SIP endpoints with originate_ring enabled
         endpoints = self.env['connect.freeswitch.endpoint'].search([
             ('connect_user_id', '=', connect_user.id),
@@ -186,7 +132,60 @@ class Call(models.Model):
         if not a_leg_parts:
             raise UserError("You don't have any ringable endpoints configured.")
 
-        a_leg = ','.join(a_leg_parts)
+        return ','.join(a_leg_parts), endpoints
+
+    @api.model
+    def originate_call(self, number, res_model=None, res_id=None):
+        """Originate a call via FreeSWITCH.
+
+        Rings the current user's endpoints (a-leg), then bridges to the
+        target number via the matching outgoing route (b-leg).
+        For internal extensions, bridges directly without a gateway.
+        """
+        settings = self.env['connect.settings']
+
+        number = re.sub(r'[\s()\-]', '', number or '')
+        if not number:
+            raise UserError("No phone number provided.")
+        # The number is interpolated into the FreeSWITCH originate
+        # dialstring (channel variables and bridge data) via str.format,
+        # so it must not carry originate metacharacters ({}[]<>,&'|" etc.).
+        # Restrict to an optional leading '+' followed by digits and the
+        # DTMF feature-code characters '*'/'#' (ADR-026).
+        if not re.fullmatch(r'\+?[0-9*#]{1,20}', number):
+            raise UserError("Invalid phone number: {}".format(number))
+
+        domain = settings.get_param('freeswitch_domain')
+        if not domain:
+            raise UserError("FreeSWITCH domain is not configured.")
+
+        # Resolve partner
+        partner_id = False
+        caller_name = ''
+        if res_model and res_id:
+            obj = self.env[res_model].browse(res_id)
+            if obj.exists():
+                if res_model == 'res.partner':
+                    partner_id = res_id
+                    caller_name = obj.display_name
+                elif hasattr(obj, 'partner_id') and obj.partner_id:
+                    partner_id = obj.partner_id.id
+                    caller_name = obj.partner_id.display_name
+                elif hasattr(obj, 'partner') and obj.partner:
+                    partner_id = obj.partner.id
+                    caller_name = obj.partner.display_name
+
+        # Get current user's connect_user and endpoints
+        user = self.env.user
+        connect_user = self.env['connect.user'].search([
+            ('user', '=', user.id),
+            ('active', '=', True),
+        ], limit=1)
+        if not connect_user:
+            raise UserError("You don't have a Connect user configured.")
+
+        a_leg, endpoints = self._fs_callback_legs(
+            connect_user, domain, caller_name or number, number)
 
         # Check if target is an internal extension
         exten = self.env['connect.freeswitch.exten'].search(

@@ -70,8 +70,17 @@ class TestEightX8Messaging(EightX8TestCommon):
             {'umid': 'umid-s', 'status': {'code': 'QUEUED'}})
         self.assertEqual(captured['payload']['source'], 'ODOO')
         self.assertEqual(message.from_number, 'ODOO')
-        self.assertIn(('ODOO', 'ODOO'),
-                      self.env['sms.composer']._list_all_numbers())
+        composer = self.env['sms.composer'].with_user(self.sender.user)
+        self.assertIn(('ODOO', 'ODOO'), composer._list_all_numbers())
+
+    def test_composer_does_not_offer_8x8_for_another_provider(self):
+        self.env['connect.settings'].sudo().set_param('eightx8_sms_sender', 'ODOO')
+        composer = self.env['sms.composer'].with_user(self.sender.user)
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          return_value='another-provider'):
+            choices = dict(composer._list_all_numbers())
+        self.assertNotIn('ODOO', choices)
+        self.assertNotIn(self.number.phone_number, choices)
 
     def test_inbound_message_creates_the_record_and_threads(self):
         Message = self._as_webhook('connect.message')

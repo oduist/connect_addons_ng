@@ -1,3 +1,4 @@
+from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
 from .common import ConnectCrmTestCommon
@@ -5,6 +6,37 @@ from .common import ConnectCrmTestCommon
 
 @tagged('post_install', '-at_install', 'connect_crm_autocreate')
 class TestAutoCreateLead(ConnectCrmTestCommon):
+
+    def test_scoped_calls_use_the_route_company_on_both_directions(self):
+        office = self.env['res.company'].create({'name': 'Customer response team'})
+        self._set_autocreate_flags(auto_create_leads_for_in_calls=True, auto_create_leads_for_out_calls=True)
+        for direction in ('incoming', 'outgoing'):
+            call = self._create_call(direction=direction, routing_company_id=office.id)
+            self.assertTrue(call._auto_create_lead())
+            self.assertEqual(call.lead.company_id, office)
+            self.assertFalse(call.lead.user_id)
+        self.salesperson.write({'company_ids': [(4, office.id)]})
+        assigned = self._create_call(routing_company_id=office.id)
+        self.assertTrue(assigned._auto_create_lead())
+        self.assertEqual(assigned.lead.company_id, office)
+        self.assertEqual(assigned.lead.user_id, self.salesperson)
+
+    def test_scoped_lookup_excludes_shared_and_foreign_leads(self):
+        office = self.env['res.company'].create({'name': 'Qualified sales'})
+        call = self._create_call(routing_company_id=office.id)
+        params = dict(phone=call.caller, user_id=False)
+        shared = self._create_lead(**params, company_id=False)
+        foreign = self._create_lead(**params, company_id=self.env.company.id)
+        action = call.create_lead_button()
+        self.assertFalse(action['res_id'])
+        self.assertEqual(action['context']['default_company_id'], office.id)
+        for other in (shared, foreign):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                call.lead = other.id
+        own = self._create_lead(**params, company_id=office.id)
+        self._create_lead(**params, company_id=False)
+        call._match_call_records()
+        self.assertEqual(call.lead, own)
 
     def test_incoming_answered_unknown_caller_creates_lead(self):
         self._set_autocreate_flags(

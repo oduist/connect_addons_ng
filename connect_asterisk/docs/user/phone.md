@@ -5,10 +5,22 @@ click-to-call provider and your browser phone is enabled, the call starts
 in the browser. Otherwise your selected provider handles the call. For
 Asterisk desk phones, answer your own phone first to connect to the number.
 
-Open the phone icon in the top bar to dial. Type a number and press
-**Enter**, or search for a contact by name, phone number or Asterisk
-extension. Select the phone icon next to a match to dial it.
+Open the phone icon in the top bar. The header shows your SIP login after
+registration. Drag the header to move the phone, or use the minus button
+to hide it without ending a call.
 
-During a call, open **DTMF** to enter menu digits, or use **Forward**
-to find a person. Press **Enter** to choose a single match. When several
-people match, select the desired number from the list.
+- **Keypad** lets you dial with the buttons or type a number and press
+  **Enter**. Search by name, phone number or extension and select a match
+  to call. Select a customer's avatar to open their record.
+- **Recent** groups calls by day. Search by name or number, select a row
+  to call back, or select the avatar to open the call record.
+- **Favourites** gives you quick access to numbers starred in **Recent**.
+  Select a tile to call or use its trash button to remove the shortcut.
+
+Use **Answer** or **Decline** for incoming calls. The ringer button silences
+ringing. During a conversation, **Mute** switches off your microphone.
+
+Open **Keypad** during a call to send DTMF tones, or use **Forward** to
+find a person. Press **Enter** to choose a single match. When several
+people match, select the desired number. **Back to the call** returns to
+the call controls without hanging up.

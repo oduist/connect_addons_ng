@@ -1,48 +1,264 @@
 # -*- coding: utf-8 -*-
 import ast
 import logging
+import re
+from types import SimpleNamespace
 
 from markupsafe import Markup
+from psycopg2.errors import UniqueViolation
+from psycopg2.extensions import TransactionRollbackError
 
-from odoo import models, api, SUPERUSER_ID
-from odoo.exceptions import ValidationError
+from odoo import models, api, fields, release, SUPERUSER_ID
+from odoo.exceptions import AccessError, UserError, ValidationError
+if release.version_info[0] >= 19:
+    from odoo.models import Constraint
 
+from .ai_results import IDENTIFIER
+from .flow_graph import E164
 from .settings import format_connect_response
+from .sms_consent import BLOCKED
+from .ten_dlc import REASONS, delivery_reason
 
 logger = logging.getLogger(__name__)
 
 FAILED_STATUSES = ['sending_failed', 'delivery_failed']
+POOL_PENDING = 'Awaiting Telnyx sender'
+
+
+PROFILE_FIELDS = {'telnyx_masked', 'telnyx_pooled', 'telnyx_sms_profile_sid', 'telnyx_received_id'}
+RECEIPT_ROUTE = {'from_number', 'to_number', 'message_type', 'message_sid', 'sender_user', 'direction',
+                 'res_model', 'res_id'}
+REPEAT = 'This inbound Telnyx message is already in the ledger.'
+
+
+def check_message_destination(data, channel, sender, customer, *, delivery=False):
+    """Some accounts omit addressing fields. Reject an explicit mismatch or failed submission."""
+    if (data.get('direction', 'outbound') != 'outbound' or data.get('record_type', 'message') != 'message'
+            or data.get('type', channel) != channel):
+        raise ValidationError('Unexpected message type or direction.')
+    if 'from' in data:
+        origin = data['from']
+        field = 'agent_id' if channel == 'RCS' else 'phone_number'
+        if not isinstance(origin, dict) or origin.get(field) != sender:
+            raise ValidationError('Unexpected sender in the message receipt.')
+    if 'to' in data:
+        targets = data['to']
+        if (not isinstance(targets, list) or len(targets) != 1 or not isinstance(targets[0], dict)
+                or targets[0].get('phone_number') != customer):
+            raise ValidationError('Unexpected recipient in the message receipt.')
+        if not delivery and (targets[0].get('errors') or targets[0].get(
+                'status', 'queued') not in ('queued', 'sending', 'sent', 'delivered', 'read')):
+            raise ValidationError('Unconfirmed recipient in the message receipt.')
+
+
+def carrier_hint(error):
+    match = re.search(r"""['"]?code['"]?\s*:\s*['"]?(\d{5})\b""", str(error))
+    if match:
+        return BLOCKED if match[1] == '40300' else REASONS.get(match[1])
+    return False
+
+
+def masked(number):
+    if not isinstance(number, str) or len(number) < 8:
+        return '****'
+    if number.endswith('****') and number[:-4].lstrip('+').isdigit():
+        return number
+    return number[:-4] + '****' if E164.fullmatch(number) else '****'
+
+
+def text_target(data):
+    """Some accounts send one object instead of a one-item recipient list."""
+    target = data.get('to')
+    if isinstance(target, list) and len(target) == 1:
+        target = target[0]
+    return target if isinstance(target, dict) else {}
+
+
+def matches_text_receipt(data, channel, sender, recipient, profile, *, private=False, delivery=False):
+    """Validate all supplied addresses without requiring a full carrier response."""
+    if (data.get('type', channel) != channel or data.get('direction', 'outbound') != 'outbound'
+            or data.get('record_type', 'message') != 'message'
+            or (profile and data.get('messaging_profile_id', profile) != profile)):
+        return False
+    if 'from' in data:
+        origin = data['from']
+        if not isinstance(origin, dict) or origin.get('phone_number') != sender:
+            return False
+    if 'to' not in data:
+        return not delivery
+    target = text_target(data)
+    if not target or (not delivery and (target.get('errors') or target.get(
+            'status', 'queued') not in ('queued', 'sending', 'sent', 'delivered'))):
+        return False
+    if 'phone_number' not in target:
+        return True
+    phone = target['phone_number']
+    if not isinstance(phone, str) or not phone:
+        return False
+    return masked(phone) == recipient if private else phone == recipient
 
 
 class ConnectMessage(models.Model):
     _inherit = 'connect.message'
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: check Telnyx numbers and WhatsApp senders to
-        determine direction.
+    telnyx_pooled = fields.Boolean('Sender pool', readonly=True, copy=False)
+    telnyx_masked = fields.Boolean('Content hidden', readonly=True, copy=False)
+    telnyx_sms_profile_sid = fields.Char('Sender profile', readonly=True, copy=False, groups='connect.group_admin')
+    telnyx_received_id = fields.Char('Inbound Telnyx ID', readonly=True, copy=False, groups='base.group_no_one')
 
-        Known limitation (ADR-032): co-installing connect_twilio and
-        connect_telnyx leaves the last-loaded module owning this compute
-        and send() until a core dispatcher hook exists.
-        """
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.telnyx.number'].search([]).mapped(
-                    'phone_number'
-                )
-                our_whatsapp = self.env[
-                    'connect.telnyx.whatsapp_sender'
-                ].search([]).mapped('number')
-                all_our_numbers = set(our_numbers) | set(our_whatsapp)
-                if rec.from_number in all_our_numbers:
-                    rec.direction = 'outgoing'
-                else:
-                    rec.direction = 'incoming'
+    if release.version_info[0] >= 19:
+        _telnyx_inbound_unique = Constraint('UNIQUE(telnyx_received_id)', REPEAT)
+    else:
+        _sql_constraints = [('telnyx_inbound_unique', 'UNIQUE(telnyx_received_id)', REPEAT)]
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su and any(
+                any(vals.get(k) or self.env.context.get('default_' + k) for k in PROFILE_FIELDS)
+                for vals in vals_list):
+            raise AccessError('Only the messaging adapter can create profile receipts.')
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su and (PROFILE_FIELDS.intersection(vals)
+                                or any(row.telnyx_masked or row.telnyx_pooled for row in self)):
+            raise AccessError('Telnyx profile receipts are read-only.')
+        if not self.env.su and RECEIPT_ROUTE.intersection(vals):
+            self.check_access('write')
+            webhook = self.env.ref('connect.user_connect_webhook')
+            if any(row.telnyx_received_id or (
+                    row.create_uid == webhook and row.message_type == 'WhatsApp' and row.message_sid)
+                   for row in self.sudo()):
+                raise AccessError('The routing of a received message cannot be edited.')
+        return super().write(vals)
+
+    @api.model
+    def _telnyx_message_document(self, model, record_id, *, post=True, require_write=False):
+        """Check the target as the operator before submitting any outbound message."""
+        if not record_id:
+            return False
+        if (not isinstance(model, str) or model not in self.env or self.env[model]._abstract
+                or type(record_id) is not int or record_id <= 0):
+            raise AccessError('Select an accessible document for this message.')
+        document = self.env[model].browse(record_id).exists()
+        if not document or not document.has_access('read'):
+            raise AccessError('Select an accessible document for this message.')
+        if require_write or (post and hasattr(document, 'message_post')):
+            document.check_access('write' if require_write else getattr(document, '_mail_post_access', 'write'))
+        return document
+
+    @api.depends('status', 'message_type')
+    def _compute_status_display(self):
+        super()._compute_status_display()
+        for row in self:
+            if row.status == 'delivery_unconfirmed' and row.message_type in ('sms', 'mms'):
+                row.status_display = (
+                    '<span class="fa fa-question-circle text-warning" role="img" '
+                    'aria-label="Delivery unconfirmed" title="Delivery unconfirmed"></span>')
+
+    @api.model
+    def _create_telnyx_inbound(self, values):
+        """Claim this message before creating a contact or posting in chatter (ADR-032)."""
+        ledger = self.with_context({}).sudo()
+        try:
+            with self.env.cr.savepoint():
+                row = ledger.create(values)
+                # Only this key can collide. Keep private content out of the
+                # conflicting statement and the PostgreSQL error log.
+                row.flush_recordset(['telnyx_received_id'])
+                self.env.cr.execute(
+                    'UPDATE connect_message SET telnyx_received_id = %s WHERE id = %s',
+                    [values['message_sid'], row.id], log_exceptions=False)
+                row.invalidate_recordset(['telnyx_received_id'])
+                return row
+        except UniqueViolation as exc:
+            if not (exc.diag.constraint_name or '').endswith('telnyx_inbound_unique'):
+                raise
+            return ledger.browse()
+
+    @api.model
+    def _masked_receipt(self, values, payload):
+        if values.get('message_type') not in ('sms', 'mms'):
+            return False
+        phone = values.get('from_number')
+        profile = self.env['connect.telnyx.sms.profile']._current()
+        if not profile._private() and not (isinstance(phone, str) and '*' in phone):
+            return False
+        if values.get('message_sid') and values.get('to_number'):
+            self._create_telnyx_inbound({
+                'from_number': masked(phone), 'to_number': values['to_number'],
+                'message_sid': values['message_sid'], 'message_type': values['message_type'], 'status': 'received',
+                'telnyx_masked': True, 'telnyx_sms_profile_sid': payload.get('messaging_profile_id'),
+            })
+        return True
+
+    @api.model
+    def _send_from_pool(self, profile, recipient, body):
+        if not profile:
+            raise ValidationError('Review the Telnyx messaging profile first.')
+        self.env['connect.telnyx.sms.consent']._check_send(recipient, False, profile.profile_sid)
+        profile._check_pool()
+        try:
+            response = self.env['connect.settings'].sudo()._telnyx_api_request(
+                'POST', 'messages/number_pool', payload={'messaging_profile_id': profile.profile_sid,
+                                                         'to': recipient, 'text': body, 'type': 'SMS'})
+        except UserError as exc:
+            hint = carrier_hint(exc)
+            if hint:
+                raise ValidationError(hint) from None
+            raise ValidationError('Check the Telnyx message log before trying this pool message again.') from None
+        item = response.get('data') if isinstance(response, dict) else None
+        if (not isinstance(item, dict) or not isinstance(item.get('id'), str)
+                or not IDENTIFIER.fullmatch(item['id']) or item.get('errors')
+                or item.get('messaging_profile_id', profile.profile_sid) != profile.profile_sid):
+            raise ValidationError('Unconfirmed sender pool message. Check the Telnyx message log before retrying.')
+        origin = item.get('from')
+        actual = origin.get('phone_number') if isinstance(origin, dict) else None
+        if (not matches_text_receipt(item, 'SMS', actual, recipient, profile.profile_sid)
+                or ('from' in item and (not isinstance(actual, str)
+                    or actual not in {line['number'] for line in profile.snapshot['attached']}))):
+            raise ValidationError('Unconfirmed sender pool message. Check the Telnyx message log before retrying.')
+        return SimpleNamespace(id=item['id']), actual or POOL_PENDING
+
+    def _text_delivery(self, event_type, payload, status):
+        """Return validated SMS/MMS changes. The caller selected exactly one ledger row."""
+        self.ensure_one()
+        if self.status in ('received', 'delivered', 'failed', *FAILED_STATUSES):
+            return {}
+        if event_type == 'message.sent':
+            if status != 'sent' or self.status == 'delivery_unconfirmed':
+                return {}
+        elif status not in ('delivered', 'delivery_unconfirmed', *FAILED_STATUSES):
+            return {}
+        profile_id = self.telnyx_sms_profile_sid
+        if self.telnyx_pooled or self.telnyx_mms_state:
+            if not profile_id or payload.get('messaging_profile_id') != profile_id:
+                return {}
+        values = {'status': 'failed' if status in FAILED_STATUSES else status}
+        sender = self.from_number
+        if self.telnyx_pooled and sender == POOL_PENDING and 'from' in payload:
+            origin = payload['from']
+            sender = origin.get('phone_number') if isinstance(origin, dict) else None
+            profile = self.env['connect.telnyx.sms.profile'].search([('profile_sid', '=', profile_id)], limit=1)
+            pool = (profile.snapshot or {}).get('attached', [])
+            if not isinstance(sender, str) or not E164.fullmatch(sender) or not any(
+                    line['number'] == sender and line['company'] for line in pool):
+                return {}
+            values['from_number'] = sender
+        if not matches_text_receipt(payload, self.message_type.upper(), sender, self.to_number, profile_id,
+                                    private=self.telnyx_masked, delivery=True):
+            return {}
+        if values == {'status': self.status}:
+            return {}
+        return values
+
+    @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.telnyx.number'].sudo().with_context(active_test=False)
+        senders = self.env['connect.telnyx.whatsapp_sender'].sudo().with_context(active_test=False)
+        return (super()._owned_message_addresses()
+                | set(numbers.search([]).mapped('phone_number'))
+                | set(senders.search([]).mapped('number')))
 
     @api.model
     def _telnyx_message_type(self, payload):
@@ -52,24 +268,30 @@ class ConnectMessage(models.Model):
             return 'WhatsApp'
         if payload_type == 'rcs':
             return 'RCS'
-        return 'sms'
+        return 'mms' if payload_type == 'mms' or payload.get('media') else 'sms'
 
     @api.model
     def _telnyx_message_values(self, payload):
         """Map a Telnyx v2 message payload to connect.message values."""
         from_info = payload.get('from', {}) or {}
         to_list = payload.get('to', []) or []
-        to_info = to_list[0] if to_list else {}
+        to_info = to_list if isinstance(to_list, dict) else (to_list[0] if to_list else {})
         media = payload.get('media', []) or []
+        is_rcs = self._telnyx_message_type(payload) == 'RCS'
+        body = payload.get('body')
+        text = body.get('text') if is_rcs and isinstance(body, dict) else payload.get('text')
         values = {
             'message_sid': payload.get('id'),
             'from_number': from_info.get('phone_number'),
-            'to_number': to_info.get('phone_number'),
-            'body': payload.get('text'),
+            'to_number': to_info.get('agent_id') if is_rcs and to_info.get('agent_id')
+                         else to_info.get('phone_number'),
+            'body': text,
             'num_media': len(media),
             'status': 'received',
         }
-        if media:
+        if media and self._telnyx_message_type(payload) == 'mms':
+            values.update(self._mms_incoming_values(payload))
+        elif media:
             values.update({
                 'media_url': media[0].get('url'),
                 'media_content_type': media[0].get('content_type'),
@@ -79,18 +301,24 @@ class ConnectMessage(models.Model):
     @api.model
     def _telnyx_receive(self, event):
         """Process a Telnyx messaging webhook (v2 JSON envelope)."""
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return ''
         try:
             data = event.get('data', {}) or {}
             event_type = data.get('event_type')
             payload = data.get('payload', {}) or {}
             if event_type == 'message.received':
-                logger.info("Received Telnyx message webhook data:\n%s", payload)
+                if self.env['connect.telnyx.ai.messaging']._owns_inbound_chat(payload):
+                    return ''
+                sid = payload.get('id')
+                if (not isinstance(sid, str) or not 1 <= len(sid) <= 255 or not sid.isprintable()
+                        or sid.strip() != sid or payload.get('direction', 'inbound') != 'inbound'
+                        or self.sudo().search_count([('message_sid', '=', sid)], limit=1)):
+                    return ''
+                logger.info("Received Telnyx inbound message")
                 values = self._telnyx_message_values(payload)
                 values['message_type'] = self._telnyx_message_type(payload)
-                if values['message_sid'] and self.sudo().search_count([
-                        ('message_sid', '=', values['message_sid'])]):
+                if not all(isinstance(values[k], str) and values[k] for k in ('from_number', 'to_number')):
+                    return ''
+                if self._masked_receipt(values, payload):
                     return ''
                 from_number = values.get('from_number')
                 to_number = values.get('to_number')
@@ -104,7 +332,8 @@ class ConnectMessage(models.Model):
                     [
                         ('from_number', '=', to_number),
                         ('to_number', '=', from_number),
-                        ('message_type', '=', values['message_type']),
+                        ('message_type', 'in', ('sms', 'mms') if values['message_type'] in ('sms', 'mms')
+                         else (values['message_type'],)),
                         ('res_model', '!=', False), ('res_id', '!=', False),
                     ],
                     order='create_date desc',
@@ -137,7 +366,9 @@ class ConnectMessage(models.Model):
                             target_msg.res_id,
                         )
                         target_msg = False
-                message = self.env['connect.message'].sudo().create(values)
+                message = self._create_telnyx_inbound(values)
+                if not message:
+                    return ''
                 # Message destination handling
                 if not target_msg:
                     target_msg = message
@@ -209,19 +440,14 @@ class ConnectMessage(models.Model):
                     if obj.exists() and hasattr(obj, 'message_post'):
                         body = Markup(
                             "<div class='d-flex flex-row px-1'>"
-                            "<span class='px-1'>{}</span></div>".format(
-                                values.get('body')
-                            )
-                        )
+                            "<span class='px-1'>{}</span></div>"
+                        ).format(values.get('body') or '')
                         if message.media_url:
                             body = Markup(
                                 "<div class='d-flex flex-row'>"
                                 "<span class='px-1'>{}</span>"
-                                "<br/>{}</div>".format(
-                                    values.get('body'),
-                                    message.media_widget,
-                                )
-                            )
+                                "<br/>{}</div>"
+                            ).format(values.get('body') or '', message.media_widget)
                         link = Markup(
                             '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                             'Message</a></small>'.format(message.id)
@@ -231,7 +457,7 @@ class ConnectMessage(models.Model):
                         kwargs = {
                             'body': body,
                             'subtype_id': mt_comment,
-                            'message_type': message.message_type,
+                            'message_type': 'sms' if message.message_type == 'mms' else message.message_type,
                         }
                         if partner:
                             kwargs.update({'author_id': partner.id})
@@ -244,30 +470,41 @@ class ConnectMessage(models.Model):
                         ].connect_reload_view(target_msg.res_model)
             elif event_type in ['message.sent', 'message.finalized']:
                 # Update message status
-                logger.info(
-                    "Received Telnyx message status webhook:\n%s", payload)
-                to_list = payload.get('to', []) or []
-                status = to_list[0].get('status') if to_list else False
+                logger.info("Received Telnyx delivery status")
+                status = text_target(payload).get('status')
+                if not isinstance(payload.get('id'), str) or not payload['id'] or not isinstance(status, str) or not status:
+                    return ''
                 message = (
                     self.env['connect.message']
                     .sudo()
-                    .search(
-                        [('message_sid', '=', payload.get('id'))]
-                    )
+                    .search([('message_sid', '=', payload['id'])], limit=2)
                 )
-                if not message or not status:
+                if len(message) != 1:
                     return ''
-                message.update({'status': 'failed' if status in FAILED_STATUSES else status})
+                if message.message_type in ('sms', 'mms'):
+                    if ((message.telnyx_pooled or message.telnyx_mms_state)
+                            and not self.env['connect.call']._telnyx_signed_event()):
+                        return ''
+                    updates = message._text_delivery(event_type, payload, status)
+                    if not updates:
+                        return ''
+                else:
+                    if event_type == 'message.sent' and message.status in ('delivered', 'failed'):
+                        return ''
+                    updates = {'status': 'failed' if status in FAILED_STATUSES else status}
                 if status in FAILED_STATUSES:
                     errors = payload.get('errors') or []
-                    error = errors[0] if errors else {}
-                    message.update(
+                    error = errors[0] if isinstance(errors, list) and errors and isinstance(errors[0], dict) else {}
+                    updates.update(
                         {
                             'error_code': error.get('code'),
-                            'error_message': error.get('title'),
+                            'error_message': delivery_reason(error.get('code')) or (
+                                False if message.telnyx_masked else error.get('title')),
                             'has_error': True,
                         }
                     )
+                message.write(updates)
+                if status in FAILED_STATUSES:
                     # Mirror the Twilio status-callback UX: surface the
                     # failure in the chatter of the related record.
                     if (message.message_type in ['WhatsApp', 'RCS']
@@ -285,6 +522,10 @@ class ConnectMessage(models.Model):
                                 connect_partner.id,
                                 'Failed to send this {} message'.format(
                                     message.message_type))
+        except TransactionRollbackError:
+            # A concurrent receipt may already have finalized this message.
+            # Let Odoo re-read the row in a fresh transaction.
+            raise
         except Exception as e:
             logger.error("Error handling incoming message: %s", e)
         return ''
@@ -302,8 +543,12 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
+        self.check_access('create')
         sender_user = self.env.user
+        profile = self.env['connect.telnyx.sms.profile']._current()
+        pooled = kwargs.get('telnyx_pool') is True
+        private = profile._private()
+        document = self._telnyx_message_document(res_model, res_id, post=not private)
         message_data = {
             'message_type': 'sms',
             'to_number': recipient,
@@ -313,7 +558,11 @@ class ConnectMessage(models.Model):
             'res_model': res_model,
             'status': 'sent',
         }
-        if outgoing_callerid:
+        if pooled:
+            if outgoing_callerid:
+                raise ValidationError('Choose a specific number or the sender pool.')
+            message, sender = self._send_from_pool(profile, recipient, body)
+        elif outgoing_callerid:
             sender = outgoing_callerid
         else:
             number = sender_user.connect_user.telnyx_outgoing_callerid
@@ -326,35 +575,36 @@ class ConnectMessage(models.Model):
                     'You dont have an outgoing callerid number!'
                 )
             sender = number.number
-        message = self.telnyx_client_send(recipient, sender, body)
-        partner = self.env['res.partner'].get_partner_by_number(recipient)
+        if not pooled:
+            message = self.telnyx_client_send(recipient, sender, body)
+        if private:
+            message_data.update(to_number=masked(recipient), res_id=False, res_model=False, body=False)
+        partner = self.env['res.partner'] if private else self.env['res.partner'].get_partner_by_number(recipient)
         errors = getattr(message, 'errors', None) or []
         error = errors[0] if errors else None
         message_data.update(
             {
                 'from_number': sender,
+                'telnyx_sms_profile_sid': profile.profile_sid,
+                'telnyx_pooled': pooled,
+                'telnyx_masked': private,
                 'partner': partner.id,
                 'num_media': len(getattr(message, 'media', None) or []),
                 'error_code': getattr(error, 'code', None) if error else False,
-                'error_message': getattr(error, 'title', None) if error else False,
+                'error_message': getattr(error, 'title', None) if error and not private else False,
                 'message_sid': message.id,
             }
         )
-        message = self.env['connect.message'].sudo().create(message_data)
+        message = self.env['connect.message'].with_context({}).sudo().create(message_data)
         # Add message to chatter
-        if res_model and res_id:
+        if document and not private:
             mt_note = self.env.ref('mail.mt_note').id
-            obj = (
-                self.env[res_model]
-                .with_user(SUPERUSER_ID)
-                .browse(res_id)
-            )
-            if hasattr(obj, 'message_post'):
+            if hasattr(document, 'message_post'):
                 link = Markup(
                     '<small><a href="/web#id={}&model=connect.message&view_type=form">'
                     'Message</a></small>'.format(message.id)
                 )
-                chat_body = Markup(str(body) + '<br/>' + str(link))
+                chat_body = Markup('{}<br/>{}').format(str(body), link)
                 kwargs = {
                     'body': chat_body,
                     'subtype_id': mt_note,
@@ -363,7 +613,7 @@ class ConnectMessage(models.Model):
                 kwargs.update(
                     {'author_id': sender_user.partner_id.id}
                 )
-                chatter = obj.with_context(
+                chatter = document.with_context(
                     mail_create_nosubscribe=True
                 ).message_post(**kwargs)
                 mail_notification_values = [
@@ -377,14 +627,22 @@ class ConnectMessage(models.Model):
                         'notification_status': 'ready',
                     }
                 ]
-                self.env['mail.notification'].sudo().create(
+                self.env['mail.notification'].with_context({}).sudo().create(
                     mail_notification_values
                 )
                 self.env['connect.settings'].connect_reload_view(
                     res_model
                 )
 
+    @api.private
     def telnyx_client_send(self, recipient, sender, body):
+        self.check_access('create')
+        if not isinstance(sender, str) or not E164.fullmatch(sender):
+            raise ValidationError('Choose a valid outgoing SMS number.')
+        if sender in self.env['connect.telnyx.ai.messaging']._dedicated_numbers():
+            raise ValidationError('This number is reserved for an assistant.')
+        self.env['connect.telnyx.sms.consent']._check_send(recipient, sender)
+        private = self.env['connect.telnyx.sms.profile']._current()._private()
         try:
             client = self.env['connect.settings'].get_telnyx_client()
             response = client.messages.send(
@@ -393,12 +651,17 @@ class ConnectMessage(models.Model):
                 text=body,
             )
             message = response.data
-            logger.info('Message to %s is sent.', recipient)
+            logger.info('Telnyx message submitted.')
         except Exception as e:
             # Surface the provider error: "invalid from address",
             # "number not in the messaging profile" and friends are
             # actionable, "unexpected error" is not.
-            logger.exception('Cannot send a Telnyx message:')
+            hint = carrier_hint(e)
+            if hint:
+                raise ValidationError(hint) from None
+            if private:
+                raise ValidationError('Check delivery in Telnyx before trying again.') from None
+            logger.warning('Cannot send a Telnyx message.')
             raise ValidationError(
                 'Unable to send the message: {}'.format(
                     format_connect_response(e)))
@@ -407,15 +670,30 @@ class ConnectMessage(models.Model):
                 'The Telnyx API did not return a message ID.')
         return message
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        # Check restricted receipt markers only after the ledger ACL check.
+        for rec in self.sudo():
+            if rec.telnyx_masked or rec.telnyx_pooled or rec.telnyx_mms_state:
+                raise ValidationError('Start a new message using the SMS composer.')
+            if rec.telnyx_operator_request or rec.telnyx_service_call_id:
+                raise ValidationError('Review the original conversation before sending another message.')
+            if provider and provider != 'telnyx' and rec.telnyx_sms_profile_sid:
+                raise ValidationError('Select the original messaging provider before retrying.')
+            if (provider == 'telnyx' and rec.status in ['failed'] + FAILED_STATUSES
+                    and (rec.message_type != 'sms' or rec.num_media)):
+                raise ValidationError('Resend this message from its original channel composer.')
+
     def action_retry(self):
+        if not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self):
+            self._check_retry_provider(False)
+            return super().action_retry()
         if self.env['connect.settings']._get_message_provider() != 'telnyx':
             return super().action_retry()
+        self._check_retry_provider('telnyx')
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue
-            if rec.message_type != 'sms' or rec.num_media:
-                raise ValidationError(
-                    'Resend this message from its original channel composer.')
             try:
                 self.env['connect.message'].send(
                     recipient=rec.to_number,

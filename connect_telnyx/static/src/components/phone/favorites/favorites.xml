@@ -4,7 +4,12 @@
     <!-- Favorites -->
     <t t-name="connect_telnyx.favorites" owl="1">
         <div class="o_favorites_list">
-            <t t-if="state.favorites">
+            <div t-if="state.favorites and !state.favorites.length" class="o_tnx_empty">
+                <i class="fa fa-star-o" aria-hidden="true"/>
+                <strong>No favorites yet</strong>
+                <span>Star a number in History to find it here.</span>
+            </div>
+            <t t-elif="state.favorites">
                 <table class="o_favorites_table">
                     <t t-foreach="state.favorites" t-as="favorite" t-key="favorite.id">
                         <t t-if="favorite.partner">

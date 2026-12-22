@@ -75,9 +75,21 @@ re-typing it.
 Summaries are only posted to records the call is actually linked to. See
 [Recordings & Transcriptions](recordings.md) for how summaries are produced.
 
-## Licensing
+## Open documents from the phone
 
-Each of these modules is licensed separately from the Connect core. When a
-module's licence is missing or expired, its linking, buttons and summary
-posting stop quietly — calls are still recorded and the rest of Connect keeps
-working.
+In a phone that supports **Number details**, select the right person before
+opening **Related records**. The counters cover that exact contact in your
+selected companies. Open a single result directly or select from a list.
+Use the plus button to start a document in its normal Odoo form. A document
+is created only when you save it. Each application checks your rights.
+
+The optional Recruitment and Subscriptions extensions add applications and
+recurring orders to this list. Employee entries use the work contact and
+can only be opened. Creating an employee remains an HR workflow.
+
+## Calls assigned to a company
+
+When you open or create a lead or a ticket from a company call, choose a
+record in that company. The customer contact can be shared. If Helpdesk
+offers several teams and no default applies, choose the team that should
+receive the request. The call stays in your history while you decide.

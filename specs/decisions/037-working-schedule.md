@@ -142,3 +142,20 @@ panel calls a designer-only method that returns those two values under the
 same eligibility conditions as the public endpoints. This removes the need
 to grant website designers general read access to PBX routing records and
 working calendars. Existing Connect permissions continue to apply separately.
+
+### Telnyx numbers and call flows
+
+Telnyx evaluates the shared calendar when a call enters a number or a
+call flow. The number can protect several downstream routes, and a flow
+can apply its own hours even when reached directly by extension. The
+decision is made once on entry so a failed salesperson dial or an IVR
+retry cannot switch branches midway through a conversation.
+
+Optional month and day limits belong to the Telnyx route. Two destinations
+can therefore share office hours but run in different seasons without
+changing the shared calendar or its availability slots. The regular
+destination remains the open branch. A closed branch can use any existing
+Telnyx extension, which already addresses users, flows, TeXML and assistants.
+Without an extension the route plays the holiday or closed message and
+hangs up. Detect cycles at render time as well, since an extension can be
+retargeted independently of the flow.

@@ -1,0 +1,44 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_telnyx_sound_user,Telnyx sound user,model_connect_telnyx_sound,connect.group_user,1,0,0,0
+access_telnyx_sound_admin,Telnyx sound admin,model_connect_telnyx_sound,connect.group_admin,1,1,1,1
+access_telnyx_playlist_user,Telnyx playlist user,model_connect_telnyx_playlist,connect.group_user,1,0,0,0
+access_telnyx_playlist_admin,Telnyx playlist admin,model_connect_telnyx_playlist,connect.group_admin,1,1,1,1
+access_telnyx_playlist_line_user,Telnyx playlist_line user,model_connect_telnyx_playlist_line,connect.group_user,1,0,0,0
+access_telnyx_playlist_line_admin,Telnyx playlist_line admin,model_connect_telnyx_playlist_line,connect.group_admin,1,1,1,1
+access_telnyx_ring_group_user,Telnyx ring_group user,model_connect_telnyx_ring_group,connect.group_user,1,0,0,0
+access_telnyx_ring_group_admin,Telnyx ring_group admin,model_connect_telnyx_ring_group,connect.group_admin,1,1,1,1
+access_telnyx_ring_group_member_user,Telnyx ring_group_member user,model_connect_telnyx_ring_group_member,connect.group_user,1,0,0,0
+access_telnyx_ring_group_member_admin,Telnyx ring_group_member admin,model_connect_telnyx_ring_group_member,connect.group_admin,1,1,1,1
+access_telnyx_queue_user,Telnyx queue user,model_connect_telnyx_queue,connect.group_user,1,0,0,0
+access_telnyx_queue_admin,Telnyx queue admin,model_connect_telnyx_queue,connect.group_admin,1,1,1,1
+access_telnyx_mailbox_user,Telnyx mailbox reader,model_connect_telnyx_mailbox,connect.group_user,1,0,0,0
+access_telnyx_mailbox_admin,Telnyx mailbox admin,model_connect_telnyx_mailbox,connect.group_admin,1,1,1,1
+access_telnyx_voicemail_user,Telnyx voicemail reader,model_connect_telnyx_voicemail,connect.group_user,1,0,0,0
+access_telnyx_voicemail_admin,Telnyx voicemail admin,model_connect_telnyx_voicemail,connect.group_admin,1,1,1,1
+access_telnyx_flow_version_user,Published Telnyx call flows,model_connect_telnyx_flow_version,connect.group_user,1,0,0,0
+access_telnyx_flow_version_admin,Manage Telnyx call flows,model_connect_telnyx_flow_version,connect.group_admin,1,1,1,1
+access_telnyx_number_order_admin,Number orders,model_connect_telnyx_number_order,connect.group_admin,1,1,1,1
+access_telnyx_number_order_line_admin,Number items,model_connect_telnyx_number_order_line,connect.group_admin,1,1,1,1
+access_telnyx_number_order_event_admin,Number history,model_connect_telnyx_number_order_event,connect.group_admin,1,1,1,1
+access_telnyx_number_order_requirement_admin,Number documents,model_connect_telnyx_number_order_requirement,connect.group_admin,1,1,1,1
+access_telnyx_device_user,Own Telnyx SIP phones,model_connect_telnyx_device,connect.group_user,1,0,0,0
+access_telnyx_device_admin,Manage Telnyx SIP phones,model_connect_telnyx_device,connect.group_admin,1,1,1,1
+access_telnyx_callback_user,Assigned Telnyx callbacks,model_connect_telnyx_callback,connect.group_user,1,1,0,0
+access_telnyx_callback_admin,Manage Telnyx callbacks,model_connect_telnyx_callback,connect.group_admin,1,1,1,1
+access_telnyx_ai_version_admin,Manage Telnyx assistant versions,model_connect_telnyx_ai_version,connect.group_admin,1,1,1,1
+access_telnyx_ai_test_admin,Manage Telnyx assistant tests,model_connect_telnyx_ai_test,connect.group_admin,1,1,1,1
+access_telnyx_scheduled_call_user,Process assigned scheduled events,model_connect_telnyx_scheduled_call,connect.group_user,1,1,0,0
+access_telnyx_scheduled_call_admin,Manage scheduled events,model_connect_telnyx_scheduled_call,connect.group_admin,1,1,1,1
+access_telnyx_knowledge_admin,Manage approved assistant answers,model_connect_telnyx_knowledge_article,connect.group_admin,1,1,1,1
+access_telnyx_specialist_admin,Review Telnyx AI specialists,model_connect_telnyx_ai_specialist,connect.group_admin,1,1,1,1
+access_telnyx_dialogue_admin,Configure Telnyx dialogue steps,model_connect_telnyx_ai_step,connect.group_admin,1,1,1,1
+access_telnyx_ai_chat_user,Read my assigned Telnyx conversations,model_connect_telnyx_ai_chat,connect.group_user,1,0,0,0
+access_telnyx_ai_chat_admin,Manage Telnyx chat assignments,model_connect_telnyx_ai_chat,connect.group_admin,1,1,1,1
+access_telnyx_ai_messaging_admin,Manage Telnyx assistant messaging,model_connect_telnyx_ai_messaging,connect.group_admin,1,1,1,1
+access_telnyx_supervision_report,Review own supervision requests,model_connect_telnyx_supervision,connect.group_reporting,1,0,0,0
+access_telnyx_supervision_admin,Review company supervision requests,model_connect_telnyx_supervision,connect.group_admin,1,1,1,1
+access_telnyx_sms_consent_admin,Telnyx subscription history,model_connect_telnyx_sms_consent,connect.group_admin,1,1,1,1
+access_telnyx_sms_profile_admin,Telnyx SMS profile,model_connect_telnyx_sms_profile,connect.group_admin,1,1,1,1
+access_telnyx_port_admin,Telnyx number portability,model_connect_telnyx_port,connect.group_admin,1,1,1,1
+access_telnyx_port_event_admin,Telnyx porting milestones,model_connect_telnyx_port_event,connect.group_admin,1,1,1,1
+access_telnyx_port_change_admin,Telnyx port change,model_connect_telnyx_port_change,connect.group_admin,1,1,1,1

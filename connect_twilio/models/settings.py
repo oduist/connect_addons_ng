@@ -7,10 +7,8 @@ from odoo import fields, models, api, release
 from odoo.exceptions import ValidationError
 from twilio.rest import Client
 
-from odoo.addons.connect.models.license import ODUIST_MODULES
 from odoo.addons.connect.models.settings import debug
-
-ODUIST_MODULES.append('connect_twilio')
+from odoo.addons.connect.models.shared_defaults import install_column_defaults
 
 
 logger = logging.getLogger(__name__)
@@ -56,6 +54,10 @@ def strip_number(number):
 
 class Settings(models.Model):
     _inherit = "connect.settings"
+
+    def init(self):
+        super().init()
+        install_column_defaults(self, ('twilio_region', 'twilio_edge', 'aws_region'))
 
     account_sid = fields.Char(string="Account SID")
     # Never grant this to connect.group_webhook: the webhook user is the
@@ -181,7 +183,6 @@ class Settings(models.Model):
             return super().originate_call(
                 number, res_model=res_model, res_id=res_id, user=user,
                 whatsapp_call=whatsapp_call, **kwargs)
-        self.env["oduist.license"].check_license("connect", silent=False)
         number = strip_number(number)
         if len(number) > MAX_EXTEN_LEN:
             number = "+{}".format(number)

@@ -1,0 +1,37 @@
+<odoo>
+    <record id="rule_telnyx_mailbox_company" model="ir.rule">
+        <field name="name">Telnyx mailboxes in selected companies</field>
+        <field name="model_id" ref="model_connect_telnyx_mailbox"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_telnyx_mailbox_user" model="ir.rule">
+        <field name="name">Own and assigned Telnyx mailboxes</field>
+        <field name="model_id" ref="model_connect_telnyx_mailbox"/>
+        <field name="domain_force">['|', ('owner_id', '=', user.id), ('member_ids', 'in', [user.id])]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_mailbox_admin" model="ir.rule">
+        <field name="name">Administer Telnyx mailboxes</field>
+        <field name="model_id" ref="model_connect_telnyx_mailbox"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+    <record id="rule_telnyx_voicemail_company" model="ir.rule">
+        <field name="name">Telnyx voicemail in selected companies</field>
+        <field name="model_id" ref="model_connect_telnyx_voicemail"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_telnyx_voicemail_user" model="ir.rule">
+        <field name="name">Messages from own and assigned Telnyx mailboxes</field>
+        <field name="model_id" ref="model_connect_telnyx_voicemail"/>
+        <field name="domain_force">['|', ('mailbox_id.owner_id', '=', user.id),
+            ('mailbox_id.member_ids', 'in', [user.id])]</field>
+        <field name="groups" eval="[(4, ref('connect.group_user'))]"/>
+    </record>
+    <record id="rule_telnyx_voicemail_admin" model="ir.rule">
+        <field name="name">Administer Telnyx voicemail</field>
+        <field name="model_id" ref="model_connect_telnyx_voicemail"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+        <field name="groups" eval="[(4, ref('connect.group_admin'))]"/>
+    </record>
+</odoo>

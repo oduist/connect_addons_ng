@@ -99,7 +99,7 @@
 
             <div t-if="!state.users.length and !state.partners.length and !isForward" class="o_csp_empty">
                 <t t-if="searchQuery">
-                    Nobody matches “<t t-out="searchQuery"/>”. Press the green button to dial it anyway.
+                    Nobody matches “<t t-out="searchQuery"/>”.
                 </t>
                 <t t-else="">Type a name, a number or an extension.</t>
             </div>

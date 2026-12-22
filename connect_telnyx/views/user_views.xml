@@ -36,15 +36,44 @@
                 <field name="telnyx_domain"/>
                 <field name="telnyx_exten" readonly="1"/>
                 <field name="telnyx_outgoing_callerid"/>
+                <field name="telnyx_external_transfer"/>
+                <field name="telnyx_host_conference" invisible="not telnyx_client_enabled or telnyx_practice"/>
                 <field name="telnyx_whatsapp_sender_id"/>
             </xpath>
 
             <xpath expr="//group[@name='call_settings']/field[@name='voicemail_enabled']" position="before">
                 <field name="telnyx_only_provider" invisible="1"/>
                 <field name="telnyx_unavailable_action"/>
-                <field name="telnyx_fallback_assistant"
-                       invisible="telnyx_unavailable_action != 'ai_assistant'"
-                       required="telnyx_unavailable_action == 'ai_assistant'"
+                <field name="telnyx_dnd_until"/>
+                <field name="telnyx_busy_action"/>
+                <field name="telnyx_busy_exten"
+                       invisible="telnyx_busy_action != 'extension'"
+                       required="telnyx_busy_action == 'extension'"
+                       domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]"
+                       options="{'no_create': True}"/>
+                <field name="telnyx_no_answer_action"/>
+                <field name="telnyx_no_answer_exten"
+                       invisible="telnyx_no_answer_action != 'extension'"
+                       required="telnyx_no_answer_action == 'extension'"
+                       domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]"
+                       options="{'no_create': True}"/>
+                <field name="telnyx_unreachable_action"/>
+                <field name="telnyx_unreachable_exten"
+                       invisible="telnyx_unreachable_action != 'extension'"
+                       required="telnyx_unreachable_action == 'extension'"
+                       domain="[('model', '!=', False), ('id', '!=', telnyx_exten)]"
+                       options="{'no_create': True}"/>
+                <field name="telnyx_backup_number" placeholder="+12025550123"
+                       invisible="'backup' not in [telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
+                       required="'backup' in [telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"/>
+                <field name="telnyx_backup_timeout"
+                       invisible="'backup' not in [telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"/>
+                <field name="telnyx_fallback_assistant" groups="!connect.group_admin"
+                       readonly="1" options="{'no_open': True}"
+                       invisible="'ai_assistant' not in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"/>
+                <field name="telnyx_fallback_assistant" groups="connect.group_admin"
+                       invisible="'ai_assistant' not in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
+                       required="'ai_assistant' in [telnyx_unavailable_action, telnyx_busy_action, telnyx_no_answer_action, telnyx_unreachable_action]"
                        domain="[('active', '=', True), ('sid', '!=', False), ('record_calls', '=', True), ('receptionist_mode', '=', 'personal'), '|', ('share_for_unanswered_calls', '=', True), ('manager', '=', id)]"
                        options="{'no_create': True}"/>
             </xpath>
@@ -55,12 +84,19 @@
             <!-- Add Phone tab with SIP/Client settings to notebook -->
             <xpath expr="//page[@name='organization']" position="before">
                 <page name="telnyx_phone" string="Telnyx Phone">
+                    <group string="Direct Calls">
+                        <field name="telnyx_ring_strategy"/>
+                        <field name="telnyx_parallel_timeout" invisible="telnyx_ring_strategy != 'parallel'"/>
+                    </group>
                     <group>
-                        <group string="SIP Phone">
-                            <field name="telnyx_sip_enabled" string="Enabled"/>
-                            <field name="telnyx_sip_priority" string="Priority"/>
+                        <group string="SIP Phones">
+                            <button type="action" name="%(action_telnyx_devices)d" string="Additional phones"
+                                    context="{'default_employee_id':id,'search_default_employee_id':id}"
+                                    icon="fa-mobile" class="btn-link ps-0" colspan="2" invisible="not id"/>
+                            <field name="telnyx_sip_enabled" string="Primary phone"/>
+                            <field name="telnyx_sip_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_sip_ring_timeout" string="Ring Timeout"
-                                   invisible="telnyx_sip_enabled == False"
+                                   invisible="telnyx_ring_strategy == 'parallel'"
                                    required="telnyx_sip_enabled == True"/>
                             <field name="telnyx_sip_username" string="SIP Username"
                                    widget="CopyClipboardChar"
@@ -83,10 +119,35 @@
                                     groups="connect.group_admin"/>
                         </group>
                         <group string="Web Phone">
+                            <field name="telnyx_practice" groups="connect.group_admin"/>
+                            <div class="alert alert-info" colspan="2" role="status" invisible="not telnyx_practice"
+                                 groups="connect.group_admin">
+                                Calls are simulated in this browser. Odoo records and activity edits are real.
+                            </div>
                             <field name="telnyx_client_enabled" string="Enabled"/>
-                            <field name="telnyx_client_priority" string="Priority"/>
+                            <field name="telnyx_mic_filter" groups="connect.group_admin"
+                                   invisible="not telnyx_client_enabled or telnyx_practice"/>
+                            <field name="telnyx_save_network_quality" invisible="not telnyx_client_enabled or telnyx_practice"
+                                   groups="connect.group_admin"/>
+                            <field name="telnyx_voice_mode" groups="connect.group_admin"
+                                   invisible="not telnyx_client_enabled or telnyx_practice"/>
+                            <group colspan="2" groups="connect.group_admin"
+                                   invisible="not telnyx_client_enabled or telnyx_practice or telnyx_voice_mode == 'off'">
+                                <div colspan="2" class="alert alert-warning mb-2" role="status">
+                                    Only use with prior permission. Telnyx analyzes remote speech
+                                    and may charge for each check. A result cannot confirm identity.
+                                </div>
+                                <field name="telnyx_voice_number" placeholder="+12025550183"
+                                       invisible="telnyx_voice_mode != 'pilot'" required="telnyx_voice_mode == 'pilot'"/>
+                                <field name="telnyx_voice_language" placeholder="en-US"
+                                       invisible="telnyx_voice_mode != 'pilot'" required="telnyx_voice_mode == 'pilot'"/>
+                                <field name="telnyx_voice_expected" invisible="telnyx_voice_mode != 'pilot'"
+                                       required="telnyx_voice_mode == 'pilot'"/>
+                                <field name="telnyx_voice_report" colspan="2" readonly="1"/>
+                            </group>
+                            <field name="telnyx_client_priority" string="Priority" invisible="telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_client_ring_timeout" string="Ring Timeout"
-                                   invisible="telnyx_client_enabled == False"/>
+                                   invisible="not telnyx_client_enabled or telnyx_ring_strategy == 'parallel'"/>
                             <field name="telnyx_client_username" string="Client Username"
                                    invisible="telnyx_client_enabled == False"/>
                         </group>

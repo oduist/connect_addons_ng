@@ -18,31 +18,16 @@ class ConnectMessage(models.Model):
     account_sid = fields.Char('Account SID')
     messaging_service_sid = fields.Char('Messaging Service SID')
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: check Twilio numbers and WhatsApp senders for direction."""
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.twilio.number'].search([]).mapped(
-                    'phone_number'
-                )
-                our_whatsapp = self.env[
-                    'connect.whatsapp_sender'
-                ].search([]).mapped('number')
-                all_our_numbers = set(our_numbers) | set(our_whatsapp)
-                if rec.from_number in all_our_numbers:
-                    rec.direction = 'outgoing'
-                else:
-                    rec.direction = 'incoming'
+    @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.twilio.number'].sudo().with_context(active_test=False)
+        senders = self.env['connect.whatsapp_sender'].sudo().with_context(active_test=False)
+        return (super()._owned_message_addresses()
+                | set(numbers.search([]).mapped('phone_number'))
+                | set(senders.search([]).mapped('number')))
 
     @api.model
     def receive(self, params):
-        if not self.env['oduist.license'].check_license('connect', silent=True):
-            return str(MessagingResponse())
         try:
             if params.get('AccountSid') != self.env[
                 'connect.settings'
@@ -305,7 +290,6 @@ class ConnectMessage(models.Model):
             return super().send(
                 recipient, body, res_id=res_id, res_model=res_model,
                 outgoing_callerid=outgoing_callerid, **kwargs)
-        self.env['oduist.license'].check_license('connect', silent=False)
         sender_user = self.env.user
         if res_model and res_id:
             target = self.env[res_model].browse(res_id)
@@ -426,7 +410,16 @@ class ConnectMessage(models.Model):
                 )
             return False
 
+    def _check_retry_provider(self, provider):
+        super()._check_retry_provider(provider)
+        if provider and provider != 'twilio' and any(rec.account_sid or rec.messaging_service_sid for rec in self):
+            raise ValidationError('Select the original messaging provider before retrying.')
+
     def action_retry(self):
+        if (not any(rec.status == 'failed' for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'twilio'):
+            return super().action_retry()
+        self._check_retry_provider('twilio')
         for rec in self:
             if rec.status != 'failed':
                 continue

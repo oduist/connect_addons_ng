@@ -1,0 +1,113 @@
+from datetime import timedelta
+from xml.etree import ElementTree
+
+from odoo import fields
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import tagged
+
+from .common import TelnyxTestCommon
+
+
+@tagged('post_install', '-at_install')
+class TestRingGroup(TelnyxTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.first = cls._create_web_phone_user('tnx_group_first')
+        cls.second = cls._create_web_phone_user('tnx_group_second')
+        cls.other = cls._create_web_phone_user('tnx_group_other')
+        cls.group = cls.env['connect.telnyx.ring_group'].create({
+            'name': 'Support', 'timeout': 28, 'strategy': 'ordered',
+            'members': [(0, 0, {'employee': cls.first.id, 'timeout': 7}),
+                        (0, 0, {'employee': cls.second.id, 'timeout': 12})],
+        })
+        cls.ext = cls.env['connect.telnyx.exten'].create({
+            'number': '8765', 'dst': f'connect.telnyx.ring_group,{cls.group.id}',
+        })
+        cls.call = cls.env['connect.call'].create({
+            'caller': '+12025550129', 'called': '+12025550130',
+            'status': 'in-progress', 'direction': 'incoming',
+        })
+        cls.channel = cls.env['connect.channel'].create({
+            'sid': 'group-parent', 'call': cls.call.id, 'technical_direction': 'inbound',
+            'caller': cls.call.caller, 'called': cls.call.called,
+        })
+        cls.request = {'Caller': cls.call.caller, 'CallSid': cls.channel.sid, 'CallStatus': 'in-progress'}
+
+    def action(self, step, status, **extra):
+        data = dict(self.request, step=str(step), DialCallStatus=status, **extra)
+        model = self.group.with_user(self.env.ref('connect.user_connect_webhook'))
+        return str(model.on_call_action(self.group.id, data))
+
+    def test_member_and_outsider(self):
+        for rec in (self.group, self.group.members[0], self.ext):
+            self.assertTrue(rec.with_user(self.first.user).has_access('read'))
+            self.assertFalse(rec.with_user(self.first.user).has_access('write'))
+            self.assertFalse(rec.with_user(self.other.user).has_access('read'))
+        member = self.group.with_user(self.first.user)
+        self.assertNotIn('members', member.fields_get())
+        with self.assertRaises(AccessError):
+            member.read(['members'])
+        self.assertEqual(member.my_timeout, 7)
+        self.assertEqual(self.group.with_user(self.second.user).my_timeout, 12)
+        self.assertFalse(self.group.members[1].with_user(self.first.user).has_access('read'))
+        self.assertEqual(self.group.members.with_user(self.first.user).search([
+            ('group_id', '=', self.group.id)]).ids, self.group.members[:1].ids)
+        with self.assertRaises(AccessError):
+            self.group.with_user(self.first.user).render(self.request)
+        self._grant_group(self.other.user, 'connect.group_admin')
+        self.assertTrue(self.group.with_user(self.other.user).has_access('write'))
+
+    def test_order_and_duplicate(self):
+        result = str(self.ext.render(self.request))
+        self.assertIn(self.first.telnyx_client_username, result)
+        self.assertIn('timeout="7"', result)
+        second = self.action(0, 'busy')
+        self.assertIn(self.second.telnyx_client_username, second)
+        self.assertIn('timeout="12"', second)
+        self.assertEqual(self.action(0, 'busy'), second)
+        self.assertIn('<Hangup', self.action(1, 'no-answer'))
+        self.assertIn('<Hangup', self.action(0, 'busy'))
+
+    def test_parallel_from_number_and_caller_hangup(self):
+        self.group.write({'strategy': 'all', 'record_calls': True})
+        number = self.env['connect.telnyx.number'].with_context(skip_telnyx_sync=True).create({
+            'phone_number': self.call.called, 'destination': 'ring_group', 'ring_group': self.group.id,
+        })
+        xml = ElementTree.fromstring(str(number.render(self.request)))
+        self.assertEqual(len(xml.findall('Dial/Sip')), 2)
+        self.assertEqual(xml.find('Dial').get('record'), 'record-from-answer-dual')
+        self.assertIn('<Hangup', self.action(0, 'busy', CallStatus='completed'))
+
+    def test_legacy_ring_list_survives_group_removal(self):
+        flow = self.env['connect.telnyx.callflow'].create({
+            'name': 'Group menu', 'ring_group': self.group.id, 'ring_users': [(4, self.other.id)],
+        })
+        self.first.telnyx_dnd_until = fields.Datetime.now() + timedelta(days=1)
+        result = str(flow.render(self.request))
+        self.assertIn(self.second.telnyx_client_username, result)
+        self.assertNotIn(self.other.telnyx_client_username, result)
+        self.assertIn('<Hangup', self.action(1, 'completed'))
+        flow.ring_group = False
+        self.assertIn(self.other.telnyx_client_username, str(flow.render(self.request)))
+
+    def test_budget_and_fallback(self):
+        prompt = self.env['connect.telnyx.texml'].with_context(install_mode=True).create({
+            'name': 'Outside', 'code_type': 'texml', 'texml': '<Response><Say>Outside</Say></Response>',
+        })
+        self.group.fallback_exten = self.env['connect.telnyx.exten'].create({
+            'number': '8766', 'dst': f'connect.telnyx.texml,{prompt.id}',
+        })
+        self.group.render(self.request)
+        self.call.telnyx_group_steps = {str(self.group.id): dict(
+            self.call.telnyx_group_steps[str(self.group.id)], deadline=0)}
+        result = self.action(0, 'no-answer')
+        self.assertIn('Outside', result)
+        self.assertNotIn('<Dial', result)
+        self.assertIn('<Hangup', str(self.group.render(self.request)))
+
+    def test_invalid_settings(self):
+        for vals in [{'timeout': 4}, {'fallback_exten': self.ext.id},
+                     {'members': [(0, 0, {'employee': self.first.id})]}]:
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.group.write(vals)
