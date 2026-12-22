@@ -62,3 +62,23 @@ def test_lifecycle_and_dialplan(tmp_path):
     plan = (tmp_path / 'extensions.conf').read_text()
     assert '[pbx-coach]' in plan and plan.count('ChanSpy(') == 2 and 'include => pbx-coach' not in plan
     assert '[pbx-review]' not in plan
+
+
+def test_notices_gate_coaching_and_cascades(tmp_path, monkeypatch):
+    from connect_asterisk_agent import dialplan
+    monkeypatch.setattr(dialplan, 'audio', lambda data: b'content')
+    params = dict(protocol=1, revision=3, media={'1': 'sound'},
+                  destinations=[dict(number='101', kind='user', owner=1, coachable=True,
+                                     peers=[dict(login='101', password='pass', transport='udp')])],
+                  trunks=[dict(id=1, host='example.org')],
+                  routes=[dict(direction='in', trunk=1, target='101', cascade=True, notice=1, survey=1),
+                          dict(direction='in', trunk=1, target='101', closed='101', windows=[[1, 2]]),
+                          dict(direction='out', trunk=1, notice=1)])
+    generate(Snapshot(**params), tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    assert plan.count('Set(PBX_MONITOR_OK=0)') == 2 and plan.count('Set(PBX_REVIEW=)') == 2
+    assert plan.rindex('Set(PBX_REVIEW=)') < plan.index('EPOCH')
+    assert 'U(pbx-notice^1)' in plan
+    notice = plan.split('[pbx-notice]')[1]
+    assert notice.index('PLAYBACKSTATUS') < notice.index('MASTER_CHANNEL(SPYGROUP)') < notice.index('PBX_MONITOR_OK')
+    assert 'Read(PBX_VOTE' in plan

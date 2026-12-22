@@ -68,9 +68,9 @@ is a feature reference only. Keep the implementation independent.
 
 ## 2.8.0 • Supervisor (P1)
 
-- [ ] Live call and queue dashboard, operator statistics and presence.
-- [ ] Permission-controlled listening and whisper coaching with audit history.
-- [ ] Post-call satisfaction survey and reports.
+- [x] Live call and queue dashboard, operator statistics and presence.
+- [x] Permission-controlled listening and whisper coaching with audit history.
+- [x] Post-call satisfaction survey and reports.
 
 ## 2.9.0 • Storage (P1)
 

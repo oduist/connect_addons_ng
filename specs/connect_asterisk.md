@@ -604,6 +604,9 @@ POST /api/supervision on the managed agent accepts ref, revision, actor,
 phone, target unique ID and listen/whisper mode, with the existing bearer
 token. Check the applied bindings, current two-party bridge and SPYGROUP
 before originating the supervisor leg to a closed dialplan context.
+On outbound calls, the provider leg's answer subroutine grants the
+employee leg access only after successful notice playback. Reset the
+previous notice and survey before each new inbound schedule decision.
 PBXSupervision events carry Ref, State and EventTime instead of call events.
 Unconfirmed requests expire after two minutes and lost session endings
 after the PBX time limit plus two minutes. See ADR-103.

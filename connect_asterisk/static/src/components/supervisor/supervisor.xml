@@ -57,7 +57,7 @@
                                         <tr t-if="c.target and state.target === c.target">
                                             <td colspan="7">
                                                 <form class="d-flex gap-2 flex-wrap align-items-end py-2" t-on-submit.prevent="submit">
-                                                    <label class="flex-grow-1">Reason for <t t-out="state.mode"/> (saved in history)
+                                                    <label class="flex-grow-1">Reason for supervision (saved in history)
                                                         <input class="form-control mt-1" required="required" maxlength="250" t-model="state.reason"/>
                                                     </label>
                                                     <button type="submit" class="btn btn-primary" t-att-disabled="state.busy or !state.reason.trim()">Call my phone</button>

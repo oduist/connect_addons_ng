@@ -21,6 +21,7 @@ that your organization allows this use and provides the required notices.
 2. Select **Allow coaching** on the employee extension.
 3. Choose a **Supervision notice** in **Call Routes** to play to the
    external party. Publish the configuration and wait for activation.
+   If playback fails, the call can continue without supervision.
 
 During a connected two-party provider call, choose **Listen** or
 **Whisper**, enter a reason and select **Call my phone**. Answer within
@@ -31,7 +32,8 @@ PBX report blocks new sessions. Clear either extension permission to
 block new sessions immediately, then republish. Hang up any active session.
 
 **Supervision History** records requests, employees, reasons, modes and
-connection times. An unconfirmed entry means the agent response or final
+connection times. Open a row to read the full reason and linked call.
+An unconfirmed entry means the agent response or final
 event is missing. Check the phone before retrying. Administrators can read
 the audit history but cannot edit or delete entries.
 

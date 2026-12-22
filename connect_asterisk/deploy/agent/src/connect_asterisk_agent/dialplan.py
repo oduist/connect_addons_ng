@@ -396,8 +396,7 @@ def routes(s, start, users):
             lines.append(f'same => n,Set(CALLERID(num)={r.caller})')
         flags = 'Tb(pbx-trace^s^1)'
         if r.notice:
-            flags += f'A({ROOT}/sound-{r.notice})'
-            lines += ['same => n,Set(SPYGROUP=oduist-coaching)', 'same => n,Set(PBX_MONITOR_OK=1)']
+            flags += f'U(pbx-notice^{r.notice})'
         lines.append('same => n,Dial(PJSIP/${DEST}@provider-' + str(r.trunk) + ',60,' + flags + ')')
         if r.backup:
             lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,' + flags + '))')
@@ -477,6 +476,11 @@ def generate(s, directory):
         if d.kind == 'ivr':
             # ReadExten resolves prefix overlaps only within this finite menu.
             lines += [f'[menu-{d.number}]'] + [f'exten => {key},1,NoOp()' for key in d.choices]
+    if any(r.notice and r.direction == 'out' for r in s.routes):
+        lines += ['[pbx-notice]', 'exten => s,1,Playback(' + ROOT + '/sound-${ARG1})',
+                  'same => n,GotoIf($["${PLAYBACKSTATUS}"!="SUCCESS"]?done)',
+                  'same => n,Set(MASTER_CHANNEL(SPYGROUP)=oduist-coaching)',
+                  'same => n,Set(PBX_MONITOR_OK=1)', 'same => n(done),Return()']
     if any(r.survey for r in s.routes):
         lines += ['[pbx-review]', 'exten => s,1,Set(PBX_REVIEWING=1)',
                   'same => n,ExecIf($["${MIXMONITOR_FILENAME}"!=""]?StopMixMonitor())',

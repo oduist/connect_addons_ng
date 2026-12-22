@@ -86,6 +86,8 @@ def inbound_routes(snapshot, start, attempt):
     plan = {d.number: d for d in snapshot.destinations}
     lines = []
     owners = {t.id: t.ingress or t.id for t in snapshot.trunks}
+    notices = any(r.notice for r in snapshot.routes if r.direction == 'in')
+    surveys = any(r.survey for r in snapshot.routes)
     for t in snapshot.trunks:
         if t.ingress:
             continue
@@ -100,22 +102,24 @@ def inbound_routes(snapshot, start, attempt):
             if r.match:
                 lines.append('same => n,GotoIf($["x${PBX_DID}"!="x' + r.match + f'"]?skip{i})')
             lines += [f'same => n,Set(PBX_PROVIDER=provider-{r.trunk})']
+            if notices:
+                lines += ['same => n,Set(__SPYGROUP=)', 'same => n,Set(PBX_MONITOR_OK=0)']
+            if surveys:
+                lines += ['same => n,Set(PBX_REVIEW=)', 'same => n,Set(PBX_DIAL_RETURN=)',
+                          'same => n,Set(PBX_QUEUE_RETURN=)']
             if r.closed:
                 for begin, end in r.windows:
                     lines.append('same => n,GotoIf($[${EPOCH}>=' + str(begin)
                                  + ' & ${EPOCH}<' + str(end) + f']?open{i})')
                 lines += [f'same => n,Goto(pbx,{r.closed},1)', f'same => n(open{i}),NoOp()']
-            if any(rule.notice for rule in snapshot.routes):
-                lines += ['same => n,Set(__SPYGROUP=)', 'same => n,Set(PBX_MONITOR_OK=0)']
             if r.notice:
                 lines += [f'same => n,Set(PBX_DEST=greeting-{r.notice})',
                           f'same => n,Playback(/var/lib/connect-asterisk/current/sound-{r.notice})',
                           'same => n,ExecIf($["${PLAYBACKSTATUS}"="SUCCESS"]?Set(__SPYGROUP=oduist-coaching))',
                           'same => n,ExecIf($["${PLAYBACKSTATUS}"="SUCCESS"]?Set(PBX_MONITOR_OK=1))']
-            if any(rule.survey for rule in snapshot.routes):
-                lines += [f'same => n,Set(PBX_REVIEW={r.survey or ""})',
-                          f'same => n,Set(PBX_DIAL_RETURN={"g" if r.survey else ""})',
-                          f'same => n,Set(PBX_QUEUE_RETURN={"c" if r.survey else ""})']
+            if r.survey:
+                lines += [f'same => n,Set(PBX_REVIEW={r.survey})',
+                          'same => n,Set(PBX_DIAL_RETURN=g)', 'same => n,Set(PBX_QUEUE_RETURN=c)']
             if r.greeting:
                 lines += [f'same => n,Set(PBX_DEST=greeting-{r.greeting})',
                           f'same => n,Playback(/var/lib/connect-asterisk/current/sound-{r.greeting})']

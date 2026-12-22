@@ -415,6 +415,9 @@ class Channel(models.Model):
             if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
                 return False
             channel = self._asterisk_get(event.get('Uniqueid'))
+            if (channel and variable == 'PBX_MONITOR_OK' and channel.parent_channel
+                    and (channel.asterisk_channel or '').startswith('PJSIP/provider-')):
+                channel = channel.parent_channel
             if not channel or channel.parent_channel or channel.status in CALL_END_STATUSES:
                 return False
             value = event.get('Value')
