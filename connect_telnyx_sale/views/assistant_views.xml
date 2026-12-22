@@ -6,7 +6,14 @@
         <field name="arch" type="xml">
             <xpath expr="//page[@name='odoo_tools']" position="after">
                 <page name="sales_tools" string="Sales" groups="connect.group_admin">
-                    <group name="sales_scope">
+                    <group string="Employee sales tools" invisible="receptionist_mode != 'employee'">
+                        <field name="employee_quotes"/>
+                        <field name="employee_quote_calls" invisible="not employee_quotes"/>
+                        <field name="employee_quote_email" invisible="not employee_quotes"/>
+                        <p colspan="2">Employees can review up to five of their own unexpired sent quotations.
+                            Calls require external transfer permission. Email requires a fresh SMS code.</p>
+                    </group>
+                    <group name="sales_scope" invisible="receptionist_mode == 'employee'">
                         <field name="sales_company_id" required="catalog_enabled or order_status_enabled" options="{'no_create': True}"/>
                         <field name="catalog_enabled"/>
                         <field name="catalog_product_ids" widget="many2many_tags" invisible="not catalog_enabled"
@@ -17,7 +24,7 @@
                         Approve only public names, references and list prices. Each verified inbound call must
                         belong to the selected company. Price checks include variant extras.
                     </p>
-                    <group name="order_scope">
+                    <group name="order_scope" invisible="receptionist_mode == 'employee'">
                         <field name="order_status_enabled"/>
                     </group>
                     <p class="text-muted" invisible="not order_status_enabled">

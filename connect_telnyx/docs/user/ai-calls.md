@@ -109,3 +109,12 @@ your administrator. It sends the set to the calling number after confirmation.
 If the WhatsApp or RCS composer says the sender is reserved, choose another
 sender or ask a Connect administrator to assign you the conversation.
 The assistant continues answering until you take over.
+
+## Call your employee assistant
+
+Call the internal assistant number from your enrolled phone. Agree to
+receive a text, then say the digits including any leading zero. Only use
+the SMS requested for this call. Never give a password or reusable PIN.
+The code expires in three minutes and allows three attempts. Sign-in ends
+at transfer, hangup or after 30 minutes at the latest. Your administrator
+chooses which tools you can use. Spoken codes may be recorded or transcribed.

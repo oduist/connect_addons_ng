@@ -6,6 +6,10 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <xpath expr="//page[@name='channels']" position="after">
+                <page string="Employee Actions" name="employee_actions" groups="connect.group_admin"
+                      invisible="not telnyx_employee_audit">
+                    <field name="telnyx_employee_audit" nolabel="1"/>
+                </page>
                 <page name="telnyx" string="Telnyx">
                     <group>
                         <field name="telnyx_result"/>

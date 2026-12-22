@@ -88,7 +88,7 @@
                                         Users can choose this assistant in Call Settings when Record Calls is on.
                                         Shared assistants skip caller history to keep conversations separate.
                                     </div>
-                                    <field name="transfer_enabled"/>
+                                    <field name="transfer_enabled" invisible="receptionist_mode == 'employee'"/>
                                     <field name="manager"
                                            invisible="receptionist_mode != 'personal'"
                                            required="transfer_enabled and receptionist_mode == 'personal'"/>
@@ -163,7 +163,18 @@
                                 <field name="endpointing_number_secs"/>
                             </group>
                         </page>
-                        <page string="Odoo Tools" name="odoo_tools">
+                        <page string="Employee Access" name="employee_access" invisible="receptionist_mode != 'employee'">
+                            <group>
+                                <field name="employee_company_id" required="receptionist_mode == 'employee'" options="{'no_create': True}"/>
+                                <field name="employee_profile" required="receptionist_mode == 'employee'" placeholder="Telnyx Verify profile UUID"/>
+                                <field name="employee_ids" widget="many2many_tags" options="{'no_create': True}"
+                                       domain="[('telnyx_employee_phone', '!=', False)]"/>
+                            </group>
+                            <p>Only listed employees can sign in. Set their verification numbers under Connect Users.
+                               SMS codes expire after three minutes and allow three attempts. A session lasts up to
+                               30 minutes on the same call. Spoken codes may appear in Telnyx transcripts and recordings.</p>
+                        </page>
+                        <page string="Odoo Tools" name="odoo_tools" invisible="receptionist_mode == 'employee'">
                             <group>
                                 <field name="structured_intake" groups="connect.group_admin"/>
                                 <field name="collect_quality" groups="connect.group_admin"/>

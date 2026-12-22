@@ -42,3 +42,11 @@ entries close the request. The assistant never requests a login code.
 Odoo sends no SMS, updates no order and shares no order number, amount,
 line item, address or invoice. Tell customers that the carrier handles
 the spoken reply under the call's existing recording and retention policy.
+
+## Enable employee follow-up
+
+On a dedicated **Employee Assistant**, use **Sales** to enable reading
+quotations, calls and email separately. The employee needs Sales access
+and the routed company. For calls also enable external transfers on the
+Connect user. For email check outgoing mail and the standard Sales quotation
+template. Verify the mail queue and quotation chatter with a test address.

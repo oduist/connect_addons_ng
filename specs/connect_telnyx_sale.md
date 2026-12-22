@@ -75,3 +75,15 @@ authorized read, map Sales Inventory's `delivery_status` values
 `pending`, `started`, `partial`, `full` and `cancel` to `not_delivered`,
 `in_progress`, `partially_delivered`, `delivered` and `cancelled`. Omit an
 unknown state. No transfer or delivery address is exposed.
+
+## Employee tools (ADR-104)
+
+employee_quotes enables list_pending_quotations and get_quotation_details
+for the current company's own unexpired sent orders. Keep five ordered IDs
+and a random selection reference on the call. Recheck the domain and
+employee access on each one-based position. employee_quote_calls enables
+call_quotation_customer with a short-lived second-turn confirmation.
+employee_quote_email enables send_quotation with a separate SMS bound to
+the selection, order, lines and recipient. Require write access and queue
+the standard sale.email_template_edi_sale with recipients replaced in the
+same transaction as the audit and consumption of the confirmation.

@@ -585,6 +585,9 @@ class Call(models.Model):
                     and metadata['assistant_id'] != call.telnyx_ai_assistant.sid):
                 return False
             assistant = call.telnyx_ai_assistant
+        # Internal sales conversations must not be copied into customer chatter.
+        if assistant and assistant.sudo().receptionist_mode == 'employee':
+            return False
         protected = call._redaction_scope() or (assistant and assistant._redaction())
         if protected:
             channel = call.channels.filtered(lambda row: row.sid == metadata.get('call_control_id'))[:1]

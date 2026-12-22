@@ -1,0 +1,141 @@
+"""Follow up on the signed-in salesperson's sent quotations."""
+from datetime import timedelta
+import secrets
+
+from odoo import api, fields, models, tools
+from odoo.addons.connect_telnyx.models.ai_employee import ADMIN, DENIED, stamp
+from odoo.addons.connect_telnyx.models.flow_graph import E164
+
+
+LIST = 'list_pending_quotations'
+DETAIL = 'get_quotation_details'
+CALL = 'call_quotation_customer'
+SEND = 'send_quotation'
+OPTIONS = {'employee_quotes', 'employee_quote_calls', 'employee_quote_email'}
+
+
+class QuotationAssistant(models.Model):
+    _inherit = 'connect.telnyx.ai_assistant'
+
+    employee_quotes = fields.Boolean('List and read my sent quotations', groups=ADMIN, copy=False)
+    employee_quote_calls = fields.Boolean('Call quotation customers', groups=ADMIN, copy=False)
+    employee_quote_email = fields.Boolean('Resend quotations by email', groups=ADMIN, copy=False)
+
+    @api.model
+    def _telnyx_remote_fields(self):
+        return super()._telnyx_remote_fields() | OPTIONS
+
+    def _employee_tools(self):
+        result = super()._employee_tools()
+        if not self.employee_quotes:
+            return result
+        selection = {'selection': {'type': 'string', 'description': 'Selection from the most recent list.'},
+                     'position': {'type': 'integer', 'description': 'One-based position in that list.'}}
+        result.extend([
+            self._webhook_tool(LIST, 'List my valid sent quotations, oldest by quotation date first. '
+                               'Sent status does not establish whether the buyer replied.', {
+                                   'minimum_days': {'type': 'integer'},
+                                   'sort': {'type': 'string', 'enum': ['oldest', 'highest']}}),
+            self._webhook_tool(DETAIL, 'Read one quotation.', selection, list(selection)),
+        ])
+        if self.employee_quote_calls:
+            result.append(self._webhook_tool(
+                CALL, 'First omit confirmation. Read the customer back, wait for a new spoken yes, then '
+                'repeat with the returned confirmation token to connect this call. Never read tokens aloud.',
+                dict(selection, confirmation={'type': 'string'}), list(selection)))
+        if self.employee_quote_email:
+            result.append(self._webhook_tool(
+                SEND, 'Preview the recipient first. After consent repeat with request_code true. '
+                'Then repeat with the new SMS code as digits, omitting request_code.',
+                dict(selection, request_code={'type': 'boolean'}, code={'type': 'string'}), list(selection)))
+        return result
+
+    def _employee_action(self, name, payload, env, employee, call, data):
+        if name not in (LIST, DETAIL, CALL, SEND):
+            return super()._employee_action(name, payload, env, employee, call, data)
+        if not self.employee_quotes or not env.user.has_group('sales_team.group_sale_salesman'):
+            return DENIED
+        orders = env['sale.order']
+        domain = [('user_id', '=', env.uid), ('company_id', '=', env.company.id), ('state', '=', 'sent'),
+                  '|', ('validity_date', '=', False), ('validity_date', '>=', fields.Date.context_today(orders))]
+        if name == LIST:
+            days = payload.get('minimum_days', 0)
+            sort = payload.get('sort', 'oldest')
+            if (set(payload) - {'minimum_days', 'sort'} or type(days) is not int or not 0 <= days <= 3650
+                    or sort not in ('oldest', 'highest')):
+                return DENIED
+            if days:
+                domain.append(('date_order', '<=', fields.Datetime.now() - timedelta(days=days)))
+            ordering = 'date_order, id' if sort == 'oldest' else 'amount_total desc, id'
+            rows = orders.search(domain, order=ordering, limit=6)
+            data.pop('pending', None)
+            data.pop('challenge', None)
+            data.update(selection=secrets.token_hex(6), orders=rows[:5].ids)
+            return {'ok': True, 'status': 'listed', 'selection': data['selection'], 'more': len(rows) > 5,
+                    'quotations': [self._quote_values(order, i) for i, order in enumerate(rows[:5], 1)]}
+
+        index = payload.get('position')
+        if (not data.get('selection') or payload.get('selection') != data['selection']
+                or type(index) is not int or not 1 <= index <= len(data['orders'])):
+            return DENIED
+        order = orders.search(domain + [('id', '=', data['orders'][index - 1])], limit=1)
+        if not order:
+            return DENIED
+        values = self._quote_values(order, index)
+        extra = set(payload) - {'position', 'selection'}
+        if name == DETAIL and not extra:
+            lines = order.order_line.filtered(lambda line: not line.display_type)
+            return dict(values, ok=True, status='read', more_lines=len(lines) > 10, items=[
+                {'product': line.product_id.display_name, 'quantity': line.product_uom_qty} for line in lines[:10]])
+        if name == CALL and self.employee_quote_calls and employee.telnyx_external_transfer:
+            target = order.partner_id.phone_sanitized
+            if not E164.fullmatch(target or '') or extra - {'confirmation'}:
+                return DENIED
+        elif name == SEND and self.employee_quote_email and order.has_access('write'):
+            target = tools.email_normalize(order.partner_id.email or '')
+            if not target or extra not in (set(), {'request_code'}, {'code'}):
+                return DENIED
+        else:
+            return DENIED
+        # The model can refer to an approved selection but cannot replace its destination.
+        fingerprint = tools.hmac(self.env, 'connect.telnyx.quote.action', (
+            name, data['binding'], data['selection'], order.id, order.partner_id.id, target,
+            str(order.write_date), order.amount_total, order.currency_id.id,
+            [(line.id, str(line.write_date)) for line in order.order_line]))
+        pending = data.get('pending', {})
+        if not extra:
+            if pending.get('fingerprint') != fingerprint or pending['until'] <= stamp():
+                data.pop('challenge', None)
+                pending = data['pending'] = dict(fingerprint=fingerprint, token=secrets.token_hex(8), until=stamp(240))
+            if name == CALL:
+                return dict(values, ok=True, status='confirm_call', confirmation=pending['token'])
+            return dict(values, ok=True, status='confirm_email', recipient=target)
+        if pending.get('fingerprint') != fingerprint or pending['until'] <= stamp():
+            return DENIED
+        if name == CALL:
+            if payload['confirmation'] != pending['token']:
+                return DENIED
+            data.pop('pending')
+            call._employee_log(employee, 'Dial · ' + order.name)
+            return call._employee_dial(employee, target, data)
+        if 'request_code' in extra:
+            if payload['request_code'] is not True or data.get('challenge'):
+                return DENIED
+            return call._employee_sms(employee, self, data, fingerprint)
+        if not call._employee_verify(employee, data, payload['code'], fingerprint):
+            return DENIED
+        data.pop('pending')
+        # Queue and consume in one transaction. Explicitly replace all template recipients.
+        template = env.ref('sale.email_template_edi_sale')
+        template.send_mail(order.id, force_send=False, raise_exception=True, email_values={
+            'email_to': target, 'email_cc': False, 'recipient_ids': [(5, 0, 0)],
+        })
+        order.message_post(body=env._('Quotation queued by the employee voice assistant for %s.', target),
+                           subtype_xmlid='mail.mt_note')
+        call._employee_log(employee, 'Queued · ' + order.name)
+        return {'ok': True, 'status': 'queued'}
+
+    def _quote_values(self, order, position):
+        return {'position': position, 'reference': order.name, 'customer': order.partner_id.display_name,
+                'date': fields.Date.to_string(order.date_order), 'valid_until': fields.Date.to_string(order.validity_date),
+                'total': order.amount_total, 'currency': order.currency_id.name, 'salesperson': order.user_id.name}
