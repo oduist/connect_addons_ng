@@ -3,6 +3,7 @@ FROM oduist/pbx:2.2.0-r1
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends ipset iptables nftables \
     && rm -rf /var/lib/apt/lists/* && mkdir -p /var/lib/oduist-firewall
+RUN pip install --no-cache-dir --only-binary=:all: av==19.1.0
 COPY agent/src/connect_asterisk_agent/ami.py firewall/firewall.py firewall/service_acl.py firewall/rules.sh firewall/bridge.sh /app/
 # Ship the managed agent from this revision along with the firewall.
 COPY agent/src/connect_asterisk_agent/*.py /usr/local/lib/python3.12/site-packages/connect_asterisk_agent/

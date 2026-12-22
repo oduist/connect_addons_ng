@@ -88,7 +88,7 @@ All new models have the *connect.asterisk.* prefix.
 | forwarding | Overrides for busy, unavailable and no answer | Read and change own destinations to listed numbers |
 | voicemail | Individual WAV attachment and call link, unique by filename | Read own messages |
 | choice | One to fifteen ASCII digits to a fixed destination in one voice menu | None |
-| sound | Greeting or hold audio in 8 kHz, mono, signed PCM16 WAV | None |
+| sound | Greeting or hold audio, original WAV, MP3, OGG, M4A or AAC up to 10 MiB | None |
 | trunk | IP or registered PJSIP provider, optional login in From and caller ID in P-Asserted-Identity | None |
 | route | Ordered inbound DID, greeting, timeout and cascade or outbound prefix and length rule | None |
 | revision | Published JSON, SHA-256 digest and calendar references | None |
@@ -143,7 +143,12 @@ endpoint. External agents keep their existing contract.
    time intervals. A weekly job refreshes only the published calendars.
    Outside those windows use the closed destination.
 3. The agent validates the digest, schema and links. On an idle PBX it stages
-   pjsip.conf, extensions.conf, musiconhold.conf, queues.conf and audio.
+   pjsip.conf, extensions.conf, features.conf, res_parking.conf,
+   musiconhold.conf, queues.conf and audio. Audio signatures and WAV frames
+   are checked on upload. The managed image converts compressed inputs in a
+   time-limited, protocol-restricted PyAV process during staging. Reject
+   invalid inputs and output over ten minutes. Recheck idle state after
+   staging before switching the active link.
    It switches the current symlink, reloads modules and checks the revision,
    peers and queues. A failure reloads the previous files. If recovery fails,
    publication blocks pending local intervention. Startup uses the last

@@ -157,3 +157,14 @@ both sides of the contract. The phone never supplies an outbound target.
 Keep call features and parking in the same versioned publication as the
 dialplan. Web phone actions must use the active codes during a pending
 publication. These additions default to the previous routing behavior.
+
+### Convert audio only on the managed PBX
+
+Odoo keeps approved source attachments and the immutable publication keeps
+the same input bytes. Check signatures and size on upload. Decode compressed
+sources once per asset while staging, before switching any live file. The
+managed image alone carries PyAV. Run it in a separate process with a clean
+environment, in-memory input, fixed demuxers, disabled URL protocols, a
+short deadline and CPU, memory and output limits. A decoding failure leaves
+the active publication intact. No converter is required in Odoo or on an
+existing customer's AMI sidecar.

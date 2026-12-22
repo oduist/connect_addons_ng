@@ -220,7 +220,11 @@
         <field name="model">connect.asterisk.sound</field>
         <field name="arch" type="xml">
             <form>
-                <sheet><group><field name="name"/><field name="audio" filename="name"/></group></sheet>
+                <sheet>
+                    <group><field name="name"/><field name="audio" filename="name"/></group>
+                    <p class="text-muted">MP3, OGG, M4A, AAC or 8 kHz mono PCM16 WAV. Maximum 10 MiB per file.
+                        The PBX converts compressed files up to 10 minutes long during publication.</p>
+                </sheet>
             </form>
         </field>
     </record>

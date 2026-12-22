@@ -32,20 +32,27 @@ class Sound(models.Model):
     _description = 'Asterisk Audio'
 
     name = fields.Char(required=True)
-    audio = fields.Binary(attachment=True, required=True)
+    audio = fields.Binary(attachment=True, required=True, help='MP3, OGG, M4A, AAC or 8 kHz mono PCM16 WAV.')
 
     @api.constrains('audio')
     def _check_audio(self):
         for rec in self:
             try:
-                data = base64.b64decode(rec.audio)
+                data = base64.b64decode(rec.with_context(bin_size=False).audio, validate=True)
+                if not 44 < len(data) <= 10 * 1024 * 1024:
+                    raise ValueError()
+                # Compressed media is fully decoded only in the PBX staging worker.
+                if (data.startswith((b'OggS', b'ID3')) or data[4:8] == b'ftyp' or
+                        (data[0] == 255 and (data[1] & 0xF6 == 0xF0 or data[1] & 0xE6 == 0xE2))):
+                    continue
                 with wave.open(io.BytesIO(data)) as stream:
-                    if (len(data) <= 10 * 1024 * 1024 and stream.getnframes()
-                            and stream.getparams()[:3] == (1, 2, 8000)):
+                    frames = stream.getnframes()
+                    if (0 < frames <= len(data) // 2 and stream.getparams()[:3] == (1, 2, 8000)
+                            and len(stream.readframes(frames)) == frames * 2):
                         continue
-            except (ValueError, wave.Error, EOFError):
+            except (ValueError, TypeError, wave.Error, EOFError):
                 pass
-            raise ValidationError('Upload a mono PCM WAV file, 8 kHz, 16 bit, up to 10 MB.')
+            raise ValidationError('Upload MP3, OGG, M4A, AAC or mono 8 kHz PCM16 WAV, up to 10 MiB.')
 
 
 class Trunk(models.Model):

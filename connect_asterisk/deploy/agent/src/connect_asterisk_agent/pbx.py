@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from .capture import Capture
+from .audio import InvalidAudio
 from .config import AgentSettings
 from .diagnostics import DiskUsage, peers
 from .features import Features
@@ -162,6 +163,10 @@ class Publisher:
         staging = Path(tempfile.mkdtemp(dir=HOME, prefix='revision-'))
         try:
             generate(spec, staging)
+            # Decoding can take seconds. Never switch over a call that began during staging.
+            if not re.search(r'^0 active channels', cli('calls'), re.M):
+                self.status = 'Waiting for idle PBX'
+                return
             checks = {
                 'revision': spec.revision,
                 'features': spec.features.model_dump(),
@@ -206,6 +211,8 @@ class Publisher:
             try:
                 data = await odoo.get('/asterisk/api/pbx')
                 await asyncio.to_thread(self.apply, data['snapshot'], data['digest'])
+            except InvalidAudio:
+                self.status = 'Rejected: invalid or overlong sound file'
             except Exception as exc:
                 # Validation errors can contain credentials. Never echo the input.
                 self.status = 'Recovery required' if self.blocked else 'Rejected: ' + type(exc).__name__

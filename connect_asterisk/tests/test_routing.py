@@ -129,3 +129,13 @@ class TestManagedRouting(AsteriskTestCommon):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
                 self.s.write(change)
                 self.s._pbx_snapshot()
+
+    def test_validate_sound_before_publication(self):
+        for data in (b'#EXTM3U' + bytes(128), base64.b64decode(greeting())[:-20]):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                self.audio.audio = base64.b64encode(data)
+        for header in (b'ID3', b'OggS', b'\x00\x00\x00\x1cftypM4A ', b'\xff\xf1'):
+            data = base64.b64encode(header + bytes(120))
+            self.audio.audio = data
+            self.s.asterisk_pbx_music_id = self.audio
+            self.assertEqual(self.s._pbx_snapshot()[0]['media'][str(self.audio.id)], data.decode())

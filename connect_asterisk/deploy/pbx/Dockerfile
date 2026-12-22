@@ -40,7 +40,7 @@ RUN curl -fsSL --retry 4 https://downloads.asterisk.org/pub/telephony/sounds/rel
     && rm /tmp/core.tar.gz
 COPY agent/pyproject.toml /app/
 COPY agent/src/ /app/src/
-RUN pip install --no-cache-dir /app \
+RUN pip install --no-cache-dir --only-binary=av '/app[managed]' \
     && useradd --system --home /var/lib/asterisk pbx \
     && mkdir -p /var/cache/asterisk /var/lib/connect-asterisk /var/run/asterisk /var/log/asterisk /var/spool/asterisk/monitor \
     && chown -R pbx:pbx /var/cache/asterisk /var/lib/connect-asterisk /var/run/asterisk /var/log/asterisk /var/lib/asterisk /var/spool/asterisk

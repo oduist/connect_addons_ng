@@ -1,12 +1,11 @@
 """Oduist PBX wire format v1 and deterministic local Asterisk generators."""
-import base64
-import io
 import re
-import wave
+import shutil
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .audio import audio
 from .features import Features
 from .sip import endpoint, inbound_routes, proxy, source, uri
 
@@ -218,16 +217,6 @@ class Snapshot(Spec):
         return self
 
 
-def audio(data):
-    raw = base64.b64decode(data, validate=True)
-    if len(raw) > 10 * 1024 * 1024:
-        raise ValueError('Audio file too large')
-    with wave.open(io.BytesIO(raw)) as stream:
-        if (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, 8000):
-            raise ValueError('Expected 8 kHz mono PCM16')
-    return raw
-
-
 def pjsip(s):
     lines = []
     for d in s.destinations:
@@ -397,10 +386,16 @@ def generate(s, directory):
     queue = []
     music = []
 
+    for key, data in s.media.items():
+        if not key.isascii() or not key.isdecimal() or len(key) > 20:
+            raise ValueError('Invalid audio ID')
+        (directory / f'sound-{key}.wav').write_bytes(audio(data))
+
     def add_music(name, key):
         folder = directory / f'music-{key}'
         folder.mkdir(exist_ok=True)
-        (folder / 'track.wav').write_bytes(audio(s.media[str(key)]))
+        if not (folder / 'track.wav').exists():
+            shutil.copyfile(directory / f'sound-{key}.wav', folder / 'track.wav')
         music.extend([f'[{name}]', 'mode=files', f'directory={ROOT}/{folder.name}'])
 
     if s.music:
@@ -425,10 +420,6 @@ def generate(s, directory):
             # ReadExten resolves prefix overlaps only within this finite menu.
             lines += [f'[menu-{d.number}]'] + [f'exten => {key},1,NoOp()' for key in d.choices]
     lines += routes(s, start, users)
-    for key, data in s.media.items():
-        if not key.isascii() or not key.isdecimal() or len(key) > 20:
-            raise ValueError('Invalid audio ID')
-        (directory / f'sound-{key}.wav').write_bytes(audio(data))
     for name, items in [('pjsip', pjsip(s)), ('queues', queue),
                         ('extensions', lines), ('musiconhold', music)]:
         (directory / (name + '.conf')).write_text('\n'.join(items) + '\n')

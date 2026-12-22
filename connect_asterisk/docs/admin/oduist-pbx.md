@@ -87,7 +87,12 @@ on the same SIP or RTP ports needs a dedicated server.
    ring time and the destinations for an empty queue and timeout. To announce
    queue positions, select a hold track and set the interval in seconds.
    Zero disables announcements. The image includes English voice prompts.
-4. Upload 8 kHz, 16-bit mono PCM WAV files up to 10 MB in **Sound Files**.
+4. Upload MP3, OGG, M4A, AAC or 8 kHz, 16-bit mono PCM WAV in **Sound Files**.
+   The size limit is 10 MiB per file. Odoo keeps the original. During
+   publication the managed image converts compressed audio with a single
+   audio track to WAV. Keep compressed recordings within 10 minutes.
+   A broken, unsupported or overlong track rejects the entire publication.
+   The previous configuration remains active. Replace the sound and publish again.
    Assign a greeting and keys to a voice menu. Keys accept 1–15 digits,
    including leading zeros. **Allow listed employee extensions** lets
    callers dial published employee numbers as well. If a key already
