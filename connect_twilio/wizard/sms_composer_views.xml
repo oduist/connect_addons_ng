@@ -8,7 +8,9 @@
             <xpath expr="//field[@name='body']" position="before">
                 <field name="twilio_can_send_sms" invisible="1"/>
                 <group invisible="not twilio_can_send_sms">
-                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID"/>
+                    <field name="twilio_auto_sender" invisible="1"/>
+                    <field name="twilio_service_label" invisible="not twilio_service_label"/>
+                    <field name="outgoing_callerid" string="From" placeholder="Your caller ID" invisible="twilio_auto_sender"/>
                     <field name="twilio_can_upload" invisible="1"/>
                     <field name="twilio_can_schedule" invisible="1"/>
                     <field name="twilio_upload_ids" widget="many2many_binary" invisible="not twilio_can_upload or twilio_send_at or twilio_feedback"

@@ -189,15 +189,22 @@ class MessageApi(models.Model):
     def _twilio_checked(self, row):
         checked_message(row, self.account_sid, self.message_sid)
         prefix = 'whatsapp:' if self.message_type == 'WhatsApp' else ''
+        pooled = self.twilio_sender_policy == 'pool' and not self.twilio_actual_sender
         if (not row.direction or (row.direction == 'inbound') != (self.direction == 'incoming')
                 or row.to != prefix + self.to_number
-                or (row.from_ != prefix + self.from_number and not
+                or (not pooled and row.from_ != prefix + self.from_number and not
                     (not row.from_ and self.twilio_send_at and self.messaging_service_sid))
                 or self.messaging_service_sid and self.messaging_service_sid != row.messaging_service_sid):
             raise UserError('Message addresses or Messaging Service do not match the ledger.')
+        if self.twilio_sender_policy:
+            self._service_identity(row.messaging_service_sid, row.from_, row.to)
         return row
 
     def _twilio_snapshot(self, row):
+        if self.twilio_sender_policy:
+            binding = self._service_identity(row.messaging_service_sid, row.from_, row.to)
+            if binding:
+                self.write(binding)
         self.twilio_checked = fields.Datetime.now()
         if row.messaging_service_sid and not self.messaging_service_sid:
             self.messaging_service_sid = row.messaging_service_sid

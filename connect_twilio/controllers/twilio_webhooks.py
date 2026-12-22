@@ -271,7 +271,9 @@ class ConnectTwilioController(Controller):
     def message_status_webhook(self, **kw):
         if not self.check_signature():
             return self._reject()
-        request.env['connect.twilio.message.event'].sudo()._ingest(request.httprequest.form.to_dict())
+        request.env['connect.twilio.message.event'].sudo()._ingest(
+            request.httprequest.form.to_dict(),
+            verified=request.env['connect.settings'].sudo().get_param('twilio_verify_requests'))
         return 'OK'
 
     @route(['/twilio/webhook/queue/<int:queue_id>/<string:action>',

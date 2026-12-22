@@ -35,6 +35,7 @@ class MessageAccess(models.Model):
         # Check the final values, including defaults supplied through RPC context.
         if not self.env.su and not self.env.user.has_group(ADMIN) and any(
                 rec.account_sid or rec.messaging_service_sid or rec.twilio_company_id or rec.twilio_unmatched
+                or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
                 for rec in records.sudo()):
             raise AccessError('Twilio receipts can only be created by the provider.')
         return records

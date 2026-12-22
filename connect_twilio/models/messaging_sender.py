@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import check_rows
 from .messaging_service import MEMBER, SERVICE, changes, verify
 from .routing import shown
-from .twilio_api import callback_url, paid_request, read_pages, reload_form, request, require_admin, valid_sid
+from .twilio_api import callback_url, paid_request, read_pages, request, require_admin, valid_sid
 
 KINDS = [('phone', 'Phone number'), ('short', 'Short code'), ('channel', 'Channel'),
          ('alpha', 'Alphanumeric sender'), ('destination', 'Alphanumeric by country')]
@@ -105,7 +105,7 @@ class MessagingSender(models.Model):
         _, data = self._fetch_member(service._check_service())
         self._record_pool(service, [data])
         service._save_service({})
-        return reload_form()
+        return True
 
 
 class ServicePool(models.Model):
@@ -136,7 +136,7 @@ class ServicePool(models.Model):
         rows = self._read_members(client, kinds)
         self.env[MEMBER]._record_pool(self, rows, kinds)
         self._save_service({'selected_sender': False}, 'Read %s memberships from Twilio.' % len(rows))
-        return reload_form()
+        return True
 
     def _sender_plan(self, client, row):
         if self.operation == 'add':

@@ -26,17 +26,20 @@ class ConnectWhatsappComposer(models.TransientModel):
                                          string='File', copy=False)
     twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
     twilio_request = fields.Boolean(compute='_compute_twilio_options')
+    twilio_service_label = fields.Char('Messaging Service', compute='_compute_twilio_options')
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
 
     @api.depends('content_template_id')
     def _compute_twilio_options(self):
         settings = self.env['connect.settings'].sudo()
+        service = settings._delivery_service(True)
+        self.twilio_service_label = service.friendly_name if service else False
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
         for wizard in self:
             template = wizard.content_template_id
             wizard.twilio_request = template.is_contact_request or template.is_call_request
-            wizard.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid')
+            wizard.twilio_can_schedule = bool((service or settings.get_param('twilio_message_service_sid'))
                                               and template.status == 'approved' and not wizard.twilio_request)
 
     @api.model

@@ -12,6 +12,8 @@ class SendSMS(models.TransientModel):
     twilio_upload_ids = fields.Many2many('ir.attachment', 'connect_twilio_sms_file_rel', 'composer', 'attachment',
                                          string='MMS files', copy=False)
     twilio_can_upload = fields.Boolean(compute='_compute_twilio_options')
+    twilio_service_label = fields.Char('Messaging Service', compute='_compute_twilio_options')
+    twilio_auto_sender = fields.Boolean(compute='_compute_twilio_options')
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
     twilio_feedback = fields.Boolean('Track customer action', copy=False,
@@ -26,10 +28,14 @@ class SendSMS(models.TransientModel):
             selected = False
         self.twilio_can_send_sms = selected == 'twilio'
 
+    @api.depends_context('uid', 'company')
     def _compute_twilio_options(self):
         settings = self.env['connect.settings'].sudo()
+        service = settings._delivery_service(False) if self.env.user.has_group('connect.group_user') else False
+        self.twilio_service_label = service.friendly_name if service else False
+        self.twilio_auto_sender = bool(service and settings.get_param('twilio_sms_policy') != 'caller')
         self.twilio_can_upload = settings.get_param('twilio_allow_uploads')
-        self.twilio_can_schedule = bool(settings.get_param('twilio_message_service_sid'))
+        self.twilio_can_schedule = bool(service or settings.get_param('twilio_message_service_sid'))
 
     @api.model
     def _list_all_numbers(self):

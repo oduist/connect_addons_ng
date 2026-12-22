@@ -52,3 +52,23 @@ network failure, read the service or find it by name before retrying.
 
 See [Twilio Messaging Services](https://www.twilio.com/docs/messaging/services)
 and the [Service resource](https://www.twilio.com/docs/messaging/api/service-resource).
+
+## Send through a service
+
+In the **Messaging Services** settings tab, select the active company
+and choose its SMS/MMS service and WhatsApp service independently.
+Leave a channel empty for ordinary direct sends. Scheduled sends without
+a selection use the fallback MG SID on the Messages tab. Check the
+account, region, signature verification and sender pool first.
+
+For SMS you can let Twilio choose, require the caller ID selected in the
+composer, or pin a specific pool member for everyone in the company.
+Use a phone number or short code for MMS. Choose a fixed number for
+services with RCS senders. Use a separate service for automatic SMS.
+A WhatsApp sender must be online and present as a channel in the service.
+
+Twilio may accept a request before choosing a sender. The delivery
+callback supplies that address. Use **Refresh from Twilio** on the
+message to recover from a missed update. A signed inbound message with
+a linked MG SID uses that company's routing. Confirm the sender, recipient
+and company in each test conversation before enabling the service for staff.

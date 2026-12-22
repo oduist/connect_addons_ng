@@ -7,7 +7,13 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="not account_sid"/>
+                <field name="twilio_service_name" invisible="not twilio_service_name"/>
                 <field name="messaging_service_sid" invisible="not messaging_service_sid"/>
+                <field name="twilio_sender_policy" invisible="not twilio_sender_policy"/>
+                <field name="twilio_actual_sender" invisible="not twilio_sender_policy or not twilio_actual_sender"/>
+                <div colspan="2" class="text-muted" invisible="not twilio_sender_policy or twilio_actual_sender or status in ['failed', 'canceled', 'unconfirmed']">
+                    Waiting for Twilio to confirm the sender.
+                </div>
                 <field name="twilio_company_id" invisible="not account_sid" groups="base.group_multi_company"/>
                 <field name="num_media" invisible="1"/>
                 <field name="twilio_current_account" invisible="1"/>
@@ -31,7 +37,7 @@
             </xpath>
             <xpath expr="//field[@name='from_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
-                <attribute name="invisible">account_sid and (message_type == 'WhatsApp' or not twilio_can_access or status == 'unconfirmed')</attribute>
+                <attribute name="invisible">account_sid and (message_type == 'WhatsApp' or not twilio_can_access or status == 'unconfirmed' or twilio_sender_policy)</attribute>
             </xpath>
             <xpath expr="//field[@name='to_number']" position="attributes">
                 <attribute name="readonly">account_sid != False</attribute>
@@ -39,7 +45,7 @@
             </xpath>
             <xpath expr="//field[@name='to_number']" position="after">
                 <field name="from_number" readonly="1"
-                       invisible="not account_sid or (message_type != 'WhatsApp' and twilio_can_access and status != 'unconfirmed')"/>
+                       invisible="not account_sid or twilio_sender_policy == 'pool' or (not twilio_sender_policy and message_type != 'WhatsApp' and twilio_can_access and status != 'unconfirmed')"/>
                 <field name="to_number" readonly="1"
                        invisible="not account_sid or (message_type != 'WhatsApp' and twilio_can_access and status != 'unconfirmed')"/>
             </xpath>

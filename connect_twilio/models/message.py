@@ -70,7 +70,7 @@ class ConnectMessage(models.Model):
             return response
         events = self.env['connect.twilio.message.event'].sudo()
         if (params.get('MessageStatus') or params.get('SmsStatus')) != 'received':
-            events._ingest(params)
+            events._ingest(params, verified=verified)
             return response
         sender = params.get('From') or ''
         recipient = params.get('To') or ''
@@ -83,12 +83,16 @@ class ConnectMessage(models.Model):
         messages = self.sudo()
         if messages.search_count([('message_sid', '=', sid), ('account_sid', 'in', [False, account])]):
             return response
+        route = messages._incoming_service(account, params.get('MessagingServiceSid')) if verified or recovered_at else False
+        if route:
+            messages = messages.with_company(route.company_id)
         whatsapp = sender.startswith('whatsapp:')
         count = str(params.get('NumMedia', 0))
         count = min(int(count), MAX_FILES) if count.isdecimal() and len(count) <= 3 else 0
         values = self.get_receive_message_values(dict(params, NumMedia=count))
         # Never render an untrusted callback URL or retain a signed CDN link.
-        values.update(media_url=False, media_content_type=False, twilio_company_id=self.env.company.id,
+        values.update(media_url=False, media_content_type=False, twilio_company_id=messages.env.company.id,
+                      twilio_service_name=route.friendly_name if route else False,
                       twilio_received_at=recovered_at or fields.Datetime.now())
         values.update(message_sid=sid, account_sid=account, status='received',
                       messaging_service_sid=params.get('MessagingServiceSid'))
@@ -105,6 +109,12 @@ class ConnectMessage(models.Model):
         addresses, previous = ({sender}, [])
         if whatsapp:
             addresses, previous = messages._twilio_identity_scope(values, verified and not recovered_at)
+        if route:
+            scope = [('twilio_company_id', 'in', [False, route.company_id.id]),
+                     ('messaging_service_sid', 'in', [False, route.sid])]
+            domain += scope
+            if previous:
+                previous += scope
         domain.append(('to_number', 'in', list(addresses)))
         matched = addresses and messages._twilio_conversation(values, domain, original_sid, opaque, previous)
         if not matched:
@@ -205,8 +215,6 @@ class ConnectMessage(models.Model):
                                         content_variables=kwargs.get('content_variables'),
                                         composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'))
         sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
-        if not sender:
-            raise ValidationError('Select an outgoing caller ID first.')
         return self._twilio_send(
             recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
             send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False))
@@ -315,6 +323,7 @@ class ConnectMessage(models.Model):
                 raise AccessError('Only the sender or a Connect administrator can retry this message.')
             if self.twilio_send_at:
                 raise ValidationError('Open a new composer and choose a new time for this scheduled message.')
+            self._check_retry_service()
             # A second RPC must see the retry marker before it can submit.
             # A concurrent update restarts the transaction in Odoo.
             self._twilio_lock()

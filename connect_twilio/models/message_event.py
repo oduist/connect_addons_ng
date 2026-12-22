@@ -22,6 +22,10 @@ class MessageEvent(models.Model):
     error_code = fields.Char()
     error_message = fields.Char()
     processed = fields.Boolean(default=False, index=True)
+    service_sid = fields.Char()
+    sender = fields.Char()
+    recipient = fields.Char()
+    verified = fields.Boolean()
 
     if release.version_info[0] >= 19:
         _event_unique = models.Constraint('UNIQUE(account_sid, message_sid, status)',
@@ -46,7 +50,7 @@ class MessageEvent(models.Model):
         return self.browse(row[0] if row else [])
 
     @api.model
-    def _ingest(self, data):
+    def _ingest(self, data, *, verified=False):
         account = data.get('AccountSid')
         sid = data.get('MessageSid') or data.get('SmsSid')
         status = (data.get('MessageStatus') or data.get('SmsStatus') or '').lower()
@@ -55,7 +59,23 @@ class MessageEvent(models.Model):
             return False
         event = self._claim(account, sid, status, data.get('ErrorCode'), data.get('ErrorMessage'))
         if event:
+            if verified:
+                event.write({'verified': True, 'service_sid': data.get('MessagingServiceSid'),
+                             'sender': data.get('From'), 'recipient': data.get('To')})
             event._apply()
+        elif verified and data.get('From'):
+            # A repeated state can be the first callback to include a sender.
+            msg = self.env['connect.message'].search([
+                ('account_sid', '=', account), ('message_sid', '=', sid), ('direction', '=', 'outgoing'),
+                ('twilio_sender_policy', '!=', False), ('twilio_actual_sender', '=', False)], limit=2)
+            if len(msg) == 1:
+                try:
+                    binding = msg._service_identity(data.get('MessagingServiceSid'), data.get('From'),
+                                                    data.get('To'), signed=True)
+                except ValidationError:
+                    return False
+                if binding:
+                    msg.write(binding)
         return True
 
     def _apply(self):
@@ -68,8 +88,20 @@ class MessageEvent(models.Model):
             if not message:
                 # The sending transaction may still be open.
                 continue
+            if message.twilio_sender_policy and not event.verified and message.twilio_sender_policy != 'schedule':
+                event.unlink()
+                continue
+            if event.verified and (message.twilio_sender_policy or event.service_sid):
+                try:
+                    binding = message._service_identity(event.service_sid, event.sender, event.recipient, signed=True)
+                except ValidationError:
+                    # Do not let a conflicting callback reserve the genuine status.
+                    event.unlink()
+                    continue
+                if binding:
+                    message.write(binding)
             message._apply_twilio_status(event.status, event.error_code, event.error_message)
-            event.processed = True
+            event.write({'processed': True, 'sender': False, 'recipient': False})
 
     @api.model
     def _reconcile(self):

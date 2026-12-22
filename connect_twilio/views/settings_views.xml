@@ -166,7 +166,25 @@
                                             class="btn-primary" invisible="not twilio_service_lookup" colspan="2"/>
                                     <div colspan="2" class="text-muted">Linking keeps all Twilio settings and routes intact.</div>
                                 </group>
-                                <group name="service_sending" string="Management">
+                                <group name="service_sending" string="Sending for this company">
+                                    <field name="twilio_sms_service_id" placeholder="Send directly"
+                                           domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region)]"
+                                           options="{'no_create': True}"/>
+                                    <field name="twilio_sms_policy" invisible="not twilio_sms_service_id"
+                                           required="twilio_sms_service_id"/>
+                                    <field name="twilio_sms_sender_id" options="{'no_create': True, 'no_open': True}"
+                                           invisible="not twilio_sms_service_id or twilio_sms_policy != 'fixed'"
+                                           required="twilio_sms_service_id and twilio_sms_policy == 'fixed'"
+                                           domain="[('service_id', '=', twilio_sms_service_id), ('kind', '!=', 'channel'), ('present', '=', True)]"/>
+                                    <field name="twilio_wa_service_id" placeholder="Send directly"
+                                           domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region)]"
+                                           options="{'no_create': True}"/>
+                                    <div colspan="2" class="text-muted">
+                                        Refresh the service pool before enabling it. WhatsApp always uses
+                                        the selected business sender. The scheduling SID on Messages is a fallback.
+                                    </div>
+                                </group>
+                                <group name="service_admin" string="Management">
                                     <field name="twilio_manage_services"/>
                                     <div colspan="2" class="text-muted">
                                         Keep this off for read-only access. Publishing inbound routes also requires

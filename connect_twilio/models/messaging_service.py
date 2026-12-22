@@ -7,7 +7,7 @@ from .catalog import ADMIN, REVIEW_LIFETIME, check_rows, review_values
 from .routing import shown
 from .twilio_api import (
     account_sid, callback_url, messaging_client, paid_request, read_pages,
-    reload_form, request, require_admin, revision, valid_sid, verified_callbacks,
+    request, require_admin, revision, valid_sid, verified_callbacks,
 )
 
 SERVICE = 'connect.twilio.messaging.service'
@@ -80,7 +80,7 @@ class ServiceSettings(models.Model):
             lines.extend('%s   %s   %s' % (r.sid, r.short_code, r.friendly_name)
                          for r in check_rows(codes, 'SC', account, 'short code'))
         self.twilio_service_inventory = '\n'.join(lines)
-        return reload_form()
+        return True
 
     def action_twilio_link_service(self):
         require_admin(self)
@@ -214,7 +214,7 @@ class MessagingService(models.Model):
     def action_read_service(self):
         self._lock_service()
         self._adopt(self._remote(self._check_service()))
-        return reload_form()
+        return True
 
     def _check_unused(self):
         if self.env['connect.settings'].get_param('twilio_message_service_sid') == self.sid:
@@ -233,7 +233,7 @@ class MessagingService(models.Model):
             raise AccessError('Open a linked service in an active company.')
         self._check_unused()
         self._clear_binding()
-        return reload_form()
+        return True
 
     def _clear_binding(self):
         self.sender_ids.unlink()
@@ -333,7 +333,7 @@ class MessagingService(models.Model):
         self._lock_service()
         text, digest, apply = self._compare()
         super().write(review_values(self, 'review', digest if apply else False, text))
-        return reload_form()
+        return True
 
     def _confirm_review(self):
         self._lock_service()
@@ -351,4 +351,4 @@ class MessagingService(models.Model):
             raise UserError('The service or pool changed. Review the current state again.')
         apply()
         self._save_service({}, 'Twilio confirmed the reviewed change.')
-        return reload_form()
+        return True

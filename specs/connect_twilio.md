@@ -1378,3 +1378,15 @@ deletes the membership at Twilio. Account short codes have a separate
 resource and explicit SMS-only routing action. See
 `models/messaging_service.py`, `models/messaging_sender.py` and
 `tests/test_messaging_service.py`.
+
+`service_delivery.py` stores separate company-dependent SMS/MMS and
+WhatsApp service choices on settings. SMS supports pool, caller ID and
+fixed selection. WhatsApp always pins the original business. Active
+selection takes precedence over the standalone scheduling SID. The
+message snapshots the display name, MG SID, selection mode and confirmed
+sender as scalar fields. For pool sends without From, use a pending
+label in the required ledger field until the authenticated REST reply
+or a signed callback identifies the sender. Receipt events retain the
+address pair until matched, then discard it. Matching guards the
+account, recipient, service and already confirmed sender. Check the
+same choice again at file submission and manual retry.

@@ -116,3 +116,36 @@ class ServiceHTTP:
                 return response(member, 201)
             return response({KINDS[key][0]: [member] if key in self.pool else [], 'meta': {'key': KINDS[key][0], 'next_page_url': None}})
         raise AssertionError((method, path))
+
+
+class ServiceSendHTTP(ServiceHTTP):
+    def __init__(self):
+        super().__init__()
+        self.sent = {}
+        self.assigned = False
+        self.on_send = None
+
+    def __call__(self, method, url, **kwargs):
+        path = urlsplit(url).path
+        if not path.startswith(PREFIX + '/Messages'):
+            return super().__call__(method, url, **kwargs)
+        body = kwargs.get('data') or {}
+        self.calls.append((method, path, body, kwargs.get('params') or {}))
+        if path == PREFIX + '/Messages.json' and method == 'POST':
+            sid = 'SM' + uuid4().hex
+            row = {
+                'account_sid': ACCOUNT, 'sid': sid, 'from': body.get('From') or self.assigned or None,
+                'to': body['To'], 'body': body.get('Body'), 'messaging_service_sid': body.get('MessagingServiceSid'),
+                'direction': 'outbound-api', 'num_media': str(len(body.get('MediaUrl', []))),
+                'status': 'scheduled' if 'SendAt' in body else 'queued' if 'From' in body else 'accepted',
+            }
+            self.sent[sid] = row
+            if self.on_send:
+                self.on_send(row)
+            return response(row, 201)
+        sid = path.rsplit('/', 1)[1].removesuffix('.json')
+        if sid not in self.sent:
+            return missing()
+        if 'Status' in body:
+            self.sent[sid].update(status=body['Status'])
+        return response(self.sent[sid])

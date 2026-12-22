@@ -21,7 +21,6 @@ from . import message_event
 from . import message_media
 from . import message_access
 from . import message_api
-from . import message_delivery
 from . import queue
 from . import queue_api
 from . import voice
@@ -35,3 +34,5 @@ from . import catalog
 from . import routing
 from . import messaging_service
 from . import messaging_sender
+from . import service_delivery
+from . import message_delivery

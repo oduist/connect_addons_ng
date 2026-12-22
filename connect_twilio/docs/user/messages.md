@@ -72,3 +72,17 @@ Select **Track customer action** only on an immediate SMS with an observable
 result, such as a customer completing a requested step. Click **Confirm
 customer action** once you have evidence of that result. A delivery receipt
 on its own is insufficient.
+
+## Sending with a Messaging Service
+
+When your company uses a service, its name appears in the composer.
+You may see a From selector if your administrator lets you choose a
+number. Otherwise your company has a fixed sender or Twilio chooses
+one when sending. A WhatsApp reply always keeps the business sender.
+
+On the message, **Messaging Service** identifies the route in use at
+send time. **Confirmed sender** shows the actual address once available.
+An accepted or scheduled message can still be waiting for this address.
+Use **Refresh from Twilio** if the delivery update did not arrive.
+Do not resend to find out which sender was used. When settings change,
+review the new route before creating a new message.
