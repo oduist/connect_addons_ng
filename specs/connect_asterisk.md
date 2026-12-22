@@ -309,6 +309,7 @@ each builds a generic dict and calls core `process_channel_event` +
 | `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
 | `_on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
 | `_on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
+| `_on_ami_var_set` | `VarSet` (`PBX_DEST`) | A managed employee's root phone call is internal when its first extension destination matches the exact dialed digits. Service-only calls may have no employee leg. Later routing steps, provider calls and external PBX events do not change direction through this marker. |
 
 For a managed Local originate, the agent matches a self-linked `;1` to
 the corresponding `;2` by linked ID and channel name. It stores the alias

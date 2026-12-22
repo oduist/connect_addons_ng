@@ -490,6 +490,16 @@ class Channel(models.Model):
                 channel.asterisk_queue_result = 'ANSWERED' if value == 'CONTINUE' else value
             else:
                 steps = (channel.asterisk_route or '').split(' → ') if channel.asterisk_route else []
+                # A menu or application may never dial a second phone. Use
+                # the first actual destination, even during offline replay.
+                if (not steps and not channel.parent_sid and channel.caller_pbx_user
+                        and channel.call.direction == 'outgoing'
+                        and (channel.asterisk_channel or '').startswith('PJSIP/')
+                        and not channel.asterisk_channel.startswith('PJSIP/provider-')):
+                    kind, _, number = value.partition('-')
+                    if (kind in ('user', 'queue', 'ivr', 'mailbox', 'conference', 'application')
+                            and number == channel.called and re.fullmatch(r'[0-9]{1,15}', number)):
+                        channel.call.direction = 'internal'
                 if value not in steps:
                     channel.asterisk_route = ' → '.join(steps + [value])
                 if value.startswith('queue-') and not channel.asterisk_queue_at:

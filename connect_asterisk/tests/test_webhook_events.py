@@ -85,6 +85,54 @@ class TestAmiAdapters(AsteriskTestCommon):
         self.assertEqual(b_chan.called_pbx_user, cu2)
         self.assertEqual(b_chan.call.direction, 'internal')
 
+    def test_managed_service_without_second_phone_is_internal(self):
+        self.Settings.set_param('asterisk_managed', True)
+        for kind in ('application', 'ivr', 'conference', 'queue', 'user', 'mailbox'):
+            with self.subTest(kind=kind):
+                sid = 'service-' + kind
+                event = self._ami_event('Newchannel', sid, exten='0650')
+                self.Channel._on_ami_new_channel(event)
+                root = self.Channel._asterisk_get(sid)
+                self.assertEqual(root.call.direction, 'outgoing')
+                destination = dict(event, Event='VarSet', Variable='PBX_DEST', Value=kind + '-0650')
+                self.Channel._on_ami_var_set(destination)
+                self.Channel._on_ami_var_set(destination)
+                self.assertEqual(root.asterisk_route, kind + '-0650')
+                self.assertEqual(root.call.direction, 'internal')
+                self.Channel._on_ami_new_state(dict(event, Event='Newstate', ChannelStateDesc='Up'))
+                self.Channel._on_ami_hangup(dict(event, Event='Hangup', Cause='16'))
+                self.assertEqual(root.call.direction, 'internal')
+                if kind == 'application':
+                    self.assertEqual(root.call.status, 'no-answer')
+                    self.assertFalse(root.call.answered_user)
+                    self.assertEqual(root.call.duration, 0)
+
+    def test_managed_service_keeps_incoming_and_unrelated_calls_external(self):
+        self.Settings.set_param('asterisk_managed', True)
+        for sid, device, number, marker, expected in (
+                ('trunk', 'PJSIP/provider-1-000001', '650', 'application-650', 'incoming'),
+                ('out', 'PJSIP/101-000002', '+15551234567', 'queue-650', 'outgoing'),
+                ('zero', 'PJSIP/101-000003', '0650', 'ivr-650', 'outgoing'),
+                ('cascade', 'PJSIP/101-000004', '650', 'greeting-650', 'outgoing'),
+                ('mobile', 'PJSIP/101-000005', '650', 'mobile-650', 'outgoing')):
+            with self.subTest(sid=sid):
+                caller = '+15551234567' if sid == 'trunk' else '101'
+                event = self._ami_event('Newchannel', sid, channel=device, caller=caller, exten=number)
+                self.Channel._on_ami_new_channel(event)
+                for step in (marker, 'user-650'):
+                    self.Channel._on_ami_var_set(dict(event, Event='VarSet', Variable='PBX_DEST', Value=step))
+                root = self.Channel._asterisk_get(sid)
+                self.assertEqual(root.call.direction, expected)
+
+    def test_external_pbx_ignores_managed_destination(self):
+        self.Settings.set_param('asterisk_managed', False)
+        event = self._ami_event('Newchannel', 'external-pbx', exten='650')
+        self.Channel._on_ami_new_channel(event)
+        self.Channel._on_ami_var_set(dict(event, Event='VarSet', Variable='PBX_DEST', Value='queue-650'))
+        root = self.Channel._asterisk_get('external-pbx')
+        self.assertEqual(root.call.direction, 'outgoing')
+        self.assertFalse(root.asterisk_route)
+
     def test_local_channels_skipped(self):
         result = self.Channel._on_ami_new_channel(self._ami_event(
             'Newchannel', 'uid-local', channel='Local/101@from-queue-0001;2',
