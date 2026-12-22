@@ -20,6 +20,7 @@ ROLES = [('customer', 'Customer'), ('agent', 'Operator'), ('consult', 'Consultan
 MODES = [('listen', 'Listen'), ('coach', 'Coach'), ('barge', 'Join conversation')]
 ROOM_STATES = [('waiting', 'Waiting'), ('live', 'Connected'), ('held', 'Customer on hold'),
                ('dialing', 'Calling colleague'), ('consulting', 'Private consultation'),
+               ('check', 'Hold unconfirmed'),
                ('completed', 'Ended')]
 STATUS_EVENTS = ['initiated', 'ringing', 'answered', 'completed']
 
@@ -149,6 +150,8 @@ class Conference(models.Model):
         # Keep the existing web phone's auto-answer and customer display parameters.
         if target.startswith('client:') and '?' in client_uri:
             target += '?' + client_uri.split('?', 1)[1]
+        elif target.startswith('sip:') and employee.twilio_sip_auto_answer:
+            target += '?X-AUTOANSWER=TRUE'
         room._after_commit(Conference._dial_root, target)
         return room
 
@@ -306,7 +309,7 @@ class Conference(models.Model):
             return False
         if not self.sid:
             self.sid = sid
-        if leg.twilio_left_at:
+        if leg.twilio_left_at or (event == 'participant-join' and leg.twilio_joined_at):
             return True
         raw = str(data.get('SequenceNumber', ''))
         seq = int(raw) + 1 if raw.isdecimal() and len(raw) < 9 else 0
@@ -376,6 +379,11 @@ class Conference(models.Model):
             self.connected_at = fields.Datetime.now()
         if not self.connected_at:
             self.state = 'waiting'
+        elif self.consult_id and not customer.twilio_hold and not self.closing:
+            self.state = 'check'
+            self.issue = 'Stop the consultation. Customer hold is unconfirmed.'
+            if not self.cancel_consult:
+                self._after_commit(self._restore_hold.__func__)
         elif self.consult_id:
             self.state = 'consulting' if self.consult_id.twilio_joined_at else 'dialing'
         else:

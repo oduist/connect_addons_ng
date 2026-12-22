@@ -70,7 +70,9 @@ new call. Connect does not automatically repeat an uncertain invitation.
 If a customer remains on hold after a colleague leaves, refresh and check
 the remaining participants before resuming. Keep the customer on hold
 while any unexpected participant remains. An administrator can end an
-orphan room. The original call stays in the ledger after the room closes.
+orphan room. If the second party never joins and Twilio rejects the room
+update, Connect checks the remaining call by SID and ends the waiting leg.
+The original call stays in the ledger after the room closes.
 
 See [Conference TwiML](https://www.twilio.com/docs/voice/twiml/conference),
 [Participants](https://www.twilio.com/docs/voice/api/conference-participant-resource)

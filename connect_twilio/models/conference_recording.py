@@ -60,10 +60,11 @@ class ConferenceRecording(models.Model):
         settings = self.env['connect.settings'].sudo()
         url = row.media_url or ''
         host = urlsplit(url)
-        if url and not ((host.scheme == 'https' and not host.username and
-                         (host.hostname or '').endswith('.twilio.com'))
-                        or (settings.get_param('s3_recordings_enabled')
-                            and s3_utils.is_s3_media_url(url, settings.get_param('aws_s3_bucket_name')))):
+        trusted = (host.hostname or '').endswith('.twilio.com')
+        bucket = (host.hostname or '').endswith('.amazonaws.com') and settings.get_param('s3_recordings_enabled')
+        if url and (host.scheme != 'https' or host.username is not None
+                    or not (trusted or (bucket and s3_utils.is_s3_media_url(
+                        url, settings.get_param('aws_s3_bucket_name'))))):
             raise UserError('The recording is outside Twilio and the configured storage bucket.')
         return {
             'call': self.call_id.id, 'channel': self.customer_id.id, 'call_sid': self.customer_id.sid,

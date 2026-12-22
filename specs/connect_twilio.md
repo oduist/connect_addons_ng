@@ -316,7 +316,10 @@ A company rule and existing linked-call checks apply. The operator can
 hold, resume and consult a Twilio user extension. A participant controls
 their own microphone. A transfer checks hold, current membership and
 the colleague's availability before removing the original operator.
-Resume requires a confirmed pair. The separate supervisor option calls
+Resume requires a confirmed pair. If customer hold drops during a
+consultation, recheck, restore hold or cancel the consultation. If a
+conference cannot be closed before its first bridge, verify and stop the
+remaining reserved call by SID. The separate supervisor option calls
 the administrator's own endpoint for listen, coach or barge. No supervisor
 can join a private consultation. The admin can reconcile by exact name,
 inspect participants, end the room and manage its optional recording.

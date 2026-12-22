@@ -143,6 +143,22 @@ class ConferenceControl(models.Model):
         room.issue = False
         return reload_form()
 
+    def _restore_hold(self):
+        # A late event can describe an old state. Read the actual participant
+        # first and remove the consultant if isolation cannot be confirmed.
+        self._lock()
+        if (self.ended_at or self.closing or self.cancel_consult or not self.consult_id
+                or self.customer_id.twilio_hold or not self._account_matches()):
+            return
+        try:
+            self._hold(True)
+            self.issue = 'Customer hold verified again. Check participants before continuing.'
+        except UserError:
+            self.cancel_consult = True
+            self.issue = 'Hold unconfirmed. Stop speaking. The consultation is being canceled.'
+            self._after_commit(ConferenceControl._stop_consult)
+        self._reload()
+
     def _resume_checked(self):
         self._lock()
         if self.ended_at or self.closing or self.consult_id or not self._account_matches():
@@ -237,7 +253,8 @@ class ConferenceControl(models.Model):
             raise UserError('Wait for the colleague to join before transferring.')
         members = room._verify_pair(held=True, consult=True)
         other = members[replacement.sid]
-        if (other.muted or other.hold or other.coaching or members[old.sid].end_conference_on_exit):
+        if (other.muted is not False or other.hold is not False or other.coaching
+                or members[old.sid].end_conference_on_exit is not False):
             raise UserError('Check the colleague’s microphone and the operator exit setting first.')
         room._remove_participant(old)
         room._mark_left(old, 'completed')
@@ -332,8 +349,31 @@ class ConferenceControl(models.Model):
         try:
             self._end()
         except UserError:
+            if not self.connected_at:
+                try:
+                    self._close_unbridged()
+                    return
+                except UserError:
+                    pass
             self.issue = 'End not confirmed. Check Twilio and refresh the conference.'
             self._reload()
+
+    def _close_unbridged(self):
+        # Twilio can reject a conference update before two parties have
+        # bridged (16001). Do not strand the other party in the waiting room.
+        client = self.env['connect.settings'].get_client()
+        for leg in self.leg_ids.filtered(lambda line: not line.twilio_left_at):
+            if not leg.sid and not leg.twilio_dispatched:
+                continue
+            if (not leg.sid or leg.call != self.call_id or leg.twilio_account_sid != self.account_sid):
+                raise UserError('Cannot confirm the waiting call.')
+            current = leg._twilio_fetch(client, leg.sid)
+            if current.status not in CALL_END_STATUSES:
+                status = 'completed' if current.status == 'in-progress' else 'canceled'
+                result = request('waiting call cleanup', client.calls(leg.sid).update, status=status)
+                if leg._twilio_validate_snapshot(result, leg.sid).status not in CALL_END_STATUSES:
+                    raise UserError('The waiting call is still active.')
+        self._finish()
 
     def action_end(self):
         admin = self.env.uid == SUPERUSER_ID or self.env.user.has_group(ADMIN)

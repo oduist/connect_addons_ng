@@ -68,3 +68,8 @@ usual history according to your access rights.
   call for everyone.
 - The supervisor's name and mode appear when supervision is in use.
   Wait for the supervisor to leave before starting a consultation.
+
+If **Hold unconfirmed** appears, stop discussing private information.
+Connect checks the customer line again, attempts to restore hold and
+cancels the consultation if it cannot confirm the hold. Check the
+participant state before continuing.

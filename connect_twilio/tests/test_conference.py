@@ -289,6 +289,45 @@ class TestConference(TwilioTestCommon):
         self.room._leg_status(leg, dict(status, CallStatus='ringing', SequenceNumber='0'))
         self.assertFalse(self.room.with_user(self.bob.user).has_access('read'))
 
+    def test_unexpected_release_rechecks_hold_or_cancels(self):
+        alice = self._live()
+        alice.action_consult('8412')
+        consultant = self.room.consult_id
+        self._join(consultant)
+        customer = self.room.customer_id
+        self._event(customer, Hold='false')
+        self.assertTrue(customer.twilio_hold)
+        self.api.members[customer.sid]['hold'] = False
+        self._event(customer, 'participant-unhold', Hold='false', SequenceNumber='13')
+        self.assertTrue(self.api.members[customer.sid]['hold'])
+        self.assertEqual(self.room.state, 'consulting')
+        self.assertTrue(self.room.issue)
+        self.api.reject_hold = True
+        self.api.members[customer.sid]['hold'] = False
+        self._event(customer, 'participant-unhold', Hold='false', SequenceNumber='14')
+        self.assertNotIn(consultant.sid, self.api.members)
+        self.assertFalse(self.room.consult_id)
+        self.assertFalse(self.room.with_user(self.bob.user).has_access('read'))
+        self.assertEqual(self.room.state, 'live')
+
+    def test_end_unbridged_waiting_caller_on_agent_busy(self):
+        self._incoming()
+        self._join(self.room.customer_id)
+        agent = self.room.operator_id
+        self.api.members.pop(agent.sid)
+        with patch.object(type(self.room), '_end', side_effect=UserError('16001')):
+            self.room._leg_status(agent, dict(CallSid=agent.sid, AccountSid=self.account, CallStatus='busy'))
+        canceled = [path for method, path, body in self.api.sent if method == 'POST' and body.get('Status') == 'canceled']
+        self.assertEqual(canceled, ['Calls/' + self.room.customer_id.sid])
+        self.assertEqual(self.room.state, 'completed')
+        self.assertEqual(self.room.call_id.status, 'busy')
+
+    def test_outbound_sip_auto_answer(self):
+        self.settings.set_param('twilio_conference_outbound', True)
+        self.bob.twilio_sip_auto_answer = True
+        self.settings.with_user(self.bob.user).originate_call('+12025550128')
+        self.assertEqual(self.api.sent[0][2]['To'], 'sip:' + self.bob.uri + '?X-AUTOANSWER=TRUE')
+
     def test_consult_return_without_transfer(self):
         alice = self._live()
         alice.action_consult('8412')

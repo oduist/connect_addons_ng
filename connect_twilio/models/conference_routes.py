@@ -43,9 +43,9 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     twilio_room_id = fields.Many2one('connect.twilio.conference', index=True, copy=False, groups=ADMIN)
-    twilio_role = fields.Selection(ROLES, copy=False, groups=ADMIN)
+    twilio_role = fields.Selection(ROLES, string='Role', copy=False, groups=ADMIN)
     twilio_label = fields.Char(copy=False, groups=ADMIN)
-    twilio_member_user = fields.Many2one('res.users', copy=False, groups=ADMIN)
+    twilio_member_user = fields.Many2one('res.users', string='User', copy=False, groups=ADMIN)
     twilio_joined_at = fields.Datetime('Joined', copy=False, groups=ADMIN)
     twilio_left_at = fields.Datetime('Left', copy=False, groups=ADMIN)
     twilio_mute = fields.Boolean('Muted', copy=False, groups=ADMIN)
