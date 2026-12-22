@@ -39,6 +39,9 @@ reachable from Odoo through a private network or HTTPS proxy. Keep AMI
 The agent polls Odoo even when Odoo cannot reach the agent directly.
 Click-to-call from a desk phone and status checks require the reverse path.
 
+On a dedicated Linux host, the optional [SIP firewall](sip-firewall.md)
+can block repeated authentication failures on direct SIP connections.
+
 ## Oduflow service
 
 Use `deploy/pbx/oduflow-preset.yaml` as a service template. First make

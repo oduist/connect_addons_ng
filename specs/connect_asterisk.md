@@ -31,6 +31,26 @@ operations are fixed CLI commands and writes inside its own configuration
 and spool directories. The managed HTTP proxy accepts CoreStatus and
 restricted Originate requests into the internal context.
 
+### Optional SIP firewall
+
+On a dedicated Linux host, layer *deploy/pbx/compose.firewall.yml* over the
+base Compose file. Build the firewall from *deploy/firewall/Dockerfile*
+with *deploy/* as context. It shares only the local network and a read-only
+manager configuration with the PBX. The dedicated loopback AMI login reads
+security events and has no write privileges. The existing AMI client handles
+reconnects. No Odoo API, configuration snapshot or ledger fields change.
+
+For PJSIP IPv4 UDP and TCP on port 5060 count InvalidPassword,
+InvalidAccountID and ChallengeResponseFailed per source in a sliding
+window (default 5 events in 60 seconds). Ignore ChallengeSent. SuccessfulAuth
+with UsingPassword=1 clears pending failures. Exclude loopback, local listener
+addresses and configured trusted networks. Keep at most 8192 source counters,
+evicting the least recently updated. On threshold, set a timed ipset entry
+(default 3600 seconds). Two dedicated INPUT rules drop only matching packets.
+Restart preserves active entries except newly trusted IPs. The startup
+script drops NET_RAW and SETPCAP before starting the NET_ADMIN worker.
+See [operator instructions](../connect_asterisk/docs/admin/sip-firewall.md).
+
 ### Configuration ownership
 
 All new models have the *connect.asterisk.* prefix.

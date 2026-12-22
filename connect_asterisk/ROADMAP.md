@@ -27,7 +27,7 @@ is a feature reference only. Keep the implementation independent.
 
 ## 2.3.0 • Security (P0)
 
-- [ ] Detect repeated SIP authentication failures through AMI, enforce
+- [x] [Detect repeated SIP authentication failures](docs/admin/sip-firewall.md) through AMI, enforce
   expiring IP bans locally with ipset, exempt trusted networks and
   support inspection and early release. Test with an isolated Linux PBX.
 - [ ] Manage bans, manual block lists, trusted IPs and subnets from Odoo.

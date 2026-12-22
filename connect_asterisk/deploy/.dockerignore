@@ -7,3 +7,6 @@
 !agent/src/connect_asterisk_agent/
 !agent/src/connect_asterisk_agent/*.py
 !agent/pyproject.toml
+!firewall/
+!firewall/firewall.py
+!firewall/rules.sh
