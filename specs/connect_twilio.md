@@ -89,7 +89,7 @@ Extends core settings with Twilio API credentials, client management, and sync.
 | `originate_call()` | Override of the core dispatcher: when `_get_originate_provider(user)` is not `'twilio'`, falls through to `super()`; otherwise initiates the outbound call via the Twilio API. The `From` of an internal originate comes from `connect.user.twilio_caller_id()` (ADR-058). With `whatsapp_call=True` the WhatsApp identity goes on the inner `<Dial callerId="whatsapp:…"><WhatsApp>`, never on the outer leg's `From` — Twilio accepts the create, reports `From=None` and ends the call as busy in the same second, so the `<WhatsApp>` verb never runs. The channel it creates records `call_type` (`whatsapp`/`phone`) explicitly, because nothing on that leg lets the status webhook infer it |
 | `get_external_call_route()` | Return TwiML route for external calls |
 | `compute_sip_uri(user)` | Return `sip:<uri>` for the current user's `connect.user` (core dispatcher hook) |
-| `get_twilio_balance()` | Fetch account balance from Twilio API |
+| `get_twilio_balance()` | Connect administrator only. Verify the account, amount and ISO currency before displaying the balance. Clear it on account or region change. Only a 20404 response on HTTP 404 indicates an unavailable balance. |
 | `_reset_twilio_edge()` | Onchange: reset edge when region changes |
 | `write()` | Override: handle protected field masking for auth_token and api_secret |
 

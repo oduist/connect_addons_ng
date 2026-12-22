@@ -84,6 +84,10 @@ class CatalogHTTP:
             return response(self.sender)
         if path == '/v1/ContentAndApprovals':
             return response({'contents': [self.content], 'meta': {'key': 'contents', 'next_page_url': None}})
+        if path == '/v1/Services':
+            return response({'services': [], 'meta': {'key': 'services', 'next_page_url': None}})
+        if path == '/v1/Content' and method == 'GET':
+            return response({'contents': [self.content], 'meta': {'key': 'contents', 'next_page_url': None}})
         if path == '/v1/Content' and method == 'POST':
             return response(self.content, 201)
         if path == '/v1/Content/' + CONTENT + '/ApprovalRequests/whatsapp':
@@ -92,8 +96,13 @@ class CatalogHTTP:
             return response({'sid': CONTENT, 'account_sid': ACCOUNT, 'whatsapp': {'status': 'approved'}})
         if path == '/v1/Content/' + CONTENT:
             return response(None, 204) if method == 'DELETE' else response(self.content)
+        app = {'sid': APP, 'account_sid': ACCOUNT, 'friendly_name': 'Existing'}
+        if path == PREFIX + '/Applications.json':
+            return response(app, 201) if method == 'POST' else response({'applications': [app]})
         if path == PREFIX + '/Applications/' + APP + '.json':
-            return response({'sid': APP, 'account_sid': ACCOUNT, 'friendly_name': 'Existing'})
+            return response(None, 204) if method == 'DELETE' else response(app)
+        if path == PREFIX + '/Balance.json':
+            return response({'account_sid': ACCOUNT, 'balance': '24.38', 'currency': 'EUR'})
         if method == 'DELETE' and path.startswith(PREFIX + '/SIP/'):
             return response(None, 204)
         if path == PREFIX + '/SIP/Domains.json' and method == 'GET':
@@ -152,6 +161,65 @@ class TestCatalog(TwilioTestCommon):
     def _apply_route(self):
         return self.settings.with_context(
             twilio_review_revision=self.settings.twilio_route_revision).action_twilio_publish_route()
+
+    def test_sdk_uses_the_account_currency_for_balance(self):
+        self.assertEqual(self.settings.get_twilio_balance(), '24.38 EUR')
+        self.assertEqual(self.settings.twilio_balance, '24.38 EUR')
+        self.assertEqual(self.api.calls[0][:2], ('GET', PREFIX + '/Balance.json'))
+        self.assertFalse(self.api.changes)
+
+    def test_balance_is_admin_only_and_never_uses_another_account(self):
+        with self.assertRaises(AccessError):
+            self.settings.with_user(self.operator).get_twilio_balance()
+        self.assertFalse(self.api.calls)
+        with patch.object(TwilioTransport, 'request', side_effect=[
+                response({'account_sid': OTHER, 'balance': '1.00', 'currency': 'EUR'}),
+                response({'code': 20429, 'message': 'sensitive detail'}, 429),
+                response({'code': 20404, 'message': 'sensitive detail'}, 404)]):
+            with self.assertRaises(ValidationError):
+                self.settings.get_twilio_balance()
+            with self.assertRaises(UserError) as error:
+                self.settings.get_twilio_balance()
+            self.assertNotIn('sensitive', str(error.exception))
+            self.assertIn('not available', self.settings.get_twilio_balance())
+        self.settings.account_sid = OTHER
+        self.assertFalse(self.settings.twilio_balance)
+
+    def test_preview_reads_only_one_page_of_each_service(self):
+        params = self.settings.action_twilio_preview()['params']
+        self.assertEqual(params['type'], 'success', params['message'])
+        self.assertIn('Numbers — 1+', params['message'])
+        self.assertIn('Messaging Services — 0', params['message'])
+        self.assertIn('Content templates — 1', params['message'])
+        self.assertFalse(self.api.changes)
+        self.assertEqual(len(self.api.calls), 7)
+        self.assertTrue(all(int(params['PageSize']) == 50 for _, _, _, params in self.api.calls))
+        self.assertFalse(self.numbers.search_count([('sid', '=', SID)]))
+
+    def test_sdk_application_lifecycle_and_form_encoding(self):
+        self.settings.twilio_app_filter = 'Existing'
+        self.settings.action_twilio_list_apps()
+        self.assertIn(APP, self.settings.twilio_app_inventory)
+        self.assertEqual(self.api.calls[0][3]['FriendlyName'], 'Existing')
+        app = self.env['connect.twilio.twiml'].create({
+            'name': 'Customer service', 'twilio_manage_sms': True,
+            'twilio_caller_lookup': 'yes', 'twilio_public_connect': 'no'})
+        self.assertEqual(app.sid, APP)
+        app.name = 'Customer support'
+        app.action_twilio_compare()
+        app.action_twilio_delete_application()
+        self.assertFalse(app.sid)
+        create, update, delete = self.api.changes
+        path = PREFIX + '/Applications/' + APP + '.json'
+        self.assertEqual(create[:2], ('POST', PREFIX + '/Applications.json'))
+        self.assertEqual(update[:2], ('POST', path))
+        self.assertEqual(delete, ('DELETE', path, {}))
+        self.assertEqual(update[2]['FriendlyName'], 'Customer support')
+        self.assertEqual(create[2]['StatusCallbackMethod'], 'POST')
+        self.assertIn('/twilio/webhook/message_status#', create[2]['MessageStatusCallback'])
+        self.assertIn('/twilio/webhook/twiml/%s#' % app.id, create[2]['VoiceUrl'])
+        self.assertEqual(str(create[2]['VoiceCallerIdLookup']).lower(), 'true')
+        self.assertEqual(str(create[2]['PublicApplicationConnectEnabled']).lower(), 'false')
 
     def test_same_reviewer_cannot_apply_from_an_obsolete_tab(self):
         self._select_number()

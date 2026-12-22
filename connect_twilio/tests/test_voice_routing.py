@@ -6,7 +6,8 @@ from xml.etree import ElementTree
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
-from .common import TwilioTestCommon
+from ..models.twilio_api import TwilioTransport
+from .common import TwilioTestCommon, response
 
 
 @tagged('at_install', '-post_install')
@@ -33,6 +34,22 @@ class TestVoiceRouting(TwilioTestCommon):
             'gather_input': True, 'prompt_message': 'Press one for sales.'})
         cls.data = {'Caller': '+12025550128', 'Called': '+12025550129', 'Direction': 'inbound',
                     'CallStatus': 'in-progress'}
+
+    def test_sdk_originating_call_preserves_leg_and_recording_parameters(self):
+        self.agent.record_calls = True
+        self.settings.set_param('twilio_conference_outbound', False)
+        result = {'sid': 'CA' + '8' * 32, 'account_sid': self.settings.get_param('account_sid')}
+        with patch.object(TwilioTransport, 'request', return_value=response(result, 201)) as http:
+            self.settings.with_user(self.agent.user).originate_call(self.data['Caller'])
+        http.assert_called_once()
+        data = http.call_args.kwargs['data']
+        self.assertEqual(data['To'], 'sip:' + self.agent.uri)
+        self.assertEqual(data['RecordingChannels'], 'dual')
+        self.assertEqual(str(data['Record']).lower(), 'true')
+        self.assertEqual(data['RecordingStatusCallbackEvent'], ['completed'])
+        self.assertIn('/twilio/webhook/recordingstatus#', data['RecordingStatusCallback'])
+        self.assertEqual(ElementTree.fromstring(data['Twiml']).find('Dial/Number').text, self.data['Caller'])
+        self.assertNotIn('Url', data)
 
     def test_unrelated_call_response_cannot_create_a_channel(self):
         client = MagicMock()

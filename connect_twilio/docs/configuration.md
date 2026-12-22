@@ -109,9 +109,11 @@ TwiML applications and SIP domains have their own link and creation actions.
 
 ## Account balance
 
-Click **GET TWILIO BALANCE** to fetch and display the current account balance.
-Some account types/regions do not expose the balance endpoint; in that case
-Connect shows *"Balance API not available for this account"* instead of failing.
+As a Connect administrator, click **GET TWILIO BALANCE** to see the amount
+and currency returned for this account. Switching account or region clears
+the displayed amount. A missing balance resource shows *Balance API not
+available for this account*. Check credentials and retry later for other
+errors.
 
 ## Voice controls and answering machine detection
 

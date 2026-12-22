@@ -3,6 +3,9 @@ from unittest.mock import MagicMock, patch
 
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged, new_test_user
+from twilio.rest import Client
+
+from .common import response
 
 
 @tagged('at_install', '-post_install')
@@ -99,6 +102,31 @@ class TestTwilioRecordingControls(TransactionCase):
             'parent_channel': parent.id,
         })
         return child
+
+    def test_sdk_creates_finds_and_stops_the_same_recording(self):
+        account = 'AC' + '8' * 32
+        self.Settings.set_param('account_sid', account)
+        channel = self._channel('CA' + '7' * 32)
+        channel.twilio_account_sid = account
+        active = {'sid': 'RE' + '3' * 32, 'account_sid': account, 'call_sid': channel.sid,
+                  'status': 'in-progress'}
+        client = Client(account, 'fixture')
+        user = self.env['connect.channel'].with_user(self.owner_user)
+        payload = {'provider': 'twilio', 'channel_sid': channel.sid}
+        with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', side_effect=[
+                    response(active, 201), response({'recordings': [active]}),
+                    response(dict(active, status='stopped'))]) as http:
+            self.assertEqual(user.start_softphone_recording(payload)['state'], 'on')
+            self.assertEqual(user.stop_softphone_recording(payload)['state'], 'off')
+        start, find, stop = http.call_args_list
+        root = 'https://api.twilio.com/2010-04-01/Accounts/%s/Calls/%s/Recordings' % (account, channel.sid)
+        self.assertEqual(start.args, ('POST', root + '.json'))
+        self.assertEqual(start.kwargs['data']['RecordingChannels'], 'dual')
+        self.assertEqual(start.kwargs['data']['RecordingStatusCallbackEvent'], ['completed'])
+        self.assertEqual(find.args, ('GET', root + '.json'))
+        self.assertEqual(stop.args, ('POST', root + '/' + active['sid'] + '.json'))
+        self.assertEqual(stop.kwargs['data']['Status'], 'stopped')
 
     def test_start_recording_creates_twilio_recording(self):
         channel = self._channel()

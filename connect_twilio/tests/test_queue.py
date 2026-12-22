@@ -8,7 +8,9 @@ from odoo import fields, release
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
-from .common import TwilioTestCommon
+from twilio.rest import Client
+
+from .common import TwilioTestCommon, response
 
 
 @tagged('at_install', '-post_install')
@@ -38,6 +40,22 @@ class TestQueue(TwilioTestCommon):
         # TransactionCase does not commit. Run each reserved operation inline.
         self.startPatcher(patch.object(type(self.env['connect.twilio.queue.entry']), '_after_commit',
                                       lambda rec, method, *args: method(rec, *args)))
+
+    def test_sdk_agent_call_uses_the_reserved_callback_urls(self):
+        self.queue.agents = self.alice
+        client = Client(self.account, 'fixture')
+        with patch.object(type(self.env['connect.settings']), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', return_value=response({
+                    'account_sid': self.account, 'sid': self.sids[0], 'status': 'queued'}, 201)) as http:
+            self.queue._wait(self.data)
+        leg = self.queue._entry(self.data).channel_ids
+        self.assertEqual(leg.sid, self.sids[0])
+        http.assert_called_once()
+        data = http.call_args.kwargs['data']
+        self.assertEqual(data['Url'], self.queue._url('answer/%s' % leg.id))
+        self.assertEqual(data['StatusCallback'], self.queue._url('leg_status/%s' % leg.id))
+        self.assertEqual(int(data['Timeout']), self.queue.ring_timeout)
+        self.assertNotIn('Twiml', data)
 
     def test_browser_agent_without_signing_key_during_setup(self):
         self.env['connect.settings'].sudo().set_param('twilio_api_secret', False)
