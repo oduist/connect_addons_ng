@@ -152,13 +152,14 @@ class InventorySettings(models.Model):
         return account
 
     @api.model
-    def _telnyx_inventory(self, path, key="id"):
+    def _telnyx_inventory(self, path, key="id", *, api_key=None):
         """Refuse incomplete pages. They must never trigger archival or reassignment."""
         result = {}
         expected = None
         for page in range(1, 101):
             response = self._telnyx_api_request(
-                'GET', path, params={'page[number]': page, 'page[size]': 100}, timeout=12)
+                'GET', path, params={'page[number]': page, 'page[size]': 100}, timeout=12,
+                **({'api_key': api_key} if api_key else {}))
             if not isinstance(response, dict) or response.get('errors'):
                 break
             rows, meta = response.get('data'), response.get('meta')
@@ -195,9 +196,9 @@ class InventorySettings(models.Model):
         raise UserError('Telnyx returned an incomplete inventory. No changes were made.')
 
     @api.model
-    def _telnyx_number_inventory(self):
+    def _telnyx_number_inventory(self, *, api_key=None):
         """Check each number list before using it to archive DIDs or remove caller IDs."""
-        inventory = self._telnyx_inventory('phone_numbers')
+        inventory = self._telnyx_inventory('phone_numbers', **({'api_key': api_key} if api_key else {}))
         phones = set()
         for item in inventory.values():
             phone = item.get('phone_number')
@@ -210,7 +211,7 @@ class InventorySettings(models.Model):
         return inventory
 
     @api.model
-    def _telnyx_sync_snapshot(self):
+    def _telnyx_sync_snapshot(self, *, candidate=None, reset=False):
         self._telnyx_require_admin()
         url = self.env['ir.config_parameter'].sudo().get_str('connect.api_url') or ''
         if (urlsplit(url).scheme != 'https' or not urlsplit(url).hostname or self.check_api_url()
@@ -218,22 +219,31 @@ class InventorySettings(models.Model):
             raise ValidationError('Configure a public HTTPS Connect API URL before sync.')
         if self._telnyx_binding_state() == 'disabled':
             raise UserError('This database is neutralized.')
-        account = self._telnyx_identity()
-        inventory = self._telnyx_number_inventory()
+        if candidate:
+            account, key, inventory = candidate
+            options = {'api_key': key}
+        else:
+            account = self._telnyx_identity()
+            inventory = self._telnyx_number_inventory()
+            options = {}
         try:
-            capabilities = self._telnyx_inventory('phone_numbers/messaging') if inventory else {}
+            capabilities = self._telnyx_inventory('phone_numbers/messaging', **options) if inventory else {}
         except UserError:
             # Missing SMS permissions must not lead to unreviewed changes.
             capabilities = {}
-        applications = self._telnyx_inventory('texml_applications')
-        profiles = self._telnyx_inventory('messaging_profiles')
+        applications = self._telnyx_inventory('texml_applications', **options)
+        profiles = self._telnyx_inventory('messaging_profiles', **options)
         numbers = self.env['connect.telnyx.number'].with_context(active_test=False).search([])
+        if reset:
+            numbers = numbers.browse()
         by_id = {n.sid: n for n in numbers if n.sid}
         by_phone = {n.phone_number: n for n in numbers if not n.released_at}
         apps = self.env['connect.telnyx.texml'].search([], order='id')
+        if reset:
+            apps = apps.browse()
         number_app = apps.filtered(lambda a: a.code_type == 'model_method'
                                    and a.model == 'connect.telnyx.number' and a.method == 'route_call')[:1]
-        profile = self.sudo().get_param('telnyx_messaging_profile_id')
+        profile = not reset and self.sudo().get_param('telnyx_messaging_profile_id')
         if profile not in profiles:
             profile = next((p['id'] for p in profiles.values() if p.get('name') == 'Odoo Connect'), False)
         voice = number_app.sid or next((a['id'] for a in applications.values()
@@ -246,11 +256,20 @@ class InventorySettings(models.Model):
                              'after': _location(app.voice_url), 'id': remote.get('id') or '',
                              'status': _location(remote.get('status_callback')),
                              'next_status': _location(app.voice_status_url)})
+        required = ['Number Calls'] if not number_app else []
+        if reset:
+            required.extend(['SIP Domain Calls', 'Reject', 'Connection Failed'])
+        for name in required:
+            remote = next((a for a in applications.values() if a.get('friendly_name') == name), {})
+            services.append({'name': name, 'before': _location(remote.get('voice_url')),
+                             'after': _location(urljoin(url, 'telnyx/webhook/texml/')),
+                             'id': remote.get('id') or '', 'status': _location(remote.get('status_callback')),
+                             'next_status': _location(urljoin(url, 'telnyx/webhook/callstatus'))})
         services.append({'name': 'Messaging', 'id': profile or '',
                          'before': _location(profiles.get(profile, {}).get('webhook_url')),
                          'after': _location(urljoin(url, 'telnyx/webhook/message'))})
         rows = []
-        dedicated = self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
+        dedicated = set() if reset else self.env['connect.telnyx.ai.messaging']._dedicated_numbers()
         for sid, remote in sorted(inventory.items()):
             phone = remote['phone_number']
             current = by_id.get(sid) or by_phone.get(phone)
@@ -276,7 +295,8 @@ class InventorySettings(models.Model):
         assistants = self.env['connect.telnyx.ai_assistant'].search([], order='id')
         return {'database': self.env.cr.dbname, 'url': url, 'account': account,
                 'binding': self._telnyx_binding_state(), 'rows': rows, 'services': services,
-                'domains': domains.mapped('subdomain'), 'assistants': assistants.mapped('name')}
+                'domains': [] if reset else domains.mapped('subdomain'),
+                'assistants': [] if reset else assistants.mapped('name')}
 
     @api.model
     def _telnyx_plan_signature(self, snapshot, when):
@@ -302,27 +322,37 @@ class InventorySettings(models.Model):
         if action == 'authorize':
             if plan['binding'] == 'ready':
                 return False
-            self.env['ir.config_parameter'].sudo().set_str(BINDING, self._telnyx_installation_key())
-            self.sudo().search([], limit=1).write({
-                'telnyx_allow_orders': False, 'telnyx_allow_ports': False, 'telnyx_auto_sync': False,
-                'telnyx_allow_reservations': False,
-                'telnyx_verify_profile': False, 'telnyx_verify_channels': 'sms',
-                'telnyx_monitor_account': False, 'telnyx_balance': False,
-                'telnyx_available_credit': False, 'telnyx_checked_at': False,
-                'telnyx_issues': False, 'telnyx_issue_types': False,
-            })
-            self.sudo()._reset_contact_checks()
-            self.env['connect.settings']._reset_voice_checks()
-            if not self.sudo().get_param('telnyx_account_sid'):
-                self.sudo().set_param('telnyx_account_sid', plan['account'])
+            self._telnyx_authorize_installation(plan)
             return True
+        self._telnyx_reviewed_settings(plan).telnyx_sync()
+        return True
+
+    @api.model
+    def _telnyx_authorize_installation(self, plan):
+        if self._telnyx_binding_state() == 'disabled':
+            raise UserError('This database is neutralized.')
+        self.env['ir.config_parameter'].sudo().set_str(BINDING, self._telnyx_installation_key())
+        self.sudo().search([], limit=1).write({
+            'telnyx_allow_orders': False, 'telnyx_allow_ports': False, 'telnyx_auto_sync': False,
+            'telnyx_allow_reservations': False,
+            'telnyx_verify_profile': False, 'telnyx_verify_channels': 'sms',
+            'telnyx_monitor_account': False, 'telnyx_balance': False,
+            'telnyx_available_credit': False, 'telnyx_checked_at': False,
+            'telnyx_issues': False, 'telnyx_issue_types': False,
+        })
+        self.sudo()._reset_contact_checks()
+        self.env['connect.settings']._reset_voice_checks()
+        if not self.sudo().get_param('telnyx_account_sid'):
+            self.sudo().set_param('telnyx_account_sid', plan['account'])
+
+    @api.model
+    def _telnyx_reviewed_settings(self, plan):
         self._telnyx_check_binding()
         expected = tuple((row['id'], row['phone']) for row in plan['rows'] if 'before' in row)
         messaging = tuple(row['id'] for row in plan['rows']
                           if row.get('messaging') == 'available' and not row['ignored'])
-        self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected,
-                          telnyx_reviewed_messaging=messaging).telnyx_sync()
-        return True
+        return self.with_context(telnyx_confirmed_sync=CONFIRMED_SYNC, telnyx_reviewed_numbers=expected,
+                                 telnyx_reviewed_messaging=messaging)
 
     def action_telnyx_review_sync(self):
         self._telnyx_require_admin()
