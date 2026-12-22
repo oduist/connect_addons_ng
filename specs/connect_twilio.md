@@ -165,6 +165,28 @@ X-AUTOANSWER request only to the click-to-call SIP operator leg.
 
 ---
 
+### Voice operations on channels (ADR-107)
+
+`voice_history.py` and `voice_messages.py` extend the shared channel,
+without new ACLs. Admin methods require a linked, visible channel and
+call in the active Twilio account. Details are admin-only. Event reports
+contain only UTC time, a known route type, method, response code and
+duration. Fetch Monitor Alerts by NO SID and verify the resource and
+account. Legacy notification list and detail require
+`twilio_legacy_notifications`. Load at most 200 events or 100 notifications
+per report. Remote log and archive deletion require
+`twilio_allow_log_deletion`. Check terminal status with Twilio for the live
+log and derive the archive date from the REST start time in UTC.
+
+The browser uses @twilio/voice-sdk 2.19.2. With `twilio_sdk_messages`
+enabled an admin can subscribe a confirmed active browser leg, send
+a `connect.note` object with an idempotency key and stop the subscription.
+The phone displays untrusted content as text and sends `connect.note.ack`
+only on explicit acknowledgement. Validate the signature over the URL
+and original JSON, require bodySHA256, match the account, Call SID,
+subscription, note ID and sequence. A duplicate cannot acknowledge the next
+note. Persist only identifiers and timestamps, never the note text.
+
 ### 3. channel.py - `_inherit = 'connect.channel'`
 
 The adapter maps provider events to the shared ledger. It also implements
@@ -605,15 +627,28 @@ TwiML application management. Stores TwiML code or Python code that generates Tw
 |--------|-------------|
 | `create_twilio_app()` | Create Twilio Application via API |
 | `update_twilio_app()` | Update Twilio Application webhook URLs |
-| `sync()` | Sync applications from Twilio API |
+| `sync()` | Publish managed applications in the configured account. Skip linked apps |
+| `action_twilio_compare()` / `action_twilio_publish()` | Check selected remote fields and local targets before an explicit update |
+| `action_twilio_detach()` / `action_twilio_delete_application()` | Separate local detachment and guarded remote removal |
 | `render()` | Main render: dispatch to twiml/twipy/model_method |
 | `render_twiml()` | Render TwiML via Jinja2 template |
 | `render_python()` | Execute Python code (exec) to generate TwiML |
 | `_get_twilio_urls()` | Compute webhook URLs |
 | `create_extension()` | Create associated `connect.twilio.exten` |
-| `create()` | Override: create Twilio app on record creation |
-| `write()` | Override: update Twilio app on change |
-| `unlink()` | Override: delete Twilio app on removal |
+| `create()` | Publish managed apps if auto-sync and the account are configured |
+| `write()` | Only changes to publication fields can trigger auto-sync |
+| `_unlink_if_bound()` | Prevent local deletion of managed bindings and referenced apps |
+
+ADR-107 distinguishes managed and linked SIDs. Settings expose
+`action_twilio_list_apps` (50 per page, 200 visible, optional exact name)
+and `action_twilio_link_app` (exact AP SID). A linked app cannot alter
+Twilio through sync or editor writes. The local template initially rejects
+calls. Explicit publication verifies the account and a fingerprint of both
+the reviewed remote values and the planned values. On an existing managed
+app only an exact 20404 allows a regional SID lookup. Known changes of
+region can create a regional app when neither SID is found. SMS routing,
+lookup and public connections are preserved unless explicitly selected.
+Changing application SIDs through ordinary write calls is blocked.
 
 ---
 
@@ -722,6 +757,7 @@ All routes under `/twilio/webhook/` with Twilio request signature validation.
 |-------|--------|-------------|
 | `/twilio/webhook/amd` | POST | Signed, account-bound asynchronous Number AMD result |
 | `/twilio/webhook/callflow/<flow_id>/manager` | POST | Signed, account-bound IVR continuation after manager dial |
+| `/twilio/webhook/voice_message` | POST | Verified raw JSON acknowledgement of an active browser note |
 | `/twilio/webhook/callstatus` | POST | Call status callback → `connect.call.on_call_status()` |
 | `/twilio/webhook/callaction` | POST | Call action callback → `connect.call.on_call_action()` |
 | `/twilio/webhook/<string:model_name>/call_action/<int:record_id>` | POST | Model-specific `<Dial>` action callback → `model.on_call_action(record_id, kw)`; legacy model names still arriving from stale Twilio-side URLs are remapped via `LEGACY_CALL_ACTION_MODELS` (`connect.callflow` → `connect.twilio.callflow`) |

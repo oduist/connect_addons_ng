@@ -62,15 +62,39 @@ Other fields: **Name**, **Description**, computed **Voice URL / Voice Fallback
 URL / Voice Status URL**, **SID** (Twilio Application SID), and an associated
 **Extension**.
 
-### Lifecycle
+### Publish or link an application
 
-- Creating a TwiML app creates the corresponding Twilio Application via the API.
-  It does **not** create an extension — use the **Extension** button on the form
-  to add one for direct dialing.
-- Editing pushes updated webhook URLs to Twilio.
-- Deleting removes the Twilio Application.
-- Inbound voice requests hit `/twilio/webhook/twiml/<id>`, which calls
-  `render()` and dispatches to the twiml / twipy / model-method renderer.
+1. Under **Twilio → Settings → TwiML Apps**, use **List Applications**.
+   The report shows up to 200 applications. Narrow the results by exact
+   name or paste an Application SID into **Link or Open**.
+2. Linking an existing AP identifier only creates a local reference.
+   A linked application can supply a Voice SDK Application SID. Odoo
+   skips it during sync and rejects local calls to its unpublished route.
+   Twilio does not return the code running on an external server.
+3. To take ownership, save the previous Twilio settings for rollback and
+   prepare the local route first. The initial local template rejects calls.
+   Select **Compare with Twilio** and check the proposed destinations.
+   External URL paths and query strings are hidden. **Publish to Twilio**
+   checks for changes again and makes Odoo responsible for the app.
+4. To create a local draft, switch off **Auto-sync managed changes**
+   before creating it. With automatic sync and an account configured,
+   creating an app publishes it. Managed app names and publication options
+   sync on edit. Changes to the local template or description require no
+   API call. The full account sync publishes managed apps explicitly.
+5. SMS routing, caller name lookup and public application connections
+   stay unchanged unless you select them. Caller lookup can incur fees.
+   Turning off **Route messages through Connect** leaves the current
+   remote SMS URLs in place. Restore the earlier URLs in Twilio if needed.
+6. **Detach SID** preserves the remote application and excludes the local
+   copy from sync. **Delete from Twilio** permanently removes a managed
+   application after a comparison and a dependency check. Check external
+   SDK clients and other integrations separately. Local deletion never
+   sends a remote delete.
+
+The local webhook is `/twilio/webhook/twiml/<id>`. Use **Extension** on
+a published app to add it to the dial plan. After an uncertain API result,
+check the [Applications list](https://www.twilio.com/docs/usage/api/applications)
+before retrying a create operation.
 
 !!! warning "TwiPy runs server-side Python"
     The **TwiPy** code type executes Python (`exec`) to generate TwiML. Only

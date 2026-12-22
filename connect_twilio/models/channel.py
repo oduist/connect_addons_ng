@@ -272,7 +272,7 @@ class Channel(models.Model):
             or self.env.user.connect_user
         )
         application = pbx_user.domain.application or pbx_user.application
-        if not application or not application.voice_url:
+        if not application or application.twilio_linked or not application.voice_url:
             raise UserError(
                 'No Twilio application is configured to route the forwarded '
                 'call. Set a SIP domain application in Connect settings.')

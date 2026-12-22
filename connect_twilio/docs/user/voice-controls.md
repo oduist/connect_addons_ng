@@ -28,3 +28,10 @@ Your administrator can arrange for calls from a known contact to ring
 their salesperson first. If your devices do not answer a direct call,
 your configured mobile may ring before voicemail. Your mobile carrier's
 voicemail can also pick up that call.
+
+## Private call notes
+
+During a browser call, a Connect administrator can send you a short note.
+Select **Acknowledge** to let them know you saw it. The customer cannot
+hear or see the note. A new note replaces the previous one. The notice
+closes when the call ends. Closing it manually leaves it unacknowledged.

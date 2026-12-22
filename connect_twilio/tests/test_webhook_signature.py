@@ -122,3 +122,46 @@ class TestWebhookSignature(HttpCase):
         self.assertEqual(channel.call.twilio_root_sid, data['CallSid'])
         settings.set_param('twilio_verify_requests', False)
         self.assertEqual(signed('amd', dict(data, AnsweredBy='fax')).status_code, 403)
+
+    def test_signed_json_voice_receipt_binds_raw_body_and_leg(self):
+        import json
+        from uuid import uuid4
+
+        settings = self.env['connect.settings'].sudo()
+        account = 'AC' + uuid4().hex
+        settings.set_param('account_sid', account)
+        settings.set_param('twilio_sdk_messages', True)
+        notice = uuid4().hex
+        leg = self.env['connect.channel'].sudo().create({
+            'call': self.env['connect.call'].sudo().create({}).id, 'sid': 'CA' + uuid4().hex,
+            'twilio_account_sid': account, 'twilio_sdk_subscription': 'ZY' + uuid4().hex,
+            'twilio_sdk_notice': notice, 'status': 'in-progress', 'to': 'client:recipient'})
+        payload = dict(AccountSid=account, CallSid=leg.sid, Sid='KX' + uuid4().hex,
+                       SequenceNumber='0', ContentType='application/json',
+                       Content=json.dumps({'type': 'connect.note.ack', 'id': notice}))
+
+        def post(data, *, tamper=False, unsigned_body=False):
+            raw = json.dumps(data, indent=2)
+            validator = RequestValidator(AUTH_TOKEN)
+            url = self.base_url() + '/twilio/webhook/voice_message'
+            if not unsigned_body:
+                url += '?bodySHA256=' + validator.compute_hash(raw)
+            signature = validator.compute_signature(url.replace('http:', 'https:'), {})
+            return self.url_open(url, data=raw + (' ' if tamper else ''), headers={
+                'Content-Type': 'application/json', 'X-Twilio-Signature': signature})
+
+        self.assertEqual(post(payload, tamper=True).status_code, 403)
+        self.assertEqual(post(payload, unsigned_body=True).status_code, 403)
+        self.assertEqual(post(dict(payload, AccountSid='ACother')).status_code, 403)
+        self.assertEqual(post(dict(payload, CallSid='CA' + uuid4().hex)).status_code, 400)
+        self.assertEqual(post(dict(payload, Content='{"type":"connect.hangup"}')).status_code, 400)
+        self.assertEqual(post(dict(payload, Content='{"type":"connect.note.ack","id":"old"}')).status_code, 200)
+        leg.invalidate_recordset()
+        self.assertFalse(leg.twilio_sdk_ack_at)
+        self.assertEqual(post(payload).status_code, 200)
+        self.assertEqual(post(payload).status_code, 200)
+        leg.invalidate_recordset()
+        self.assertEqual(leg.twilio_sdk_ack_sid, payload['Sid'])
+        self.assertEqual(leg.twilio_sdk_sequence, 1)
+        settings.set_param('twilio_verify_requests', False)
+        self.assertEqual(post(payload).status_code, 403)

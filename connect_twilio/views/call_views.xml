@@ -34,4 +34,79 @@
             </xpath>
         </field>
     </record>
+
+    <record id="view_connect_channel_form_twilio" model="ir.ui.view">
+        <field name="name">connect.channel.form.twilio</field>
+        <field name="model">connect.channel</field>
+        <field name="inherit_id" ref="connect.view_connect_channel_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="inside">
+                <div groups="connect.group_admin" invisible="not twilio_account_sid">
+                    <field name="twilio_account_sid" invisible="1"/>
+                    <field name="twilio_history_available" invisible="1"/>
+                    <field name="twilio_show_deletion" invisible="1"/>
+                    <field name="twilio_show_legacy" invisible="1"/>
+                    <field name="twilio_sdk_available" invisible="1"/>
+                    <separator string="Twilio"/>
+                    <group>
+                        <field name="sid" string="Call SID" readonly="1"/>
+                        <field name="twilio_started_at" invisible="not twilio_started_at"/>
+                    </group>
+                    <group string="Private browser notes" invisible="not twilio_sdk_available and not twilio_sdk_sent_at and not twilio_sdk_subscription">
+                        <button name="action_twilio_subscribe" type="object" string="Start Subscription" colspan="2"
+                                invisible="not twilio_sdk_available or twilio_sdk_subscription"/>
+                        <field name="twilio_sdk_subscription" invisible="not twilio_sdk_subscription"/>
+                        <field name="twilio_sdk_available" widget="twilio_voice_note" nolabel="1" colspan="2"
+                               invisible="not twilio_sdk_available or not twilio_sdk_subscription"/>
+                        <field name="twilio_sdk_sent_at" invisible="not twilio_sdk_sent_at"/>
+                        <field name="twilio_sdk_ack_at" invisible="not twilio_sdk_sent_at"/>
+                        <button name="action_twilio_unsubscribe" type="object" string="Stop Subscription" colspan="2"
+                                invisible="not twilio_sdk_subscription or status != 'in-progress'"/>
+                    </group>
+                    <notebook invisible="not twilio_history_available">
+                        <page string="Events" name="voice_events">
+                            <div class="text-muted my-2">Twilio makes events available 15 minutes after the call ends.</div>
+                            <button name="action_twilio_events" type="object" string="Load Call Events"
+                                    invisible="twilio_log_deleted_at" class="btn-secondary"/>
+                            <group>
+                                <field name="twilio_events_at" invisible="not twilio_events_at"/>
+                                <field name="twilio_event_report" invisible="not twilio_event_report"/>
+                            </group>
+                        </page>
+                        <page string="Alerts" name="voice_alerts">
+                            <group>
+                                <field name="twilio_alert_sid" placeholder="NO..."/>
+                                <div colspan="2" class="d-flex gap-2">
+                                    <button name="action_twilio_alert" type="object" string="Fetch Monitor Alert"
+                                            invisible="not twilio_alert_sid"/>
+                                    <button name="action_twilio_notification" type="object" string="Fetch Legacy Notification"
+                                            invisible="not twilio_show_legacy or not twilio_alert_sid"/>
+                                    <button name="action_twilio_notifications" type="object" string="List Legacy Notifications"
+                                            invisible="not twilio_show_legacy"/>
+                                </div>
+                                <field name="twilio_alert_report" invisible="not twilio_alert_report"/>
+                                <field name="twilio_notification_report" invisible="not twilio_notification_report"/>
+                            </group>
+                        </page>
+                        <page string="Remote history" name="voice_purge"
+                              invisible="not twilio_show_deletion and not twilio_log_deleted_at and not twilio_archive_requested_at">
+                            <group>
+                                <field name="twilio_log_deleted_at" invisible="not twilio_log_deleted_at"/>
+                                <field name="twilio_archive_requested_at" invisible="not twilio_archive_requested_at"/>
+                            </group>
+                            <div class="text-muted mb-2">Local history, recordings and transcripts are kept.</div>
+                            <div class="d-flex gap-2" invisible="not twilio_show_deletion">
+                                <button name="action_twilio_delete_log" type="object" class="btn-outline-danger"
+                                        string="Delete Twilio Log" invisible="twilio_log_deleted_at"
+                                        confirm="Permanently delete this Twilio leg's log, events and archive?"/>
+                                <button name="action_twilio_delete_archive" type="object" class="btn-outline-danger"
+                                        string="Delete Archive Only" invisible="twilio_archive_requested_at or not twilio_started_at"
+                                        confirm="Permanently remove this archived Twilio leg? Older calls may have no other remote copy."/>
+                            </div>
+                        </page>
+                    </notebook>
+                </div>
+            </xpath>
+        </field>
+    </record>
 </odoo>

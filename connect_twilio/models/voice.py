@@ -292,7 +292,7 @@ class Call(models.Model):
         roots = self.sudo().channels.filtered(
             lambda c: account and c.twilio_account_sid == account and not c.parent_sid
             and not c.parent_channel and CALL_SID.fullmatch(c.sid or ''))
-        return roots if len(roots) == 1 else roots.browse()
+        return roots if len(roots) == 1 and not roots.twilio_log_deleted_at else roots.browse()
 
     def _twilio_control_for(self, root):
         if not root or root.status not in PROGRESS:

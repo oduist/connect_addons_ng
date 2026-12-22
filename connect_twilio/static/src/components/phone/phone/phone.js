@@ -8,6 +8,7 @@ import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
 import {user} from "@web/core/user"
+import {listenForVoiceNotes} from "./voice_notes"
 
 const uid = user.userId
 
@@ -392,6 +393,7 @@ export class Phone extends Component {
         })
 
         onWillUnmount(() => {
+            this.stopVoiceNotes?.()
             window.removeEventListener("resize", this._onViewportResize)
         })
     }
@@ -1018,6 +1020,7 @@ export class Phone extends Component {
             }
 
             self.state.callPhoneNumber = phoneNumber
+            self.listenForVoiceNotes(session)
 
             let ended = false
             session.on("accept", async function (data) {
@@ -1182,6 +1185,7 @@ export class Phone extends Component {
             return
         }
 
+        self.listenForVoiceNotes(self.session)
         // Surface call-level errors (e.g. media/ICE failures) during the call.
         self.session.on("error", function (error) {
             cerror('Call error:', {
@@ -1243,7 +1247,16 @@ export class Phone extends Component {
         this.bus.trigger('busTrayState', {isDisplay: this.state.isDisplay, inCall: this.state.inCall})
     }
 
+    listenForVoiceNotes(session) {
+        this.stopVoiceNotes?.()
+        if (this.props.token_data.voice_messages) {
+            this.stopVoiceNotes = listenForVoiceNotes(session, this.notification)
+        }
+    }
+
     async endCall() {
+        this.stopVoiceNotes?.()
+        this.stopVoiceNotes = null
         this.state.isDisplay = this.state.isDisplayLastState
         this.state.isContactList = false
         this.state.isDialingPanel = false

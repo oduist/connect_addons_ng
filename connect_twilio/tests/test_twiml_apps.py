@@ -1,0 +1,167 @@
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import new_test_user, tagged
+from twilio.base.exceptions import TwilioRestException
+
+from .common import TwilioTestCommon
+
+
+@tagged('at_install', '-post_install')
+class TestTwilioApplications(TwilioTestCommon):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.settings = cls.env['connect.settings'].sudo()
+        cls.settings.set_param('account_sid', 'AC' + uuid4().hex)
+        cls.settings.set_param('twilio_auto_sync', True)
+        cls.settings.set_param('api_url', 'https://calls.example.org/')
+        cls.settings.set_param('api_fallback_url', False)
+        cls.settings.set_param('twilio_region', 'us1')
+        cls.settings = cls.settings.search([], limit=1)
+        cls.apps = cls.env['connect.twilio.twiml']
+        cls.operator = new_test_user(cls.env, login='tw_app_reader', groups='base.group_user,connect.group_user')
+
+    def setUp(self):
+        super().setUp()
+        self.client = MagicMock()
+        self.startPatcher(patch.object(type(self.settings), 'get_client', return_value=self.client))
+        self.app = SimpleNamespace(account_sid=self.settings.account_sid, sid='AP' + uuid4().hex,
+                                   friendly_name='External support',
+                                   voice_url='https://user:secret@example.net/hidden/token?secret=bad')
+        self.client.applications.list.return_value = [self.app]
+        self.client.applications.create.return_value = self.app
+        self.remote = self.client.applications.return_value
+        self.remote.fetch.return_value = self.app
+        self.remote.update.return_value = self.app
+
+    def _link(self):
+        self.settings.twilio_app_sid = self.app.sid
+        action = self.settings.action_twilio_link_app()
+        return self.apps.browse(action['res_id'])
+
+    def test_inventory_and_link_never_publish(self):
+        self.settings.action_twilio_list_apps()
+        self.assertIn(self.app.sid, self.settings.twilio_app_inventory)
+        self.assertNotIn('secret', self.settings.twilio_app_inventory)
+        local = self._link()
+        self.assertEqual(self._link(), local)
+        local.name = 'Edited local title'
+        local.action_twilio_compare()
+        self.assertIn('example.net', local.twilio_app_preview)
+        for hidden in ('secret', 'hidden', 'token'):
+            self.assertNotIn(hidden, local.twilio_app_preview)
+        self.assertIn('Reject', local.render())
+        self.assertTrue(local.twilio_linked)
+        with self.assertRaises(UserError):
+            local.action_twilio_delete_application()
+        self.remote.update.assert_not_called()
+        self.client.applications.create.assert_not_called()
+        local.unlink()
+        self.remote.delete.assert_not_called()
+
+    def test_taking_ownership_checks_drift(self):
+        local = self._link()
+        local.action_twilio_compare()
+        self.app.voice_url = 'https://example.net/another-route'
+        with self.assertRaises(UserError):
+            local.action_twilio_publish()
+        self.remote.update.assert_not_called()
+        local.action_twilio_compare()
+        local.action_twilio_publish()
+        self.assertFalse(local.twilio_linked)
+        kwargs = self.remote.update.call_args.kwargs
+        self.assertIn('/twilio/webhook/twiml/%s' % local.id, kwargs['voice_url'])
+        self.assertEqual(kwargs['status_callback_method'], 'POST')
+        for key in ('sms_url', 'voice_caller_id_lookup', 'public_application_connect_enabled'):
+            self.assertNotIn(key, kwargs)
+        self.remote.update.assert_called_once()
+
+    def test_managed_create_does_not_trigger_a_second_request(self):
+        local = self.apps.create({'name': 'Published', 'twilio_manage_sms': True,
+                                  'twilio_caller_lookup': 'no', 'twilio_public_connect': 'yes'})
+        self.assertEqual(local.sid, self.app.sid)
+        self.client.applications.create.assert_called_once()
+        values = self.client.applications.create.call_args.kwargs
+        self.assertIn('/message_status#', values['message_status_callback'])
+        self.assertFalse(values['voice_caller_id_lookup'])
+        self.assertTrue(values['public_application_connect_enabled'])
+        local.description = 'Private notes'
+        local.twiml = '<Response><Hangup/></Response>'
+        self.remote.update.assert_not_called()
+        local.name = 'Changed title'
+        self.remote.update.assert_called_once()
+        with self.assertRaises(AccessError):
+            local.sid = 'AP' + uuid4().hex
+
+    def test_explicit_sync_and_noop(self):
+        self.settings.twilio_auto_sync = False
+        local = self.apps.create({'name': 'Draft'})
+        self.client.applications.create.assert_not_called()
+        local.action_twilio_publish()
+        for key, value in local._publication().items():
+            setattr(self.app, key, value)
+        local.update_twilio_app(self.client)
+        self.remote.update.assert_not_called()
+        self.assertEqual(local.twilio_account_sid, self.settings.account_sid)
+
+    def test_account_permissions_and_https(self):
+        local = self._link()
+        with self.assertRaises(AccessError):
+            local.with_user(self.operator).action_twilio_compare()
+        with self.assertRaises(AccessError):
+            self.apps.with_user(self.operator).sync()
+        with self.assertRaises(AccessError):
+            self.settings.with_user(self.operator).action_twilio_list_apps()
+        self.settings.set_param('api_url', 'http://example.org/')
+        with self.assertRaises(ValidationError):
+            local.action_twilio_compare()
+        self.settings.account_sid = 'AC' + uuid4().hex
+        with self.assertRaises(ValidationError):
+            local.action_twilio_compare()
+        self.remote.update.assert_not_called()
+
+    def test_failed_inventory_keeps_previous_view(self):
+        self.settings.twilio_app_inventory = 'Last successful list'
+        self.client.applications.list.side_effect = TimeoutError('secret on page two')
+        with self.assertRaises(UserError) as fault:
+            self.settings.action_twilio_list_apps()
+        self.assertNotIn('secret', str(fault.exception))
+        self.assertEqual(self.settings.twilio_app_inventory, 'Last successful list')
+        self.remote.delete.assert_not_called()
+
+    def test_reuse_verified_regional_sid_only_after_20404(self):
+        previous = 'AP' + uuid4().hex
+        local = self.apps.with_context(install_mode=True).create({
+            'name': 'Regional', 'sid': previous, 'old_sid': self.app.sid, 'twilio_app_region': 'ie1'})
+        missing = TwilioRestException(404, '/application', 'Not found', 20404)
+        self.remote.fetch.side_effect = [TwilioRestException(429, '/', 'sensitive', 20429), missing, self.app]
+        with self.assertRaises(UserError):
+            local.update_twilio_app(self.client)
+        self.assertEqual(local.sid, previous)
+        local.update_twilio_app(self.client)
+        self.assertEqual(local.sid, self.app.sid)
+        self.assertEqual(local.old_sid, previous)
+        self.client.applications.create.assert_not_called()
+        self.remote.update.assert_called_once()
+
+    def test_protect_referenced_app_and_remote_numbers(self):
+        local = self.apps.create({'name': 'Published'})
+        local.action_twilio_compare()
+        queue = self.env['connect.twilio.queue'].create({'name': 'Test hold', 'wait_app': local.id})
+        with self.assertRaises(UserError):
+            local.action_twilio_delete_application()
+        queue.wait_app = False
+        self.client.incoming_phone_numbers.list.return_value = [
+            SimpleNamespace(voice_application_sid=local.sid, sms_application_sid=None)]
+        with self.assertRaises(UserError):
+            local.action_twilio_delete_application()
+        self.remote.delete.assert_not_called()
+        self.client.incoming_phone_numbers.list.return_value = []
+        self.remote.delete.return_value = True
+        local.action_twilio_delete_application()
+        self.remote.delete.assert_called_once()
+        self.assertFalse(local.sid)
+        self.assertTrue(local.twilio_linked)

@@ -65,9 +65,9 @@ The Auth Token is still required for signature verification and full sync.
 **Sync Twilio Account** can replace webhook URLs and regional routing, and
 remove stale local records. Review the current routes before confirming. The
 sync requires the Account SID and Auth Token to be set and the API URL to be
-valid, then imports, in order:
+valid. The operations run in this order.
 
-1. TwiML applications (`connect.twilio.twiml`)
+1. Publish managed TwiML applications. Linked apps stay unchanged.
 2. SIP domains (`connect.twilio.domain`)
 3. Phone numbers (`connect.twilio.number`)
 4. Outgoing caller IDs (`connect.twilio.outgoing_callerid`)

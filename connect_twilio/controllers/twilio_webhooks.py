@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import logging
 
 from odoo.http import request, Controller, route
@@ -66,6 +67,38 @@ class ConnectTwilioController(Controller):
                 and data.get('AccountSid') and data['AccountSid'] == settings.get_param('account_sid')
                 and data.get('CallSid')):
             return data
+
+    @route('/twilio/webhook/voice_message', methods=['POST'], type='http', auth='public', csrf=False)
+    def voice_message_webhook(self, **kw):
+        settings = request.env['connect.settings'].sudo()
+        http = request.httprequest
+        token = settings.get_param('auth_token')
+        if not settings.get_param('twilio_verify_requests') or not token or not settings.get_param('twilio_sdk_messages'):
+            return request.make_response('Forbidden', status=403)
+        if http.mimetype != 'application/json':
+            return request.make_response('Expected JSON', status=415)
+        if (http.content_length or 0) > 16384:
+            return request.make_response('Too large', status=413)
+        # Twilio signs the URL including bodySHA256. Validate the original
+        # JSON bytes before parsing, never Odoo's merged route parameters.
+        hashes = http.args.getlist('bodySHA256')
+        if len(hashes) != 1 or len(hashes[0]) != 64:
+            return request.make_response('Forbidden', status=403)
+        try:
+            raw = http.get_data().decode('utf-8')
+            signature = http.headers.get('X-Twilio-Signature', '')
+            url = http.url.replace('http://', 'https://', 1)
+            if not RequestValidator(token).validate(url, raw, signature):
+                return request.make_response('Forbidden', status=403)
+            data = json.loads(raw)
+        except (ValueError, RecursionError):
+            return request.make_response('Invalid JSON', status=400)
+        if not isinstance(data, dict) or data.get('AccountSid') != settings.get_param('account_sid'):
+            return request.make_response('Forbidden', status=403)
+        user = request.env.ref('connect.user_connect_webhook')
+        if not request.env['connect.channel'].with_user(user).sudo()._twilio_voice_receipt(data):
+            return request.make_response('Invalid SDK acknowledgement', status=400)
+        return 'OK'
 
     @route('/twilio/webhook/amd', methods=['POST'], type='http', auth='public', csrf=False)
     def amd_webhook(self, **kw):

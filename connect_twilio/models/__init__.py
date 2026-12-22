@@ -20,3 +20,5 @@ from . import s3_recording
 from . import message_event
 from . import queue
 from . import voice
+from . import voice_history
+from . import voice_messages

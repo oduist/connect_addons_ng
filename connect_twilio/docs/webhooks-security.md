@@ -19,6 +19,7 @@ All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`
 
 | Route | Purpose |
 |-------|---------|
+| `POST /twilio/webhook/voice_message` | Voice SDK acknowledgement for an active browser leg. Requires signed JSON. |
 | `POST /twilio/webhook/callstatus` | Call status callbacks (initiated / answered / completed). |
 | `POST /twilio/webhook/callaction` | Call action handling. |
 | `POST /twilio/webhook/<model_name>/call_action/<record_id>` | Model-specific call action (legacy `connect.callflow` names are remapped to `connect.twilio.callflow`). |
@@ -107,3 +108,9 @@ in TwiML as needed. Both require verification, a valid Twilio signature,
 the configured Account SID and a Call SID. The first records the AMD
 result on a call leg. The second resumes the IVR after a failed attempt
 to reach the salesperson. Keep the public URL and proxy scheme consistent.
+
+For Voice SDK acknowledgements, preserve the original JSON body and the
+`bodySHA256` query string. The handler uses Twilio's RequestValidator
+before decoding the message. An active browser subscription and the
+current note identifier are required. Disabling request verification
+disables this route. See [Voice SDK Call Message Events](https://www.twilio.com/docs/voice/sdks/call-message-events).

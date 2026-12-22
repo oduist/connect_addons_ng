@@ -819,6 +819,7 @@ class User(models.Model):
             token.add_grant(voice_grant)
             return {
                 'token': token.to_jwt(),
+                'voice_messages': bool(self.env['connect.settings'].sudo().get_param('twilio_sdk_messages')),
                 'edge': (
                     user.twilio_edge
                     or self.env['connect.settings']

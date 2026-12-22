@@ -23,3 +23,5 @@ from . import test_queue
 from . import test_message_events
 from . import test_voice_control
 from . import test_voice_routing
+from . import test_twiml_apps
+from . import test_voice_tools

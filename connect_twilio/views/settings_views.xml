@@ -20,7 +20,7 @@
                                             <a href="https://console.twilio.com/" target="_blank">your Twilio Console</a>
                                         </strong></small>
                                     </div>
-                                    <field name="twilio_auto_sync" groups="base.group_no_one"/>
+                                    <field name="twilio_auto_sync" string="Auto-sync managed changes" groups="connect.group_admin"/>
                                     <field name="account_sid"/>
                                     <field name="display_auth_token" string="Auth Token" password="1"/>
                                     <field name="twilio_api_key" string="API Key SID"/>
@@ -58,6 +58,37 @@
                             <group>
                                 <group>
                                     <field name="twilio_verify_requests"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="TwiML Apps" name="twilio_apps" groups="connect.group_admin">
+                            <group>
+                                <group string="Find applications">
+                                    <field name="twilio_app_filter" placeholder="Leave empty to list all"/>
+                                    <button name="action_twilio_list_apps" type="object" string="List Applications"
+                                            class="btn-secondary" colspan="2"/>
+                                </group>
+                                <group string="Link an existing application">
+                                    <field name="twilio_app_sid" placeholder="AP..."/>
+                                    <button name="action_twilio_link_app" type="object" string="Link or Open"
+                                            class="btn-primary" invisible="not twilio_app_sid" colspan="2"/>
+                                    <div colspan="2" class="text-muted">Linking preserves the existing Twilio routes.</div>
+                                </group>
+                            </group>
+                            <field name="twilio_app_inventory" nolabel="1" invisible="not twilio_app_inventory"/>
+                        </page>
+                        <page string="Voice tools" name="twilio_voice_tools" groups="connect.group_admin">
+                            <group>
+                                <group string="Browser phones">
+                                    <field name="twilio_sdk_messages"/>
+                                    <div colspan="2" class="text-muted">Reload the operator's phone after changing this setting.</div>
+                                </group>
+                                <group string="Call history">
+                                    <field name="twilio_legacy_notifications"/>
+                                    <field name="twilio_allow_log_deletion"/>
+                                    <div class="text-danger" colspan="2" invisible="not twilio_allow_log_deletion">
+                                        Removing a call log or archive from Twilio is permanent.
+                                    </div>
                                 </group>
                             </group>
                         </page>
