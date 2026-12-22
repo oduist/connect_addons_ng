@@ -76,7 +76,7 @@ is a feature reference only. Keep the implementation independent.
 
 - [x] Select recording policy by employee and provider.
 - [x] Support S3-compatible storage, retention, playback and recovery.
-- [ ] Automate scheduled off-host backups of PBX state, Odoo database
+- [x] Automate scheduled off-host backups of PBX state, Odoo database
   and filestore. Verify restore into a clean environment.
 
 ## 3.0.0 • Provisioning (P2)

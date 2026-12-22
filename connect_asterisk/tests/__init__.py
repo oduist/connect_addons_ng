@@ -16,3 +16,4 @@ from . import test_routing
 from . import test_queue
 from . import test_supervision
 from . import test_archive
+from . import test_backup

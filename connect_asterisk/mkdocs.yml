@@ -8,5 +8,6 @@ nav:
   - PBX Diagnostics: admin/diagnostics.md
   - Live Calls and Supervision: admin/supervision.md
   - Recording Storage: admin/storage.md
+  - Scheduled Backups: admin/backups.md
   - Calling with Asterisk: user/phone.md
   - Using Oduist PBX: user/pbx.md

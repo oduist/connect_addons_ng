@@ -647,3 +647,19 @@ record rules before resolving the private object. Verify bytes before
 playback, range responses, transcription or restoration. Repeated agent
 uploads cannot repopulate archived or expired recordings. Other providers
 and the external PBX agent retain their existing media paths.
+
+### Disaster recovery
+
+The separate backup image in deploy/backup offers backup, schedule,
+verify and restore commands. It uses a read-only exported PostgreSQL
+snapshot for pg_dump and the referenced filestore inventory. Require
+matching desired, applied and local revisions, no active calls and a
+stable event sequence. Copy SQLite with the online backup API. Include
+only the active PBX revision, monitor and voicemail directories, pending
+state and optional firewall policy. Stream a tar archive through age,
+upload it to private HTTPS S3 storage and read back its complete digest.
+The independent receipt and offline identity are required for restore.
+Reject unexpected archive members, traversal, links, nonempty volume
+targets and existing databases. No Docker socket or Odoo restore route.
+See the admin guide for the recovery boundary and independent external
+media retention.
