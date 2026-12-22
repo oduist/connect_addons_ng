@@ -9,3 +9,5 @@ nav:
   - Agents, Tools & Voices: agents.md
   - Webhooks & Security: webhooks-security.md
   - Maintenance: maintenance.md
+  - Knowledge Base: knowledge/index.md
+  - Managing Knowledge: knowledge/knowledge-base.md

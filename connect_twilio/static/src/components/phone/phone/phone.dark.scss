@@ -17,7 +17,6 @@
   --csp-paper: #191325;
   --csp-ink: #F4F2F7;
   --csp-raised: #251E33;
-  --csp-elevated: #2E2740;
 
   // Accent. The light plum is too dark to read on ink, so it lifts; the wash
   // behind extension chips becomes a translucent tint rather than a solid.
@@ -35,21 +34,9 @@
   // Muted text, hairlines and hover, all of which invert wholesale.
   --csp-slate: rgba(255, 255, 255, .55);
   --csp-hairline: rgba(255, 255, 255, .10);
-  --csp-edge: rgba(255, 255, 255, .16);
-  --csp-faint: rgba(255, 255, 255, .38);
+  --csp-faint: rgba(255, 255, 255, .65);
   --csp-hover: rgba(255, 255, 255, .05);
 
   // A light panel casts a soft shadow; a dark one has to sit on depth instead.
   box-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px -12px rgba(0, 0, 0, .65);
-
-  // The green call button glows against ink, which is too much; damp it.
-  .o_csp_fab {
-    box-shadow: 0 6px 16px -6px rgba(36, 192, 131, .45);
-  }
-
-  // Decline is a wash of the stop colour. On ink the same alpha disappears,
-  // so it needs more of it to stay legible as a button.
-  .o_csp_ans_no {
-    background: rgba(226, 76, 76, .20);
-  }
 }

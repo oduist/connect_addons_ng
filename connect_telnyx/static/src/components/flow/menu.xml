@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="connect_telnyx.FlowMenu">
+        <t t-if="!n.ref">
+            <label class="form-label mt-3" for="tnxPrompt">Spoken prompt</label>
+            <textarea id="tnxPrompt" class="form-control" rows="3" maxlength="1200" t-att-value="n.prompt || ''"
+                      t-on-input="e => this.edit('prompt', e.target.value)" placeholder="Press one for sales."/>
+        </t>
+        <label class="form-label mt-3" for="tnxInput">Input</label>
+        <select id="tnxInput" class="form-select" t-on-change="e => this.edit('input', e.target.value)">
+            <option value="dtmf" t-att-selected="n.input === 'dtmf'">Keypad</option>
+            <option value="speech" t-att-selected="n.input === 'speech'">Speech</option>
+            <option value="dtmf speech" t-att-selected="n.input === 'dtmf speech'">Keypad and speech</option>
+        </select>
+        <div class="d-flex gap-2 mt-3">
+            <label class="flex-fill">Digits
+                <input type="number" class="form-control" min="1" max="6" t-att-value="n.digits"
+                       t-on-change="e => this.editNumber('digits', e.target.value)"/>
+            </label>
+            <label class="flex-fill">Attempts
+                <input type="number" class="form-control" min="1" max="10" t-att-value="n.attempts"
+                       t-on-change="e => this.editNumber('attempts', e.target.value)"/>
+            </label>
+            <label class="flex-fill">Wait (s)
+                <input type="number" class="form-control" min="1" max="30" t-att-value="n.timeout"
+                       t-on-change="e => this.editNumber('timeout', e.target.value)"/>
+            </label>
+        </div>
+        <h3 class="tnx_caption">Menu choices</h3>
+        <div t-foreach="n.choices" t-as="choice" t-key="choice_index" class="d-flex align-items-center gap-1 mb-2">
+            <input aria-label="Key" class="form-control tnx_key" t-att-value="choice.key" maxlength="6"
+                   t-on-change="e => this.choice(choice_index, 'key', e.target.value)"/>
+            <input t-if="n.input.includes('speech')" aria-label="Phrase" class="form-control" t-att-value="choice.speech"
+                   maxlength="100" placeholder="Spoken phrase" t-on-input="e => this.choice(choice_index, 'speech', e.target.value)"/>
+            <button class="btn btn-link text-muted ms-auto" aria-label="Remove choice" t-on-click="() => this.removeChoice(choice_index)">
+                <i class="fa fa-times"/>
+            </button>
+        </div>
+        <button class="btn btn-link p-0" t-att-disabled="n.choices.length >= 20" t-on-click="addChoice"><i class="fa fa-plus me-1"/>Add choice</button>
+    </t>
+</templates>

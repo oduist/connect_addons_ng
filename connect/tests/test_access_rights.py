@@ -286,3 +286,17 @@ class TestAccessRights(ConnectTestCommon):
         rec = self.env['connect.recording'].create({'called_user': self.connect_user_user.id})
         with self.assertRaises(AccessError):
             rec.with_user(self.connect_user_user).get_transcript()
+
+    def test_shared_calls_and_recording_cost_fields(self):
+        call = self._create_call(called_users=[(4, self.connect_user_user.id)])
+        self.assertFalse(call.company_id)
+        self.assertTrue(call.with_user(self.connect_user_user).has_access('read'))
+        recording = self.env['connect.recording'].create({
+            'call': call.id, 'called_user': self.connect_user_user.id,
+            'price': '1.20', 'price_unit': 'USD', 'transcription_price': '0.04'})
+        user = recording.with_user(self.connect_user_user)
+        self.assertTrue(user.read(['duration']))
+        for key in ('price', 'price_unit', 'transcription_price'):
+            with self.assertRaises(AccessError):
+                user.read([key])
+        self.assertEqual(recording.with_user(self.connect_admin).price, '1.20')

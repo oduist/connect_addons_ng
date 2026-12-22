@@ -2,17 +2,22 @@
 
 ## Security Groups
 
-Connect defines three security groups:
+Connect defines four security groups.
 
 | Group | XML ID | Purpose |
 |-------|--------|---------|
 | **Connect User** | `connect.group_user` | Read access to calls, messages, recordings. Can make calls and send messages. |
+| **Connect Supervisor** | `connect.group_reporting` | Connect User access and aggregate reports for selected companies. |
 | **Connect Admin** | `connect.group_admin` | Full CRUD on all Connect models. Can configure settings, users, callflows. |
 | **Connect Webhook** | `connect.group_webhook` | Create and read access for webhook-created records. Used by the system webhook user. |
 
 ### Assigning Groups
 
-When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. Admins must be assigned the Connect Admin group manually via Odoo user settings.
+When you create a PBX user and link it to an Odoo user, the Connect User group is automatically assigned. Assign **Supervisor** or **Admin** in Odoo user settings. Supervisors
+can select **Company totals** on the dashboards. They have no additional
+record, recording, cost, mailbox, queue or document access. The role also
+excludes individual contact and recording filters in company totals.
+Use the Odoo company switcher to choose the companies to report on.
 
 ### Users without a Connect group
 
@@ -105,3 +110,42 @@ A special inactive Odoo user (`connect.user_connect_webhook`) is defined in core
    public Internet, run the [SIP Firewall service](../../FreeSWITCH/admin/firewall.md). It
    blocks brute-force registrations at the kernel level and gives you
    an audit trail of every authentication attempt inside Odoo.
+
+### Company access to the call ledger
+
+Calls, channels and recordings follow the companies currently selected
+in Odoo, including when opening a record directly. Existing per-user rules
+also apply. A routing company takes priority, followed by the contact's
+company and then the original employee. A private contact must belong to a
+selected company. Shared and unmatched calls without an identified company
+remain subject to normal ownership rules. Recording, transcription and
+billing amounts are hidden from ordinary employees.
+
+The click-to-call source is recorded only for a readable document.
+The raw origin model and ID are restricted to Connect administrators
+and webhook processing. The **Called From** reference checks source
+document access for the current viewer.
+
+## Document counts in phone cards
+
+A contact card only shows business actions supplied by installed bridges.
+Allow access to the relevant application as well as Connect. Counts use
+the current employee's read permissions and record rules. Selecting a
+company narrows the search to that company and shared records. Creating
+a document requires separate creation access and normal form validation.
+
+## Audio playback
+
+The standard Odoo recording and voicemail proxy checks the reader's access
+on each request, including requests for a portion of the audio. Preserve
+the private, no-store response headers through any reverse proxy. Provider
+download failures log the response status or error type without signed links.
+Explicit downloads can remain on the listener's device.
+
+## Automatic lead and ticket ownership
+
+An explicit routing company on a call limits automatic CRM and Helpdesk
+links to records in that company. The customer may be a shared contact.
+An employee outside the company cannot become the fallback assignee.
+Review the default Helpdesk team if tickets are missing for routed calls
+in an installation with multiple support teams.

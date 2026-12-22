@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError
 from odoo.modules.module import get_module_path
 
 from .markdown import md_to_html
+from .source_stats import source_stats
 
 _logger = logging.getLogger(__name__)
 
@@ -119,7 +120,7 @@ class ConnectBook(models.AbstractModel):
         """Assemble the User Guide from every installed ``connect*`` module.
 
         :raise AccessError: when the caller has no Connect role.
-        :return: ``{"modules": [{"id", "title", "pages": [...]}, ...]}`` --
+        :return: ``{"modules": [{"id", "title", "stats", "requires", "pages": [...]}, ...]}`` --
             see :meth:`_collect_modules` for the page shape.
         """
         if not self.env.user.has_group(USER_GROUP):
@@ -167,7 +168,7 @@ class ConnectBook(models.AbstractModel):
 
         :param audience: :data:`AUDIENCE_USER` or :data:`AUDIENCE_ADMIN`.
         :param lang: the short documentation-language code to prefer.
-        :return: ``[{"id", "title", "pages": [{"id", "title", "html"}, ...]},
+        :return: ``[{"id", "title", "stats", "requires", "pages": [{"id", "title", "html"}, ...]},
             ...]`` -- one entry per module that ships at least one readable
             page for this audience, ordered by module name, pages in ``nav``
             order.
@@ -208,6 +209,9 @@ class ConnectBook(models.AbstractModel):
                     "id": module.name,
                     "title": site_name or module.shortdesc or module.name,
                     "pages": pages,
+                    "stats": source_stats(module_path),
+                    "requires": [name for name in module.dependencies_id.mapped("name")
+                                 if name.startswith(MODULE_PREFIX)],
                 }
             )
         return collected

@@ -7,3 +7,4 @@ from . import test_models
 from . import test_process_event
 from . import test_security
 from . import test_call_origin
+from . import test_contact_documents

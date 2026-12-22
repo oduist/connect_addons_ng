@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import patch
 
+from psycopg2.errors import SerializationFailure
+
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
@@ -127,3 +129,17 @@ class TestTelnyxSipCredential(TelnyxTestCommon):
         self.assertEqual(data['telnyx_sip_password'], 'reader-password')
         with self.assertRaises(AccessError):
             self.user.with_user(reader.user).read(['telnyx_sip_password'])
+
+    def test_provisioning_rechecks_stored_credential(self):
+        client = self._client([])
+        with patch.object(client.telephony_credentials, 'create') as create:
+            self.user._create_telnyx_credential('sip', client=client)
+            create.assert_not_called()
+        self.assertEqual(self.user.telnyx_sip_credential_sid, 'old-credential')
+
+    def test_browser_setup_propagates_transaction_retry(self):
+        browser = self._create_web_phone_user('tnx_concurrent_browser')
+        with patch.object(type(browser), '_create_telnyx_credential',
+                          side_effect=SerializationFailure('retry')):
+            with self.assertRaises(SerializationFailure):
+                browser.with_user(browser.user).get_telnyx_client_token()

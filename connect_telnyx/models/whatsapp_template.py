@@ -119,6 +119,8 @@ class TelnyxWhatsappTemplate(models.Model):
     def create_in_telnyx(self):
         """Submit the template for Meta approval via Telnyx."""
         self.ensure_one()
+        self.env['connect.settings']._telnyx_require_admin()
+        self.check_access('write')
         if self.telnyx_id:
             raise ValidationError('This template is already submitted!')
         if not self.body:
@@ -172,19 +174,10 @@ class TelnyxWhatsappTemplate(models.Model):
 
     @api.model
     def sync(self):
-        try:
-            response = self.env['connect.settings']._telnyx_api_request(
-                'GET', 'whatsapp/message_templates')
-            items = response.get('data') or []
-        except Exception as e:
-            raise ValidationError("Failed to sync WhatsApp Templates: {}".format(
-                format_connect_response(e)))
-        seen_ids = set()
-        for item in items:
-            telnyx_id = item.get('id')
-            if not telnyx_id:
-                continue
-            seen_ids.add(telnyx_id)
+        settings = self.env['connect.settings']
+        settings._telnyx_require_admin()
+        items = settings._telnyx_inventory('whatsapp/message_templates')
+        for telnyx_id, item in items.items():
             components = [
                 c if isinstance(c, dict) else dict(c)
                 for c in (item.get('components') or [])
@@ -219,7 +212,7 @@ class TelnyxWhatsappTemplate(models.Model):
         # Drop local copies of templates removed in Telnyx (submitted ones only)
         missing = self.search([
             ('telnyx_id', '!=', False),
-            ('telnyx_id', 'not in', list(seen_ids))])
+            ('telnyx_id', 'not in', list(items))])
         if missing:
             debug(self, 'Removing missing WhatsApp templates: {}'.format(
                 ', '.join(missing.mapped('name'))))

@@ -48,8 +48,8 @@ later; nothing here blocks it.
 - ElevenLabs is Twilio-only today (matches reality: the runtime is Twilio SIP
   ingress + ElevenLabs native SIP, no self-hosted media bridge).
 - Sub-modules: `connect_elevenlabs_helpdesk` (needs Enterprise `helpdesk`),
-  `connect_elevenlabs_knowledge`, `connect_elevenlabs_sale` — all depend on
-  `connect_elevenlabs`.
+  `connect_elevenlabs_sale`. The provider now owns the ElevenLabs knowledge
+  base. ADR-103 covers upgrading the old Knowledge add-on.
 - Integration is webhook-driven (no self-hosted service): a Conversation
   Initiation Client Data webhook (`/connect_elevenlabs/conversation_initiation`,
   agent-token header) supplies per-call dynamic variables, and an HMAC-signed

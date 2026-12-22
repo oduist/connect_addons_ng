@@ -2,7 +2,7 @@
 import base64
 from unittest.mock import MagicMock, patch
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
@@ -11,8 +11,7 @@ from odoo.addons.connect_telnyx.models.settings import Settings
 from .common import TelnyxTestCommon
 
 
-@tagged('at_install', '-post_install')
-class TestTelnyxAIAssistant(TelnyxTestCommon):
+class TelnyxAssistantCommon(TelnyxTestCommon):
 
     @classmethod
     def setUpClass(cls):
@@ -33,6 +32,10 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             'sid': 'assistant-test',
         })
 
+
+@tagged('at_install', '-post_install')
+class TestTelnyxAIAssistant(TelnyxAssistantCommon):
+
     def test_remote_payload_has_safe_defaults_and_tools(self):
         payload = self.assistant._remote_payload()
         self.assertEqual(payload['enabled_features'], ['telephony'])
@@ -52,6 +55,7 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             if item.get('webhook', {}).get('name') == 'lookup_contact')
         self.assertEqual(
             webhook['headers'][0]['value'], self.assistant.tool_token)
+        self.assertNotIn('phone', webhook['body_parameters']['properties'])
         self.assertIn('Odoo receptionist policy', payload['instructions'])
         self.assertIn('register a request', payload['instructions'])
         self.assertIn(
@@ -327,6 +331,34 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
             'TtsVoiceId': 'voice-test',
         }
 
+    def test_late_ai_failure_preserves_completed_ledger_and_closes_tools(self):
+        calls = self.env['connect.call']
+        params = self._conversation_ended_params('greeting_error')
+        self.assertFalse(calls._on_telnyx_call_status(params))
+        channels = self.env['connect.channel']
+        self.assertFalse(channels.search([('sid', '=', params['CallSid'])]))
+        call = calls.create({
+            'caller': params['From'], 'called': params['To'], 'direction': 'incoming',
+            'status': 'completed', 'duration': 29, 'telnyx_call_sid': params['CallSid'],
+            'telnyx_ai_assistant': self.assistant.id,
+        })
+        leg = channels.create({'call': call.id, 'sid': params['CallSid'],
+                               'status': 'completed', 'duration': 29})
+        child = channels.create({'call': call.id, 'sid': 'child-voice', 'parent_channel': leg.id})
+        self.assertFalse(calls._on_telnyx_call_status(dict(params, CallSid=child.sid)))
+        self.assertFalse(call.has_error)
+        self.assertEqual(calls._on_telnyx_call_status(dict(params, ConversationId='')), call.id)
+        self.assertEqual(calls._on_telnyx_call_status(dict(params, CallStatus='conversation_created')), call.id)
+        self.assertEqual(call.telnyx_ai_conversation_id, 'conversation-test')
+        self.assertTrue(call.sudo().telnyx_ai_ended_at)
+        self.assertEqual(call.error_code, 'greeting_error')
+        self.assertEqual((call.status, call.duration), ('completed', 29))
+        self.assertEqual((leg.status, leg.duration), ('completed', 29))
+        with self.assertRaises(AccessError):
+            call.sudo().write({'telnyx_ai_ended_at': False})
+        with self.assertRaises(AccessError):
+            calls.with_context(default_telnyx_ai_ended_at=False).create({})
+
     def test_failed_ai_conversation_marks_the_call_with_an_error(self):
         call = self.env['connect.call'].create({
             'caller': '+15550008888',
@@ -588,6 +620,14 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         self.assertEqual(result['call_id'], call.id)
         self.assertTrue(call.message_ids.filtered(
             lambda message: 'Pricing request' in (message.body or '')))
+
+    def test_voice_note_history_cannot_be_replaced_by_a_client(self):
+        calls = self.env['connect.call']
+        with self.assertRaises(AccessError):
+            calls.with_context(default_telnyx_ai_note_keys=['injected']).create({'caller': '+12025550188'})
+        call = calls.create({'caller': '+12025550188'})
+        with self.assertRaises(AccessError):
+            call.with_context(telnyx_tool_internal=True).write({'telnyx_ai_note_keys': []})
 
     def test_contact_lookup_rejects_duplicate_phone_numbers(self):
         self.env['res.partner'].create({
@@ -862,11 +902,15 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
     def test_telnyx_ai_audio_is_attached_without_openai_transcription(self):
         self.env['connect.settings'].sudo().set_param(
             'transcript_calls', True)
+        owner = self._create_web_phone_user('ai_recording_owner')
         call = self.env['connect.call'].create({
             'caller': '+15550007777',
             'called': '+15550008888',
             'status': 'completed',
             'direction': 'incoming',
+            'telnyx_ai_assistant': self.assistant.id,
+            'telnyx_ai_fallback_user': owner.id,
+            'telnyx_ai_fallback_company': owner.user.company_id.id,
         })
         self.env['connect.channel'].create({
             'sid': 'v3:audio-call',
@@ -936,6 +980,339 @@ class TestTelnyxAIAssistant(TelnyxTestCommon):
         self.assertEqual(
             base64.b64decode(recording.recording_attachment), b'AUDIO')
         self.assertEqual(recording.duration, 4)
+        self.assertEqual(recording.called_user, owner.user)
+        self.assertEqual(recording.call, call)
+        self.assertIn('USER: Audio test.', call.transcript)
+        self.assertIn('Audio test completed.', call.summary)
         self.assertFalse(recording.media_url)
         self.assertFalse(recording.transcription_pending)
         self.assertFalse(recording.transcription_error)
+
+    def test_telnyx_transcript_queues_summary_without_transcribing_audio(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('transcript_calls', False)
+        settings.set_param('openai_api_key', 'test-openai-key')
+        settings.set_param('delete_recording_after_transcription', True)
+        Recording = self.env['connect.recording']
+        Recording.search([('transcription_pending', '=', True)]).transcription_pending = False
+
+        conversation = {'id': 'conversation-summary-only'}
+        call = self.env['connect.call'].create({
+            'telnyx_ai_conversation_id': conversation['id'],
+            'status': 'completed',
+            'direction': 'incoming',
+        })
+        supplied_text = 'Could you send me the updated delivery schedule for my order?'
+
+        def api_response(_settings, _method, path, **kwargs):
+            if path.endswith('/messages'):
+                return {'data': [{'role': 'user', 'text': supplied_text}]}
+            if path.endswith('/conversations-insights'):
+                raise ValidationError('Insights are unavailable.')
+            self.fail(f'Unexpected Telnyx API path: {path}')
+
+        client = MagicMock()
+        client.chat.completions.create.return_value.choices[0].message.content = 'Delivery schedule requested.'
+        with patch.object(Settings, '_telnyx_api_request', autospec=True, side_effect=api_response), \
+                patch.object(CoreSettings, 'get_openai_client', autospec=True, return_value=client), \
+                patch.object(self.env.cr, 'commit'):
+            recording = call._telnyx_sync_ai_conversation(conversation)
+            self.assertFalse(recording.transcription_pending)
+            self.assertEqual(recording.transcript, f'USER: {supplied_text}')
+            settings.set_param('transcript_calls', True)
+            call._telnyx_sync_ai_conversation(conversation)
+            self.assertTrue(recording.transcription_pending)
+            client.chat.completions.create.assert_not_called()
+
+            Recording._cron_transcribe_recordings()
+            self.assertIn('Delivery schedule requested.', call.summary)
+            self.assertEqual(recording.transcript, f'USER: {supplied_text}')
+            self.assertFalse(recording.transcription_pending)
+            self.assertFalse(recording.transcription_price)
+            self.assertFalse(recording.transcription_error)
+            self.assertEqual(client.chat.completions.create.call_args.kwargs['messages'][-1]['content'],
+                             recording.transcript)
+
+            recording.get_transcript()
+            call._telnyx_sync_ai_conversation(conversation)
+            self.assertFalse(recording.transcription_pending)
+            client.chat.completions.create.assert_called_once()
+            client.audio.transcriptions.create.assert_not_called()
+
+            call._telnyx_sync_ai_conversation(conversation, summary='Summary supplied by Telnyx.')
+            self.assertIn('Summary supplied by Telnyx.', call.summary)
+
+    def test_manual_transcription_does_not_download_audio_for_pending_telnyx_transcript(self):
+        recording = self.env['connect.recording'].with_context(skip_transcription=True).create({
+            'source': 'telnyx-ai',
+            'media_url': 'https://example.test/telnyx-ai.mp3',
+        })
+        with patch.object(CoreSettings, 'get_openai_client', autospec=True) as get_client:
+            self.assertFalse(recording.get_transcript())
+        get_client.assert_not_called()
+
+
+# Company creation must run with every installed accounting extension loaded.
+@tagged('post_install', '-at_install')
+class TestTelnyxAICompany(TelnyxAssistantCommon):
+
+    def test_installed_business_tools_respect_company_and_team(self):
+        self.assistant.with_context(skip_telnyx_ai_sync=True).write({
+            'enable_crm_tools': True, 'enable_helpdesk_tools': True})
+        office = self.env['res.company'].create({'name': 'Voice service company'})
+        call = self.env['connect.call'].create({
+            'caller': '+12025555086', 'status': 'in-progress', 'direction': 'incoming',
+            'telnyx_ai_assistant': self.assistant.id, 'routing_company_id': office.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'office-business', 'call': call.id, 'caller': call.caller, 'status': 'in-progress'})
+        payload = {'title': 'Customer request', 'note': 'Reply in this company'}
+        upsert = self.assistant._execute_tool
+        lead = upsert('upsert_crm_lead', payload, channel.sid)
+        if self.assistant._crm_tool_available():
+            self.assertTrue(lead['ok'])
+            self.assertEqual(self.env['crm.lead'].browse(lead['lead_id']).company_id, office)
+            self.assertEqual(upsert('upsert_crm_lead', payload, channel.sid)['lead_id'], lead['lead_id'])
+        else:
+            self.assertEqual(lead['error'], 'crm_not_available')
+        if not self.assistant._helpdesk_tool_available():
+            self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['error'], 'helpdesk_not_available')
+            return
+        teams = self.env['helpdesk.team']
+        local = teams.create({'name': 'Voice support', 'company_id': office.id})
+        teams.create({'name': 'Other local team', 'company_id': office.id})
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('auto_create_tickets_team', False)
+        self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['error'], 'company_team_required')
+        settings.set_param('auto_create_tickets_team', local.id)
+        result = upsert('upsert_helpdesk_ticket', payload, channel.sid)
+        self.assertTrue(result['ok'])
+        self.assertEqual(self.env['helpdesk.ticket'].browse(result['ticket_id']).team_id, local)
+        self.assertEqual(upsert('upsert_helpdesk_ticket', payload, channel.sid)['ticket_id'], result['ticket_id'])
+
+    def test_company_scoped_tools_and_transfer_targets(self):
+        office = self.env['res.company'].create({'name': 'Customer service branch'})
+        partner = self.env['res.partner'].create({
+            'name': 'Private customer', 'phone': '+12025555085', 'company_id': self.env.company.id})
+        local = partner.copy({'name': 'Right branch', 'company_id': office.id})
+        call = self.env['connect.call'].create({
+            'caller': local.phone, 'status': 'in-progress', 'direction': 'incoming',
+            'routing_company_id': office.id})
+        channel = self.env['connect.channel'].create({
+            'sid': 'office-tools', 'call': call.id, 'caller': local.phone, 'status': 'in-progress'})
+        someone = self._create_web_phone_user('agents_elsewhere')
+        manager = self._create_web_phone_user('branch_manager')
+        manager.user.write({'company_ids': [(4, office.id)]})
+        group = self.env['connect.telnyx.callflow'].create({
+            'name': 'Support', 'ring_users': [(6, 0, (manager | someone).ids)]})
+        self.assistant.with_context(skip_telnyx_ai_sync=True).write({
+            'receptionist_mode': 'company', 'transfer_callflows': [(6, 0, group.ids)],
+            'check_registration_before_transfer': False})
+        self.assertIn('AIAssistant', self.assistant.render({'CallSid': channel.sid}))
+        self.assertEqual(call.telnyx_ai_assistant, self.assistant)
+        targets, unavailable = self.assistant._transfer_targets(call)
+        self.assertFalse(unavailable)
+        self.assertEqual(len(targets), 1)
+        self.assertIn(manager.telnyx_client_username, targets[0]['to'])
+        self.assertNotIn(someone.name, targets[0]['name'])
+        lookup = self.assistant._execute_tool('lookup_contact', {}, channel.sid)
+        self.assertEqual(lookup['partner_id'], local.id)
+        self.assertEqual(lookup['match_count'], 1)
+        self.assertTrue(self.assistant._execute_tool(
+            'add_contact_note', {'note': 'Company-specific callback'}, channel.sid)['ok'])
+        self.assertTrue(local.message_ids.filtered(lambda m: 'Company-specific callback' in (m.body or '')))
+        self.assertFalse(partner.message_ids.filtered(lambda m: 'Company-specific callback' in (m.body or '')))
+        local.company_id = False
+        shared = self.assistant._execute_tool('add_contact_note', {'note': 'Shared'}, channel.sid)
+        self.assertFalse(shared['ok'])
+        local.active = False
+        self.assertFalse(self.assistant._execute_tool('lookup_contact', {}, channel.sid)['found'])
+        wrong = self.Assistant.create({'name': 'Another agent', 'sid': 'other-agent'})
+        self.assertFalse(wrong._execute_tool('lookup_contact', {}, channel.sid)['ok'])
+
+
+@tagged('post_install', '-at_install')
+class TestTelnyxAcceptance(TelnyxAssistantCommon):
+
+    def setUp(self):
+        super().setUp()
+        self.employee = self._create_web_phone_user('acceptance_manager')
+        self.assistant.write({
+            'manager': self.employee.id, 'transfer_enabled': True,
+            'check_registration_before_transfer': False,
+            'transfer_tool_sid': 'tool-acceptance', 'version_id': 'v-acceptance',
+        })
+
+    def deployed(self):
+        tool = dict(self.assistant._transfer_tool_payload(), shared=True)
+        return {'id': self.assistant.sid, 'version_id': self.assistant.version_id,
+                'tools': [tool]}
+
+    def test_disable_and_reenable_detaches_and_reuses_library_tool(self):
+        self.assistant.transfer_enabled = False
+        with patch.object(Settings, '_telnyx_api_request', return_value={'version_id': 'detached'}) as request:
+            self.assistant.action_push_to_telnyx()
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args, ('POST', 'ai/assistants/assistant-test'))
+            self.assertEqual(request.call_args.kwargs['payload']['tool_ids'], [])
+            self.assertEqual(self.assistant._transfer_targets(), ([], []))
+            self.assertEqual(self.assistant.version_id, 'detached')
+            self.assertEqual(self.assistant.transfer_tool_sid, 'tool-acceptance')
+
+            request.reset_mock()
+            self.assistant.transfer_enabled = True
+            self.assistant.action_push_to_telnyx()
+            self.assertEqual([item.args for item in request.call_args_list], [
+                ('PATCH', 'ai/tools/tool-acceptance'), ('POST', 'ai/assistants/assistant-test')])
+            self.assertEqual(request.call_args.kwargs['payload']['tool_ids'], ['tool-acceptance'])
+
+    def test_missing_destination_does_not_republish_a_detached_transfer_tool(self):
+        self.assistant.manager = False
+        with patch.object(Settings, '_telnyx_api_request', side_effect=ValidationError('offline')) as request:
+            with self.assertRaises(ValidationError):
+                self.assistant.action_push_to_telnyx()
+            request.assert_called_once()
+            self.assertEqual(request.call_args.args, ('POST', 'ai/assistants/assistant-test'))
+            self.assertEqual(request.call_args.kwargs['payload']['tool_ids'], [])
+        self.assertEqual(self.assistant.transfer_tool_sid, 'tool-acceptance')
+        self.assertEqual(self.assistant.version_id, 'v-acceptance')
+
+    def test_auto_sync_unlink_preserves_tool_of_restorable_assistant(self):
+        settings = self.env['connect.settings'].sudo()
+        settings.set_param('telnyx_auto_sync', True)
+        with patch.object(Settings, '_telnyx_api_request', return_value={}) as request:
+            self.assistant.with_context(skip_telnyx_ai_sync=False).unlink()
+            request.assert_called_once_with('DELETE', 'ai/assistants/assistant-test')
+        self.assertFalse(self.assistant.exists())
+
+    def test_strict_tool_and_normal_rollback(self):
+        self.assistant.write({'require_transfer_acceptance': True,
+                              'transfer_acceptance_timeout': 45})
+        params = self.assistant._transfer_tool_payload()['transfer']
+        self.assertEqual(params['warm_transfer_acceptance'], {
+            'enabled': True, 'require_acceptance': True, 'timeout_secs': 45,
+            'end_user_target_context_mode': 'private',
+        })
+        self.assertIn('explicit yes', params['warm_transfer_instructions'])
+        self.assertIn('return to the caller', self.assistant._effective_instructions())
+        self.assertEqual(params['voicemail_detection']['on_voicemail_detected']['action'],
+                         'stop_transfer')
+        self.assistant.require_transfer_acceptance = False
+        with patch.object(Settings, '_telnyx_api_request', autospec=True) as request:
+            self.assistant._sync_transfer_tool()
+            self.assertEqual(request.call_args.args[1:3], ('PATCH', 'ai/tools/tool-acceptance'))
+            rollback = request.call_args.kwargs['payload']['transfer']['warm_transfer_acceptance']
+            self.assertFalse(rollback['enabled'])
+            self.assertFalse(rollback['require_acceptance'])
+            self.assertTrue(self.assistant._transfer_targets()[0])
+            self.assertEqual(request.call_count, 1)
+
+    def test_only_verified_tool_releases_destination(self):
+        self.assistant.require_transfer_acceptance = True
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
+                          side_effect=[{'data': self.deployed()}, None]) as request:
+            targets, _missing = self.assistant._transfer_targets()
+            self.assertEqual(len(targets), 1)
+            self.assertIn('client-acceptance_manager', targets[0]['to'])
+            self.assertEqual([c.args[1] for c in request.call_args_list], ['GET', 'GET'])
+            self.assertTrue(request.call_args.kwargs['allow_missing'])
+
+    def test_drift_or_provider_failure_hides_targets(self):
+        self.assistant.require_transfer_acceptance = True
+        for changes in ({'enabled': False}, {'require_acceptance': False},
+                        {'end_user_target_context_mode': 'shared'}, {'timeout_secs': 90}):
+            remote = self.deployed()
+            remote['tools'][0]['transfer']['warm_transfer_acceptance'].update(changes)
+            with self.subTest(changes=changes), patch.object(
+                    Settings, '_telnyx_api_request', return_value=remote):
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+        for responses in ([ValidationError('unreachable')], [self.deployed(), {'rules': []}],
+                          [dict(self.deployed(), version_id='other')], [{}],
+                          [dict(self.deployed(), tools=self.deployed()['tools'] * 2)]):
+            with patch.object(Settings, '_telnyx_api_request', side_effect=responses):
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+
+    def test_timeout_limits(self):
+        for timeout in (0, 9, 601):
+            with self.assertRaises(ValidationError):
+                self.assistant.transfer_acceptance_timeout = timeout
+        for timeout in (10, 600):
+            self.assistant.transfer_acceptance_timeout = timeout
+
+    def test_check_published_acceptance_and_live_routing_use_same_gets(self):
+        self.assistant.require_transfer_acceptance = True
+        with patch.object(type(self.env['connect.settings']), '_telnyx_check_binding'), patch.object(
+                Settings, '_telnyx_api_request', side_effect=[self.deployed(), None] * 2) as request:
+            result = self.assistant.action_check_transfer_acceptance()
+            self.assertEqual(result['params']['type'], 'success')
+            notice = result['params']['message']
+            for check in ('No call', 'two-way audio', 'caller hears', 'refusal', 'timeout'):
+                self.assertIn(check, notice)
+            self.assertTrue(self.assistant._strict_transfer_ready())
+            self.assertEqual(request.call_args_list[:2], request.call_args_list[2:])
+            self.assertEqual([x.args[0] for x in request.call_args_list], ['GET'] * 4)
+            self.assertEqual(request.call_args_list[0].kwargs['params'],
+                             {'fetch_dynamic_variables_from_webhook': 'false'})
+
+    def test_reserved_transfer_name_conflict_withholds_sip_targets(self):
+        self.assistant.require_transfer_acceptance = True
+        for kind in ('webhook', 'function', 'client_side_tool'):
+            remote = self.deployed()
+            remote['tools'].append({'type': kind, kind: {'name': 'complete_transfer', 'url': 'PRIVATE'}})
+            with patch.object(type(self.env['connect.settings']), '_telnyx_check_binding'), patch.object(
+                    Settings, '_telnyx_api_request', return_value=remote):
+                result = self.assistant.action_check_transfer_acceptance()
+                self.assertEqual(result['params']['type'], 'warning')
+                self.assertIn('complete_transfer', result['params']['message'])
+                self.assertNotIn('PRIVATE', str(result))
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+
+    def test_changed_briefing_caller_and_voicemail_are_blocked(self):
+        self.assistant.require_transfer_acceptance = True
+        for changes in ({'from': 'another'}, {'warm_transfer_instructions': ''},
+                        {'warm_message_delay_ms': 100}, {'voicemail_detection': None},
+                        {'voicemail_detection': {'detection_mode': 'premium',
+                                                 'on_voicemail_detected': {'action': 'bridge'}}}):
+            remote = self.deployed()
+            remote['tools'][0]['transfer'].update(changes)
+            with patch.object(Settings, '_telnyx_api_request', return_value=remote):
+                self.assertEqual(self.assistant._transfer_targets(), ([], []))
+        with patch.object(type(self.env['connect.settings']), '_telnyx_check_binding'), patch.object(
+                Settings, '_telnyx_api_request', side_effect=ValidationError('PRIVATE')):
+            result = self.assistant.action_check_transfer_acceptance()
+            self.assertNotIn('PRIVATE', str(result))
+            self.assertEqual(result['params']['type'], 'warning')
+
+    def test_assistant_configuration_is_private_even_for_supervisors(self):
+        private = {
+            'sid', 'version_id', 'description', 'instructions', 'greeting', 'voice', 'model',
+            'manager', 'transfer_callflows', 'transfer_tool_sid', 'warm_transfer_instructions',
+            'keypad_acceptance', 'record_calls', 'recording_redaction', 'enable_contact_tools',
+            'enable_crm_tools', 'enable_helpdesk_tools', 'tool_token',
+        }
+        for role in ('connect.group_user', 'connect.group_reporting'):
+            self._grant_group(self.employee.user, role)
+            reader = self.assistant.with_user(self.employee.user)
+            self.assertEqual(reader.read(['name'])[0]['name'], self.assistant.name)
+            self.assertFalse(private.intersection(reader.fields_get(attributes=['type'])))
+            for name in ('instructions', 'warm_transfer_instructions', 'keypad_acceptance'):
+                with self.subTest(role=role, name=name), self.assertRaises(AccessError):
+                    reader.read([name])
+        self._grant_group(self.employee.user, 'connect.group_admin')
+        manager = self.assistant.with_user(self.employee.user)
+        self.assertTrue(private.issubset(manager.fields_get(attributes=['type'])))
+        self.assertEqual(manager.instructions, self.assistant.instructions)
+        routing = self.assistant.with_user(self.env.ref('connect.user_connect_webhook'))
+        self.assertEqual(routing.sid, self.assistant.sid)
+        with self.assertRaises(AccessError):
+            routing.read(['tool_token'])
+
+    def test_reader_can_select_assistant_but_cannot_manage_or_dispatch(self):
+        reader = self.assistant.with_user(self.employee.user)
+        self.assertEqual(reader.read(['name'])[0]['name'], self.assistant.name)
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            for action in (reader.action_push_to_telnyx, reader.action_rotate_tool_token, reader.sync,
+                           reader.action_check_transfer_acceptance, reader.action_call_with_assistant,
+                           reader.create_extension, reader.env['connect.call'].telnyx_sync_ai_conversations_batch):
+                with self.subTest(action=action.__name__), self.assertRaises(AccessError):
+                    action()
+            request.assert_not_called()

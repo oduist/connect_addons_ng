@@ -1,5 +1,7 @@
 from unittest.mock import patch
 
+from psycopg2.errors import SerializationFailure
+
 from odoo.exceptions import AccessError
 from odoo.tests import tagged
 
@@ -8,6 +10,19 @@ from .common import ConnectCrmTestCommon
 
 @tagged('post_install', '-at_install', 'connect_crm_process_event')
 class TestProcessCallEvent(ConnectCrmTestCommon):
+    def test_conflicting_call_updates_reach_odoo_retry(self):
+        call = self._create_call()
+        channel = self.env['connect.channel'].create({
+            'sid': 'journal-conflict', 'call': call.id, 'caller': call.caller, 'called': call.called,
+            'technical_direction': 'inbound', 'status': 'completed',
+        })
+        with patch.object(type(self.Source), 'search', side_effect=SerializationFailure):
+            with self.assertRaises(SerializationFailure):
+                call._match_call_records()
+        with patch.object(type(self.Call), '_auto_create_lead', side_effect=SerializationFailure):
+            with self.assertRaises(SerializationFailure):
+                self.Call.register_call(channel, {})
+
     def test_incoming_assigns_source_and_lead(self):
         source = self.Source.create({
             'name': 'CampaignA', 'phone': '+380440000099',

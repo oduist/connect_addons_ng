@@ -67,7 +67,7 @@ transfer instructions. The built-in `telnyx_agent_target` variable is a valid
    and offer request registration when no human target is available.
 9. Odoo Contact, CRM, and Helpdesk actions remain signed, fixed allowlist
    webhook tools. Telnyx conversation memory remains opt-in and is separate
-   from Odoo's `connect_memory` module.
+   from Odoo's `connect_hindsight` module.
 
 ## Consequences
 

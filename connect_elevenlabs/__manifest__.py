@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs',
-    'version': '18.0.1.0.3',
+    'version': '18.0.1.1.0',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',
@@ -41,6 +41,11 @@
         'views/agent_tool.xml',
         'views/agent_tool_params.xml',
         'views/recording.xml',
+        'security/knowledge_admin.xml',
+        'security/knowledge_user.xml',
+        'views/knowledge.xml',
+        'views/knowledge_agent.xml',
+        'views/knowledge_settings.xml',
     ],
     'demo': [],
     'installable': True,

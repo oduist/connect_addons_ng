@@ -1,0 +1,15 @@
+{
+    'name': 'Oduist Connect Telnyx Inventory',
+    'version': '18.0.1.1.0',
+    'author': 'Oduist',
+    'category': 'Phone',
+    'summary': 'Warehouse availability and customer-approved delivery progress on Telnyx calls',
+    'depends': ['connect_telnyx_sale', 'sale_stock'],
+    'auto_install': True,
+    'pre_init_hook': 'pre_init_hook',
+    'data': ['views/assistant_views.xml'],
+    'images': ['static/description/icon.png'],
+    'installable': True,
+    'application': False,
+    'license': 'Other proprietary',
+}
