@@ -15,7 +15,7 @@ from .service_http import ACCOUNT, OTHER, SERVICE, PHONE, PREFIX, ServiceSendHTT
 from .test_content import EXAMPLES
 from .test_messaging_service import ServiceCommon
 
-AGENT = 'rcs:pickup_xy12_agent'
+AGENT = 'rcs:pickup_' + SERVICE[2:14] + '_agent'
 # The native single-recipient composer validates the numbering plan as well as E.164.
 CUSTOMER = '+12025550165'
 HX = 'HX' + uuid4().hex
@@ -382,3 +382,47 @@ class TestRcs(ServiceCommon):
         self.assertEqual(msg.twilio_delivery_channel, 'mms')
         self.receipt(msg.message_sid, PHONE)
         self.assertEqual(msg.twilio_delivery_channel, 'mms')
+
+    def test_missing_service_sid_requires_a_unique_agent(self):
+        other = self.env['connect.twilio.messaging.service'].create({'friendly_name': 'Other'})
+        other._save_service({'sid': 'MG' + uuid4().hex})
+        other.sender_ids._record_pool(other, [{'kind': 'channel', 'channel_type': 'RCS',
+                                               'sid': 'XE' + uuid4().hex, 'address': AGENT}])
+        ambiguous = self.inbound(MessagingServiceSid=False)
+        self.assertTrue(ambiguous.sudo().twilio_unmatched)
+        self.assertFalse(ambiguous.has_access('read'))
+        known = self.inbound(Body='Ready?')
+        self.assertEqual(known.messaging_service_sid, SERVICE)
+        self.assertTrue(known.twilio_can_reply_rcs)
+        unselected = self.inbound(MessagingServiceSid=other.sid)
+        self.assertTrue(unselected.sudo().twilio_unmatched)
+
+    def test_receive_and_recover_an_agent_addressed_message_without_new_typing(self):
+        sid = 'SM' + uuid4().hex
+        self.api.sent[sid] = {'from': 'rcs:' + CUSTOMER, 'to': AGENT, 'sid': sid, 'body': 'Opening hours?',
+                              'account_sid': ACCOUNT, 'direction': 'inbound', 'status': 'received',
+                              'date_created': 'Wed, 01 Jan 2025 10:00:00 +0000', 'num_media': '0'}
+        self.settings.write({'twilio_recover_message_sid': sid, 'twilio_rcs_typing': True})
+        action = self.settings.action_twilio_recover_message()
+        restored = self.messages.browse(action['res_id'])
+        self.assertEqual((restored.from_number, restored.to_number), (CUSTOMER, AGENT))
+        self.assertEqual(restored.messaging_service_sid, SERVICE)
+        self.assertEqual(restored.twilio_received_at.year, 2025)
+        self.assertFalse(restored.twilio_verified_arrival or restored.twilio_can_type)
+        restored.action_twilio_refresh()
+        self.assertEqual(self.settings.action_twilio_recover_message()['res_id'], restored.id)
+        self.assertFalse(self.api.changes)
+
+    def test_reject_cross_company_service_and_disabled_sender_removal(self):
+        company = self.env['res.company'].create({'name': 'Different company'})
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.settings.sudo().with_company(company).twilio_rcs_service_id = self.service
+        agent = self.service.sender_ids.filtered(lambda m: m.kind == 'channel')
+        self.service.write({'operation': 'remove', 'selected_sender': agent.id})
+        with self.assertRaises(ValidationError):
+            self.service._check_pending_messages()
+        self.settings.twilio_rcs_fallback_id = self.phone
+        self.service.selected_sender = self.phone
+        with self.assertRaises(ValidationError):
+            self.service._check_pending_messages()
+        self.assertFalse(self.api.changes)
