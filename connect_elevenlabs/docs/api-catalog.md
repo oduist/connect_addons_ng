@@ -19,4 +19,9 @@ Use **Run request** for reads. For changes, sensitive reads and billable operati
 
 ## Recovery
 
+If **Get Outbound Campaign Configuration** returns HTTP 404, check the outbound campaign
+settings and your access to the selected workspace in ElevenLabs. A workspace
+can list campaigns even when it has no outbound configuration. This lookup
+does not create defaults or change routing.
+
 Do not repeat a change after a timeout. Check **Configuration → Delivery log** and reconcile the provider's state. The same request is blocked while its outcome is unknown. Use **Close after review** only once you know the result. The log stores request metadata and a keyed digest, without the body. Resolved entries expire after seven days. Pending and uncertain API requests remain until resolved. Deletion requires a creation receipt from this database. An imported resource remains under its original owner's control.

@@ -35,6 +35,10 @@ class ProviderError(ValidationError):
             422: 'Check required fields and model compatibility.',
             429: 'Check usage limits and retry later.',
         }
+        if operation == 'get_workspace_config':
+            # A workspace may list campaigns before it has an outbound configuration.
+            advice[404] = ('Outbound campaign settings were not found. '
+                           'Check campaign setup and workspace access in ElevenLabs.')
         code = f'HTTP {status_code}' if status_code else 'connection or response error'
         hint = 'Check the result in ElevenLabs before submitting again.' if self.uncertain else ''
         super().__init__(f'ElevenLabs {operation} ({code}). {advice.get(status_code, hint)}'.strip())

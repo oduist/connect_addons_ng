@@ -29,20 +29,26 @@ ACRONYMS = {name.title(): name for name in (
     'API', 'ID', 'IDs', 'LLM', 'LLMs', 'MCP', 'PLS', 'PVC', 'RAG', 'SIP', 'URL', 'WhatsApp', 'v2',
 )}
 
-# Dated, read-only observations. Never add an endpoint based on mock results.
-PREFLIGHT = set("""
-    get_agents_route get_knowledge_base_list_route get_live_count get_models
-    get_pronunciation_dictionaries_metadata get_settings_route get_tools_route
-    get_user_subscription_info get_user_voices_v2 get_workspace_batch_calls get_workspace_webhooks_route
-    list_analysis_items_route list_available_llms list_campaigns list_chat_response_tests_route
-    list_environments list_mcp_servers_route list_phone_numbers_page_route list_whatsapp_accounts
-    list_workspace_agent_issues_route
-""".split())
-CLIENT_GET = set("""
-    get_user_info get_models list_available_llms list_environments get_settings_route
-    get_user_voices_v2 get_pronunciation_dictionaries_metadata get_agents_route get_tools_route
-    get_knowledge_base_list_route list_phone_numbers_page_route list_whatsapp_accounts
-""".split())
+OBSERVATIONS = ROOT / 'specs/elevenlabs_live_2026_12_22.csv'
+
+
+def observations():
+    """Never infer live results from transport tests or a later contract."""
+    by_name = {}
+    with OBSERVATIONS.open(encoding='utf-8', newline='') as stream:
+        for row in csv.DictReader(stream):
+            name = row['operation_id']
+            if name in by_name:
+                raise ValueError(f'Duplicate live observation for {name}.')
+            if (row['method'] not in ('GET', 'POST')
+                    or row['preflight'] not in ('Not run', 'HTTP 200')
+                    or row['method'] != 'GET' and row['preflight'] != 'Not run'):
+                raise ValueError(f'Unexpected method for the read-only verification of {name}.')
+            if (row['client_http'], row['response_schema']) not in {
+                    ('200', 'Match'), ('200', 'Difference'), ('404', 'Error response')}:
+                raise ValueError(f'Unexpected live result for {name}.')
+            by_name[name] = row
+    return by_name
 
 
 def schema_fingerprint(schema, operation):
@@ -69,23 +75,27 @@ def schema_fingerprint(schema, operation):
     return hashlib.sha256(raw.encode()).hexdigest()[:20]
 
 
-def coverage(schema, operations):
+def coverage(schema, operations, observed):
     rules = runpy.run_path(str(OUTPUT.with_name('policy.py')))
     out = io.StringIO()
     writer = csv.writer(out, lineterminator='\n')
     writer.writerow(['phase', 'area', 'operation_id', 'method', 'path', 'python', 'access',
                      'interface', 'controls_or_workflow', 'mock_http_test', 'preflight_2026_12_22',
-                     'client_get_2026_12_22', 'openapi_sha256_prefix'])
-    if not PREFLIGHT | CLIENT_GET <= operations.keys():
+                     'client_http_2026_12_22', 'response_schema_2026_12_22', 'openapi_sha256_prefix'])
+    if not observed.keys() <= operations.keys():
         raise ValueError('Review the dated observations before removing an operation.')
     for name in sorted(operations, key=lambda op: (PHASES.index(operations[op]['area']), op)):
         spec = operations[name]
         options = rules['policy'](name)
         if not options:
             raise ValueError(f'Classify {name} in api/policy.py first.')
-        if name in PREFLIGHT | CLIENT_GET and spec['method'] != 'GET':
-            raise ValueError(f'Only verified GET requests belong in the dated observations: {name}')
         raw = schema['paths'][spec['path']][spec['method'].lower()]
+        fingerprint = schema_fingerprint(schema, raw)
+        observation = observed.get(name, {})
+        if observation and (spec['method'] != observation['method'] or spec['path'] != observation['path']
+                            or fingerprint != observation['openapi_sha256_prefix']):
+            # Never carry a dated check forward to a different contract.
+            observation = {'response_schema': 'Contract changed'}
         mode = options['mode']
         access = 'Connect Admin'
         if mode == 'catalog':
@@ -109,8 +119,9 @@ def coverage(schema, operations):
         writer.writerow([PHASES.index(spec['area']) + 1, spec['area'], name, spec['method'], spec['path'],
                          'Client.request / Client.stream', access, mode, notes,
                          'test_contract.TestContract.test_all_reviewed_operations',
-                         'HTTP 200' if name in PREFLIGHT else 'Not run',
-                         'Success' if name in CLIENT_GET else 'Not run', schema_fingerprint(schema, raw)])
+                         observation.get('preflight', 'Not run'),
+                         observation.get('client_http', 'Not run'),
+                         observation.get('response_schema', 'Not run'), fingerprint])
     return out.getvalue()
 
 
@@ -335,11 +346,12 @@ if __name__ == '__main__':
         validate(source, ops)
     lines = [json.dumps(name) + ': ' + json.dumps(ops[name], separators=(',', ':')) for name in sorted(ops)]
     rendered = '{\n' + ',\n'.join(lines) + '\n}\n'
-    matrix = coverage(source, ops)
+    observed = observations()
+    matrix = coverage(source, ops, observed)
     for path, data in [(OUTPUT, rendered), (COVERAGE, matrix)]:
         if args.check:
             if not path.exists() or path.read_text(encoding='utf-8') != data:
                 raise SystemExit(f'ElevenLabs contract or policy changed. Review {path.name}.')
         else:
             path.write_text(data, encoding='utf-8')
-    print(f'{len(ops)} active operations, {len(PREFLIGHT | CLIENT_GET)} dated GET observations')
+    print(f'{len(ops)} active operations, {len(observed)} dated read-only observations')

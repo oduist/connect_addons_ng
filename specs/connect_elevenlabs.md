@@ -31,8 +31,24 @@ Only safe reads retry. No paid operation may be retried on a network timeout.
 
 The generated [operation matrix](elevenlabs_api.csv) lists every selected
 method and route, its phase, access, interaction and transport test. The
-two dated GET columns distinguish preflight probes from calls through
-the Odoo transport. Every other operation is unverified on a live account.
+[read-only observations](elevenlabs_live_2026_12_22.csv) distinguish the
+original 20 preflight reads from 62 GETs and eight non-mutating POSTs
+through the client. Preflight overlaps the client run. Only unique method
+and path pairs count. Unobserved operations remain unverified on a live
+account. A changed method, path or schema clears the corresponding live result
+in the generated matrix until it is verified again.
+
+Of the 70 observed operations, 69 returned HTTP 200. The outbound campaign
+configuration GET returned HTTP 404 with `outbound_campaign_config_not_found`
+even though the campaign list succeeded. Retain the HTTP status, give a
+setup hint and never create a configuration implicitly. Of the 69 successes,
+65 matched the published response schema. The scoped agent response
+included scalar values for two fields described as withheld markers.
+All three LLM estimates included additional model identifiers. Preserve
+these results in the catalog while continuing to redact sensitive fields.
+The agent importer uses the regular agent route and release validation uses
+the live model catalog.
+
 Of 348 operations, 276 have a catalog form, 46 open a dedicated workflow
 and 26 have no generic UI. One of the latter runs in the Twilio bridge.
 The SHA-256 prefix covers each OpenAPI operation and all of its reachable

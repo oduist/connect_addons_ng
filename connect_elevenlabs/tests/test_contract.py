@@ -92,6 +92,21 @@ class TestContract(TransactionCase):
             self.assertTrue(err.exception.uncertain)
             request.assert_called_once()
 
+    def test_missing_workspace_campaign_config_keeps_status_and_hides_provider_detail(self):
+        body = {'detail': {'status': 'outbound_campaign_config_not_found', 'message': 'private detail'}}
+        with (
+            patch.object(httpx, 'stream', return_value=response(404, body)) as request,
+            self.assertRaises(ProviderError) as error,
+        ):
+            Client('test').request('get_workspace_config')
+        request.assert_called_once()
+        self.assertEqual(error.exception.status_code, 404)
+        self.assertFalse(error.exception.uncertain)
+        self.assertIn('Outbound campaign settings', str(error.exception))
+        self.assertNotIn('private detail', str(error.exception))
+        self.assertNotIn('Outbound campaign settings', str(ProviderError('get_agent_route', 404)))
+        self.assertNotIn('Outbound campaign settings', str(ProviderError('get_workspace_config', 403)))
+
     def test_retry_and_incomplete_page(self):
         client = Client('test')
         with patch.object(httpx, 'stream', side_effect=[response(429), response(200, {'ok': True})]):

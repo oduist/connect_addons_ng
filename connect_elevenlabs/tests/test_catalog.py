@@ -162,6 +162,21 @@ class TestCatalog(TransactionCase):
         self.assertEqual(samples['previews'][0]['track']['data'], 'Yg==')
         self.assertEqual(samples['result']['previews'], [{'generated_voice_id': 'a'}])
 
+    def test_scoped_settings_and_new_llm_prices_survive_display(self):
+        # Live responses can contain permitted scalar fields where the
+        # published schema currently describes only a withheld marker.
+        settings = {'ban': None, 'analysis_llm_billed': False, 'other': {'withheld': True}}
+        scoped = {'platform_settings': settings, 'request_headers': {'Authorization': 'private'}}
+        shown = format_result(scoped, operations()['get_agent_scoped_route'], {})['result']
+        self.assertEqual(shown['platform_settings'], settings)
+        self.assertNotIn('private', str(shown))
+        prices = {'llm_prices': [{'llm': 'future-model', 'price_per_minute': 0.25}]}
+        for operation in ('get_public_llm_expected_cost_calculation',
+                          'get_agent_llm_expected_cost_calculation',
+                          'get_agent_llm_expected_cost_calculation_scoped'):
+            with self.subTest(operation=operation):
+                self.assertEqual(format_result(prices, operations()[operation], {})['result'], prices)
+
     def test_pagination_flavors_and_identity(self):
         for operation, response, query, key, value in [
                 ('get_workspace_batch_calls', {'has_more': True, 'next_doc': 'd'}, {}, 'last_doc', 'd'),
