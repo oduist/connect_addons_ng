@@ -196,11 +196,15 @@ event models are admin-only. Webhook operations elevate internally.
 A number or extension renders Enqueue with signed POST callbacks under
 `/twilio/webhook/queue/<queue_id>/`. The repeated `render_wait_app` keeps one
 entry per queue and caller SID. Only position one reserves a dial round.
-An after-commit callback creates SIP and browser legs linked to the parent
-by SID and to the entry by twilio_queue_entry_id. Ring all, round robin and
+Reserve SIP and browser legs before commit and link them to the parent
+by SID and to the entry by twilio_queue_entry_id. An after-commit callback
+dials each reserved channel. `leg_status/<channel_id>` accepts status events
+even before the create response. twilio_queue_sequence stores the last
+accepted SequenceNumber plus one. Only the bridged agent gets a completed
+leg. Later answers are canceled in the ledger. Ring all, round robin and
 longest idle use enabled agent endpoints. Known failed attempts can rotate
 on a later wait after the timeout. Uncertain POST results stop automatic retries.
-`answer/<entry_id>` reserves one leg. `bridge/<entry_id>` checks CallSid and
+`answer/<channel_id>` verifies caller membership by SID and reserves one leg. `bridge/<entry_id>` checks CallSid and
 DequeingCallSid before setting assigned_agent_id and cancelling other legs.
 `on_action` records QueueResult and QueueTime, including exits without a wait.
 Optional TwiML apps cover wait, pre-bridge and exit. Dial recording uses the

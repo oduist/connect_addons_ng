@@ -22,3 +22,12 @@ routes use the webhook identity after validation and elevate only the
 internal operations needed to route and reconcile calls.
 
 See [the branch comparison](../plans/2026-12-22-twilio-ee.md).
+
+## Concurrent leg callbacks
+
+Reserve each channel in the wait transaction. A signed callback identifies
+that channel by its URL even when the REST response with the call SID has
+yet to arrive. Bind the first SID, reject substitutions and track status
+sequence numbers. Check [membership by caller SID](https://www.twilio.com/docs/voice/api/member-resource)
+before allowing the agent to dial the FIFO. A late answer from another agent
+must not replace the winning user on the common call record.

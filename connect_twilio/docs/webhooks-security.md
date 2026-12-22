@@ -32,7 +32,8 @@ All routes are under `/twilio/webhook/`, declared `type='http'`, `auth='public'`
 | `POST /twilio/webhook/message_status` | Message delivery status. |
 | `POST /twilio/webhook/outgoing_callerid` | Caller-ID validation status. |
 | `POST /twilio/webhook/queue/<id>/render_wait_app` | Waiting caller, position and agent selection. |
-| `POST /twilio/webhook/queue/<id>/answer/<entry>` | Reserve a single answering agent. |
+| `POST /twilio/webhook/queue/<id>/leg_status/<channel>` | Apply agent leg events to the reserved channel in sequence. |
+| `POST /twilio/webhook/queue/<id>/answer/<channel>` | Check queue membership and reserve a single answering agent. |
 | `POST /twilio/webhook/queue/<id>/bridge/<entry>` | Identify both parties before the bridge. |
 | `POST /twilio/webhook/queue/<id>/on_action` | Queue exit result. |
 

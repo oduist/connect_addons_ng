@@ -163,11 +163,20 @@ class ConnectTwilioController(Controller):
             result = queue._wait(data)
         elif action == 'on_action' and not entry_id:
             result = queue._finish(data)
-        elif entry_id and action in ('answer', 'bridge'):
+        elif entry_id and action in ('answer', 'leg_status'):
+            leg = queue.env['connect.channel'].browse(entry_id).exists()
+            entry = leg.twilio_queue_entry_id
+            if not entry or entry.queue_id != queue:
+                return request.not_found()
+            if action == 'leg_status':
+                entry._leg_status(leg, data)
+                return 'OK'
+            result = entry._answer(data, leg)
+        elif entry_id and action == 'bridge':
             entry = queue.env['connect.twilio.queue.entry'].browse(entry_id).exists()
             if not entry or entry.queue_id != queue:
                 return request.not_found()
-            result = entry._answer(data) if action == 'answer' else entry._bridge(data)
+            result = entry._bridge(data)
         else:
             return request.not_found()
         return request.make_response(str(result), headers=[('Content-Type', 'text/xml')])

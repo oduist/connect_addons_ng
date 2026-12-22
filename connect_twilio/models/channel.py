@@ -26,6 +26,7 @@ TWILIO_LIVE_RECORDING_STATUSES = ('in-progress', 'processing', 'paused')
 class Channel(models.Model):
     _inherit = 'connect.channel'
 
+    twilio_queue_sequence = fields.Integer(copy=False, groups='connect.group_admin')
     twilio_queue_entry_id = fields.Many2one('connect.twilio.queue.entry', index=True, copy=False,
                                             groups='connect.group_admin')
 

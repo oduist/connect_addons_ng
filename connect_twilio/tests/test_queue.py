@@ -118,3 +118,43 @@ class TestQueue(TwilioTestCommon):
                 self.env[name].with_user(alice).search([])
         self.queue.agents = self.bob
         self.assertFalse(mine.with_user(alice).has_access('read'))
+
+    def test_sip_leg_status_before_rest_response_and_late_completion(self):
+        agent = self._create_connect_user('queue_sip', username='sipq', domain=self.domain.id, sip_enabled=True)
+        self.queue.agents = agent | self.alice
+        self.env['connect.call'].on_call_status(dict(
+            self.data, Caller=self.data['From'], Called='+12025550120', To='+12025550120',
+            Direction='inbound', CallStatus='ringing'))
+        with patch.object(type(self.env['connect.twilio.queue.entry']), '_after_commit'):
+            self.queue._wait(self.data)
+        entry = self.queue._entry(self.data)
+        self.assertEqual(len(entry.channel_ids), 2)
+        sip = entry.channel_ids.filtered(lambda leg: leg.to.startswith('sip:'))
+        browser = entry.channel_ids - sip
+        self.assertEqual(sip.to, 'sip:' + agent.uri)
+        self.assertFalse(sip.sid)
+        info = dict(CallSid='CAsip', Direction='outbound-api', To=sip.to,
+                    Caller=self.data['From'], Called=sip.to, CallStatus='ringing', SequenceNumber='1')
+        entry._leg_status(sip, info)
+        entry._leg_status(sip, dict(info, SequenceNumber='0', CallStatus='initiated'))
+        self.assertEqual(sip.sid, 'CAsip')
+        self.assertEqual(sip.status, 'ringing')
+        self.assertEqual(sip.call, sip.parent_channel.call)
+        self.assertEqual(len(sip.call.channels), 3)
+        self.assertIn('Queue', entry._answer(info, sip))
+        self.assertIn('Hangup', entry._answer(dict(info, CallSid='CAother'), browser))
+        entry._bridge(dict(self.data, DequeingCallSid='CAsip'))
+        entry._leg_status(sip, dict(info, SequenceNumber='2', CallStatus='completed'))
+        entry._leg_status(browser, dict(info, CallSid='CAother', Called=browser.to, To=browser.to,
+                                        CallStatus='completed'))
+        self.assertEqual(browser.status, 'canceled')
+        self.assertEqual(sip.call.answered_user, agent.user)
+        self.assertEqual(entry.assigned_agent_id, agent)
+
+    def test_caller_left_before_answer(self):
+        self.queue._wait(self.data)
+        entry = self.queue._entry(self.data)
+        self.client.queues.return_value.members.return_value.fetch.side_effect = Exception('Member gone')
+        self.assertIn('Hangup', entry._answer({'CallSid': 'CAleg0'}))
+        self.client.queues.return_value.members.assert_called_once_with('CAcaller')
+        self.assertFalse(entry.reserved_sid)
