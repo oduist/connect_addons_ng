@@ -16,16 +16,21 @@ def example(spec):
         return spec['enum'][0]
     if 'const' in spec:
         return spec['const']
+    if 'example' in spec:
+        return spec['example']
+    if spec.get('pattern') == '^[1-9][0-9]*$':
+        return '1'
     file = {'filename': 'sample.wav', 'data': 'YXVkaW8='}
     return {
-        'integer': int(spec.get('minimum', 1)), 'number': spec.get('minimum', 1),
+        'integer': max(int(spec.get('minimum', 1)), int(spec.get('exclusiveMinimum', 0)) + 1),
+        'number': spec.get('minimum', 1),
         'string': 'x' * max(1, spec.get('minLength', 1)), 'array': ['x'] * max(1, spec.get('minItems', 1)),
         'object': {}, 'boolean': True, 'file': file, 'files': [file], 'any': 'example', 'null': None,
     }[spec['type'].split('|')[0]]
 
 
 def required(form):
-    return {key: example(field) for key, field in form.items() if field.get('required')}
+    return {key: example(field) for key, field in form.items() if field.get('required') or 'const' in field}
 
 
 @contextmanager
@@ -57,6 +62,10 @@ class TestContract(TransactionCase):
                     self.assertEqual('files' in kwargs, bool(spec.get('multipart')))
 
     def test_route_and_type_boundaries(self):
+        with self.assertRaises(ValidationError):
+            prepare('get_conversation_turn_route', {'conversation_id': 'conv', 'turn_id': 'invalid'})
+        with self.assertRaises(ValidationError):
+            prepare('get_library_voices', query={'category': 'other'})
         for path in ('..', '../settings', 'x?a=b', '/url', '%2f', 'trailing ', 'a\\b', ''):
             with self.assertRaises(ValidationError):
                 prepare('get_agent_route', {'agent_id': path})

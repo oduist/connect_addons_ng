@@ -2,7 +2,7 @@
 
 Open **ElevenLabs → Configuration → API catalog** as a Connect administrator. Search a title, operation name or API path. Filter by area and access.
 
-- **Run here** opens a typed form. Select a request format when there are alternatives. Optional empty inputs are omitted. Use JSON for objects and lists. Example shapes are hints, so check the [provider reference](https://elevenlabs.io/docs/api-reference/introduction) for nested settings.
+- **Run here** opens a typed form. Select a request format when there are alternatives. Optional empty inputs are omitted. **Send null** explicitly sends a null value and may clear a setting. Use **Insert JSON example** for objects and lists. Replace sample values with real IDs and check the [provider reference](https://elevenlabs.io/docs/api-reference/introduction) for nested settings.
 - **Odoo form** opens the owning workflow, for example agent publication, verified campaign scheduling or document removal. These workflows check additional business rules.
 - **Server only** explains why an operation has no direct form. Examples include credentials issued for streaming clients and actions that affect all campaigns.
 

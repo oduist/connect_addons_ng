@@ -40,6 +40,12 @@ curl -fsS https://api.elevenlabs.io/openapi.json -o /tmp/elevenlabs.json
 python3 tools/elevenlabs_contract.py /tmp/elevenlabs.json --check
 ```
 
+Run the same command with `--validate` and the development-only Python
+package `jsonschema` for offline checks of all 774 parameters and the
+minimal and fully populated examples of each of the 161 request body
+variants. This tests schema structure. Examples use synthetic resources
+and never contact the provider.
+
 Review changes to the specification and request policy before regenerating
 both files without `--check`. The catalog checks the top-level wire
 contract. ElevenLabs validates nested settings, plan limits and permissions.

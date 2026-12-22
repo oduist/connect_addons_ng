@@ -61,7 +61,7 @@
                         <h4>Server only</h4>
                         <p class="mb-0" t-esc="op.reason"/>
                     </div>
-                    <form t-else="" t-on-submit.prevent="submit" class="o_el_card">
+                    <form t-else="" t-on-submit.prevent="() => this.submit()" class="o_el_card">
                         <fieldset t-att-disabled="state.busy" t-key="state.version">
                             <div class="mb-4" t-if="op.body and op.body.length > 1">
                                 <label for="el-variant" class="form-label fw-bold">Request format</label>
@@ -75,11 +75,22 @@
                             <section t-foreach="groups" t-as="section" t-key="section.group" class="mb-3">
                                 <h5 class="o_el_section" t-esc="section.label"/>
                                 <div t-foreach="section.fields" t-as="field" t-key="field.key" class="o_el_parameter">
-                                    <label class="form-label mb-0" t-att-for="field.key">
-                                        <span t-esc="field.name"/><span t-if="field.required" class="text-danger"> *</span>
-                                        <small class="d-block text-muted" t-if="field.json">JSON</small>
-                                    </label>
-                                    <input t-if="field.file" type="file" class="form-control" t-att-id="field.key"
+                                    <div>
+                                        <label class="form-label mb-0" t-att-for="field.key">
+                                            <span t-esc="field.name"/><span t-if="field.required" class="text-danger"> *</span>
+                                        </label>
+                                        <div t-if="field.nullable or field.json" class="d-flex flex-wrap gap-2 mt-1">
+                                            <button type="button" class="btn btn-link btn-sm p-0" t-if="field.json and !field.secret and !state.values[field.key] and !state.nulls[field.key]"
+                                                    t-on-click="() => this.fillExample(field)">Insert JSON example</button>
+                                            <button type="button" class="btn btn-link btn-sm p-0" t-if="field.nullable"
+                                                    t-on-click="() => this.toggleNull(field.key)">
+                                                <t t-if="state.nulls[field.key]">Set value</t>
+                                                <t t-else="">Send null</t>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <code t-if="state.nulls[field.key]">null</code>
+                                    <input t-elif="field.file" type="file" class="form-control" t-att-id="field.key"
                                            t-att-multiple="field.multiple" t-on-change="(ev) => this.upload(field, ev)"/>
                                     <select t-elif="field.options" class="form-select" t-att-id="field.key"
                                             t-att-value="state.values[field.key] || ''"
@@ -115,10 +126,10 @@
                                 <p class="text-warning">This action may change live data or consume credits. Confirm only after checking the workspace and inputs.</p>
                             </t>
                             <div class="d-flex align-items-center gap-2 flex-wrap">
-                                <button type="submit" class="btn" t-att-class="state.review ? 'btn-warning' : 'btn-primary'"
-                                        t-att-disabled="state.busy or !allowed">
+                                <button t-if="state.review" type="button" class="btn btn-warning"
+                                        t-on-click="() => this.submit(true)" t-att-disabled="state.busy or !allowed">Confirm and run</button>
+                                <button t-else="" type="submit" class="btn btn-primary" t-att-disabled="state.busy or !allowed">
                                     <t t-if="state.busy">Working…</t>
-                                    <t t-elif="state.review">Confirm and run</t>
                                     <t t-elif="op.review">Review request</t>
                                     <t t-else="">Run request</t>
                                 </button>

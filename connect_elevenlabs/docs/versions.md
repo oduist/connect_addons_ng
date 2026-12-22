@@ -25,7 +25,8 @@ or channel bindings before adding remote tests.
 Use **Versions** on a versioned agent. Load branches and recent versions.
 Create a branch from the current version and switch to its ID. Switching
 replaces local edits. To keep them upstream without committing a version,
-review them and use **Save reviewed draft**. A commit or merge may discard
+review them and use **Save reviewed draft**. An agent without a workflow
+can also be saved as a draft. A commit or merge may discard
 a draft on the destination branch.
 
 For a merge, enter a different target ID. To pull updates into the current

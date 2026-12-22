@@ -58,7 +58,7 @@ export class ApiCatalog extends Component {
         this.blobURLs = [];
         this.state = useState({
             area: "", search: "", mode: "", busy: false, error: "", op: null,
-            values: {}, consent: {}, variant: 0, review: null, result: null, version: 0,
+            values: {}, nulls: {}, consent: {}, variant: 0, review: null, result: null, version: 0,
         });
         onWillStart(async () => {
             this.catalog = await this.orm.call("connect.settings", "elevenlabs_api_catalog", []);
@@ -90,6 +90,7 @@ export class ApiCatalog extends Component {
                     && !/(_id|next_page_token)$/.test(name);
                 return { ...meta, group, name, key: group + "." + name, json, file, options, secret,
                     multiple: kinds.includes("files"),
+                    nullable: group === "body" && kinds.includes("null") && !file && !op.multipart,
                     example: json ? JSON.stringify(meta.example ?? {}) : meta.type,
                     multiline: !secret && (json || ["text", "content", "description", "prompt"].includes(name)) };
             });
@@ -115,6 +116,7 @@ export class ApiCatalog extends Component {
         this.state.variant = variant;
         this.state.consent = {};
         this.state.values = {};
+        this.state.nulls = {};
         this.state.version++;
         for (const { fields } of this.groups) {
             for (const field of fields) {
@@ -151,6 +153,15 @@ export class ApiCatalog extends Component {
         this.state.values[key] = value;
     }
 
+    toggleNull(key) {
+        this.clearResult();
+        this.state.nulls[key] = !this.state.nulls[key];
+    }
+
+    fillExample(field) {
+        this.change(field.key, JSON.stringify(field.example ? JSON.parse(field.example) : {}, null, 2));
+    }
+
     async upload(field, event) {
         this.change(field.key, undefined);
         const files = Array.from(event.target.files);
@@ -178,7 +189,7 @@ export class ApiCatalog extends Component {
         for (const { group, fields } of this.groups) {
             const params = {};
             for (const field of fields) {
-                const value = typed(field, this.state.values[field.key]);
+                const value = this.state.nulls[field.key] ? null : typed(field, this.state.values[field.key]);
                 if (value !== undefined) {
                     params[field.name] = value;
                 }
@@ -193,8 +204,8 @@ export class ApiCatalog extends Component {
         return result;
     }
 
-    async submit() {
-        if (this.state.busy || !this.allowed) {
+    async submit(confirm = false) {
+        if (this.state.busy || !this.allowed || Boolean(this.state.review) !== confirm) {
             return;
         }
         const { op, consent, review } = this.state;

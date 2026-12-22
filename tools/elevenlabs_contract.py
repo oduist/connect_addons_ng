@@ -1,7 +1,7 @@
 """Generate the reviewed request catalog. Never load a remote schema at runtime.
 
     curl -fsS https://api.elevenlabs.io/openapi.json -o /tmp/elevenlabs.json
-    python3 tools/elevenlabs_contract.py /tmp/elevenlabs.json [--check]
+    python3 tools/elevenlabs_contract.py /tmp/elevenlabs.json [--check] [--validate]
 
 One entry per line keeps operation changes reviewable. The frozen subset
 contains parameter names, wire types, required keys, limits, and alternatives.
@@ -169,19 +169,36 @@ def generate(schema):
         return [resolve(item) for item in spec.get('oneOf', spec.get('anyOf', [spec]))]
 
     def example(spec, depth=0):
-        # A small editable skeleton for JSON fields in the administration form.
+        # Expand required children and discriminator constants. Avoid copying
+        # provider examples, which can include IDs, URLs or long prompts.
         choices = [item for item in variants(spec) if item.get('type') != 'null']
         props = choices[0] if choices else {}
         if 'const' in props:
             return props['const']
         if 'enum' in props:
             return props['enum'][0]
+        if props.get('default') is not None and not isinstance(props['default'], (dict, list)):
+            return props['default']
         if props.get('type') == 'array':
-            return [example(props.get('items', {}), depth + 1)] if depth < 3 else []
+            if depth >= 9:
+                return []
+            return [example(props.get('items', {}), depth + 1)] * max(1, props.get('minItems', 1))
         if props.get('type') == 'object':
-            keys = props.get('required') or list(props.get('properties', {}))[:3]
-            return {k: example(props['properties'][k], depth + 1) for k in keys} if depth < 3 else {}
-        return {'integer': 0, 'number': 0, 'boolean': False}.get(props.get('type'), '')
+            if depth >= 9:
+                return {}
+            fields = props.get('properties', {})
+            required = props.get('required', [])
+            keys = [k for k, item in fields.items() if k in required or 'const' in item]
+            if not keys and depth < 2:
+                keys = [k for k, v in fields.items() if v.get('default') is not None][:3]
+                if not keys:
+                    keys = list(fields)[:2]
+            return {k: example(fields[k], depth + 1) for k in keys}
+        if props.get('type') in ('number', 'integer'):
+            return max(props.get('minimum', 0), int(props.get('exclusiveMinimum', -1)) + 1)
+        if props.get('type') == 'boolean':
+            return False
+        return 'x' * max(1, props.get('minLength', 1))
 
     def field(spec):
         choices = variants(spec)
@@ -199,9 +216,15 @@ def generate(schema):
         if len(non_null) == 1:
             props = non_null[0]
             for key in ('minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minItems', 'maxItems',
-                        'minLength', 'maxLength', 'enum', 'const'):
+                        'minLength', 'maxLength', 'pattern', 'const'):
                 if key in props:
                     details[key] = props[key]
+        if spec.get('enum'):
+            details['enum'] = spec['enum']
+        elif len(non_null) > 1 and all(c.get('enum') or 'const' in c for c in non_null):
+            details['enum'] = list(dict.fromkeys(item for c in non_null for item in (c.get('enum') or [c['const']])))
+        elif len(non_null) == 1 and non_null[0].get('enum'):
+            details['enum'] = non_null[0]['enum']
         if 'array' in kinds or 'object' in kinds:
             details['example'] = example(spec)
         return details
@@ -253,13 +276,63 @@ def generate(schema):
     return operations
 
 
+def validate(schema, operations):
+    """Validate form skeletons locally against the original request schemas, including nested references."""
+    try:
+        from jsonschema import Draft202012Validator
+    except ImportError:
+        raise SystemExit('Install jsonschema in a development environment for --validate.') from None
+
+    def value(field):
+        if field.get('enum'):
+            return field['enum'][0]
+        if 'const' in field:
+            return field['const']
+        if 'example' in field:
+            return field['example']
+        if field.get('pattern') == '^[1-9][0-9]*$':
+            return '1'
+        return {
+            'integer': max(int(field.get('minimum', 1)), int(field.get('exclusiveMinimum', 0)) + 1),
+            'number': field.get('minimum', 1), 'string': 'x' * max(1, field.get('minLength', 1)),
+            'boolean': True, 'file': 'file.bin', 'files': ['file.bin'],
+        }[field['type'].split('|')[0]]
+
+    def check(spec, example, location):
+        validator = Draft202012Validator({'components': schema['components'], **spec})
+        if error := next(validator.iter_errors(example), None):
+            raise ValueError(f'Invalid example for {location} {error.json_path}: {error.message}')
+
+    parameters = variants = 0
+    for name, operation in operations.items():
+        raw = schema['paths'][operation['path']][operation['method'].lower()]
+        for field in raw.get('parameters', []):
+            if field['name'] == 'xi-api-key':
+                continue
+            details = operation[field['in'] + '_params'][field['name']]
+            check(field['schema'], value(details), name + ' ' + field['name'])
+            parameters += 1
+        for index, form in enumerate(operation.get('body', [])):
+            spec = next(iter(raw['requestBody']['content'].values()))['schema']
+            example = {key: value(v) for key, v in form.items()}
+            minimal = {key: example[key] for key, v in form.items() if v.get('required') or 'const' in v}
+            location = f'{name} variant {index + 1}'
+            check(spec, minimal, location)
+            check(spec, example, location)
+            variants += 1
+    print(f'Validated {parameters} parameters and {variants} minimal and full body variants')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('schema', type=Path)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--validate', action='store_true', help='Check all form examples using jsonschema.')
     args = parser.parse_args()
     source = json.loads(args.schema.read_text())
     ops = generate(source)
+    if args.validate:
+        validate(source, ops)
     lines = [json.dumps(name) + ': ' + json.dumps(ops[name], separators=(',', ':')) for name in sorted(ops)]
     rendered = '{\n' + ',\n'.join(lines) + '\n}\n'
     matrix = coverage(source, ops)

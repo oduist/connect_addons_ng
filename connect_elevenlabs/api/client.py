@@ -3,6 +3,7 @@ import base64
 import binascii
 import json
 import math
+import re
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -57,10 +58,12 @@ def _check(values, fields):
         if not (kind in kinds or 'any' in kinds or kind == 'integer' and 'number' in kinds
                 or kind == 'object' and 'file' in kinds or kind == 'array' and 'files' in kinds):
             raise ValidationError(f'{key} requires {spec["type"]}.')
-        if value is None:
-            continue
         if 'enum' in spec and value not in spec['enum'] or 'const' in spec and value != spec['const']:
+            if value is None and 'null' in kinds:
+                continue
             raise ValidationError('Unsupported value for %s.' % key)
+        if kind == 'string' and 'pattern' in spec and not re.fullmatch(spec['pattern'], value):
+            raise ValidationError('Invalid format for %s.' % key)
         if kind in ('integer', 'number'):
             if (not math.isfinite(value) or not spec.get('minimum', -math.inf) <= value <= spec.get('maximum', math.inf)
                     or value <= spec.get('exclusiveMinimum', -math.inf)

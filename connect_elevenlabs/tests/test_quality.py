@@ -86,6 +86,18 @@ class TestPublication(TransactionCase):
         self.agent.action_run_tests()
         self.assertEqual(self.agent.test_runs.state, 'pending')
 
+    def test_remote_draft_omits_empty_nodes(self):
+        self.agent.name = 'Edited'
+        self.agent.action_review()
+        self.agent.action_save_remote_draft()
+        operation, payload = self.actions[-1]
+        self.assertEqual(operation, 'create_agent_draft_route')
+        self.assertEqual(payload['name'], 'Edited')
+        self.assertNotIn('nodes', payload['workflow'])
+        self.assertTrue(self.agent.review_token)
+        with self.assertRaises(ValidationError):
+            self.agent._override({'workflow': {'edges': {'edge': {'source': 'absent'}}}})
+
     def test_rollback_checks_tip_and_candidate(self):
         self.agent.write({'release_action': 'restore', 'restore_version': 'v1'})
         self.agent.action_preview_release()

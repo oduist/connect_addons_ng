@@ -207,7 +207,13 @@ class AgentQuality(models.Model):
 
     @staticmethod
     def _override(config):
-        return {key: config[key] for key in ('conversation_config', 'platform_settings', 'workflow') if key in config}
+        result = {key: config[key] for key in ('conversation_config', 'platform_settings', 'workflow') if key in config}
+        if 'workflow' in result and not (result['workflow'] or {}).get('nodes'):
+            if (result['workflow'] or {}).get('edges'):
+                raise ValidationError('The workflow has edges without nodes.')
+            # The request schema permits omitted nodes but rejects an empty map.
+            result['workflow'] = {k: v for k, v in (result['workflow'] or {}).items() if k != 'nodes'}
+        return result
 
     def action_save_remote_draft(self):
         client = self._release_client()
@@ -217,8 +223,8 @@ class AgentQuality(models.Model):
         self._check_config(delta)
         candidate = merge(remote, delta)
         body = self._override(candidate)
-        body.update(name=candidate['name'], tags=candidate.get('tags') or [],
-                    workflow=candidate.get('workflow') or {'nodes': {}, 'edges': {}})
+        body.update(name=candidate['name'], tags=candidate.get('tags') or [])
+        body.setdefault('workflow', {})
         client.request('create_agent_draft_route', {'agent_id': self.agent_uid},
                        query={'branch_id': self.branch_id}, body=body)
         return notice('Draft saved on the remote branch. Traffic is unchanged.')
