@@ -70,3 +70,36 @@ class TestManagedRouting(AsteriskTestCommon):
         channel = self.Channel._asterisk_get('greeting')
         self.assertEqual(channel.call.status, 'no-answer')
         self.assertEqual(channel.duration, 0)
+
+    def test_mobile_requires_employee_authorization_and_an_allowed_route(self):
+        from odoo.exceptions import AccessError
+        from odoo.tests import new_test_user
+
+        user = new_test_user(self.env, login='mobile-owner', groups='connect.group_user')
+        owner = self.env['connect.user'].create({'user': user.id})
+        self.endpoint.connect_user_id = owner
+        self.employee.user_id = owner
+        route = self.R.create(dict(name='North', direction='out', prefix='+1', length=11,
+                                   trunk_id=self.trunk.id, caller_id='+12025550199'))
+        pref = self.env['connect.asterisk.forwarding'].create({
+            'extension_id': self.employee.id}).with_user(user)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            pref.write({'ring_mobile': True})
+        self.employee.write(dict(mobile_number='+12025550123', mobile_route_id=route.id))
+        self.assertTrue(pref.mobile_allowed)
+        self.assertNotIn('mobile', self.s._pbx_snapshot()[0]['destinations'][0])
+        with self.assertRaises(AccessError):
+            self.employee.with_user(user).read(['mobile_number', 'mobile_route_id'])
+        with self.assertRaises(AccessError):
+            self.employee.with_user(user).write({'mobile_number': '+12025550000'})
+        pref.write({'ring_mobile': True})
+        data = self.s._pbx_snapshot()[0]['destinations'][0]['mobile']
+        self.assertEqual(data, dict(number='+12025550123', route=0, timeout=20))
+        for change in (dict(prefix='+44'), dict(length=10), dict(caller_id=False),
+                       dict(active=False), dict(strip=12)):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                route.write(change)
+                self.s._pbx_snapshot()
+        self.employee.mobile_number = '+12025550112'
+        self.assertFalse(pref.ring_mobile)
+        self.assertNotIn('mobile', self.s._pbx_snapshot()[0]['destinations'][0])

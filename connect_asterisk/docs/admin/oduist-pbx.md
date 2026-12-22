@@ -11,6 +11,22 @@ dialed number and the caller ID selected by the outbound route. The
 dialplan channel ending in `;2` owns the recording. Keep `/n` to retain
 the Local channel through the call.
 
+## Approve a mobile fallback
+
+Select an employee under **Extensions**. Enter the mobile number in E.164
+format with a leading plus, select an active outgoing route with a caller
+ID and set the ring time. A prefix starting with a plus matches the full
+number. Other prefixes match the digits alone. The digit count excludes
+the plus. Check the strip and prepend settings before publishing.
+
+The employee or a Connect administrator can opt in under **My Forwarding**.
+Publish the change. On an unanswered direct call the PBX tries the approved
+mobile before the employee's internal fallback. The provider receives
+the route's caller ID. The normal backup rule applies. A queue member
+attempt and an intermediate cascade step ring only the desk and web phones.
+Changing the number, route assignment or owner clears the opt-in. Clear
+both approval fields to withdraw permission, then publish again.
+
 ## Start the server
 
 1. Install or upgrade **Oduist Connect Asterisk**.

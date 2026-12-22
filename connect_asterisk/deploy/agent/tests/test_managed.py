@@ -180,3 +180,25 @@ def test_ivr_and_cascade(tmp_path):
             Snapshot(**dict(spec, destinations=spec['destinations'][:-1] + [dict(menu, **changes)]))
     with pytest.raises(ValidationError, match='Missing next'):
         Snapshot(**dict(spec, routes=spec['routes'][:1]))
+
+
+def test_mobile_targets_are_bound_to_the_approved_rule(tmp_path):
+    spec = sample()
+    rule = spec['routes'][1]
+    rule.update(match='+1202', strip=2, prepend='9', length=11, caller='+12025550199')
+    mobile = dict(number='+12025550123', route=1, timeout=14)
+    spec['destinations'][0]['mobile'] = mobile
+    generate(Snapshot(**spec), tmp_path)
+    plan = (tmp_path / 'extensions.conf').read_text()
+    assert 'Set(CALLERID(num)=+12025550199)' in plan
+    assert 'Dial(PJSIP/92025550123@provider-3,14,ib(pbx-trace^s^1))' in plan
+    assert 'Set(PBX_DEST=mobile-101)' in plan
+    for changes in (dict(number='12025550123'), dict(number='+44205550123'),
+                    dict(route=0), dict(route=-1), dict(route=8), dict(timeout=0)):
+        spec['destinations'][0]['mobile'] = dict(mobile, **changes)
+        with pytest.raises(ValidationError):
+            Snapshot(**spec)
+    spec['destinations'][0]['mobile'] = mobile
+    for changes in (dict(caller=None), dict(length=10), dict(strip=12)):
+        with pytest.raises(ValidationError):
+            Snapshot(**dict(spec, routes=[spec['routes'][0], dict(rule, **changes)]))

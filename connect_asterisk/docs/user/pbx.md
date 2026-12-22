@@ -18,6 +18,9 @@ number. Dial it from the web phone or your desk phone.
 Open **My Forwarding** to select destinations for busy, unavailable and
 unanswered calls. A blank choice uses the administrator's default. Saved
 changes take effect after the administrator publishes the configuration.
+If you see **Try my approved mobile after my phones**, you can turn it on
+for direct calls. If the mobile also goes unanswered your usual internal
+forward applies. Ask a Connect administrator to change the mobile number.
 
 Open **Voicemail** to download your messages. A message can arrive after
 the call appears in the journal. **Connect → Calls** shows the call and

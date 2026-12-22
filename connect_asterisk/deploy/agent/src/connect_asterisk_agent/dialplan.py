@@ -1,6 +1,7 @@
 """Oduist PBX wire format v1 and deterministic local Asterisk generators."""
 import base64
 import io
+import re
 import wave
 from typing import Annotated, Literal
 
@@ -50,6 +51,25 @@ class Peer(Spec):
     options: Options = Field(default_factory=Options)
 
 
+class Mobile(Spec):
+    number: Annotated[str, Field(pattern=r'^\+[1-9][0-9]{6,14}$')]
+    route: Annotated[int, Field(ge=0)]
+    timeout: Seconds
+
+    def resolve(self, rules):
+        if self.route >= len(rules):
+            raise ValueError('Missing mobile route')
+        rule = rules[self.route]
+        digits = self.number[1:]
+        value = self.number if rule.match.startswith('+') else digits
+        target = rule.prepend + value[rule.strip:]
+        if (rule.direction != 'out' or not rule.caller or not value.startswith(rule.match)
+                or (rule.length and rule.length != len(digits)) or rule.strip >= len(value)
+                or not re.fullmatch(r'\+?[0-9]{1,20}', target)):
+            raise ValueError('Invalid mobile route')
+        return rule, target
+
+
 class Destination(Spec):
     number: Number
     kind: Literal['user', 'queue', 'ivr', 'mailbox', 'conference']
@@ -68,6 +88,7 @@ class Destination(Spec):
     unavailable: Number | None = None
     pin: Number | None = None
     owner: Id | None = None
+    mobile: Mobile | None = None
 
 
 class Trunk(Spec):
@@ -128,6 +149,10 @@ class Snapshot(Spec):
         for d in self.destinations:
             if d.kind == 'user' and not d.peers:
                 raise ValueError('Missing phone')
+            if d.mobile:
+                if d.kind != 'user':
+                    raise ValueError('Mobile forwarding requires an employee')
+                d.mobile.resolve(self.routes)
             if d.kind == 'mailbox' and not d.owner:
                 raise ValueError('Missing mailbox owner')
             if d.kind == 'ivr' and not (d.sound and d.choices):
@@ -251,7 +276,28 @@ def attempt(d, users, timeout):
     return body
 
 
-def destination(d, users):
+def mobile_attempt(d, rules):
+    rule, target = d.mobile.resolve(rules)
+
+    def dial(trunk):
+        return f'Dial(PJSIP/{target}@provider-{trunk},{d.mobile.timeout},ib(pbx-trace^s^1))'
+
+    body = [
+        'GotoIf($["${DIALSTATUS}"="ANSWER" | "${DIALSTATUS}"="CANCEL"]?done)',
+        'Set(PBX_DESK_STATUS=${DIALSTATUS})',
+        'Set(PBX_ORIGINAL_NUMBER=${CALLERID(num)})', 'Set(PBX_ORIGINAL_NAME=${CALLERID(name)})',
+        f'Set(PBX_DEST=mobile-{d.number})',
+        'Set(CALLERID(name)=)', f'Set(CALLERID(num)={rule.caller})', dial(rule.trunk)]
+    if rule.backup:
+        body += ['ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?'
+                 + dial(rule.backup) + ')']
+    return body + [
+        'GotoIf($["${DIALSTATUS}"="ANSWER"]?done)',
+        'Set(CALLERID(num)=${PBX_ORIGINAL_NUMBER})', 'Set(CALLERID(name)=${PBX_ORIGINAL_NAME})',
+        'Set(DIALSTATUS=${PBX_DESK_STATUS})']
+
+
+def destination(d, users, rules):
     n = d.number
     if d.kind in ('user', 'queue'):
         limit = '${IF($["${PBX_LIMIT}"=""]?' + str(d.timeout) + ':${PBX_LIMIT})}'
@@ -259,6 +305,8 @@ def destination(d, users):
     else:
         body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
+        if d.mobile:
+            body += mobile_attempt(d, rules)
         for status, target in [('BUSY', d.busy), ('CHANUNAVAIL', d.unavailable)]:
             if target:
                 body.append('ExecIf($["${DIALSTATUS}"="' + status + '"]?' + jump(target) + ')')
@@ -353,7 +401,7 @@ def generate(s, directory):
     if s.music:
         add_music('default', s.music)
     for d in s.destinations:
-        lines += destination(d, users)
+        lines += destination(d, users, s.routes)
         if d.kind != 'queue':
             continue
         queue += [f'[q{d.number}]', f'strategy={d.strategy}', f'timeout={d.ring}',

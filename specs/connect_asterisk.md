@@ -109,6 +109,15 @@ steps attempt a phone or queue once, bypass personal fallbacks and resume
 matching on a failed attempt. Both ends validate a subsequent candidate
 on the same ingress. Greeting playback is excluded from talk time.
 
+The employee extension holds admin-only `mobile_number`, `mobile_route_id`
+and `mobile_timeout`. The owner's forwarding record exposes a computed
+eligibility flag and `ring_mobile` only. Publication binds an enabled E.164
+target to an ordered outbound route index. Both validators check the
+prefix, length, rewrite, caller ID and timeout. The generator emits a
+literal PJSIP dial string with redirects ignored and no transfer option.
+On failure it restores the caller and the desk outcome for internal
+fallbacks. A provider selection or owner change clears the opt-in.
+
 ### Agent protocol version 1
 
 Both the image and the Odoo administrator must enable management. Odoo

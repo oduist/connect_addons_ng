@@ -41,6 +41,12 @@
                         <field name="busy_id" invisible="kind != 'user'"/>
                         <field name="unavailable_id" invisible="kind == 'ivr'"/>
                     </group>
+                    <group string="Mobile forwarding" groups="connect.group_admin" invisible="kind != 'user'">
+                        <field name="mobile_number" placeholder="+12025550123" required="mobile_route_id"/>
+                        <field name="mobile_route_id" required="mobile_number" options="{'no_create':True}"/>
+                        <field name="mobile_timeout" invisible="not mobile_number"/>
+                        <p colspan="2" class="text-muted">Choose an outgoing route with a caller ID. The employee enables this option in My Forwarding.</p>
+                    </group>
                     <group string="Queue" groups="connect.group_admin" invisible="kind != 'queue'">
                         <field name="member_ids" widget="many2many_tags" options="{'no_create':True}"/>
                         <field name="strategy"/>
@@ -244,6 +250,8 @@
                 <sheet><group>
                     <field name="extension_id" readonly="1"/><field name="no_answer_id"/>
                     <field name="busy_id"/><field name="unavailable_id"/>
+                    <field name="mobile_allowed" invisible="1"/>
+                    <field name="ring_mobile" invisible="not mobile_allowed and not ring_mobile"/>
                 </group><p>Changes take effect when the administrator publishes the configuration.</p></sheet>
             </form>
         </field>

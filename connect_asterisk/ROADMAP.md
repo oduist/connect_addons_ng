@@ -56,7 +56,7 @@ is a feature reference only. Keep the implementation independent.
 - [x] Cascade inbound rules on no answer with per-rule timeout and greeting.
 - [x] Allow extension dialing in IVR, multi-digit choices and configurable
   retries. Keep external destinations outside arbitrary caller input.
-- [ ] Forward to an employee's mobile through authorized outbound routes.
+- [x] Forward to an employee's mobile through authorized outbound routes.
 - [ ] Configure pickup groups and transfer, pickup and parking codes.
 - [ ] Accept MP3, OGG, M4A and AAC and convert to the supported PCM WAV format.
 

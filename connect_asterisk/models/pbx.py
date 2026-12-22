@@ -108,6 +108,11 @@ class Extension(models.Model):
     fallback_id = fields.Many2one(EXT, ondelete='restrict', groups=ADMIN, string='No answer')
     busy_id = fields.Many2one(EXT, ondelete='restrict', groups=ADMIN, string='Busy')
     unavailable_id = fields.Many2one(EXT, ondelete='restrict', groups=ADMIN, string='Unavailable')
+    mobile_number = fields.Char(groups=ADMIN, copy=False, string='Approved mobile number')
+    mobile_route_id = fields.Many2one('connect.asterisk.route', groups=ADMIN, copy=False,
+                                      domain=[('direction', '=', 'out')], ondelete='restrict',
+                                      string='Approved outgoing route')
+    mobile_timeout = fields.Integer(groups=ADMIN, default=20, required=True, string='Mobile ring time (s)')
     pin = fields.Char(groups=ADMIN, copy=False)
 
     if release.version_info[0] >= 19:
@@ -119,6 +124,34 @@ class Extension(models.Model):
     def _compute_display_name(self):
         for rec in self:
             rec.display_name = f'{rec.number} · {rec.name}'
+
+    def _mobile_policy(self, routes):
+        self.ensure_one()
+        route = self.mobile_route_id
+        if not self.mobile_number and not route:
+            return None
+        if (self.kind != 'user' or not re.fullmatch(r'\+[1-9][0-9]{6,14}', self.mobile_number or '')
+                or not route or route not in routes or route.direction != 'out' or not route.caller_id
+                or not 1 <= self.mobile_timeout <= 3600):
+            raise ValidationError(f'Check the E.164 mobile number, active outbound route with caller ID '
+                                  f'and mobile ring time for {self.number}.')
+        # Match the same input format as the selected outbound rule.
+        digits = self.mobile_number[1:]
+        value = self.mobile_number if (route.prefix or '').startswith('+') else digits
+        rewritten = (route.prepend or '') + value[route.strip:]
+        if (not value.startswith(route.prefix or '') or (route.length and len(digits) != route.length)
+                or not 0 <= route.strip < len(value) or not re.fullmatch(r'\+?[0-9]{1,20}', rewritten)):
+            raise ValidationError(f'The approved mobile number for {self.number} does not match {route.name}.')
+        return dict(number=self.mobile_number, route=routes.ids.index(route.id), timeout=self.mobile_timeout)
+
+    def write(self, vals):
+        result = super().write(vals)
+        if {'user_id', 'kind', 'mobile_number', 'mobile_route_id'} & vals.keys():
+            # A reassignment cannot carry consent to a different number or employee.
+            self.env['connect.asterisk.forwarding'].sudo().search([
+                ('extension_id', 'in', self.ids), ('ring_mobile', '=', True)
+            ]).write({'ring_mobile': False})
+        return result
 
     @api.constrains('number', 'timeout', 'ring', 'announce', 'kind', 'pin', 'user_id', 'ivr_attempts')
     def _validate_extension(self):
@@ -304,12 +337,31 @@ class Forwarding(models.Model):
     no_answer_id = fields.Many2one(EXT, ondelete='set null', string='No answer')
     busy_id = fields.Many2one(EXT, ondelete='set null', string='Busy')
     unavailable_id = fields.Many2one(EXT, ondelete='set null', string='Unavailable')
+    mobile_allowed = fields.Boolean(compute='_compute_mobile_allowed', compute_sudo=True)
+    ring_mobile = fields.Boolean(string='Try my approved mobile after my phones', copy=False)
+
+    @api.depends('extension_id.kind', 'extension_id.mobile_number', 'extension_id.mobile_route_id.active',
+                 'extension_id.mobile_route_id.direction', 'extension_id.mobile_route_id.caller_id')
+    def _compute_mobile_allowed(self):
+        for rec in self:
+            d = rec.extension_id
+            route = d.mobile_route_id
+            rec.mobile_allowed = bool(d.kind == 'user' and d.mobile_number and route.active
+                                      and route.direction == 'out' and route.caller_id)
+
+    @api.constrains('ring_mobile', 'extension_id')
+    def _check_mobile(self):
+        for rec in self:
+            if rec.ring_mobile and not rec.mobile_allowed:
+                raise ValidationError('Ask a Connect administrator to authorize mobile forwarding first.')
 
     def write(self, vals):
         if not self.env.su and not self.env.user.has_group(ADMIN):
-            if set(vals) - {'no_answer_id', 'busy_id', 'unavailable_id'}:
+            targets = {'no_answer_id', 'busy_id', 'unavailable_id'}
+            if set(vals) - targets - {'ring_mobile'}:
                 raise AccessError('You can only change your own destinations.')
-            for dest in vals.values():
+            for key in targets & vals.keys():
+                dest = vals[key]
                 if dest and not self.env[EXT].search_count([('id', '=', dest)]):
                     raise AccessError('Select a listed extension.')
         return super().write(vals)
@@ -388,10 +440,14 @@ class Settings(models.Model):
             raise ValidationError('Assign each employee one extension with one or more devices.')
         if not users:
             raise ValidationError('Add an employee extension first.')
+        routes = self.env['connect.asterisk.route'].search([])
         destinations = {d.number: d._export() for d in extensions}
+        policies = {d.number: d._mobile_policy(routes) for d in users}
         for fwd in self.env['connect.asterisk.forwarding'].search([]):
             dest = destinations.get(fwd.extension_id.number)
             if dest and dest['kind'] == 'user':
+                if fwd.ring_mobile and policies[fwd.extension_id.number]:
+                    dest['mobile'] = policies[fwd.extension_id.number]
                 for key, target in [('fallback', fwd.no_answer_id), ('busy', fwd.busy_id),
                                     ('unavailable', fwd.unavailable_id)]:
                     if target:
@@ -411,7 +467,6 @@ class Settings(models.Model):
 
         for number in destinations:
             validate(number, [])
-        routes = self.env['connect.asterisk.route'].search([])
         trunks = self.env[TRUNK].search([])
         trunks._check_ingress(routes)
         for index, route in enumerate(routes):
@@ -452,6 +507,10 @@ class Settings(models.Model):
             else:
                 lines.append(f"Out  {r['match'] or '*'}  strip {r['strip']}  "
                              f"prepend {r['prepend'] or '–'} → provider {r['trunk']}")
+        for d in spec['destinations']:
+            if d.get('mobile'):
+                r = spec['routes'][d['mobile']['route']]
+                lines.append(f"{d['number']} → mobile ending {d['mobile']['number'][-4:]} via provider {r['trunk']}")
         self.asterisk_pbx_preview = '\n'.join(lines)
 
     def action_pbx_apply(self):
