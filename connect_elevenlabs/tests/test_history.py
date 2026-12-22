@@ -7,7 +7,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from odoo import fields
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
 from ..api.client import ProviderError
@@ -145,3 +145,90 @@ class TestHistory(HttpCase):
             factory.return_value.request.assert_called_once_with(
                 'get_conversation_audio_route', {'conversation_id': 'conv_history'}, binary=True)
         self.assertEqual(record.state, 'done')
+
+    def test_delivery_minimizes_content_before_commit_and_on_recovery(self):
+        self.settings.set_param('elevenlabs_store_audio', False)
+        data = dict(self.detail, full_audio='never-store-audio', audio_url='https://invalid.example/private',
+                    conversation_initiation_client_data={'dynamic_variables': {
+                        'sip_connect_call_ref': '11', 'sip_connect_channel_sid': 'channel',
+                        'internal_secret': 'private-information', 'customer_data': 'private-information',
+                    }}, transcript=[{
+                        'role': 'user', 'message': 'Hello', 'original_message': 'private-information',
+                        'tool_calls': [{'tool_id': 'tool', 'tool_name': 'lookup', 'params_as_json': 'private-information',
+                                        'tool_details': {'headers': {'Authorization': 'private-information'}}}],
+                        'tool_results': [{'tool_id': 'tool', 'result_value': 'private-information', 'is_error': False}],
+                        'file_input': {'file_id': 'file', 'original_filename': 'letter.txt', 'url': 'private-information'},
+                    }])
+        event = self.events.browse(self.events._accept({'data': data}))
+        payload = json.dumps(event.payload)
+        for text in ['private-information', 'never-store-audio', 'invalid.example']:
+            self.assertNotIn(text, payload)
+        self.assertIn('sip_connect_channel_sid', payload)
+        event._try_process()
+        self.assertEqual(event.state, 'done')
+        rec = self.sessions._ingest(self.agent, data)
+        self.assertIn('lookup', rec.tool_activity)
+        self.assertNotIn('private-information', rec.tool_activity)
+        self.assertFalse(rec.audio)
+        self.assertEqual(rec.file_metadata, {'file': 'letter.txt'})
+
+    def test_published_privacy_and_changed_retention_prevent_recovery(self):
+        rec = self.sessions._ingest(self.agent, self.detail)
+        self.agent.published_zero_retention = True
+        self.agent.zero_retention = False
+        self.assertFalse(self.events._accept({'data': self.detail}))
+        with self.assertRaises(ValidationError):
+            rec.action_refresh()
+        self.sessions._cron_retention()
+        self.assertTrue(rec.purged)
+        self.agent.published_zero_retention = False
+        rec = self.sessions.create({'agent': self.agent.id, 'company_id': self.agent.company_id.id,
+                                    'uid': 'chat', 'started_at': fields.Datetime.now() - timedelta(days=2)})
+        self.assertTrue(rec.expires_at)
+        self.settings.set_param('elevenlabs_retention_days', 1)
+        self.sessions._cron_retention()
+        self.assertTrue(rec.purged)
+
+    def test_receipts_survive_cleanup_and_cannot_be_forged(self):
+        manager = new_test_user(self.env, login='el_receipt_admin', groups='connect.group_admin')
+        event = self.events.create({'fingerprint': 'test-uncertain', 'event_type': 'api', 'state': 'unknown'})
+        self.env.cr.execute("UPDATE connect_elevenlabs_event SET create_date=NOW()-INTERVAL '10 days' WHERE id=%s",
+                            (event.id,))
+        self.sessions._cron_retention()
+        self.assertTrue(event.exists())
+        with self.assertRaises(AccessError):
+            event.with_user(manager).write({'state': 'done'})
+        with self.assertRaises(AccessError):
+            event.with_user(manager).create({'fingerprint': 'mock', 'event_type': 'history'})
+        with self.assertRaises(ValidationError):
+            event.with_user(manager).unlink()
+        event.with_user(manager).action_reconciled()
+        self.sessions._cron_retention()
+        self.assertFalse(event.exists())
+
+    def test_repeated_agent_ids_and_call_sid_collisions(self):
+        with self.assertRaises(ValidationError):
+            self.agent.copy({'agent_uid': self.agent.agent_uid})
+        data = dict(self.detail, metadata={'phone_call': dict(self.detail['metadata']['phone_call'], call_sid='leg')})
+        rec = self.sessions._ingest(self.agent, data)
+        with self.assertRaises(ValidationError):
+            self.sessions._ingest(self.agent, dict(data, conversation_id='other'))
+        self.assertEqual(rec.call.elevenlabs_conversation_id, rec.uid)
+
+    def test_private_files_follow_the_linked_call_and_are_removed(self):
+        reader = new_test_user(self.env, login='el_files_reader', groups='connect.group_user')
+        rec = self.sessions._ingest(self.agent, self.detail)
+        rec.file_metadata = {'file': 'sample.txt'}
+        with patch.object(type(self.settings), '_elevenlabs_api') as factory:
+            factory.return_value.request.return_value = b'private'
+            rec.action_fetch_files()
+            rec.action_fetch_files()
+            factory.return_value.request.assert_called_once()
+        file = rec.attachment_ids
+        self.assertFalse(file.public)
+        with self.assertRaises(AccessError):
+            file.with_user(reader).read(['datas'])
+        rec.call.caller_user = reader
+        self.assertTrue(file.with_user(reader).read(['datas'])[0]['datas'])
+        rec.unlink()
+        self.assertFalse(file.exists())

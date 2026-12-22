@@ -373,7 +373,7 @@ class Campaign(models.Model):
         return notice('Queued with the same provider idempotency key.')
 
     def _link_conversation(self, uid, partner):
-        if not uid or not partner or self.agent.zero_retention:
+        if not uid or not partner or self.agent._history_disabled():
             return
         sessions = self.env['connect.elevenlabs_conversation'].sudo()
         rec = sessions.search([('uid', '=', uid)], limit=1)
@@ -510,7 +510,7 @@ class Campaign(models.Model):
         for row in client.pages('get_workspace_batch_calls', 'batch_calls', cursor='last_doc', token='next_doc'):
             if not row.get('agent_id') or not row.get('id'):
                 continue
-            agent = self.env['connect.elevenlabs_agent'].search([('agent_uid', '=', row.get('agent_id'))], limit=1)
+            agent = self.env['connect.elevenlabs_agent']._linked_agent(row['agent_id'])
             if not agent or agent.company_id not in self.env.companies:
                 continue
             rec = self.search([('mode', '=', 'batch'), ('remote_uid', '=', row['id'])], limit=1)

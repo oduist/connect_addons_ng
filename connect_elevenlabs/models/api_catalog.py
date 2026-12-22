@@ -146,7 +146,7 @@ class Catalog(models.Model):
             if uid:
                 agent = self.env['connect.elevenlabs_agent'].search([
                     ('agent_uid', '=', uid), ('company_id', 'in', self.env.companies.ids)], limit=1)
-                if not agent or agent.zero_retention and operation in (
+                if not agent or agent._history_disabled() and operation in (
                         'export_user_memory_route', 'get_conversation_users_route'):
                     raise AccessError('Check the linked agent, company and privacy policy.')
         return options

@@ -53,6 +53,8 @@ class ElevenlabsAgent(models.Model):
     use_context = fields.Boolean(default=True, string="Include call context in prompt")
     rag_enabled = fields.Boolean(string="Enable retrieval (RAG)")
     zero_retention = fields.Boolean(string="Zero retention")
+    published_zero_retention = fields.Boolean(string="Published zero retention", readonly=True, copy=False,
+                                              groups="connect.group_admin")
     dictionary_ids = fields.Many2many("connect.elevenlabs_model", string="Pronunciation dictionaries")
     agent_uid = fields.Char(string="Agent ID", copy=False, index=True, readonly=True)
     use_flash = fields.Boolean(default=True)
@@ -130,6 +132,25 @@ class ElevenlabsAgent(models.Model):
     template = fields.Many2one("connect.elevenlabs_agent_template", ondelete="set null")
     transfer_to_agent = fields.One2many("connect.elevenlabs_agent_transfer", "agent")
     has_transfer_tool = fields.Boolean(compute="_compute_has_transfer_tool")
+
+    @api.model
+    def _linked_agent(self, uid):
+        if not uid or not isinstance(uid, str):
+            return self.browse()
+        agents = self.search([('agent_uid', '=', uid)], limit=2)
+        if len(agents) > 1:
+            raise ValidationError("Multiple agents share an ElevenLabs ID. Detach the duplicate link first.")
+        return agents
+
+    @api.constrains('agent_uid')
+    def _check_linked_agent(self):
+        for rec in self:
+            if rec.agent_uid:
+                rec.sudo()._linked_agent(rec.agent_uid)
+
+    def _history_disabled(self):
+        self.ensure_one()
+        return self.zero_retention or self.published_zero_retention
 
     @api.depends("tools")
     def _compute_has_transfer_tool(self):
@@ -280,7 +301,7 @@ class ElevenlabsAgent(models.Model):
         """
         if not self.env.su:
             raise AccessError('Call context requires an authenticated webhook.')
-        agent = self.search([("agent_uid", "=", agent_uid)], limit=1) if agent_uid else self.browse()
+        agent = self._linked_agent(agent_uid)
         call = self.env["connect.call"]
         if agent_uid and not agent:
             return {"type": "conversation_initiation_client_data", "dynamic_variables": {}}
@@ -339,7 +360,7 @@ class ElevenlabsAgent(models.Model):
             "available_extensions": "",
         }
         dyn.update(self._published_directory())
-        if caller and called and agent and not agent.zero_retention and partner:
+        if caller and called and agent and not agent._history_disabled() and partner:
             prev = self.env["connect.call"].sudo().search([
                 ("elevenlabs_agent", "=", agent.id), ("partner", "=", partner.id),
                 ("company_id", "in", [False, agent.company_id.id]), ("caller", "=", caller),

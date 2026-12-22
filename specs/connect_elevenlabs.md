@@ -244,6 +244,18 @@ unique, consented phone matches can be copied into a reviewed draft.
 The legacy retry endpoint cannot filter opt-outs. Single contact supports SIP,
 Twilio, Exotel and WhatsApp voice and template messages.
 
+## History privacy
+
+The delivery log projects signed JSON onto ledger fields before insertion.
+Tool execution status survives, while arguments, results, model traces,
+HTTP headers and download URLs are excluded. API history uses the same
+projection. Lookup rejects ambiguous agent IDs and mismatched leg IDs.
+Either local or published zero retention blocks ingestion. Cleanup applies
+the published setting, recorded expiry and current local retention period,
+including on pending chat and outbound conversations. The seven-day log
+cleanup preserves unresolved API submissions. Only server actions update
+receipts. Purge clears private attachments and ElevenLabs recording fields.
+
 ## Scribe and IVR
 
 The Connect recording worker retains storage-provider hooks and runs Scribe

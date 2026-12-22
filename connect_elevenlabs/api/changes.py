@@ -28,8 +28,10 @@ def redact(value):
     if isinstance(value, list):
         return [redact(item) for item in value]
     if isinstance(value, str):
-        value = re.sub(r'(https?|wss)://[^\s?]+\?[^\s]+', '[private link]', value)
-        return re.sub(r'(?i)\b(?:sk_[a-z0-9_-]{10,}|bearer\s+\S+)', '[redacted]', value)
+        value = re.sub(r'(?i)\b(?:https?|wss)://(?:[^\s/?]+@|[^\s?]+\?)[^\s]*', '[private link]', value)
+        value = re.sub(r'(?i)\b(?:sk_[a-z0-9_-]{10,}|(?:bearer|basic)\s+[a-z0-9+_/=.-]{8,})', '[redacted]', value)
+        return re.sub(r'''(?i)\b(?:api[_-]?key|password|access[_-]?token|authorization|client[_-]?secret)["']?\s*[:=]\s*["']?[^"'\s&,}]+''',
+                      '[redacted]', value)
     return value
 
 

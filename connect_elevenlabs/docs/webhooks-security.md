@@ -29,12 +29,20 @@ every minute, retries failures with backoff and exposes failures in
 **Configuration → Webhook deliveries**. Use **Retry** after correcting a
 permission or connectivity problem. The inbox clears successful payloads and
 expires delivery records after seven days.
+The inbox retains routing identifiers, approved history fields, attachment
+references and tool execution status. Raw tool requests, tool results,
+headers and model traces are discarded before storage. Unresolved outbound
+API receipts remain until an administrator checks the provider result and
+marks them reconciled.
 
 Use **Settings → Conversation history** to recover a date range for one
 agent or all linked agents. Each recovered ID goes through the same inbox.
 The default local retention is 30 days. An earlier provider deletion time
 wins. The hourly cleanup clears expired Odoo conversation content, including
 the related ElevenLabs transcript and summary. The phone ledger remains.
-Choose zero days for no local time limit. Zero retention on an agent takes
-precedence and disables history ingestion. Content already exported to
+Reducing the local limit also applies to existing content. Choose zero days
+for no local time limit. On the agent's **Privacy** tab, compare the draft
+with **Published zero retention**. Either setting blocks new history.
+The published setting also clears existing content at the next cleanup.
+Content already exported to
 another system has that system's own retention policy.

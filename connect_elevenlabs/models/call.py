@@ -45,8 +45,7 @@ class Call(models.Model):
         outgoing = phone.get('direction') == 'outbound'
         caller, called = (internal, external) if outgoing else (external, internal)
         sid = phone.get('call_sid') or phone.get('call_id')
-        agent = self.env['connect.elevenlabs_agent'].search([
-            ('agent_uid', '=', data['agent_id'])], limit=1) if data.get('agent_id') else False
+        agent = self.env['connect.elevenlabs_agent']._linked_agent(data.get('agent_id'))
         company = agent.company_id if agent else self.env.company
         analysis = data.get('analysis') or {}
         summary = analysis.get('transcript_summary')
@@ -56,6 +55,9 @@ class Call(models.Model):
             call = self._elevenlabs_existing_call(data, sid)
         if call and call.company_id and company and call.company_id != company:
             raise ValidationError('The call belongs to a different company.')
+        if call and ((agent and call.elevenlabs_agent and call.elevenlabs_agent != agent) or
+                     (call.elevenlabs_conversation_id and call.elevenlabs_conversation_id != uid)):
+            raise ValidationError('The call belongs to another agent or conversation.')
         if call:
             external = call.called if call.direction == 'outgoing' else call.caller
         partner = call.partner if call else self.env['res.partner']

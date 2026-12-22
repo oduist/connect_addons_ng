@@ -179,6 +179,7 @@
                             <group>
                                 <group>
                                     <field name="zero_retention"/>
+                                    <field name="published_zero_retention" invisible="not agent_uid"/>
                                     <field name="memory_status"/>
                                     <field name="memory_mode"/>
                                     <field name="memory_scale" invisible="memory_mode != 'enable'"/>

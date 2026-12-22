@@ -81,7 +81,7 @@ class AgentMemory(models.Model):
         self.ensure_one()
         memory = self._published_memory()
         rules = (memory.get('identity_policy') or {}).get('rules')
-        if (self.zero_retention or not memory.get('enabled') or
+        if (self._history_disabled() or not memory.get('enabled') or
                 rules and not any(r.get('verification_method') == 'workspace_asserted' for r in rules)):
             return None
         return auth_mac(self.sudo().env, 'connect.elevenlabs.chat', (self.company_id.id, self.env.uid))

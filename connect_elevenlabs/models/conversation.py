@@ -8,6 +8,7 @@ from odoo.exceptions import AccessError, ValidationError
 
 from ..api.changes import redact
 from ..api.client import MAX_BYTES
+from ..api.history import history_payload
 from .settings import ADMIN, notice
 
 
@@ -33,7 +34,7 @@ class Conversation(models.Model):
     partner = fields.Many2one('res.partner', index=True, readonly=True, ondelete='set null')
     recording = fields.Many2one('connect.recording', readonly=True, ondelete='set null')
     channel = fields.Selection([
-        ('phone', 'Phone'), ('chat', 'Text chat'), ('voice', 'Voice'), ('whatsapp', 'WhatsApp'),
+        ('phone', 'Phone'), ('chat', 'Text chat'), ('voice', 'Voice'), ('whatsapp', 'WhatsApp'), ('sms', 'SMS'),
     ], readonly=True)
     direction = fields.Char(readonly=True)
     status = fields.Char(readonly=True)
@@ -71,6 +72,20 @@ class Conversation(models.Model):
     else:
         _sql_constraints = [('uid_unique', 'UNIQUE(uid)', 'Duplicate conversation.')]
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        days = self.env['connect.settings'].sudo().get_param('elevenlabs_retention_days')
+        if days:
+            for vals in vals_list:
+                start = fields.Datetime.to_datetime(vals.get('started_at')) or fields.Datetime.now()
+                vals.setdefault('expires_at', start + timedelta(days=days))
+        return super().create(vals_list)
+
+    def unlink(self):
+        self.check_access('unlink')
+        self.sudo()._purge()
+        return super().unlink()
+
     @api.model
     def _download_audio(self, uid):
         data = self.env['connect.settings']._elevenlabs_api().request(
@@ -93,7 +108,7 @@ class Conversation(models.Model):
     def _ingest(self, agent, data, kind='post_call_transcription'):
         if not self.env.su:
             raise AccessError('Authenticated processing required.')
-        if not agent or agent.zero_retention or data.get('agent_id') != agent.agent_uid:
+        if not agent or agent._history_disabled() or data.get('agent_id') != agent.agent_uid:
             raise ValidationError('The conversation does not belong to an eligible agent.')
         uid = data['conversation_id']
         rec = self.search([('uid', '=', uid)], limit=1)
@@ -102,6 +117,7 @@ class Conversation(models.Model):
         if rec.purged:
             return rec
         settings = self.env['connect.settings']
+        data = history_payload(data, audio=settings.get_param('elevenlabs_store_audio'))
         meta = self._phone_metadata(data, kind)
         phone = meta.get('phone_call') or {}
         analysis = data.get('analysis') or {}
@@ -129,8 +145,8 @@ class Conversation(models.Model):
             vals.update(status='failed', failure=data.get('failure_reason') or 'unknown')
         if kind == 'answering_machine_detection':
             vals['outcome'] = data.get('result') or data.get('detection_result') or 'answering machine'
-        if meta.get('text_only') or meta.get('whatsapp'):
-            vals['channel'] = 'whatsapp' if meta.get('whatsapp') else 'chat'
+        if meta.get('text_only') or meta.get('whatsapp') or meta.get('sms'):
+            vals['channel'] = 'sms' if meta.get('sms') else 'whatsapp' if meta.get('whatsapp') else 'chat'
         elif phone:
             vals['channel'] = 'phone'
         elif not rec.channel and kind != 'post_call_audio':
@@ -189,7 +205,8 @@ class Conversation(models.Model):
                     if not raw or len(raw) > MAX_BYTES:
                         raise ValidationError('Audio must be between 1 byte and 32 MiB.')
                     vals['audio'] = encoded
-        if phone and not meta.get('text_only') and (kind != 'call_initiation_failure' or rec.status != 'done'):
+        if phone and not meta.get('text_only') and not meta.get('sms') and (
+                kind != 'call_initiation_failure' or rec.status != 'done'):
             call = self.env['connect.call'].create_from_elevenlabs_inbound(
                 dict(data, metadata=meta, has_audio=bool(rec.has_audio or vals.get('has_audio'))))
             if call:
@@ -202,7 +219,8 @@ class Conversation(models.Model):
     def _require_active(self):
         self.ensure_one()
         self.env['connect.settings']._check_elevenlabs_admin()
-        if self.purged or not self.agent or self.agent.zero_retention:
+        self.check_access('write')
+        if self.purged or not self.agent or self.agent._history_disabled():
             raise ValidationError('Conversation history is unavailable for this agent.')
         return self.env['connect.settings']._elevenlabs_api()
 
@@ -258,16 +276,25 @@ class Conversation(models.Model):
 
     def action_purge(self):
         self.env['connect.settings']._check_elevenlabs_admin()
+        self.check_access('write')
         self.sudo()._purge()
         return notice('Local conversation content cleared.')
 
     @api.model
     def _cron_retention(self):
         now = fields.Datetime.now()
-        self.sudo().search([('purged', '=', False), '|', ('agent.zero_retention', '=', True),
-                            ('expires_at', '<=', now)], limit=500)._purge()
-        self.env['connect.elevenlabs_event'].sudo().search([
-            ('create_date', '<=', now - timedelta(days=7))], limit=2000).unlink()
+        due = ['|', ('agent.published_zero_retention', '=', True), ('expires_at', '<=', now)]
+        days = self.env['connect.settings'].sudo().get_param('elevenlabs_retention_days')
+        if days:
+            # A shorter local policy applies to existing content as well.
+            cutoff = now - timedelta(days=days)
+            due = ['|', '|', ('started_at', '<=', cutoff), ('create_date', '<=', cutoff), *due]
+        self.sudo().search([('purged', '=', False), *due], limit=500)._purge()
+        events = self.env['connect.elevenlabs_event'].sudo()
+        events.search([('payload', '!=', False), ('agent.published_zero_retention', '=', True)],
+                      limit=500).write({'payload': False, 'state': 'ignored'})
+        events.search([('state', 'not in', ['sending', 'unknown']),
+                       ('create_date', '<=', now - timedelta(days=7))], limit=2000).unlink()
 
 
 class ConversationSettings(models.Model):
@@ -294,7 +321,7 @@ class ConversationSettings(models.Model):
         total = 0
         stamp = fields.Datetime.now().isoformat()
         for agent in agents:
-            if agent.zero_retention or not agent.agent_uid:
+            if agent._history_disabled() or not agent.agent_uid or agent.company_id not in self.env.companies:
                 continue
             query['agent_id'] = agent.agent_uid
             for row in client.pages('get_conversation_histories_route', 'conversations', query=query):

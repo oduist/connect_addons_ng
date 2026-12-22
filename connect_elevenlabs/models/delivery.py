@@ -9,7 +9,7 @@ from odoo.exceptions import AccessError, ValidationError
 
 from ..api.changes import digest
 from ..api.client import ProviderError
-from .settings import ADMIN
+from ..api.history import history_payload
 
 EVENTS = {
     'post_call_transcription': 'Transcript',
@@ -32,7 +32,7 @@ class Delivery(models.Model):
     request_hash = fields.Char(readonly=True, index=True, copy=False, groups='base.group_erp_manager')
     agent = fields.Many2one('connect.elevenlabs_agent', readonly=True, ondelete='set null')
     event_type = fields.Selection([*EVENTS.items(), ('api', 'API request')], required=True, readonly=True)
-    payload = fields.Json(groups=ADMIN, readonly=True, copy=False)
+    payload = fields.Json(groups='base.group_erp_manager', readonly=True, copy=False)
     state = fields.Selection([
         ('pending', 'Pending'), ('retry', 'Waiting to retry'),
         ('done', 'Processed'), ('error', 'Needs attention'), ('ignored', 'Ignored'),
@@ -55,6 +55,22 @@ class Delivery(models.Model):
             WHERE state IN ('sending','unknown') AND request_hash IS NOT NULL
         ''')
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        if not self.env.su:
+            raise AccessError('Use signed webhook delivery or the history recovery action.')
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if not self.env.su:
+            raise AccessError('Delivery receipts are managed by the server.')
+        return super().write(vals)
+
+    @api.ondelete(at_uninstall=False)
+    def _unlink_unresolved(self):
+        if any(rec.state in ('unknown', 'sending') for rec in self):
+            raise ValidationError('Reconcile pending API requests before removing their receipts.')
+
     @api.model
     def _accept(self, body, history=False):
         if not self.env.su:
@@ -73,19 +89,22 @@ class Delivery(models.Model):
         if agent_uid:
             if not isinstance(agent_uid, str):
                 raise ValidationError('Invalid agent ID.')
-            agent = agents.search([('agent_uid', '=', agent_uid)], limit=1)
+            agent = agents._linked_agent(agent_uid)
             if not agent:
                 raise AccessError('Unlinked agent.')
         else:
             agent = self.env['connect.elevenlabs_conversation'].search([('uid', '=', uid)], limit=1).agent
-        if agent and agent.zero_retention:
+        if agent and agent._history_disabled():
             return False
-        if kind == 'post_call_audio' and not self.env['connect.settings'].get_param('elevenlabs_store_audio'):
+        store_audio = self.env['connect.settings'].get_param('elevenlabs_store_audio')
+        if kind == 'post_call_audio' and not store_audio:
             return False
         # A lite event or one without a verified owner is a reference only.
         # Recover it from the official API rather than trusting a supplied URL.
         if not agent:
             data = {'conversation_id': uid}
+        else:
+            data = history_payload(data, audio=store_audio)
         fingerprint = digest([kind, data, body.get('requested_at') if history else None])
         now = fields.Datetime.now()
         # ON CONFLICT makes two workers claiming the same signed body safe
@@ -107,6 +126,10 @@ class Delivery(models.Model):
         data = self.payload or {}
         kind = self.event_type
         target = self.env['connect.elevenlabs_conversation']
+        if not data or kind not in EVENTS or (self.agent and self.agent._history_disabled()):
+            return False
+        if target.search_count([('uid', '=', uid), ('purged', '=', True)]):
+            return False
         if not self.agent or kind == 'history' or (
                 kind == 'post_call_transcription' and (
                     not data.get('metadata') or ('transcript' not in data and not data.get('analysis')))):
@@ -115,10 +138,11 @@ class Delivery(models.Model):
             if detail.get('conversation_id') != uid:
                 raise ValidationError('History did not match delivery.')
             data = detail
-        agent = self.env['connect.elevenlabs_agent'].search([
-            ('agent_uid', '=', data.get('agent_id'))], limit=1) if data.get('agent_id') else self.agent
-        if not agent or agent.zero_retention or (self.agent and self.agent != agent):
+        agent = self.env['connect.elevenlabs_agent']._linked_agent(data.get('agent_id')) if data.get('agent_id') else self.agent
+        if not agent or agent._history_disabled() or (self.agent and self.agent != agent):
             return False
+        if not data.get('agent_id'):
+            data = dict(data, agent_id=agent.agent_uid)
         if kind == 'post_call_audio' and not data.get('full_audio'):
             if not self.env['connect.settings'].get_param('elevenlabs_store_audio'):
                 return False
@@ -145,12 +169,14 @@ class Delivery(models.Model):
         self.ensure_one()
         if self.event_type != 'api' or self.state != 'unknown':
             raise ValidationError('Only an ambiguous API submission can be closed here.')
-        self.write({'state': 'ignored', 'error': 'Reconciled by an administrator.'})
+        self.check_access('write')
+        self.sudo().write({'state': 'ignored', 'error': 'Reconciled by an administrator.'})
         return True
 
     def action_retry(self):
         self.env['connect.settings']._check_elevenlabs_admin()
-        pending = self.filtered(lambda event: event.payload and event.state in ('retry', 'error'))
+        self.check_access('write')
+        pending = self.sudo().filtered(lambda event: event.payload and event.state in ('retry', 'error'))
         pending.write({'state': 'pending', 'due': fields.Datetime.now(), 'attempts': 0})
         return True
 

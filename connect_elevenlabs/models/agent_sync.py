@@ -146,7 +146,9 @@ class AgentSync(models.Model):
         return values
 
     def _save_baseline(self, local, data, previous=None):
+        privacy = (data.get('platform_settings') or {}).get('privacy') or {}
         self.write({
+            'published_zero_retention': privacy.get('zero_retention_mode', self.published_zero_retention),
             'baseline': snapshot(local, data, previous), 'review': False, 'review_token': False,
             'remote_details': json.dumps(redact({key: data[key] for key in (
                 'conversation_config', 'platform_settings', 'workflow', 'procedures', 'tags'
@@ -162,7 +164,10 @@ class AgentSync(models.Model):
                 'get_agents_route', 'agents', query={'page_size': 100, 'archived': False})]
         imported = skipped = 0
         for uid in dict.fromkeys(ids):
-            rec = self.search([('agent_uid', '=', uid)], limit=1)
+            rec = self._linked_agent(uid)
+            if rec and rec.company_id not in self.env.companies:
+                skipped += 1
+                continue
             if rec and (not rec.baseline or rec.advanced_config or rec._local_config() != rec.baseline['local']):
                 skipped += 1
                 continue
@@ -247,6 +252,7 @@ class AgentSync(models.Model):
     def action_detach_agent(self):
         self.env['connect.settings']._check_elevenlabs_admin()
         self.write({'agent_uid': False, 'baseline': False, 'review': False, 'review_token': False,
+                    'published_zero_retention': False, 'include_delivery': False,
                     'remote_details': False, 'el_virtual_number_uid': False, 'branch_id': False,
                     'main_branch_id': False, 'version_id': False})
         return notice('Local link detached. Remote resources are unchanged.')
