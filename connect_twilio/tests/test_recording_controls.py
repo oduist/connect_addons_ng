@@ -290,6 +290,22 @@ class TestTwilioRecordingControls(TransactionCase):
         recordings.assert_called_with('RESTOPFLOW')
         recordings.return_value.update.assert_called_with(status='stopped')
 
+    def test_recording_parent_requires_its_own_access_and_account(self):
+        parent = self._channel('CAFOREIGN')
+        child = self._link_parent(self._channel('CALOCAL'), parent)
+        user = self.env['connect.channel'].with_user(self.owner_user)
+        payload = {'provider': 'twilio', 'channel_sid': child.sid}
+        with patch.object(type(self.Settings), 'get_client') as get:
+            parent.twilio_account_sid = 'AC' + '0' * 32
+            with self.assertRaises(AccessError):
+                user.stop_softphone_recording(payload)
+            parent.twilio_account_sid = False
+            parent.caller_user = self.other_user
+            parent.call.caller_user = self.other_user
+            with self.assertRaises(AccessError):
+                user.stop_softphone_recording(payload)
+            get.return_value.calls.assert_not_called()
+
     def test_recording_state_stays_off_when_twilio_is_unreachable(self):
         channel = self._channel('CARECNOAUTO')
         client = MagicMock()

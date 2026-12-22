@@ -445,7 +445,8 @@ failures leave the idle widget off and block a stop command. Never select
 the first of several active recordings. Validate the company and account
 before control and check recording responses against a bound leg. Reuse
 recording start confirmations across Odoo transaction retries. Display
-only sanitized provider errors.
+only sanitized provider errors. A parent on a separate legacy call requires
+a separate participant check in the same account and an active company.
 
 The phone renders `off` as a purple circular badge with a white dot and `REC`
 label, and `on` as a purple `fa-stop-circle` active action; transitions use a

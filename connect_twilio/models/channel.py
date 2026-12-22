@@ -130,9 +130,15 @@ class Channel(models.Model):
             if not parent and channel.parent_sid:
                 parent = self.sudo().search(
                     [('sid', '=', channel.parent_sid)], limit=1)
-            if (not parent or parent.sid in sids or parent.twilio_account_sid != self.twilio_account_sid
-                    or self.call and parent.call and self.call != parent.call):
+            if not parent or not parent.sid or parent.sid in sids:
                 break
+            if (parent.twilio_account_sid != self.twilio_account_sid
+                    or parent.company_id and parent.company_id not in self.env.companies):
+                raise AccessError('Check the account and company of the parent call before controlling its recording.')
+            if self.call != parent.call:
+                # Earlier callflows can keep the parent on a separate call.
+                # Require the same participant check on both records.
+                parent._check_softphone_recording_access(self.env.user)
             channel = parent
         return sids
 
