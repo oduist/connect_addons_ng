@@ -207,6 +207,7 @@ class AIVersion(models.Model):
         action.update({
             'name': self.env._('Call quality · %s', self.assistant_id.name),
             'domain': [('telnyx_quality_at', '!=', False), ('telnyx_ai_assistant', '=', self.assistant_id.id),
+                       ('telnyx_ai_handoff', '=', False),
                        ('telnyx_ai_version', 'in', (main | self).mapped('sid'))],
             'context': {'search_default_version': 1},
         })
