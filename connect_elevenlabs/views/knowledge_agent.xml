@@ -8,6 +8,12 @@
         <field name="arch" type="xml">
             <page name="llm" position="after">
                 <page name="knowledge_base" string="Knowledge Base">
+                    <group string="Test published retrieval" groups="connect.group_admin" invisible="not agent_uid">
+                        <field name="retrieval_strategy"/>
+                        <field name="retrieval_query"/>
+                        <button name="action_test_retrieval" type="object" string="Run search" confirm="Query the published knowledge base?"/>
+                        <field name="retrieval_results" invisible="not retrieval_results"/>
+                    </group>
                     <field name="knowledge_base" nolabel="1">
                         <list>
                             <field name="name"/>

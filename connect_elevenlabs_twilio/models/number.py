@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Route inbound DIDs whose destination is an ElevenLabs agent.
 
-The base ``connect.number`` model dispatches inbound calls by ``destination``
+The base ``connect.twilio.number`` model dispatches inbound calls by ``destination``
 (User / CallFlow / TwiML / SIP Trunk). This extension re-adds the
 ``elevenlabs_agent`` destination so a phone number can route straight to an
 agent, rendered as TwiML that dials ElevenLabs' SIP ingress
@@ -34,8 +34,10 @@ class ElevenlabsNumber(models.Model):
             vals = dict(vals, elevenlabs_agent=False)
         return super().write(vals)
 
-    def render(self, request={}, params={}):
+    def render(self, request=None, params=None):
         self.ensure_one()
+        request = request or {}
+        params = params or {}
         if self.destination == 'elevenlabs_agent' and self.elevenlabs_agent:
             return self.elevenlabs_agent.render(request)
         return super().render(request=request, params=params)
