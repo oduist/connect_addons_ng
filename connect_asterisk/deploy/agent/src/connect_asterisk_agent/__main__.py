@@ -174,6 +174,7 @@ async def run(settings: AgentSettings) -> None:
     ]
     if settings.managed_pbx:
         from .pbx import voicemail_worker
+        tasks.append(asyncio.create_task(handler.logs.run(odoo), name="pbx-logs"))
         tasks.append(asyncio.create_task(voicemail_worker(odoo), name="voicemail"))
     if recordings is not None:
         tasks.append(asyncio.create_task(

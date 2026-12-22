@@ -297,3 +297,60 @@ class TestEventsWebhook(HttpCase):
         self.assertFalse(Channel._asterisk_get('uid-rollback'))
         self.assertEqual(self._post_events(events).status_code, 200)
         self.assertEqual(Channel._asterisk_get('uid-rollback').status, 'in-progress')
+
+    def test_managed_trace_is_idempotent_and_private(self):
+        from datetime import timedelta
+        from odoo import fields
+        from odoo.exceptions import AccessError
+        from odoo.tests import new_test_user
+
+        settings = self.env['connect.settings']
+        settings.set_param('asterisk_managed', True)
+        now = time.time()
+        base = dict(Uniqueid='trace-001', Linkedid='trace-001', Channel='PJSIP/provider-3-00000001',
+                    EventTime=now, CallerIDNum='+15550001212', Exten='101')
+        sample = 'lp=3;rxcount=97;txcount=95;rlp=1;rxjitter=0.005;txjitter=0.008;rtt=0.220'
+        events = [
+            dict(base, Event='Newchannel', ChannelStateDesc='Ring'),
+            dict(base, Event='Newexten', Context='in-3', Priority='4', Application='Dial',
+                 AppData='SECRET'),
+            dict(base, Event='VarSet', Variable='PBX_LOGID', Value='[C-00000001]'),
+            dict(base, Event='VarSet', Variable='PBX_SIPID', Value='a' * 32),
+            dict(base, Event='VarSet', Variable='PBX_DEST', Value='user-101'),
+            dict(base, Event='VarSet', Variable='RTPAUDIOQOS', Value=sample),
+            dict(base, Event='AsteriskLog', Level='NOTICE', Source='app_dial.c',
+                 LogID='00000001', Category='Channel unavailable'),
+            dict(base, Event='Hangup', Cause='16', **{'Cause-txt': 'Normal Clearing'}),
+            dict(base, Event='ContactStatus', AOR='201', ContactStatus='Removed'),
+        ]
+        for _ in range(2):
+            self.assertEqual(self._post_events(events).status_code, 200)
+        trace = self.env['connect.asterisk.trace']
+        channel = self.env['connect.channel']._asterisk_get('trace-001')
+        rows = trace.search(channel.call.action_pbx_trace()['domain'])
+        self.assertEqual(len(rows), 8)
+        self.assertTrue(channel.call.asterisk_has_trace)
+        self.assertTrue(all(r.channel_id == channel for r in rows))
+        self.assertNotIn('SECRET', str(rows.mapped('detail')))
+        media = rows.filtered(lambda r: r.kind == 'media')
+        self.assertEqual(media.peer, 'provider-3')
+        self.assertEqual(media.loss_pct, 3.0)
+        self.assertEqual(media.rtt_ms, 220.0)
+        self.assertEqual(media.rx_jitter, 5)
+        self.assertEqual(rows.filtered(lambda r: r.kind == 'hangup').cause, 16)
+        employee = new_test_user(self.env, login='trace-staff', groups='base.group_user,connect.group_user')
+        with self.assertRaises(AccessError):
+            channel.call.with_user(employee).action_pbx_trace()
+        with self.assertRaises(AccessError):
+            trace.with_user(employee).search_read([], ['detail'])
+        rows.write({'observed_at': fields.Datetime.now() - timedelta(days=8)})
+        trace._expire_traces()
+        self.assertEqual(rows.exists(), media)
+        self.assertTrue(channel.call.exists())
+
+    def test_external_events_do_not_enable_diagnostics(self):
+        self.env['connect.settings'].set_param('asterisk_managed', False)
+        events = [dict(Event='ContactStatus', AOR='external', ContactStatus='Removed', EventTime=time.time()),
+                  dict(Event='Newexten', Uniqueid='test', Application='Dial', Priority='1', Context='pbx')]
+        self.assertEqual(self._post_events(events).json()['processed'], 0)
+        self.assertFalse(self.env['connect.asterisk.health'].search([('peer', '=', 'external')]))

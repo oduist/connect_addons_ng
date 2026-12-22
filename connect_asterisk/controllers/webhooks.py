@@ -106,11 +106,21 @@ class AsteriskWebhooksController(http.Controller):
                         request.env['connect.asterisk.health'].sudo()._contact(event)
                         processed += 1
                         continue
+                    if managed and event.get('Event') in ('Newexten', 'AsteriskLog'):
+                        processed += 1
+                        continue
                     handler = EVENT_HANDLERS.get(event.get('Event'))
                     if not handler:
                         continue
                     getattr(Channel, handler)(event)
                     processed += 1
+                if managed:
+                    # An optional diagnostic failure must not block the durable call queue.
+                    try:
+                        with request.env.cr.savepoint():
+                            request.env['connect.asterisk.trace'].sudo()._ingest(payload)
+                    except Exception:
+                        logger.exception('Could not retain PBX diagnostics')
         except Exception:
             logger.exception('AMI batch rolled back')
             return self._json({'error': 'processing_failed'}, status=500)

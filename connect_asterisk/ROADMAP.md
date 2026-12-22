@@ -37,7 +37,7 @@ is a feature reference only. Keep the implementation independent.
 
 ## 2.4.0 • Diagnostics (P0)
 
-- [ ] Track provider registration, latency and call quality over time.
+- [x] Track provider registration, latency and call quality over time.
   Alert on loss and recovery. Keep per-device registration history.
 - [ ] Open filtered Asterisk logs, linked channels, dialplan decisions,
   SIP messages and hangup causes from a call. Limit access and retention.

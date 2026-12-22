@@ -38,3 +38,31 @@ and Asterisk logs show logical file sizes refreshed about once a minute.
 A bounded scan can undercount large or changing directories. In that case
 Odoo marks the scan partial. Other files on the same filesystem can also
 consume space. Check backups and recording upload before removing files.
+
+## Inspect a call
+
+Open an Asterisk call in **Calls** and select **PBX Diagnostics**. Each
+line belongs to one channel. Group by **Channel** to distinguish the
+caller, queue members and outbound provider. Use **Dialplan and routes**
+to follow the selected destination, queue outcome and Dial result.
+**Hangup** shows the cause reported by Asterisk. A cause of zero means
+Asterisk did not supply a more specific cause.
+
+**Asterisk log** contains the severity, source component, call tag and
+known error category for matched notices, warnings and errors. It excludes
+free-form log messages and application arguments. Log tags can repeat after
+a restart. Use the channel and timestamp when correlating events. Log lookup
+is best effort for unusually busy servers or calls longer than six hours.
+After updating from an older image, restore the active publication from
+**Configuration History** to regenerate the dialplan with correlation tags.
+This keeps any unpublished edits out of the running configuration.
+
+**Diagnostics → Call Quality** shows each media leg when Asterisk supplies
+RTP statistics. Inspect packet counts, inbound loss, loss reported by the
+other end, jitter and RTCP round-trip time in milliseconds. Use **Provider
+legs** and search for the provider's source from **PBX Health** to examine
+one trunk over time. Short calls can finish before an RTCP measurement.
+Use **RTCP measured** to omit them from averages. The loss percentage is
+the local loss count divided by packets received plus lost. It does not
+estimate speech quality. Technical details expire after seven days and
+media statistics after 30 days. Call history and recordings are separate.

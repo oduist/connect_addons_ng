@@ -19,6 +19,7 @@
         'views/pbx_views.xml',
         'views/firewall.xml',
         'views/diagnostics.xml',
+        'views/trace.xml',
     ],
     'assets': {
         'web.assets_backend': [

@@ -472,3 +472,20 @@ the service for ingestion. Keep transition records and five-minute disk
 and provider samples for 30 days plus the last reading. Notify active
 internal administrators via their partner bus on provider loss, a stale
 agent (three minutes), low storage and recovery. No phone popups.
+
+### Managed call traces
+
+A generated Gosub on callers and a pre-dial hook on Dial and Queue members
+obtain the Asterisk call tag and, for PJSIP, the dialog ID. The managed agent
+hashes the SIP identifier before spooling. It projects Newexten to application,
+context and priority, and accepts only known RTPAUDIOQOS counters, DIALSTATUS
+and PBX markers. A small reader correlates Asterisk notices, warnings and
+errors with a bounded in-memory tag index and sends only component, severity
+and fixed categories. Never forward arbitrary log lines or dialplan arguments.
+
+The event controller projects managed batches into `connect.asterisk.trace`
+after ledger processing, matching known Asterisk channel SIDs and deduplicating
+replay. A diagnostic error must not roll back a call. Keep details seven days
+and RTP measurements 30 days. Only Connect Admin can read the model, access
+`connect.call.action_pbx_trace` and open Call Quality. An external sidecar
+keeps its existing event selection. No changes to the common ledger schema.

@@ -64,3 +64,35 @@ def test_disk_accounting_skips_symlinks_and_bounds_scan(tmp_path):
     assert usage.sample() == dict(config=2, events=4, recordings=3, voicemail=3, logs=3, partial=False)
     assert not usage.sample(limit=1)['partial']
     assert DiskUsage(home, tmp_path).sample(limit=1)['partial']
+
+
+def test_private_call_log_reduction(tmp_path):
+    from connect_asterisk_agent.trace import CallLogs
+    path = tmp_path / 'oduist'
+    logs = CallLogs(path)
+    logs.link({'Value': '[C-00000001]', 'Uniqueid': '123.0'})
+    path.write_text('[Dec 22 19:01:02] NOTICE[166][C-00000001] app_dial.c: Unable to create channel SECRET\n'
+                    '[Dec 22 19:01:02] ERROR[166][C-00000002] app_dial.c: other call\n')
+    rows = logs.read()
+    assert len(rows) == 1 and rows[0]['Source'] == 'app_dial.c'
+    assert rows[0]['Category'] == 'Channel unavailable'
+    assert 'SECRET' not in str(rows)
+    assert logs.read() == []
+
+
+def test_trace_never_forwards_freeform_data():
+    from connect_asterisk_agent.call_state import CallState
+    client = MagicMock()
+    handler = AMIHandler(client, CallState(), None, managed=True)
+    channel = dict(Uniqueid='abc', Linkedid='abc', Channel='PJSIP/101-00000001')
+    handler.handle(dict(channel, Event='Newexten', Application='Dial', Context='pbx',
+                        AppData='SECRET', Priority='3', Extension='SECRET'))
+    for key, text in [('PBX_SIPID', 'SECRET'), ('PBX_LOGID', '[C-0000000a]'),
+                      ('RTPAUDIOQOS', 'lp=0;rxjitter=0.25;SECRET=anything;rxcount=9;rtt=nan'),
+                      ('OTHER_VAR', 'SECRET')]:
+        handler.handle(dict(channel, Event='VarSet', Variable=key, Value=text))
+    data = [c.args[0] for c in client.enqueue_event.call_args_list]
+    assert len(data) == 4 and 'SECRET' not in str(data)
+    assert data[0]['Application'] == 'Dial'
+    assert len(data[1]['Value']) == 32
+    assert data[-1]['Value'] == 'lp=0;rxjitter=0.25;rxcount=9'

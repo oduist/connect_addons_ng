@@ -16,6 +16,7 @@ from .call_state import CallState
 from .constants import DEFAULT_EVENTS, FORWARDED_FIELDS, event_passes
 from .odoo_client import OdooClient
 from .recordings import RecordingUploader
+from .trace import CallLogs, VARIABLES, technical_event
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ class AMIHandler:
         self.managed = managed
         if managed:
             self.allowed.add("NewCallerid")
+            self.logs = CallLogs()
         self.forwarded_count = 0
         self.dropped_count = 0
 
@@ -58,7 +60,17 @@ class AMIHandler:
                                          "EventTime": time.time()})
                 self.forwarded_count += 1
             return
-        if self.trace:
+        if self.managed and (name == "Newexten" or
+                             (name == "VarSet" and event.get("Variable") in VARIABLES)):
+            normalized = self.call_state.normalize_local(event)
+            detail = technical_event(normalized) if normalized else None
+            if detail and detail.get("Uniqueid"):
+                if detail.get("Variable") == "PBX_LOGID":
+                    self.logs.link(detail)
+                self.odoo.enqueue_event(detail)
+                self.forwarded_count += 1
+            return
+        if self.trace and not self.managed:
             logger.debug("AMI recv: %s", event)
         if name not in self.allowed or not event_passes(event, managed=self.managed):
             self.dropped_count += 1

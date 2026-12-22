@@ -190,14 +190,14 @@ def destination(d, users):
     n = d.number
     body = [f'Set(PBX_DEST={d.kind}-{n})']
     if d.kind == 'user':
-        body += [f'Dial({users[n]},{d.timeout},t' + '${PBX_TRANSFER})']
+        body += [f'Dial({users[n]},{d.timeout},tb(pbx-trace^s^1)' + '${PBX_TRANSFER})']
         for status, target in [('BUSY', d.busy), ('CHANUNAVAIL', d.unavailable)]:
             if target:
                 body.append('ExecIf($["${DIALSTATUS}"="' + status + '"]?' + jump(target) + ')')
         body += ['GotoIf($["${DIALSTATUS}"="ANSWER"]?done)']
     elif d.kind == 'queue':
         body += ['Answer()', f'Set(PBX_QUEUE={n})',
-                 f'Queue(q{n},{"t" if d.music or d.announce else "tr"},,,{d.timeout})',
+                 f'Queue(q{n},{"t" if d.music or d.announce else "tr"}b(pbx-trace^s^1),,,{d.timeout})',
                  'Set(PBX_QUEUE_RESULT=${QUEUESTATUS})']
         if d.unavailable:
             body += ['ExecIf($["${QUEUESTATUS}"="JOINEMPTY" | "${QUEUESTATUS}"="LEAVEEMPTY"]?'
@@ -242,9 +242,9 @@ def routes(s, start):
                   'same => n,Set(CALLERID(name)=)', 'same => n,GotoIf($["${DEST}"=""]?blocked)']
         if r.caller:
             lines.append(f'same => n,Set(CALLERID(num)={r.caller})')
-        lines.append('same => n,Dial(PJSIP/${DEST}@provider-' + str(r.trunk) + ',60,T)')
+        lines.append('same => n,Dial(PJSIP/${DEST}@provider-' + str(r.trunk) + ',60,Tb(pbx-trace^s^1))')
         if r.backup:
-            lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,T))')
+            lines.append('same => n,ExecIf($["${DIALSTATUS}"="CHANUNAVAIL" | "${DIALSTATUS}"="CONGESTION"]?Dial(PJSIP/${DEST}@provider-' + str(r.backup) + ',60,Tb(pbx-trace^s^1)))')
         lines += ['same => n,Hangup()', f'same => n(next{i}),NoOp()']
     lines += ['same => n(blocked),Hangup(21)']
     for t in s.trunks:
@@ -269,8 +269,13 @@ def generate(s, directory):
              for d in s.destinations if d.kind == 'user'}
     start = ('MixMonitor(/var/spool/asterisk/monitor/${UNIQUEID}.wav,b)'
              if s.record else 'NoOp(Oduist PBX)')
-    lines = ['[from-internal]', 'exten => *8,1,Pickup()',
-             'exten => *43,1,Answer()', 'same => n,Echo()']
+    trace = 'Gosub(pbx-trace,s,1)'
+    start = trace + '\nsame => n,' + start
+    lines = ['[pbx-trace]', 'exten => s,1,Set(PBX_LOGID=${CHANNEL(callid)})',
+             'same => n,GotoIf($["${CHANNEL(channeltype)}"!="PJSIP"]?done)',
+             'same => n,Set(PBX_SIPID=${CHANNEL(pjsip,call-id)})', 'same => n(done),Return()',
+             '[from-internal]', 'exten => *8,1,' + trace, 'same => n,Pickup()',
+             'exten => *43,1,' + trace, 'same => n,Answer()', 'same => n,Echo()']
     # Exact entries take precedence over the outbound wildcard in this context.
     lines += [f'exten => {n},1,Goto(parkedcalls,{n},1)' for n in range(7000, 7021)]
     for d in s.destinations:
