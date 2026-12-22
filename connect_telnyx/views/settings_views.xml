@@ -33,6 +33,9 @@
                                     <field name="telnyx_allow_ports" readonly="telnyx_installation_state != 'ready' or not telnyx_allow_orders"/>
                                     <button colspan="2" name="action_telnyx_review_sync" type="object"
                                             string="Review and sync account" class="btn btn-primary"/>
+                                    <button colspan="2" name="action_change_telnyx_account" type="object"
+                                            string="Change Telnyx Account" class="btn btn-secondary"
+                                            groups="connect.group_admin" invisible="telnyx_installation_state == 'disabled'"/>
                                     <separator string="Number orders" colspan="2"/>
                                     <field name="telnyx_order_webhook" widget="CopyClipboardChar"
                                            invisible="telnyx_installation_state != 'ready'"/>

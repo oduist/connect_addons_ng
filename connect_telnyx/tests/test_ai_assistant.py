@@ -24,6 +24,9 @@ class TelnyxAssistantCommon(TelnyxTestCommon):
             'telnyx_ai_summary_insight_id', 'insight-test')
         cls.env['connect.settings'].sudo().set_param(
             'telnyx_ai_summary_group_id', 'group-test')
+        cls.number_app = cls.env['connect.telnyx.number'].get_number_app()
+        cls.number_app.with_context(skip_telnyx_sync=True).write(
+            {'sid': 'number-app-test'})
         cls.Assistant = cls.env['connect.telnyx.ai_assistant'].with_context(
             skip_telnyx_ai_sync=True)
         cls.assistant = cls.Assistant.create({
@@ -35,6 +38,46 @@ class TelnyxAssistantCommon(TelnyxTestCommon):
 
 @tagged('at_install', '-post_install')
 class TestTelnyxAIAssistant(TelnyxAssistantCommon):
+
+    def test_create_and_update_reuse_number_app_on_single_profile_account(self):
+        self.assistant.sid = False
+        paths = []
+
+        def api_response(_settings, method, path, payload):
+            self.assertEqual(method, 'POST')
+            paths.append(path)
+            app_id = payload['telephony_settings'].get('default_texml_app_id')
+            if app_id != self.number_app.sid:
+                raise ValidationError(
+                    'HTTP 403: 10039 Account Level Limit Reached')
+            return {'data': {'id': 'new-assistant'}}
+
+        with patch.object(Settings, '_telnyx_api_request', autospec=True,
+                          side_effect=api_response):
+            self.assistant.action_push_to_telnyx()
+            self.assistant.action_push_to_telnyx()
+        self.assertEqual(paths, ['ai/assistants', 'ai/assistants/new-assistant'])
+
+    def test_sync_restores_number_app_without_phone_numbers(self):
+        self.number_app.unlink()
+        numbers = self.env['connect.telnyx.number']
+        self.assertFalse(numbers.get_number_app(create_if_missing=False))
+        client = MagicMock()
+        client.texml_applications.create.return_value.data.id = 'restored-app'
+        with patch.object(type(self.env['connect.settings']), 'get_telnyx_client', return_value=client), \
+                patch.object(type(self.env['connect.settings']), '_ensure_telnyx_outbound_voice_profile',
+                             return_value='existing-profile'):
+            self.env['connect.telnyx.texml'].sync()
+        self.assertEqual(numbers.get_number_app(create_if_missing=False).sid, 'restored-app')
+        client.phone_numbers.list.assert_not_called()
+
+    def test_missing_number_app_id_stops_publish_before_remote_writes(self):
+        self.number_app.with_context(skip_telnyx_sync=True).write({'sid': False})
+        self.assistant.sid = False
+        with patch.object(Settings, '_telnyx_api_request') as request:
+            with self.assertRaisesRegex(ValidationError, 'Number Calls'):
+                self.assistant.action_push_to_telnyx()
+        request.assert_not_called()
 
     def test_remote_payload_has_safe_defaults_and_tools(self):
         payload = self.assistant._remote_payload()
@@ -205,6 +248,7 @@ class TestTelnyxAIAssistant(TelnyxAssistantCommon):
 
         def api_response(_settings, method, path, **kwargs):
             payload = kwargs.get('payload') or {}
+            self.assertEqual(payload['telephony_settings']['default_texml_app_id'], self.number_app.sid)
             voice = (payload.get('voice_settings') or {}).get('voice')
             voices.append(voice)
             if voice != DEFAULT_VOICE:
