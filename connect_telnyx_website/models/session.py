@@ -268,6 +268,31 @@ class GuestSession(models.Model):
         return guest.number_id.with_env(calls.env).render(request=params)
 
     @api.model
+    def _route_callback(self, request):
+        """Validate the carrier's original leg before restoring the graph's inbound identity."""
+        calls = self.env['connect.call']
+        sid = request.get('CallSid')
+        if not sid:
+            return request
+        call = calls._telnyx_call_for_sid(sid)
+        if not call.telnyx_website_visitor:
+            return request
+        account = self.env['connect.settings'].sudo().get_param('telnyx_account_sid')
+        if (not calls._telnyx_signed_event() or not account or request.get('AccountSid') != account
+                or call.telnyx_call_sid != sid or request.get('ParentCallSid')
+                or request.get('DialCallSid') or request.get('Direction', 'outbound-api') != 'outbound-api'
+                or request.get('Caller', request.get('From')) != request.get('From')
+                or request.get('Called', request.get('To')) != request.get('To')):
+            return None
+        guest = self.sudo().search([('sid', '=', sid), ('started', '=', True)], limit=2)
+        if (len(guest) != 1 or not guest.routed or guest.call_id != call or guest.website_id != call.telnyx_website_id
+                or guest.company_id != call._telnyx_route_company() or guest.phone != call.called
+                or request.get('From') != guest.phone
+                or (request.get('To') or '').split('?')[0] != f'sip:{guest.sip_username}@sip.telnyx.com'):
+            return None
+        return self._inbound(request, guest.phone)
+
+    @api.model
     def _inbound(self, params, phone):
         return dict(params, Direction='inbound', Caller=VISITOR, From=VISITOR, CallerId=VISITOR,
                     Called=phone, To=phone)

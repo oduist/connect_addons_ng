@@ -143,6 +143,11 @@ msgid "Cancel"
 msgstr "Отмена"
 
 #. module: connect_telnyx_website
+#: model:ir.model,name:connect_telnyx_website.model_connect_channel
+msgid "Channel"
+msgstr "Канал"
+
+#. module: connect_telnyx_website
 #. odoo-javascript
 #: code:addons/connect_telnyx_website/static/src/widget/call_widget.js:0
 msgid "Check microphone access, then try again or call by phone."
@@ -243,6 +248,7 @@ msgstr "По телефону"
 
 #. module: connect_telnyx_website
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_call__display_name
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_channel__display_name
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_settings__display_name
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_callflow__display_name
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_number__display_name
@@ -277,6 +283,7 @@ msgstr "Гостевое подключение проверено. Выбери
 
 #. module: connect_telnyx_website
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_call__id
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_channel__id
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_settings__id
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_callflow__id
 #: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_telnyx_number__id
@@ -520,6 +527,11 @@ msgstr "Звонки с сайта"
 #: model_terms:ir.ui.view,arch_db:connect_telnyx_website.website_call_appearance
 msgid "Website name"
 msgstr "Название сайта"
+
+#. module: connect_telnyx_website
+#: model:ir.model.fields,field_description:connect_telnyx_website.field_connect_call__telnyx_website_visitor
+msgid "Website visitor"
+msgstr "Посетитель сайта"
 
 #. module: connect_telnyx_website
 #. odoo-javascript

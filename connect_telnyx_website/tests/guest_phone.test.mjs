@@ -101,6 +101,38 @@ test("an early inbound call waits for exactly one server invitation", async (t) 
     assert.equal(track.stop.mock.callCount(), 1);
 });
 
+test("hangup before invite confirmation releases audio as soon as the nonce matches", async (t) => {
+    const { phone, listeners, call, phases, track, client } = fixture(t);
+    await phone.start(async () => {});
+    const request = listeners["telnyx.ready"]();
+    const guest = call("unique");
+    phone.onCall(guest);
+    guest.state = "hangup";
+    guest.causeCode = 17;
+    guest.options = {};
+    phone.onCall(guest);
+    await request;
+    assert.equal(phases.at(-1), "busy");
+    assert.equal(guest.answer.mock.callCount(), 0);
+    assert.equal(track.stop.mock.callCount(), 1);
+    assert.equal(client.disconnect.mock.callCount(), 1);
+});
+
+test("an early unrelated hangup cannot terminate the confirmed invitation", async (t) => {
+    const { phone, listeners, call, track } = fixture(t);
+    await phone.start(async () => {});
+    const request = listeners["telnyx.ready"]();
+    const other = call("wrong");
+    phone.onCall(other);
+    other.state = "destroy";
+    phone.onCall(other);
+    await request;
+    const guest = call("unique");
+    phone.onCall(guest);
+    assert.equal(guest.answer.mock.callCount(), 1);
+    assert.equal(track.stop.mock.callCount(), 0);
+});
+
 test("unrelated and ambiguous inbound calls are never answered", async (t) => {
     const { phone, listeners, call } = fixture(t);
     await phone.start(async () => {});

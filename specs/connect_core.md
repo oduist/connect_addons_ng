@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.6.1
+- **Version:** 19.0.4.6.3
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -170,7 +170,8 @@ Order: `id desc`
 | `create_partner_button()` | UI: create partner from call number |
 | `transfer_button()` | Legacy wizard, hidden from call history. Transfers run in the provider phone. |
 | `redial()` | Re-initiate call (calls originate on settings) |
-| `get_widget_calls()` | Return data for phone widget |
+| `get_widget_calls()` | Return phone widget data including `has_contact_number`, which controls redial, Favorites and contact defaults. |
+| `_get_contact_number()` | Return the caller for incoming calls and the called party otherwise. Providers can return False for a display-only identity to skip partner and document phone matching and defaults. |
 | `get_widget_fields()` | Return field list for phone widget |
 | `_match_call_records()` | Resolve bridge links before posting, including a terminal first event. A successful child leg takes precedence over canceled siblings. |
 | `process_call_event(channel, error_data=None)` | Called by provider modules after `process_channel_event()`: creates the call from the first leg (direction, numbers, users, call type) or attaches secondary legs to the parent's call, updates status/duration/users as events arrive, records optional error data. Use the root leg for duration even if a child arrived first. A disconnected bridge stays closed when late child progress arrives. |

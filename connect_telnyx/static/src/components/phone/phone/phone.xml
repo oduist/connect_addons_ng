@@ -330,8 +330,8 @@
                         </div>
                     </t>
                     <t t-if="state.phone_status === status.accepted" t-call="connect_telnyx.capture"/>
-                    <button t-if="state.callerId.phoneNumber and !state.otherLine and !state.showSecondDial"
-                            class="btn btn-link btn-sm" t-on-click="() => this._showNumberCard(state.callerId.phoneNumber)">
+                    <button t-if="callerContactNumber and !state.otherLine and !state.showSecondDial"
+                            class="btn btn-link btn-sm" t-on-click="() => this._showNumberCard(this.callerContactNumber)">
                         <i class="fa fa-info-circle me-1"/>Number details
                     </button>
                     <div t-if="state.xTransferPartner" class="o_partner_link" t-on-click="() => this._openPartner(state.xTransferPartner.partnerId)">

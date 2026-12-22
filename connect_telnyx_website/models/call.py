@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
-from .session import VISITOR
+from .session import HANGUP, VISITOR
 
 
 class Call(models.Model):
@@ -12,6 +12,7 @@ class Call(models.Model):
 
     telnyx_website_id = fields.Many2one(
         'website', string='Website', readonly=True, copy=False, ondelete='set null', index=True)
+    telnyx_website_visitor = fields.Boolean('Website visitor', compute='_compute_website_visitor')
 
     @api.model
     def _telnyx_scoped_partner(self, party, company):
@@ -19,13 +20,24 @@ class Call(models.Model):
             return self.env['res.partner']
         return super()._telnyx_scoped_partner(party, company)
 
-    def create_partner_button(self):
-        if self.telnyx_website_id and not self.partner:
-            return {
-                'type': 'ir.actions.act_window', 'res_model': 'res.partner', 'view_mode': 'form',
-                'context': {'connect_call_id': self.id},
-            }
-        return super().create_partner_button()
+    @api.depends('telnyx_website_id', 'telnyx_logged', 'direction', 'caller')
+    def _compute_website_visitor(self):
+        # The website link is cleared when an administrator deletes the site.
+        for call in self:
+            call.telnyx_website_visitor = bool(call.telnyx_website_id or (
+                call.telnyx_logged and call.direction == 'incoming' and call.caller == VISITOR))
+
+    def _get_contact_number(self):
+        if self.telnyx_website_visitor:
+            return False
+        return super()._get_contact_number()
+
+    @api.model
+    def _flow_step(self, token, request):
+        params = self.env['connect.telnyx.website.session']._route_callback(request)
+        if params is None:
+            return HANGUP
+        return super()._flow_step(token, params)
 
     def _website_dial(self, content):
         """Present the DID on SIP and the non-dialable visitor label on the web phone."""
@@ -46,9 +58,20 @@ class Call(models.Model):
         return ET.tostring(root, encoding='unicode')
 
     def redial(self):
-        if self.telnyx_website_id:
+        if self.telnyx_website_visitor:
             raise UserError(self.env._('A browser visitor has no return phone number.'))
         return super().redial()
+
+
+class Channel(models.Model):
+    _inherit = 'connect.channel'
+
+    def _replace_leg(self, leg, response):
+        # Blind transfers update the parent via REST, outside the webhook controller.
+        call = leg.call
+        if call.telnyx_website_visitor and call.telnyx_call_sid == leg.sid and '<Sip' in str(response):
+            response = call._website_dial(response)
+        return super()._replace_leg(leg, response)
 
 
 class User(models.Model):
@@ -68,12 +91,7 @@ class Callflow(models.Model):
     @api.model
     @api.private
     def gather_action(self, flow_id, request):
-        # Gather callbacks contain the transport From/To again. Resolve the
-        # site from the signed root before an IVR branch looks up the caller.
-        calls = self.env['connect.call']
-        if calls._telnyx_signed_event():
-            sid = request.get('CallSid')
-            call = calls._telnyx_call_for_sid(sid)
-            if call.telnyx_website_id and call.telnyx_call_sid == sid:
-                request = self.env['connect.telnyx.website.session']._inbound(request, call.called)
-        return super().gather_action(flow_id, request)
+        params = self.env['connect.telnyx.website.session']._route_callback(request)
+        if params is None:
+            return HANGUP
+        return super().gather_action(flow_id, params)

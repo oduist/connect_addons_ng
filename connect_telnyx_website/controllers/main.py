@@ -51,7 +51,7 @@ class WebsiteWebhooks(ConnectTelnyxController):
         if '<Dial' in str(content):
             sid = request.httprequest.form.get('CallSid')
             call = request.env['connect.call'].sudo()._telnyx_call_for_sid(sid)
-            if call.telnyx_website_id and call.telnyx_call_sid == sid:
+            if call.telnyx_website_visitor and call.telnyx_call_sid == sid:
                 content = call._website_dial(content)
         return super()._texml_response(content)
 

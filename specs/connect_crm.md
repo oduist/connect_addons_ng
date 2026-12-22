@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect CRM
 - **Technical:** `connect_crm`
-- **Version:** 19.0.1.0.5
+- **Version:** 19.0.1.0.7
 - **Depends:** `connect`, `crm`, `utm`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -75,6 +75,10 @@ conflict and can leave one line unfinished.
 | `unlink_crm_lead()` | UI action: unlink the lead from this call |
 | `get_widget_fields()` | Override: adds `'lead'` to widget field list |
 | `_get_registration_targets()` | Adds the linked lead to the core registration targets, so the call log and, with **Register Summary**, the summary reach it and its contact once — no separate `summary` constrains (ADR-065) |
+
+Use `_get_contact_number()` for automatic and manual lead matching and
+phone defaults. A missing number leaves the phone blank. The caller label
+can still name a new lead and the dialed number still determines its source.
 
 **Semantic note on auto-create timing:**
 The old module hooked `on_call_status()` which fired on every status change. The new

@@ -46,6 +46,18 @@ class TestTicketRouting(TransactionCase):
             'caller': '+12025550038', 'called': '+12025550039', 'status': 'no-answer',
             'direction': direction, 'routing_company_id': self.office.id})
 
+    def test_display_only_caller_does_not_match_or_fill_a_phone(self):
+        call = self._call()
+        call.caller = 'Anonymous caller'
+        with patch.object(type(call), '_get_contact_number', return_value=False), \
+                patch.object(type(self.env['helpdesk.ticket']), 'get_ticket_by_number') as lookup:
+            call._match_call_records()
+            self.assertNotIn('default_partner_phone', call.create_ticket_button()['context'])
+            lookup.assert_not_called()
+            self.assertTrue(call._auto_create_ticket())
+        self.assertEqual(call.ticket.name, call.caller)
+        self.assertFalse(call.ticket.partner_phone)
+
     def test_scoped_ticket_uses_local_team_and_assignee(self):
         for direction in ('incoming', 'outgoing'):
             call = self._call(direction)

@@ -92,6 +92,10 @@ new destination after confirmation.
 
 Navigate to **Connect > Calls > Calls** to view all calls.
 
+Some callers have a display name only. In the phone widget, selecting
+such an entry opens its details. Redial and Favorites require a number.
+When creating a contact, enter a return number if the caller provided one.
+
 Each call record shows:
 
 | Field | Description |

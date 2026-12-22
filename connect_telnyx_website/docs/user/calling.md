@@ -24,4 +24,7 @@ company uses a voice menu, wait for the prompt before entering a digit.
 Answer through your usual Telnyx phone. Connect identifies the caller as
 **Website visitor**. In **Connect → Calls**, open the call to see the website,
 number, outcome and duration. You can also show the optional **Website** column.
-Ask the visitor for a return number if you need to call them back.
+If you transfer the call to a colleague, their phone also shows **Website
+visitor**. Each visitor is anonymous. A new contact, lead or ticket starts
+with an empty phone field. Ask the visitor for a return number if you need
+to call them back.

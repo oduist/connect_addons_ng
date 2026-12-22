@@ -6,10 +6,11 @@
         <field name="inherit_id" ref="connect.view_connect_call_form"/>
         <field name="arch" type="xml">
             <field name="caller" position="attributes">
-                <attribute name="invisible" add="telnyx_website_id" separator=" or "/>
+                <attribute name="invisible" add="telnyx_website_visitor" separator=" or "/>
             </field>
             <field name="caller" position="after">
-                <field name="caller" id="website_caller" invisible="not telnyx_website_id"/>
+                <field name="telnyx_website_visitor" invisible="1"/>
+                <field name="caller" id="website_caller" invisible="not telnyx_website_visitor"/>
                 <field name="telnyx_website_id" invisible="not telnyx_website_id" options="{'no_open': True}"/>
             </field>
         </field>

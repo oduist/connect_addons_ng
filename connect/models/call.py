@@ -132,6 +132,11 @@ class Call(models.Model):
         """Let bridges link existing records even on a terminal first event."""
         self.ensure_one()
 
+    def _get_contact_number(self):
+        """Return the external party's number, or False for a display-only identity."""
+        self.ensure_one()
+        return self.caller if self.direction == 'incoming' else self.called
+
     def _routed_business_model(self, model):
         """Scope optional business bridges even when a webhook runs as sudo."""
         self.ensure_one()
@@ -520,13 +525,12 @@ class Call(models.Model):
 
     def create_partner_button(self):
         self.ensure_one()
-        name_number = self.caller if self.direction == 'incoming' else self.called
-        context = {
-            'connect_call_id': self.id,
-            'default_phone': name_number,
-        }
-        if not self.partner:
-            partner = self.env['res.partner'].get_partner_by_number(name_number)
+        number = self._get_contact_number()
+        context = {'connect_call_id': self.id}
+        if number:
+            context['default_phone'] = number
+        if number and not self.partner:
+            partner = self.env['res.partner'].get_partner_by_number(number)
             if partner:
                 self.sudo().partner = partner
         return {
@@ -567,6 +571,7 @@ class Call(models.Model):
             read_fields.extend(fields)
         for call in calls:
             call_data = call.read(read_fields)[0]
+            call_data['has_contact_number'] = bool(call._get_contact_number())
             if call.called_users:
                 # Widgets expect a single [id, name] pair for direction and redial.
                 recipient = self.env.user if self.env.user in call.called_users else call.called_users[:1]

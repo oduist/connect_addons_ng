@@ -1,6 +1,6 @@
 import re
 
-from odoo import api, fields, models
+from odoo import Command, api, fields, models
 from odoo.exceptions import ValidationError
 
 from .settings import ADMIN
@@ -12,6 +12,12 @@ class Number(models.Model):
     website_ids = fields.Many2many(
         'website', string='Call from website', groups=ADMIN, copy=False,
         help='Publish this number for browser calls and as a phone link on the selected websites.')
+
+    def write(self, vals):
+        # The lifecycle makes the DID immutable once the provider confirms release.
+        if vals.get('released_at'):
+            vals = dict(vals, website_ids=[Command.clear()])
+        return super().write(vals)
 
     @api.constrains('website_ids', 'routing_company_id')
     def _check_website_route(self):

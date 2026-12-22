@@ -16,6 +16,11 @@ class Settings(models.Model):
         help='Use a separate Telnyx credential connection for website calls. '
              'Enable outbound call parking and leave the outbound voice profile and webhooks empty.')
 
+    def _telnyx_reset_bindings(self):
+        result = super()._telnyx_reset_bindings()
+        self.telnyx_website_connection = False
+        return result
+
     def _website_application_sid(self):
         return (self._telnyx_binding_state() == 'ready'
                 and self.get_param('telnyx_verify_requests')

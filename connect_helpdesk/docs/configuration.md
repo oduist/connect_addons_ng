@@ -50,6 +50,10 @@ Assignee**. The new ticket's name is the partner name, falling back to the
 external number, and the number is stored in `partner_phone` when the caller is
 unknown.
 
+For callers with only a display name, Connect skips phone matching. The
+usual rules can still create a ticket with that name and an empty phone
+field. Ask the caller for a return number if you need one.
+
 !!! info "How the sub-toggles combine"
     The three incoming sub-rules (answered / missed / unknown) are evaluated in
     order and are effectively OR-ed: the ticket is created if **any** enabled

@@ -1,7 +1,7 @@
 /** @odoo-module **/
 "use strict"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
-import {microphoneConstraints, PhoneLines} from "./lines"
+import {contactNumber, microphoneConstraints, PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
 import {finishQuality, networkCheck, showLineQuality, startQuality} from "./network_quality"
 import {briefingKey, captionKey, closeBriefing, showBriefing, showCaptions} from "./briefing"
@@ -1572,11 +1572,15 @@ export class Phone extends Component {
         if (ev.key === "Enter") return this._onClickMakeCall()
     }
 
+    get callerContactNumber() {
+        return contactNumber(this.state.callerId.phoneNumber)
+    }
+
     _createPartner() {
-        const context = {
-            default_phone: this.state.callerId.phoneNumber,
-            call_id: this.call_id,
-            default_name: `Partner ${this.state.callerId.phoneNumber}`
+        const context = {call_id: this.call_id}
+        if (this.callerContactNumber) {
+            context.default_phone = this.callerContactNumber
+            context.default_name = `Partner ${this.callerContactNumber}`
         }
         this.action.doAction({
             context,

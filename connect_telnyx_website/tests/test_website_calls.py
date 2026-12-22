@@ -12,7 +12,9 @@ from odoo import fields, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
+from odoo.addons.connect_telnyx.models.number_order import INTERNAL
 from odoo.addons.connect_telnyx.tests.common import TelnyxTestCommon
+from odoo.addons.connect_telnyx.wizard.account_change import TelnyxAccountChange
 
 from ..models.session import VISITOR
 
@@ -79,6 +81,56 @@ class TestWebsiteCalls(TelnyxTestCommon):
             self.number.routing_company_id = other
         self.number.action_pause_inbound()
         self.assertFalse(self.site._telnyx_route())
+
+    def test_only_confirmed_release_frees_the_site(self):
+        self.number.action_pause_inbound()
+        self.assertIn(self.site, self.number.website_ids)
+        self.number.with_context(telnyx_order_internal=INTERNAL, skip_telnyx_sync=True).write({
+            'active': False, 'released_at': fields.Datetime.now(), 'inbound_paused': True})
+        self.assertFalse(self.number.website_ids)
+        replacement = self.number.copy({
+            'sid': 'replacement-visitor', 'phone_number': self.number.phone_number, 'active': True,
+            'routing_company_id': self.site.company_id.id, 'website_ids': [(4, self.site.id)]})
+        self.assertEqual(self.site._telnyx_route(), replacement)
+
+    def test_account_change_forgets_only_the_local_guest_connection(self):
+        settings = self.settings.search([], limit=1)
+        self.assertEqual(settings.telnyx_website_connection, CONNECTION)
+        with patch.object(TelnyxAccountChange, '_telnyx_reset_bindings') as reset, \
+                patch.object(type(settings), '_telnyx_api_request') as api:
+            settings._telnyx_reset_bindings()
+            reset.assert_called_once()
+            api.assert_not_called()
+        self.assertFalse(self.settings.get_param('telnyx_website_connection'))
+
+    def test_blind_transfer_keeps_visitor_identity_on_the_employee_phone(self):
+        target = self._create_web_phone_user('website_transfer')
+        call = self.env['connect.call'].create({
+            'caller': VISITOR, 'called': self.number.phone_number, 'telnyx_website_id': self.site.id,
+            'telnyx_call_sid': 'v3:visitor-transfer', 'telnyx_logged': True, 'status': 'in-progress',
+            'direction': 'incoming', 'called_users': [(4, self.employee.id)]})
+        operator_call = call.with_user(self.employee)
+        self.assertTrue(operator_call.telnyx_website_visitor)
+        self.assertFalse(operator_call._get_contact_number())
+        call.telnyx_website_id = False
+        self.assertTrue(operator_call.telnyx_website_visitor)
+        parent = self.env['connect.channel'].create({
+            'sid': call.telnyx_call_sid, 'call': call.id, 'caller': call.caller,
+            'called': call.called, 'status': 'in-progress', 'technical_direction': 'inbound'})
+        child = self.env['connect.channel'].create({
+            'sid': 'v3:website-operator', 'call': call.id, 'parent_channel': parent.id,
+            'caller': call.caller, 'status': 'in-progress', 'technical_direction': 'inbound'})
+        with patch.object(type(target), '_telnyx_registration_status', return_value={'registered': True}), \
+                patch.object(type(self.settings), '_telnyx_api_request') as send:
+            child._replace_leg(parent, child._telnyx_transfer_dial(target))
+        dial = ET.fromstring(send.call_args.kwargs['payload']['Texml']).find('Dial')
+        self.assertEqual(dial.get('callerId'), call.called)
+        self.assertEqual(dial.get('fromDisplayName'), VISITOR)
+        self.assertIn('X-From=Website%20visitor', dial.findtext('Sip'))
+
+    def test_ordinary_flow_callbacks_keep_their_payload(self):
+        for request in [{'Digits': '1'}, {'CallSid': 'unrelated', 'From': self.number.phone_number}]:
+            self.assertIs(self.sessions._route_callback(request), request)
 
     def test_guest_sessions_are_admin_only_in_active_companies(self):
         other = self.env['res.company'].create({'name': 'Second administration'})
@@ -264,6 +316,18 @@ class TestWebsiteCallHTTP(HttpCase):
         with self.assertRaises(UserError):
             call.redial()
 
+    def test_visitor_stays_anonymous_when_the_site_link_is_cleared(self):
+        self.hook('voice', self.params)
+        self.env.invalidate_all()
+        call = self.guest.call_id
+        self.assertFalse(call._get_contact_number())
+        call.telnyx_website_id = False
+        self.assertFalse(call._get_contact_number())
+        self.assertNotIn('default_phone', call.create_partner_button()['context'])
+        self.assertFalse(call.get_widget_calls([('id', '=', call.id)])[0]['has_contact_number'])
+        with self.assertRaises(UserError):
+            call.redial()
+
     def test_signed_call_requires_verification_and_live_route(self):
         self.settings.set_param('telnyx_verify_requests', False)
         self.assertIn('Hangup', self.hook('voice', self.params))
@@ -311,6 +375,34 @@ class TestWebsiteCallHTTP(HttpCase):
         self.assertEqual(self.guest._state(), {'state': 'waiting'})
         self.guest.call_id.telnyx_queue_state = 'timeout'
         self.assertEqual(self.guest._state(), {'state': 'no-answer'})
+
+    def test_published_ai_gather_accepts_only_the_signed_guest_origin(self):
+        flow = self.number.callflow
+        graph = [
+            {'id': 'start', 'type': 'start', 'exits': {'next': 'intake'}},
+            {'id': 'intake', 'type': 'ai_gather', 'prompt': 'Order number?', 'retain': True,
+             'answers': [{'name': 'order', 'type': 'string', 'description': 'Order number'}],
+             'exits': {'collected': 'end', 'incomplete': 'end'}},
+            {'id': 'end', 'type': 'hangup', 'exits': {}},
+        ]
+        state = flow.designer_save(graph, {}, flow.designer_revision)
+        flow.designer_publish(state['revision'])
+        self.assertIn('<AIGather', self.hook('voice', self.params))
+        self.env.invalidate_all()
+        call = self.guest.call_id
+        token = call.telnyx_flow_cursor['token']
+        url = f'/telnyx/webhook/flow/{token}'
+        result = base64.b64encode(b'{"status":"valid","result":{"order":"AB01"}}').decode()
+        params = dict(self.params, Status='valid', Base64Result=result)
+        self.hook('', params, signed=False, url=url)
+        for key in ('AccountSid', 'CallSid', 'ParentCallSid', 'From', 'To', 'Caller', 'Called'):
+            self.hook('', dict(params, **{key: 'wrong'}), url=url)
+        self.env.invalidate_all()
+        self.assertFalse(call.telnyx_gather_data)
+        self.assertEqual(call.telnyx_flow_cursor['token'], token)
+        self.hook('', dict(params, Caller=self.phone, Called=GUEST), url=url)
+        self.env.invalidate_all()
+        self.assertEqual(call.telnyx_gather_data, {'intake': {'order': 'AB01'}})
 
     def test_ivr_restores_visitor_for_next_route(self):
         flow = self.number.callflow

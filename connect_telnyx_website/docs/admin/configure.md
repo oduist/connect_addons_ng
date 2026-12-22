@@ -17,9 +17,16 @@ application. Check the existing number's incoming route and working hours.
    ways and inspect the website in the Calls list. Check the closed
    route separately if the number has a working schedule.
 
-To unpublish, remove the site from the number. Paused and released numbers
-also stop accepting new website calls. Keep the guest connection dedicated
-to visitors. Odoo checks that SIP URI calling is unrestricted, outbound
+To unpublish, remove the site from the number. Pausing the number hides the
+button and keeps the assignment. When Telnyx confirms release, Odoo clears
+the assignment so you can publish a replacement number on the same site.
+
+After switching Telnyx accounts, create or verify a guest connection in the
+new account and assign the site to a new number. Odoo clears the old
+connection ID locally and leaves the previous account's resources intact.
+
+Keep the guest connection dedicated to visitors. Odoo checks that SIP URI
+calling is unrestricted, outbound
 calls are parked, and the outbound voice profile and event webhook URLs
 are empty. Telnyx usage charges apply to calls and configured services.
 

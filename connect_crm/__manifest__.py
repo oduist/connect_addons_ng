@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect CRM',
-    'version': '19.0.1.0.6',
+    'version': '19.0.1.0.7',
     'category': 'Phone',
     'summary': 'CRM integration for Oduist Connect',
     'author': 'Oduist',

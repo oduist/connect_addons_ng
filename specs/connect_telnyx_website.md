@@ -9,9 +9,12 @@ creates a dedicated credential connection.
 - `connect.settings.telnyx_website_connection` stores the guest connection ID.
   `action_setup_website_calls` creates or verifies that connection. Each
   session checks the Telnyx binding, guest isolation, parking and webhooks.
+  Switching accounts clears the local connection ID in `_telnyx_reset_bindings`.
 - `connect.telnyx.number.website_ids` publishes a number for selected websites.
   Only Connect Admin can edit this mapping. `website._telnyx_route` checks
   company ownership, ambiguity, number status and pending release.
+  Pausing preserves the website assignment. Confirmed release clears it
+  before the number becomes immutable.
 - Website designers control `telnyx_call_label`, `telnyx_call_team`,
   `telnyx_call_color` and `telnyx_call_position`. The layout and the
   `s_telnyx_call` snippet mount the same Owl component. Edit mode previews
@@ -36,7 +39,8 @@ ten-minute credential and an opaque ticket. `invite` consumes the ticket
 within 90 seconds to originate one call to the guest with an invitation
 nonce. `state` returns public progress for this browser and ticket only.
 The SDK accepts one matching inbound invitation. Page exit, cancellation
-and failures stop local audio and close the connection.
+and failures stop local audio and close the connection. When an invitation
+ends before the HTTP response, only a matching nonce ends the attempt.
 
 Signed TeXML forms arrive on `/telnyx/webhook/website/voice` and
 `/telnyx/webhook/website/status`. Correlate by the server's outbound SID
@@ -44,8 +48,17 @@ and account, serialize competing events and render the existing number
 once. Normalize the parent as incoming with a visitor label, company and
 `connect.call.telnyx_website_id`. Child callbacks use normal Telnyx routes.
 Use the published DID for SIP caller ID and a non-dialable visitor label on
-the web phone. A signed IVR selection restores the original visitor identity
-before routing to the next extension. Progress includes queue transfers
+the web phone, including transfers through `connect.channel._replace_leg`.
+For IVR and published graph callbacks, `_route_callback` verifies the signed
+root, account, guest session, call, site, company, DID, SIP user and aliases
+before restoring the original inbound identity. AI Gather still validates
+the graph token and origin. Progress includes queue transfers
 until an employee answers. A remote hangup releases audio immediately and
 allows a final status lookup for a late busy or no-answer event. Terminal
 status can close the call after unpublishing.
+
+The computed `connect.call.telnyx_website_visitor` marker also identifies
+logged incoming visitor calls after site deletion. It controls the plain
+text caller field, redial and `_get_contact_number()`. No guest session
+access is needed to read the marker. Contacts, leads and tickets skip phone
+matching and phone defaults for these calls.

@@ -3,6 +3,7 @@
 // A page can contain several call blocks. Only the active one owns the microphone.
 let currentPhone;
 const MISSED = ["busy", "no-answer", "failed"];
+const TERMINAL = ["hangup", "destroy", "purge"];
 
 async function post(action, ticket, signal) {
     const body = new URLSearchParams({ csrf_token: window.odoo.csrf_token });
@@ -109,7 +110,16 @@ export class GuestPhone {
             }
             this.nonce = result.invite;
             if (this.pending) {
-                this.onCall(this.pending);
+                const { call, nonce } = this.pending;
+                this.pending = null;
+                // The SDK may already have discarded the invitation headers on hangup.
+                if (TERMINAL.includes(call.state)) {
+                    if (nonce !== this.nonce) {
+                        return;
+                    }
+                    this.call = call;
+                }
+                this.onCall(call);
             }
         } catch {
             this.stop("failed");
@@ -121,16 +131,15 @@ export class GuestPhone {
             const headers = (call.options.customHeaders || []).filter(
                 (header) => header.name?.toLowerCase() === "x-connect-website"
             );
-            if (!this.requested || headers.length !== 1 || (this.pending && this.pending !== call)) {
+            if (!this.requested || headers.length !== 1 || (this.pending && this.pending.call !== call)) {
                 call.hangup();
                 return;
             }
             // The SIP invitation can beat the HTTP response that confirms it.
             if (!this.nonce) {
-                this.pending = call;
+                this.pending = { call, nonce: headers[0].value };
                 return;
             }
-            this.pending = null;
             if (headers[0].value !== this.nonce) {
                 call.hangup();
                 return;
@@ -153,7 +162,7 @@ export class GuestPhone {
             this.update("connected");
             this.checkState();
         }
-        if (["hangup", "destroy", "purge"].includes(call.state)) {
+        if (TERMINAL.includes(call.state)) {
             const reason = call.causeCode === 17 ? "busy" : "no-answer";
             this.stop(this.outcome || (this.connected ? "ended" : reason));
             if (this.connected && !this.answered && !this.outcome) {
@@ -230,8 +239,8 @@ export class GuestPhone {
         if (currentPhone === this) {
             currentPhone = null;
         }
-        const call = this.call || this.pending;
-        if (call && !["hangup", "destroy", "purge"].includes(call.state)) {
+        const call = this.call || this.pending?.call;
+        if (call && !TERMINAL.includes(call.state)) {
             Promise.resolve(call.hangup()).catch(() => {});
         }
         release(this.stream);
