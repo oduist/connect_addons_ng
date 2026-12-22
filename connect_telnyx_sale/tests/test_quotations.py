@@ -32,12 +32,12 @@ class TestEmployeeQuotes(SalesCase, HttpCase):
             'order_line': [(0, 0, {'product_id': self.product.id, 'product_uom_qty': 3})]})
         self.order.state = 'sent'
         self.order.copy({'state': 'sent', 'user_id': self.env.user.id})
-        self.assertFalse(self.tool('list_pending_quotations')['ok'])
         self.key = SigningKey.generate()
         self.settings.telnyx_public_key = base64.b64encode(bytes(self.key.verify_key)).decode()
         self.verifications = []
         self.startPatcher(patch.object(type(self.settings), '_telnyx_api_request', side_effect=self.api))
-        self.tool('request_employee_verification')
+        self.assertFalse(self.tool('list_pending_quotations')['ok'])
+        self.assertTrue(self.tool('request_employee_verification')['ok'])
         self.assertTrue(self.tool('verify_employee_code', code='000000')['ok'])
         result = self.tool('list_pending_quotations')
         self.assertEqual([q['reference'] for q in result['quotations']], [self.order.name])
