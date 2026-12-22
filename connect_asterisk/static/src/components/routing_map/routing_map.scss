@@ -1,8 +1,14 @@
 .o_connect_dashboard.o_pbx_map {
+    --cd-bg: #{$o-view-background-color};
     --pm-link: var(--cd-muted);
-    --pm-surface: var(--o-view-background-color, #f3f5f7);
+    --pm-surface: var(--body-bg);
+    .cd_body { width: 100%; grid-template-columns: minmax(0, 1fr); }
     .cd_filters { padding: 14px 18px; }
     .cd_filters button { height: 36px; width: fit-content; }
+    @media (min-width: 870px) {
+        .cd_filters { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+        .cd_filters button:nth-child(3) { grid-column: span 2; justify-self: start; }
+    }
     .pm_layout {
         display: grid;
         grid-template-columns: minmax(0, 1fr) clamp(235px, 23vw, 340px);
@@ -145,10 +151,45 @@
     button:focus-visible, .pm_canvas:focus-visible { outline: 2px solid var(--cd-accent); outline-offset: -2px; }
     @media (max-width: 760px) {
         .pm_layout { grid-template-columns: minmax(0, 1fr); }
-        .pm_tools { padding-inline: 8px; }
-        .pm_canvas { height: 355px; }
+        .pm_tools { padding-inline: 12px; }
+        .pm_tools .btn, .pm_scale { display: none; }
+        .pm_canvas { height: auto; max-height: 52dvh; }
+        .pm_tree {
+            width: 100%;
+            ul { display: block; padding: 0 0 0 14px; }
+            ul::before, li::before, li::after { display: none; }
+            > li { padding: 2px; }
+            ul > li { padding: 29px 0 0; }
+            ul > li::before, ul > li:first-child::before {
+                display: block;
+                left: -7px;
+                width: 14px;
+                height: 100%;
+                border: 0;
+                border-left: 1.5px solid var(--pm-link);
+            }
+            ul > li:last-child::before, ul > li:last-child:not(:only-child)::before {
+                top: 0;
+                height: 16px;
+                border-right: 0;
+                border-bottom: 1.5px solid var(--pm-link);
+                border-radius: 0 0 0 6px;
+            }
+            ul > li::after, ul > li:last-child:not(:only-child)::after {
+                display: block;
+                left: -7px;
+                top: 15px;
+                width: 17px;
+                height: 0;
+                border: 0;
+                border-top: 1.5px solid var(--pm-link);
+                border-radius: 0;
+            }
+            .pm_via { top: 5px; left: 10px; transform: none; max-width: calc(100% - 12px); }
+            .pm_node { width: 100%; }
+        }
         aside { border-inline: 0; border-top: 1px solid var(--cd-line); max-height: none; }
-        .cd_filters { grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); gap: 10px; }
+        .cd_filters { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
         .cd_filters button { width: 100%; }
     }
 }

@@ -23,14 +23,15 @@ Editing a draft does not change the applied map.
   signaling address. Enter the DID as it appears after header selection
   and rewriting, or clear it to check the catch-all rule. Providers
   sharing this address use the same rule order.
-- For **Internal or outgoing**, enter exactly what the employee dials.
+- For **From a phone**, enter exactly what the employee dials.
   Include the leading plus if the route requires it. Extensions and
   parking numbers take priority. The provider step shows the rewritten
   number. A backup provider is tried on congestion or unavailability.
 - Choose **Trace route**. Select a step to inspect its conditions and
   destinations. **Next steps** moves to a branch. **Trace extension**
   starts at that extension with its normal forwarding rules. Use the
-  zoom and fit controls to navigate a large menu.
+  zoom and fit controls to navigate a large menu. On small screens
+  follow the same branches in an indented list.
 
 The map uses current names for reference. Rule numbers follow the
 ordered configuration. Dashed steps mark the alternate schedule branch

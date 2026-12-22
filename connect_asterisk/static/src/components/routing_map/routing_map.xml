@@ -27,7 +27,7 @@
                     <label>Direction
                         <select class="form-select" t-on-change="e => this.change('direction', e.target.value)">
                             <option value="in" t-att-selected="state.direction === 'in'">Incoming</option>
-                            <option value="dial" t-att-selected="state.direction === 'dial'">Internal or outgoing</option>
+                            <option value="dial" t-att-selected="state.direction === 'dial'">From a phone</option>
                         </select>
                     </label>
                     <label t-if="state.direction === 'in'">Incoming provider
@@ -101,7 +101,7 @@
                     </section>
                     <section class="cd_panel" t-else="" role="status">
                         <p t-if="state.source === 'applied' and !r.revision" class="mb-0">No active revision yet. Select Saved draft to preview the configuration.</p>
-                        <p t-elif="state.direction === 'in'" class="mb-0">Add an incoming provider or select Internal or outgoing.</p>
+                        <p t-elif="state.direction === 'in'" class="mb-0">Add an incoming provider or select From a phone.</p>
                         <p t-else="" class="mb-0">Enter an extension, feature code or outbound number to trace.</p>
                     </section>
                 </t>
@@ -114,7 +114,7 @@
         <li t-att-class="{'pm_inactive': branch.inactive, 'pm_path': state.focus.key === branch.key || state.focus.key.startsWith(branch.key + '.')}">
             <span t-if="branch.via" class="pm_via" t-att-title="branch.via" t-out="branch.via"/>
             <button type="button" class="pm_node" t-att-data-path="branch.key"
-                    t-att-aria-pressed="state.focus.key === branch.key"
+                    t-att-aria-pressed="state.focus.key === branch.key ? 'true' : 'false'"
                     t-on-click="() => this.select(branch)">
                 <i t-att-class="branch.icon" aria-hidden="true"/>
                 <span>

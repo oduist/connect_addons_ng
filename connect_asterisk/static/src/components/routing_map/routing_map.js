@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onWillStart, useEffect, useRef, useState } from "@odoo/owl"
+import { Component, onWillStart, useEffect, useExternalListener, useRef, useState } from "@odoo/owl"
 import { registry } from "@web/core/registry"
 import { useService } from "@web/core/utils/hooks"
 import { _t } from "@web/core/l10n/translation"
@@ -35,6 +35,7 @@ export class RoutingMap extends Component {
         this.requestId = 0
         onWillStart(() => this.trace(null))
         useEffect(() => this.fit(), () => [this.state.report?.root])
+        useExternalListener(window, "resize", () => this.fit())
     }
 
     async trace(number = this.state.number.trim()) {
@@ -90,8 +91,9 @@ export class RoutingMap extends Component {
         const tree = this.tree.el
         const canvas = this.canvas.el
         if (!tree || !canvas) return
-        this.state.scale = Math.max(0.7, Math.min(1,
-            (canvas.clientWidth - 28) / tree.offsetWidth, (canvas.clientHeight - 24) / tree.offsetHeight))
+        this.state.scale = window.matchMedia("(max-width: 760px)").matches ? 1 :
+            Math.max(0.7, Math.min(1, (canvas.clientWidth - 28) / tree.offsetWidth,
+                (canvas.clientHeight - 24) / tree.offsetHeight))
         this.center()
     }
 
