@@ -41,7 +41,16 @@ Only administrators can inspect the associated technical channel links.
 A ringing agent is not yet a connected agent. The result
 arrives after the parties disconnect. If **Dispatch error** stays **unknown**,
 check the Twilio call log before taking further action. Connect will not
-repeat an unconfirmed paid request for that queue visit.
+repeat an unconfirmed paid request for that queue visit. A matching status
+event can resolve the uncertainty. **SID conflict** stops new attempts if
+two different call IDs are reported for a single endpoint. Compare the
+visit and the Twilio call log before taking further action.
+
+When a caller leaves or one agent connects, Connect requests cancellation
+of each other ringing endpoint, including those identified only by a late
+response. A confirmed cancellation also updates the channel when Twilio
+sends no final event. A device may briefly ring until cancellation arrives
+or the ring timeout expires.
 
 ### Wait limits and caller exits
 

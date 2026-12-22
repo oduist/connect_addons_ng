@@ -44,6 +44,9 @@ attempts and connected agent. **Exit reason** shows a keypad request,
 a wait timeout or an administrator's redirect. **Result** is the final
 outcome from Twilio. A blank result means the final event has not arrived.
 A full queue can produce a result without any ringing attempts.
+If the caller leaves or another agent connects while your phone starts
+ringing, Connect asks Twilio to cancel your call. A late answer hangs up
+without picking up the next caller.
 Operators have read-only access to the queues they belong to and their journals.
 
 ## Consult a colleague and transfer

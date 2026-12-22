@@ -297,8 +297,14 @@ A number or extension renders Enqueue with signed POST callbacks under
 `/twilio/webhook/queue/<queue_id>/`. The repeated `render_wait_app` keeps one
 entry per queue and caller SID. Only position one reserves a dial round.
 Reserve SIP and browser legs before commit and link them to the parent
-by SID and to the entry by twilio_queue_entry_id. An after-commit callback
-dials each reserved channel. `leg_status/<channel_id>` accepts status events
+by SID and to the entry by twilio_queue_entry_id. Commit the per-leg
+twilio_dispatched flag before dialing. Only local post-commit updates can
+retry a serialization conflict. A fresh transaction binds the result of
+CreateCall, preserving any SID that arrived earlier in a signed event.
+A mismatched SID stops the visit. Reconcile on both SID binding and exit
+or bridge. Claim twilio_queue_cancel_requested once per non-winning leg
+before sending the cancellation. Apply confirmed cancellations even if
+the leg was still queued and Twilio does not send an event. `leg_status/<channel_id>` accepts status events
 even before the create response. twilio_queue_sequence stores the last
 accepted SequenceNumber plus one. Only the bridged agent gets a completed
 leg. Later answers are canceled in the ledger. Ring all, round robin and
