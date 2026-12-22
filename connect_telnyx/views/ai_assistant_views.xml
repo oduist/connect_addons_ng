@@ -103,8 +103,16 @@
                                            invisible="not transfer_enabled or keypad_acceptance"/>
                                     <field name="require_transfer_acceptance" readonly="keypad_acceptance"
                                            invisible="not transfer_enabled"/>
-                                    <field name="keypad_acceptance"
+                                    <field name="keypad_acceptance" readonly="keypad_voice_reply"
                                            invisible="not transfer_enabled or not require_transfer_acceptance"/>
+                                    <field name="keypad_voice_reply"
+                                           invisible="not transfer_enabled or not keypad_acceptance"/>
+                                    <div class="text-muted" colspan="2"
+                                         invisible="not transfer_enabled or not keypad_voice_reply">
+                                        Wait for the code, then say “connect line” and the digit in English,
+                                        or say “decline”. Telnyx processes the employee’s reply and may
+                                        charge for speech recognition. The keypad remains available.
+                                    </div>
                                     <div class="text-muted" colspan="2"
                                          invisible="not transfer_enabled or not keypad_acceptance">
                                         On incoming calls, the assistant stays with the caller.

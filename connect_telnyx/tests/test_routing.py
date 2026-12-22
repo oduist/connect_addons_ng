@@ -6,7 +6,7 @@ from urllib.parse import parse_qs
 from xml.etree import ElementTree
 
 from odoo import fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 
 from odoo.addons.connect.models.settings import Settings as CoreSettings
@@ -569,6 +569,10 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         owner = self.owner.user
         self.assertTrue(self.call.with_user(owner).has_access('read'))
         self.assertTrue(recording.with_user(owner).has_access('read'))
+        for record, field in ((self.call, 'caller'), (recording, 'source')):
+            visible = record.with_user(owner)
+            self.assertEqual(visible.search([('id', '=', record.id)]), visible)
+            self.assertEqual(visible.read([field])[0][field], record[field])
         self.env['ir.access'].create({'operation': 'crud',
             'name': 'Hide this caller from the fallback owner',
             'model_id': self.env['ir.model']._get_id('res.partner'),
@@ -579,6 +583,9 @@ class TestPersonalAssistantFallback(TelnyxTestCommon):
         self.assertFalse(recording.with_user(owner).has_access('read'))
         self.assertFalse(self.call.with_user(owner).search([('id', '=', self.call.id)]))
         self.assertFalse(recording.with_user(owner).search([('id', '=', recording.id)]))
+        for record, field in ((self.call, 'caller'), (recording, 'source')):
+            with self.assertRaises(AccessError):
+                record.with_user(owner).read([field])
         recording.call = False
         self.assertFalse(recording.with_user(owner).has_access('read'))
 
