@@ -217,3 +217,10 @@ class TestSipAccess(TwilioTestCommon):
         with self.assertRaises(AccessError):
             review.action_twilio_sip_apply()
         self.assertFalse(self.api.changes)
+
+    def test_retirement_checks_remote_ip_mappings_even_without_auth_flag(self):
+        self.api.collections['Auth/Calls/' + DIRECT[1]] = [ACL]
+        sip = self.settings.get_client().sip
+        with self.assertRaises(ValidationError):
+            self.domain._check_sip_retirement(sip.domains(DOMAIN), ACCOUNT)
+        self.assertFalse(self.api.changes)

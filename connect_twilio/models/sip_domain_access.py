@@ -7,7 +7,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import ADMIN, check_review, review_values
 from .twilio_api import (
-    paid_request, read_pages, region, reload_form, request, valid_sid, verified_callbacks,
+    paid_request, read_pages, region, reload_form, request, revision, valid_sid, verified_callbacks,
 )
 
 PREFIX = 'twilio_sip_review'

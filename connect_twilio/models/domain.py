@@ -7,7 +7,7 @@ from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import AccessError, ValidationError
-from twilio.twiml.voice_response import Client, Dial, VoiceResponse
+from twilio.twiml.voice_response import Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from .settings import TWILIO_EDGES
 from .twilio_api import (
@@ -59,7 +59,6 @@ class Domain(models.Model):
         ]
 
     def _get_domain_name(self):
-        edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
         edges = [v[0] for v in TWILIO_EDGES if v[0] != 'roaming']
         for rec in self:
             if rec.subdomain:

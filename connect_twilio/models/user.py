@@ -17,7 +17,7 @@ from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .settings import (
-    MAX_EXTEN_LEN, TWILIO_EDGES, strip_number)
+    MAX_EXTEN_LEN, TWILIO_EDGES)
 from .twilio_api import account_sid, read_pages, region, request as api_request, require_admin, valid_sid
 
 logger = logging.getLogger(__name__)
