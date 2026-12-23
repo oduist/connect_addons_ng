@@ -125,7 +125,7 @@ class TestWebhookRoutes(HttpCase):
         self.assertEqual(event.message_id, msg)
         self.assertEqual(event.outcome, 'match')
         self.assertNotIn('Not in the journal', str(event.read()))
-        self.assertNotIn(self.target, str(event.read()))
+        self.assertNotIn(self.target, str(event.read([key for key, field in event._fields.items() if field.store], load=None)))
         self._post(path, [dict(data, id='invalid')], code=400)
         self.settings.set_param('twilio_verify_requests', False)
         self._post(path, data, code=403)

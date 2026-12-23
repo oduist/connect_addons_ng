@@ -78,7 +78,7 @@ class StreamsHTTP:
                 return response({'result': 'valid'}, 201)
             if method == 'DELETE':
                 self.sink = None
-                return response({}, 204)
+                return response(None, 204)
             if method == 'POST':
                 self.sink['description'] = body['Description']
             return response(self.sink)
@@ -96,7 +96,7 @@ class StreamsHTTP:
         if len(parts) == 2:
             if method == 'DELETE':
                 self.sub = None
-                return response({}, 204)
+                return response(None, 204)
             if method == 'POST':
                 self.sub['description'] = body['Description']
             return response(dict(self.sub, account_sid='AC' + uuid4().hex) if self.foreign else self.sub)
@@ -111,7 +111,7 @@ class StreamsHTTP:
         key = parts[3] if len(parts) == 4 else body['Type']
         if method == 'DELETE':
             del self.events[key]
-            return response({}, 204)
+            return response(None, 204)
         if method == 'POST':
             self.events[key] = int(body['SchemaVersion'])
         return response(item(key), 201 if len(parts) == 3 else 200)
