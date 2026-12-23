@@ -3,6 +3,7 @@ import re
 
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.addons.connect.compat import invalidate_read_access
 
 from .passphrase import generate_passphrase
 
@@ -127,6 +128,8 @@ class ConnectEndpoint(models.Model):
                 and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
             moved = self.filtered(lambda e: e.connect_user_id.id != vals['connect_user_id'])
         result = super().write(vals)
+        if 'connect_user_id' in vals:
+            invalidate_read_access(self.env, self._name)
         moved._change_owner()
         return result
 

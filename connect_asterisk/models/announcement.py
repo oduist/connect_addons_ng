@@ -7,6 +7,7 @@ import time
 
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
+from odoo.addons.connect.compat import binary_base64
 
 from .pbx import ADMIN, VERSION, require_admin
 from .routing_map import matches
@@ -187,7 +188,7 @@ class Announcement(models.Model):
         rule = next((r for r in spec['routes'] if r.get('announcement', {}).get('route') == self.route_id.id), None)
         sound = self.sound_id.with_context(bin_size=False)
         if not (rule and sound and rule == self.route_id._export()
-                and spec['media'].get(str(sound.id)) == sound.audio.to_base64()):
+                and spec['media'].get(str(sound.id)) == binary_base64(sound.audio)):
             raise ValidationError('Publish this outbound route and its current announcement prompt first.')
         return s, spec, rule
 

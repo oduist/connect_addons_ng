@@ -1,10 +1,11 @@
+import base64
 import io
 import json
 import wave
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
-from odoo.tools.binary import BinaryBytes
+from odoo.addons.connect.compat import binary_content, binary_value
 
 from ..models.routing_map import RouteMap
 from .common import AsteriskTestCommon
@@ -15,7 +16,7 @@ def greeting():
     with wave.open(buffer, 'wb') as stream:
         stream.setparams((1, 2, 8000, 0, 'NONE', ''))
         stream.writeframes(bytes(1600))
-    return BinaryBytes(buffer.getvalue())
+    return binary_value(buffer.getvalue())
 
 
 @tagged('post_install', '-at_install', 'connect_asterisk')
@@ -352,11 +353,11 @@ class TestManagedRouting(AsteriskTestCommon):
                 self.s._pbx_snapshot()
 
     def test_validate_sound_before_publication(self):
-        for data in (b'#EXTM3U' + bytes(128), greeting().content[:-20]):
+        for data in (b'#EXTM3U' + bytes(128), binary_content(greeting())[:-20]):
             with self.assertRaises(ValidationError), self.env.cr.savepoint():
-                self.audio.audio = BinaryBytes(data)
+                self.audio.audio = binary_value(data)
         for header in (b'ID3', b'OggS', b'\x00\x00\x00\x1cftypM4A ', b'\xff\xf1'):
-            data = BinaryBytes(header + bytes(120))
-            self.audio.audio = data
+            data = header + bytes(120)
+            self.audio.audio = binary_value(data)
             self.s.asterisk_pbx_music_id = self.audio
-            self.assertEqual(self.s._pbx_snapshot()[0]['media'][str(self.audio.id)], data.to_base64())
+            self.assertEqual(self.s._pbx_snapshot()[0]['media'][str(self.audio.id)], base64.b64encode(data).decode('ascii'))

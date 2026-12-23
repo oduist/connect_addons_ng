@@ -4,6 +4,7 @@ import re
 
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
+from odoo.addons.connect.compat import invalidate_read_access
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class User(models.Model):
         changed = self.filtered(lambda u: u.user.id != vals['user']) if 'user' in vals else self.browse()
         result = super().write(vals)
         if changed:
+            invalidate_read_access(self.env, 'connect.asterisk.endpoint', 'connect.asterisk.forwarding')
             if self.env['connect.settings'].sudo().get_param('asterisk_managed'):
                 changed.sudo().with_context(active_test=False).asterisk_endpoint_ids._change_owner()
                 super(User, changed.sudo()).write({'asterisk_exten_number': False})

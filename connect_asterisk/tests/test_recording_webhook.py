@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged, HttpCase, new_test_user
+from odoo.addons.connect.compat import binary_content
 
 from .common import AGENT_TOKEN
 
@@ -140,5 +141,5 @@ class TestRecordingWebhook(HttpCase):
         self.assertEqual(self._put('uid-refetch.wav').status_code, 200)
         self.assertEqual(self._put('uid-refetch.wav', b'duplicate').status_code, 200)
         recording.invalidate_recordset()
-        self.assertEqual(recording.recording_attachment.content, WAV)
+        self.assertEqual(binary_content(recording.recording_attachment), WAV)
         self.assertEqual(self.Recording.search([('call_sid', '=', channel.sid)]), recording)

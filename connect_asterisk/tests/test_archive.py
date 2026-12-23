@@ -4,11 +4,11 @@ import io
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from odoo import fields
+from odoo import fields, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
-from odoo.tools.binary import BinaryBytes
 from odoo.tools.safe_eval import safe_eval
+from odoo.addons.connect.compat import binary_content, binary_value
 
 from .common import AsteriskTestCommon
 
@@ -46,7 +46,7 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.other = new_test_user(self.env, login='otherstorageuser', groups='base.group_user,connect.group_user')
         self.wav = b'RIFFtest'
         self.rec = self.env['connect.recording'].create(dict(source='asterisk', called_user=self.user.id,
-                                                               recording_attachment=BinaryBytes(self.wav)))
+                                                               recording_attachment=binary_value(self.wav)))
         self.config = dict(enabled=True, endpoint='https://storage.example.org:9443', bucket='example-audio',
                            access_key='test', new_secret='fake-test-secret', keep_local=False, retention_days=30)
         self.client = Bucket()
@@ -60,13 +60,17 @@ class TestRecordingArchive(AsteriskTestCommon):
         for available in (set(), {'asterisk_scope'}, {'asterisk_link_pending'}):
             user = SimpleNamespace(id=self.user.id, has_group=lambda group: False,
                                    env={'connect.recording': available})
-            domain = safe_eval(rule.domain, {'user': user})
+            domain = safe_eval(rule.domain if release.version_info[0] >= 20 else rule.domain_force, {'user': user})
             self.assertEqual(records.filtered_domain(domain), other)
         # Once the full model is registered, the live rule checks the answering user.
         self.rec.write({'asterisk_scope': 'answerer'})
         self.assertTrue(self.rec.with_user(self.user).has_access('read'))
         self.assertFalse(self.rec.with_user(self.other).has_access('read'))
         self.rec.write({'asterisk_link_pending': True})
+        self.assertFalse(self.rec.with_user(self.user).has_access('read'))
+        self.rec.write({'asterisk_link_pending': False})
+        self.assertTrue(self.rec.with_user(self.user).has_access('read'))
+        self.rec.write({'asterisk_scope': 'private'})
         self.assertFalse(self.rec.with_user(self.user).has_access('read'))
 
     def test_explicit_opt_in_and_access(self):
@@ -102,7 +106,7 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.items._process()
         self.assertEqual(item.state, 'failed')
         self.assertFalse(self.client.objects)
-        self.assertEqual(self.rec.recording_attachment.content, self.wav)
+        self.assertEqual(binary_content(self.rec.recording_attachment), self.wav)
         self.assertTrue(item.retry_at)
         item.retry_at = False
         self.client.corrupt = False
@@ -129,7 +133,7 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.client.corrupt = False
         item.action_restore()
         self.assertTrue(item.local_copy)
-        self.assertEqual(self.rec.recording_attachment.content, self.wav)
+        self.assertEqual(binary_content(self.rec.recording_attachment), self.wav)
         self.assertTrue(item.restored_at)
         item.expires_at = fields.Datetime.now() - timedelta(seconds=1)
         self.items._process()
@@ -170,7 +174,7 @@ class TestRecordingArchive(AsteriskTestCommon):
         overdue = self.rec._archive_entry()
         overdue.expires_at = fields.Datetime.now() - timedelta(days=1)
         other = self.env['connect.recording'].create(dict(
-            source='asterisk', called_user=self.user.id, recording_attachment=BinaryBytes(self.wav)))
+            source='asterisk', called_user=self.user.id, recording_attachment=binary_value(self.wav)))
         self.items._enqueue(other)
         current = other._archive_entry()
         self.items._process(limit=1)
@@ -183,7 +187,7 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.items._process(limit=1)
         self.assertEqual(current.state, 'expired')
         self.assertFalse(self.client.objects)
-        self.assertEqual(self.rec.recording_attachment.content, self.wav)
+        self.assertEqual(binary_content(self.rec.recording_attachment), self.wav)
         self.assertEqual(overdue.state, 'failed')
         self.rec.unlink()
         self.items._process()
@@ -214,7 +218,7 @@ class TestRecordingArchive(AsteriskTestCommon):
         self.items._process()
         self.assertEqual(item.state, 'ready')
         self.assertFalse(item.expires_at)
-        self.assertEqual(self.rec.recording_attachment.content, self.wav)
+        self.assertEqual(binary_content(self.rec.recording_attachment), self.wav)
         self.rec.unlink()
         item.invalidate_recordset()
         self.items._process()

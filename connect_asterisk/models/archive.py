@@ -11,7 +11,8 @@ import uuid
 
 from odoo import api, fields, models, release
 from odoo.exceptions import ValidationError
-from odoo.tools.binary import BinaryBytes
+from odoo.addons.connect.compat import binary_content, binary_value
+from odoo.addons.connect.system_parameters import get_system_param, set_system_param
 
 from .pbx import require_admin
 
@@ -79,7 +80,7 @@ class Storage(models.Model):
     def _hide_secret(self):
         for config in self:
             config.new_secret = False
-            config.configured = bool(self.env['ir.config_parameter'].sudo().get_str(SECRET))
+            config.configured = bool(get_system_param(self.env, SECRET))
 
     def write(self, vals):
         require_admin(self.env)
@@ -96,7 +97,7 @@ class Storage(models.Model):
             raise ValidationError('Enter a valid secret key.')
         result = super().write(vals)
         if key:
-            self.env['ir.config_parameter'].sudo().set_str(SECRET, key)
+            set_system_param(self.env, SECRET, key)
             self.invalidate_recordset(['new_secret', 'configured'])
         if self.enabled or self.endpoint:
             self._validate_destination()
@@ -127,7 +128,7 @@ class Storage(models.Model):
     @contextmanager
     def _client(self):
         self._validate_destination()
-        key = self.env['ir.config_parameter'].sudo().get_str(SECRET)
+        key = get_system_param(self.env, SECRET)
         if not key:
             raise ValidationError('Missing archive secret.')
         try:
@@ -260,7 +261,7 @@ class Archive(models.Model):
             return
         if rec.source != 'asterisk' or not rec.recording_attachment:
             raise ValidationError('No Asterisk audio is available for upload.')
-        content = rec.recording_attachment.content
+        content = binary_content(rec.recording_attachment, validate=True)
         if not 0 < len(content) <= MAX_FILE:
             raise ValidationError('Invalid audio size.')
         digest = hashlib.sha256(content).hexdigest()
@@ -316,7 +317,7 @@ class Archive(models.Model):
         with tempfile.TemporaryFile() as output:
             self.sudo()._download(output)
             output.seek(0)
-            rec.write({'recording_attachment': BinaryBytes(output.read())})
+            rec.write({'recording_attachment': binary_value(output.read())})
             # Drop the bin_size lookup cached by the preflight check.
             rec.invalidate_recordset(['recording_attachment'])
         self.sudo().restored_at = fields.Datetime.now()

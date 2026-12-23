@@ -17,8 +17,8 @@ import secrets
 import re
 
 from odoo import fields, http
-from odoo.tools.binary import BinaryBytes
 from odoo.http import Response, request
+from odoo.addons.connect.compat import binary_value
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +170,7 @@ class AsteriskWebhooksController(http.Controller):
                     return Response('OK', status=200)
                 if not existing.with_context(bin_size=True).recording_attachment:
                     existing.write({
-                        'recording_attachment': BinaryBytes(file_data),
+                        'recording_attachment': binary_value(file_data),
                         'recording_filename': filename,
                         'status': 'completed',
                     })
@@ -184,7 +184,7 @@ class AsteriskWebhooksController(http.Controller):
                 'call_sid': uniqueid,
                 'status': 'completed',
                 'source': 'asterisk',
-                'recording_attachment': BinaryBytes(file_data),
+                'recording_attachment': binary_value(file_data),
                 'recording_filename': filename,
             }
             if channel:
@@ -335,5 +335,5 @@ class AsteriskWebhooksController(http.Controller):
             channel = request.env['connect.channel'].sudo()._asterisk_get(sid)
             Mail.create({'owner_id': int(owner), 'filename': filename,
                          'call_id': channel.call.id if channel else False,
-                         'audio': BinaryBytes(data)})
+                         'audio': binary_value(data)})
         return Response('OK')
