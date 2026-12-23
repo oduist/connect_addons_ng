@@ -64,7 +64,7 @@
                     <i class="fa fa-phone" aria-hidden="true"/>
                     <div class="o_header_title">
                         <b t-if="state.health.role === 'window'">Phone window</b>
-                        <b t-else="" t-out="title"/>
+                        <b t-else="">Phone</b>
                         <span t-if="state.isHeld" class="ms-2 badge text-bg-warning" role="status">On hold</span>
                     </div>
                     <button class="o_tnx_health" title="Phone checks" aria-label="Phone checks"
@@ -75,6 +75,7 @@
                         </span>
                         <span t-else="" t-esc="state.health.label"/>
                     </button>
+                    <ConnectBrand t-if="state.isDisplay and !state.inCall and !state.inIncoming and !state.remote and !state.isDialingPanel" variant="'phone'" onNavigate.bind="_onClickClose"/>
                     <button t-if="state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">
                         <i class="fa fa-window-restore" aria-hidden="true"/>

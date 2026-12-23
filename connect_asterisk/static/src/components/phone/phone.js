@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {ConnectBrand} from "@connect/components/brand/brand"
 import {_t} from "@web/core/l10n/translation"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
@@ -18,7 +19,7 @@ export class Phone extends Component {
     static props = {
         bus: Object,
     }
-    static components = {Recents, Favorites, Contacts}
+    static components = {Recents, Favorites, Contacts, ConnectBrand}
 
     constructor() {
         super(...arguments)

@@ -238,7 +238,9 @@ aligned with the `connect_twilio` phone widget (already core-wired):
 - `components/phone/` — JsSIP UA (WSS to the customer's Asterisk),
   call control, transfer/forward DTMF sequences, BroadcastChannel
   multi-tab coordination and a draggable, theme-aware panel. The panel
-  switches between Keypad, Recent and Favourites when idle. Incoming and
+  switches between Keypad, Recent and Favourites when idle.
+  The idle header mounts `ConnectBrand` and hides the panel on navigation
+  to Documentation. The brand unmounts on call screens. Incoming and
   active calls replace the tabs. Forward and DTMF retain the caller and
   timer. Keypad buttons send the digit alone, excluding letter labels;
 - `components/{contacts,favorites,tray}/` — core-model-wired

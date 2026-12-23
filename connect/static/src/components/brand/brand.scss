@@ -1,0 +1,108 @@
+$connect-aurora: linear-gradient(100deg, #2dd4ff, #7c83ff 42%, #e16bff);
+$connect-mark: url("/connect/static/description/icon.png") center / contain no-repeat;
+
+// Keep the standard app switcher and the current app's original link.
+.o_main_navbar .o_menu_brand[data-menu-xmlid="connect.menu_connect_root"]::before {
+    content: "";
+    align-self: center;
+    width: 1.35em;
+    height: 1.35em;
+    margin-inline-end: .4em;
+    background: currentColor;
+    mask: $connect-mark;
+}
+
+.o_connect_mark {
+    display: block;
+    flex: none;
+    width: 1.2em;
+    height: 1.2em;
+    background: $connect-aurora;
+    mask: $connect-mark;
+}
+
+.o_connect_wordmark {
+    display: block;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -.038em;
+    white-space: nowrap;
+    b {
+        font-weight: 800;
+        background: $connect-aurora;
+        background-clip: text;
+        color: transparent;
+    }
+    @media (forced-colors: active) {
+        b { color: inherit; }
+    }
+}
+
+button.o_connect_brand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45em;
+    text-align: start;
+    color: inherit;
+    border: 0;
+    background: none;
+    padding: 0;
+    &:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    &.o_connect_brand_phone {
+        font-size: 15px;
+        font-weight: 700;
+        letter-spacing: -.025em;
+        padding: 4px;
+        border-radius: 5px;
+        gap: 5px;
+        .o_connect_mark { background: currentColor; }
+        &:hover { background: #ffffff20; }
+    }
+}
+
+.o_connect_about {
+    padding: 0;
+    border: 1px solid #363547;
+    border-radius: 22px;
+    width: 430px;
+    max-width: 92vw;
+    text-align: center;
+    background: #0c0d15;
+    color: #fafaff;
+    box-shadow: 0 24px 80px #04041550;
+    &::backdrop { background: #0b0b1c88; backdrop-filter: blur(4px); }
+    button { border: 0; }
+    .o_connect_close {
+        position: absolute;
+        top: 14px;
+        inset-inline-end: 14px;
+        background: #ffffff14;
+        color: inherit;
+        border-radius: 50%;
+        width: 30px;
+        height: 30px;
+    }
+    .o_connect_sky {
+        pointer-events: none;
+        display: grid;
+        place-items: center;
+        height: 178px;
+        background: radial-gradient(ellipse at 38% 55%, #28c6ff20, transparent 58%),
+            radial-gradient(ellipse at 68% 47%, #bd5cff25, transparent 55%),
+            repeating-radial-gradient(circle, #aaa7fb19 0 1px, transparent 1px 28px);
+        mask-image: radial-gradient(ellipse, black 40%, transparent 73%);
+    }
+    .o_connect_mark { width: 90px; height: 90px; }
+    .o_connect_wordmark { font-size: clamp(26px, 7vw, 37px); }
+    p { margin: 6px 0 26px; font-size: 16px; color: #bcc0d3; }
+    .o_connect_guide {
+        padding: 12px 21px;
+        border-radius: 10px;
+        background: white;
+        color: #11121d;
+        font-weight: 600;
+    }
+    footer { margin-top: 32px; border-top: 1px solid #ffffff20; padding: 18px; color: #b4b8cd; }
+    a { color: #89daff; }
+}

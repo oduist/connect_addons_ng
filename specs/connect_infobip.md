@@ -244,6 +244,10 @@ tab; core call form with an "Infobip" page.
 
 ## Frontend (`static/src/`)
 
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
 Port of the connect_telnyx phone widget to the vendored
 `lib/infobip.rtc.js` (official infobip-rtc 2.x browser bundle; exports
 scoped to `window.InfobipRTC`, lazy-loaded via `loadJS`, outside the assets
