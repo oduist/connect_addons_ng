@@ -324,6 +324,8 @@
                                     <field name="twilio_allow_uploads" invisible="twilio_region != 'us1'"/>
                                     <field name="twilio_message_service_sid" placeholder="MG…" invisible="twilio_region != 'us1'"/>
                                     <field name="twilio_allow_message_removal"/>
+                                    <field name="twilio_require_consent"/>
+                                    <field name="twilio_manage_consent" invisible="twilio_region != 'us1'"/>
                                     <div colspan="2" class="text-muted">
                                         <div invisible="twilio_region != 'us1'">
                                             Use a Messaging Service that contains the selected sender for scheduled messages.

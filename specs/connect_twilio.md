@@ -1710,3 +1710,26 @@ senders. Never retry as SMS automatically.
 or a verified incoming callback. The admin-only `twilio_reported_price`
 keeps a signed decimal and the currency from the SDK. No usage computation
 or exchange rate is applied. Missing fields never erase confirmed values.
+
+## Messaging consent (ADR-115)
+
+`connect.twilio.messaging.consent` has a unique account, region, E.164
+recipient and sender address or service SID. Only Connect Admin has CRUD.
+No public hook, Connect User or webhook ACL grants direct access. Admin
+actions record an evidence reference. A signed inbound decision retains
+its minimal event key past the seven-day queue cleanup. Only verified
+Advanced Opt-Out START can clear a provider hold via webhook. Exact signed
+STOP variants also block. REST history, buttons and HELP cannot opt in.
+
+`twilio_require_consent` adds positive opt-in checks to the independent
+phone blacklist and scope checks. Check on reservation and just before a
+new Messages POST, including a fresh committed snapshot. The receipt owner
+or admin sees `twilio_exclusion_notice` after document and company checks.
+A Twilio 21610 rejection without a SID is persisted separately from the
+failed send transaction. Accepted responses, authenticated refresh and
+signed callbacks record known scopes. Cancellation remains explicit.
+
+`twilio_manage_consent` gates US1 Accounts v1 BulkConsents and BulkContacts.
+Use one to 25 distinct entries, correlate individual responses, store
+numeric failures or uncertainty and keep failed opt-ins blocked. Contact
+fields and confirmation are independent. Never send local evidence notes.

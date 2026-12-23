@@ -57,6 +57,24 @@ class TestWebhookRoutes(HttpCase):
         self.assertEqual(result.status_code, code, path)
         return result.text
 
+    def test_consent_requires_an_authentic_event(self):
+        service = 'MG' + uuid4().hex
+        data = dict(From=self.source, To=self.target, SmsStatus='received', Body='custom',
+                    MessageSid='SM' + uuid4().hex, AccountSid=self.account, MessagingServiceSid=service,
+                    OptOutType='STOP')
+        records = self.env['connect.twilio.messaging.consent']
+        domain = [('account_sid', '=', self.account), ('recipient', '=', self.source)]
+        self._post('message', data, signed=False, code=403)
+        self.assertFalse(records.search(domain))
+        for _ in range(2):
+            self.assertNotIn('<Message', self._post('message', data))
+        self.assertEqual(set(records.search(domain).mapped('sender')), {self.target, service})
+        data.update(OptOutType='START', MessageSid='SM' + uuid4().hex)
+        self._post('message', data, signed=False, code=403)
+        self.assertEqual(set(records.search(domain).mapped('decision')), {'opt-out'})
+        self._post('message', data)
+        self.assertEqual(set(records.search(domain).mapped('decision')), {'opt-in'})
+
     def _routes(self):
         for path in (
                 'domain', 'callstatus', 'voice_message', 'link_event', 'amd', 'callflow/1/manager',

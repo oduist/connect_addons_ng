@@ -253,3 +253,18 @@ Use **Reply via RCS** on an incoming message or on its document thread.
 The button a customer pressed appears on the message. It does not update
 orders or grant calling permission. **Show Typing**, if enabled, shows
 that you are preparing an answer. Opening a conversation does not trigger it.
+
+## When the recipient opts out
+
+For SMS, MMS and RCS, check **Delivery restriction** on your own failed
+or scheduled message. A STOP or an unconfirmed change to consent can
+block a new send, a retry or a file waiting to be sent. Ask an
+administrator to review consent. A new draft does not lift a restriction.
+
+If a message still shows **Scheduled**, cancel it before its send time
+and check that its status changes to **Canceled**. Twilio can keep it in
+the schedule after an opt-out. A rejected message with code 21610 stays
+closed even after consent is restored.
+
+Twilio handles automatic keyword replies. A verified STOP, START or HELP
+may be visible on a received message. Do not send a second confirmation.

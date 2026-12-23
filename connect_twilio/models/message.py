@@ -26,6 +26,8 @@ class ConnectMessage(models.Model):
     twilio_message_region = fields.Selection(
         [('us1', 'US1'), ('ie1', 'IE1'), ('au1', 'AU1')], 'Messaging region', readonly=True, copy=False)
     messaging_service_sid = fields.Char('Messaging Service SID', readonly=True)
+    twilio_opt_out_type = fields.Selection([('START', 'START'), ('STOP', 'STOP'), ('HELP', 'HELP')],
+                                             'Opt-out keyword', readonly=True, copy=False)
     twilio_content_sid = fields.Char('Content SID', readonly=True)
     twilio_content_variables = fields.Text('Content variables', readonly=True)
     twilio_external_user_id = fields.Char('External user ID', readonly=True)
@@ -173,6 +175,11 @@ class ConnectMessage(models.Model):
                      and (not service_sid or route))
             inbound_location(messages.env, values, params, verified and not recovered_at and known)
         message = messages.create(values)
+        if verified and not recovered_at and not whatsapp:
+            keyword = self.env['connect.twilio.messaging.consent'].sudo().with_context({})._inbound(message, params)
+            if keyword:
+                event.keep_decision = keyword != 'HELP'
+                message.twilio_opt_out_type = keyword
         if count:
             self.env['connect.twilio.message.media'].sudo()._receive(message, params, verified or bool(recovered_at))
         if verified and whatsapp and not recovered_at and addresses:
@@ -240,7 +247,7 @@ class ConnectMessage(models.Model):
         except Exception:
             _logger.warning('Could not post Twilio message %s to chatter', self.id)
 
-    def _apply_twilio_status(self, status, code, detail):
+    def _apply_twilio_status(self, status, code, detail, *, verified=False):
         self.ensure_one()
         current = self.status
         if (current in TERMINAL or (current == 'delivered' and status != 'read')
@@ -251,6 +258,8 @@ class ConnectMessage(models.Model):
             detail = UNSUBSCRIBED
         self.write({'status': status, 'has_error': failed,
                     'error_code': code if failed else False, 'error_message': detail if failed else False})
+        if verified and failed and str(code) == '21610':
+            self.env['connect.twilio.messaging.consent'].sudo().with_context({})._rejected(self)
         if self.message_type == 'WhatsApp' and (failed or status == 'read'):
             self._twilio_post('WhatsApp delivery failed.' if failed else 'WhatsApp message read.')
         self.env['connect.settings'].connect_reload_view('connect.message')

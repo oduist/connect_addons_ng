@@ -23,6 +23,7 @@
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="1"/>
                 <field name="twilio_message_region" invisible="not twilio_message_region"/>
+                <field name="twilio_opt_out_type" invisible="not twilio_opt_out_type"/>
                 <field name="twilio_sent_at" invisible="not twilio_sent_at"/>
                 <field name="twilio_num_segments" invisible="not twilio_num_segments"/>
                 <field name="twilio_validity_period" invisible="not twilio_validity_period"/>

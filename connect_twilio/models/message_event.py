@@ -28,6 +28,7 @@ class MessageEvent(models.Model):
     sender = fields.Char()
     recipient = fields.Char()
     verified = fields.Boolean()
+    keep_decision = fields.Boolean(index=True)
 
     if release.version_info[0] >= 19:
         _event_unique = models.Constraint('UNIQUE(account_sid, message_sid, status)',
@@ -117,13 +118,13 @@ class MessageEvent(models.Model):
                     continue
                 if binding:
                     message.write(binding)
-            message._apply_twilio_status(event.status, event.error_code, event.error_message)
+            message._apply_twilio_status(event.status, event.error_code, event.error_message, verified=event.verified)
             event.write({'processed': True, 'sender': False, 'recipient': False})
 
     @api.model
     def _reconcile(self):
         cutoff = fields.Datetime.now() - timedelta(days=7)
-        self.search([('create_date', '<', cutoff)], limit=2000).unlink()
+        self.search([('create_date', '<', cutoff), ('keep_decision', '=', False)], limit=2000).unlink()
         pending = self.search([('processed', '=', False), ('create_date', '>=', cutoff)],
                               order='write_date, id', limit=200)
         pending._apply()
