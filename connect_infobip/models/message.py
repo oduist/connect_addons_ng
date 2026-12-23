@@ -26,31 +26,13 @@ class ConnectMessage(models.Model):
 
     infobip_bulk_id = fields.Char(readonly=True)
 
-    @api.depends('status', 'sender_user')
-    def _compute_direction(self):
-        """Override: check Infobip numbers and WhatsApp senders to
-        determine direction.
-
-        Known limitation (ADR-032/ADR-036): co-installing several
-        messaging provider modules leaves the last-loaded module owning
-        this compute and send() until a core dispatcher hook exists.
-        """
-        for rec in self:
-            if rec.sender_user:
-                rec.direction = 'outgoing'
-            elif rec.status == 'received':
-                rec.direction = 'incoming'
-            else:
-                our_numbers = self.env['connect.infobip.number'].search(
-                    []).mapped('phone_number')
-                our_whatsapp = self.env[
-                    'connect.infobip.whatsapp_sender'
-                ].search([]).mapped('number')
-                all_our_numbers = set(our_numbers) | set(our_whatsapp)
-                if rec.from_number in all_our_numbers:
-                    rec.direction = 'outgoing'
-                else:
-                    rec.direction = 'incoming'
+    @api.model
+    def _owned_message_addresses(self):
+        numbers = self.env['connect.infobip.number'].sudo().with_context(active_test=False)
+        senders = self.env['connect.infobip.whatsapp_sender'].sudo().with_context(active_test=False)
+        return (super()._owned_message_addresses()
+                | set(numbers.search([]).mapped('phone_number'))
+                | set(senders.search([]).mapped('number')))
 
     @api.model
     def _infobip_format_number(self, number):
@@ -461,6 +443,10 @@ class ConnectMessage(models.Model):
         return result
 
     def action_retry(self):
+        if (not any(rec.status in ['failed'] + FAILED_STATUSES for rec in self)
+                or self.env['connect.settings']._get_message_provider() != 'infobip'):
+            return super().action_retry()
+        self._check_retry_provider('infobip')
         for rec in self:
             if rec.status not in ['failed'] + FAILED_STATUSES:
                 continue

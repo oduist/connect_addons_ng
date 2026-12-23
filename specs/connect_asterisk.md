@@ -4,7 +4,11 @@
 
 - **Name:** Oduist Connect Asterisk
 - **Technical:** `connect_asterisk`
-- **Version:** 19.0.2.1.2
+- **Version:** 19.0.2.2.1
+
+The PBX image installs credential-free static configuration readable by
+the unprivileged PBX process regardless of the build host's umask. The
+runtime AMI include retains its separate permissions.
 - **Depends:** `connect`, `web`
 - **Application:** False
 - **License:** Business Source License 1.1
@@ -17,25 +21,256 @@ Asterisk-specific functionality, ported from the legacy `asterisk_plus`
 product. The shared ledger models (`connect.channel`, `connect.user`,
 `connect.recording`, `connect.settings`) are extended via `_inherit`;
 since ADR-031 the module also **owns its PBX configuration models** as
-independent `connect.asterisk.*` models: `connect.asterisk.endpoint`
-(standalone, formerly a `connect.endpoint` extension) and
-`connect.asterisk.number` (new minimal DID → user map). There is no
-Asterisk exten/callflow model — the numbering plan and inbound routing
-stay in the customer's dialplan; `connect.user` only mirrors a plain
-`asterisk_exten_number` Char.
+independent `connect.asterisk.*` models. See ADR-026 for the external
+AMI sidecar and ADR-104 for managed mode.
 
-Unlike `connect_freeswitch`, the target deployment is an **existing
-customer Asterisk** (FreePBX, Issabel, plain Asterisk 13–21) — the
-module renders configuration snippets for the administrator to apply;
-no Asterisk image is shipped.
+## Managed Oduist PBX (ADR-104)
 
-It ships **two deliverables**:
+Install with Connect 4.6.4 or later. Asterisk supplies the UTC event time
+from the first Newchannel to `connect.call.process_call_event` as
+`started_at`. Missing or invalid timestamps and clock leads above one
+minute use Odoo's transaction time. Pre-created click-to-call timestamps
+stay unchanged. The live dashboard uses the call start for elapsed seconds
+and report windows, including delayed delivery from the persistent outbox.
 
-1. The Odoo addon proper — models, views, controllers under
-   `connect_asterisk/`.
-2. A thin sidecar agent Docker image (`oduist/asterisk-agent`) under
-   `deploy/agent/` that bridges AMI to the Odoo webhooks. See
-   `specs/decisions/026-asterisk-sidecar-agent.md`.
+The agent owns SIGINT and SIGTERM for its HTTP and AMI tasks. Stop
+offering announcement nonces, close the HTTP listener and allow active
+requests three seconds to complete before closing the outbox. In Oduflow
+the bridge starts the PBX supervisor in a separate session. It forwards
+termination to the supervisor so Asterisk stays available during HTTP
+shutdown. An independent Asterisk exit still fails the supervisor.
+
+The default external mode keeps the customer's dialplan and uses the
+standalone AMI sidecar. Oduist PBX is an opt-in deployment of one Asterisk
+24 LTS server per database. Build **oduist/pbx** from *deploy/pbx/Dockerfile*
+with *deploy/* as its context. The image supervises Asterisk and our Python
+agent as a non-root user. AMI remains local. The agent's only privileged
+operations are fixed CLI commands and writes inside its own configuration
+and spool directories. The managed HTTP proxy accepts CoreStatus and
+restricted Originate requests into the internal context.
+
+### Optional SIP firewall
+
+On a dedicated Linux host, layer *deploy/pbx/compose.firewall.yml* over the
+base Compose file. Build the firewall from *deploy/firewall/Dockerfile*
+with *deploy/* as context. It shares only the local network and a read-only
+manager configuration with the PBX. The dedicated loopback AMI login reads
+security events and has no write privileges. The existing AMI client handles
+reconnects. No Odoo API, configuration snapshot or ledger fields change.
+
+For PJSIP IPv4 UDP/TCP 5060 and SIP TLS on TCP 5061 count InvalidPassword,
+InvalidAccountID and ChallengeResponseFailed per source in a sliding
+window (default 5 events in 60 seconds). Ignore ChallengeSent. SuccessfulAuth
+with UsingPassword=1 clears pending failures. Exclude loopback, local listener
+addresses and configured trusted networks. Keep at most 8192 source counters,
+evicting the least recently updated. On threshold, set a timed ipset entry
+(default 3600 seconds). Separate UDP and TCP INPUT rules drop matches from either ipset.
+Restart preserves active entries except newly trusted IPs. The startup
+script drops NET_RAW and SETPCAP before starting the NET_ADMIN worker.
+See [operator instructions](../connect_asterisk/docs/admin/sip-firewall.md).
+
+### Firewall control plane
+
+Connect Admin has read/write on the singleton `connect.asterisk.firewall`
+and read-only access to `.ban` and `.log` children. No Connect User or webhook
+group ACLs. The guarded release action marks a specific observed ban pending.
+Policy edits rotate the revision and log the actor. Logs expire after 90 days.
+
+Every five seconds the worker sends a Bearer-authenticated POST to
+`/asterisk/api/firewall` in managed mode. Request fields are `applied`, `ami`,
+`total` and up to 512 `bans` (ip, ttl, reason). The response contains
+`revision`, `policy` and `release`. Validate limits and disjoint IPv4 CIDRs
+on both sides. Swap a staged hash:net set for manual blocks. Check expiry
+before releasing a timed ban. Persist only the validated policy and revision.
+The bridge image *firewall/Dockerfile.oduflow* runs the non-root PBX and a
+separate worker in the same private namespace. Its pinned multi-platform
+PBX digest supplies the complete managed agent and static configuration.
+Only the firewall worker uses the standalone AMI client copied into
+`/app`. The bridge grants read access to manager.conf to the PBX user's
+primary group at startup. See ADR-104.
+
+The optional `acl` field of the firewall poll identifies the worker
+session, confirmed and trial IDs and worker error state. Older agents
+continue to receive the ban policy alone. The server returns the last
+confirmed service map plus an optional session-bound 120-second test
+and confirmation request. Draft, preview, timed trial, confirmation,
+cancel and restoring the previous draft are Connect Admin operations on
+the existing singleton. Only accept confirmation after the worker reports
+the trial active. The worker applies IPv4 source lists to fixed listeners
+via its private nftables table. The kernel timeout reverts automatically
+without a control-plane round trip. No arbitrary command or port input.
+
+### Configuration ownership
+
+All new models have the *connect.asterisk.* prefix.
+
+| Model | Purpose | Connect User access |
+|---|---|---|
+| exten | Unique internal number, employee or service, destinations, queue members, strategy, timers and optional position announcements | Read listed directory entries only |
+| forwarding | Overrides for busy, unavailable and no answer | Read and change own destinations to listed numbers |
+| voicemail | Individual WAV attachment and call link, unique by filename | Read own messages |
+| choice | One to fifteen ASCII digits to a fixed destination in one voice menu | None |
+| sound | Greeting or hold audio, original WAV, MP3, OGG, M4A or AAC up to 10 MiB | None |
+| trunk | IP or registered PJSIP provider, optional login in From and caller ID in P-Asserted-Identity | None |
+| route | Ordered inbound DID, greeting, timeout and cascade or outbound prefix and length rule | None |
+| revision | Published JSON, SHA-256 digest and calendar references | None |
+| queue.agent | Requested and observed availability per queue, extension and owner | Read own active assignments, change requested status via guarded actions |
+| callback | Assigned request, caller, queue, request count, attempts, last dial and outcome | Read own tasks and use guarded call, complete and cancel actions |
+
+Connect Admin manages these models. Expose no revision or credential fields
+to the directory. Use existing endpoint and user records for physical and
+WebRTC phones. In managed mode users cannot edit device configuration
+apart from the name and click-to-call flag. One employee number can ring
+several devices. The initial parking range is 7000–7020. Inbound
+provider contexts can only reach PBX destinations. Outbound calls need an
+explicit matching rule. Backup trunks handle congestion and unavailability.
+
+In managed mode the phone directories exclude unlisted employee numbers,
+including exact transfer lookups. The number mirror follows acknowledged
+publications and restores. Removing or reassigning an employee clears the
+old mirror immediately. Reassigning the extension or the linked
+Odoo account clears personal overrides, mobile approval and supervision
+permissions. Extension-level routing defaults remain in the draft.
+
+Managed endpoints store the last reassignment in admin-only
+`owner_changed_at`. Moving a phone or relinking the Connect user's Odoo
+account rotates its SIP secret. Browser credentials, click-to-call and
+AMI device attribution require matching current and published owners.
+Managed Newchannel and Pickup carry `PBXRevision`, sampled at AMI intake.
+Resolve dialed extensions separately from device logins against that
+revision, including for the first event of a pre-created originate.
+The same revision selects the group pickup code, so a replay after a
+code change still joins the ringing call.
+Zero denotes an unverified transition. Missing or unknown revisions
+do not grant new owners access to older calls. For legacy events without
+the field, use the acknowledged plan, exclude changed bindings during
+publication and filter events older than each binding's acknowledgement.
+Other providers' generic URI lookups skip the managed Asterisk plan.
+Answer attribution follows the account captured on the leg. A provider
+leg's recording never inherits a later transfer recipient. A missing
+selective recording flag or bridge boundary on FIFO overflow withholds
+that leg's audio. A restore or scheduled refresh rejects retired devices,
+accounts, secrets and reassigned mailbox owners.
+
+The global `rule_pbx_recording_participants` intersects the shared media
+ACL. During a core upgrade the stored rule may load before the Asterisk
+fields. Until both fields exist, the rule excludes all Asterisk media for
+ordinary users and leaves other providers to the core rules.
+Ordinary users wait for final linkage (`asterisk_link_pending`) and
+cannot inherit a later leg through the original caller. The channel flag
+`asterisk_after_transfer` is set on a later answer, when the parent has
+left or if its hangup is reconstructed. Missing answer events also deny
+caller access. Persist `asterisk_scope` (call, leg, answerer) on the WAV
+independently of channel deletion. An answerer-only recording is readable
+by its answering employee. Admin and webhook rights and company rules
+are unchanged. During the 2.2.1 upgrade, ambiguous legacy transfers are
+restricted and exact attributed duplicates of private analysis are
+removed from the shared call. Original text on the recording stays intact.
+Pending and per-leg analysis is excluded by `_shareable_analysis`. Removing
+processed audio marks `asterisk_audio_removed`, keeps the private results
+and lets the archive worker retire the detached object.
+For whole-call audio with multiple answered legs, completed legs count
+even without an Up event. The last answer grants no access to the mixed
+recording, and the transcript stays private on the recording.
+Managed Hangup marks `PBXInterrupted` after an AMI session boundary.
+This or a reconciled hangup sets `asterisk_interrupted` on the leg.
+A full recording that spans any affected channel receives the private
+scope even if the transfer itself was never observed. The agent still
+uploads it for administrator review and retention.
+
+On publication, `ivr_extensions` adds listed employees to a menu's finite
+choice map. `ReadExten` reads only that menu context with 1–10 attempts
+(`ivr_attempts`). Each successful key jumps to a literal internal extension.
+Inbound rules may set `greeting_id`, `ring_timeout` and `cascade`. Cascading
+steps attempt a phone or queue once, bypass personal fallbacks and resume
+matching on a failed attempt. Both ends validate a subsequent candidate
+on the same ingress. Greeting playback is excluded from talk time.
+
+The employee extension holds admin-only `mobile_number`, `mobile_route_id`
+and `mobile_timeout`. The owner's forwarding record exposes a computed
+eligibility flag and `ring_mobile` only. Publication binds an enabled E.164
+target to an ordered outbound route index. Both validators check the
+prefix, length, rewrite, caller ID and timeout. The generator emits a
+literal PJSIP dial string with redirects ignored and no transfer option.
+On failure it restores the caller and the desk outcome for internal
+fallbacks. A provider selection or owner change clears the opt-in.
+
+The `features` object sets group pickup, blind and attended transfers,
+consultation abort and the parking range and return time. The agent
+generates features.conf and res_parking.conf in the revision, reloads both
+and checks the live feature map and parking lot before acceptance. Older
+revisions start with the original defaults. Per-employee `pickup_group`
+sets both PJSIP group fields. Web phone settings and pickup attribution use
+`revision.feature_codes` for the last acknowledged revision. External PBXs
+keep reading the existing settings.
+
+Queues support wrap-up, ring-in-use policy, periodic prompts, estimated
+wait, a bounded number of ringing rounds and an escalation destination.
+Published user destinations bind an Odoo owner to their devices.
+`revision.queue_plan` retains those bindings and the optional callback
+member. Managed heartbeats send `queue_status` from local AMI QueueStatus
+and return `queue_pauses` for the acknowledged revision. Only a static
+PJSIP interface observed on the same queue can be paused via QueuePause.
+No new command is accepted by the HTTP AMI endpoint. A
+`PBX_QUEUE_INFO` VarSet associates calls with the queue and revision.
+Only incoming provider roots can create tasks. A unique nullable
+queue/number key prevents duplicate pending tasks. A human-triggered call
+uses Asterisk click-to-call and a 60-second retry interval. Agent status
+and callback ACLs restrict Connect User to reading their own rows. Each
+action verifies ownership and access before updating the row.
+Managed originates preserve the leading plus and zeros, stripping visual
+separators only. On the first PJSIP leg the employee answering alone does
+not complete the call. Measure duration from the first answered child.
+
+### Agent protocol version 1
+
+Both the image and the Odoo administrator must enable management. Odoo
+requires the Asterisk Bearer token and both Asterisk flags on every PBX
+endpoint. External agents keep their existing contract.
+
+1. Preview validates the graph and shows routes without secrets. Apply creates
+   a revision from the drafts. Its display name starts with the revision ID
+   for comparison with the active version. The standard config response includes
+   **pbx_revision**. Reverting publishes a new ID with the selected snapshot.
+2. GET **/asterisk/api/pbx** returns a non-cacheable snapshot string and digest.
+   Its typed JSON contains protocol, revision, record, destinations, trunks,
+   routes, default hold music reference and base64 media. Working windows span 62 days as half-open Unix
+   time intervals. A weekly job refreshes only the published calendars.
+   Outside those windows use the closed destination.
+3. The agent validates the digest, schema and links. On an idle PBX it stages
+   pjsip.conf, extensions.conf, features.conf, res_parking.conf,
+   musiconhold.conf, queues.conf and audio. Audio signatures and WAV frames
+   are checked on upload. The managed image converts compressed inputs in a
+   time-limited, protocol-restricted PyAV process during staging. Reject
+   invalid inputs and output over ten minutes. Recheck idle state after
+   staging before switching the active link.
+   It switches the current symlink, reloads modules and checks the revision,
+   peers and queues. A failure reloads the previous files. If recovery fails,
+   publication blocks pending local intervention. Startup uses the last
+   verified directory even if Odoo is offline.
+4. POST **/asterisk/webhook/pbx** reports revision, status, free disk space,
+   pending events, channel counts, registrations, contacts and queues.
+   The status view flags publication errors, backlogs of at least 1,000 events
+   and less than 1 GB free on either data volume.
+5. The managed agent persists AMI batches in SQLite until acknowledged.
+   VarSet PBX_DEST and PBX_QUEUE_RESULT track the route and queue outcome.
+   The managed agent also sends Pickup. TargetLinkedid connects the picking
+   employee to the original call, suppressing the standalone *8 attempt.
+   The first answered child leg determines talk time after an IVR or queue.
+   If a transferor leaves two active child legs, asterisk_transferred_at
+   captures that time and the root remains the duration anchor until the
+   last child hangs up.
+   An IVR answer alone does not count as a conversation. A missed call can
+   have a private message uploaded by PUT **/asterisk/webhook/voicemail/<owner>-<sid>.wav**.
+   MixMonitor uploads bridged audio through the existing recording endpoint.
+   Optional retention uses a local upload receipt with file size and timestamp.
+   The hourly worker skips pending, changed and unacknowledged files. The
+   offline archive helper uses both volumes and requires a fresh restore target.
+
+See [operator guide](../connect_asterisk/docs/admin/oduist-pbx.md) and
+[ADR-104](decisions/104-oduist-pbx.md).
+
+## Shared features
 
 Major features:
 - AMI event pipeline: agent → `/asterisk/webhook/events` →
@@ -88,6 +323,10 @@ sequences, `asterisk_transfer_contact_search`), status fields
 (`asterisk_agent_status/version`, `asterisk_last_heartbeat`,
 `asterisk_core_status`).
 
+The web phone uses an empty WebRTC `iceServers` list when
+`asterisk_stun_server` is blank. ICE still gathers local candidates.
+A configured server accepts a host and port or a `stun:` / `stuns:` URI.
+
 Methods:
 - `_asterisk_agent_request(path, payload, method, timeout, raise_exc)` —
   Bearer HTTP to the agent;
@@ -101,7 +340,14 @@ Methods:
   to `super()`; otherwise it pre-creates the first leg
   (`technical_direction='outbound-api'`, `sid=ChannelId`) so later AMI
   events update instead of duplicate, then POSTs an AMI `Originate`
-  per originate-enabled endpoint;
+  per originate-enabled endpoint. Managed mode dispatches the first
+  enabled endpoint after commit. A rolled-back request cannot dial.
+  An explicit AMI error fails only a still-queued leg. Transport errors
+  do not prove rejection. The agent may still deliver the call, so Odoo
+  warns the caller and never resends. A managed status report with zero
+  active channels, an empty outbox and a connected AMI heartbeat within
+  three minutes expires up to 50 Asterisk requests still queued after
+  `max(300, originate_timeout + 60)` seconds.
 - `_asterisk_get_agent_config()` — payload of `/asterisk/api/config`;
 - `asterisk_get_phone_settings()` — JsSIP web phone configuration;
 - `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons.
@@ -124,12 +370,27 @@ each builds a generic dict and calls core `process_channel_event` +
 
 | Handler | AMI event | Semantics |
 |---|---|---|
-| `_on_ami_new_channel` | `Newchannel` | primary leg (`Uniqueid==Linkedid`) → `technical_direction='inbound'`; secondary leg → `'outbound-dial'` + `parent_sid=Linkedid`; endpoint matching via `connect.asterisk.endpoint.get_endpoint_by_channel` fills `caller_pbx_user_id`/`called_pbx_user_id`; pre-created originate legs keep `'outbound-api'`; `Local/` channels skipped |
+| `_on_ami_new_channel` | `Newchannel` | primary leg (`Uniqueid==Linkedid`) → `technical_direction='inbound'`; secondary leg → `'outbound-dial'` + `parent_sid=Linkedid`; endpoint matching via `connect.asterisk.endpoint.get_endpoint_by_channel` fills `caller_pbx_user_id`/`called_pbx_user_id`; pre-created originate legs keep `'outbound-api'`; only managed, normalized Local dialplan roots use `'outbound-api'` for local originates |
+| `_on_ami_new_callerid` | `NewCallerid` | updates caller on the active managed Local dialplan leg and its call after the route selects the outbound number |
 | `_on_ami_new_state` | `Newstate` (Up only) | `status='in-progress'`, stamps `asterisk_answered` |
 | `_on_ami_new_connected_line` | `NewConnectedLine` | fills missing/`s` caller/called numbers |
 | `_on_ami_hangup` | `Hangup` | answered → `completed` + duration from `asterisk_answered`; unanswered via `UNANSWERED_CAUSE_MAP` (Q.850: 16→canceled, 17/21→busy, 18/19→no-answer, 26→canceled, else failed); replays are idempotent; runs orphan channel/recording relink |
 | `_on_ami_originate_response_failure` | `OriginateResponse` (Failure) | leg `failed`, `error_data` on the call, sticky notification to the originator |
 | `_on_ami_var_set` | `VarSet` (`MIXMONITOR_FILENAME`) | stores the recording path |
+| `_on_ami_var_set` | `VarSet` (`PBX_DEST`) | A managed employee's root phone call is internal when its first extension destination matches the exact dialed digits. Service-only calls may have no employee leg. Later routing steps, provider calls and external PBX events do not change direction through this marker. |
+
+For a managed Local originate, the agent matches a self-linked `;1` to
+the corresponding `;2` by linked ID and channel name. It stores the alias
+with active channels, uses the `;2` unique ID for the root and recording,
+and maps SIP child links to that ID. Nested Local helpers and Local channels
+on external PBXs stay filtered.
+
+Managed uploads with no final channel set the admin-only
+`connect.recording.asterisk_link_pending` flag. The minute health job
+matches pending audio and unlinked voicemail to finalized Asterisk
+channels by exact SID in a fresh transaction. This closes the race between
+the media upload and the AMI transaction, including stale duration or owner.
+Root recordings stay pending until all legs have finished.
 
 `_asterisk_relink_orphans()` mirrors the FreeSWITCH orphan handling
 (secondary legs and recordings arriving before their parent).
@@ -161,8 +422,8 @@ dial string. `_get_originate_variables()` builds the `Variable` list
 ### `connect.asterisk.number` (`models/number.py`, new model — ADR-031)
 
 Minimal DID → user map backing `/asterisk/api/get_user_data_by_did`.
-Inbound DIDs stay in the customer's Asterisk dialplan; this model only
-lets the dialplan resolve a DID to a Connect user. Fields:
+External dialplans resolve a DID to a Connect user. Managed inbound
+routes also use these DIDs for exact number matching. Fields:
 `phone_number` (required, `UNIQUE`), `friendly_name`, `user` (Many2one
 `connect.user`, `ondelete='set null'`), `active`.
 
@@ -238,7 +499,9 @@ aligned with the `connect_twilio` phone widget (already core-wired):
 - `components/phone/` — JsSIP UA (WSS to the customer's Asterisk),
   call control, transfer/forward DTMF sequences, BroadcastChannel
   multi-tab coordination and a draggable, theme-aware panel. The panel
-  switches between Keypad, Recent and Favourites when idle. Incoming and
+  switches between Keypad, Recent and Favourites when idle.
+  The idle header mounts `ConnectBrand` and hides the panel on navigation
+  to Documentation. The brand unmounts on call screens. Incoming and
   active calls replace the tabs. Forward and DTMF retain the caller and
   timer. Keypad buttons send the digit alone, excluding letter labels;
 - `components/{contacts,favorites,tray}/` — core-model-wired
@@ -315,6 +578,11 @@ wait, retry, state persistence), `reconciler.py` (config pull +
 (plain pytest, not the gated suite).
 
 Periodic reconciliation refreshes both config and active channels.
+PBX status reports including capabilities and announcement session data
+never trigger a new configuration pull. A completed AMI list protects
+live calls from TTL eviction. A media PUT is acknowledged only by HTTP
+200 with body `OK` before local cleanup. Docker probes use the configured
+bind address and port and map wildcard listeners to loopback.
 Only a completed AMI list can close a channel tracked before that list
 started. Persisted channel IDs and MixMonitor paths survive restarts.
 Odoo controls uploads at runtime, subject to the local
@@ -332,3 +600,293 @@ dialplan changes.
 `test_webhook_events.py`, `test_originate.py`,
 `test_recording_webhook.py`, `test_endpoint.py`, `test_settings.py`,
 `test_agent_api.py`, `test_phone_config.py` (+ `common.py`).
+
+### Managed health history (ADR-104)
+
+The authenticated PBX status POST accepts optional `peers` (applied AOR,
+state, nullable SIP RTT in milliseconds) and `disk` (logical bytes by
+category and a partial-scan flag). A missing or unreadable peer sample
+leaves current states in place. An empty complete sample retires removed
+peers. A one-minute cached scan skips symlinks, with a 50,000-entry and
+two-second budget. `asterisk_storage`, `asterisk_low_space` (MiB) and
+`asterisk_health_seen` are Connect Admin fields on `connect.settings`.
+
+Only the managed loopback AMI session requests system events. Forward
+only the device AOR, contact status and event time for ContactStatus.
+The existing ordered event outbox carries these transitions. The webhook
+checks managed mode before writing restricted diagnostic records.
+`connect.asterisk.health` is read-only for Connect Admin and private to
+the service for ingestion. Keep transition records and five-minute disk
+and provider samples for 30 days plus the last reading. Notify active
+internal administrators via their partner bus on provider loss, a stale
+agent (three minutes), low storage and recovery. No phone popups.
+
+### Managed call traces
+
+A generated Gosub on callers and a pre-dial hook on Dial and Queue members
+obtain the Asterisk call tag and, for PJSIP, the dialog ID. The managed agent
+hashes the SIP identifier before spooling. It projects Newexten to application,
+context and priority, and accepts only known RTPAUDIOQOS counters, DIALSTATUS
+and PBX markers. A small reader correlates Asterisk notices, warnings and
+errors with a bounded in-memory tag index and sends only component, severity
+and fixed categories. Never forward arbitrary log lines or dialplan arguments.
+
+The event controller projects managed batches into `connect.asterisk.trace`
+after ledger processing, matching known Asterisk channel SIDs and deduplicating
+replay. A diagnostic error must not roll back a call. Keep details seven days
+and RTP measurements 30 days. Only Connect Admin can read the model, access
+`connect.call.action_pbx_trace` and open Call Quality. An external sidecar
+keeps its existing event selection. No changes to the common ledger schema.
+
+### Administrator-requested signaling capture
+
+Only Connect Admin can request, inspect, download or discard a
+`connect.asterisk.capture`. A single live slot guards concurrent requests.
+The PBX status reply offers a random key for 60 seconds. The managed Bearer
+POST `/asterisk/api/capture` accepts begin, check, done or failed only for
+that slot. The result window is 120 seconds. Check never extends it.
+
+On Linux the managed agent uses the local PJSIP logger with verbose disabled
+and a 4 MiB growth-sealed memfd. A local thread stops logging after 30 seconds.
+Only typed IPv4 metadata and a truncated SHA-256 dialog fingerprint leave the
+agent. Odoo validates the report, stores the sanitized rows in `packets`
+and shows their `packet_count` separately. It builds the PCAP on demand
+without attachments. The SIP trace matches dialog fingerprints in either
+delivery order. Expiration runs alongside the minute health check. Clear
+the data and related SIP rows after 24 hours, retaining request metadata for
+30 days. Discard invalidates the slot and erases an existing result.
+
+A 20-second startup/publication grace ends on the first successful
+registration sample. It suppresses an initial Unregistered reading, not
+an explicit rejection. PBX trace actions are shown only on calls with
+stored diagnostics. Render trace times in the user's timezone to milliseconds.
+
+### Managed SIP profiles (ADR-104)
+
+Provider and endpoint options include a typed proxy host and port, ordered
+codec list, DTMF mode, OPTIONS frequency, rport, symmetric RTP, Contact
+rewrite and encryption. Older snapshots retain the existing transport
+defaults. WebRTC uses DTLS. SDES requires TLS in both validators. Separate
+`sip/` certificates enable the TLS 1.2 listener on TCP 5061 at startup,
+with upstream verification. The status report advertises `sip_tls` even
+at revision zero. Both publication and local activation check availability.
+Service ACLs, authentication bans and manual IP blocks cover TCP 5061.
+
+One IP identify section serves each primary source. Resolve IPv4 overlap
+at publication. `ingress_id` shares a primary source with independent
+outbound accounts. Reject chained ownership and ambiguous inbound DID
+ownership. The primary trunk controls header selection and bounded prefix
+rewriting. Generate only fixed PJSIP_HEADER and PJSIP_PARSE_URI expressions.
+Retain catch-all support for alphanumeric default Request URIs. Explicit
+header selection requires valid numbers. PBX_DID and PBX_CALLER update
+only the incoming provider channel, call numbers and partner. PBX_PROVIDER
+identifies the logical route provider in the administrator trace.
+
+## Live calls and supervision
+
+The report period buttons expose the selected interval through explicit
+`aria-pressed` values so the visual and accessible states agree.
+
+The admin-only client action `connect_asterisk.supervisor` reads current
+root channels, acknowledged queue metrics, assignments and period totals
+from `connect.asterisk.supervision.dashboard`. Direct and queued calls use
+one root for counting, talk time and rating. The route's optional survey
+returns control after the employee hangs up. Stop MixMonitor before Read.
+PBX_REVIEWING anchors the end of conversation and PBX_RATING records the
+first valid answer on an inbound root. The stored operator follows the
+Connect call's answered user. Restrict results and the audit to Connect
+Admin.
+
+On publication, project owner IDs, extension numbers and supervisor and
+coachable flags into revision.phone_plan. Use acknowledged assignments
+and recheck live ownership. Require a route notice, a recent heartbeat,
+two connected parties and a reason. Commit the read-only request first.
+POST /api/supervision on the managed agent accepts ref, revision, actor,
+phone, target unique ID and listen/whisper mode, with the existing bearer
+token. Check the applied bindings, current two-party bridge and SPYGROUP
+before originating the supervisor leg to a closed dialplan context.
+On outbound calls, the provider leg's answer subroutine grants the
+employee leg access only after successful notice playback. Reset the
+previous notice and survey before each new inbound schedule decision.
+PBXSupervision events carry Ref, State and EventTime instead of call events.
+Unconfirmed requests expire after two minutes and lost session endings
+after the PBX time limit plus two minutes. See ADR-104.
+
+### Selective recording
+
+The managed snapshot includes record (master), record_default and
+recording (inherit, always or never) on employee and provider entries.
+With exceptions, propagate the selected incoming provider policy
+or the originating phone policy and use the connected PJSIP device's
+own rule. Use Dial's answer subroutine or Queue's member Gosub, including
+the mobile employee override on mobile forwarding. Never wins. Missing
+bindings skip capture. MixMonitor uses the answering leg UID and bridged
+audio only. The managed agent closes this recording on BridgeLeave.
+It persists pending stops, retries on bridge transitions and accepts an
+AMI success or MixMonitorStop as confirmation. Event order still wins
+over an asynchronous action reply. Withhold a file if a new bridge
+preceded MixMonitorStop, an AMI outage left a gap, or the stop is unconfirmed.
+Synthetic hangups follow real events in the same FIFO. Skip a synthetic
+hangup if the real leg has already closed. An unresolved selective
+recording stays local when only the channel snapshot confirms the end.
+No AMI system write permission is needed. With no exceptions keep the
+existing root recording behavior. Recordings reach Odoo in both modes
+over the same authenticated upload path.
+
+On Odoo 20 the per-record read cache must be cleared in the same
+transaction when a recording becomes pending or private, a visible
+extension is hidden, an assignment expires or ownership changes. This
+also covers indirect ownership through an extension or a Connect user.
+The participant check is a global restriction on top of the ledger's
+company and user permissions. Binary fields use raw bytes in Odoo 20.
+The agent still receives the same base64 media strings in each revision.
+
+### Managed recording archive
+
+Managed inbound trunk roots set `asterisk_identity_pending` until the
+dialplan supplies the final caller after DID rewriting, a provider match,
+or a terminal hangup. Bypass extension lookup on the raw trunk values and
+defer record matching until then. Refresh linked recordings on hangup so
+early uploads receive the final party, partner and duration. Explicit queue
+status and announcement start actions request a fresh agent poll.
+
+`connect.asterisk.storage` is a Connect Admin read/write singleton.
+The secret input is write-only and stored in a server parameter.
+`connect.asterisk.archive` is a read-only admin ledger, one unique
+object per recording. Enqueue only new managed uploads with the feature
+enabled. Snapshot keep_local and expires_at at ingestion. The five-minute
+job locks ten due items with SKIP LOCKED, verifies an entire S3 GET
+against the source size and SHA-256, records any VersionId and releases
+the attachment only when requested. A failed verification discards the
+unverified upload while keeping the local attachment. The archive shows
+the linked call and local audio availability. A failed transfer keeps the original
+for retry. Jobs run in due-time order. Expiry without verification retains
+the local copy and leaves a visible failure with no further automatic retries.
+Expiry or removal of the recording deletes its verified object.
+Operators have no archive or connection ACL.
+
+Managed calls link uploaded audio to the answering user, including
+uploads delivered before the last hangup. The authenticated user route
+`GET /connect/asterisk/recording/<id>` checks the existing recording
+record rules before resolving the private object. Verify bytes before
+playback, range responses, transcription or restoration. The transcription
+availability hook accepts verified archive-only media until expiry. Repeated agent
+uploads cannot repopulate archived or expired recordings. Other providers
+and the external PBX agent retain their existing media paths.
+
+### Disaster recovery
+
+The separate backup image in deploy/backup offers backup, schedule,
+verify and restore commands. It uses a read-only exported PostgreSQL
+snapshot for pg_dump and the referenced filestore inventory. Require
+matching desired, applied and local revisions, no active calls and a
+stable event sequence. Copy SQLite with the online backup API. Include
+only the active PBX revision, monitor and voicemail directories, pending
+state and optional firewall policy and confirmed service ACLs. Detect
+pending state and spool changes across the database snapshot. Preserve
+nanosecond timestamps on monitor files and upload receipts for local
+expiry. Older archives without ACLs or precise timestamps remain readable.
+Stream a tar archive through age,
+upload it to private HTTPS S3 storage and read back its complete digest.
+The independent receipt and offline identity are required for restore.
+Reject unexpected archive members, traversal, links, nonempty volume
+targets and existing databases. No Docker socket or Odoo restore route.
+See the admin guide for the recovery boundary and independent external
+media retention.
+
+### Desk phone provisioning
+
+Only Connect Admin can create, read or update
+`connect.asterisk.provisioning`. No deletion through the UI or RPC.
+The model protects its transitions, enforces one pending approval per
+MAC and SIP endpoint, and records the issuing and approving users.
+The pairing action returns a 15-minute random HTTP Basic login once.
+Only a SHA-256 digest of the random password persists.
+
+`GET /connect/asterisk/provision/<filename>` is a dedicated HTTPS
+device route with no session or query credential. Require HTTP Basic.
+Limit discovery to Yealink SIP-T46S/T46U/T53W/T54W, their standard
+common configuration names and matching MAC file names. HEAD does
+not consume a request. Return only a header until the administrator
+confirms a physical MAC, an active SIP phone and a SIP server.
+
+Check the owner, active employee, SIP credentials, options, fresh
+agent status and applied revision on approval and on delivery. Lock
+the row for the transfer. Return account 1 with transport, DTMF,
+proxy and media encryption settings. Disallow caching. Clear the
+digest on delivery or revocation and refuse expired credentials
+immediately. The health cron clears expired digests and reservations.
+No change to the agent API, SIP secrets on disk or external PBX mode.
+
+### Routing map
+
+The Connect Admin client action `connect_asterisk.routing_map` calls
+`connect.asterisk.route.routing_map` for one incoming or dialed number.
+Read the applied publication by its acknowledged ID. For draft mode
+use the publisher's validation without loading media. Produce a bounded
+tree with labeled branches and allowlisted details. No database changes,
+AMI commands, external lookups or exposure of raw snapshots. Route
+numbers are one-based in publication order. Use current display names
+for matching provider IDs and extension numbers.
+
+Incoming traces take the normalized DID, share the provider's ingress,
+follow first-match and cascade order, and indicate the applicable
+schedule branch at refresh. Include normal forwarding, queue conditions
+and menu choices outside intermediate cascade attempts. Internal
+extensions, exact feature codes and parking precede the outbound
+wildcard. Show the number after stripping and prepending plus the
+conditional backup carrier. Branch expansion is capped to protect
+large nested menus. A user can start another trace at any extension.
+
+### Application extensions
+
+The managed status report accepts an optional `capabilities` list.
+Keep only supported values on the admin-only
+`connect.settings.asterisk_pbx_capabilities` field. Missing capabilities
+mean an older agent. Manual publication and restore of an application
+require `applications`. Older snapshots do not contain step lists.
+
+The `application` extension type owns 1–24 ordered
+`connect.asterisk.app.step` rows via `app_step_ids`. Only Connect Admin
+can access these rows and the relation. Serialize the operation and
+only its applicable arguments. Both Odoo and the agent validate
+`play(sound)`, `say(value)`, `wait(seconds)`, `music(sound, seconds)`,
+`prefix(value, target)`, `goto(target)` and `hangup`. Limit individual
+waits to 60 seconds and combined waits to 120 seconds. Check every
+branch for missing or cyclic references. Only the last step can be a
+terminal transfer or hangup. Prefix matching uses a literal numeric
+prefix with an optional leading plus. Media is revision-owned and
+the dialplan never accepts a supplied filename or application name.
+An application answer by itself does not count as an employee answer.
+Technical traces include the ReadExten, SayDigits, Wait and MusicOnHold
+application names with the same argument redaction as Playback.
+
+### Opt-in service announcements
+
+An outgoing route's optional `announcement_sound_id` enables a typed
+announcement descriptor in the publication. Require a caller ID,
+explicit prefix, fixed length and preservation of destination digits.
+No failover. Agents advertise `announcements`, report a per-boot
+session and offer a random nonce only when connected and idle.
+
+Connect Admin owns the `connect.asterisk.announcement.contact` consent
+register, `connect.asterisk.announcement` campaigns and read-only
+`connect.asterisk.announcement.attempt` log. Unique numbers, permanent
+suppression, explicit review and a second action to start. One active
+campaign per database. Bind it to the acknowledged revision, contact
+list, route, agent session and a 15-minute window. A locked claim on
+the managed heartbeat returns at most one eligible attempt, no more
+often than every 30 seconds. Odoo excludes the entire final second of
+the preceding interval. The PBX also waits 30 monotonic seconds after
+the AMI request completes before offering another poll nonce. No
+number list in the publication.
+
+Agent and Odoo check first-match routing and the original E.164 digits.
+The response carries only the contact number, opaque reference, poll
+nonce, expiration, route ID and revision. Persist the reserved reference
+in the agent's SQLite outbox database before using an internal AMI
+Originate. The isolated `pbx-announcement` context plays the published
+sound and accepts a single digit. The agent reports fixed outcomes via
+`PBXAnnouncement` events, excluding the service channel from employee
+history. Refusal supersedes other outcomes and skips queued deliveries
+to that contact. No automatic retry of an uncertain or expired attempt.

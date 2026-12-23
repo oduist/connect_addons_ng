@@ -75,6 +75,10 @@
   }
 
   .o_csp_sub {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 14.5px;
     font-weight: 400;
     color: white;

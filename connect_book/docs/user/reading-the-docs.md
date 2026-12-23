@@ -8,6 +8,11 @@ keep in sync by hand.
 
 ## Choose a module
 
+Select the **Oduist Connect** logo above the catalog or at the bottom of
+the desktop sidebar to see who developed Connect. In the product card,
+**Documentation** returns to the catalog and **oduist.com** opens the
+developer’s website in a new tab.
+
 Open **Connect → Documentation**. Connect Alchemy shows one tile per
 module family with a guide you can read. Open **Integrations** in the preview
 to jump to an installed extension. The tile counts the main module only.

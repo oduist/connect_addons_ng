@@ -39,6 +39,157 @@ class TestTelnyxHandoff(TelnyxAssistantCommon):
         self.assertEqual(self.specialist.version_id, 'approved-v1')
         self.assertNotIn('Remote prompt', str(self.specialist.read()))
 
+    def _finished_call(self):
+        self._approve()
+        self.assistant.write({'specialist_ids': [(4, self.specialist.id)], 'collect_quality': True,
+                              'structured_intake': True})
+        self.call = self.env['connect.call'].sudo().create({
+            'caller': '+12025550183', 'called': '+12025550182', 'direction': 'incoming',
+            'status': 'completed', 'routing_company_id': self.env.company.id, 'telnyx_logged': True,
+            'telnyx_ai_assistant': self.assistant.id, 'telnyx_ai_conversation_id': 'handoff-test',
+        })
+        self.channel = self.env['connect.channel'].sudo().create({
+            'sid': 'v3:entry', 'call': self.call.id, 'status': 'completed', 'telnyx_capture_verified': True,
+        })
+        self.remote = {'id': 'handoff-test', 'metadata': {
+            'assistant_id': [self.assistant.sid, self.specialist.sid],
+            'assistant_version_id': 'approved-v1', 'call_control_id': self.channel.sid,
+            'odoo_assistant_id': str(self.assistant.id), 'telnyx_conversation_channel': 'phone_call',
+        }}
+        self.report = dict(conversation_id='handoff-test', assistant_id=self.specialist.sid,
+                           assistant_version_id='approved-v1', user_turn_count=1, assistant_turn_count=2)
+        root = {'assistant_id': self.assistant.sid}
+        self.turns = [
+            dict(role='assistant', text='Green box.', metadata={
+                'assistant_id': self.specialist.sid, 'assistant_version_id': 'approved-v1'}),
+            dict(role='tool', text='Private result', metadata={'handoff_target_assistant_id': self.specialist.sid}),
+            dict(role='assistant', text='Private tool arguments', tool_calls=[{'id': 'a'}],
+                 metadata=dict(root, handoff_target_assistant_id=self.specialist.sid)),
+            dict(role='user', content=[{'type': 'text', 'text': 'Yes.'}, {'type': 'image', 'text': 'Private'}]),
+            dict(role='assistant', text='May I transfer you?', metadata=root),
+            dict(role='system', text='Private prompt'),
+        ]
+        for i, turn in enumerate(reversed(self.turns)):
+            turn['sent_at'] = '2026-12-19T13:02:0%dZ' % i
+        self.http.side_effect = self._provider
+        self.http.reset_mock()
+
+    def _provider(self, method, path, **kwargs):
+        self.assertEqual(method, 'GET')
+        if path == 'recordings':
+            return {'data': []}
+        if path == 'ai/conversations/handoff-test':
+            return {'data': self.remote}
+        if path.endswith('/quality'):
+            return {'data': self.report}
+        self.assertEqual(path, 'ai/conversations/handoff-test/messages')
+        page = kwargs['params']['page[number]']
+        return {'data': self.turns[(page - 1) * 3:page * 3],
+                'meta': dict(page_number=page, total_pages=2, total_results=6)}
+
+    def _sync(self):
+        return self.call._telnyx_sync_ai_conversation(
+            self.remote, summary='Confirmed', intake={'topic': 'Private intake'})
+
+    def test_completed_handoff_speech_and_whole_conversation_quality(self):
+        self._finished_call()
+        recording = self._sync()
+        self.assertEqual(recording.call, self.call)
+        self.assertEqual(recording.transcript, 'ASSISTANT: May I transfer you?\nUSER: Yes.\nSPECIALIST: Green box.')
+        self.assertFalse(recording.telnyx_intake)
+        self.assertEqual(self._sync(), recording)
+        self.assertTrue(self.call.telnyx_ai_handoff)
+        self.assertEqual(self.call.telnyx_ai_assistant, self.assistant)
+        self.assertTrue(self.call._telnyx_read_quality(self.remote))
+        self.assertIn('AI handoff', self.call.telnyx_quality_assistant)
+        self.assertEqual(self.call.telnyx_assistant_turns, 2)
+        self.assertEqual(self.call.telnyx_ai_version, self.specialist.version_id)
+        self.remote['metadata']['assistant_id'] = self.assistant.sid
+        self.assertFalse(self._sync())
+        self.assertTrue(self.call.telnyx_ai_handoff)
+
+    def test_reject_unbound_handoff_before_reading_any_speech(self):
+        self._finished_call()
+        meta = self.remote['metadata']
+        for overrides in ({'assistant_id': list(reversed(meta['assistant_id']))}, {'assistant_id': []},
+                          {'assistant_id': meta['assistant_id'] + ['third']},
+                          {'assistant_id': [self.assistant.sid, 'unapproved']},
+                          {'assistant_version_id': 'changed'}, {'call_control_id': 'other'},
+                          {'odoo_assistant_id': '0'}, {'telnyx_conversation_channel': 'web_chat'}):
+            with self.subTest(overrides=overrides):
+                self.remote['metadata'] = dict(meta, **overrides)
+                self.assertFalse(self._sync())
+        self.remote['metadata'] = meta
+        self.channel.telnyx_capture_verified = False
+        self.assertFalse(self._sync())
+        self.channel.telnyx_capture_verified = True
+        self.call.telnyx_ai_conversation_id = False
+        self.assertFalse(self._sync())
+        self.http.assert_not_called()
+
+    def test_handoff_requires_complete_history_and_a_verified_terminal_speaker(self):
+        self._finished_call()
+        last = self.turns[0]
+        for invalid in [dict(last, sent_at=None), dict(last, metadata={'assistant_id': 'third'}),
+                        dict(last, metadata=dict(last['metadata'], assistant_version_id='drift')),
+                        dict(last, sent_at='2026-12-19T12:00:00Z')]:
+            self.turns[0] = invalid
+            self.assertFalse(self._sync())
+        self.turns[0] = last
+        self.turns.pop()
+        self.assertFalse(self._sync())
+        self.assertFalse(self.call.telnyx_ai_handoff)
+        self.assertFalse(self.env['connect.recording'].search([('call', '=', self.call.id)]))
+
+    def test_handoff_quality_needs_verified_transcript_and_final_version(self):
+        self._finished_call()
+        with self.assertRaises(UserError):
+            self.call.action_telnyx_load_quality()
+        self._sync()
+        self.report['assistant_version_id'] = 'unapproved'
+        self.assertFalse(self.call._telnyx_read_quality(self.remote))
+        with self.assertRaises(UserError):
+            self.call.action_telnyx_load_quality()
+        self.report['assistant_version_id'] = 'approved-v1'
+        self.report['assistant_id'] = self.assistant.sid
+        with self.assertRaises(UserError):
+            self.call.action_telnyx_load_quality()
+        self.report['assistant_id'] = self.specialist.sid
+        self.call.action_telnyx_load_quality()
+        self.assertTrue(self.call.telnyx_quality_at)
+
+    def test_restricted_handoff_skips_all_content(self):
+        self._finished_call()
+        with patch.object(type(self.call), '_redaction_scope', return_value='pii'):
+            result = self._sync()
+        self.assertFalse(result.transcript)
+        self.assertFalse(result.summary)
+        self.http.assert_not_called()
+
+    def test_wait_for_metadata_before_importing_a_new_speaker(self):
+        self._finished_call()
+        meta = self.remote['metadata']
+        self.remote['metadata'] = dict(meta, assistant_id=self.assistant.sid)
+        self.assertFalse(self._sync())
+        self.assertFalse(self.env['connect.recording'].search([('call', '=', self.call.id)]))
+        self.remote['metadata'] = meta
+        self.assertTrue(self._sync())
+
+    def test_verified_second_target_cannot_replace_the_original_handoff(self):
+        self._finished_call()
+        recording = self._sync()
+        original = recording.transcript
+        another = self.specialist.create({'name': 'Accounts', 'sid': 'accounts'})
+        self.http.side_effect = [{'data': dict(self.target, id='accounts', version_id='v2')}, None]
+        another.action_verify()
+        self.assistant.write({'specialist_ids': [(4, another.id)]})
+        self.http.reset_mock()
+        self.remote['metadata'].update(assistant_id=[self.assistant.sid, another.sid], assistant_version_id='v2')
+        self.assertFalse(self._sync())
+        self.assertFalse(self.call._telnyx_read_quality(self.remote))
+        self.assertEqual(recording.transcript, original)
+        self.http.assert_not_called()
+
     def test_company_handoff_preserves_human_and_existing_portal_configuration(self):
         self._approve()
         self.assistant.write({'specialist_ids': [(4, self.specialist.id)], 'handoff_voice_mode': 'distinct'})

@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {ConnectBrand} from "@connect/components/brand/brand"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
 import {Calls} from "@connect/components/calls/calls"
@@ -116,7 +117,7 @@ export class Phone extends Component {
         token_data: Object
     }
 
-    static components = {Calls, Contacts, Favorites}
+    static components = {ConnectBrand, Calls, Contacts, Favorites}
 
     constructor() {
         super(...arguments)
@@ -276,6 +277,7 @@ export class Phone extends Component {
 
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
+                if (e.target.closest("button")) return
                 self.isDown = true
                 self.offset = [
                     phoneRoot.offsetLeft - e.clientX,

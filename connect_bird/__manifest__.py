@@ -1,6 +1,6 @@
 {
     'name': 'Oduist Connect Bird',
-    'version': '19.0.1.0.2',
+    'version': '19.0.1.0.3',
     'author': 'Oduist',
     'category': 'Phone',
     'summary': 'Bird.com (MessageBird) integration for Oduist Connect',

@@ -30,7 +30,13 @@ is configured.
 
 ## SMS
 
-Use the **Send SMS** action on a contact or record. Choose the sender number,
-write the text and send: the message and its delivery status are tracked under
+Use the **Send SMS** action on a contact or record. With 8x8 selected as
+your messaging provider, **From** shows your 8x8 sender choices. Enter
+your text and send. You can check the message and its delivery status under
 **Connect > 8x8 > Messages**. Replies to your company numbers are posted to the
 contact's chatter.
+
+After a provider change, open a fresh draft and check the sender. A
+failed message identified as belonging to another provider must be retried
+with that provider. Changing your selection leaves the direction of past
+messages unchanged.

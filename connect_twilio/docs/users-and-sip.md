@@ -161,6 +161,10 @@ Twilio Phone tab:
 
 ## Using the web phone
 
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
+
 Open the phone with the handset button in the systray. The dot next to
 *Connect* in the header is green when the browser is registered with Twilio,
 and the extension beside it is your own. Once a call is live the header says so

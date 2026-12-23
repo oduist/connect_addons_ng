@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {ConnectBrand} from "@connect/components/brand/brand"
 import {loadJS} from "@web/core/assets"
 import {useService} from "@web/core/utils/hooks"
 import {Recents} from "@connect_twilio/components/phone/recents/recents"
@@ -31,7 +32,7 @@ export class Phone extends Component {
         token_data: Object
     }
 
-    static components = {Recents, Contacts, Favorites}
+    static components = {ConnectBrand, Recents, Contacts, Favorites}
 
     constructor() {
         super(...arguments)
@@ -198,6 +199,7 @@ export class Phone extends Component {
 
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
+                if (e.target.closest("button")) return
                 self.isDown = true
                 const rect = phoneRoot.getBoundingClientRect()
                 self.offset = [rect.left - e.clientX, rect.top - e.clientY]

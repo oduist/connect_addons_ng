@@ -8,6 +8,15 @@
         background-color: #f8f9fa;
     }
 
+    .o_connect_brand_reader {
+        flex:none; padding:14px 0; border-top:1px solid #dee2e6;
+        font-size:17px; color:#201d2d;
+        @media (max-width:767.98px) { display:none; }
+    }
+    .o_connect_brand_reader .o_connect_wordmark b, &.light .o_connect_wordmark b {
+        background-image:linear-gradient(105deg,#007196,#5146bc 48%,#9533b0);
+    }
+
     .o_connect_book_toc {
         padding-top: 0.25rem;
         padding-bottom: 1rem;

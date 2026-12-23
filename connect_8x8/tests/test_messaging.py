@@ -39,6 +39,28 @@ class TestEightX8Messaging(EightX8TestCommon):
                 self.sender.user).send('+15550009999', 'Hello', **kwargs)
         return captured, message
 
+    def test_retry_checks_original_provider_before_dispatch(self):
+        message = self.env['connect.message'].sudo().create({
+            'from_number': '+15550001111', 'to_number': '+15550002222',
+            'status': 'failed', 'message_type': 'sms', 'body': 'Test',
+            'sender_user': self.sender.user.id,
+        }).with_user(self.sender.user)
+        with patch.object(type(message), 'send') as send:
+            with patch.object(type(message), '_check_retry_provider',
+                              side_effect=ValidationError('Original provider')) as guard:
+                with self.assertRaisesRegex(ValidationError, 'Original provider'):
+                    message.action_retry()
+                guard.assert_called_once_with('8x8')
+                send.assert_not_called()
+            with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                              return_value='another-provider'):
+                message.action_retry()
+                send.assert_not_called()
+            message.action_retry()
+            send.assert_called_once_with(
+                recipient='+15550002222', body='Test', res_id=None, res_model=None,
+                outgoing_callerid='+15550001111')
+
     def test_send_posts_the_sms_and_logs_it(self):
         captured, message = self._send(
             {'umid': 'umid-1', 'status': {'code': 'QUEUED'}},
@@ -62,6 +84,22 @@ class TestEightX8Messaging(EightX8TestCommon):
         self.assertFalse(self.env['connect.message'].sudo().search(
             [('message_sid', '=', 'umid-2')]))
 
+    def test_address_ownership_survives_coinstallation(self):
+        rows = self.env['connect.message']
+        self.assertIn(self.number.phone_number, rows._owned_message_addresses())
+        addresses = [self.number.phone_number]
+        if 'connect.infobip.number' in self.env:
+            other = self.env['connect.infobip.number'].with_context(skip_infobip_sync=True).create({
+                'phone_number': '+15550005554', 'number_key': 'sms-owned', 'capabilities': 'SMS'})
+            addresses.append(other.phone_number)
+        batch = rows.create([{'status': 'sent', 'from_number': value, 'to_number': '+15550009999'}
+                             for value in addresses])
+        self.assertEqual(batch.mapped('direction'), ['outgoing'] * len(batch))
+        batch[0].from_number = '+15550003333'
+        self.assertEqual(batch[0].direction, 'incoming')
+        batch.write({'status': 'received'})
+        self.assertEqual(batch.mapped('direction'), ['incoming'] * len(batch))
+
     def test_default_sms_sender_is_used_without_a_callerid(self):
         self.env['connect.8x8.outgoing_callerid'].search([]).unlink()
         self.env['connect.settings'].sudo().set_param(
@@ -70,8 +108,26 @@ class TestEightX8Messaging(EightX8TestCommon):
             {'umid': 'umid-s', 'status': {'code': 'QUEUED'}})
         self.assertEqual(captured['payload']['source'], 'ODOO')
         self.assertEqual(message.from_number, 'ODOO')
-        self.assertIn(('ODOO', 'ODOO'),
-                      self.env['sms.composer']._list_all_numbers())
+        composer = self.env['sms.composer'].with_user(self.sender.user)
+        self.assertIn(('ODOO', 'ODOO'), composer._list_all_numbers())
+
+    def test_composer_shows_one_active_sender_selector(self):
+        wizard = self.env['sms.composer'].with_user(self.sender.user)
+        initial = wizard.with_context(default_composition_mode='comment', default_res_model='res.partner')
+        spec = {name: {} for name in ('composition_mode', 'res_model', 'eightx8_can_send_sms')}
+        self.assertTrue(initial.onchange({}, [], spec)['value']['eightx8_can_send_sms'])
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          return_value='another-provider'):
+            self.assertFalse(wizard.new({}).eightx8_can_send_sms)
+
+    def test_composer_does_not_offer_8x8_for_another_provider(self):
+        self.env['connect.settings'].sudo().set_param('eightx8_sms_sender', 'ODOO')
+        composer = self.env['sms.composer'].with_user(self.sender.user)
+        with patch.object(type(self.env['connect.settings']), '_get_message_provider',
+                          return_value='another-provider'):
+            choices = dict(composer._list_all_numbers())
+        self.assertNotIn('ODOO', choices)
+        self.assertNotIn(self.number.phone_number, choices)
 
     def test_inbound_message_creates_the_record_and_threads(self):
         Message = self._as_webhook('connect.message')

@@ -18,6 +18,7 @@ Manager/X.Y\r\n`` before the first message block.
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 import itertools
 import logging
 import time
@@ -75,6 +76,8 @@ class AMIClient:
         self.is_connected = False
         self.asterisk_banner = ""
         self.on_connect: Optional[Callable[[], Awaitable[None]]] = None
+        self.on_drop: Callable[[dict], None] | None = None
+        self.pbx_revision: Callable[[], int] | None = None
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._events: asyncio.Queue[dict] = asyncio.Queue(maxsize=EVENT_QUEUE_MAX)
@@ -103,6 +106,10 @@ class AMIClient:
 
     async def _send_action(self, fields: dict) -> None:
         assert self._writer is not None
+        for key, value in fields.items():
+            items = value if isinstance(value, (list, tuple)) else [value]
+            if any(c in str(part) for part in (key, *items) for c in ("\r", "\n")):
+                raise ValueError("Invalid AMI header")
         payload = "".join(
             "{}: {}\r\n".format(key, item)
             for key, value in fields.items()
@@ -187,18 +194,17 @@ class AMIClient:
                 pending.events.append(message)
                 return
         if "Event" in message:
+            if self.pbx_revision and message["Event"] in ("Newchannel", "Pickup"):
+                message["_pbx_revision"] = self.pbx_revision()
             try:
                 self._events.put_nowait(message)
             except asyncio.QueueFull:
-                # Shed the oldest event; the reconciler heals state gaps.
-                try:
-                    self._events.get_nowait()
-                except asyncio.QueueEmpty:
-                    pass
-                try:
-                    self._events.put_nowait(message)
-                except asyncio.QueueFull:
-                    logger.error("AMI event queue saturated; event dropped")
+                # The reconciler can recover a hangup, but not a lost
+                # recording boundary. Report the exact loss synchronously.
+                dropped = self._events.get_nowait()
+                self._events.put_nowait(message)
+                if self.on_drop:
+                    self.on_drop(dropped)
 
     async def _ping_loop(self) -> None:
         """Detect half-open TCP (NAT/conntrack timeouts) proactively."""
@@ -220,6 +226,10 @@ class AMIClient:
             try:
                 await self._open()
                 backoff = 1.0
+                if self.pbx_revision:
+                    # Preserve the boundary after all events already read
+                    # from the previous stream and before the next message.
+                    await self._events.put({"_session_start": True})
                 if self.on_connect is not None:
                     asyncio.ensure_future(self.on_connect())
                 ping_task = asyncio.create_task(self._ping_loop())
@@ -227,16 +237,19 @@ class AMIClient:
                     message = await self._read_block()
                     self._dispatch(message)
             except Exception as exc:
-                self.is_connected = False
-                self._fail_pending(ConnectionError("AMI reconnecting"))
                 logger.warning(
                     "AMI connection lost (%s); reconnecting in %.1fs",
                     exc, backoff)
+            finally:
+                self.is_connected = False
+                self._fail_pending(ConnectionError("AMI reconnecting"))
                 if ping_task is not None:
                     ping_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await ping_task
                 await self.close()
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * 2, 30.0)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 30.0)
 
     # ------------------------------------------------------------------
     # Public API
@@ -245,6 +258,11 @@ class AMIClient:
     async def events(self) -> AsyncIterator[dict]:
         while True:
             yield await self._events.get()
+
+    async def queue_reconciled_hangup(self, event: dict) -> None:
+        # A channel snapshot can complete before earlier AMI events have
+        # been consumed. Never let a synthetic end bypass those events.
+        await self._events.put(dict(event, _reconciled=True))
 
     async def action(self, fields: dict, timeout: float = 5.0,
                      collect_events: bool = False):

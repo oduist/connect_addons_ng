@@ -34,11 +34,7 @@ class TestCallDashboard(ConnectTestCommon):
     def at(self, instant, **kw):
         values = {'caller_user': self.viewer.id, 'partner': self.partner.id,
                   'status': 'completed', 'duration': 20, 'direction': 'outgoing'}
-        row = self._create_call(**dict(values, **kw))
-        row.flush_recordset()
-        self.env.cr.execute('UPDATE connect_call SET create_date=%s WHERE id=%s', [instant, row.id])
-        row.invalidate_recordset(['create_date'])
-        return row
+        return self._create_call(started_at=instant, **dict(values, **kw))
 
     def test_calendar_boundaries_dst_and_previous_period(self):
         self.at('2026-03-28 22:59:59', duration=7)

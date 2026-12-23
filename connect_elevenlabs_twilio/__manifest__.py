@@ -1,0 +1,21 @@
+{
+    'name': 'Oduist Connect ElevenLabs for Twilio',
+    'version': '19.0.2.0.0',
+    'author': 'Oduist',
+    'license': 'Other proprietary',
+    'category': 'Phone',
+    'summary': 'Route Twilio calls to ElevenLabs and use speech synthesis in call flows',
+    'depends': ['connect_elevenlabs', 'connect_twilio'],
+    'data': [
+        'data/tools.xml',
+        'views/number.xml',
+        'views/exten.xml',
+        'views/callflow.xml',
+        'views/user.xml',
+        'views/agent.xml',
+        'views/settings.xml',
+    ],
+    'auto_install': True,
+    'images': ['static/description/icon.png'],
+    'installable': True,
+}

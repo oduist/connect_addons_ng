@@ -7,7 +7,7 @@ module. Existing phone settings and routing choices are preserved.
 Private message receipts stay hidden during a core-only registry rebuild.
 Once the full application loads, the usual company and call permissions apply.
 
-## Upgrade an existing Odoo 19 database
+## Upgrade an existing Odoo 18 or 19 database
 
 1. Back up the database and filestore together. Rehearse on an isolated
    copy with outgoing requests and scheduled jobs disabled. Keep the
@@ -16,7 +16,8 @@ Once the full application loads, the usual company and call permissions apply.
    upgrade `connect_telnyx` with `connect` and the installed Connect modules
    that changed, including `connect_book`, `connect_crm` and `connect_twilio`
    where applicable.
-3. Check the following modules in Apps. An upgrade from `19.0.1.5.0`
+3. Check the following modules in Apps. An upgrade from an earlier release
+   such as `18.0.1.4.10` or `19.0.1.5.0`
    can leave new integrations uninstalled even when all dependencies
    are present. Install the applicable modules in the order shown.
 
@@ -32,6 +33,7 @@ Once the full application loads, the usual company and call permissions apply.
    an employee's devices and a sample of call and message history. Verify
    the employee's view of queues and mailboxes before enabling traffic.
    The upgrade itself requires no account sync.
+   [Verify the installation](verify-installation.md) before resuming calls.
 5. If validation fails, restore the previous code, database and filestore
    together before resuming calls.
 

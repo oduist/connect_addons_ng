@@ -40,3 +40,12 @@ IDs, addresses or totals. Deny after withdrawal, expiration, call end,
 transfer, reassignment, route change or a previous use. Keep the intent
 and decision behind private methods. Grant no new access to any business
 object. Services start disabled.
+
+## Delivery status on Odoo 18
+
+The standard stored delivery field is empty both for an order without
+transfers and for an order whose transfers were all cancelled. After the
+same portal and delivery consent checks, distinguish the two cases using
+only the states of the selected order's transfers, under the same privilege
+as the standard field computation. Never expose a transfer or grant a
+portal customer inventory access. Odoo 19 has an explicit cancelled state.

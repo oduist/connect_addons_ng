@@ -5,6 +5,10 @@ the left of **Call** or mute the ringer on the right. **Contacts** searches
 the directory. Star a number in **History** to keep it in **Favorites**.
 **Agenda** opens scheduled calls.
 
+Select **Oduist** in the idle phone header to open the product card.
+If **Documentation** is available, select it to hide the phone and
+open the Connect guides.
+
 You can use click-to-call with your regular Connect access. If the first
 call after an upgrade reports a setup error, ask a Connect administrator
 to check **Number Calls** and the account connection.
@@ -31,6 +35,12 @@ If the phone reports a failed request, check the **On hold** indicator
 before speaking or trying again.
 
 ## Accept a call from an assistant
+
+If the private invitation gives you a code, wait until the prompt ends.
+Say **connect line** followed by that digit in English. For example, say
+**connect line seven** for code 7. Say **decline** to refuse. A simple “yes”
+leaves the caller with the assistant. You can use the keypad instead.
+Choose one method and avoid sharing personal details in your reply.
 
 If you hear an invitation to press a key, open the web phone keypad.
 Press **1** to take the call or **2** to decline. You have 10 seconds

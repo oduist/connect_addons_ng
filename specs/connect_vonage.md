@@ -132,7 +132,11 @@ speech results). `ring_users` ring **sequentially** (one endpoint per
 ### connect.message (extension)
 
 - `send()` — Messages API SMS (`messages.send(Sms(...))`), chatter
-  post, `message_sid` = message_uuid. WhatsApp send deferred to v1.1.
+  post, `message_sid` = message_uuid. The shared label is Message ID. WhatsApp send deferred to v1.1.
+- `action_retry()` delegates unless Vonage is selected and a failed message
+  exists. It runs `_check_retry_provider` on the batch before dispatch.
+  The SMS composer validates other providers' options if a sender selector
+  is installed. It honors the edited recipient, including a cleared field.
 - `receive_vonage()` — idempotent inbound webhook mapping by `message_uuid`
   (channel sms/whatsapp/mms,
   media object per message_type), partner match, threading
@@ -166,6 +170,10 @@ executed as `connect.user_connect_webhook` after JWT validation
 | `rtc` | RTC events (log only) | OK |
 
 ## Web phone
+
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
 
 `static/src/` mirrors the connect_twilio widget tree; the device layer
 is a `VonageSession` adapter over the Vonage Client SDK
