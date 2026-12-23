@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.24.0
+- **Version:** 19.0.2.30.0
 - **Depends:** `connect`
 - **Python deps:** `twilio>=9.14.1,<10`, optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
@@ -100,31 +100,31 @@ core settings form.
 
 ---
 
-### 2. call.py - `_inherit = 'connect.call'`
+### 2. call.py and voice_charges.py - `_inherit = 'connect.call'`
 
-Extends core call with Twilio CallSid tracking, pricing, and webhook handling.
+`on_call_status()` adapts the public webhook and `on_vm_recording_status()`
+handles voicemail completion. Pricing uses ADR-106 and the authenticated
+`connect.channel` identity. On a terminal leg or late linkage, the channel
+adapter arms a price check when `fetch_call_prices` is enabled. Keep
+`twilio_charge_state`, `twilio_charge_amount` (signed decimal string),
+`twilio_charge_unit`, `twilio_charge_attempts`, `twilio_charge_checked` and
+`twilio_charge_due` on the leg, restricted to administrators.
 
-**Additional Fields:**
+`fetch_call_prices_batch()` handles at most 20 due legs per five-minute
+tick. Check the current account and exact leg SID, verify the expected
+parent for Dial legs and allow independently originated agent legs.
+Use the remote status for nonbillable legs. Delay missing prices and
+failures from five minutes up to six hours, at most twelve attempts.
+`action_twilio_retry_prices()` queues unresolved charges for an administrator.
 
-| Field | Type | Notes |
-|-------|------|-------|
-| `call_sid` | Char | Twilio CallSid |
-| `price` | Float | Call cost |
-| `price_unit` | Char | Currency code |
-| `price_currency` | Char | Currency symbol |
-| `is_price_fetched` | Boolean | Whether price has been retrieved |
-
-**Additional Methods:**
-
-| Method | Description |
-|--------|-------------|
-| `on_call_status()` | Twilio webhook handler: process call status callbacks |
-| `on_vm_recording_status()` | Twilio webhook handler: voicemail recording complete |
-| `save_call_price()` | Store CallSid for deferred price fetching |
-| `_fetch_call_price_from_api()` | Fetch call price from Twilio REST API |
-| `fetch_call_prices_batch()` | Cron: batch fetch prices for unfetched calls |
-| `action_twilio_cancel()` / `action_twilio_hangup()` | Recheck access, parent identity and remote state, then send canceled or completed |
-| `action_twilio_refresh()` | Recover root and child statuses for an accessible call |
+`twilio_price_state` distinguishes pending, priced, free, unavailable and
+mixed-currency calls. `twilio_connectivity_cost` is the exact magnitude of
+the sum of signed prices in one currency. `price` keeps its three-decimal
+compatibility format. `price_unit` and `price_currency` hold the currency
+code. `is_price_fetched` records finality, including nonbillable calls.
+`call_sid` identifies the root for new prices. Historical single-leg
+amounts stay intact. These fields are read-only to operators. Only the
+verified channels authorize remote reads, never a form's pricing SID.
 
 ### Voice controls and recovery (ADR-106)
 

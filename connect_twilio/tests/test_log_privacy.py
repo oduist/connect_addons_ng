@@ -76,9 +76,16 @@ class TestLogPrivacy(TwilioTestCommon):
         calls = self.env['connect.call']
         call = calls.create({'caller': fixture_number(81), 'called': fixture_number(82)})
         settings = self.env['connect.settings']
-        with self.assertLogs('odoo.addons.connect_twilio.models.call', 'ERROR') as logs, \
+        settings.set_param('account_sid', 'AC' + uuid4().hex)
+        settings.set_param('fetch_call_prices', True)
+        leg = self.env['connect.channel'].create({
+            'call': call.id, 'sid': 'CA' + marker, 'twilio_account_sid': settings.get_param('account_sid'),
+            'status': 'completed'})
+        with self.assertLogs('odoo.addons.connect_twilio.models.voice_charges', 'WARNING') as logs, \
                 patch.object(type(settings), 'get_client', side_effect=ValueError(marker)):
-            self.assertFalse(calls._fetch_call_price_from_api(call, 'CA' + marker))
+            calls.fetch_call_prices_batch()
+        self.assertEqual(leg.twilio_charge_state, 'pending')
+        self.assertEqual(leg.twilio_charge_attempts, 1)
         self.assertNotIn(marker, '\n'.join(logs.output))
         route = self.env['connect.twilio.twiml'].create({
             'name': 'Failure handling', 'code_type': 'twipy', 'twipy': "raise ValueError(request['SpeechResult'])"})
