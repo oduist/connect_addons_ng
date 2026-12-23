@@ -16,6 +16,7 @@ import sys
 from urllib.parse import urlsplit
 
 import twilio_webhooks
+import twilio_twiml
 
 
 BASELINE = Path(__file__).resolve().parents[1] / 'specs/plans/2026-12-22-twilio-api.csv'
@@ -79,6 +80,7 @@ def main():
     from requests.sessions import Session
     from twilio import __version__
     from twilio.base.client_base import ClientBase
+    from twilio.twiml import TwiML
 
     print('TWILIO_SDK', __version__, flush=True)
     index = endpoints()
@@ -120,11 +122,19 @@ def main():
                 print('TWILIO_TEST', json.dumps(row), flush=True)
         return result
 
+    catalog = twilio_twiml.sdk_catalog()
+    if twilio_twiml.catalog_id(catalog) != twilio_twiml.CATALOG_ID:
+        sys.exit('Review the installed TwiML builder catalog before collecting evidence')
+    for key, (method, fields) in sorted(catalog.items()):
+        print('TWILIO_XML_SCHEMA', json.dumps([*key, method, fields]), flush=True)
+    serialize = TwiML.to_xml
+    TwiML.to_xml = twilio_twiml.observe(catalog, serialize, locations)
     ClientBase.request = trace
     Session.send = offline
     try:
         odoo.cli.main()
     finally:
+        TwiML.to_xml = serialize
         ClientBase.request = original
         Session.send = send
 

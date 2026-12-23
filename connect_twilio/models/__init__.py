@@ -3,6 +3,7 @@ from . import twiml
 from . import call
 from . import channel
 from . import message
+from . import whatsapp_location
 from . import recording
 from . import user
 from . import user_callflow
