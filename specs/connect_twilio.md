@@ -1947,4 +1947,6 @@ queued to submitted in a fresh cursor before revalidating and executing
 one SDK change. Ambiguity retains the reservation. `action_reconcile`
 only reads inventory and the exact PN resource. Release needs a confirmed
 absence on both. Only queued orders are cancellable. Never retry a paid
-request in a transaction retry loop or use area code provisioning.
+request in a transaction retry loop or use area code provisioning. `action_close_rejected` requires
+a case reference for a confirmed provider refusal without a positive receipt
+and repeat checks of unchanged inventory. It records `closed_by`.

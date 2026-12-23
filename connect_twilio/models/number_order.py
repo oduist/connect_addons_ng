@@ -55,7 +55,7 @@ class NumberOrder(models.Model):
     acknowledge = fields.Boolean('I checked costs, service impact and use outside Connect', copy=False)
     state = fields.Selection([('draft', 'Draft'), ('queued', 'Queued'), ('submitted', 'Submitted'),
                               ('uncertain', 'Check Twilio'), ('done', 'Confirmed'),
-                              ('stopped', 'Stopped before submission')], default='draft', required=True,
+                              ('stopped', 'Stopped before submission'), ('closed', 'Not fulfilled')], default='draft', required=True,
                              readonly=True, copy=False, index=True)
     reservation = fields.Char(readonly=True, copy=False)
     receipt_sid = fields.Char('Confirmed number SID', readonly=True, copy=False)
@@ -64,7 +64,9 @@ class NumberOrder(models.Model):
     result = fields.Text('Result', readonly=True, copy=False)
     review_preview = fields.Text('Review', readonly=True, copy=False)
     review_checked = fields.Datetime('Reviewed at', readonly=True, copy=False)
-    review_reviewer = fields.Many2one('res.users', readonly=True, copy=False)
+    review_reviewer = fields.Many2one('res.users', 'Reviewed by', readonly=True, copy=False)
+    case_reference = fields.Char('Twilio support case', copy=False)
+    closed_by = fields.Many2one('res.users', readonly=True, copy=False)
     review_revision = fields.Char(readonly=True, copy=False)
     blocked = fields.Boolean(readonly=True, copy=False)
     enabled = fields.Boolean(compute='_compute_enabled')
@@ -107,13 +109,19 @@ class NumberOrder(models.Model):
         orders = super().create(vals_list)
         for rec in orders:
             rec._draft()
-            if (rec.reservation or rec.receipt_sid or rec.submitted or rec.checked or rec.result or rec.results
+            if (rec.case_reference or rec.closed_by or rec.reservation or rec.receipt_sid or rec.submitted or rec.checked or rec.result or rec.results
                     or rec.review_preview or rec.review_checked or rec.review_reviewer or rec.review_revision or rec.blocked):
                 raise AccessError('The order receipt and review are set by Connect.')
         return orders
 
     def write(self, vals):
         require_admin(self)
+        if set(vals) == {'case_reference'}:
+            for rec in self:
+                rec._scope()
+                if not rec.reservation or rec.receipt_sid or rec.state not in ('submitted', 'uncertain'):
+                    raise AccessError('Select an unresolved number order without a provider receipt.')
+            return self._save(vals)
         if set(vals) - INPUTS:
             raise AccessError('Use the number order actions to change the review or receipt.')
         for rec in self:
@@ -252,6 +260,26 @@ class NumberOrder(models.Model):
         if not self.reservation or self.state not in ('submitted', 'uncertain'):
             raise UserError('There is no outstanding submission to check.')
         self._finish(*ownership(self._inventory(), self.receipt_sid))
+        return reload_form()
+
+    def action_close_rejected(self):
+        self._lock()
+        ref = (self.case_reference or '').strip()
+        if (self.state not in ('submitted', 'uncertain') or not self.reservation or self.receipt_sid
+                or not self.env.user.active or not ref or len(ref) > 128 or not ref.isprintable()
+                or self.env.context.get('twilio_case_reference') != self.case_reference):
+            raise UserError('Confirm non-fulfilment with Twilio and enter the support case reference.')
+        inv = self._inventory()
+        if self.operation == 'release':
+            unchanged = inv.owned() == self.number_sid and inv.fetch(self.number_sid) is not None
+        elif self.operation == 'buy':
+            unchanged = not inv.owned() and not inv.owned(typed=True)
+        else:
+            unchanged = False
+        if not unchanged:
+            raise UserError('The account no longer matches the original state. Check ownership instead.')
+        self._save(dict(state='closed', reservation=False, closed_by=self.env.uid, checked=fields.Datetime.now(),
+                        result='Administrator confirmed non-fulfilment with Twilio. Inventory is unchanged.'))
         return reload_form()
 
     def action_link_draft(self):

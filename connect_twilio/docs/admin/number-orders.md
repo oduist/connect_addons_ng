@@ -66,4 +66,8 @@ current data in a new draft. For **Submitted** or **Check Twilio**, use
 **Check ownership**. It performs reads only. An unresolved order continues
 to reserve this number locally. Check Twilio's inventory and the original
 request with support before taking any further action. Do not retry a
-purchase or release manually. Turn the switches off when done.
+purchase or release manually. If Twilio support confirms the operation
+will never be fulfilled and there was no positive receipt, record their
+case number. **Close as unfulfilled** checks inventory again, records the
+administrator and releases only the local reservation. Turn the switches
+off when done.

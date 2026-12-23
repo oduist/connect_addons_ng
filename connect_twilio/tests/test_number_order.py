@@ -255,6 +255,26 @@ class TestNumberOrder(TwilioTestCommon):
         self.assertEqual(order.state, 'done')
         self.assertEqual(len(self.api.changes), 1)
 
+    def test_provider_rejection_needs_a_case_and_unchanged_inventory(self):
+        order = self._queue(self._order())
+        self.api.timeout = True
+        self._dispatch(order)
+        with self.assertRaises(UserError):
+            order.action_close_rejected()
+        order.case_reference = 'Support 9988'
+        case = order.with_context(twilio_case_reference=order.case_reference)
+        with self.assertRaises(UserError):
+            case.action_close_rejected()
+        self.assertTrue(order.reservation)
+        self.api.owned = {}
+        case.action_close_rejected()
+        self.assertEqual(order.state, 'closed')
+        self.assertEqual(order.closed_by, self.reviewer)
+        self.assertFalse(order.reservation)
+        self.assertEqual(len(self.api.changes), 1)
+        with self.assertRaises(AccessError):
+            order.case_reference = 'Edited'
+
     def test_typed_and_standard_provisioning(self):
         for kind in ('mobile', 'toll_free', 'national'):
             self.api.kind = kind.replace('_', ' ')

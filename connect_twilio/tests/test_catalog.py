@@ -750,8 +750,14 @@ class TestTwilioTransport(TwilioTestCommon):
                 client.request('POST', 'https://pricing.twilio.com/v2/Voice/Countries')
             with self.assertRaises(ValidationError):
                 client.request('GET', 'https://pricing.dublin.ie1.twilio.com/v2/Voice/Countries')
+            for host in ('lookups', 'numbers'):
+                with self.assertRaises(ValidationError):
+                    client.request('POST', 'https://%s.twilio.com/v2/PhoneNumbers' % host)
+                with self.assertRaises(ValidationError):
+                    client.request('GET', 'https://%s.evil.twilio.com/' % host)
             send.assert_not_called()
-            for url in ('https://api.dublin.ie1.twilio.com/', 'https://content.twilio.com/v1/Content',
+            for url in ('https://lookups.twilio.com/v2/PhoneNumbers/', 'https://numbers.twilio.com/v2/RegulatoryCompliance/',
+                        'https://api.dublin.ie1.twilio.com/', 'https://content.twilio.com/v1/Content',
                         'https://pricing.twilio.com/v2/Voice/Countries'):
                 client.request('GET', url, allow_redirects=True)
                 self.assertIs(send.call_args.kwargs['allow_redirects'], False)

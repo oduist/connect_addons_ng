@@ -42,3 +42,13 @@ retry, compensating deletion, or background sweep of the provider catalog.
 * [Available numbers](https://www.twilio.com/docs/phone-numbers/api/availablephonenumber-resource)
 * [Monthly pricing](https://www.twilio.com/docs/phone-numbers/pricing)
 * [Addresses](https://www.twilio.com/docs/usage/api/address)
+
+## Closing a rejected request
+
+An interrupted request can be refused by Twilio as well as accepted.
+An indefinite reservation would then block all future legitimate orders.
+Keep the original order immutable. An active administrator may record a
+provider case reference confirming non-fulfilment and close the reservation
+after two independent inventory reads confirm the original state. This
+is a separate terminal outcome. A positive provider receipt or contradictory
+inventory blocks closure. No corrective remote write runs on this path.

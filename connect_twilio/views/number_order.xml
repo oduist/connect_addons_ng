@@ -65,6 +65,9 @@
                             <field name="review_checked" invisible="not review_checked"/>
                         </group>
                     </group>
+                    <div class="alert alert-warning" role="alert" invisible="not blocked or state != 'draft'">
+                        This order is blocked. Resolve the dependencies listed in the review before continuing.
+                    </div>
                     <group string="Find available numbers" invisible="operation != 'buy' or state != 'draft'">
                         <group>
                             <field name="area_code"/>
@@ -121,6 +124,18 @@
                             <field name="receipt_sid" invisible="not receipt_sid"/>
                         </group>
                         <group><field name="result" nolabel="1"/></group>
+                    </group>
+                    <group string="Confirmed rejection" invisible="state not in ('submitted','uncertain','closed') or receipt_sid">
+                        <group>
+                            <field name="case_reference" readonly="state == 'closed'"/>
+                            <field name="closed_by" invisible="state != 'closed'"/>
+                        </group>
+                        <group invisible="state == 'closed'">
+                            <div colspan="2">Use only if Twilio support confirmed the original order will not be fulfilled.</div>
+                            <button name="action_close_rejected" type="object" string="Close as unfulfilled" colspan="2"
+                                    context="{'twilio_case_reference': case_reference}" invisible="not case_reference"
+                                    confirm="Has Twilio confirmed that no purchase or release will take place? This frees the local reservation."/>
+                        </group>
                     </group>
                 </sheet>
             </form>
