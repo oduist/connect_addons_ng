@@ -124,19 +124,22 @@
                                 <button name="action_review_service" type="object" string="Review Again"
                                         class="btn-secondary" invisible="not review_revision"/>
                                 <button name="action_apply_service" type="object" string="Apply to Twilio"
-                                        class="btn-primary" invisible="not review_revision or operation == 'delete' or (operation == 'links' and link_action == 'remove')"
+                                        class="btn-primary" invisible="not review_revision or review_blocker or operation == 'delete' or (operation == 'links' and link_action == 'remove')"
                                         context="{'twilio_review_revision': review_revision}"
                                         confirm="Apply only the reviewed change to this Twilio service?"/>
                                 <button name="action_apply_service" type="object" string="Remove Certificate"
-                                        class="btn-danger" invisible="not review_revision or operation != 'links' or link_action != 'remove'"
+                                        class="btn-danger" invisible="not review_revision or review_blocker or operation != 'links' or link_action != 'remove'"
                                         context="{'twilio_review_revision': review_revision}"
                                         confirm="Permanently remove this certificate from the shared domain? Existing links may stop working."/>
                                 <button name="action_apply_service" type="object" string="Delete from Twilio"
-                                        class="btn-danger" invisible="not review_revision or operation != 'delete'"
+                                        class="btn-danger" invisible="not review_revision or review_blocker or operation != 'delete'"
                                         context="{'twilio_review_revision': review_revision}"
                                         confirm="Permanently delete the reviewed empty Messaging Service from Twilio?"/>
                             </div>
                             <field name="review_revision" invisible="1"/>
+                            <div class="alert alert-info" role="status" invisible="not review_blocker">
+                                <field name="review_blocker" nolabel="1" class="mb-0"/>
+                            </div>
                             <field name="review_preview" nolabel="1" invisible="not review_preview"/>
                             <group string="Current Twilio callbacks" invisible="not route_summary">
                                 <field name="route_summary" nolabel="1" colspan="2"/>

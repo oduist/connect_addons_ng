@@ -88,7 +88,9 @@ and the message history.
 Enable **Allow Messaging Service changes in Twilio** only while managing
 the account. Save the draft, select **Review Change**, read the summary
 and select **Apply to Twilio**. A review is valid for 15 minutes for the
-same administrator. A changed service requires another review. After a
+same administrator. A changed service requires another review. To preview
+without applying changes, leave the switch off. The form explains why
+publication is unavailable. Reopen it after changing the settings. After a
 network failure, read the service or find it by name before retrying.
 
 - **New** creates a local draft. Publishing it creates an empty service

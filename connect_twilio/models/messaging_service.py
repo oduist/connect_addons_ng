@@ -163,7 +163,7 @@ class MessagingService(models.Model):
     validity_period = fields.Integer('Validity (seconds)', default=36000, required=True)
     inbound_mode = fields.Selection([
         ('keep', 'Keep current inbound routing'), ('number', 'Use each sender’s own webhook'),
-        ('connect', 'Use Connect for the pool')], required=True, default='keep', copy=False)
+        ('connect', 'Use Connect for the pool')], string='Inbound routing', required=True, default='keep', copy=False)
     keep_fallback = fields.Boolean('Keep existing fallback if Connect has none', copy=False,
         help='The existing fallback can receive message content when the Connect callback fails.')
     publish_status = fields.Boolean('Send service delivery updates to Connect', copy=False)
@@ -177,6 +177,30 @@ class MessagingService(models.Model):
     review_revision = fields.Char(readonly=True, copy=False)
     review_checked = fields.Datetime(readonly=True, copy=False)
     review_reviewer = fields.Many2one('res.users', readonly=True, copy=False)
+    review_blocker = fields.Char('Publication unavailable', compute='_compute_review_blocker')
+
+    @api.depends_context('uid')
+    @api.depends('review_revision', 'review_reviewer', 'review_checked', 'operation')
+    def _compute_review_blocker(self):
+        # The form is informative. Every condition is rechecked server-side
+        # on submission even if a browser was left open during a change.
+        settings = self.env['connect.settings']
+        now = fields.Datetime.now()
+        for service in self:
+            reason = False
+            if service.review_revision:
+                if service.review_reviewer != self.env.user:
+                    reason = 'This review was made by another administrator. Select Review Again to make your own.'
+                elif not service.review_checked or service.review_checked + REVIEW_LIFETIME < now:
+                    reason = 'This review has expired. Select Review Again.'
+                elif not settings.get_param('twilio_manage_services'):
+                    reason = 'Preview only. To apply, enable Messaging Service changes in Twilio settings.'
+                elif service.operation == 'links' and not settings.get_param('twilio_manage_links'):
+                    reason = 'Preview only. Enable domain and certificate changes in Messaging Services settings.'
+                elif service.operation in ('routing', 'short_route') and not (
+                        settings.get_param('twilio_allow_routing') and settings.get_param('twilio_verify_requests')):
+                    reason = 'Preview only. Check routing permissions and webhook verification in Twilio settings.'
+            service.review_blocker = reason
 
     if release.version_info[0] >= 19:
         _account_service = models.Constraint('UNIQUE(account_sid, region, sid)', 'This service is already linked.')

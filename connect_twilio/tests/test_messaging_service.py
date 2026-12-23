@@ -166,6 +166,24 @@ class TestMessagingService(ServiceCommon):
             service.action_read_pool()
         self.assertFalse(self.api.changes)
 
+    def test_preview_remains_available_with_publication_disabled(self):
+        record = self.link()
+        self.settings.twilio_manage_services = False
+        record.write({'operation': 'routing', 'publish_status': True})
+        record.action_review_service()
+        self.assertIn('status_callback', record.review_preview)
+        self.assertIn('Preview only', record.review_blocker)
+        self.assertIn('another administrator', record.with_user(self.manager).review_blocker)
+        with self.assertRaises(UserError):
+            self.apply()
+        self.assertFalse(self.api.changes)
+        self.settings.twilio_manage_services = True
+        record.invalidate_recordset(['review_blocker'])
+        self.assertFalse(record.review_blocker)
+        with patch.object(fields.Datetime, 'now', return_value=record.review_checked + timedelta(minutes=16)):
+            record.invalidate_recordset(['review_blocker'])
+            self.assertIn('expired', record.review_blocker)
+
     def test_partial_read_preserves_pool_and_rejects_foreign_members(self):
         service = self.link(pool=True)
         self.api.pool.remove('PhoneNumbers')
