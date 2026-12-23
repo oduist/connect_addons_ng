@@ -1,6 +1,7 @@
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
@@ -31,7 +32,7 @@ class TestByoc(TwilioTestCommon):
                                 twilio_signature_mode='token', twilio_region='us1'))
         cls.settings.write(dict(twilio_allow_routing=True, twilio_manage_byoc=True,
                                 api_fallback_url='https://alternate.example.org/'))
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.operator = new_test_user(cls.env, login='carrier-reader', groups='base.group_user,connect.group_user')
 

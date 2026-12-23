@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 from twilio.base.exceptions import TwilioRestException
@@ -19,7 +20,7 @@ class TestTwilioApplications(TwilioTestCommon):
         cls.settings.set_param('twilio_auto_sync', True)
         cls.settings.set_param('twilio_verify_requests', True)
         cls.settings.set_param('auth_token', 'test_signature')
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.settings.set_param('api_fallback_url', False)
         cls.settings.set_param('twilio_region', 'us1')
@@ -149,7 +150,7 @@ class TestTwilioApplications(TwilioTestCommon):
             self.apps.with_user(self.operator).sync()
         with self.assertRaises(AccessError):
             self.settings.with_user(self.operator).action_twilio_list_apps()
-        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'http://example.org/')
+        set_system_param(self.env, 'connect.api_url', 'http://example.org/')
         self.settings.invalidate_model(['api_url'])
         with self.assertRaises(ValidationError):
             local.action_twilio_compare()

@@ -12,7 +12,7 @@ from ..models.message_media import TYPES
 
 
 class _HideMediaGrant(logging.Filter):
-    """Mask the public download credential before Werkzeug writes access logs."""
+    """Mask the public download credential before the HTTP server logs it."""
 
     connect_twilio_media = True
     _path = re.compile(r'(?i)(?:/|%2f)twilio(?:/|%2f)media(?:/|%2f)fetch(?:/|%2f)[^\s"<>]+')
@@ -28,9 +28,10 @@ class _HideMediaGrant(logging.Filter):
         return True
 
 
-_access_logger = logging.getLogger('werkzeug')
-if not any(getattr(item, 'connect_twilio_media', False) for item in _access_logger.filters):
-    _access_logger.addFilter(_HideMediaGrant())
+for _name in ('werkzeug', 'odoo.http.server'):
+    _access_logger = logging.getLogger(_name)
+    if not any(getattr(item, 'connect_twilio_media', False) for item in _access_logger.filters):
+        _access_logger.addFilter(_HideMediaGrant())
 
 
 def media_response(item):

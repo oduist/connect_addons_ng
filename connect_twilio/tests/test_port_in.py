@@ -8,6 +8,7 @@ from odoo.tests import HttpCase, tagged
 
 from .common import TwilioTestCommon
 from .port_http import KW, OTHER, PORT, PU, PortHTTP, setup_transfer, timestamp
+from ..models import number_order
 from ..models.number_order import ORDER
 from ..models.twilio_api import TwilioTransport
 
@@ -262,7 +263,9 @@ class TestPortPost(HttpCase):
         order = self.env[ORDER].with_user(admin).create(values)
         url = '/twilio/number/order/%d/port' % order.id
         api = PortHTTP(account)
-        with patch.object(TwilioTransport, 'request', side_effect=api):
+        # HttpCase may execute post-commit hooks before returning the HTTP response.
+        # Keep the queue boundary observable and run the worker in its own tests.
+        with patch.object(TwilioTransport, 'request', side_effect=api), patch.object(number_order, 'dispatch') as worker:
             order.action_review()
             body = dict(revision=order.review_revision, carrier='private', pin='', authorize='yes')
             self.assertEqual(self.url_open(url, data=dict(body, csrf_token=self._token(agent))).status_code, 403)
@@ -276,5 +279,6 @@ class TestPortPost(HttpCase):
             self.assertEqual(result.text, 'Queued')
             self.assertEqual(self.url_open(url, data=body).status_code, 409)
             self.assertFalse(api.changes)
+            self.assertLessEqual(worker.call_count, 1)
             order.invalidate_recordset()
             self.assertEqual(order.state, 'queued')

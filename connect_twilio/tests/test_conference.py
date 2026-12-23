@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 from xml.etree import ElementTree
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import SUPERUSER_ID, release
 from odoo.addons.connect.models.call import Call as CoreCall
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -112,7 +113,7 @@ class TestConference(TwilioTestCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.account = key('AC')
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings = cls.env['connect.settings'].sudo()
         cls.settings.invalidate_model(['api_url'])
         for field, value in {

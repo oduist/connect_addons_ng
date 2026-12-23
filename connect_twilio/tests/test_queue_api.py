@@ -2,6 +2,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from xml.etree import ElementTree
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from twilio.rest import Client
@@ -17,7 +18,7 @@ class TestQueueAPI(TwilioTestCommon):
         cls.account = 'AC' + uuid4().hex
         cls.sid = 'QU' + uuid4().hex
         cls.caller = 'CA' + uuid4().hex
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         settings = cls.env['connect.settings'].sudo()
         settings.invalidate_model(['api_url'])
         for key, value in {

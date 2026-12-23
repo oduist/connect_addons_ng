@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from xml.etree import ElementTree
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields, release
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import Form, tagged
@@ -26,7 +27,7 @@ class TestWhatsAppIdentity(TwilioTestCommon):
         for key, value in {'account_sid': cls.account, 'auth_token': 'local_auth', 'twilio_verify_requests': True,
                            'twilio_browser_whatsapp': True, 'twilio_auto_sync': False}.items():
             cls.settings.set_param(key, value)
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://messages.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://messages.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.domain = cls.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
             'friendly_name': 'Business calls', 'subdomain': 'businesscalls'})

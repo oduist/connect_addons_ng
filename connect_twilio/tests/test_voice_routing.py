@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 from xml.etree import ElementTree
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
@@ -17,7 +18,7 @@ class TestVoiceRouting(TwilioTestCommon):
     def setUpClass(cls):
         super().setUpClass()
         cls.settings = cls.env['connect.settings'].sudo()
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://pbx.example.com/')
+        set_system_param(cls.env, 'connect.api_url', 'https://pbx.example.com/')
         cls.settings.invalidate_model(['api_url'])
         cls.settings.set_param('account_sid', 'AC' + 'a' * 32)
         cls.settings.set_param('auth_token', 'voice_test_token')
