@@ -22,6 +22,7 @@ class TestNumberOrder(TwilioTestCommon):
         cls.account = 'AC' + uuid4().hex
         cls.settings = cls.env['connect.settings'].search([], limit=1)
         cls.settings.write(dict(account_sid=cls.account, auth_token=uuid4().hex, twilio_region='us1'))
+        cls.reviewer = new_test_user(cls.env, login='number-reviewer', groups='base.group_user,connect.group_admin')
         cls.operator = new_test_user(cls.env, login='number-operator', groups='base.group_user,connect.group_user')
 
     def setUp(self):
@@ -32,7 +33,7 @@ class TestNumberOrder(TwilioTestCommon):
     def _order(self, op='buy', **values):
         inputs = dict(operation=op, phone=PHONE, country_id=self.env.ref('base.us').id, reference='Office move 86',
                       acknowledge=True, number_sid=NUMBER if op != 'buy' else False)
-        return self.env[ORDER].create(dict(inputs, **values))
+        return self.env[ORDER].with_user(self.reviewer).create(dict(inputs, **values))
 
     def _review(self, order):
         order.action_review()
@@ -121,7 +122,7 @@ class TestNumberOrder(TwilioTestCommon):
                                                        BundleSid=BUNDLE, IdentitySid=IDENTITY))
         self.assertFalse(self.env[PBX_NUMBER].search_count([('phone_number', '=', PHONE)]))
         context = order.action_link_draft()['context']
-        local = self.env[ORDER].with_context(**context).create(dict(reference='PBX import'))
+        local = self.env[ORDER].with_user(self.reviewer).with_context(**context).create(dict(reference='PBX import'))
         self._review(local).action_confirm()
         self.assertEqual(local.state, 'done')
         self.assertEqual(self.env[PBX_NUMBER].search([('phone_number', '=', PHONE)]).sid, NUMBER)
@@ -173,6 +174,13 @@ class TestNumberOrder(TwilioTestCommon):
         with self.assertRaises(UserError):
             second.action_review()
         self.assertEqual(len(self.api.changes), 1)
+
+    def test_disabled_reviewer_cannot_dispatch_approved_purchase(self):
+        order = self._queue(self._order())
+        self.reviewer.active = False
+        self._dispatch(order)
+        self.assertEqual(order.state, 'stopped')
+        self.assertFalse(self.api.changes)
 
     def test_cancel_switch_and_expiring_review(self):
         order = self._queue(self._order())
