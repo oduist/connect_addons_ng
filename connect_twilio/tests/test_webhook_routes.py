@@ -57,6 +57,30 @@ class TestWebhookRoutes(HttpCase):
         self.assertEqual(result.status_code, code, path)
         return result.text
 
+    def test_signed_usage_threshold_retries_old_and_mismatched_firings(self):
+        sid = 'UT' + uuid4().hex
+        report = self.env['connect.twilio.usage.report'].create(dict(trigger_name='Spend', trigger_value='10'))
+        report._save({'trigger_sid': sid})
+        data = dict(AccountSid=self.account, UsageTriggerSid=sid, UsageCategory='totalprice',
+                    DateFired='Sun, 01 Feb 2026 10:11:12 +0000', TriggerBy='price', Recurring='monthly',
+                    CurrentValue='10.98', TriggerValue='10.000', IdempotencyToken='fixture-1')
+        self.assertEqual(self._post('usage', data), 'OK')
+        self._post('usage', dict(data, CurrentValue='11.12'))
+        self._post('usage', dict(data, DateFired='2026-01-01T10:11:12Z', CurrentValue='12', IdempotencyToken='older'))
+        report.invalidate_recordset()
+        self.assertEqual(report.trigger_observed, '10.98')
+        self.assertNotEqual(report.trigger_last_token, 'fixture-1')
+        for change in (dict(TriggerValue='4'), dict(UsageCategory='sms'), dict(TriggerBy='count'),
+                       dict(UsageTriggerSid='UT' + uuid4().hex), dict(CurrentValue='NaN'), dict(DateFired='bad'),
+                       dict(IdempotencyToken='')):
+            self._post('usage', dict(data, **change), code=403)
+        self._post('usage', dict(data, DateFired='2026-03-01T10:11:12Z', CurrentValue='12', IdempotencyToken='next'))
+        report.invalidate_recordset()
+        self.assertEqual(report.trigger_observed, '12')
+        self.settings.set_param('twilio_verify_requests', False)
+        self._post('usage', data, code=403)
+        self.http.assert_not_called()
+
     def test_consent_requires_an_authentic_event(self):
         service = 'MG' + uuid4().hex
         data = dict(From=self.source, To=self.target, SmsStatus='received', Body='custom',
@@ -77,7 +101,7 @@ class TestWebhookRoutes(HttpCase):
 
     def _routes(self):
         for path in (
-                'domain', 'callstatus', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/1/manager',
+                'domain', 'callstatus', 'usage', 'voice_message', 'link_event', 'batch_transcription', 'amd', 'callflow/1/manager',
                 'conference/1/event', 'conference/1/leg/1', 'conference/1/recording', 'number',
                 'outgoing_callerid', 'callflow/1/gather', 'vm_recordingstatus', 'recordingstatus',
                 'connect.user/call_action/1', 'connect.twilio.callflow/call_action/1',

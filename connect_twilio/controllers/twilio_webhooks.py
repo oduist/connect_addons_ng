@@ -88,6 +88,17 @@ class ConnectTwilioController(Controller):
         request.env['connect.call'].with_user(user).on_call_status(data)
         return 'OK'
 
+    @route('/twilio/webhook/usage', methods=['POST'], type='http', auth='public', csrf=False)
+    def usage_webhook(self, **kw):
+        settings = request.env['connect.settings'].sudo()
+        if (not settings.get_param('twilio_verify_requests') or not self.check_signature()
+                or request.httprequest.args):
+            return self._reject()
+        data = request.httprequest.form.to_dict()
+        if not request.env['connect.twilio.usage.report'].sudo()._usage_fired(data):
+            return self._reject()
+        return 'OK'
+
     def _signed_voice_data(self):
         settings = request.env['connect.settings'].sudo()
         data = request.httprequest.form.to_dict()

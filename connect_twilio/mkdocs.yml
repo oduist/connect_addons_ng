@@ -15,6 +15,7 @@ nav:
   - Voice Insights: admin/voice-insights.md
   - Voice Dialing Permissions: admin/dialing-permissions.md
   - Account Rates: admin/pricing.md
+  - Usage Reports: admin/usage-reports.md
   - BYOC Carrier Routing: admin/byoc.md
   - Messaging (SMS, MMS, WhatsApp and RCS): messaging.md
   - Messaging Services: admin/messaging-services.md

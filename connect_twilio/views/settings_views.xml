@@ -171,6 +171,7 @@
                                             class="btn-secondary" colspan="2"/>
                                 </group>
                                 <group string="Publication">
+                                    <field name="twilio_manage_usage_triggers"/>
                                     <field name="twilio_buy_numbers"/>
                                     <field name="twilio_release_numbers"/>
                                     <field name="twilio_allow_routing"/>

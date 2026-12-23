@@ -1950,3 +1950,28 @@ absence on both. Only queued orders are cancellable. Never retry a paid
 request in a transaction retry loop or use area code provisioning. `action_close_rejected` requires
 a case reference for a confirmed provider refusal without a positive receipt
 and repeat checks of unchanged inventory. It records `closed_by`.
+
+### Twilio usage reports (ADR-124)
+
+`connect.twilio.usage.report` is an administrator-only, US1 account-bound
+usage snapshot. `action_refresh` selects one of nine Usage Record endpoints
+and explicitly sets `IncludeSubaccounts`. Collect at most 20 pages and
+10,000 normalized rows before writing. Reject mismatched account, category
+or custom dates, unsafe unit names, invalid amounts and overlapping periods.
+Changing filters clears the snapshot. An in-memory CSV is available only
+through the report ACL. No raw API responses or message content are saved.
+
+`usage_ledger.compare` checks continuous single-account calls, SMS and MMS
+against up to 25,000 accessible rows. Match on account and unique provider
+SID, prefer provider start/sent timestamps and explicitly count fallbacks
+to local creation time. Separate category amounts and currencies. Unknown
+prices and conflicting observations suppress the difference. Comparison
+uses signed ledger debits and never updates operational or accounting data.
+
+One optional UsageTrigger is bound by account and UT SID. Directory reads
+preserve callback ownership. Create, rename and removal require the
+`twilio_manage_usage_triggers` switch, verified callbacks and a fresh review.
+The only permitted destination is POST `/twilio/webhook/usage`. Strict
+signature verification, account and threshold matching precede an update
+of the latest firing and token digest. Older and duplicate events have no
+effects. The webhook group has no report ACL.
