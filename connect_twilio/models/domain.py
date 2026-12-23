@@ -6,11 +6,15 @@ from urllib.parse import urljoin
 from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
-from odoo.exceptions import ValidationError
-from twilio.twiml.voice_response import Client, Dial, VoiceResponse
+from odoo.exceptions import AccessError, ValidationError
+from twilio.twiml.voice_response import Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
-from .settings import format_connect_response, TWILIO_EDGES
-from .twiml import pretty_xml
+from .settings import TWILIO_EDGES
+from .twilio_api import (
+    account_sid, callback_url, read_pages, reload_form, request as api_request, require_admin,
+    valid_sid, verified_callbacks,
+)
+from .whatsapp import dial_whatsapp
 
 
 logger = logging.getLogger(__name__)
@@ -22,20 +26,26 @@ class Domain(models.Model):
     _description = "Twilio Domain"
     _order = "friendly_name"
 
-    sid = fields.Char("SID", readonly=True)
+    sid = fields.Char("SID", readonly=True, copy=False)
+    twilio_account_sid = fields.Char(readonly=True, copy=False)
+    twilio_provisioned = fields.Boolean('Created by Connect', readonly=True, copy=False)
+    twilio_link_sid = fields.Char("Existing SIP domain SID", copy=False, groups='connect.group_admin')
     application = fields.Many2one(
         "connect.twilio.twiml",
         ondelete="restrict",
         required=True,
         default=lambda self: self.get_domain_app(),
     )
-    cred_list_sid = fields.Char("Cred List SID", readonly=True)
+    cred_list_sid = fields.Char("Cred List SID", readonly=True, copy=False, groups="connect.group_admin")
     subdomain = fields.Char(required=True)
     domain_name = fields.Char(compute="_get_domain_name")
     edge_domains = fields.Text(compute="_get_domain_name")
     friendly_name = fields.Char(required=True)
     sip_registration = fields.Boolean("SIP Registration", readonly=True, default=True)
     delete_protection = fields.Boolean(default=True)
+    twilio_remove_empty_list = fields.Boolean('Also remove the empty credential list', copy=False,
+                                               groups='connect.group_admin')
+    _binding_fields = frozenset({'sid', 'cred_list_sid', 'twilio_account_sid', 'twilio_provisioned'})
 
     # NB: this was misspelled `_sql_constrains` (no 't'), so the UNIQUE
     # constraint was never registered and duplicate subdomains slipped
@@ -49,7 +59,6 @@ class Domain(models.Model):
         ]
 
     def _get_domain_name(self):
-        edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
         edges = [v[0] for v in TWILIO_EDGES if v[0] != 'roaming']
         for rec in self:
             if rec.subdomain:
@@ -61,7 +70,7 @@ class Domain(models.Model):
                 rec.edge_domains = ''
 
     def get_domain_app(self):
-        # Domain must be created.
+        # Keep the built-in handler available even after a local draft was removed.
         app = self.env["connect.twilio.twiml"].search(
             [
                 ("code_type", "=", "model_method"),
@@ -71,8 +80,7 @@ class Domain(models.Model):
             limit=1,
         )
         if not app:
-            # Who removed that!?
-            app = self.env["connect.twilio.twiml"].create(
+            app = self.env["connect.twilio.twiml"].with_context(twilio_local_draft=True).create(
                 {
                     "model": "connect.twilio.domain",
                     "method": "route_call",
@@ -83,426 +91,164 @@ class Domain(models.Model):
             )
         return app
 
-    def create_twilio_sip_domain(self, client):
+    def _domain_account(self):
         self.ensure_one()
-        region = self.env['connect.settings'].get_param('twilio_region')
-        domain = client.sip.domains.create(
-            friendly_name=self.friendly_name,
-            domain_name=self.domain_name,
-            voice_url=self.application.voice_url,
-            voice_fallback_url=self.application.voice_fallback_url,
-            sip_registration=True,
-            voice_status_callback_url=self.application.voice_status_url,
-        )
-        sip_domain = client.routes.v2.sip_domains(self.domain_name).update(voice_region=region)
-        # Create cred lists for domain.
-        credential_list = client.sip.credential_lists.create(friendly_name=domain.sid)
-        # Assotiate cred list with REGISTER.
-        auth_registrations_credential_list_mapping = client.sip.domains(
-            domain.sid
-        ).auth.registrations.credential_list_mappings.create(
-            credential_list_sid=credential_list.sid
-        )
-        # Assotiate cred list with INVITE.
-        auth_registrations_credential_list_mapping = client.sip.domains(
-            domain.sid
-        ).auth.calls.credential_list_mappings.create(
-            credential_list_sid=credential_list.sid
-        )
-        self.write(
-            {
-                "sid": domain.sid,
-                "cred_list_sid": credential_list.sid,
-            }
-        )
-        debug(self, "Domain {} was created".format(self.friendly_name))
+        require_admin(self)
+        account = account_sid(self.env)
+        if self.twilio_account_sid and self.twilio_account_sid != account:
+            raise ValidationError('This SIP domain belongs to a different account.')
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', self.subdomain or ''):
+            raise ValidationError('Enter the lowercase SIP subdomain without a host suffix.')
+        return account
 
-        # Create SIP credentials for existing users in this domain
-        self._create_user_credentials_for_domain(client)
+    def _bind_domain(self, domain, account, credential_list, *, provisioned=False):
+        if (domain.account_sid != account or not valid_sid(domain.sid, 'SD')
+                or domain.domain_name != self.domain_name or not valid_sid(credential_list, 'CL')):
+            raise ValidationError('Twilio returned another domain, account or credential list.')
+        if self.search_count([('sid', '=', domain.sid), ('id', '!=', self.id)]):
+            raise ValidationError('This domain is already linked in Odoo.')
+        super().write({'sid': domain.sid, 'twilio_account_sid': account, 'twilio_provisioned': provisioned,
+                       'cred_list_sid': credential_list, 'twilio_link_sid': False})
 
-        return domain
+    def action_twilio_link_domain(self):
+        """Read an explicit domain and attach one unambiguous, shared credential list."""
+        account = self._domain_account()
+        if self.sid or not valid_sid(self.twilio_link_sid, 'SD'):
+            raise ValidationError('Enter an existing SIP domain SID on an unlinked domain.')
+        client = self.env['connect.settings'].get_client()
+        endpoint = client.sip.domains(self.twilio_link_sid)
+        domain = api_request('SIP domain', endpoint.fetch)
+        if (domain.sid != self.twilio_link_sid or domain.account_sid != account
+                or domain.domain_name != self.domain_name):
+            raise ValidationError('The SIP domain does not match the requested name and SID.')
+        registers = read_pages(endpoint.auth.registrations.credential_list_mappings, 'SIP registrations')
+        calls = read_pages(endpoint.auth.calls.credential_list_mappings, 'SIP invitations')
+        if (len(registers) != 1 or len(calls) != 1 or registers[0].sid != calls[0].sid
+                or registers[0].account_sid != account or calls[0].account_sid != account):
+            raise ValidationError('Link exactly one common credential list for REGISTER and INVITE in Twilio.')
+        credential_list = registers[0].sid
+        if not valid_sid(credential_list, 'CL'):
+            raise ValidationError('Invalid SIP credential list.')
+        credentials = read_pages(client.sip.credential_lists(credential_list).credentials, 'SIP credentials')
+        links = {}
+        for credential in credentials:
+            if (credential.account_sid != account or credential.credential_list_sid != credential_list
+                    or not valid_sid(credential.sid, 'CR') or not credential.username or credential.username in links):
+                raise ValidationError('Review the SIP credentials for this domain.')
+            links[credential.username] = credential.sid
+        users = self.env['connect.user'].search([('domain', '=', self.id), ('sip_enabled', '=', True)])
+        if any(user.sid and links.get(user.username) != user.sid for user in users):
+            raise ValidationError('An assigned SIP credential conflicts with this domain.')
+        self._bind_domain(domain, account, credential_list)
+        for user in users.filtered(lambda record: not record.sid and record.username in links):
+            user._bind_sip_credential(links[user.username])
+        return reload_form()
 
-    def _create_user_credentials_for_domain(self, client=None):
-        """Create SIP credentials in Twilio for all connect.user records related to this domain."""
-        self.ensure_one()
-        if not self.sid or not self.cred_list_sid:
-            debug(self, "Cannot create user credentials: domain not properly created in Twilio")
-            return
+    def action_twilio_create_domain(self):
+        """Explicit provisioning only. On a partial response, reconcile in Twilio first."""
+        account = self._domain_account()
+        settings = self.env['connect.settings']
+        if self.sid or self.twilio_link_sid or not settings.sudo().get_param('twilio_allow_routing'):
+            raise ValidationError('Enable routing changes and select an unlinked SIP domain.')
+        verified_callbacks(self.env)
+        self.application._check_binding()
+        if self.application.twilio_linked:
+            raise ValidationError('Publish the local TwiML application before using it on a SIP domain.')
+        path = 'twiml/%s' % self.application.id
+        fallback = settings.get_param('api_fallback_url')
+        kwargs = {'friendly_name': self.friendly_name, 'domain_name': self.domain_name, 'sip_registration': True,
+                  'voice_url': callback_url(self.env, path), 'voice_method': 'POST',
+                  'voice_status_callback_url': callback_url(self.env, 'callstatus'),
+                  'voice_status_callback_method': 'POST'}
+        if fallback:
+            kwargs.update(voice_fallback_url=callback_url(self.env, path, base=fallback), voice_fallback_method='POST')
+        client = settings.get_client()
+        domain = api_request('creating SIP domain', client.sip.domains.create, **kwargs)
+        if domain.account_sid != account or not valid_sid(domain.sid, 'SD') or domain.domain_name != self.domain_name:
+            raise ValidationError('Check the new SIP domain in Twilio before retrying.')
+        credentials = api_request('creating SIP credential list', client.sip.credential_lists.create,
+                                  friendly_name=domain.sid)
+        if credentials.account_sid != account or not valid_sid(credentials.sid, 'CL'):
+            raise ValidationError('Check the new SIP credential list in Twilio before retrying.')
+        auth = client.sip.domains(domain.sid).auth
+        for mapping in (auth.registrations, auth.calls):
+            row = api_request('mapping SIP credential list', mapping.credential_list_mappings.create,
+                              credential_list_sid=credentials.sid)
+            if row.account_sid != account or row.sid != credentials.sid:
+                raise ValidationError('Review the SIP credential mappings in Twilio before retrying.')
+        self._bind_domain(domain, account, credentials.sid, provisioned=True)
+        return reload_form()
 
-        client = client or self.env["connect.settings"].get_client()
+    def action_twilio_retire_domain(self):
+        account = self._domain_account()
+        if (self.delete_protection or not self.twilio_provisioned or self.twilio_account_sid != account
+                or not valid_sid(self.sid, 'SD') or not valid_sid(self.cred_list_sid, 'CL')
+                or not self.env['connect.settings'].get_param('twilio_allow_routing')):
+            raise ValidationError('Only a Connect-created, unprotected domain can be retired with routing enabled.')
+        if self.env['connect.user'].sudo().with_context(active_test=False).search_count([('domain', '=', self.id)]):
+            raise ValidationError('This domain still has assigned employees.')
+        client = self.env['connect.settings'].get_client()
+        endpoint = client.sip.domains(self.sid)
+        remote = api_request('SIP domain', endpoint.fetch)
+        if (remote.account_sid != account or remote.sid != self.sid or remote.domain_name != self.domain_name
+                or remote.byoc_trunk_sid or 'IP_ACL' in str(remote.auth_type)):
+            raise ValidationError('Check the current SIP domain ownership and authentication in Twilio.')
+        self._check_sip_retirement(endpoint, account)
+        auth = endpoint.auth
+        for route in (auth.registrations, auth.calls):
+            mappings = read_pages(route.credential_list_mappings, 'SIP mappings')
+            if len(mappings) != 1 or mappings[0].sid != self.cred_list_sid or mappings[0].account_sid != account:
+                raise ValidationError('SIP authentication has changed. Check the mappings in Twilio.')
+        credentials = client.sip.credential_lists(self.cred_list_sid)
+        if read_pages(credentials.credentials, 'SIP credentials'):
+            raise ValidationError('This credential list is still in use.')
+        if self.twilio_remove_empty_list:
+            original = api_request('SIP credential list', credentials.fetch)
+            domains = read_pages(client.sip.domains, 'SIP domains')
+            if (original.account_sid != account or original.sid != self.cred_list_sid
+                    or original.friendly_name != self.sid or len(domains) != 1
+                    or domains[0].sid != self.sid or domains[0].account_sid != account
+                    or read_pages(client.trunking.v1.trunks, 'SIP trunks')):
+                raise ValidationError('Keep the list. Its exclusive use by this domain could not be verified.')
+        operations = [route.credential_list_mappings(self.cred_list_sid).delete
+                      for route in (auth.registrations, auth.calls)]
+        operations.append(endpoint.delete)
+        if self.twilio_remove_empty_list:
+            operations.append(credentials.delete)
+        for operation in operations:
+            if not api_request('SIP domain retirement', operation):
+                raise ValidationError('Check the domain, mappings and credential list before retrying.')
+        super().write({'sid': False, 'cred_list_sid': False, 'twilio_provisioned': False,
+                       'twilio_account_sid': False, 'twilio_remove_empty_list': False, 'delete_protection': True})
+        return reload_form()
 
-        # Find all users related to this domain that have SIP enabled
-        domain_users = self.env['connect.user'].search([
-            ('domain', '=', self.id),
-            ('sip_enabled', '=', True)
-        ])
-
-        debug(self, "Found {} SIP-enabled users for domain {}".format(len(domain_users), self.friendly_name))
-
-        for user in domain_users:
-            try:
-                # Generate a new password for the user
-                password = self.env['connect.user'].generate_twilio_password()
-
-                debug(self, "Creating SIP credential for user {} in domain {}".format(user.username, self.friendly_name))
-                credential = client.sip.credential_lists(
-                    self.cred_list_sid
-                ).credentials.create(
-                    username=user.username,
-                    password=password
-                )
-
-                # Update user with new SID and masked password
-                user.with_context(skip_sync=True).write({
-                    'sid': credential.sid,
-                    'password': '*' * len(password)
-                })
-
-                debug(self, "Created SIP credential for user {}".format(user.username))
-
-            except Exception as e:
-                debug(self, "Error creating SIP credential for user {}: {}".format(
-                    user.username, str(e)), level="error")
-
-    def _import_existing_domain_by_name(self, client=None):
-        """Import existing domain from Twilio by domain name (for region migration).
-
-        This handles the case where a domain already exists in Twilio but with a different SID,
-        typically when moving between regions or accounts.
-        """
-        self.ensure_one()
-        client = client or self.env["connect.settings"].get_client()
-
-        try:
-            # Get all domains from user's Twilio account
-            twilio_domains = client.sip.domains.list()
-
-            # Find domain by domain_name
-            matching_domain = None
-            for domain in twilio_domains:
-                if domain.domain_name == self.domain_name:
-                    matching_domain = domain
-                    break
-
-            if not matching_domain:
-                # Domain doesn't exist in user's account - it's used by another account
-                raise ValidationError(
-                    "Domain name '{}' is already used by another Twilio account. "
-                    "Please choose a different subdomain.".format(self.domain_name)
-                )
-
-            debug(self, "Found existing domain {} with SID {} in Twilio account".format(
-                matching_domain.domain_name, matching_domain.sid))
-
-            # Update Odoo domain with Twilio SID
-            old_sid = self.sid
-
-            # Get credential list mappings from both REGISTER and INVITE (calls)
-            register_mappings = client.sip.domains(
-                matching_domain.sid
-            ).auth.registrations.credential_list_mappings.list()
-
-            calls_mappings = client.sip.domains(
-                matching_domain.sid
-            ).auth.calls.credential_list_mappings.list()
-
-            # Check consistency between register and calls mappings
-            if len(register_mappings) != len(calls_mappings):
-                logger.warning(
-                    "Domain %s has inconsistent credential list mappings: %d for REGISTER, %d for CALLS",
-                    matching_domain.domain_name, len(register_mappings), len(calls_mappings)
-                )
-
-            if len(register_mappings) > 1:
-                logger.warning(
-                    "SIP Domain %s has multiple credential lists. Using the first one.",
-                    matching_domain.domain_name
-                )
-
-            cred_list_sid = None
-            if register_mappings:
-                # The mapping SID IS the credential list SID (as per original sync code)
-                cred_list_sid = register_mappings[0].sid
-            elif calls_mappings:
-                cred_list_sid = calls_mappings[0].sid
-
-            # Update domain with new SID and credential list SID
-            self.write({
-                'sid': matching_domain.sid,
-                'cred_list_sid': cred_list_sid,
-            })
-
-            debug(self, "Updated domain {} SID: {} -> {}".format(
-                self.friendly_name, old_sid, matching_domain.sid))
-
-            # Update domain settings in Twilio to match Odoo configuration
-            self.update_twilio_domain(client)
-
-            # Import and update SIP credentials
-            if cred_list_sid:
-                self._import_sip_credentials_from_twilio(client, cred_list_sid)
-            else:
-                debug(self, "No credential list found for domain {}".format(self.friendly_name))
-
-        except ValidationError:
-            # Re-raise validation errors (domain used by another account)
-            raise
-        except Exception as e:
-            debug(self, "Error importing domain by name: {}".format(str(e)), level="error")
-            raise ValidationError(
-                "Failed to import existing domain '{}': {}".format(
-                    self.domain_name, format_connect_response(e)
-                )
-            )
-
-    def _import_sip_credentials_from_twilio(self, client, cred_list_sid):
-        """Import SIP credentials from Twilio and sync with Odoo users (bidirectional).
-
-        1. Import Twilio credentials and update/create Odoo users
-        2. Create missing Twilio credentials for existing Odoo users
-        """
-        self.ensure_one()
-
-        try:
-            # Step 1: Get all credentials from Twilio credential list
-            twilio_credentials = client.sip.credential_lists(cred_list_sid).credentials.list()
-
-            debug(self, "Found {} SIP credentials in Twilio for domain {}".format(
-                len(twilio_credentials), self.friendly_name))
-
-            # Get all users for this domain
-            domain_users = self.env['connect.user'].search([('domain', '=', self.id)])
-            sip_enabled_users = domain_users.filtered(lambda u: u.sip_enabled)
-
-            debug(self, "Found {} users in Odoo for domain {}, {} with SIP enabled".format(
-                len(domain_users), self.friendly_name, len(sip_enabled_users)))
-
-            # Create sets for comparison
-            twilio_usernames = {cred.username for cred in twilio_credentials}
-            odoo_usernames = {user.username for user in sip_enabled_users}
-
-            # Step 2: Process Twilio credentials -> Odoo users
-            for credential in twilio_credentials:
-                # Find matching user in Odoo by username
-                matching_user = domain_users.filtered(lambda u: u.username == credential.username)
-
-                if matching_user:
-                    # Update existing user with Twilio SID
-                    old_sid = matching_user.sid
-                    matching_user.with_context(skip_sync=True).write({
-                        'sid': credential.sid,
-                        'sip_enabled': True,
-                    })
-                    debug(self, "Updated user {} SID: {} -> {}".format(
-                        matching_user.username, old_sid, credential.sid))
-                else:
-                    # A credential alone cannot identify its Odoo owner.
-                    logger.warning('No Connect user mapped to Twilio credential %s', credential.sid)
-
-            # Step 3: Create missing Twilio credentials for Odoo users
-            missing_in_twilio = odoo_usernames - twilio_usernames
-
-            if missing_in_twilio:
-                debug(self, "Found {} SIP-enabled Odoo users missing in Twilio: {}".format(
-                    len(missing_in_twilio), list(missing_in_twilio)))
-
-                for username in missing_in_twilio:
-                    odoo_user = sip_enabled_users.filtered(lambda u: u.username == username)
-                    if odoo_user:
-                        try:
-                            # Generate password for new Twilio credential
-                            password = self.env['connect.user'].generate_twilio_password()
-
-                            debug(self, "Creating missing Twilio credential for user {}".format(username))
-                            credential = client.sip.credential_lists(cred_list_sid).credentials.create(
-                                username=username,
-                                password=password
-                            )
-
-                            # Update Odoo user with new SID
-                            old_sid = odoo_user.sid
-                            odoo_user.with_context(skip_sync=True).write({
-                                'sid': credential.sid,
-                                'password': '*' * len(password)  # Mask password
-                            })
-
-                            debug(self, "Created Twilio credential for user {} - SID: {} -> {}".format(
-                                username, old_sid, credential.sid))
-
-                        except Exception as e:
-                            debug(self, "Error creating Twilio credential for user {}: {}".format(
-                                username, str(e)), level="error")
-            else:
-                debug(self, "All SIP-enabled Odoo users already have Twilio credentials")
-
-        except Exception as e:
-            debug(self, "Error importing SIP credentials: {}".format(str(e)), level="error")
-            # Don't fail the whole process if credential import fails
-            logger.warning("Failed to import SIP credentials for domain %s: %s",
-                         self.friendly_name, str(e))
-
-    def create_domain(self, client):
-        self.ensure_one()
-        try:
-            # Create app first if requeired.
-            self.application = self.get_domain_app()
-            # Create domain.
-            self.create_twilio_sip_domain(client)
-        except Exception as e:
-            if "already exists" in str(e):
-                raise ValidationError('The hostname is already used in Twilio!')
-            else:
-                ret = format_connect_response(e)
-                raise ValidationError(ret)
+    @api.ondelete(at_uninstall=False)
+    def _unlink_if_protected(self):
+        if self.filtered('delete_protection'):
+            raise ValidationError('Remove delete protection before removing a domain in Odoo.')
 
     @api.model_create_multi
     def create(self, vals_list):
-        rec = super().create(vals_list)
-        client = self.env["connect.settings"].get_client()
-        if not self.env.context.get("no_twilio_create"):
-            rec.create_domain(client)
-        return rec
-
-    def unlink(self):
-        for rec in self:
-            if rec.delete_protection and not self.env.context.get('force_delete'):
-                raise ValidationError("Remove delete protection to delete the domain!")
-        # Check if twilio_auto_sync is disabled
-        if not self.env["connect.settings"].get_param("twilio_auto_sync"):
-            return super().unlink()
-
-        client = self.env["connect.settings"].get_client()
-        for rec in self:
-            try:
-                # Remove creds
-                client.sip.domains(rec.sid).auth.registrations.credential_list_mappings(
-                    rec.cred_list_sid
-                ).delete()
-                client.sip.domains(rec.sid).auth.calls.credential_list_mappings(
-                    rec.cred_list_sid
-                ).delete()
-                debug(self, "Credential_list_mappings removed.")
-                client.sip.credential_lists(rec.cred_list_sid).delete()
-                debug(self, "Credential_list removed.")
-                # Remove domain
-                client.sip.domains(rec.sid).delete()
-                debug(self, "Domain removed.")
-            except Exception as e:
-                if "not found" in str(e):
-                    # Domain was removed from Twilio, remove here.
-                    pass
-                else:
-                    raise ValidationError(format_connect_response(e))
-        return super().unlink()
-
-    def update_twilio_domain(self, client):
-        self.ensure_one()
-        region = self.env['connect.settings'].get_param('twilio_region')
-        try:
-            domain = client.sip.domains(self.sid)
-            domain.update(
-                friendly_name=self.friendly_name,
-                domain_name=self.domain_name,
-                voice_url=self.application.voice_url,
-                voice_fallback_url=self.application.voice_fallback_url,
-                voice_status_callback_url=self.application.voice_status_url,
-            )
-            sip_domain = client.routes.v2.sip_domains(self.domain_name).update(voice_region=region)
-            debug(self, "Domain {} updated".format(self.friendly_name))
-        except Exception as e:
-            if "was not found" in str(e):
-                logger.warning(
-                    "Twilio domain %s not found, creating.", self.friendly_name
-                )
-                self.create_domain(client)
-            elif "already exists" in str(e):
-                raise ValidationError("This domain name already used in Twilio!")
-            else:
-                raise
+        if (any(self._binding_fields.intersection(vals) for vals in vals_list)
+                or any(self.env.context.get('default_' + key) for key in self._binding_fields)):
+            raise AccessError('Use Link existing domain or Create in Twilio to bind a SIP domain.')
+        return super().create(vals_list)
 
     def write(self, vals):
-        # Check if twilio_auto_sync is disabled
-        if not self.env["connect.settings"].get_param("twilio_auto_sync"):
-            return super().write(vals)
-
-        client = self.env["connect.settings"].get_client()
-        # Update only Twilio fields.
-        if not (
-            set(["friendly_name", "domain_name", "subdomain", "application"]) & set(vals.keys())
-        ):
-            return super().write(vals)
-        res = super().write(vals)
-        # Iterate over records and update twilio.
-        try:
-            for rec in self:
-                rec.update_twilio_domain(client)
-        except Exception as e:
-            raise ValidationError(format_connect_response(e))
-        return res
+        if self._binding_fields.intersection(vals):
+            raise AccessError('Use the SIP domain actions to change a binding.')
+        if 'subdomain' in vals and any(rec.sid and rec.subdomain != vals['subdomain'] for rec in self):
+            raise ValidationError('Keep the original subdomain on a linked Twilio domain.')
+        return super().write(vals)
 
     @api.model
     def sync(self):
-        """Sync domains between Odoo and Twilio.
-
-        Rules:
-        1. Do NOT import records that exist only in Twilio
-        2. Create in Twilio what exists only in Odoo (handles account migration)
-        3. Update what exists in both
-        """
-        client = self.env["connect.settings"].get_client()
-        # Twilio records
-        twilio_records = client.sip.domains.list()
-        twilio_sids = set([k.sid for k in twilio_records])
-        # Odoo records
-        odoo_records = self.search([])
-        odoo_sids = set(odoo_records.mapped("sid"))
-
-        # Remove empty SIDs from Odoo records (should not happen but just in case)
-        odoo_sids = {sid for sid in odoo_sids if sid}
-
-        # Sets
-        only_in_twilio = twilio_sids - odoo_sids
-        debug(self, "Only in Twilio domain SIDs (ignoring): {}".format(only_in_twilio))
-        only_in_odoo = odoo_sids - twilio_sids
-        debug(self, "Only in Odoo domain SIDs: {}".format(only_in_odoo))
-        common_recs = odoo_sids & twilio_sids
-        debug(self, "Common domain SIDs: {}".format(common_recs))
-
-        # Rule 4: Do NOT import records that exist only in Twilio
-        debug(self, "Skipping import of {} domains that exist only in Twilio".format(len(only_in_twilio)))
-
-        # Rule 5: Handle Twilio account migration - create in Twilio what exists only in Odoo
-        for sid in only_in_odoo:
-            odoo_domain = self.search([("sid", "=", sid)])
-            if odoo_domain:
-                debug(self, "Creating domain {} in Twilio account...".format(odoo_domain.friendly_name))
-                try:
-                    # Store old SID for logging
-                    old_sid = sid
-                    # This will create in Twilio and update the SID in Odoo
-                    odoo_domain.create_twilio_sip_domain(client)
-                    debug(self, "Domain {} migrated: old SID {}, new SID {}".format(
-                        odoo_domain.friendly_name, old_sid, odoo_domain.sid))
-                except Exception as e:
-                    if 'already exists' in str(e):
-                        debug(self, "Domain {} already exists in Twilio - checking ownership".format(odoo_domain.domain_name))
-                        odoo_domain._import_existing_domain_by_name(client)
-                    else:
-                        raise ValidationError("Error creating domain {} in Twilio: {}".format(
-                            odoo_domain.friendly_name, format_connect_response(str(e))))
-
-        # Update what exists in both
-        for sid in common_recs:
-            odoo_domain = self.search([("sid", "=", sid)])
-            if odoo_domain:
-                try:
-                    odoo_domain.update_twilio_domain(client)
-                except Exception as e:
-                    raise
+        require_admin(self)
+        return self.env['connect.settings'].search([], limit=1).action_twilio_preview()
 
     @api.model
     def route_call(self, request, params={}):
-        debug(self, "Domain call to %s" % request.get("To"))
+        debug(self, 'Received Twilio domain call')
         # Create call + channel
         self.env["connect.call"].on_call_status(request)
         # A blind transfer points the other party's leg back at this same
@@ -510,6 +256,9 @@ class Domain(models.Model):
         # forwarded call is routed by exactly the rules below rather than by a
         # parallel implementation. Everything else about the request still
         # describes the live call, which is what the ledger wants.
+        if request.get('forward_to') and any((request.get(key) or '').startswith('whatsapp:')
+                                             for key in ('From', 'Caller', 'To', 'Called', 'forward_to')):
+            return '<Response><Say>WhatsApp calls cannot be forwarded.</Say></Response>'
         to_val = request.get("forward_to") or request.get("To") or ''
         # Extract number for SIP or WhatsApp channels
         found = re.search(r"^sip:(.+)@(.+)\.sip\.((.+)\.)?twilio\.com", to_val)
@@ -519,6 +268,8 @@ class Domain(models.Model):
         elif isinstance(to_val, str) and to_val.startswith('whatsapp:'):
             found_num = to_val.split(':', 1)[1]
             is_whatsapp = True
+            if not (request.get('Caller') or request.get('From') or '').startswith('whatsapp:'):
+                return self.originate_whatsapp_call(found_num, request)
         else:
             found_num = to_val
         exten = self.env["connect.twilio.exten"].sudo().search([("number", "=", found_num)])
@@ -529,8 +280,9 @@ class Domain(models.Model):
             # the PSTN call that reaches the same number through
             # connect.twilio.number, without demanding a separate extension.
             number = self.env['connect.twilio.number'].sudo().search(
-                [('phone_number', '=', found_num)], limit=1)
-            if number:
+                [('phone_number', '=', found_num),
+                 ('twilio_account_sid', 'in', [False, self.env['connect.settings'].get_param('account_sid')])], limit=2)
+            if len(number) == 1:
                 return number.render(request=request, params=params)
             return "<Response><Say>Oops</Say><Pause length='1'/><Say>Whatsapp Extension not found! Please create an extension for this Whatsapp number!</Say></Response>"
         if not exten:
@@ -547,11 +299,7 @@ class Domain(models.Model):
                 )
             )
             if len(matching_extensions) > 1:
-                logger.error(
-                    "Multiple extensions %s found for number %s",
-                    matching_extensions,
-                    found_num,
-                )
+                logger.error('Multiple Twilio extensions matched the dialed number')
                 return "<Response><Say>Multiple extensions found. Check your dialplan. Goodbye! </Say></Response>"
             elif len(matching_extensions) == 1:
                 exten = matching_extensions[0]
@@ -560,26 +308,15 @@ class Domain(models.Model):
             res = exten.render(request=request, params=params)
             return res
         elif isinstance(found_num, str) and found_num.startswith("+"):
-            # Decide call type (phone vs WhatsApp)
-            call_type = 'whatsapp' if (isinstance(to_val, str) and to_val.startswith('whatsapp:')) else 'phone'
-            if call_type == 'whatsapp':
-                return self.originate_whatsapp_call(found_num, request, params=params)
-            else:
-                return self.originate_external_call(found_num, request, params=params)
+            return self.originate_external_call(found_num, request, params=params)
         else:
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
     def originate_external_call(self, number, request, params={}):
-        debug(self, "Outgoing call to %s" % number)
-        default_number = self.env["connect.twilio.outgoing_callerid"].search(
-            [("is_default", "=", True)], limit=1
-        )
-        # Find the user by caller.
+        debug(self, 'Routing outgoing Twilio call')
         user = self.env["connect.user"].get_user_by_uri(request.get("Caller"))
-        if user and user.twilio_outgoing_callerid:
-            callerId = user.twilio_outgoing_callerid.number
-        else:
-            callerId = default_number.number if default_number else False
+        callerId = self.env['connect.twilio.outgoing_callerid']._active(
+            user.twilio_outgoing_callerid if user else None).number
         if not callerId:
             return "<Response><Say>You must select a default number for caller ID!</Say></Response>"
         response = VoiceResponse()
@@ -594,53 +331,59 @@ class Domain(models.Model):
                 callerId=callerId,
                 timeLimit=call_duration_limit,
                 record="record-from-answer",
-                recordingStatusCallback=record_status_url,
+                recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url,
             )
         else:
             dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
-        dial.number(
-            number,
-            statusCallback=status_url,
-            statusCallbackEvent="initiated answered completed",
-        )
+        dial.number(number, **self.env['connect.settings']._twilio_number_options(status_url, number))
         response.append(dial)
-        debug(self, "Originate external: %s" % pretty_xml(str(response)))
+        debug(self, 'Rendered TwiML for external call')
         return response
 
-    def originate_whatsapp_call(self, number, request, params={}):
-        """Originate a WhatsApp call using WhatsApp sender as Caller ID.
-        number: E.164 without prefix (e.g., +123...)
-        """
-        debug(self, "Outgoing WhatsApp call to %s" % number)
-        # Resolve caller's preferred WhatsApp sender
-        pbx_user = self.env['connect.user'].get_user_by_uri(request.get('Caller'))
-        sender = self.env['connect.whatsapp_sender'].get_default_sender(pbx_user)
-        caller_number = sender.number if sender else False
-        if not caller_number:
-            return "<Response><Say>You must configure a WhatsApp sender!</Say></Response>"
-        response = VoiceResponse()
-        api_url = self.env["connect.settings"].get_param("api_url")
-        edge = self.env['connect.settings'].get_param('twilio_edge')
-        status_url = urljoin(api_url, "twilio/webhook/callstatus#e={}".format(edge))
-        record_status_url = urljoin(api_url, "twilio/webhook/recordingstatus#e={}".format(edge))
-        call_duration_limit = int(self.env['connect.settings'].sudo().get_param('call_duration_limit'))
-        # Reuse recording preference from user's settings if available
-        record_calls = bool(getattr(pbx_user, 'record_calls', False))
-        if record_calls:
-            dial = Dial(
-                timeout=60,
-                callerId=f"whatsapp:{caller_number}",
-                timeLimit=call_duration_limit,
-                record="record-from-answer",
-                recordingStatusCallback=record_status_url,
-            )
-        else:
-            dial = Dial(timeout=60, callerId=f"whatsapp:{caller_number}", timeLimit=call_duration_limit)
-        dial.number(
-            f"whatsapp:{number}",
-            statusCallback=status_url,
-            statusCallbackEvent="initiated answered completed",
-        )
-        response.append(dial)
-        debug(self, "Originate WhatsApp: %s" % pretty_xml(str(response)))
-        return response
+    @api.model
+    def _whatsapp_sender(self, employee, number):
+        verified_callbacks(self.env)
+        if (not self.env['connect.settings'].sudo().get_param('twilio_browser_whatsapp')
+                or len(employee) != 1 or not employee.client_enabled or not employee.user.active
+                or not employee.username or not employee.domain):
+            raise ValidationError('WhatsApp calling is unavailable on this device.')
+        sender = self.env['connect.whatsapp_sender'].get_default_sender(employee)
+        if not sender:
+            raise ValidationError('Select an online WhatsApp sender.')
+        self.env['connect.twilio.whatsapp.permission']._require_grant(sender.number, number)
+        return sender
+
+    @api.model
+    def prepare_whatsapp_call(self, number):
+        """Refuse before Device.connect, then check again on the signed request."""
+        if not self.env.user.has_group('connect.group_user') and not self.env.user.has_group('connect.group_admin'):
+            raise ValidationError('Only Connect employees can use the web phone.')
+        sender = self._whatsapp_sender(self.env.user.connect_user, number)
+        target = 'whatsapp:' + number
+        return {'To': target, 'Called': target, 'ConnectWaSender': sender.number}
+
+    def originate_whatsapp_call(self, number, request, params=None):
+        denied = '<Response><Say>Check your browser, WhatsApp sender and calling permission.</Say></Response>'
+        caller = request.get('Caller') or request.get('From') or ''
+        # A SIP INVITE carries an endpoint-supplied From header. For a SIP
+        # phone, start the employee leg through authenticated click-to-call.
+        if (self.env.user != self.env.ref('connect.user_connect_webhook')
+                or not caller.startswith('client:') or request.get('From', caller) != caller
+                or request.get('forward_to') or request.get('SipDomainSid')
+                or request.get('To') != 'whatsapp:' + number):
+            return denied
+        try:
+            if request.get('AccountSid') != account_sid(self.env):
+                return denied
+            employee = self.env['connect.user'].sudo().get_user_by_uri(caller)
+            sender = self._whatsapp_sender(employee, number)
+            if (caller != 'client:' + employee.get_client_identity()
+                    or request.get('ConnectWaSender') != sender.number):
+                return denied
+            options = {'timeout': 60}
+            if employee.record_calls:
+                options.update(record='record-from-answer',
+                               recording_status_callback_event='completed absent', recording_status_callback=callback_url(self.env, 'recordingstatus'))
+            return dial_whatsapp(self.env, sender, number, callback_url(self.env, 'callstatus'), **options)
+        except ValidationError:
+            return denied

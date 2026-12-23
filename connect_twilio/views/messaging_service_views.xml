@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_twilio_messaging_service_list" model="ir.ui.view">
+        <field name="name">connect.twilio.messaging.service.list</field>
+        <field name="model">connect.twilio.messaging.service</field>
+        <field name="arch" type="xml">
+            <list string="Messaging Services" decoration-muted="not sid">
+                <field name="friendly_name"/>
+                <field name="sid"/>
+                <field name="usecase" invisible="region == 'ie1'"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="region"/>
+                <field name="read_at"/>
+                <field name="created_here" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_twilio_messaging_service_form" model="ir.ui.view">
+        <field name="name">connect.twilio.messaging.service.form</field>
+        <field name="model">connect.twilio.messaging.service</field>
+        <field name="arch" type="xml">
+            <form string="Messaging Service" duplicate="0">
+                <header>
+                    <button name="action_read_service" type="object" string="Read from Twilio"
+                            invisible="not sid" confirm="Replace local service options with the current values from Twilio?"/>
+                    <button name="action_unlink_service" type="object" string="Unlink Locally" invisible="not sid"
+                            confirm="Remove the local link and cached pool? Twilio and the message history are unchanged."/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="friendly_name"/>
+                        <h1><field name="friendly_name" placeholder="Customer care"/></h1>
+                    </div>
+                    <div class="text-muted mb-3" invisible="sid">
+                        This is a local draft. Use Twilio Settings → Messaging Services to link an existing MG SID.
+                    </div>
+                    <group>
+                        <group>
+                            <field name="sid" invisible="not sid"/>
+                            <field name="account_sid" invisible="not account_sid"/>
+                            <field name="region" invisible="not region"/>
+                        </group>
+                        <group>
+                            <field name="company_id" readonly="id" groups="base.group_multi_company"/>
+                            <field name="created_here" invisible="not sid"/>
+                            <field name="allow_text_mms" invisible="not sid or region != 'us1'"/>
+                            <field name="allow_sms_redaction" invisible="not sid or region != 'us1'"/>
+                            <div class="text-muted" colspan="2" invisible="not allow_sms_redaction">
+                                Confirm Twilio Message Redaction is available. Masking a phone requires Sticky Sender off.
+                                Changes here only offer a choice in the SMS composer.
+                            </div>
+                            <field name="read_at" invisible="not read_at"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="status" invisible="region != 'ie1'">
+                        IE1 supports immediate SMS outside +1. Use phone numbers, short codes or alphanumeric senders.
+                        Links, channel senders, country-specific sender IDs and remote service deletion are disabled here.
+                    </div>
+                    <notebook>
+                        <page string="Manage" name="service_actions">
+                            <group>
+                                <group>
+                                    <field name="operation" invisible="not sid"/>
+                                    <field name="add_kind" invisible="operation != 'add'"/>
+                                    <field name="add_sid" placeholder="PN…, SC… or XE…"
+                                           invisible="operation != 'add' or add_kind in ['alpha', 'destination']"/>
+                                    <field name="add_alpha" invisible="operation != 'add' or add_kind not in ['alpha', 'destination']"/>
+                                    <field name="add_country" invisible="operation != 'add' or add_kind != 'destination'"
+                                           placeholder="All countries" options="{'no_create': True, 'no_open': True}"/>
+                                    <field name="selected_sender" invisible="operation not in ['remove', 'short_route', 'short_name']"
+                                           domain="[('service_id', '=', id), ('present', '=', True)] + ([('kind', '=', 'short')] if operation in ['short_route', 'short_name'] else [])"
+                                           options="{'no_create': True, 'no_open': True}"/>
+                                    <field name="short_label" invisible="operation != 'short_name'"/>
+                                    <field name="short_current_api" invisible="operation != 'short_route'"/>
+                                </group>
+                                <group invisible="operation != 'options'">
+                                    <field name="usecase" invisible="region == 'ie1'"/>
+                                    <field name="validity_period" invisible="region == 'ie1'"/>
+                                    <field name="sticky_sender"/>
+                                    <field name="area_code_geomatch" invisible="region == 'ie1'"/>
+                                    <field name="smart_encoding" invisible="region == 'ie1'"/>
+                                    <field name="mms_converter" invisible="region == 'ie1'"/>
+                                </group>
+                                <group invisible="operation not in ['routing', 'short_route']">
+                                    <field name="inbound_mode" invisible="operation != 'routing'"/>
+                                    <field name="publish_status" invisible="operation != 'routing'"/>
+                                    <field name="keep_fallback" invisible="operation == 'routing' and inbound_mode != 'connect'"/>
+                                    <div colspan="2" class="text-muted" invisible="not keep_fallback or (operation == 'routing' and inbound_mode != 'connect')">
+                                        On failure the previous fallback can receive message content.
+                                        Check the destination in the review before applying.
+                                    </div>
+                                </group>
+                            </group>
+                            <group string="Link Shortening" invisible="operation != 'links' or not sid">
+                                <group>
+                                    <field name="link_domain_sid" placeholder="DN… or leave empty to find the current domain"/>
+                                    <button name="action_read_links" type="object" string="Read Domain and DNS"
+                                            class="btn-secondary" colspan="2"/>
+                                    <field name="link_checked" invisible="not link_checked"/>
+                                    <field name="link_domain_verified" invisible="not link_domain_verified"/>
+                                    <field name="link_expires" invisible="not link_expires"/>
+                                    <field name="link_enabled" invisible="not link_domain_verified"/>
+                                    <field name="link_report" nolabel="1" colspan="2" invisible="not link_report"/>
+                                </group>
+                                <group>
+                                    <field name="link_action"/>
+                                    <field name="link_fallback" invisible="link_action != 'configure'"
+                                           placeholder="Leave empty to preserve the fallback"/>
+                                    <field name="link_report_clicks" invisible="link_action != 'configure'"/>
+                                    <field name="link_continue" invisible="link_action != 'configure'"/>
+                                    <field name="link_confirm_cert" invisible="link_action not in ['remove', 'upload']"
+                                           placeholder="CW… when replacing or removing a certificate"/>
+                                    <div class="text-muted" colspan="2" invisible="link_action != 'upload'">
+                                        Use the server secret for this account and domain. Never paste a private key here.
+                                    </div>
+                                    <div class="alert alert-warning" role="alert" colspan="2" invisible="link_action in ['associate', 'detach']">
+                                        Domain changes can affect other services and accounts. Check existing links before publishing.
+                                    </div>
+                                    <field name="link_consent" invisible="link_action in ['associate', 'detach']"/>
+                                </group>
+                            </group>
+                            <div class="alert alert-warning" role="alert" invisible="operation != 'delete'">
+                                Remote deletion is permanent. Only an empty service created here is eligible.
+                            </div>
+                            <div class="d-flex flex-wrap gap-2 my-3">
+                                <button name="action_review_service" type="object" string="Review Change"
+                                        class="btn-primary" invisible="review_revision"/>
+                                <button name="action_review_service" type="object" string="Review Again"
+                                        class="btn-secondary" invisible="not review_revision"/>
+                                <button name="action_apply_service" type="object" string="Apply to Twilio"
+                                        class="btn-primary" invisible="not review_revision or review_blocker or operation == 'delete' or (operation == 'links' and link_action == 'remove')"
+                                        context="{'twilio_review_revision': review_revision}"
+                                        confirm="Apply only the reviewed change to this Twilio service?"/>
+                                <button name="action_apply_service" type="object" string="Remove Certificate"
+                                        class="btn-danger" invisible="not review_revision or review_blocker or operation != 'links' or link_action != 'remove'"
+                                        context="{'twilio_review_revision': review_revision}"
+                                        confirm="Permanently remove this certificate from the shared domain? Existing links may stop working."/>
+                                <button name="action_apply_service" type="object" string="Delete from Twilio"
+                                        class="btn-danger" invisible="not review_revision or review_blocker or operation != 'delete'"
+                                        context="{'twilio_review_revision': review_revision}"
+                                        confirm="Permanently delete the reviewed empty Messaging Service from Twilio?"/>
+                            </div>
+                            <field name="review_revision" invisible="1"/>
+                            <div class="alert alert-info" role="status" invisible="not review_blocker">
+                                <field name="review_blocker" nolabel="1" class="mb-0"/>
+                            </div>
+                            <field name="review_preview" nolabel="1" invisible="not review_preview"/>
+                            <group string="Current Twilio callbacks" invisible="not route_summary">
+                                <field name="route_summary" nolabel="1" colspan="2"/>
+                            </group>
+                        </page>
+                        <page string="Sender Pool" name="service_senders" invisible="not sid">
+                            <group>
+                                <group>
+                                    <field name="pool_filter" placeholder="All sender types"/>
+                                    <field name="pool_country" placeholder="All destinations"
+                                           invisible="pool_filter != 'destination' or region == 'ie1'"
+                                           options="{'no_create': True, 'no_open': True}"/>
+                                </group>
+                                <group>
+                                    <button name="action_read_pool" type="object" string="Read Sender Pool"
+                                            class="btn-primary" colspan="2"/>
+                                </group>
+                            </group>
+                            <field name="sender_ids" nolabel="1">
+                                <list create="0" edit="0" delete="0" decoration-muted="not present">
+                                    <field name="kind"/>
+                                    <field name="address"/>
+                                    <field name="country"/>
+                                    <field name="capabilities" optional="show"/>
+                                    <field name="channel_type" optional="hide"/>
+                                    <field name="sid" optional="show"/>
+                                    <field name="present"/>
+                                    <field name="checked" optional="hide"/>
+                                    <button name="action_read_sender" string="Read" type="object" icon="fa-refresh"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_twilio_messaging_service" model="ir.actions.act_window">
+        <field name="name">Messaging Services</field>
+        <field name="res_model">connect.twilio.messaging.service</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Create a service draft or link an existing service in Twilio Settings.</p>
+        </field>
+    </record>
+    <menuitem id="menu_twilio_messaging_service" name="Messaging Services"
+              parent="menu_twilio_messages" action="action_twilio_messaging_service"
+              groups="connect.group_admin" sequence="15"/>
+</odoo>

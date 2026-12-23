@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 from unittest.mock import MagicMock, patch
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError
 from odoo.tests import TransactionCase, tagged, new_test_user
+from twilio.rest import Client
+
+from .common import response
 
 
 @tagged('at_install', '-post_install')
@@ -25,7 +29,8 @@ class TestTwilioForwardCall(TransactionCase):
             cls.env, login='tw_fwd_other',
             groups='base.group_user,connect.group_user')
         cls.Settings = cls.env['connect.settings']
-        cls.Settings.set_param('api_url', 'https://odoo.example.com/')
+        set_system_param(cls.env, 'connect.api_url', 'https://odoo.example.com/')
+        cls.Settings.invalidate_model(['api_url'])
         cls.Settings.set_param('twilio_edge', 'ashburn')
 
         cls.application = cls.env['connect.twilio.twiml'].with_context(
@@ -35,8 +40,7 @@ class TestTwilioForwardCall(TransactionCase):
             })
         cls.domain = cls.env['connect.twilio.domain'].with_context(
             no_twilio_create=True).create({
-                'sid': 'SD' + '9' * 32, 'subdomain': 'fwd',
-                'domain_name': 'fwd.sip.twilio.com', 'friendly_name': 'Fwd',
+                'subdomain': 'fwd', 'friendly_name': 'Fwd',
                 'application': cls.application.id,
             })
         cls.connect_user = cls.env['connect.user'].with_context(
@@ -109,6 +113,29 @@ class TestTwilioForwardCall(TransactionCase):
                 })
 
     # ------------------------------------------------------------------
+
+    def test_sdk_filters_children_and_redirects_the_live_party(self):
+        account = 'AC' + '8' * 32
+        self.Settings.set_param('account_sid', account)
+        mine = self._live_call(other_status='completed')
+        mine.write({'sid': 'CA' + '6' * 32, 'twilio_account_sid': account})
+        client = Client(account, 'fixture')
+        live = {'sid': 'CA' + '9' * 32, 'account_sid': account,
+                'status': 'in-progress', 'parent_call_sid': mine.sid}
+        with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                patch.object(client.http_client, 'request', side_effect=[
+                    response({'sid': mine.sid, 'account_sid': account, 'status': 'in-progress'}),
+                    response({'calls': [dict(live, sid='CA' + '2' * 32, status='completed'), live]}),
+                    response(live)]) as http:
+            result = self.env['connect.channel'].with_user(self.owner_user).forward_softphone_call({
+                'provider': 'twilio', 'channel_sid': mine.sid, 'number': '100'})
+        self.assertEqual(result['channel_sid'], live['sid'])
+        fetch, listing, redirect = http.call_args_list
+        self.assertTrue(fetch.args[1].endswith('/Calls/%s.json' % mine.sid))
+        self.assertEqual(listing.kwargs['params']['ParentCallSid'], mine.sid)
+        self.assertEqual(redirect.args[0], 'POST')
+        self.assertTrue(redirect.args[1].endswith('/Calls/%s.json' % live['sid']))
+        self.assertIn('forward_to=100', redirect.kwargs['data']['Twiml'])
 
     def test_redirects_the_other_leg_not_our_own(self):
         """The party who should end up talking to the target is the one moved."""
@@ -222,6 +249,30 @@ class TestTwilioForwardCall(TransactionCase):
                     'number': '100'})
 
         client.calls.list.assert_not_called()
+
+    def test_never_redirect_the_first_of_several_active_children(self):
+        self._live_call(other_status='completed')
+        captured = {}
+        with self.assertRaisesRegex(UserError, 'Several call legs'):
+            self._forward(captured, children=[self._child('CAa'), self._child('CAb')])
+        self.assertNotIn('twiml', captured)
+
+    def test_mismatched_parent_or_account_in_sdk_response_cannot_redirect(self):
+        account = 'AC' + '8' * 32
+        self.Settings.set_param('account_sid', account)
+        mine = self._live_call(other_status='completed')
+        mine.write({'sid': 'CA' + '6' * 32, 'twilio_account_sid': account})
+        client = Client(account, 'fixture')
+        own = {'sid': mine.sid, 'account_sid': account, 'status': 'in-progress'}
+        child = dict(own, sid='CA' + '4' * 32, parent_call_sid=mine.sid)
+        for data in (dict(child, parent_call_sid=child['sid']), dict(child, account_sid='AC' + '0' * 32),
+                     dict(child, status='ringing')):
+            with patch.object(type(self.Settings), 'get_client', return_value=client), \
+                    patch.object(client.http_client, 'request', side_effect=[
+                        response(own), response({'calls': [data]})]) as http, self.assertRaises(UserError):
+                mine.with_user(self.owner_user).forward_softphone_call({
+                    'provider': 'twilio', 'channel_sid': mine.sid, 'number': '100'})
+            self.assertEqual([call.args[0] for call in http.call_args_list], ['GET', 'GET'])
 
     def test_refuses_a_call_that_is_not_ours(self):
         self._live_call()

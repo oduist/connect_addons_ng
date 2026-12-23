@@ -1,15 +1,11 @@
 # -*- coding: utf-8 -*-
-import json
-import logging
 from urllib.parse import urljoin
 
 from odoo import fields, models, api
-from odoo.exceptions import ValidationError
 
 from odoo.addons.connect.models.settings import debug
-from .settings import format_connect_response
 
-logger = logging.getLogger(__name__)
+from .twilio_api import message_fallback
 
 
 class Number(models.Model):
@@ -23,12 +19,15 @@ class Number(models.Model):
     destination = fields.Selection(selection=[
         ('user', 'User'),
         ('callflow', 'CallFlow'),
+        ('queue', 'Queue'),
         ('twiml', 'TwiML'),
     ], ondelete='set null')
+    queue = fields.Many2one('connect.twilio.queue', ondelete='set null')
     callflow = fields.Many2one('connect.twilio.callflow', ondelete='set null')
     user = fields.Many2one('connect.user', ondelete='set null')
     is_ignored = fields.Boolean('Ignored')
     sid = fields.Char()
+    twilio_account_sid = fields.Char(readonly=True, copy=False)
     voice_url = fields.Char(
         compute='_get_twilio_urls', compute_sudo=True
     )
@@ -53,6 +52,7 @@ class Number(models.Model):
         fallback_url = self.env['connect.settings'].get_param(
             'api_fallback_url'
         )
+        sms_backup = message_fallback(self.env)
         edge = self.env['connect.settings'].get_param('twilio_edge')
         for rec in self:
             rec.voice_status_url = urljoin(
@@ -71,9 +71,9 @@ class Number(models.Model):
                     'twilio/webhook/message#e={}'.format(edge),
                 )
                 rec.message_fallback_url = urljoin(
-                    api_url,
+                    sms_backup.rstrip('/') + '/',
                     'twilio/webhook/message#e={}'.format(edge),
-                )
+                ) if sms_backup else ''
             else:
                 rec.message_url = ''
                 rec.message_fallback_url = ''
@@ -85,126 +85,31 @@ class Number(models.Model):
             else:
                 rec.voice_fallback_url = ''
 
-    def update_twilio_number(self, client):
-        self.ensure_one()
-        if self.is_ignored:
-            debug(
-                self,
-                'Ignoring number {} update.'.format(self.phone_number),
-            )
-            return
-        try:
-            number = client.incoming_phone_numbers(self.sid)
-            number.update(
-                friendly_name=self.friendly_name,
-                voice_url=self.voice_url,
-                voice_fallback_url=self.voice_fallback_url,
-                sms_url=self.message_url,
-                sms_fallback_url=self.message_fallback_url,
-                status_callback=self.voice_status_url,
-            )
-            debug(
-                self,
-                'Number {} updated.'.format(self.phone_number),
-            )
-        except Exception as e:
-            logger.exception('Number Update Exception:')
-            raise ValidationError(format_connect_response(str(e)))
-
     def write(self, vals):
+        # The local dial plan is resolved at call time. Publishing a webhook
+        # or changing a region requires a separate routing review.
         if 'destination' in vals:
-            for field in ['user', 'callflow', 'twiml']:
+            vals = dict(vals)
+            for field in ('user', 'callflow', 'twiml', 'queue'):
                 if field != vals['destination']:
-                    vals.update({field: None})
-        res = super().write(vals)
-        if not self.env["connect.settings"].get_param(
-            "twilio_auto_sync"
-        ):
-            return res
-        client = self.env['connect.settings'].get_client()
-        for rec in self:
-            if not self.env.context.get('skip_twilio_sync'):
-                rec.update_twilio_number(client)
-        return res
+                    vals[field] = False
+        return super().write(vals)
 
     @api.model
     def sync(self):
-        client = self.env['connect.settings'].get_client()
-        region = self.env['connect.settings'].get_param('twilio_region')
-        numbers = client.incoming_phone_numbers.list()
-        for number in numbers:
-            rec = self.search([('sid', '=', number.sid)])
-            if not rec:
-                rec = self.create(
-                    {
-                        'phone_number': number.phone_number,
-                        'sid': number.sid,
-                        'friendly_name': number.friendly_name,
-                    }
-                )
-                rec.update_twilio_number(client)
-                self.env['connect.settings'].connect_notify(
-                    title="Twilio Sync",
-                    message='Number {} added'.format(
-                        number.phone_number
-                    ),
-                )
-            else:
-                rec.update_twilio_number(client)
-        # Update routing region
-        if region:
-            debug(
-                self,
-                'Updating routing region to {} for all phone numbers during sync.'.format(
-                    region
-                ),
-            )
-            all_numbers = self.search([('sid', '!=', False), ('is_ignored', '=', False)])
-            for rec in all_numbers:
-                try:
-                    client.routes.v2.phone_numbers(
-                        rec.phone_number
-                    ).update(voice_region=region)
-                    debug(
-                        self,
-                        'Updated routing region for number {} to {}.'.format(
-                            rec.phone_number, region
-                        ),
-                    )
-                except Exception as e:
-                    debug(
-                        self,
-                        'Warning: Failed to update routing region for number {}: {}'.format(
-                            rec.phone_number, str(e)
-                        ),
-                        level="warning",
-                    )
-        # Remove numbers that exist only in Odoo
-        numbers_to_remove = self.search(
-            [
-                ('sid', 'not in', [k.sid for k in numbers]),
-                ('sid', '!=', False),
-            ]
-        )
-        if numbers_to_remove:
-            user_message = 'Number(s) {} removed in Twilio!'.format(
-                ','.join(
-                    [k.phone_number for k in numbers_to_remove]
-                )
-            )
-            numbers_to_remove.unlink()
-            self.env['connect.settings'].connect_notify(
-                title="Twilio Sync",
-                warning=True,
-                sticky=True,
-                message=user_message,
-            )
+        return self.env['connect.settings']._twilio_open_catalog('numbers')
 
     def render(self, request={}, params={}):
         self.ensure_one()
         if self.destination == 'twiml' and self.twiml:
             return self.twiml.render(request)
+        elif self.destination == 'queue' and self.queue:
+            return self.queue.render(request)
         elif self.destination == 'user' and self.user:
+            whatsapp = any((request.get(key) or '').startswith('whatsapp:') for key in ('Caller', 'From', 'To', 'Called'))
+            if (not whatsapp and self.sudo().twilio_conference
+                    and self.env['connect.settings'].sudo().get_param('twilio_conferences')):
+                return self.env['connect.twilio.conference'].sudo()._incoming(self.sudo(), request)
             return self.user.render(request)
         elif self.destination == 'callflow' and self.callflow:
             return self.callflow.render(request)
@@ -213,15 +118,12 @@ class Number(models.Model):
 
     @api.model
     def route_call(self, request, params={}):
-        debug(
-            self,
-            'Route number call: %s'
-            % json.dumps(request, indent=2),
-        )
+        debug(self, 'Routing Twilio number call')
         self.env['connect.call'].on_call_status(request)
         number = self.sudo().search(
-            [('phone_number', '=', request['Called'])]
+            [('phone_number', '=', request['Called']),
+             ('twilio_account_sid', 'in', [False, self.env['connect.settings'].get_param('account_sid')])], limit=2
         )
-        if not number:
+        if len(number) != 1:
             return '<Response><Say>Number not found. Goodbye!</Say></Response>'
         return number.render(request=request, params=params)

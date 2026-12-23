@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="connect_settings_form_twilio_registrations" model="ir.ui.view">
+        <field name="name">connect.settings.form.twilio.registrations</field>
+        <field name="model">connect.settings</field>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <form create="0" delete="0" duplicate="0">
+                <header>
+                    <button name="action_twilio_read_registration" type="object" string="Check and review" class="btn-primary"
+                            invisible="twilio_region != 'us1'"/>
+                    <button name="action_twilio_submit_registration" string="Submit to Twilio" type="object"
+                            invisible="not twilio_registration_revision or not twilio_manage_registration or twilio_registration_pending"
+                            context="{'twilio_review_revision': twilio_registration_revision}"
+                            confirm="Submit this exact request to Twilio now? Fees, SMS verification or service interruption may apply. Check the reviewed account and operation."/>
+                    <button name="action_twilio_reset_registration" type="object" string="Clear draft"
+                            confirm="Clear the shared registration draft for this account? This cannot cancel a request already sent to Twilio."/>
+                    <button name="action_twilio_reconcile_registration" type="object" string="Mark as reviewed"
+                            invisible="not twilio_registration_pending"
+                            confirm="Have you checked the last request directly in Twilio? This clears the warning and disables submissions until you enable them again."/>
+                </header>
+                <sheet>
+                    <field name="twilio_registration_revision" invisible="1"/>
+                    <field name="twilio_registration_pending" invisible="1"/>
+                    <h2>US messaging registrations</h2>
+                    <div class="alert alert-warning" role="alert" invisible="not twilio_registration_pending">
+                        Check the last request in Twilio before submitting another application.
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="twilio_region == 'us1'">
+                        Registration tools require US1. Check the account and region in Twilio settings.
+                    </div>
+                    <group>
+                        <group string="Account">
+                            <field name="twilio_region" readonly="1"/>
+                            <field name="account_sid" readonly="1"/>
+                            <field name="twilio_reg_operation"/>
+                        </group>
+                        <group string="Submission controls">
+                            <field name="twilio_manage_registration" invisible="twilio_region != 'us1'"/>
+                            <div colspan="2" class="text-muted">
+                                Administrators share one draft. Clear it between applications.
+                                Verify fees and eligibility in the Twilio Console before submitting.
+                            </div>
+                            <field name="twilio_reg_cost" placeholder="Applicable fees or review reference"
+                                   invisible="twilio_reg_operation not in ['new_brand','retry_brand','otp','new_vetting','new_campaign','edit_campaign','external','drop_campaign','new_verification','edit_verification','drop_verification']"/>
+                        </group>
+                    </group>
+                    <group invisible="twilio_region != 'us1'">
+                        <group string="Brand and vetting"
+                               invisible="twilio_reg_operation not in ['brand','new_brand','retry_brand','otp','vettings','vetting','new_vetting','uses','new_campaign']">
+                            <field name="twilio_reg_brand" placeholder="BN…" invisible="twilio_reg_operation == 'new_brand'"/>
+                            <field name="twilio_reg_customer" placeholder="BU…" invisible="twilio_reg_operation != 'new_brand'"/>
+                            <field name="twilio_reg_profile" placeholder="BU…" invisible="twilio_reg_operation != 'new_brand'"/>
+                            <field name="twilio_reg_brand_type" invisible="twilio_reg_operation != 'new_brand'"/>
+                            <field name="twilio_reg_mock" invisible="twilio_reg_operation != 'new_brand'"/>
+                            <field name="twilio_reg_skip_vetting" invisible="twilio_reg_operation != 'new_brand'"/>
+                            <field name="twilio_reg_vetting" placeholder="VT…" invisible="twilio_reg_operation != 'vetting'"/>
+                            <field name="twilio_reg_vetter" invisible="twilio_reg_operation not in ['vettings','new_vetting']"/>
+                            <field name="twilio_reg_token" password="True" invisible="twilio_reg_operation != 'new_vetting'"/>
+                        </group>
+                        <group string="Campaign" invisible="twilio_reg_operation not in ['uses','campaign','campaigns','new_campaign','edit_campaign','drop_campaign','external']">
+                            <field name="twilio_reg_service" options="{'no_create':True}"
+                                   domain="[('sid','!=',False), ('account_sid','=',account_sid), ('region','=','us1')]"/>
+                            <field name="twilio_reg_campaign" placeholder="QE…" invisible="twilio_reg_operation not in ['campaign','edit_campaign','drop_campaign']"/>
+                            <field name="twilio_reg_external" invisible="twilio_reg_operation != 'external'"/>
+                            <field name="twilio_reg_migrate" invisible="twilio_reg_operation != 'external'"/>
+                            <field name="twilio_reg_use" invisible="twilio_reg_operation != 'new_campaign'" placeholder="Use an eligible code for this brand"/>
+                        </group>
+                        <group string="Toll-Free verification" invisible="twilio_reg_operation not in ['verifications','verification','new_verification','edit_verification','drop_verification']">
+                            <field name="twilio_reg_number" options="{'no_create':True}"
+                                   domain="[('sid','!=',False), ('twilio_account_sid','=',account_sid), ('is_ignored','=',False)]"
+                                   invisible="twilio_reg_operation not in ['verifications','new_verification']"/>
+                            <field name="twilio_reg_verification" placeholder="HH…" invisible="twilio_reg_operation in ['verifications','new_verification']"/>
+                            <field name="twilio_reg_filter" invisible="twilio_reg_operation != 'verifications'"/>
+                            <field name="twilio_reg_trust" placeholder="BU…" invisible="twilio_reg_operation != 'verifications'"/>
+                            <field name="twilio_reg_reference" invisible="twilio_reg_operation not in ['verifications','new_verification']"/>
+                            <field name="twilio_reg_customer" placeholder="BU…" invisible="twilio_reg_operation != 'new_verification'"/>
+                            <field name="twilio_reg_reason" invisible="twilio_reg_operation != 'edit_verification'"/>
+                        </group>
+                    </group>
+
+                    <group invisible="twilio_reg_operation not in ['new_campaign','edit_campaign']">
+                        <group string="Campaign details">
+                            <field name="twilio_reg_description" placeholder="Describe the messages and their purpose in at least 40 characters."/>
+                            <field name="twilio_reg_flow" placeholder="Describe every opt-in method in at least 40 characters."/>
+                            <field name="twilio_reg_samples" placeholder="Two to five examples, at least 20 characters each. Use one line per sample."/>
+                        </group>
+                        <group string="Declarations">
+                            <field name="twilio_reg_links"/>
+                            <field name="twilio_reg_phones"/>
+                            <field name="twilio_reg_subscriber" invisible="twilio_reg_operation != 'new_campaign'"/>
+                            <field name="twilio_reg_lending"/>
+                        </group>
+                    </group>
+
+                    <group invisible="twilio_reg_operation not in ['new_verification','edit_verification']">
+                        <group string="Business registration">
+                            <field name="twilio_reg_business"/>
+                            <field name="twilio_reg_type"/>
+                            <field name="twilio_reg_website" placeholder="https://"/>
+                            <field name="twilio_reg_business_id"/>
+                            <field name="twilio_reg_authority"/>
+                            <field name="twilio_reg_jurisdiction"/>
+                            <field name="twilio_reg_business_phone"/>
+                            <field name="twilio_reg_dba"/>
+                            <field name="twilio_reg_political"/>
+                            <field name="twilio_reg_token" password="True" invisible="not twilio_reg_political"/>
+                        </group>
+                        <group string="Contact and address">
+                            <field name="twilio_reg_notify"/>
+                            <field name="twilio_reg_first"/>
+                            <field name="twilio_reg_last"/>
+                            <field name="twilio_reg_phone"/>
+                            <field name="twilio_reg_email"/>
+                            <field name="twilio_reg_street"/>
+                            <field name="twilio_reg_street2"/>
+                            <field name="twilio_reg_city"/>
+                            <field name="twilio_reg_state"/>
+                            <field name="twilio_reg_postal"/>
+                            <field name="twilio_reg_country"/>
+                        </group>
+                        <group string="Traffic">
+                            <field name="twilio_reg_categories" placeholder="One category per line"/>
+                            <field name="twilio_reg_summary"/>
+                            <field name="twilio_reg_sample"/>
+                            <field name="twilio_reg_volume"/>
+                        </group>
+                        <group string="Proof of consent">
+                            <field name="twilio_reg_opt_type"/>
+                            <field name="twilio_reg_images" placeholder="One public HTTPS URL per line"/>
+                            <field name="twilio_reg_more"/>
+                        </group>
+                    </group>
+                    <group invisible="twilio_reg_operation not in ['new_campaign','edit_campaign','new_verification','edit_verification']">
+                        <group string="Policies">
+                            <field name="twilio_reg_age"/>
+                            <field name="twilio_reg_privacy" placeholder="https://"/>
+                            <field name="twilio_reg_terms" placeholder="https://"/>
+                        </group>
+                        <group string="Replies and keywords" invisible="twilio_reg_operation == 'edit_campaign'">
+                            <field name="twilio_reg_opt_in"/>
+                            <field name="twilio_reg_in_words" placeholder="One keyword per line"/>
+                            <field name="twilio_reg_opt_out" invisible="twilio_reg_operation != 'new_campaign'"/>
+                            <field name="twilio_reg_out_words" placeholder="One keyword per line" invisible="twilio_reg_operation != 'new_campaign'"/>
+                            <field name="twilio_reg_help"/>
+                            <field name="twilio_reg_help_words" placeholder="One keyword per line" invisible="twilio_reg_operation != 'new_campaign'"/>
+                        </group>
+                    </group>
+                    <group string="Review" invisible="not twilio_registration_preview">
+                        <field name="twilio_registration_preview" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Last submission" invisible="not twilio_registration_receipt">
+                        <field name="twilio_registration_receipt" nolabel="1" colspan="2"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="twilio_registrations_action" model="ir.actions.server">
+        <field name="name">US messaging registrations</field>
+        <field name="state">code</field>
+        <field name="model_id" ref="connect.model_connect_settings"/>
+        <field name="code">action = model.open_settings_form("connect_twilio.connect_settings_form_twilio_registrations", "US messaging registrations")</field>
+    </record>
+    <menuitem id="menu_twilio_registrations" name="US messaging registrations"
+              parent="menu_twilio_messages" groups="connect.group_admin" action="twilio_registrations_action" sequence="69"/>
+</odoo>

@@ -19,8 +19,12 @@
         <field name="model">connect.twilio.outgoing_callerid</field>
         <field name="arch" type="xml">
             <form>
-                <header>
-                    <button name="validate" string="Validate" type="object" class="btn-primary"
+                <header groups="connect.group_admin">
+                    <field name="sid" invisible="1"/>
+                    <button name="action_twilio_remove_caller" string="Remove in Twilio" type="object"
+                            invisible="callerid_type != 'outgoing_callerid' or not sid or is_default"
+                            confirm="Remove this external caller ID in Twilio? It must be verified again before use."/>
+                    <button name="validate" string="Validate" confirm="Start a verification call from Twilio to this number?" type="object" class="btn-primary"
                         invisible="callerid_type != 'outgoing_callerid' or status == 'validated'"/>
                 </header>
                 <sheet>
