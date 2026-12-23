@@ -95,3 +95,10 @@ retrying an unbound receipt in IE1. A callback can still update the
 status of a stored SID after the switch. It cannot authorize a new send.
 Respect [regional Voice limits](https://www.twilio.com/docs/global-infrastructure/regional-product-and-feature-availability)
 on WhatsApp calls, verified numbers and browser messages.
+
+Odoo's phone field is shared with other providers. A visible WhatsApp
+shortcut must not become a PSTN call when an administrator changes the
+employee's provider. Include only capability flags in the web session.
+The Twilio-specific call shortcut checks the current provider and region
+again on the server before entering the common dispatcher. Existing
+permission checks still run for the destination and business sender.

@@ -5,6 +5,18 @@
         <field name="model">sms.composer</field>
         <field name="inherit_id" ref="sms.sms_composer_view_form"/>
         <field name="arch" type="xml">
+            <xpath expr="(//button[@name='action_send_sms'])[1]" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
+            <xpath expr="(//button[@name='action_send_sms'])[2]" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
+            <xpath expr="(//button[@name='action_send_sms'])[3]" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
+            <xpath expr="//button[@name='action_send_sms_mass_now']" position="attributes">
+                <attribute name="invisible" add="twilio_can_send_sms and twilio_sms_region == 'au1'" separator=" or "/>
+            </xpath>
             <xpath expr="//field[@name='body']" position="before">
                 <field name="twilio_can_send_sms" invisible="1"/>
                 <field name="twilio_rcs_expected" invisible="1"/>
@@ -12,6 +24,7 @@
                 <field name="twilio_rcs_content" invisible="1"/>
                 <field name="twilio_rcs_backup" invisible="1"/>
                 <field name="twilio_sms_region" invisible="1"/>
+                <field name="twilio_sms_expected" invisible="1"/>
                 <div class="alert alert-info" role="status" invisible="not twilio_can_send_sms or twilio_sms_region != 'ie1'">
                     IE1 supports immediate SMS between numbers outside +1.
                 </div>

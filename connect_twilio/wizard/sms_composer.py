@@ -6,6 +6,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
+from ..models.twilio_api import region, revision
+
 
 class SendSMS(models.TransientModel):
     _inherit = 'sms.composer'
@@ -34,6 +36,7 @@ class SendSMS(models.TransientModel):
     twilio_send_at = fields.Datetime('Send at', copy=False)
     twilio_feedback = fields.Boolean('Track customer action', copy=False,
         help='Use for an SMS with a measurable action. Confirm it on the receipt after the customer acts.')
+    twilio_sms_expected = fields.Char(default=lambda self: self._sms_route_revision(), copy=False)
     twilio_sms_region = fields.Char(compute='_compute_twilio_options')
     twilio_can_send_sms = fields.Boolean(compute='_compute_twilio_can_send_sms')
 
@@ -59,6 +62,22 @@ class SendSMS(models.TransientModel):
         self.twilio_can_upload = selected == 'us1' and settings.get_param('twilio_allow_uploads')
         self.twilio_can_shorten = bool(selected == 'us1' and service and service.link_enabled and service._shortening_ready())
         self.twilio_can_schedule = selected == 'us1' and bool(service or settings.get_param('twilio_message_service_sid'))
+
+    @api.model
+    def _sms_route_revision(self):
+        # A stale composer must not silently switch company, service or region.
+        settings = self.env['connect.settings']
+        try:
+            if settings._get_message_provider() != 'twilio':
+                return False
+        except UserError:
+            return False
+        panel = settings.sudo()
+        service = panel._delivery_service(False)
+        sender = panel.get_param('twilio_sms_sender_id')
+        return revision(self.env.company.id, panel.get_param('account_sid'), region(self.env),
+                        service and service.sid, panel.get_param('twilio_sms_policy'),
+                        sender and sender.sid, panel.get_param('twilio_message_service_sid'))
 
     @api.model
     def _rcs_selection(self):
@@ -119,13 +138,21 @@ class SendSMS(models.TransientModel):
 
     @api.model
     def _list_all_numbers(self):
-        return composer_numbers(self, super(), 'twilio', 'connect.twilio.number')
+        numbers = composer_numbers(self, super(), 'twilio', 'connect.twilio.number')
+        if not numbers or self.env['connect.settings']._get_message_provider() != 'twilio':
+            return numbers
+        selected = region(self.env)
+        if selected == 'ie1':
+            return [pair for pair in numbers if not pair[0].startswith('+1')]
+        return numbers if selected == 'us1' else []
 
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'twilio':
-            if self.twilio_use_rcs or self.twilio_rcs_template_id or self.twilio_rcs_variables:
+            if self.twilio_sms_expected or self.twilio_use_rcs or self.twilio_rcs_template_id or self.twilio_rcs_variables:
                 raise ValidationError('Reopen the composer before changing messaging providers.')
             return super()._action_send_sms()
+        if not self.twilio_use_rcs and self.twilio_sms_expected != self._sms_route_revision():
+            raise ValidationError('The SMS route changed. Reopen the composer and check the sender.')
         self.env['connect.message']._check_composer_provider(self, 'twilio')
         number = composer_recipient(self)
         if self.twilio_use_rcs and not self.comment_single_recipient:

@@ -197,3 +197,67 @@ class TestMessagingRegions(ServiceCommon):
             with self.assertRaisesRegex(ValidationError, 'AU1'):
                 action()
         self.assertFalse(self.api.calls)
+
+    def test_phone_shortcuts_are_scoped_to_each_provider_and_region(self):
+        panel = self.settings.with_user(self.operator)
+        base = type(self.settings)
+        with patch.object(base, '_get_originate_provider', return_value='twilio'), \
+                patch.object(base, 'originate_call') as originate:
+            self.assertEqual(panel._twilio_shortcuts(), {'sms': True, 'rich_messages': False,
+                                                        'whatsapp_call': False})
+            with self.assertRaises(ValidationError):
+                panel.originate_twilio_whatsapp(CUSTOMER)
+            self.settings.twilio_region = 'us1'
+            self.assertTrue(all(panel._twilio_shortcuts().values()))
+            with patch.object(base, '_get_originate_provider', return_value='other'):
+                with self.assertRaises(ValidationError):
+                    panel.originate_twilio_whatsapp(CUSTOMER)
+                self.assertFalse(panel._twilio_shortcuts()['whatsapp_call'])
+            originate.assert_not_called()
+            panel.originate_twilio_whatsapp(CUSTOMER)
+            originate.assert_called_once_with(CUSTOMER, res_model=None, res_id=None, whatsapp_call=True)
+            self.settings.twilio_region = 'au1'
+            self.assertFalse(any(panel._twilio_shortcuts().values()))
+            with patch.object(base, '_get_message_provider', return_value='other'):
+                self.assertTrue(panel._twilio_shortcuts()['sms'])
+        self.assertFalse(self.api.calls)
+
+    def test_sms_draft_is_bound_to_the_initial_region_and_service(self):
+        composer = self.env['sms.composer'].with_user(self.operator)
+        draft = composer.create({'composition_mode': 'numbers', 'numbers': CUSTOMER, 'body': 'Checking'})
+        self.assertTrue(draft.twilio_sms_expected)
+        self.settings.twilio_region = 'us1'
+        with self.assertRaisesRegex(ValidationError, 'SMS route changed'):
+            draft._action_send_sms()
+        self.assertFalse(self.api.calls)
+        self.settings.twilio_region = 'ie1'
+        self.settings.twilio_service_lookup = SERVICE
+        service = self.link(pool=True)
+        self.settings.write({'twilio_sms_service_id': service.id, 'twilio_sms_policy': 'pool'})
+        with self.assertRaisesRegex(ValidationError, 'SMS route changed'):
+            draft._action_send_sms()
+        self.assertFalse(self.api.changes)
+
+    def test_chatter_uses_the_customer_and_keeps_pool_selection_automatic(self):
+        service = self.link(pool=True)
+        self.settings.write({'twilio_sms_service_id': service.id, 'twilio_sms_policy': 'pool'})
+        partner = self.env['res.partner'].create({'name': 'Regional SMS example', 'phone': CUSTOMER})
+        ledger = self.env['connect.message']
+        outgoing = ledger._twilio_send(CUSTOMER, False, 'Ready for collection.', partner._name, partner.id)
+        self.api.sent[outgoing.message_sid].update({'from': IE_NUMBER, 'status': 'sent'})
+        outgoing.action_twilio_refresh()
+        sid = 'SM' + uuid4().hex
+        ledger._receive_twilio(dict(AccountSid=ACCOUNT, MessageSid=sid, SmsStatus='received',
+                                    MessagingServiceSid=SERVICE, From=CUSTOMER, To=IE_NUMBER, Body='Thanks'),
+                               verified=True)
+        incoming = ledger.search([('message_sid', '=', sid)])
+        self.assertEqual(incoming.res_id, partner.id)
+        mail = self.env['mail.message']
+        for msg in (outgoing, incoming):
+            note = mail.search([('connect_message', '=', msg.id)])
+            self.assertEqual(len(note), 1)
+            self.assertEqual(mail.get_message_numbers(note.id), {'from_number': CUSTOMER, 'to_number': False})
+        self.settings.twilio_region = 'us1'
+        with self.assertRaisesRegex(ValidationError, 'region'):
+            mail.get_message_numbers(note.id)
+        self.assertEqual(len(self.api.changes), 1)

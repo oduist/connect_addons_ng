@@ -2,13 +2,14 @@
 
 import {_t} from "@web/core/l10n/translation"
 import {registry} from "@web/core/registry"
+import {session} from "@web/session"
 
 export const messageActionsRegistry = registry.category("mail.message/actions")
 
 messageActionsRegistry
     .add("sms-reply", {
         condition: (component) =>
-            component.message.message_type !== null && !["WhatsApp", "RCS"].includes(component.message.message_type),
+            session.connect_twilio_shortcuts?.sms && component.message.message_type !== null && !["WhatsApp", "RCS"].includes(component.message.message_type),
         icon: "fa fa-mail-reply",
         title: _t("SMS Reply"),
         onClick: async (component) => {
@@ -17,7 +18,7 @@ messageActionsRegistry
 
             if (!numbers) {
                 const notification = component.message.Model.env.services.notification
-                notification.add(_t("You can't replay to this message!"), {type: 'danger'})
+                notification.add(_t("You can't reply to this message."), {type: 'danger'})
                 return
             }
 
@@ -31,7 +32,6 @@ messageActionsRegistry
                     context: {
                         default_res_model: component.message.model,
                         default_res_id: component.message.res_id,
-                        default_number_field_name: component.message.record_name,
                         default_recipient_single_number_itf: numbers.from_number,
                         default_recipient_single_number: numbers.from_number,
                         default_outgoing_callerid: numbers.to_number,
@@ -43,7 +43,7 @@ messageActionsRegistry
         sequence: 120,
     })
     .add("twilio-rcs-reply", {
-        condition: (component) => component.message.message_type === "RCS",
+        condition: (component) => session.connect_twilio_shortcuts?.rich_messages && component.message.message_type === "RCS",
         icon: "fa fa-commenting-o",
         title: _t("Reply via RCS"),
         onClick: async (component) => {
@@ -54,7 +54,7 @@ messageActionsRegistry
         sequence: 122,
     })
     .add("whatsapp-reply", {
-        condition: (component) => component.message.message_type === "WhatsApp",
+        condition: (component) => session.connect_twilio_shortcuts?.rich_messages && component.message.message_type === "WhatsApp",
         icon: "fa fa-whatsapp",
         title: _t("WhatsApp Reply"),
         onClick: async (component) => {

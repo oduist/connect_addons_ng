@@ -85,7 +85,7 @@
                             </group>
                             <field name="twilio_catalog_preview" nolabel="1" invisible="not twilio_catalog_preview"/>
                         </page>
-                        <page string="Content" name="twilio_content" groups="connect.group_admin">
+                        <page string="Content" name="twilio_content" groups="connect.group_admin" invisible="twilio_region != 'us1'">
                             <group>
                                 <group string="Find templates">
                                     <field name="twilio_content_source"/>
@@ -109,7 +109,7 @@
                             </group>
                             <field name="twilio_content_matches" nolabel="1" invisible="not twilio_content_matches"/>
                         </page>
-                        <page string="WhatsApp" name="twilio_wa_tools" groups="connect.group_admin">
+                        <page string="WhatsApp" name="twilio_wa_tools" groups="connect.group_admin" invisible="twilio_region != 'us1'">
                             <group>
                                 <group string="Senders and replies">
                                     <field name="twilio_manage_wa_senders"/>
@@ -227,7 +227,7 @@
                                 </group>
                                 <group name="service_sending" string="Sending for this company">
                                     <field name="twilio_service_company" invisible="1"/>
-                                    <field name="twilio_sms_service_id" placeholder="Send directly"
+                                    <field name="twilio_sms_service_id" string="Messaging Service" placeholder="Send directly"
                                            domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
                                            options="{'no_create': True}"/>
                                     <field name="twilio_sms_policy" invisible="not twilio_sms_service_id"

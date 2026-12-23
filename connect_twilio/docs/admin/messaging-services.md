@@ -21,7 +21,8 @@ Connect leaves service deletion to Twilio in IE1. See
 In AU1 the module makes no Messaging requests. Switching account or region
 keeps local history, but stops remote actions on messages from a different
 account or region. Recheck the selected service for each company before
-resuming delivery. A late status for the original SID can still arrive.
+resuming delivery. Ask users to reload the web client to refresh shortcuts.
+SMS drafts check the selected route again when sent. A late status for the original SID can still arrive.
 An incompatible inbound message goes to administrator review without a
 customer match, chatter post or WhatsApp permission.
 

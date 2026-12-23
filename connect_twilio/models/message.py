@@ -369,7 +369,8 @@ class ConnectMessage(models.Model):
     def _check_composer_provider(self, wizard, provider):
         super()._check_composer_provider(wizard, provider)
         if (provider != 'twilio' and
-                (wizard.twilio_upload_ids or wizard.twilio_feedback or wizard.twilio_send_at or wizard.twilio_shorten_urls
+                (wizard.twilio_sms_expected or wizard.twilio_upload_ids or wizard.twilio_feedback
+                 or wizard.twilio_send_at or wizard.twilio_shorten_urls
                  or wizard.twilio_use_rcs or wizard.twilio_rcs_template_id or wizard.twilio_rcs_variables)):
             raise ValidationError('Reopen the composer before changing messaging providers.')
 

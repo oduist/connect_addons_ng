@@ -111,7 +111,8 @@ class MessagingService(models.Model):
     company_id = fields.Many2one('res.company', required=True, default=lambda self: self.env.company,
                                  ondelete='restrict', index=True)
     account_sid = fields.Char('Account SID', required=True, readonly=True, copy=False)
-    region = fields.Char(required=True, readonly=True, copy=False)
+    region = fields.Char(required=True, readonly=True, copy=False,
+                         default=lambda self: self.env['connect.settings'].get_param('twilio_region') or 'us1')
     sid = fields.Char('Messaging Service SID', readonly=True, copy=False)
     created_here = fields.Boolean('Created by Connect', readonly=True, copy=False)
     read_at = fields.Datetime('Last service refresh', readonly=True, copy=False)
