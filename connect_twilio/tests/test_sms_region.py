@@ -231,3 +231,36 @@ class TestSmsRegion(ServiceCommon):
         with self.assertRaisesRegex(UserError, 'pending'):
             self.publish(digest)
         self.assertFalse(self.api.changes)
+
+    def test_move_requires_explicit_publishing_and_review_identity(self):
+        digest = self.compare()
+        self.settings.twilio_allow_routing = False
+        with self.assertRaisesRegex(UserError, 'Enable routing'):
+            self.publish(digest)
+        self.settings.twilio_allow_routing = True
+        with self.assertRaisesRegex(UserError, 'Preview'):
+            self.settings.with_user(self.manager).with_context(
+                twilio_review_revision=digest).action_twilio_publish_route()
+        self.settings.twilio_route_sms_step = 'webhook'
+        self.assertFalse(self.settings.twilio_route_revision)
+        with self.assertRaisesRegex(UserError, 'Preview'):
+            self.publish(digest)
+        self.assertFalse(self.api.changes)
+
+    def test_plus_one_cannot_move_and_no_global_request_from_ie1(self):
+        number = self.env['connect.twilio.number'].create({
+            'phone_number': '+12025550102', 'sid': 'PN' + '4' * 32, 'twilio_account_sid': ACCOUNT})
+        self.settings.twilio_route_number = number.id
+        with self.assertRaisesRegex(ValidationError, 'cannot move'):
+            self.compare()
+        self.settings.twilio_region = 'ie1'
+        with self.assertRaisesRegex(ValidationError, 'US1'):
+            self.compare()
+        self.assertFalse(self.api.calls)
+
+    def test_foreign_account_in_ie1_inventory_cannot_be_submitted(self):
+        self.api.regional['ie1', SHORT_API].update(short_code='99999')
+        self.settings.twilio_route_kind = 'sms_short_region'
+        with self.assertRaisesRegex(ValidationError, 'short code'):
+            self.compare()
+        self.assertFalse(self.api.changes)

@@ -27,7 +27,8 @@ class TwilioTestCommon(TransactionCase):
         settings = cls.env['connect.settings'].sudo()
         settings.set_param('twilio_signature_mode', 'token')
         settings.set_param('twilio_auto_sync', False)
-        settings.set_param('twilio_sms_ie_key', False)
+        settings.search([], limit=1).write({'twilio_sms_ie_key': False, 'display_twilio_sms_ie_secret': False,
+                                            'twilio_region': 'us1', 'twilio_edge': 'ashburn'})
         settings.search([], limit=1).write({'twilio_sms_service_id': False, 'twilio_wa_service_id': False,
                                             'twilio_sms_sender_id': False, 'twilio_sms_policy': 'pool',
                                             'twilio_rcs_service_id': False, 'twilio_rcs_fallback_id': False,

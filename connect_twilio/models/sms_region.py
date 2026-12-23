@@ -100,7 +100,7 @@ class SmsRegion:
                                 % name.upper())
 
     def _webhooks(self, target):
-        edge = 'dublin' if self.target == 'ie1' else 'ashburn'
+        edge = 'dublin' if self.target == 'ie1' else self.settings.twilio_edge or 'ashburn'
 
         def destination(base=None):
             return callback_url(self.env, 'message', edge=False, base=base) + '#e=' + edge
