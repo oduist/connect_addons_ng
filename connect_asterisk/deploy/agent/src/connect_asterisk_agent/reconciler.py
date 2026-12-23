@@ -117,7 +117,7 @@ class Reconciler:
             info = self.call_state.get(uniqueid)
             logger.info("Reconcile: emitting synthetic Hangup for %s (%s)",
                         uniqueid, info.channel if info else "?")
-            self.handler.handle({
+            await self.ami.queue_reconciled_hangup({
                 "Event": "Hangup",
                 "Uniqueid": uniqueid,
                 "Linkedid": uniqueid,
@@ -126,9 +126,8 @@ class Reconciler:
                 "Cause-txt": "agent-reconciled",
                 "ChannelStateDesc": "Unknown",
             })
-        # A channel opened during the snapshot has not been checked yet.
-        evicted = self.call_state.evict_stale(
-            alive=alive | (self.call_state.active_uniqueids() - tracked))
+        # Preserve both new calls and legs awaiting an ordered synthetic end.
+        evicted = self.call_state.evict_stale(alive=alive | self.call_state.active_uniqueids())
         if evicted:
             logger.debug("Evicted %d stale channel entries", evicted)
 

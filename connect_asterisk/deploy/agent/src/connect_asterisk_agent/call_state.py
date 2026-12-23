@@ -83,6 +83,8 @@ class CallState:
         elif name == "Hangup":
             info = self._channels.get(uniqueid)
             if info is not None:
+                if event.get("_reconciled") and info.scoped:
+                    info.withhold_recording = True
                 info.hung_up = True
 
     def scoped_recording(self, event: dict) -> str:

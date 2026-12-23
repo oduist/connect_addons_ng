@@ -254,6 +254,11 @@ class AMIClient:
         while True:
             yield await self._events.get()
 
+    async def queue_reconciled_hangup(self, event: dict) -> None:
+        # A channel snapshot can complete before earlier AMI events have
+        # been consumed. Never let a synthetic end bypass those events.
+        await self._events.put(dict(event, _reconciled=True))
+
     async def action(self, fields: dict, timeout: float = 5.0,
                      collect_events: bool = False):
         """Send an action and await its response.

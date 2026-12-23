@@ -671,6 +671,9 @@ It persists pending stops, retries on bridge transitions and accepts an
 AMI success or MixMonitorStop as confirmation. Event order still wins
 over an asynchronous action reply. Withhold a file if a new bridge
 preceded MixMonitorStop, an AMI outage left a gap, or the stop is unconfirmed.
+Synthetic hangups follow real events in the same FIFO. Skip a synthetic
+hangup if the real leg has already closed. An unresolved selective
+recording stays local when only the channel snapshot confirms the end.
 No AMI system write permission is needed. With no exceptions keep the
 existing root recording behavior. Recordings reach Odoo in both modes
 over the same authenticated upload path.

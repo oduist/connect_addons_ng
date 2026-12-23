@@ -51,6 +51,9 @@ class AMIHandler:
 
     def handle(self, event: dict) -> None:
         name = event.get("Event", "")
+        if event.get("_reconciled") and not self.call_state.get(event.get("Uniqueid")):
+            # A real Hangup already closed the channel ahead of the snapshot.
+            return
         if self.managed:
             audit = session_event(event)
             if audit is None:

@@ -84,6 +84,7 @@ async def test_error_response_does_not_hang_up_live_calls(tmp_path):
 async def test_completed_snapshot_only_closes_preexisting_channels(tmp_path):
     rec = _reconciler(tmp_path)
     rec.call_state.on_event({"Event": "Newchannel", "Uniqueid": "gone"})
+    rec.call_state.get('gone').created_at = 0
 
     async def send(action):
         action_id = action["ActionID"]
@@ -95,9 +96,37 @@ async def test_completed_snapshot_only_closes_preexisting_channels(tmp_path):
 
     rec.ami._send_action = send
     await rec._reconcile_channels()
+    rec.odoo.enqueue_event.assert_not_called()
+    rec.handler.handle(await anext(rec.ami.events()))
     rec.odoo.enqueue_event.assert_called_once()
     assert rec.odoo.enqueue_event.call_args.args[0]["Uniqueid"] == "gone"
     assert rec.call_state.active_uniqueids() == {"new"}
+
+
+async def test_snapshot_cannot_overtake_a_queued_transfer_or_hangup(tmp_path):
+    rec = _reconciler(tmp_path)
+    rec.handler = AMIHandler(rec.odoo, rec.call_state, MagicMock(), managed=True)
+    ch = dict(Uniqueid='1700.2', Linkedid='1700.2', Channel='PJSIP/desk-00000002')
+    rec.handler.handle(dict(ch, Event='Newchannel'))
+    rec.call_state.scoped_recording(dict(ch, Event='VarSet', Variable='PBX_SCOPED_RECORD', Value='1'))
+    rec.handler.handle(dict(ch, Event='VarSet', Variable='MIXMONITOR_FILENAME', Value='1700.2.wav'))
+    for event in ('BridgeLeave', 'BridgeEnter', 'MixMonitorStop', 'Hangup'):
+        rec.ami._dispatch(dict(ch, Event=event))
+    rec.ami.action = AsyncMock(side_effect=[[], {'Response': 'Success'}])
+    await rec._reconcile_channels()
+    rec.handler.recordings.schedule.assert_not_called()
+    task = asyncio.create_task(agent.ami_loop(rec.handler, rec.ami))
+    try:
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert not rec.call_state.get('1700.2')
+        rec.handler.recordings.schedule.assert_not_called()
+        ends = [c.args[0] for c in rec.odoo.enqueue_event.call_args_list if c.args[0]['Event'] == 'Hangup']
+        assert len(ends) == 1
+        assert ends[0].get('Cause-txt') != 'agent-reconciled'
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_recording_switch_applies_without_restart(tmp_path):
