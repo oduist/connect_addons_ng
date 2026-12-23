@@ -58,8 +58,8 @@ class TestBatchTranscription(ProfileCommon):
         self.assertEqual(sum(m == 'POST' and p.startswith('/v3/') for m, p, *_ in self.service.requests), 1)
 
     def test_external_recording_requires_consent_and_matching_location(self):
-        self.settings.set_param('aws_s3_bucket_name', 'fixture-recordings')
-        self.settings.set_param('s3_recordings_enabled', True)
+        self.settings.write({'aws_s3_bucket_prefix': 'fixture-', 'aws_s3_bucket': 'recordings',
+                             'aws_region': 'us-east-1', 's3_recordings_enabled': True, 's3_retention_days': 0})
         url = 'https://fixture-recordings.s3.us-east-1.amazonaws.com/private/sample.mp3'
         rec = self._audio(media_url=url)
         with self.assertRaises(AccessError):
