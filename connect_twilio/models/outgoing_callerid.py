@@ -89,7 +89,7 @@ class OutgoingCallerID(models.Model):
         number = self.search([('number', '=', params['Called']), ('twilio_account_sid', 'in', [False, account]),
                               ('callerid_type', '=', 'outgoing_callerid')])
         if not number:
-            logger.error('Unknown validation request for number %s', params['Called'])
+            logger.warning('No local caller ID matches this Twilio validation')
             return False
         if params.get('VerificationStatus') == 'success':
             sid = params.get('OutgoingCallerIdSid')

@@ -135,3 +135,90 @@ the result unconfirmed. Keep the one-attempt guard in both cases. This
 distinction lets the operator act on an explicit rejection without
 encouraging a duplicate send when the carrier may have accepted it.
 See [ADR-114](114-twilio-rcs.md) for automatic SMS selection.
+
+## Per-message delivery choices and reported usage
+
+Keep per-send options on the existing SMS wizard and receipt. Explicit
+[ValidityPeriod and SmartEncoded](https://www.twilio.com/docs/messaging/api/message-resource)
+are sent with one SMS. Omitting either keeps Twilio's service behavior.
+The queue timer stops when the carrier accepts the message. Keep the
+operator's original text when Twilio substitutes similar characters.
+A manual retry keeps the original choices and reports the next known
+attempt in the same Odoo chain. A transaction retry reuses its receipt.
+
+[Long text MMS](https://www.twilio.com/en-us/blog/developers/tutorials/product/mms-for-long-text-messages)
+changes the billable channel. Keep the company option off until an
+administrator approves an MMS-capable US1 service. Require the operator
+to select MMS for that text and verify eligible members. Twilio can
+still convert delivery to SMS. Never generate a second request in Odoo.
+
+A Twilio receipt can initially report zero segments and no price.
+Keep the actual SMS segment count and send time when available, preserve
+the exact signed decimal amount and currency for administrators and
+avoid estimating charges from character counts. Do not rely on arbitrary
+webhook metadata for pricing. A missing value does not erase a known one.
+
+A user can have two active Odoo companies at once. If either the document
+company or the current company selects a service, require the user to
+switch to the document company before sending. This keeps the displayed
+service, allowed options and charged sender consistent. A direct send
+without a service keeps the original routing.
+
+## Keep inbound and delivery destinations independent
+
+A shared service webhook can belong to another application. Knowing
+that Twilio uses a shared destination is insufficient to identify it as
+Connect. An administrator publishing only a delivery callback must not
+change inbound traffic. Treat inbound settings as an explicit intent,
+defaulting to keep the current route after every read. A new service
+continues to use individual webhooks until a separate reviewed change.
+
+An existing fallback can receive incoming messages when the primary URL
+fails. If there is no configured Connect fallback, require an explicit
+decision to retain it when switching to Connect. Bind the complete old
+destination to the review digest, disclose only its host, and reset the
+choice after the operation. Apply the same rule to the SMS route of a
+single short code. Keep changing a short code's label independent of
+its webhook and opening a TwiML session on a different API version.
+
+Country-filtered destination-sender refreshes only mark missing members
+inside the requested country. Publication, delivery and dependency
+checks continue to read their full collections independently of UI filters.
+
+## Provider changes while composing or retrying
+
+The shared Odoo wizard resolves its private send method by module order.
+An adapter can consume the draft without calling the next method. Check
+the original Twilio route and the presence of Twilio-specific options on
+the public submit action, before a different adapter can interpret the
+body as plain text. Reuse that test in the cooperative provider hook.
+This includes the native immediate bulk shortcut, which goes through
+the public action on both supported series. A fresh draft with no Twilio
+state must still reach the selected provider.
+
+On a failed Twilio receipt, explain a provider mismatch to its owner in
+the existing delivery warning and block retry. Retain the shared
+ADR-031 preflight in every sending adapter because another module can
+own the first method in the retry chain. The warning cannot replace a
+server-side check. A phone exclusion takes precedence over a provider
+mismatch and an existing schedule can still be cancelled.
+
+## Per-message privacy on immediate SMS
+
+Allow an administrator to expose two separate, optional requests on a
+linked US1 Messaging Service. The operator can ask Twilio to discard the
+body, obfuscate the destination, or both. Unselected fields are omitted
+so Connect cannot turn off account-level redaction. These choices do not
+erase the local message or prove a provider retention result. Do not edit
+Sticky Sender, opt-out lists, account policies or inbound webhook routes.
+Require a fresh negative Sticky Sender check before requesting address
+redaction. Keep the choices on the receipt and require the same choices
+on an explicit retry. Unlinking the service clears its permission.
+
+Twilio may replace the final four destination digits with XXXX. That
+string is not a unique identifier. Only a signed status callback or a
+read-only refresh for a known outgoing SMS may use it, with a matching
+account, message SID, service and visible prefix. Never use a mask to
+assign a message SID, recover a message, infer a new contact or authorize
+a remote write. Do not offer manual SID matching on an unconfirmed privacy
+request. The existing sender checks still apply.

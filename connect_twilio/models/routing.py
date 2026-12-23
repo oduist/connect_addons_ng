@@ -8,7 +8,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .catalog import ADMIN, check_review, review_values
 from .sms_region import KINDS as SMS_REGIONS, REGIONS, SmsRegion
 from .twilio_api import (
-    JsonPayload, account_sid, callback_url, messaging_client, request, require_admin,
+    JsonPayload, account_sid, callback_url, message_fallback, messaging_client, request, require_admin,
     revision, sms_client, valid_sid, verified_callbacks,
 )
 from .whatsapp import is_phone
@@ -44,7 +44,8 @@ class RouteChange:
         self.env = settings.env
         self.account = account_sid(self.env)
         self.kind = settings.twilio_route_kind
-        self.fallback = settings.get_param('api_fallback_url')
+        self.fallback = (message_fallback(self.env) if self.kind == 'sms'
+                         else settings.get_param('api_fallback_url'))
         self.wanted = {}
         self.current = {}
         self.target = None
@@ -111,6 +112,10 @@ class RouteChange:
             if self.fallback:
                 self.wanted.update(sms_fallback_url=callback_url(self.env, 'message', base=self.fallback),
                                    sms_fallback_method='POST')
+            elif row.sms_fallback_url:
+                raise ValidationError('Review the existing SMS fallback at %s. Configure the Twilio messaging '
+                                      'fallback or remove the old one in Twilio before publishing.'
+                                      % shown('sms_fallback_url', row.sms_fallback_url))
             self.current = {key: getattr(row, key, None) for key in self.wanted}
         else:
             if row.trunk_sid or row.voice_application_sid or not capabilities.get('voice'):
@@ -230,7 +235,7 @@ class RoutingSettings(models.Model):
             raise AccessError('Use Compare route to refresh the routing review.')
         if {'twilio_route_kind', 'twilio_route_number', 'twilio_route_sender', 'twilio_route_domain',
                 'twilio_route_short_sid', 'twilio_route_short_country', 'twilio_route_sms_target',
-                'twilio_route_sms_step', 'twilio_sms_ie_key', 'twilio_sms_ie_secret', 'display_twilio_sms_ie_secret',
+                'twilio_route_sms_step', 'twilio_message_fallback_url', 'twilio_sms_ie_key', 'twilio_sms_ie_secret', 'display_twilio_sms_ie_secret',
                 'account_sid', 'auth_token', 'display_auth_token', 'twilio_region', 'twilio_edge'}.intersection(vals):
             vals = dict(vals, **review_values(self, 'twilio_route', False, False))
         return super().write(vals)

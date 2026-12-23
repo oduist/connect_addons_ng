@@ -7,10 +7,9 @@ from odoo import fields, models, api, release
 if release.version_info[0] >= 19:
     from odoo.models import Constraint
 from odoo.exceptions import AccessError, ValidationError
-from twilio.twiml.voice_response import Client, Dial, VoiceResponse
+from twilio.twiml.voice_response import Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from .settings import TWILIO_EDGES
-from .twiml import pretty_xml
 from .twilio_api import (
     account_sid, callback_url, read_pages, reload_form, request as api_request, require_admin,
     valid_sid, verified_callbacks,
@@ -37,7 +36,7 @@ class Domain(models.Model):
         required=True,
         default=lambda self: self.get_domain_app(),
     )
-    cred_list_sid = fields.Char("Cred List SID", readonly=True, copy=False)
+    cred_list_sid = fields.Char("Cred List SID", readonly=True, copy=False, groups="connect.group_admin")
     subdomain = fields.Char(required=True)
     domain_name = fields.Char(compute="_get_domain_name")
     edge_domains = fields.Text(compute="_get_domain_name")
@@ -60,7 +59,6 @@ class Domain(models.Model):
         ]
 
     def _get_domain_name(self):
-        edge = self.env['connect.settings'].sudo().get_param('twilio_edge')
         edges = [v[0] for v in TWILIO_EDGES if v[0] != 'roaming']
         for rec in self:
             if rec.subdomain:
@@ -195,6 +193,7 @@ class Domain(models.Model):
         if (remote.account_sid != account or remote.sid != self.sid or remote.domain_name != self.domain_name
                 or remote.byoc_trunk_sid or 'IP_ACL' in str(remote.auth_type)):
             raise ValidationError('Check the current SIP domain ownership and authentication in Twilio.')
+        self._check_sip_retirement(endpoint, account)
         auth = endpoint.auth
         for route in (auth.registrations, auth.calls):
             mappings = read_pages(route.credential_list_mappings, 'SIP mappings')
@@ -249,7 +248,7 @@ class Domain(models.Model):
 
     @api.model
     def route_call(self, request, params={}):
-        debug(self, "Domain call to %s" % request.get("To"))
+        debug(self, 'Received Twilio domain call')
         # Create call + channel
         self.env["connect.call"].on_call_status(request)
         # A blind transfer points the other party's leg back at this same
@@ -300,11 +299,7 @@ class Domain(models.Model):
                 )
             )
             if len(matching_extensions) > 1:
-                logger.error(
-                    "Multiple extensions %s found for number %s",
-                    matching_extensions,
-                    found_num,
-                )
+                logger.error('Multiple Twilio extensions matched the dialed number')
                 return "<Response><Say>Multiple extensions found. Check your dialplan. Goodbye! </Say></Response>"
             elif len(matching_extensions) == 1:
                 exten = matching_extensions[0]
@@ -318,7 +313,7 @@ class Domain(models.Model):
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
     def originate_external_call(self, number, request, params={}):
-        debug(self, "Outgoing call to %s" % number)
+        debug(self, 'Routing outgoing Twilio call')
         user = self.env["connect.user"].get_user_by_uri(request.get("Caller"))
         callerId = self.env['connect.twilio.outgoing_callerid']._active(
             user.twilio_outgoing_callerid if user else None).number
@@ -336,13 +331,13 @@ class Domain(models.Model):
                 callerId=callerId,
                 timeLimit=call_duration_limit,
                 record="record-from-answer",
-                recordingStatusCallback=record_status_url,
+                recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url,
             )
         else:
             dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
-        dial.number(number, **self.env['connect.settings']._twilio_number_options(status_url))
+        dial.number(number, **self.env['connect.settings']._twilio_number_options(status_url, number))
         response.append(dial)
-        debug(self, "Originate external: %s" % pretty_xml(str(response)))
+        debug(self, 'Rendered TwiML for external call')
         return response
 
     @api.model
@@ -388,7 +383,7 @@ class Domain(models.Model):
             options = {'timeout': 60}
             if employee.record_calls:
                 options.update(record='record-from-answer',
-                               recording_status_callback=callback_url(self.env, 'recordingstatus'))
+                               recording_status_callback_event='completed absent', recording_status_callback=callback_url(self.env, 'recordingstatus'))
             return dial_whatsapp(self.env, sender, number, callback_url(self.env, 'callstatus'), **options)
         except ValidationError:
             return denied

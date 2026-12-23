@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="twilio_audio_settings" model="ir.ui.view">
+        <field name="name">connect.settings.twilio.audio</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="connect_settings_form_twilio"/>
+        <field name="arch" type="xml">
+            <page name="twilio_conferences" position="after">
+                <page string="Recordings" name="twilio_audio" groups="connect.group_admin">
+                    <group>
+                        <group name="capture" string="Click-to-call and manual recording">
+                            <field name="twilio_recording_track"/>
+                            <field name="twilio_recording_mono" invisible="twilio_recording_track != 'both'"/>
+                            <div colspan="2" class="text-muted">
+                                Single-sided capture uses one channel. Inbound and outbound are relative to Twilio.
+                                Dial plans and conferences have their own settings.
+                            </div>
+                        </group>
+                        <group name="audio_policy" string="Access and retention">
+                            <field name="twilio_require_redaction"/>
+                            <field name="twilio_delete_recordings"/>
+                            <field name="twilio_delete_audio_results"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-warning" role="alert" invisible="not twilio_require_redaction">
+                        This holds new audio, including voicemail, for review. Configure redaction separately on Twilio.
+                        Existing copies remain accessible. Recordings over ten minutes cannot be released here.
+                    </div>
+                </page>
+            </page>
+        </field>
+    </record>
+    <record id="twilio_call_audio" model="ir.ui.view">
+        <field name="name">connect.call.twilio.audio</field>
+        <field name="model">connect.call</field>
+        <field name="inherit_id" ref="view_connect_call_form_twilio"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="twilio_audio_paused" invisible="1"/>
+                <button name="action_twilio_pause_audio" type="object" string="Pause recording"
+                        groups="connect.group_user" invisible="twilio_control != 'hangup' or twilio_audio_paused"/>
+                <button name="action_twilio_resume_audio" type="object" string="Resume recording"
+                        groups="connect.group_user" invisible="twilio_control != 'hangup' or not twilio_audio_paused"/>
+            </xpath>
+            <page name="twilio" position="inside">
+                <group name="twilio_recordings" string="Recordings" invisible="not twilio_root_sid and not recording_ids">
+                    <button name="action_twilio_recover_audio" type="object" string="Check recordings"
+                            groups="connect.group_admin" invisible="not twilio_root_sid or twilio_remote_deleted"/>
+                    <field name="recording_ids" nolabel="1" colspan="2" readonly="1" invisible="not recording_ids">
+                        <list create="0" edit="0" delete="0">
+                            <field name="start_time" optional="hide"/>
+                            <field name="source"/>
+                            <field name="status" optional="hide"/>
+                            <field name="twilio_audio_state" widget="badge" width="207px"
+                                   decoration-warning="twilio_audio_state in ('review', 'encrypted')"
+                                   decoration-success="twilio_audio_state in ('available', 'redacted')"/>
+                            <field name="twilio_audio_track" string="Track"/>
+                            <field name="twilio_audio_channels" string="Channels"/>
+                            <field name="duration_human" string="Duration"/>
+                            <field name="twilio_audio_cost" groups="connect.group_admin"/>
+                        </list>
+                    </field>
+                </group>
+            </page>
+        </field>
+    </record>
+    <record id="twilio_recording_form" model="ir.ui.view">
+        <field name="name">connect.recording.twilio</field>
+        <field name="model">connect.recording</field>
+        <field name="inherit_id" ref="connect.view_connect_recording_form"/>
+        <field name="arch" type="xml">
+            <button name="get_transcript" position="attributes">
+                <attribute name="invisible">twilio_audio_state in ('encrypted', 'review', 'unavailable', 'deleted')</attribute>
+            </button>
+            <xpath expr="//header" position="inside">
+                <field name="twilio_can_remove_audio" invisible="1" groups="connect.group_admin"/>
+                <field name="twilio_can_remove_result" invisible="1" groups="connect.group_admin"/>
+                <field name="twilio_audio_deleted" invisible="1" groups="connect.group_admin"/>
+                <button name="sync" type="object" string="Refresh from Twilio" groups="connect.group_admin"
+                        invisible="not twilio_audio_state or twilio_audio_deleted"/>
+                <button name="action_twilio_remove_audio" type="object" string="Remove from Twilio"
+                        groups="connect.group_admin"
+                        invisible="not twilio_can_remove_audio or not twilio_audio_state or twilio_audio_deleted or source == 'Conference' or status != 'completed'"
+                        confirm="Permanently remove this recording from Twilio? Independent S3 files, local attachments and transcripts will remain."/>
+            </xpath>
+            <page name="details" position="after">
+                <page name="twilio_results" string="Twilio results" groups="connect.group_admin"
+                      invisible="twilio_audio_state not in ('available', 'redacted') or twilio_audio_deleted">
+                    <group>
+                        <group string="Legacy transcription">
+                            <field name="twilio_legacy_account"/>
+                            <div colspan="2" class="text-muted" invisible="not twilio_legacy_account">
+                                Reads the account index and shows matches for this recording only.
+                            </div>
+                            <button name="action_twilio_list_transcripts" type="object" string="List transcripts"/>
+                            <field name="twilio_legacy_log" nolabel="1" colspan="2" invisible="not twilio_legacy_log"/>
+                            <field name="twilio_legacy_sid" placeholder="TR…"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2" invisible="not twilio_legacy_sid">
+                                <button name="action_twilio_import_transcript" type="object" string="Import text"
+                                        confirm="Show the selected transcript on the recording and the linked call?"/>
+                                <button name="action_twilio_delete_transcript" type="object" string="Remove transcript" invisible="not twilio_can_remove_result"
+                                        confirm="Permanently remove this transcript from Twilio? Imported text will remain in Odoo."/>
+                            </div>
+                        </group>
+                        <group string="Marketplace add-ons">
+                            <button name="action_twilio_list_results" type="object" string="List results"/>
+                            <field name="twilio_result_log" nolabel="1" colspan="2" invisible="not twilio_result_log"/>
+                            <field name="twilio_result_sid" placeholder="XR…"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2" invisible="not twilio_result_sid">
+                                <button name="action_twilio_list_payloads" type="object" string="List payloads"/>
+                                <button name="action_twilio_delete_addon" type="object" string="Remove entire result" invisible="not twilio_can_remove_result"
+                                        confirm="Permanently remove this result, all its payloads and their data from Twilio?"/>
+                            </div>
+                            <field name="twilio_payload_sid" invisible="not twilio_result_sid" placeholder="XH…"/>
+                            <div colspan="2" class="d-flex flex-wrap gap-2" invisible="not twilio_result_sid or not twilio_payload_sid">
+                                <button name="action_twilio_download_payload" type="object" string="Download data"/>
+                                <button name="action_twilio_delete_payload" type="object" string="Remove payload" invisible="not twilio_can_remove_result"
+                                        confirm="Permanently remove this payload and its data from Twilio?"/>
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </page>
+            <field name="status" position="after">
+                <field name="twilio_text_source" invisible="not twilio_text_source"/>
+            </field>
+            <group name="summary" position="before">
+                <group name="twilio_capture" string="Twilio recording" invisible="not twilio_audio_state">
+                    <group>
+                        <field name="twilio_audio_state"/>
+                        <field name="twilio_audio_error" invisible="not twilio_audio_error"/>
+                        <field name="twilio_audio_track" invisible="not twilio_audio_track"/>
+                        <field name="twilio_audio_channels" invisible="not twilio_audio_channels"/>
+                        <field name="twilio_voicemail" invisible="not twilio_voicemail"/>
+                    </group>
+                    <group groups="connect.group_admin">
+                        <field name="twilio_audio_key" invisible="not twilio_audio_key"/>
+                        <field name="twilio_audio_deleted" invisible="not twilio_audio_deleted"/>
+                        <field name="twilio_review_reference" invisible="twilio_audio_state not in ('review','redacted')"
+                               placeholder="Internal review ticket" readonly="twilio_audio_state != 'review'"/>
+                        <field name="twilio_reviewed_at" invisible="not twilio_reviewed_at"/>
+                        <field name="twilio_reviewer" invisible="not twilio_reviewer"/>
+                        <button name="action_twilio_release_audio" type="object" string="Confirm redaction"
+                                invisible="twilio_audio_state != 'review' or not twilio_review_reference"
+                                confirm="Have you verified the actual recording, AI terms, PCI mode and Debugger in Twilio? This enables playback and processing for users allowed to access the recording."/>
+                    </group>
+                </group>
+            </group>
+        </field>
+    </record>
+</odoo>
