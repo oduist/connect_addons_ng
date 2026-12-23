@@ -162,6 +162,9 @@ removed from the shared call. Original text on the recording stays intact.
 Pending and per-leg analysis is excluded by `_shareable_analysis`. Removing
 processed audio marks `asterisk_audio_removed`, keeps the private results
 and lets the archive worker retire the detached object.
+For whole-call audio with multiple answered legs, completed legs count
+even without an Up event. The last answer grants no access to the mixed
+recording, and the transcript stays private on the recording.
 
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts

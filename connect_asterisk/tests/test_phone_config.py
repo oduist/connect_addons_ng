@@ -156,6 +156,46 @@ class TestPhoneConfig(AsteriskTestCommon):
         self.assertEqual(audio.called_user, self.odoo_user)
         self.assertFalse(audio.asterisk_link_pending)
 
+    def test_incoming_whole_call_audio_remains_private_after_transfer_and_lost_up(self):
+        self._whole_call_transfer('lost-up')
+
+    def test_upgrade_with_only_a_root_recording_and_two_answers(self):
+        self._whole_call_transfer('upgrade')
+
+    def _whole_call_transfer(self, scenario):
+        employee = new_test_user(self.env, login='next-owner', groups='base.group_user')
+        owner = self.env['connect.user'].create({'user': employee.id})
+        self.env['connect.asterisk.exten'].create(dict(name='Next', number='102', user_id=owner.id))
+        self.env['connect.asterisk.endpoint'].create({
+            'name': 'Next', 'connect_user_id': owner.id, 'asterisk_channel': 'PJSIP/102',
+            'asterisk_sip_transport': 'udp'})
+        self._activate_phone()
+        root = self._ami_event('Newchannel', 'outside', channel='PJSIP/provider-5-0001', caller='+12025550123')
+        first = self._ami_event('Newchannel', 'one', linkedid='outside')
+        last = self._ami_event('Newchannel', 'two', channel='PJSIP/102-0001', linkedid='outside')
+        for event in (root, first, last):
+            self.Channel._on_ami_new_channel(event)
+            if event is not last or scenario != 'lost-up':
+                self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+            if event is not root:
+                self.Channel._on_ami_hangup(dict(event, Cause='16', ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(root, Cause='16', ChannelStateDesc='Up'))
+        origin = self.Channel._asterisk_get('outside')
+        self.assertEqual(origin.call.answered_user, employee)
+        Recording = self.env['connect.recording']
+        if scenario == 'upgrade':
+            origin.call.channels.asterisk_after_transfer = False
+            wav = Recording.create({'channel': origin.id, 'call': origin.call.id, 'call_sid': 'outside',
+                                    'source': 'asterisk', 'called_user': employee.id, 'transcript': 'Private A'})
+            Recording._backfill_asterisk_recording_scope()
+        else:
+            wav = Recording.create(dict(origin._asterisk_recording_values(), source='asterisk', call_sid='outside'))
+            wav.transcript = 'Private A'
+        self.assertFalse(wav.called_user)
+        self.assertFalse(Recording.with_user(employee).search([('id', '=', wav.id)]))
+        self.assertFalse(wav.call.with_user(employee).transcript)
+        self.assertEqual(wav.transcript, 'Private A')
+
     def test_transfer_does_not_assign_a_provider_recording_to_the_later_employee(self):
         employee = new_test_user(self.env, login='late-answer', groups='base.group_user')
         owner = self.env['connect.user'].create({'user': employee.id})
@@ -231,6 +271,10 @@ class TestPhoneConfig(AsteriskTestCommon):
         self.assertEqual(wav.call.caller_user, self.odoo_user)
         self.assertFalse(wav.asterisk_link_pending)
         self.assertEqual(wav.asterisk_scope, 'answerer')
+        original = self.Channel._asterisk_get('origin')
+        full = Recording.create(dict(original._asterisk_recording_values(), source='asterisk', call_sid='origin'))
+        full.write({'transcript': 'Originator conversation'})
+        self.assertFalse(Recording.with_user(employee).search([('id', '=', full.id)]))
         wav.write({'summary': '<p>Private B summary</p>'})
         initial.write({'transcript': 'First bridge', 'summary': '<p>Private A summary</p>'})
         self.assertFalse(wav.call.with_user(self.odoo_user).summary)

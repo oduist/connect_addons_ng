@@ -60,6 +60,10 @@ the archived copy. On upgrade, recordings with uncertain transfer order
 are restricted. Only unedited copies of private results are removed from
 the shared call. Review any messages posted before the upgrade separately.
 
+If one file spans more than one answered leg, answering the transferred
+call does not grant access to the earlier conversation. Ask a Connect
+administrator to review the complete file when necessary.
+
 Operators use the existing player on recordings they can access.
 Odoo reads and verifies the object before returning audio. The bucket
 stays private. To restore an Odoo attachment, open a verified item under

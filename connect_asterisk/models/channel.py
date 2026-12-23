@@ -106,13 +106,21 @@ class Channel(models.Model):
             'parent_sid': self.parent_sid,
         }
 
+    def _asterisk_multiple_bridges(self):
+        """A missing Up can still leave a completed leg in the history."""
+        self.ensure_one()
+        legs = self.call.channels
+        return (any(leg.asterisk_after_transfer or leg.asterisk_transferred_at for leg in legs)
+                or sum(1 for leg in legs if leg.parent_channel == self
+                       and (leg.asterisk_answered or leg.status == 'completed')) > 1)
+
     def _asterisk_recording_owner(self):
         self.ensure_one()
         if not self.env['connect.settings'].sudo().get_param('asterisk_managed'):
             return self.env['res.users']
         if self.parent_sid or self.parent_channel:
             return self.called_user if self.asterisk_answered or self.status == 'completed' else self.env['res.users']
-        if self.call.channels.filtered(lambda leg: leg.asterisk_after_transfer or leg.asterisk_transferred_at):
+        if self._asterisk_multiple_bridges():
             # A later answer cannot own audio from the original bridge.
             return self.env['res.users']
         return self.call.answered_user
@@ -158,7 +166,13 @@ class Channel(models.Model):
                    or any(leg.status not in CALL_END_STATUSES for leg in self.call.channels))
         scope = 'call'
         if self.parent_sid or self.parent_channel:
-            scope = 'answerer' if self.asterisk_after_transfer or not self.asterisk_answered else 'leg'
+            missing_earlier_answer = any(
+                leg.id < self.id and leg.parent_channel == self.parent_channel
+                and leg.status == 'completed' and not leg.asterisk_answered for leg in self.call.channels)
+            scope = ('answerer' if self.asterisk_after_transfer or not self.asterisk_answered
+                     or missing_earlier_answer else 'leg')
+        elif self._asterisk_multiple_bridges():
+            scope = 'leg'
         return {
             'channel': self.id,
             'call': self.call.id,
@@ -364,7 +378,8 @@ class Channel(models.Model):
         parent = channel.sudo().parent_channel
         after_transfer = (parent and self.env['connect.settings'].sudo().get_param('asterisk_managed')
                           and (parent.asterisk_transferred_at or parent.status in CALL_END_STATUSES
-                               or any(sibling.parent_channel == parent and sibling.asterisk_answered
+                               or any(sibling.parent_channel == parent and sibling != channel
+                                      and (sibling.asterisk_answered or sibling.status == 'completed')
                                       for sibling in parent.call.channels)))
         channel.sudo().write({'asterisk_answered': _event_time(event),
                               'asterisk_after_transfer': bool(after_transfer)})
