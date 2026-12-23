@@ -74,4 +74,8 @@ Include the delivery disclosure in the portal consent and binding. On an
 authorized read, map Sales Inventory's `delivery_status` values
 `pending`, `started`, `partial`, `full` and `cancel` to `not_delivered`,
 `in_progress`, `partially_delivered`, `delivered` and `cancelled`. Omit an
-unknown state. No transfer or delivery address is exposed.
+unknown state. On Odoo 18 an empty status can also mean that all transfers
+were cancelled. Only after delivery consent and order access verification,
+read the linked states with the standard computed field's privileges and
+return `cancelled` if the nonempty set consists solely of cancelled transfers.
+No transfer or delivery address is exposed.

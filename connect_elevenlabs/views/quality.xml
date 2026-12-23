@@ -1,0 +1,109 @@
+<odoo>
+    <record id="test_run_company" model="ir.rule">
+        <field name="name">ElevenLabs test invocations in selected companies</field>
+        <field name="model_id" ref="model_connect_elevenlabs_test_run"/>
+        <field name="domain_force">[('agent.company_id','in',company_ids)]</field>
+    </record>
+
+    <record id="test_run_form" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_test_run.form</field>
+        <field name="model">connect.elevenlabs_test_run</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0" duplicate="0">
+                <header>
+                    <button name="action_refresh" type="object" string="Refresh" invisible="not invocation_id or state != 'pending'"/>
+                    <button name="action_find_invocation" type="object" string="Find invocation"
+                            invisible="state != 'unknown' or not invocation_name"/>
+                    <button name="action_close_unknown" type="object" string="Close after review" invisible="state != 'unknown'"
+                            confirm="Have you checked the provider for this invocation? Close locally and require a new successful test?"/>
+                    <button name="action_cancel" type="object" string="Cancel test" invisible="state != 'pending'"
+                            confirm="Cancel this test invocation?"/>
+                </header>
+                <sheet>
+                    <group>
+                        <field name="agent"/>
+                        <field name="invocation_id"/>
+                        <field name="invocation_name"/>
+                        <field name="test_ids_text" string="Test IDs"/>
+                        <field name="state"/>
+                        <field name="cost"/>
+                        <field name="details" class="font-monospace"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="agent_quality_form" model="ir.ui.view">
+        <field name="name">connect.elevenlabs_agent.quality</field>
+        <field name="model">connect.elevenlabs_agent</field>
+        <field name="inherit_id" ref="connect_elevenlabs_agent_form"/>
+        <field name="arch" type="xml">
+            <page name="publication" position="after">
+                <page name="tests" string="Tests" groups="connect.group_admin" invisible="not agent_uid">
+                    <group string="Publication requirements">
+                        <field name="required_tests" placeholder="Comma-separated test IDs"/>
+                        <button name="action_run_tests" type="object" string="Test reviewed changes" class="btn-primary"
+                                confirm="Run the required suite in ElevenLabs? Tests may consume credits."/>
+                    </group>
+                    <field name="test_runs" readonly="1" nolabel="1">
+                        <list create="0" delete="0">
+                            <field name="create_date"/>
+                            <field name="invocation_id"/>
+                            <field name="cost"/>
+                            <field name="state" widget="badge" decoration-danger="state == 'failed'" decoration-success="state == 'passed'"/>
+                            <button name="action_refresh" type="object" string="Refresh" invisible="state != 'pending'"/>
+                            <button name="action_find_invocation" type="object" string="Find invocation" invisible="state != 'unknown'"/>
+                        </list>
+                    </field>
+                    <group string="New test">
+                        <group>
+                            <field name="test_name"/>
+                            <field name="test_type"/>
+                            <field name="test_message"/>
+                            <field name="test_success" invisible="test_type == 'tool'"/>
+                            <field name="expected_tool" invisible="test_type != 'tool'" options="{'no_create':True}"/>
+                        </group>
+                        <group>
+                            <field name="test_options" placeholder='{"dynamic_variables": {"greeting": "Alex"}}'/>
+                            <button name="action_create_test" type="object" string="Create required test"
+                                    confirm="Create this test in ElevenLabs and require it before publication?"/>
+                        </group>
+                    </group>
+                </page>
+                <page name="versions" string="Versions" groups="connect.group_admin" invisible="not agent_uid or not branch_id">
+                    <group>
+                        <group string="Branches">
+                            <field name="main_branch_id"/>
+                            <field name="branch_id"/>
+                            <field name="version_id"/>
+                            <field name="new_branch"/>
+                            <button name="action_create_branch" type="object" string="Create from this version"
+                                    confirm="Create an ElevenLabs branch from the loaded version?"/>
+                            <field name="target_branch"/>
+                            <button name="action_switch_branch" type="object" string="Switch branch"
+                                    confirm="Replace your local draft by the selected branch?"/>
+                            <button name="action_save_remote_draft" type="object" string="Save reviewed draft"
+                                    confirm="Overwrite your provider draft on this branch?"/>
+                        </group>
+                        <group string="Version action">
+                            <field name="release_action"/>
+                            <field name="source_branch" invisible="release_action != 'rebase'"/>
+                            <field name="restore_version" invisible="release_action != 'restore'"/>
+                            <field name="traffic_percentage" invisible="release_action != 'traffic'"/>
+                            <button name="action_preview_release" type="object" string="Preview action"/>
+                            <button name="action_apply_release" type="object" string="Apply reviewed action" class="btn-primary"
+                                    invisible="not review_token or review_kind != release_action"
+                                    confirm="Apply this action to ElevenLabs? Committing or merging may discard a remote draft."/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="release_review" class="font-monospace"/>
+                        <button name="action_branches" type="object" string="Load branches and versions"/>
+                        <field name="branch_inventory" class="font-monospace"/>
+                    </group>
+                </page>
+            </page>
+        </field>
+    </record>
+</odoo>

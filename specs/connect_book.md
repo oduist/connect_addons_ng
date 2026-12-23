@@ -183,6 +183,10 @@ caller, not just these routes.
 
 ## Frontend (connect_book/static/src/)
 
+The catalog header and desktop reader sidebar use the shared `ConnectBrand`
+component. The reader passes `showCatalog` to clear the current article
+when the user selects Documentation in the product card.
+
 | File | Role |
 |------|------|
 | `book/book.js` | `BookApp` — the module-first viewer, registered as the `connect_book.book` client action |

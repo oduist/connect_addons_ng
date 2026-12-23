@@ -2,7 +2,7 @@
 
 {
     'name': 'Oduist Connect ElevenLabs',
-    'version': '19.0.1.1.0',
+    'version': '19.0.2.0.0',
     'author': 'Oduist',
     'price': 0,
     'currency': 'EUR',
@@ -11,30 +11,33 @@
     'support': 'support@oduist.com',
     'license': 'Other proprietary',
     'category': 'Phone',
-    'summary': 'Connect ElevenLabs integration module',
+    'summary': 'Manage ElevenLabs voice agents, chat, campaigns and speech in Odoo',
     'description': "",
-    'depends': ['connect', 'connect_twilio', 'calendar'],
+    'depends': ['connect', 'calendar'],
     'external_dependencies': {
         'python': ['elevenlabs'],
     },
     'data': [
         # Data
         'data/tools.xml',
+        'data/history.xml',
         'data/agent_templates.xml',
         # Security
         'security/admin.xml',
+        'security/ir.model.access.csv',
         'security/user.xml',
         'security/webhook.xml',
         # Views
         'views/menu.xml',
+        'views/catalog.xml',
+        'views/api_catalog.xml',
         'views/call.xml',
-        'views/number.xml',
-        'views/exten.xml',
         'views/settings.xml',
         'views/voice.xml',
-        'views/callflow.xml',
-        'views/user.xml',
+        'views/history.xml',
+        'views/campaign.xml',
         'views/agent.xml',
+        'views/quality.xml',
         'views/agent_prompt.xml',
         'views/agent_transfer.xml',
         'views/agent_template.xml',
@@ -53,7 +56,16 @@
     'auto_install': False,
     'images': ['static/description/icon.png'],
     'assets': {
-        'web.assets_backend': [],
+        'web.assets_backend': [
+            'connect_elevenlabs/static/src/session/audio.js',
+            'connect_elevenlabs/static/src/session/session.js',
+            'connect_elevenlabs/static/src/session/session.xml',
+            'connect_elevenlabs/static/src/session/session.scss',
+            'connect_elevenlabs/static/src/catalog/hold.js',
+            'connect_elevenlabs/static/src/catalog/catalog.js',
+            'connect_elevenlabs/static/src/catalog/catalog.xml',
+            'connect_elevenlabs/static/src/catalog/catalog.scss',
+        ],
     },
     'pre_init_hook': 'pre_init_hook',
 }

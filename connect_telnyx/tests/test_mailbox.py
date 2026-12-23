@@ -54,9 +54,14 @@ class TestTelnyxMailbox(TelnyxTestCommon):
         self.assertEqual(self.shared.with_user(self.second.user).inbox_count, 1)
         self.assertEqual(self.shared.with_user(self.second.user).open_messages()['domain'],
                          [('mailbox_id', '=', self.shared.id)])
+        # Check the RPC boundary. On Odoo 18 a Python attribute can come
+        # from a cache populated by the privileged message creation above.
+        for row, name in ((reader, 'recording_id'), (reader, 'call_id'), (reader.mailbox_id, 'member_ids')):
+            with self.subTest(field=name):
+                self.assertNotIn(name, row.fields_get())
+                with self.assertRaises(AccessError):
+                    row.read([name])
         for action in (lambda: reader.write({'folder': 'saved'}), reader.unlink,
-                       lambda: reader.recording_id, lambda: reader.call_id,
-                       lambda: reader.mailbox_id.member_ids,
                        lambda: reader.mailbox_id.write({'name': 'Other'}),
                        lambda: personal.with_user(self.second.user).action_save(),
                        lambda: (message | personal).with_user(self.second.user).action_save()):

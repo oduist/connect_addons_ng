@@ -7,7 +7,7 @@ from odoo import api, fields, models, tools
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .ai_messaging import ADMIN, PROFILE, identifier, resource
-from .ai_results import IDENTIFIER
+from .ai_results import IDENTIFIER, timestamp
 from .message import check_message_destination
 
 
@@ -16,16 +16,6 @@ ADDRESS = re.compile(r'\+[1-9][0-9]{7,14}')
 CHAT_RECEIPT = {'telnyx_operator_request', 'telnyx_operator_company', 'telnyx_operator_conversation',
                 'telnyx_operator_history'}
 STALE = 'The chat has changed or expired. Refresh the conversation before continuing.'
-
-
-def timestamp(raw):
-    if not isinstance(raw, str) or len(raw) > 40:
-        return None
-    try:
-        value = datetime.fromisoformat(raw.replace('Z', '+00:00'))
-        return value.astimezone(timezone.utc) if value.tzinfo else None
-    except (ValueError, OverflowError):
-        return None
 
 
 def rows(response):
@@ -265,14 +255,14 @@ class Chat(models.Model):
         except UserError:
             return {'status': 'unconfirmed'}
         try:
-            # This endpoint adds history only. The chat endpoint would generate
-            # an assistant response and potentially contact the customer twice.
+            # The history endpoint rejected Idempotency-Key on live requests.
+            # Its POST is one-shot. The committed delivery receipt blocks resends.
             history = settings._telnyx_api_request(
                 'POST', 'ai/conversations/%s/message' % conversation,
                 payload={'role': 'assistant', 'name': 'Operator', 'content': text.strip(),
                          'sent_at': datetime.now(timezone.utc).isoformat(),
                          'metadata': {'odoo_reply': 'true', 'message_id': sid}},
-                idempotency_key='history-' + key, timeout=8)
+                timeout=8)
             if history and (not isinstance(history, dict) or history.get('errors')
                             or isinstance(history.get('data'), dict) and history['data'].get('errors')):
                 raise UserError('Unconfirmed conversation history.')

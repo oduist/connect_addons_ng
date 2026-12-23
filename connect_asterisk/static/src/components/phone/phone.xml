@@ -11,6 +11,7 @@
                 <span class="o_csp_who" t-out="headerTitle"/>
                 <span t-if="headerSub" class="o_csp_sub" t-out="headerSub"/>
                 <span class="o_csp_spacer"/>
+                <ConnectBrand t-if="state.isDisplay and !isCallScreen" variant="'phone'" onNavigate.bind="_onClickClose"/>
                 <button t-if="state.isForward" class="o_csp_iconbtn" aria-label="Cancel forward"
                         title="Cancel forward" t-on-click="_onClickDialingPanel">
                     <t t-call="connect_asterisk.icon_close"/>

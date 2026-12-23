@@ -4,7 +4,7 @@
 
 - **Name:** Oduist Connect
 - **Technical:** `connect`
-- **Version:** 19.0.4.5.3
+- **Version:** 19.0.4.6.1
 - **Depends:** `base`, `mail`, `contacts`, `sms`, `resource`
 - **Python deps:** `phonenumbers`, `jinja2`, `httpx` (HTTP client used by settings), `openai` (for transcription - not Twilio-specific)
 - **Application:** True
@@ -302,7 +302,9 @@ Order: `create_date DESC`
 | `action_retry()` | Provider dispatch for failed messages. Selected adapters call the chained `_check_retry_provider(provider)` on the batch before sending. Core enforces ledger read access. |
 
 `composer_numbers` resolves the selected provider and reads its numbers
-through the caller's ORM permissions. `composer_recipient` formats the
+through the caller's ORM permissions. The 8x8 composer adds the default
+alphanumeric sender only for 8x8 users with number access.
+`composer_recipient` formats the
 editable number in the source record's country and does not restore a
 cleared single recipient. `_check_composer_provider` validates the chosen
 sender again at submission. The form and delivery remain in each adapter.
@@ -815,6 +817,13 @@ Connect (root, seq 10)
 ---
 
 ## Frontend (connect/static/src/)
+
+The desktop navbar uses the existing app link with
+`data-menu-xmlid="connect.menu_connect_root"` to show the local Oduist mark.
+The switcher and the link retain their default actions. The shared
+`ConnectBrand` component in `components/brand/` opens a native dialog.
+It looks up the optional Documentation entry in the user's visible menus.
+The logo uses the bundled icon and loads no third-party assets.
 
 Core owns the provider-agnostic phone-widget pieces that read the shared
 ledger, so they are defined once instead of being copy-pasted per provider

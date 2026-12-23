@@ -64,6 +64,17 @@ again. Telnyx routes by assistant ID. Editing a specialist in the portal
 can affect live calls immediately. Disconnect the route first when you
 need to test a change in isolation.
 
+After a test handoff, synchronize conversations before reviewing quality.
+Check the original call for both voices and an **AI handoff** label.
+Odoo verifies the linked channel, the receptionist and the reviewed version
+of the final specialist. A missing participant, changed version or partial
+message history blocks import. A late speaker change waits for matching
+conversation details. A later sync cannot replace the verified specialist.
+Check the original deployment and retry after Telnyx finishes processing.
+Protected calls still skip speech retrieval.
+The quality report covers both speakers. Comparisons of receptionist
+versions exclude these calls.
+
 ### Script a conversation workflow
 
 The default **Keep the Telnyx workflow** leaves the provider graph
@@ -209,6 +220,8 @@ an open customer service window. RCS never falls back to SMS. Messages can
 incur provider charges. Check **Messages** for the receipt. An unconfirmed
 status means the provider may have accepted the reply. If only history is
 unconfirmed, the message was accepted but the assistant may lack context.
+Connect appends the reply to conversation history once. A failed history
+update does not trigger a new delivery or an automatic retry.
 Check both delivery and history in Telnyx before resending or resuming AI.
 
 After changing the deployed assistant version, choose **Review profile**
