@@ -421,40 +421,21 @@ class Settings(models.Model):
             self.twilio_edge = 'sydney'
 
     def get_twilio_balance(self):
-        """Fetch current Twilio account balance"""
-        try:
-            client = self.get_client()
-            try:
-                balance_item = client.api.v2010.account.balance.fetch()
-                currency = getattr(balance_item, 'currency', 'USD')
-                balance_value = getattr(balance_item, 'balance', '0.00')
-                balance = "${} {}".format(balance_value, currency)
-            except Exception as balance_error:
-                if (
-                    '20404' in str(balance_error)
-                    or 'not found' in str(balance_error).lower()
-                ):
-                    balance = "Balance API not available for this account"
-                    self.set_param('twilio_balance', balance)
-                    self.connect_notify(
-                        "Twilio Balance: {}. The balance endpoint may not be "
-                        "available for your account type or region.".format(
-                            balance
-                        ),
-                        title="Balance Info",
-                    )
-                    return balance
-                else:
-                    raise balance_error
-            self.set_param('twilio_balance', balance)
-            self.connect_notify(
-                "Twilio Balance: {}".format(balance), title="Balance Update"
-            )
-            return balance
-        except Exception as e:
-            error_msg = "Failed to fetch Twilio balance: {}".format(str(e))
-            self.connect_notify(error_msg, title="Balance Error", warning=True)
-            raise ValidationError(error_msg)
+        """Show the currency of this account, without forwarding remote error text."""
+        self.ensure_one()
+        require_admin(self)
+        account = account_sid(self.env)
+        item = request('account balance', self.get_client().api.v2010.account.balance.fetch, allow_missing=True)
+        if item is None:
+            balance = 'Balance API not available for this account'
+        elif (item.account_sid != account or not re.fullmatch(r'[A-Z]{3}', item.currency or '')
+              or not re.fullmatch(r'-?[0-9]+(?:\.[0-9]+)?', str(item.balance))):
+            raise ValidationError('Twilio returned an unexpected balance or account.')
+        else:
+            balance = '%s %s' % (item.balance, item.currency)
+        self.twilio_balance = balance
+        self.connect_notify('Twilio Balance: ' + balance, title='Balance Update')
+        return balance
 
     def _twilio_mask(self, vals):
         """Keep submitted credentials out of display columns, including during create."""
@@ -498,6 +479,12 @@ class Settings(models.Model):
 
     def write(self, vals):
         vals, secrets = self._twilio_mask(vals)
+        if any(key in vals and any(rec[key] != vals[key] for rec in self)
+               for key in ('account_sid', 'twilio_region')):
+            vals['twilio_balance'] = False
+            vals['twilio_service_inventory'] = False
+            vals.setdefault('twilio_service_lookup', False)
+            vals.setdefault('twilio_message_service_sid', False)
         result = super().write(vals)
         if secrets or set(vals).intersection({
                 'twilio_signature_mode', 'auth_token', 'twilio_webhook_key', 'twilio_webhook_secret',

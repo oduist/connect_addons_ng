@@ -591,11 +591,12 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.status, 'queued')
         template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
             'sid': key('HX'), 'friendly_name': 'notification', 'language': self.env.ref('base.lang_en').id,
-            'content_type': 'twilio/text', 'body': 'Hello', 'status': 'approved'})
-        scheduled = sender.send_whatsapp(CUSTOMER, 'Hello', content_sid=template.sid,
-            send_at=fields.Datetime.now() + timedelta(days=1))
+            'content_type': 'twilio/text', 'body': 'Hello {{1}}', 'status': 'approved'})
+        scheduled = sender.send_whatsapp(CUSTOMER, 'Hello Alice', content_sid=template.sid,
+            content_variables='{"1":"Alice"}', send_at=fields.Datetime.now() + timedelta(days=1))
         self.assertEqual(scheduled.status, 'scheduled')
         self.assertEqual(self.api.requests[-1][2]['ContentSid'], template.sid)
+        self.assertEqual(self.api.requests[-1][2]['ContentVariables'], '{"1":"Alice"}')
         self.assertNotIn('Body', self.api.requests[-1][2])
 
     def test_uploads_reject_wrong_owner_size_and_template(self):
