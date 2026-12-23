@@ -212,7 +212,7 @@ class TestBirdMessageSend(BirdTestCommon):
         self.assertEqual(send.call_args.args[0], '+14155550101')
 
     def test_mass_composer_delegates_to_odoo(self):
-        wizard = self.env['sms.composer'].new({
+        wizard = self.env['sms.composer'].with_user(self.connect_user.user).new({
             'composition_mode': 'mass', 'res_model': 'res.partner',
             'res_ids': '[]', 'body': 'Test',
         })
