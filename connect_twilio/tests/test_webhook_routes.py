@@ -41,7 +41,7 @@ class TestWebhookRoutes(HttpCase):
                           From=self.source, Caller=self.source, To=self.target, Called=self.target,
                           Direction='inbound')
 
-    def _post(self, path, form, *, signed=True, code=200):
+    def _post(self, path, form, *, signed=True, code=200, validator=None):
         url = self.base_url() + '/twilio/webhook/' + path
         headers = {}
         payload = form
@@ -51,14 +51,13 @@ class TestWebhookRoutes(HttpCase):
             url += '?bodySHA256=' + self.validator.compute_hash(payload)
             form = {}
         if signed:
-            headers['X-Twilio-Signature'] = self.validator.compute_signature(
+            headers['X-Twilio-Signature'] = (validator or self.validator).compute_signature(
                 url.replace('http:', 'https:'), form)
         result = self.url_open(url, data=payload, headers=headers)
         self.assertEqual(result.status_code, code, path)
         return result.text
 
-    def test_require_signature_and_account_on_every_route(self):
-        # No record lookup, TwiML rendering or network access before authentication.
+    def _routes(self):
         for path in (
                 'domain', 'callstatus', 'voice_message', 'link_event', 'amd', 'callflow/1/manager',
                 'conference/1/event', 'conference/1/leg/1', 'conference/1/recording', 'number',
@@ -68,11 +67,23 @@ class TestWebhookRoutes(HttpCase):
                 'queue/1/render_wait_app', 'queue/1/on_action', 'queue/1/answer/1', 'queue/1/leg_status/1',
                 'queue/1/bridge/1', 'queue/1/digit/1', 'queue/1/redirect/1'):
             data = {'account_sid': self.account} if path == 'link_event' else self.voice
+            yield path, data
+
+    def test_require_signature_and_account_on_every_route(self):
+        # No record lookup, TwiML rendering or network access before authentication.
+        for path, data in self._routes():
             account_key = 'account_sid' if path == 'link_event' else 'AccountSid'
             with self.subTest(path=path, check='unsigned'):
                 self._post(path, data, signed=False, code=403)
             with self.subTest(path=path, check='foreign_account'):
                 self._post(path, {**data, account_key: 'AC' + uuid4().hex}, code=403)
+        self.http.assert_not_called()
+
+    def test_reject_incorrect_signature_on_every_route(self):
+        wrong = RequestValidator(uuid4().hex)
+        for path, data in self._routes():
+            with self.subTest(path=path):
+                self._post(path, data, validator=wrong, code=403)
         self.http.assert_not_called()
 
     def _app(self):

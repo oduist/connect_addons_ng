@@ -24,9 +24,10 @@ ACTIONS = {
     'queue/<int:queue_id>/<string:action>': ('render_wait_app', 'on_action'),
     'queue/<int:queue_id>/<string:action>/<int:entry_id>': ('answer', 'leg_status', 'bridge', 'digit', 'redirect'),
 }
-COLUMNS = ['method', 'path', 'payload', 'handler', 'signed_success', 'unsigned_403', 'foreign_account_403',
+COLUMNS = ['method', 'path', 'payload', 'handler', 'signed_success', 'unsigned_403', 'foreign_account_403', 'bad_signature_403',
            'http_statuses']
 GUARD = 'tests/test_webhook_routes.py:TestWebhookRoutes.test_require_signature_and_account_on_every_route'
+WRONG_KEY = 'tests/test_webhook_routes.py:TestWebhookRoutes.test_reject_incorrect_signature_on_every_route'
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT / 'specs/plans/2026-12-22-twilio-webhooks.csv'
 
@@ -90,18 +91,19 @@ def from_log(log):
             if path not in catalog or type(signed) is not bool or type(status) is not int or not 200 <= status < 600:
                 raise ValueError('Bad webhook observation')
             statuses[path].add(str(status))
-            if test == GUARD:
-                if status != 403:
+            if test in (GUARD, WRONG_KEY):
+                if status != 403 or (test == WRONG_KEY and not signed):
                     raise ValueError(f'Webhook failed identity check: {path}')
-                checks[path].add(signed)
+                checks[path].add((test, signed))
             elif signed and 200 <= status < 300:
                 successes[path].add(test)
     rows = []
     for path in sorted(catalog):
-        if not successes[path] or checks[path] != {True, False}:
-            raise ValueError(f'Missing signed success, unsigned 403 or foreign account 403: {path}')
+        if not successes[path] or checks[path] != {(GUARD, True), (GUARD, False), (WRONG_KEY, True)}:
+            raise ValueError(f'Missing signed success or identity checks: {path}')
         rows.append(['POST', PREFIX + path, 'json' if path in ('voice_message', 'link_event') else 'form',
-                     catalog[path], ' '.join(sorted(successes[path])), GUARD, GUARD, ' '.join(sorted(statuses[path]))])
+                     catalog[path], ' '.join(sorted(successes[path])), GUARD, GUARD, WRONG_KEY,
+                     ' '.join(sorted(statuses[path]))])
     return rows
 
 
@@ -121,14 +123,15 @@ def verify(symbols, log=None, update=False):
     if len(rows) != len(catalog):
         raise ValueError('Incomplete webhook evidence')
     for key, row in zip(sorted(catalog), rows):
-        method, url, kind, handler, tests, unsigned, foreign, statuses = row
+        method, url, kind, handler, tests, unsigned, foreign, bad_key, statuses = row
         if (method != 'POST' or url != PREFIX + key or handler != catalog[key]
                 or kind != ('json' if key in ('voice_message', 'link_event') else 'form')
-                or not tests.split() or unsigned != GUARD or foreign != GUARD or '403' not in statuses.split()
+                or not tests.split() or unsigned != GUARD or foreign != GUARD or bad_key != WRONG_KEY
+                or '403' not in statuses.split()
                 or not any(re.fullmatch('2[0-9]{2}', s) for s in statuses.split())
                 or not all(re.fullmatch('[2-5][0-9]{2}', s) for s in statuses.split())):
             raise ValueError(f'Invalid webhook evidence: {key}')
-        for ref in tests.split() + [GUARD]:
+        for ref in tests.split() + [GUARD, WRONG_KEY]:
             if not re.fullmatch(r'tests/test_\w+\.py:\w+\.test_\w+', ref):
                 raise ValueError(f'Invalid webhook test reference for {key}')
             path, name = ref.split(':')
@@ -142,4 +145,4 @@ def verify(symbols, log=None, update=False):
             writer.writerow(COLUMNS)
             writer.writerows(rows)
     print(f'Webhooks: {len(rows)} signed POST paths, {len(set(catalog.values()))} handlers, '
-          'unsigned and foreign account rejected on each')
+          'unsigned, bad signature and foreign account rejected on each')
