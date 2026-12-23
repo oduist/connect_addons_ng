@@ -51,20 +51,31 @@
                     <field name="twilio_can_upload" invisible="1"/>
                     <field name="twilio_can_schedule" invisible="1"/>
                     <field name="twilio_can_shorten" invisible="1"/>
-                    <field name="twilio_shorten_urls" invisible="twilio_use_rcs or not twilio_can_shorten"/>
+                    <field name="twilio_shorten_urls" invisible="twilio_use_rcs or not twilio_can_shorten or twilio_hide_text or twilio_mask_recipient"/>
                     <field name="twilio_upload_ids" widget="many2many_binary" string="MMS files"
                            invisible="twilio_use_rcs or twilio_delivery_options or not twilio_can_upload or twilio_send_at or twilio_feedback"
                            options="{'number_of_files': 10}"/>
                     <field name="twilio_upload_ids" widget="many2many_binary" string="RCS image"
                            invisible="not twilio_use_rcs or not twilio_can_upload or twilio_rcs_template_id"
                            options="{'number_of_files': 1, 'accepted_file_extensions': '.jpg,.jpeg,.png,.gif'}"/>
-                    <field name="twilio_send_at" invisible="twilio_use_rcs or twilio_as_mms or not twilio_can_schedule or twilio_upload_ids or twilio_feedback"/>
-                    <field name="twilio_feedback" invisible="twilio_use_rcs or twilio_as_mms or twilio_upload_ids or twilio_send_at"/>
+                    <field name="twilio_send_at"
+                           invisible="twilio_use_rcs or twilio_as_mms or not twilio_can_schedule or twilio_upload_ids or twilio_feedback or twilio_hide_text or twilio_mask_recipient"/>
+                    <field name="twilio_feedback"
+                           invisible="twilio_use_rcs or twilio_as_mms or twilio_upload_ids or twilio_send_at or twilio_hide_text or twilio_mask_recipient"/>
                     <field name="twilio_can_text_mms" invisible="1"/>
-                    <field name="twilio_delivery_options"
+                    <field name="twilio_can_redact" invisible="1"/>
+                    <field name="twilio_delivery_options" readonly="twilio_hide_text or twilio_mask_recipient" force_save="1"
                            invisible="twilio_sms_region != 'us1' or twilio_use_rcs or twilio_upload_ids or composition_mode == 'mass'"/>
+                    <field name="twilio_hide_text"
+                           invisible="not twilio_can_redact or not twilio_delivery_options or twilio_as_mms or twilio_feedback or twilio_send_at or twilio_shorten_urls"/>
+                    <field name="twilio_mask_recipient"
+                           invisible="not twilio_can_redact or not twilio_delivery_options or twilio_as_mms or twilio_feedback or twilio_send_at or twilio_shorten_urls"/>
+                    <div class="text-muted" colspan="2" invisible="not (twilio_hide_text or twilio_mask_recipient)">
+                        The request applies at Twilio only. Odoo keeps the original text and number.
+                        <span invisible="not twilio_mask_recipient">Masking requires Sticky Sender off.</span>
+                    </div>
                     <field name="twilio_as_mms"
-                           invisible="not twilio_delivery_options or not twilio_can_text_mms or twilio_feedback or twilio_send_at"/>
+                           invisible="not twilio_delivery_options or not twilio_can_text_mms or twilio_feedback or twilio_send_at or twilio_hide_text or twilio_mask_recipient"/>
                     <div class="text-muted" colspan="2" invisible="not twilio_as_mms">
                         US, Canada and Australia only. MMS rates may apply. Delivery can fall back to SMS.
                     </div>

@@ -93,3 +93,16 @@ you see a five-digit Twilio error code, include it. For example, code
 31202 indicates that microphone permission was denied. To protect the
 customer's privacy, avoid copying full browser logs or private media
 links into a support ticket.
+
+## Check a call's connectivity cost
+
+If your administrator has enabled call prices, open the call and select
+**Twilio**. **Connectivity cost** combines the confirmed amounts for all
+known Twilio legs, including those added by a transfer. Charges for
+recordings, conferences and other features are separate.
+
+- **Waiting for charges** means a leg is active or its price is pending.
+- **No charge** means none of the legs established a billable connection.
+- **Incomplete charges** or **Different currencies** means Connect cannot
+  give one reliable total. Ask an administrator to review the individual legs.
+- **Legacy pricing** shows the amount previously saved for a single leg.

@@ -4,13 +4,30 @@
 
 | Cron | Model / Code | Interval | Purpose |
 |------|--------------|----------|---------|
-| **Fetch Call Prices from Twilio** | `connect.call` → `fetch_call_prices_batch()` | every 5 minutes | Fetches per-call cost from the Twilio REST API for completed calls that have not been priced yet. |
+| **Fetch Call Prices from Twilio** | `connect.call` → `fetch_call_prices_batch()` | every 5 minutes | Checks individual Twilio legs after they end. |
 
-The job is always scheduled, but it only does work when **Fetch Call Prices** is
-enabled in [settings](configuration.md#options). Twilio populates call prices
-asynchronously after a call ends, which is why this runs as a deferred batch
-rather than at call-completion time. Priced calls carry `price`, `price_unit`
-(currency code) and `price_currency` (symbol) on `connect.call`.
+Enable **Fetch Call Prices** in [settings](configuration.md#options).
+The job reads up to 20 due legs per run and stops starting requests
+after 30 seconds. Only authenticated legs in the configured account
+are eligible. Prices for [Twilio calls](https://www.twilio.com/docs/voice/api/call-resource)
+can take time to appear. The first retry is due after five minutes.
+Delays double up to six hours. Checks stop after twelve attempts or
+when the remote log has been removed.
+
+Open a call's **Twilio** tab to see each SID, local status, charge status,
+signed amount, currency and check times. **Recheck missing charges**
+queues another attempt for unresolved legs. It does not repeat the call.
+A late leg can move a confirmed total back to pending.
+
+- A queue agent may have connected before another agent won. The local
+  outcome can be canceled and the remote connection can still have a cost.
+  A completed connection can also be billed if the other party never answered.
+  See [Twilio call statuses](https://help.twilio.com/hc/en-us/articles/223132547-What-are-the-Possible-Call-Statuses-and-What-do-They-Mean-).
+- A missing amount for a completed leg stays unresolved. A reported zero
+  is recorded with its currency. Multiple currencies are shown separately.
+- Historical single-leg costs remain under **Legacy pricing**. A pending
+  lookup from an older version can resume only if the stored SID matches
+  a verified leg and the call has a verified root in the active account.
 
 To change the cadence, edit the cron under **Settings ▸ Technical ▸ Scheduled
 Actions** (developer mode).
@@ -53,7 +70,7 @@ the audio back from the bucket.
 | Webhooks log *"Twilio requires HTTPS to be setup!"* | Odoo is being reached over plain HTTP. Terminate TLS in front of Odoo and use an `https://` API URL. |
 | Web phone will not register | Verify **API Key SID / Secret** in settings and that **Web Phone Enabled** is on for the user. |
 | Outbound call raises *"User does not have a SIP username defined!"* | The user has no PBX (`connect_user`) profile / username. Fill in the Twilio user fields. |
-| Call prices never appear | Enable **Fetch Call Prices**; prices arrive on the next 5-minute cron run after Twilio finalizes them. |
+| Call prices never appear | Check **Fetch Call Prices**, account and leg status. Use **Recheck missing charges** after correcting a credential problem. |
 | Balance shows *"Balance API not available"* | The Twilio account type/region does not expose the balance endpoint; this is informational, not an error. |
 
 ### Where to look
@@ -76,9 +93,21 @@ the audio back from the bucket.
 
 ## Recover call status
 
-Use **Refresh from Twilio** on the call. For a missing record, enter a
-parent or child Call SID under **Twilio → Settings → Recover a call** and
-select **Recover Call** as administrator. This fetches the root and up to
+Use **Refresh from Twilio** on an existing call. If the call is missing
+and you do not know its SID, open **Twilio → Settings → Voice tools** as
+administrator. Filter by caller, destination, status, parent Call SID,
+or start and end dates. Dates include both days in UTC. Enter the same
+date twice for a single day or leave one bound open.
+
+Select **Search calls** to preview at most 50 legs. Narrow your filters
+if there are more. The preview omits phone numbers and creates no ledger
+entries. The settings and last results are shared with other Connect
+administrators. Clear the filters after use.
+
+Choose **Use SID** on the parent or child call to fill **Recover a selected
+call**. You can also enter the SID manually under **Recover a call** in
+the main settings. Selecting a row does not start the import. Confirm
+**Recover Call** to proceed. This fetches the root and up to
 100 direct dial legs in the configured account. A larger call is rejected.
 Normal call logging and CRM actions can run for a recovered call. The
 Twilio start time is shown separately from the local creation time.

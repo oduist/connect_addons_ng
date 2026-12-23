@@ -149,6 +149,8 @@ class ServiceSelection(models.Model):
 class DeliveryService(models.Model):
     _inherit = SERVICE
 
+    allow_sms_redaction = fields.Boolean('Offer SMS redaction', copy=False,
+        help='Only for a service with Twilio Message Redaction available. Requests do not change the Odoo copy.')
     allow_text_mms = fields.Boolean('Offer text-only MMS', copy=False,
         help='Allow a separate choice for each text message. MMS rates may apply.')
 
@@ -158,10 +160,28 @@ class DeliveryService(models.Model):
             if rec.allow_text_mms and (rec.region != 'us1' or not valid_sid(rec.sid, 'MG')):
                 raise ValidationError('Link a US1 service before offering text-only MMS.')
 
+    @api.constrains('allow_sms_redaction', 'region', 'sid')
+    def _check_redaction_service(self):
+        for rec in self:
+            if rec.allow_sms_redaction and (rec.region != 'us1' or not valid_sid(rec.sid, 'MG')):
+                raise ValidationError('Link a US1 service before offering SMS redaction.')
+
     def _clear_binding(self):
-        if self.allow_text_mms:
-            self._save_service({'allow_text_mms': False})
+        if self.allow_text_mms or self.allow_sms_redaction:
+            self._save_service({'allow_text_mms': False, 'allow_sms_redaction': False})
         return super()._clear_binding()
+
+    def _check_sms_redaction(self, company, sid, obfuscate):
+        if not self or self.sid != sid or self.region != 'us1' or not self.allow_sms_redaction:
+            raise ValidationError('Twilio SMS redaction is not enabled for this service.')
+        self._check_delivery_service(company)
+        verified_callbacks(self.env)
+        if obfuscate:
+            # Account settings can change independently of the last pool review.
+            remote = self._remote(messaging_client(self.env['connect.settings'], services=True))
+            if remote.sticky_sender is not False:
+                raise ValidationError('Phone redaction requires Sticky Sender to be off at Twilio. '
+                                      'No settings were changed and no message was sent.')
 
     def _check_text_mms(self, company, sid, sender):
         if not self or self.sid != sid or not self.allow_text_mms:
@@ -229,7 +249,17 @@ class ServiceReceipt(models.Model):
                 rec.name = '%s via %s · %s' % ((rec.message_type or 'SMS').upper(),
                                               rec.twilio_service_name or 'Messaging Service', rec.status)
 
-    def _service_identity(self, service_sid, source, destination, *, signed=False, status=None, count=None):
+    def _masked_sms_destination(self, service_sid, destination):
+        # This can confirm a status on an already bound message, never establish its SID.
+        self.ensure_one()
+        return (self.twilio_obfuscate_phone and self.message_type == 'sms' and self.direction == 'outgoing'
+                and self.twilio_message_region == 'us1' and self.twilio_sender_policy in dict(SMS_POLICIES)
+                and valid_sid(self.message_sid, '(?:SM|MM)') and valid_sid(service_sid, 'MG')
+                and service_sid == self.messaging_service_sid and is_phone(self.to_number)
+                and destination == self.to_number[:-4] + 'XXXX')
+
+    def _service_identity(self, service_sid, source, destination, *, signed=False, refresh=False,
+                          status=None, count=None):
         """Approve one sender binding for a known outgoing receipt."""
         self.ensure_one()
         if service_sid and self.messaging_service_sid and service_sid != self.messaging_service_sid:
@@ -238,7 +268,8 @@ class ServiceReceipt(models.Model):
             return self._rcs_identity(service_sid, source, destination, status, count, signed=signed)
         whatsapp = self.message_type == 'WhatsApp'
         expected = ('whatsapp:' if whatsapp else '') + self.to_number
-        if destination and destination != expected:
+        if destination and destination != expected and not (
+                (signed or refresh) and self._masked_sms_destination(service_sid, destination)):
             raise ValidationError('The recipient does not match the receipt.')
         if not self.twilio_sender_policy or not source:
             return {}

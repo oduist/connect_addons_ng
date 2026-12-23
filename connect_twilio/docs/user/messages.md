@@ -37,6 +37,36 @@ SMS. A failed scheduled message needs a new time in the composer. For
 attachments, review and select the files again. Phone shortcuts are hidden
 on old-account and unconfirmed receipts.
 
+### Request less storage at Twilio
+
+If your administrator has enabled SMS redaction for the selected US1
+service, open **Delivery options** on an immediate text SMS.
+
+- **Hide text at Twilio** requests removal of the message body at Twilio.
+- **Mask recipient at Twilio** requests replacement of the final four
+  destination digits with `XXXX`. Sticky Sender must be off at Twilio.
+- You can select either option or both. Leave both clear to follow the
+  account policy. The options cannot be combined with attachments,
+  scheduling, templates, MMS, RCS, feedback or shortened links.
+
+The receipt shows what was requested. Odoo retains the original number
+and text. Twilio may retain data for processing and compliance. Retry
+keeps the original requests and checks the service again. If a submission
+is **unconfirmed**, ask an administrator to review it at Twilio before any
+new send. A partial phone number cannot identify a message.
+
+### When a send is blocked
+
+An active entry on the Odoo phone blacklist blocks SMS, MMS and RCS,
+including fallback and retry. The warning on a failed receipt replaces
+**Retry** and hides contact shortcuts for that destination. If the receipt still says **scheduled**, use **Cancel** before
+the send time and check the returned status. Adding an exclusion in Odoo
+does not cancel a request already accepted by Twilio.
+
+A Twilio opt-out error **21610** disables retry on that attempt. Confirm
+renewed consent before composing any new message. A normal reply does not
+confirm renewed consent.
+
 ## Replying and calling on WhatsApp
 
 Open the incoming message or use **WhatsApp Reply** in its discussion.
@@ -59,6 +89,24 @@ international number on the web phone. Choose the WhatsApp icon labelled
 **Call**. The other WhatsApp icon opens the message composer. The dial pad
 uses your preferred or default business sender, so use the message card
 for a specific sender. A declined or expired permission blocks the call.
+
+## Share a WhatsApp location
+
+Open a WhatsApp reply and select **Share a location**. Enter the place name
+and decimal latitude and longitude, using a decimal point. Enter an optional
+address or delivery instruction. Review the recipient, choose **Share
+location**, and confirm. Connect uses the point you enter. It does not read
+your device's location.
+
+Your company must enable this feature. Use an active conversation within
+24 hours of a verified message to the selected business sender. Send files,
+templates and links in a separate message. If delivery fails, confirm the
+location again in a new message.
+
+Chatter shows **WhatsApp location**. Open the linked message to see
+the place and copy its coordinates. This requires access to the message
+and its linked record. Some messages have no saved coordinates, for
+example if location sharing was turned off when the place arrived.
 
 ## Sending files
 

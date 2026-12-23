@@ -8,6 +8,7 @@ from .whatsapp import is_phone
 
 ORDER = {'accepted': 1, 'scheduled': 2, 'queued': 3, 'sending': 4,
          'sent': 5, 'delivered': 6, 'read': 7}
+UNSUBSCRIBED = 'Twilio reported an opt-out (21610). Do not retry. Confirm renewed consent before a new message.'
 ERRORS = ('failed', 'undelivered')
 TERMINAL = (*ERRORS, 'canceled', 'read')
 
