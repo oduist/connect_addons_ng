@@ -164,7 +164,7 @@ class MessagingProtection(models.Model):
         day = self.twilio_protection_date
         if not day or day >= fields.Datetime.now().date():
             raise ValidationError('Choose a completed UTC day for the US carrier report.')
-        row = request('deactivation report', client.messaging.v1.deactivations.fetch, date=day)
+        row = request('deactivation report', client.messaging.v1.deactivations().fetch, date=day)
         report = read_report(row.redirect_to)
         self.env[CONSENT].flush_model()
         self.env['connect.message'].flush_model(['account_sid', 'twilio_message_region', 'to_number',
@@ -215,7 +215,7 @@ class MessagingProtection(models.Model):
                                                      else 'Block messaging to this country.')
             return text, rows, desired
         if kind == 'inherit':
-            current = request('Geo Permissions inheritance', api.messaging_geopermissions_inheritance.fetch).inheritance
+            current = request('Geo Permissions inheritance', api.messaging_geopermissions_inheritance().fetch).inheritance
             if type(current) is not bool:
                 raise UserError('Twilio did not return the inheritance status for this account.')
             text = 'Currently ' + ('inheriting parent settings.' if current else 'using independent permissions.')
@@ -275,7 +275,7 @@ class MessagingProtection(models.Model):
             code = desired['country_code']
             confirmed = geo_rows(row, code, updated=True)[code][0] == desired['enabled']
         elif kind == 'inherit':
-            row = request('inheritance', api.messaging_geopermissions_inheritance.update,
+            row = request('inheritance', api.messaging_geopermissions_inheritance().update,
                           update_messaging_geopermissions_inheritance_request=JsonPayload(desired))
             confirmed = row.inheritance is desired['inheritance']
         elif kind == 'pump':
