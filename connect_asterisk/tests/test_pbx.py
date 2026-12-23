@@ -227,6 +227,8 @@ class TestOduistPBX(AsteriskTestCommon):
 
     def test_pickup_keeps_the_original_call(self):
         self.settings.asterisk_managed = True
+        self.settings.action_pbx_apply()
+        self.settings.asterisk_pbx_applied = self.settings.asterisk_pbx_revision_id.id
         root = self._ami_event('Newchannel', 'incoming', channel='PJSIP/provider-3-001',
                                caller='12025550123', exten='5551237')
         self.Channel._on_ami_new_channel(root)
