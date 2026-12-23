@@ -17,6 +17,7 @@ import re
 import sys
 
 import twilio_webhooks
+import twilio_twiml
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / 'specs/plans/2026-12-22-twilio-api.csv'
@@ -256,7 +257,7 @@ def save(proofs):
 
 
 def export(path, header, index, proofs, declared, notes, details):
-    protected = (BASELINE, EVIDENCE, RESOURCES, FIELDS, twilio_webhooks.EVIDENCE)
+    protected = (BASELINE, EVIDENCE, RESOURCES, FIELDS, twilio_webhooks.EVIDENCE, twilio_twiml.EVIDENCE)
     if path.exists() and any(path.samefile(source) for source in protected):
         raise ValueError('Choose an export path outside the baseline and evidence files')
     header[8] = 'В коде a0b5c0e9'
@@ -336,6 +337,7 @@ def main():
                 raise ValueError(f'Trace differs from evidence, review before updating: {changed}')
     details = field_notes(index, proofs, declared)
     twilio_webhooks.verify(symbols, args.trace_log, args.update)
+    twilio_twiml.verify(symbols, args.trace_log, args.update)
     if args.update:
         save(proofs)
     if args.export:
