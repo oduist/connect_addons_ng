@@ -84,6 +84,7 @@ button.o_connect_brand {
         height: 30px;
     }
     .o_connect_sky {
+        pointer-events: none;
         display: grid;
         place-items: center;
         height: 178px;
