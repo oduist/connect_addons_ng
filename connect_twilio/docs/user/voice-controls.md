@@ -60,6 +60,9 @@ Operators have read-only access to the queues they belong to and their journals.
 
 ## Consult a colleague and transfer
 
+The call history keeps the original conversation and start time when a
+colleague joins. A later connection does not restart the call clock.
+
 On a call routed through a conference, open **Conference** from the call
 card or use **Twilio → Conferences** while connected. The conference is
 visible to you only while you are a participant. The call stays in your
