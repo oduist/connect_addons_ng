@@ -6,7 +6,7 @@
             <span class="lk-phone-title">LiveKit Phone</span>
             <ConnectBrand t-if="this.state.display &amp;&amp; this.state.status === 'idle'" variant="'phone'" onNavigate.bind="this.close"/>
             <button class="lk-phone-close" title="Close" t-on-click="this.close">
-                <i class="fa fa-times"/>
+                <i class="oi oi-filled" data-icon="close"/>
             </button>
         </div>
 

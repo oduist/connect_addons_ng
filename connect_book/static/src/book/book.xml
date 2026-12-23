@@ -45,7 +45,7 @@
             <div class="o_connect_book_sidebar d-flex flex-column">
                 <div class="p-2 d-flex gap-2">
                     <button class="btn btn-secondary" type="button" aria-label="All modules"
-                            title="All modules" t-on-click="this.showCatalog"><i class="fa fa-th"/></button>
+                            title="All modules" t-on-click="this.showCatalog"><i class="oi oi-filled" data-icon="apps"/></button>
                     <select class="form-select fw-bold" aria-label="Documentation module"
                             t-if="this.activePage" t-on-change="this.changeModule">
                         <t t-foreach="this.catalog" t-as="mod" t-key="mod.id">

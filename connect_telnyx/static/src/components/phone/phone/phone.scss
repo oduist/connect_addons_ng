@@ -66,10 +66,10 @@
       font-size: 12px;
       background: rgba(255,255,255,.1);
       margin-left: auto;
-      .fa { font-size: 8px; color: #ffce68; }
-      &[data-status="ready"] .fa { color: #78ebc5; }
-      &[data-status="error"] .fa, &[data-status="offline"] .fa { color: #ffa89f; }
-      &[data-status="practice"] { background: #ffda8b; color: #50370d; .fa { color: #83550b; } }
+      .oi { font-size: 8px; color: #ffce68; }
+      &[data-status="ready"] .oi { color: #78ebc5; }
+      &[data-status="error"] .oi, &[data-status="offline"] .oi { color: #ffa89f; }
+      &[data-status="practice"] { background: #ffda8b; color: #50370d; .oi { color: #83550b; } }
     }
   }
 

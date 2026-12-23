@@ -14,7 +14,7 @@ export class Alchemy extends Component {
         this.elements = this.props.modules;
         this.integrationCount = this.elements.reduce((n, m) => n + m.integrations.length, 0);
         const saved = this.props.saved?.module.id;
-        this.icons = {core: "cubes", providers: "signal", agents: "magic", apps: "th-large", memory: "database"};
+        this.icons = {core: "deployed_code", providers: "signal_cellular_alt", agents: "auto_awesome", apps: "apps", memory: "database"};
         const labels = {
             core: _t("Core"), providers: _t("Providers"), agents: _t("AI agents"),
             apps: _t("Odoo apps"), memory: _t("Memory"),
