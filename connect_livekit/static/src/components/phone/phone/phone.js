@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {ConnectBrand} from "@connect/components/brand/brand"
 import {Component, useState, useRef, onMounted, onWillUnmount} from "@odoo/owl"
 import {useService} from "@web/core/utils/hooks"
 import {loadJS} from "@web/core/assets"
@@ -8,6 +9,7 @@ const LIB_URL = '/connect_livekit/static/lib/livekit-client.umd.min.js'
 
 export class LivekitPhone extends Component {
     static template = 'connect_livekit.phone'
+    static components = {ConnectBrand}
     static props = {
         bus: Object,
         config: Object,

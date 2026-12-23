@@ -1,5 +1,6 @@
 /** @odoo-module **/
 "use strict"
+import {ConnectBrand} from "@connect/components/brand/brand"
 import {syncHold, toggleHold, withHeldLine} from "./hold"
 import {microphoneConstraints, PhoneLines} from "./lines"
 import {watchRecording, setRecording} from "./recording"
@@ -56,7 +57,7 @@ export class Phone extends Component {
         token_data: Object
     }
 
-    static components = {Calls, Contacts, Favorites}
+    static components = {ConnectBrand, Calls, Contacts, Favorites}
 
     constructor() {
         super(...arguments)
@@ -298,6 +299,7 @@ export class Phone extends Component {
             const self = this
             const phoneRoot = this.phoneRoot.el
             this.phoneHeader.el.addEventListener("mousedown", function (e) {
+                if (e.target.closest("button")) return
                 self.isDown = true
                 self.offset = [
                     phoneRoot.offsetLeft - e.clientX,

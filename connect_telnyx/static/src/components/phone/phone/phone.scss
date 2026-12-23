@@ -41,7 +41,8 @@
       cursor: move;
       user-select: none;
     }
-    .o_header_title { line-height: 1.2; }
+    .o_header_title { line-height: 1.2; min-width: 0; overflow-wrap: anywhere; }
+    .o_connect_brand_phone { flex: none; font-size: 13px; padding: 2px; }
     button {
       background: transparent;
       color: white;
@@ -52,6 +53,7 @@
       &:hover { background: rgba(255,255,255,.16); }
     }
     button.o_tnx_health {
+      overflow-wrap: anywhere;
       display: flex;
       align-items: center;
       gap: 6px;

@@ -75,6 +75,7 @@
                         </span>
                         <span t-else="" t-esc="state.health.label"/>
                     </button>
+                    <ConnectBrand t-if="state.isDisplay and !state.inCall and !state.inIncoming and !state.remote and !state.isDialingPanel" variant="'phone'" onNavigate.bind="_onClickClose"/>
                     <button t-if="state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">
                         <i class="fa fa-window-restore" aria-hidden="true"/>
