@@ -178,7 +178,12 @@ def plan(record, api):
         title, record.account_sid, record._url(), sink or '—', sub or '—')
     if op in ('create_sink', 'rename_sink', 'subscribe', 'rename_sub'):
         preview += '\nLabel: ' + label
-    if op in (*EVENT_CHANGES, 'subscribe', 'unsubscribe'):
+    if op in EVENT_CHANGES:
+        before = data['subscribed'].get(record.selected)
+        updated = after.get(record.selected)
+        preview += '\n%s\n%s → %s' % (record.selected, 'v%d' % before if before else 'Off',
+                                        'v%d' % updated if updated else 'Off')
+    elif op in ('subscribe', 'unsubscribe'):
         preview += '\nCurrent:\n%s\nAfter:\n%s' % (describe(data['subscribed']) or '—', describe(after) or '—')
     if op == 'validate':
         preview += '\nReceived: %s UTC' % record.test_at

@@ -127,7 +127,7 @@
                             <field name="profile" invisible="operation != 'subscribe'"/>
                             <field name="selected" invisible="operation not in ('add','update','remove') and (operation != 'subscribe' or profile != 'one')"/>
                             <field name="schema_version" invisible="operation not in ('add','update') and (operation != 'subscribe' or profile != 'one')"/>
-                            <button name="action_schemas" type="object" string="Check schema versions" class="btn-link"
+                            <button name="action_schemas" type="object" string="Check schema versions" class="btn-link" colspan="2"
                                     invisible="operation not in ('add','update') and (operation != 'subscribe' or profile != 'one')"/>
                             <field name="result" invisible="not result"/>
                         </group>

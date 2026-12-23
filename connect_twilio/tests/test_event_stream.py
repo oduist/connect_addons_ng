@@ -296,6 +296,28 @@ class TestEventStreams(TwilioTestCommon):
         with self.assertRaises(AccessError):
             event.with_user(self.operator).action_refresh_record()
 
+    def test_receipt_stream_and_rest_repair_converge_without_duplicating_price(self):
+        self._bind()
+        msg = self._message()
+        self.rec._receive(self.event)
+        event = self.journal.search([('stream_id', '=', self.rec.id)])
+        self.assertEqual(event.outcome, 'different')
+        snapshot = {'account_sid': self.account, 'sid': self.sid, 'to': msg.to_number,
+                    'from': msg.from_number, 'direction': 'outbound-api', 'status': 'delivered',
+                    'price': '-0.01640', 'price_unit': 'USD', 'num_segments': '2', 'num_media': '0'}
+        with patch.object(TwilioTransport, 'request', return_value=response(snapshot)) as get:
+            event.action_refresh_record()
+            self.assertEqual((msg.status, event.outcome), ('delivered', 'match'))
+            self.env['connect.twilio.message.event']._ingest(
+                dict(AccountSid=self.account, MessageSid=self.sid, MessageStatus='delivered'), verified=True)
+            self.rec._receive(self.event)
+            event.action_refresh_record()
+            self.assertEqual([call.args[0] for call in get.call_args_list], ['GET', 'GET'])
+        self.assertEqual(msg.twilio_reported_price, '-0.01640 USD')
+        self.assertEqual(self.env['connect.message'].search([('message_sid', '=', self.sid)]), msg)
+        self.assertEqual(self.journal.search([('stream_id', '=', self.rec.id)]), event)
+        self.assertNotIn('0.01640', msg.with_user(self.operator).twilio_stream_result)
+
     def test_terminal_call_and_summary_do_not_create_legs(self):
         self._bind()
         sid = 'CA' + uuid4().hex
