@@ -1,14 +1,15 @@
 """Review a complete, read-only account snapshot before any local catalog write."""
 
-import json
 import time
 from collections import defaultdict
 from datetime import timedelta
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tools import SQL
 
-from .message_content_template import CONTENT_TYPES, approval_values, utc
+from .content_types import initial_values
+from .message_content_template import approval_values, utc
 from .twilio_api import account_sid, messaging_client, read_pages, require_admin, revision, valid_sid
 from .whatsapp import is_phone
 
@@ -27,7 +28,9 @@ def check_review(settings, prefix):
     settings.ensure_one()
     # Serialize confirmation before contacting Twilio. A second request
     # either retries on a new snapshot or sees the already-consumed review.
-    settings.env.cr.execute('SELECT id FROM connect_settings WHERE id = %s FOR UPDATE', (settings.id,))
+    settings.env.cr.execute(SQL('SELECT id FROM %s WHERE id = %s FOR UPDATE', SQL.identifier(settings._table), settings.id))
+    if not settings.env.cr.fetchone():
+        raise UserError('Reopen the record to review the change.')
     checked = settings[prefix + '_checked']
     displayed = settings.env.context.get('twilio_review_revision')
     if (not displayed or displayed != settings[prefix + '_revision']
@@ -194,17 +197,10 @@ class Catalog:
 
     def _templates(self, client):
         rows = read_pages(client.content.v1.content_and_approvals, 'Content templates', deadline=self.deadline)
-        preferred = ['whatsapp/authentication', 'whatsapp/card', 'twilio/call-to-action']
-        preferred.extend(key for key, _ in CONTENT_TYPES if key not in preferred)
         for row in check_rows(rows, 'HX', self.account, 'Content template'):
             types = row.types or {}
             if not isinstance(types, dict) or not isinstance(row.approval_requests or {}, dict):
                 raise UserError('Invalid template or approval details. Check the Content catalog.')
-            kind = next((name for name in preferred if name in types), None)
-            if not kind or not isinstance(types[kind], dict):
-                self._line('Unsupported', 'Content template', row.sid)
-                continue
-            payload = types[kind]
             language = self.env[TEMPLATE]._find_lang_by_code(row.language)
             if not language:
                 self._line('Unknown language', 'Content template', row.sid)
@@ -212,11 +208,10 @@ class Catalog:
             channel = (row.approval_requests or {}).get('whatsapp') or {}
             metadata = approval_values(channel)
             metadata.update(sid=row.sid, date_created=utc(row.date_created), date_updated=utc(row.date_updated))
-            initial = {
-                'friendly_name': row.friendly_name or row.sid, 'language': language.id, 'content_type': kind,
-                'body': payload.get('body') or False, 'variables': json.dumps(row.variables or {}, sort_keys=True),
-                'actions': json.dumps(payload['actions'], sort_keys=True) if payload.get('actions') else False,
-            }
+            initial = initial_values(row, language)
+            if not initial:
+                self._line('Unsupported', 'Content template', row.sid)
+                continue
             self._plan(TEMPLATE, 'Content template', metadata, create_only=initial)
         self._absent(TEMPLATE, None, 'Content template', rows)
 

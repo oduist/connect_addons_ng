@@ -99,3 +99,69 @@ WhatsApp и проверки доступа используются локал�
 Отображается сумма в валюте текущего аккаунта. При смене региона или
 аккаунта старый баланс очищается. См. [ADR-064](../decisions/064-twilio-blind-transfer.md)
 и [ADR-106](../decisions/106-twilio-voice-control.md).
+
+## M2 · Сервисы и пул отправителей · 19.0.2.17.0
+
+В настройках доступен поиск сервисов и коротких кодов. Существующий
+сервис подключается по MG SID. Сервис, номер, короткий код, именованный
+отправитель, его вариант для страны и канал проверяются в рамках одного
+аккаунта. Изменения в Twilio требуют повторной сверки. Оператору обе
+модели закрыты. См. [ADR-111](../decisions/111-twilio-messaging-services.md)
+и `tests/test_messaging_service.py`.
+
+Для SMS/MMS и WhatsApp можно назначить разные сервисы по компаниям.
+Фактический отправитель берётся из ответа API, подписанного события
+или ручной сверки. Планирование и отмена доступны и при автоматическом
+выборе номера. Проверки в `tests/test_service_delivery.py`.
+
+## M2 · Короткие ссылки · 19.0.2.18.0
+
+В сервисе появились проверка домена, DNS и TLS, настройка резервного
+адреса, привязка домена, управление сертификатами и обработка подписанных
+событий. Сокращение включается отдельно для каждого сообщения с URL.
+Просмотр и переход отображаются в карточке раздельно. Тесты в
+`tests/test_link_domain.py` и `tests/test_webhook_signature.py`.
+Для сетевой приёмки нужны выделенный домен, DNS, активная функция
+Link Shortening и проверка формата подписи на этом аккаунте.
+
+## M3 · Content · 19.0.2.19.0
+
+В коде есть обращения для 12 операций Content. Для одинаковых имён
+в v1 и v2 учитываем и спецификацию, и operationId.
+
+| Операции | Сценарий | Проверки |
+|---|---|---|
+| v1 ListContent, ListContentAndApprovals, ListLegacyContent | Инвентаризация, импорт, сопоставление прежних имён | `test_catalog.py`, `test_content.py` |
+| v2 ListContent, ListContentAndApprovals | Поиск по имени, языку и типу с согласованием или без | `test_content.py` |
+| v1 FetchContent, CreateContent, UpdateContent, DeleteContent | Публикация, замена без смены SID до подачи на согласование, удаление | `test_content.py`, `test_catalog.py` |
+| v1 CreateApprovalCreate, FetchApprovalFetch, UpdateApprovalCreate | Заявка, статус и отдельное изменение ставки Max Pricing | `test_catalog.py`, `test_content.py` |
+
+Для 15 типов из схемы есть положительная и отрицательная пробы структуры.
+Доступность каждого типа, доставка и списания требуют отдельной сетевой
+приёмки. Ставки по умолчанию выключены. Подробнее в
+[ADR-112](../decisions/112-twilio-content.md).
+
+## M3 · WhatsApp Senders · 19.0.2.20.0
+
+| Операции | Сценарий | Проверки |
+|---|---|---|
+| messaging_v2 ListChannelsSender, FetchChannelsSender | Импорт и сверка по SID, номеру и WABA | `test_catalog.py`, `test_sender_admin.py` |
+| messaging_v2 CreateChannelsSender, UpdateChannelsSender, DeleteChannelsSender | Дополнительный номер, проверка кода, профиль, имя и удаление созданного здесь отправителя | `test_sender_admin.py` |
+| messaging_v2 CreateTypingIndicator, messaging_v3 CreateV3TypingIndicator | Явное действие оператора на проверенном входящем сообщении | `test_sender_admin.py` |
+| messaging_v3 FetchV3WhatsappMessageCostEstimate | Оценка по стране и периоду без установки ставки | `test_sender_admin.py` |
+
+Первый номер и регистрацию бизнеса проводит владелец через Twilio.
+Доступ к Max Pricing и версия индикатора зависят от аккаунта.
+См. [ADR-113](../decisions/113-twilio-senders.md).
+
+## M3 · RCS и резервная доставка · 19.0.2.21.0
+
+В M3 проверяются 20 операций. RCS использует существующие CreateMessage,
+FetchMessage, FetchContent, пул отправителей и CreateV3TypingIndicator.
+Не считаем их повторно. В `tests/test_rcs.py` проверяются явный выбор
+оператора, карточка с переменными и альтернативным текстом, одна отправка
+с автоматическим выбором транспорта в Twilio, привязка полученной кнопки
+к документу и защита от устаревших событий. Для сетевой приёмки нужны
+активный агент, разрешённый резервный отправитель, два тестовых адресата
+с RCS и без него и сверка статусов, фактического канала и тарифа в Twilio.
+См. [ADR-114](../decisions/114-twilio-rcs.md).

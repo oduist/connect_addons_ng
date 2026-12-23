@@ -96,28 +96,52 @@ class ConnectTwilioController(Controller):
                 and data.get('CallSid')):
             return data
 
-    @route('/twilio/webhook/voice_message', methods=['POST'], type='http', auth='public', csrf=False)
-    def voice_message_webhook(self, **kw):
-        settings = request.env['connect.settings'].sudo()
+    @staticmethod
+    def _signed_json(settings, maximum):
         http = request.httprequest
-        if not settings.get_param('twilio_verify_requests') or not settings.get_param('twilio_sdk_messages'):
-            return request.make_response('Forbidden', status=403)
         if http.mimetype != 'application/json':
-            return request.make_response('Expected JSON', status=415)
-        if (http.content_length or 0) > 16384:
-            return request.make_response('Too large', status=413)
+            return None, request.make_response('Expected JSON', status=415)
+        if (http.content_length or 0) > maximum:
+            return None, request.make_response('Too large', status=413)
         # Twilio signs the URL including bodySHA256. Validate the original
         # JSON bytes before parsing, never Odoo's merged route parameters.
         hashes = http.args.getlist('bodySHA256')
         if len(hashes) != 1 or len(hashes[0]) != 64:
-            return request.make_response('Forbidden', status=403)
+            return None, request.make_response('Forbidden', status=403)
         try:
-            raw = http.get_data().decode('utf-8')
+            body = http.get_data()
+            if len(body) > maximum:
+                return None, request.make_response('Too large', status=413)
+            raw = body.decode('utf-8')
             if not _validate(http, settings, raw):
-                return request.make_response('Forbidden', status=403)
+                return None, request.make_response('Forbidden', status=403)
             data = json.loads(raw)
         except (ValueError, RecursionError):
-            return request.make_response('Invalid JSON', status=400)
+            return None, request.make_response('Invalid JSON', status=400)
+        return data, None
+
+    @route('/twilio/webhook/link_event', methods=['POST'], type='http', auth='public', csrf=False)
+    def link_event_webhook(self, **kw):
+        settings = request.env['connect.settings'].sudo()
+        if not settings.get_param('twilio_verify_requests'):
+            return request.make_response('Forbidden', status=403)
+        data, error = self._signed_json(settings, 65536)
+        if error is not None:
+            return error
+        if not isinstance(data, dict) or data.get('account_sid') != settings.get_param('account_sid'):
+            return request.make_response('Forbidden', status=403)
+        if not request.env['connect.twilio.message.event'].sudo()._ingest_link(data):
+            return request.make_response('Invalid link event', status=400)
+        return 'OK'
+
+    @route('/twilio/webhook/voice_message', methods=['POST'], type='http', auth='public', csrf=False)
+    def voice_message_webhook(self, **kw):
+        settings = request.env['connect.settings'].sudo()
+        if not settings.get_param('twilio_verify_requests') or not settings.get_param('twilio_sdk_messages'):
+            return request.make_response('Forbidden', status=403)
+        data, error = self._signed_json(settings, 16384)
+        if error is not None:
+            return error
         if (not isinstance(data, dict) or not data.get('AccountSid')
                 or data['AccountSid'] != settings.get_param('account_sid')):
             return request.make_response('Forbidden', status=403)
@@ -271,7 +295,9 @@ class ConnectTwilioController(Controller):
     def message_status_webhook(self, **kw):
         if not self.check_signature():
             return self._reject()
-        request.env['connect.twilio.message.event'].sudo()._ingest(request.httprequest.form.to_dict())
+        request.env['connect.twilio.message.event'].sudo()._ingest(
+            request.httprequest.form.to_dict(),
+            verified=request.env['connect.settings'].sudo().get_param('twilio_verify_requests'))
         return 'OK'
 
     @route(['/twilio/webhook/queue/<int:queue_id>/<string:action>',

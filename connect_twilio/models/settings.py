@@ -482,6 +482,9 @@ class Settings(models.Model):
         if any(key in vals and any(rec[key] != vals[key] for rec in self)
                for key in ('account_sid', 'twilio_region')):
             vals['twilio_balance'] = False
+            vals['twilio_service_inventory'] = False
+            vals.setdefault('twilio_service_lookup', False)
+            vals.setdefault('twilio_message_service_sid', False)
         result = super().write(vals)
         if secrets or set(vals).intersection({
                 'twilio_signature_mode', 'auth_token', 'twilio_webhook_key', 'twilio_webhook_secret',

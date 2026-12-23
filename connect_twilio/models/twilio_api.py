@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
-from twilio.base.exceptions import TwilioRestException
+from twilio.base.exceptions import TwilioException, TwilioRestException
 from twilio.http.http_client import TwilioHttpClient
 
 
@@ -61,6 +61,21 @@ def request(label, operation, *, allow_missing=False, **kwargs):
         code = str(exc.code or exc.status)
         if not code.isdecimal():
             code = 'API error'
+    except TwilioException as exc:
+        # Page.process_response raises a base exception carrying the HTTP
+        # response. Keep only the numeric error identifier, never its body.
+        code = 'API error'
+        if len(exc.args) == 2:
+            response = exc.args[1]
+            status = getattr(response, 'status_code', None)
+            if isinstance(status, int) and 400 <= status <= 599:
+                code = str(status)
+                try:
+                    value = str(json.loads(response.text).get('code'))
+                    if re.fullmatch(r'[0-9]{3,6}', value):
+                        code = value
+                except (TypeError, ValueError, AttributeError):
+                    pass
     except UserError:
         raise
     except Exception as exc:

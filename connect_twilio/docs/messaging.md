@@ -1,11 +1,14 @@
-# Messaging (SMS & WhatsApp)
+# Messaging (SMS, MMS, WhatsApp and RCS)
 
-Twilio provides the SMS and WhatsApp implementation of the core
+Twilio provides the SMS, MMS, WhatsApp and RCS implementation of the core
 `connect.message` ledger. When a user's **message provider** is `twilio`,
 `connect.message.send()` dispatches to the Twilio API; otherwise it falls through
 to another installed messaging provider.
 
 Messaging screens live under **Connect ▸ Twilio ▸ Messages**.
+
+For RCS, see [service configuration](admin/messaging-services.md#rcs-for-this-company)
+and [sending with automatic fallback](user/messages.md#rcs-and-automatic-fallback).
 
 ## Sending SMS
 
@@ -55,9 +58,63 @@ The sender must be online and available in the active Twilio account.
 Assign a sender to a user via the **WhatsApp Sender** field on the user form
 (see [Users, SIP & Web Phone](users-and-sip.md)).
 
+### Register an additional WhatsApp number
+
+Complete [Self Sign-up](https://www.twilio.com/docs/whatsapp/self-sign-up)
+for the first sender and finish Meta onboarding. Use the same WhatsApp
+Business Account (WABA) for later numbers. For the [Senders API](https://www.twilio.com/docs/whatsapp/api/senders),
+configure the active account Auth Token. The sender response omits the
+account SID. Connect checks ownership using the authenticated account.
+
+1. Enable **Manage WhatsApp senders** under **Twilio Settings → WhatsApp**.
+2. Open **WhatsApp Senders → New**. Enter the phone in international
+   format, the existing WABA ID, the display name and SMS or voice verification.
+   Check the phone is available for registration and can receive the code.
+3. Save, **Review Sender Change** and check the number and business.
+   Only **Apply Sender Change** starts registration. If the result is
+   uncertain, use sender import before making another request.
+4. **Refresh Sender**. If the status is `PENDING_VERIFICATION`, enter the
+   six digits in the verification control over HTTPS. The code is used for
+   this request and never saved in a form field or the review. Do not send
+   it to support. Refresh until Twilio reports the sender online.
+5. Assign the online sender to users and publish any required routes through
+   the separate routing review.
+
+For an existing sender, fill only the proposed public fields. The website
+and email inputs replace their corresponding lists. Submit the display name
+only when necessary. Meta reviews it separately. The active name can stay
+unchanged even when other fields were updated. Check **Name review** and
+**Requested display name** after refreshing.
+
+For removal, explicitly enable removal in settings, confirm the sender SID,
+review and confirm again. Only senders registered by this installation are
+eligible. Check external dependencies first. Connect checks assignments,
+pending messages, service membership and its voice application. Removal
+affects every integration using the sender. Odoo keeps the ignored record
+and its history. Removing a local row never deletes a Twilio registration.
+
+After re-registering a number, wait for a new incoming message or use an
+approved template. Collect calling permission again. Connect never carries
+a previous registration's consent or 24-hour window to the new sender.
+The same applies to older history that lacks a registration ID once an
+XE is known.
+
+### Typing and estimates
+
+Under **Twilio Settings → WhatsApp**, select v3 or v2 only if available on
+your account. The default is disabled. [WhatsApp typing](https://www.twilio.com/docs/whatsapp/api/typing-indicators-resource)
+marks the message as read. Operators must explicitly choose the action.
+Automatic fallback to another API version is disabled.
+
+For [Max Pricing estimates](https://www.twilio.com/docs/whatsapp/api/message-cost-estimate-resource),
+choose a country and historical window, then select **Get Estimate**.
+Read the sample size, currency and ranges returned by the provider. The
+bid is in minor units per 1,000 deliveries. Treat the results as indicative.
+This lookup does not submit a bid or send a campaign.
+
 ### WhatsApp content templates
 
-Manage under **Connect ▸ Twilio ▸ Messages ▸ WhatsApp Templates**
+Manage under **Connect ▸ Twilio ▸ Messages ▸ Content Templates**
 (`connect.message_content_template`). For existing templates choose
 **Settings → Import → Content templates**. Import refreshes approval metadata
 and leaves local content and drafts in place. Activate the corresponding
@@ -67,7 +124,9 @@ Save a local draft, then use **Create in Twilio**. For business-initiated
 messages use **Submit for approval** and refresh the approval status.
 In-session contact and voice permission requests only need creation.
 Editing the content of a rejected or unsubmitted template starts a new
-draft and keeps the original in Twilio. Removing a local row leaves
+draft and keeps the original in Twilio. See [Content templates](admin/content.md)
+for rich messages, search, optional draft replacement and Max Pricing.
+Removing a local row leaves
 Twilio unchanged. Removing content in Twilio requires the remote removal
 option and explicit confirmation. Connect checks the account and Content SID
 again before approval submission or deletion. Check any use outside Odoo first.

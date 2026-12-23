@@ -138,3 +138,11 @@ Keep read access to recordings enabled for the account credential. When the call
 or audio is not yet available the endpoint returns HTTP 503. Check the call
 history and replay the missing callback after recovery. Repeated deliveries
 of a completed recording do not create extra copies.
+
+## Link events
+
+`POST /twilio/webhook/link_event` accepts signed JSON with a single
+`bodySHA256` query parameter and verified request body. It requires the
+current Account SID. Check that the domain callback in Twilio points to
+the public HTTPS endpoint. Keep URL targets and user agents out of request
+logging. Unsigned or modified payloads cannot update the message.
