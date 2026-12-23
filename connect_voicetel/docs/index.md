@@ -32,7 +32,7 @@ Connect providers.
 - The `voiceml` Python SDK available in the Odoo environment
   (`external_dependencies.python = ['voiceml']`). It is the documented client
   for VoiceML's API; no request ever leaves for Twilio.
-- A VoiceML account: sign up at <https://voicetel.com/signup/>, complete
+- A VoiceML account: [sign up with VoiceTel](https://voicetel.com/signup/), complete
   KYC, then request the VoiceML account from
   [support@voicetel.com](mailto:support@voicetel.com) (see
   [Account Configuration](configuration.md#getting-a-voiceml-account)). You

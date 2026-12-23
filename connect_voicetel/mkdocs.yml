@@ -1,6 +1,4 @@
-# Per-module documentation config, aggregated by the root mkdocs.yml via the
-# mkdocs-monorepo-plugin (!include). docs_dir defaults to ./docs relative to
-# this file, i.e. connect_voicetel/docs/.
+# Fumadocs and Connect Book share this navigation and the pages in docs/.
 site_name: VoiceTel
 nav:
   - Admin Guide:

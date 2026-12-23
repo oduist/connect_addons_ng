@@ -40,6 +40,9 @@ you have installed.
 
 ### Added
 
+- **connect_voicetel** — Route VoiceML calls to extensions and menus,
+  answer in the browser or on a SIP phone, and keep recordings and SMS
+  conversations in Odoo.
 - **connect_8x8** — Route incoming calls to a menu, a group or an employee.
   For click-to-call, 8x8 rings your desk phone or mobile first and then
   calls the contact. You can also send SMS from Odoo.
@@ -109,14 +112,6 @@ you have installed.
   credentials.
 
 ## 2026-10
-
-### Added
-- **connect_voicetel** — New provider module for **VoiceTel VoiceML**
-  (Twilio-compatible). Numbers, extensions, call flows and outgoing caller IDs
-  sync with the VoiceML account; calls, recordings and SMS flow both ways with
-  signed webhooks. The browser phone registers over SIP/WSS on the tenant's
-  `*.vml.voice.tel` domain, sharing one SIP credential with desk phones and the
-  VoiceML Phone apps. See the VoiceTel section in the documentation.
 
 ### Changed
 - **connect** — The recording form leads with the AI summary and splits the

@@ -5,7 +5,7 @@
 A VoiceML account is provisioned by VoiceTel on top of a verified VoiceTel
 customer account. Complete these steps before configuring the module:
 
-1. **Sign up** at <https://voicetel.com/signup/> and create your VoiceTel
+1. [Sign up with VoiceTel](https://voicetel.com/signup/) and create your VoiceTel
    customer account.
 2. **Complete KYC** (know-your-customer verification) in the VoiceTel
    customer portal. VoiceTel reviews the business details and identity
