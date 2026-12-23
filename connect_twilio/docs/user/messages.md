@@ -114,7 +114,10 @@ result, first verify delivery in Twilio to avoid a duplicate.
 
 ## Delivery options for a single text
 
-In US1, open **Delivery options** to override the service for one SMS.
+From the web phone, check the single visible number before sending.
+Changing it changes the recipient. Clearing it or entering several numbers
+stops the send. In US1, open **Delivery options** to override the service
+for one SMS.
 
 - **Queue limit (seconds)** sets how long Twilio can hold the SMS in
   its queue. Use 1 to 36,000 seconds or leave zero to use the service

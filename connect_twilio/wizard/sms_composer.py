@@ -171,11 +171,15 @@ class SendSMS(models.TransientModel):
         if not self.twilio_use_rcs and self.twilio_sms_expected != self._sms_route_revision():
             raise ValidationError('The SMS route changed. Reopen the composer and check the sender.')
         self.env['connect.message']._check_composer_provider(self, 'twilio')
-        number = composer_recipient(self)
-        if self.twilio_use_rcs and not self.comment_single_recipient:
-            if self.composition_mode != 'numbers' or not self.sanitized_numbers or ',' in self.sanitized_numbers:
-                raise ValidationError('Choose one RCS recipient.')
+        if self.composition_mode == 'numbers':
+            # The web phone edits numbers, not the document recipient widget.
             number = self.sanitized_numbers
+            if number and ',' in number:
+                raise ValidationError('Choose one recipient for a Twilio message.')
+        elif self.comment_single_recipient:
+            number = composer_recipient(self)
+        else:
+            raise ValidationError('Choose one recipient for a Twilio message.')
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         options = {}

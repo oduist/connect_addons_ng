@@ -431,7 +431,8 @@ class TestMessageMedia(TwilioTestCommon):
         self.api.fail_send = None
         msg.action_retry()
         self.assertTrue(msg.twilio_retried)
-        self.assertEqual(self.api.requests[0], self.api.requests[-1])
+        method, path, original, params = self.api.requests[0]
+        self.assertEqual(self.api.requests[-1], (method, path, dict(original, Attempt=2), params))
         self.assertTrue(self.api.requests[-1][2]['ProvideFeedback'])
         with self.assertRaisesRegex(ValidationError, 'was retried'):
             msg.action_retry()

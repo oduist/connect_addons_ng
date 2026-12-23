@@ -55,6 +55,19 @@ class TestSmsOptions(ServiceCommon):
         self.assertFalse(wizard.twilio_smart_encoding or wizard.twilio_validity_period)
         self.assertEqual(len(self.api.changes), 1)
 
+    def test_web_phone_uses_only_the_current_single_number(self):
+        wizard = self.wizard(twilio_delivery_options=False)
+        wizard.numbers = '+1 416 555 0199'
+        wizard._action_send_sms()
+        self.assertEqual(self.api.changes[0][2]['To'], '+14165550199')
+        wizard.numbers = False
+        with self.assertRaises(UserError):
+            wizard._action_send_sms()
+        wizard.numbers = DESTINATION + ',+14165550199'
+        with self.assertRaisesRegex(ValidationError, 'one recipient'):
+            wizard._action_send_sms()
+        self.assertEqual(len(self.api.changes), 1)
+
     def test_explicit_false_and_manual_attempts_are_preserved(self):
         msg = self.send(twilio_smart_encoding='off', twilio_validity_period=1)
         for n in (2, 3):
@@ -155,7 +168,7 @@ class TestSmsOptions(ServiceCommon):
             msg.read(['twilio_reported_price'])
         row = self.api.sent[msg.message_sid]
         row.update({'status': 'delivered', 'from': PHONE, 'num_segments': '2', 'body': 'Your "order" is ready.',
-                    'price': '-0.01640', 'price_unit': 'usd', 'date_sent': 'Tue, 01 Dec 2026 10:03:00 +0200'})
+                    'price': '-0.01640', 'price_unit': 'usd', 'date_sent': 'Tue, 01 Dec 2026 08:03:00 +0000'})
         msg.action_twilio_refresh()
         self.assertEqual(msg.body, TEXT)
         self.assertEqual(msg.twilio_num_segments, 2)
@@ -182,7 +195,8 @@ class TestSmsOptions(ServiceCommon):
         with self.assertRaises(AccessError):
             msg.twilio_num_segments = 200
         with self.assertRaises(AccessError), self.env.cr.savepoint():
-            self.messages.with_context(default_twilio_attempt=22).create({'body': 'Injected'})
+            self.messages.with_context(default_twilio_attempt=22).create({
+                'from_number': PHONE, 'to_number': DESTINATION, 'body': 'Injected'})
 
     def test_incoming_segments_require_a_verified_callback(self):
         for verified in (False, True):
