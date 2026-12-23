@@ -81,6 +81,54 @@
                             </group>
                             <field name="twilio_catalog_preview" nolabel="1" invisible="not twilio_catalog_preview"/>
                         </page>
+                        <page string="Content" name="twilio_content" groups="connect.group_admin">
+                            <group>
+                                <group string="Find templates">
+                                    <field name="twilio_content_source"/>
+                                    <field name="twilio_content_name" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <field name="twilio_content_language" placeholder="en" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <field name="twilio_content_type" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <button name="action_twilio_find_content" type="object" string="Find Content"
+                                            class="btn-primary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        Search is read-only. To bring templates into Odoo use the Import tab.
+                                    </div>
+                                </group>
+                                <group string="Changes in Twilio">
+                                    <field name="twilio_allow_content_updates"/>
+                                    <field name="twilio_allow_max_pricing"/>
+                                    <div colspan="2" class="text-muted">
+                                        Max Pricing can affect the price of future marketing messages.
+                                        Enable only for an enrolled WhatsApp Business Account.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_content_matches" nolabel="1" invisible="not twilio_content_matches"/>
+                        </page>
+                        <page string="WhatsApp" name="twilio_wa_tools" groups="connect.group_admin">
+                            <group>
+                                <group string="Senders and replies">
+                                    <field name="twilio_manage_wa_senders"/>
+                                    <field name="twilio_allow_wa_removal" invisible="not twilio_manage_wa_senders"/>
+                                    <field name="twilio_wa_typing"/>
+                                    <div colspan="2" class="text-muted">
+                                        Managing senders can trigger a verification SMS or call.
+                                        The typing action marks an incoming WhatsApp message as read.
+                                        Operators choose when to use it.
+                                    </div>
+                                </group>
+                                <group string="WhatsApp Max Pricing estimates">
+                                    <field name="twilio_estimate_country" options="{'no_create':True, 'no_open':True}"/>
+                                    <field name="twilio_estimate_window"/>
+                                    <button name="action_twilio_estimate_whatsapp" type="object" string="Get Estimate"
+                                            class="btn-secondary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        For enrolled accounts. This lookup leaves template bids unchanged.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_estimate" nolabel="1" invisible="not twilio_estimate"/>
+                        </page>
                         <page string="Routing" name="twilio_routing" groups="connect.group_admin">
                             <group>
                                 <group string="Compare one route">
@@ -185,8 +233,22 @@
                                         the selected business sender. The scheduling SID on Messages is a fallback.
                                     </div>
                                 </group>
+                                <group string="RCS for this company">
+                                    <field name="twilio_rcs_service_id" placeholder="Disabled"
+                                           domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
+                                           options="{'no_create': True}"/>
+                                    <field name="twilio_rcs_fallback_id" placeholder="Let Twilio select"
+                                           options="{'no_create': True, 'no_open': True}" invisible="not twilio_rcs_service_id"
+                                           domain="[('service_id', '=', twilio_rcs_service_id), ('kind', '=', 'phone'), ('present', '=', True)]"/>
+                                    <field name="twilio_rcs_typing" invisible="not twilio_rcs_service_id"/>
+                                    <div colspan="2" class="text-muted">
+                                        Refresh the RCS agent and SMS or MMS senders first. Operators choose RCS
+                                        for each message. Twilio handles fallback using the same request.
+                                    </div>
+                                </group>
                                 <group name="service_admin" string="Management">
                                     <field name="twilio_manage_services"/>
+                                    <field name="twilio_manage_links" invisible="not twilio_manage_services"/>
                                     <div colspan="2" class="text-muted">
                                         Keep this off for read-only access. Publishing inbound routes also requires
                                         verified callbacks and permission to change routing.

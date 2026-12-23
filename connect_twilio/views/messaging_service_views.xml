@@ -75,6 +75,34 @@
                                     <field name="publish_status"/>
                                 </group>
                             </group>
+                            <group string="Link Shortening" invisible="operation != 'links' or not sid">
+                                <group>
+                                    <field name="link_domain_sid" placeholder="DN… or leave empty to find the current domain"/>
+                                    <button name="action_read_links" type="object" string="Read Domain and DNS"
+                                            class="btn-secondary" colspan="2"/>
+                                    <field name="link_checked" invisible="not link_checked"/>
+                                    <field name="link_domain_verified" invisible="not link_domain_verified"/>
+                                    <field name="link_expires" invisible="not link_expires"/>
+                                    <field name="link_enabled" invisible="not link_domain_verified"/>
+                                    <field name="link_report" nolabel="1" colspan="2" invisible="not link_report"/>
+                                </group>
+                                <group>
+                                    <field name="link_action"/>
+                                    <field name="link_fallback" invisible="link_action != 'configure'"
+                                           placeholder="Leave empty to preserve the fallback"/>
+                                    <field name="link_report_clicks" invisible="link_action != 'configure'"/>
+                                    <field name="link_continue" invisible="link_action != 'configure'"/>
+                                    <field name="link_confirm_cert" invisible="link_action not in ['remove', 'upload']"
+                                           placeholder="CW… when replacing or removing a certificate"/>
+                                    <div class="text-muted" colspan="2" invisible="link_action != 'upload'">
+                                        Use the server secret for this account and domain. Never paste a private key here.
+                                    </div>
+                                    <div class="alert alert-warning" role="alert" colspan="2" invisible="link_action in ['associate', 'detach']">
+                                        Domain changes can affect other services and accounts. Check existing links before publishing.
+                                    </div>
+                                    <field name="link_consent" invisible="link_action in ['associate', 'detach']"/>
+                                </group>
+                            </group>
                             <div class="alert alert-warning" role="alert" invisible="operation != 'delete'">
                                 Remote deletion is permanent. Only an empty service created here is eligible.
                             </div>
@@ -84,9 +112,13 @@
                                 <button name="action_review_service" type="object" string="Review Again"
                                         class="btn-secondary" invisible="not review_revision"/>
                                 <button name="action_apply_service" type="object" string="Apply to Twilio"
-                                        class="btn-primary" invisible="not review_revision or operation == 'delete'"
+                                        class="btn-primary" invisible="not review_revision or operation == 'delete' or (operation == 'links' and link_action == 'remove')"
                                         context="{'twilio_review_revision': review_revision}"
                                         confirm="Apply only the reviewed change to this Twilio service?"/>
+                                <button name="action_apply_service" type="object" string="Remove Certificate"
+                                        class="btn-danger" invisible="not review_revision or operation != 'links' or link_action != 'remove'"
+                                        context="{'twilio_review_revision': review_revision}"
+                                        confirm="Permanently remove this certificate from the shared domain? Existing links may stop working."/>
                                 <button name="action_apply_service" type="object" string="Delete from Twilio"
                                         class="btn-danger" invisible="not review_revision or operation != 'delete'"
                                         context="{'twilio_review_revision': review_revision}"

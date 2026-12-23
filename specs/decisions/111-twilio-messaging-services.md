@@ -44,3 +44,31 @@ There is no background write-back. A missing API permission can block a
 specific confirmation. An administrator can still review the other sender
 types separately. The module does not buy numbers, register brands or
 acquire domains through this workflow.
+
+## Link domains, TLS and events
+
+A domain is owned at the Twilio organization level. The public association
+API is scoped to one service and cannot prove that a certificate is unused
+by other accounts. Keep the DN supplied by the administrator separate
+from the confirmed association. Require a second, explicit management
+switch, refreshed comparison and confirmation for remote domain changes.
+Require matching account Auth Token credentials for APIs which omit the
+account SID. Never automatically replace another domain or remove an
+associated certificate. At send time recheck both the association and a digest of the domain
+configuration that the administrator enabled. A callback change could
+disclose the customer's visit to a different party, while a changed
+fallback could redirect an expired link elsewhere. Require fresh approval
+after either change. Domain onboarding and DNS changes stay with the owner.
+
+Support managed certificates and optional customer-provided PEM via a
+domain-specific process secret. Never put key material in an Odoo record,
+wizard, request from the browser, review text or log. Check for changes
+between review and submission without saving the PEM. A server administrator
+must provision the secret for that exact account and domain first.
+
+Shortening is an explicit choice on supported messages. Store the request
+and first observed preview and click times separately. Accept only signed
+JSON callbacks on `/twilio/webhook/link_event` bound to the exact body,
+account, service and outgoing message. The existing private receipt queue
+handles early and repeated callbacks. It does not retain link targets or
+user agents. A preview is not a click, and neither confirms SMS Feedback.

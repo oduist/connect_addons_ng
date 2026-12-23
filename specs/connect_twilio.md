@@ -1390,3 +1390,105 @@ or a signed callback identifies the sender. Receipt events retain the
 address pair until matched, then discard it. Matching guards the
 account, recipient, service and already confirmed sender. Check the
 same choice again at file submission and manual retry.
+
+### Short links
+
+`models/link_domain.py` extends the Messaging Service. Link domain reads
+check DNS, v2 TLS metadata and per-service configuration. Reviewed writes
+require management switches and domain-level acknowledgement. The
+customer-managed deletion path checks both v1 and v2 certificate identities.
+A supplied PEM is restricted to the matching worker secret. See ADR-111.
+
+`twilio_shorten_urls` sends ShortenUrls only with the verified company
+service and an explicit text link. Verify the service and domain against
+the enabled `link_config_revision` at submission, including the callback,
+fallback, HTTPS and failure policy. Re-reading a changed configuration
+requires enabling it again. Scheduled submissions must precede the known
+certificate expiry. The message holds the requested domain
+SID (admin), first preview and first click. Signed JSON
+`POST /twilio/webhook/link_event` accepts event_type, sms_sid,
+account_sid, messaging_service_sid, from, to and click_time. It validates
+the original body through the same signature path as Voice SDK messages.
+The existing event claim stores a separate status per event type, with
+link_time. Reconciliation checks the account, message, service and both
+addresses without advancing delivery status or confirming Feedback.
+
+### Content representations and approvals
+
+`connect.message_content_template` keeps the existing body and actions.
+`twilio_details` and `twilio_alternatives` are admin-only JSON text and
+`twilio_language_tag` preserves the imported tag. The v1 import keeps
+the richest supported primary representation, including session buttons,
+and the other variants. `models/content_types.py` validates publication
+for 15 schema types. The operator preview exposes a display title without
+providing raw type properties. Separate v1 inventory and legacy lookup,
+plus filtered v2 reads with or without approvals, leave the catalog alone.
+
+Edits detach the original. For an account-bound unsubmitted template the
+previous SID can be used in a reviewed PUT that preserves the full set of
+remote representation names. Duplicates drop the binding, approval
+metadata and proposed bid. A separate opt-in PATCH changes
+the marketing bid on an enrolled account. `models/content_admin.py`
+scopes both operations to the active account and reviewer, locks the row,
+checks the displayed revision within 15 minutes, fetches the resource and
+approval again and compares the response. The two switches are off by
+default. See [ADR-112](decisions/112-twilio-content.md).
+
+### Sender registration, pricing and typing
+
+`models/sender_admin.py` extends `connect.whatsapp_sender`. Use the
+authenticated account for the Channels API, check the WABA and existing
+numbers, then verify the XE and channel address. Profile changes have their
+own reviewed request and leave routes untouched. Only an owned XE can
+be deleted after rechecking dependent records and remote service membership.
+The protected ownership marker is independent of import. An XE snapshot
+on new messages (`twilio_wa_registration`) scopes sessions, replies,
+retries and identity matching. Compare the latest calling decision's
+`sender_sid` with the current registration. A removed sender or a mismatch
+does not authorize a call. Preserve unbound historical data as-is. The
+`twilio_sender_verification` OWL control passes a code to
+`action_twilio_verify_sender` in the RPC body. The temporary value never
+enters the form record. Verification keeps only the provider status.
+
+`models/channel_tools.py` extends settings with two sender switches, a
+disabled-by-default WhatsApp typing version and a read-only estimate
+lookup. Keep the requested country, window and response currency separate.
+A new `twilio_verified_arrival` flag distinguishes signed live messages
+from recovery and older history. `action_twilio_typing` checks provider,
+active account, document write access, age, original sender and signature
+configuration. Lock and throttle per message, require success, never fall
+back to another version. No change to message delivery status. See
+[ADR-113](decisions/113-twilio-senders.md).
+
+### RCS delivery
+
+See [ADR-114](decisions/114-twilio-rcs.md). `models/rcs_route.py` checks
+the active company, account, region, local sender pool and live memberships.
+`twilio_rcs_service_id`, `twilio_rcs_fallback_id` and `twilio_rcs_typing`
+are company-dependent administrator settings. A route fingerprint pins
+the selection for the wizard and manual retry. Recheck deferred uploads
+after commit. `models/rcs_content.py` checks `twilio_for_rcs`, the document
+model, a published Content SID, language, variants and exact variables.
+The composer stores JSON for its separate variable inputs. Its preview
+is never sent as Body alongside ContentSid.
+
+A single `connect.message.send(..., twilio_rcs=True)` results in one
+CreateMessage attempt. Omit From, use bare E.164 To and pass
+MessagingServiceSid and optional FallbackFrom. Preserve `message_type`
+and sender policy for the requested route. `models/rcs.py` records the
+actual sender and `twilio_delivery_channel` separately. Trusted REST data
+or a signed callback may replace an early RCS agent with a fallback sender.
+Keep the same SID and the same chatter entry. No second fallback POST.
+A missing sender is pending. A media fallback can remain ambiguous until
+a fetch confirms the count. Show the requested and reported channels
+separately, with optional service and channel columns in the message list.
+Protect the original agent list and revision
+as admin fields. Do not match an unconfirmed RCS send by similarity.
+
+For received RCS messages, require a trusted message, a unique agent and
+the active service in its company. Store the customer as E.164 and the
+RCS agent with its channel prefix. Restrict typing to signed live arrivals.
+Ignore unknown routes for automatic contact creation. Use an RCS selection
+on the existing mail message and notification fields and a distinct RCS
+reply action. Only retain bounded button text, category and an admin-only
+postback value for verified live messages. See `tests/test_rcs.py`.

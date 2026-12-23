@@ -36,6 +36,12 @@ class MessageAccess(models.Model):
         if not self.env.su and not self.env.user.has_group(ADMIN) and any(
                 rec.account_sid or rec.messaging_service_sid or rec.twilio_company_id or rec.twilio_unmatched
                 or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
+                or rec.twilio_shorten_urls or rec.twilio_link_previewed or rec.twilio_link_clicked
+                or rec.twilio_verified_arrival or rec.twilio_typing_at or rec.twilio_wa_registration
+                or rec.twilio_delivery_channel or rec.twilio_rcs_fallback or rec.twilio_rcs_route
+                or rec.twilio_rcs_senders or rec.twilio_rcs_observed or rec.twilio_rcs_media or rec.twilio_rcs_content
+                or rec.twilio_rcs_alternatives or rec.twilio_button_text or rec.twilio_button_type
+                or rec.twilio_button_payload
                 for rec in records.sudo()):
             raise AccessError('Twilio receipts can only be created by the provider.')
         return records
@@ -128,6 +134,7 @@ class MessageAccess(models.Model):
             ('account_sid', '=', values['account_sid']), ('message_type', '=', 'WhatsApp'),
             ('direction', '=', 'incoming'), ('to_number', '=', values['to_number']),
             ('twilio_identity_verified', '=', True),
+            ('twilio_wa_registration', '=', values['twilio_wa_registration']),
             '|', '|', ('twilio_external_user_id', 'in', sorted(ids)),
             ('twilio_parent_external_user_id', 'in', sorted(ids)), ('from_number', 'in', sorted(ids)),
         ]
