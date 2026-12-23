@@ -799,6 +799,10 @@ Connect > Twilio (seq 50)
 
 ### Phone Widget (Twilio Voice SDK)
 
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
 | Path | Description |
 |------|-------------|
 | `components/phone/phone/` | The panel itself: screen switching, Twilio Device wiring, call state |

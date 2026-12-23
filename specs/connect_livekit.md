@@ -207,6 +207,10 @@ records successful deliveries only for HTTP 2xx responses.
 
 ## Frontend (connect_livekit/static/)
 
+The idle phone header renders the shared `ConnectBrand` button. Opening
+Documentation from the product card hides the panel. Call screens omit
+the button.
+
 Vendored pinned `livekit-client` UMD build in `static/lib/` (sources in
 `static/src/`). Web phone: Twilio
 main.js layout (service + systray + main_components gated by
