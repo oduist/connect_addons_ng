@@ -321,6 +321,17 @@ class ConnectMessage(models.Model):
         message = mail.connect_message
         if not message or message.res_model != mail.model or message.res_id != mail.res_id:
             raise ValidationError('Open the original incoming Twilio message to reply.')
+        if message.account_sid and message.message_type in ('sms', 'mms'):
+            numbers = mail.get_message_numbers(mail.id)
+            return {
+                'type': 'ir.actions.act_window', 'name': 'Reply via SMS',
+                'res_model': 'sms.composer', 'view_mode': 'form', 'target': 'new',
+                'context': {'default_res_model': message.res_model, 'default_res_id': message.res_id,
+                            'default_composition_mode': 'comment',
+                            'default_recipient_single_number_itf': numbers['from_number'],
+                            'default_outgoing_callerid': numbers['to_number'],
+                            'default_twilio_sms_expected': self.env['sms.composer']._sms_route_revision()},
+            }
         if message.message_type == 'RCS':
             return message.action_twilio_rcs_reply()
         return message.action_twilio_reply()

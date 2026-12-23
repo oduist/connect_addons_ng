@@ -203,7 +203,7 @@ class TestMessagingRegions(ServiceCommon):
         base = type(self.settings)
         with patch.object(base, '_get_originate_provider', return_value='twilio'), \
                 patch.object(base, 'originate_call') as originate:
-            self.assertEqual(panel._twilio_shortcuts(), {'sms': True, 'rich_messages': False,
+            self.assertEqual(panel._twilio_shortcuts(), {'sms': True, 'sms_reply': True, 'rich_messages': False,
                                                         'whatsapp_call': False})
             with self.assertRaises(ValidationError):
                 panel.originate_twilio_whatsapp(CUSTOMER)
@@ -257,6 +257,13 @@ class TestMessagingRegions(ServiceCommon):
             note = mail.search([('connect_message', '=', msg.id)])
             self.assertEqual(len(note), 1)
             self.assertEqual(mail.get_message_numbers(note.id), {'from_number': CUSTOMER, 'to_number': False})
+            action = ledger.action_twilio_chatter_reply(note.id)
+            ctx = action['context']
+            self.assertEqual(action['res_model'], 'sms.composer')
+            self.assertEqual(ctx['default_res_id'], partner.id)
+            self.assertEqual(ctx['default_recipient_single_number_itf'], CUSTOMER)
+            self.assertFalse(ctx['default_outgoing_callerid'])
+            self.assertTrue(ctx['default_twilio_sms_expected'])
         self.settings.twilio_region = 'us1'
         with self.assertRaisesRegex(ValidationError, 'region'):
             mail.get_message_numbers(note.id)

@@ -22,7 +22,7 @@ class TwilioShortcuts(models.Model):
 
     @api.model
     def _twilio_shortcuts(self):
-        flags = {'rich_messages': False, 'whatsapp_call': False, 'sms': False}
+        flags = {'rich_messages': False, 'whatsapp_call': False, 'sms': False, 'sms_reply': False}
         if not (self.env.user.has_group('connect.group_user') or self.env.user.has_group('connect.group_admin')):
             return flags
         selected = region(self.env)
@@ -32,6 +32,7 @@ class TwilioShortcuts(models.Model):
             provider = False
         # The standard SMS composer also handles other installed providers.
         flags['sms'] = bool(provider and (provider != 'twilio' or selected != 'au1'))
+        flags['sms_reply'] = provider == 'twilio' and selected != 'au1'
         if selected == 'us1':
             flags['rich_messages'] = provider == 'twilio'
             try:

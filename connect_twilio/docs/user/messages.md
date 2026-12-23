@@ -13,7 +13,9 @@ If you changed regions, return to the original region for remote actions.
 For an older SMS without a region, use **Refresh from Twilio** to verify it in IE1
 before retrying a failed send. Local files keep their normal access rules.
 
-**SMS Reply** in the discussion addresses the customer on either side of
+Hover over the message in the discussion to open **SMS Reply**, **WhatsApp
+Reply** or **Reply via RCS**. The action opens a draft for review.
+**SMS Reply** addresses the customer on either side of
 the exchange. With an automatic pool, the service chooses the sender again.
 Reopen an SMS draft if the company, region or sending service has changed.
 Reload the web client after a provider change to refresh the phone shortcuts.

@@ -1392,12 +1392,15 @@ by a successful checked refresh. Signed delivery callbacks may still
 reconcile the original account and SID. Incompatible inbound messages are
 administrator-only and do not update a document, caller identity or grant.
 Changing region keeps access to authorized local files. The session exposes
-three shortcut flags via `ir.http`. `originate_twilio_whatsapp` rechecks
+shortcut flags via `ir.http`. `originate_twilio_whatsapp` rechecks
 the Twilio voice provider and US1 on the server. `sms.composer` verifies
 the company, region, account, service and sender policy against a revision
 of its initial route. `mail.message.get_message_numbers` checks Twilio
 receipt and document access and selects the customer for both directions.
 For a service-selected sender, the reply omits a prefilled caller ID.
+The message action adapter supports Odoo 18 `onClick` and Odoo 19
+`onSelected` for SMS, WhatsApp and RCS. All three actions open a composer
+through `connect.message.action_twilio_chatter_reply`.
 
 ## Messaging Services (ADR-111)
 
