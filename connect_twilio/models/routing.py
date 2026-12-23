@@ -6,8 +6,9 @@ from odoo import fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import ADMIN, check_review, review_values
+from .sms_region import KINDS as SMS_REGIONS, REGIONS, SmsRegion
 from .twilio_api import (
-    JsonPayload, account_sid, callback_url, messaging_client, request, require_admin,
+    JsonPayload, account_sid, callback_url, message_fallback, messaging_client, request, require_admin,
     revision, sms_client, valid_sid, verified_callbacks,
 )
 from .whatsapp import is_phone
@@ -16,6 +17,8 @@ ROUTES = [
     ('voice', 'Phone number · voice callbacks'),
     ('sms', 'Phone number · SMS callbacks'),
     ('number_region', 'Phone number · inbound voice region'),
+    ('sms_number_region', 'Phone number · SMS processing region'),
+    ('sms_short_region', 'Short code · SMS processing region'),
     ('sender', 'WhatsApp · messaging callbacks'),
     ('application', 'WhatsApp · voice application'),
     ('domain', 'SIP domain · voice callbacks'),
@@ -41,7 +44,8 @@ class RouteChange:
         self.env = settings.env
         self.account = account_sid(self.env)
         self.kind = settings.twilio_route_kind
-        self.fallback = settings.get_param('api_fallback_url')
+        self.fallback = (message_fallback(self.env) if self.kind == 'sms'
+                         else settings.get_param('api_fallback_url'))
         self.wanted = {}
         self.current = {}
         self.target = None
@@ -108,6 +112,10 @@ class RouteChange:
             if self.fallback:
                 self.wanted.update(sms_fallback_url=callback_url(self.env, 'message', base=self.fallback),
                                    sms_fallback_method='POST')
+            elif row.sms_fallback_url:
+                raise ValidationError('Review the existing SMS fallback at %s. Configure the Twilio messaging '
+                                      'fallback or remove the old one in Twilio before publishing.'
+                                      % shown('sms_fallback_url', row.sms_fallback_url))
             self.current = {key: getattr(row, key, None) for key in self.wanted}
         else:
             if row.trunk_sid or row.voice_application_sid or not capabilities.get('voice'):
@@ -212,6 +220,11 @@ class RoutingSettings(models.Model):
     twilio_route_number = fields.Many2one('connect.twilio.number', 'Phone number', groups=ADMIN)
     twilio_route_sender = fields.Many2one('connect.whatsapp_sender', 'WhatsApp sender', groups=ADMIN)
     twilio_route_domain = fields.Many2one('connect.twilio.domain', 'SIP domain', groups=ADMIN)
+    twilio_route_short_sid = fields.Char('Short code SID', groups=ADMIN, copy=False)
+    twilio_route_short_country = fields.Many2one('res.country', 'Short code country', groups=ADMIN, copy=False)
+    twilio_route_sms_target = fields.Selection(REGIONS, string='Target SMS region', groups=ADMIN, copy=False)
+    twilio_route_sms_step = fields.Selection([('webhook', 'Prepare target webhook'), ('region', 'Move SMS traffic')],
+                                              string='SMS change', groups=ADMIN, default='webhook', copy=False)
     twilio_route_checked = fields.Datetime('Route checked at', groups=ADMIN, readonly=True)
     twilio_route_reviewer = fields.Many2one('res.users', 'Route reviewed by', groups=ADMIN, readonly=True)
     twilio_route_revision = fields.Char(groups=ADMIN, readonly=True)
@@ -221,14 +234,19 @@ class RoutingSettings(models.Model):
         if set(vals).intersection({'twilio_route_' + key for key in ('preview', 'revision', 'checked', 'reviewer')}):
             raise AccessError('Use Compare route to refresh the routing review.')
         if {'twilio_route_kind', 'twilio_route_number', 'twilio_route_sender', 'twilio_route_domain',
-                'account_sid', 'twilio_region', 'twilio_edge'}.intersection(vals):
+                'twilio_route_short_sid', 'twilio_route_short_country', 'twilio_route_sms_target',
+                'twilio_route_sms_step', 'twilio_message_fallback_url', 'twilio_sms_ie_key', 'twilio_sms_ie_secret', 'display_twilio_sms_ie_secret',
+                'account_sid', 'auth_token', 'display_auth_token', 'twilio_region', 'twilio_edge'}.intersection(vals):
             vals = dict(vals, **review_values(self, 'twilio_route', False, False))
         return super().write(vals)
+
+    def _twilio_route_change(self):
+        return SmsRegion(self) if self.twilio_route_kind in SMS_REGIONS else RouteChange(self)
 
     def action_twilio_compare_route(self):
         self.ensure_one()
         require_admin(self)
-        digest, report = RouteChange(self).compare()
+        digest, report = self._twilio_route_change().compare()
         super().write(review_values(self, 'twilio_route', digest, report))
         return True
 
@@ -237,7 +255,7 @@ class RoutingSettings(models.Model):
         if not self.twilio_allow_routing:
             raise UserError('Enable routing changes before publishing.')
         verified_callbacks(self.env)
-        change = RouteChange(self)
+        change = self._twilio_route_change()
         digest, report = change.compare()
         if not digest or digest != self.twilio_route_revision:
             raise UserError('The selected route changed. Compare again before publishing.')

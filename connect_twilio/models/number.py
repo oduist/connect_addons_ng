@@ -5,6 +5,8 @@ from odoo import fields, models, api
 
 from odoo.addons.connect.models.settings import debug
 
+from .twilio_api import message_fallback
+
 
 class Number(models.Model):
     _name = 'connect.twilio.number'
@@ -50,6 +52,7 @@ class Number(models.Model):
         fallback_url = self.env['connect.settings'].get_param(
             'api_fallback_url'
         )
+        sms_backup = message_fallback(self.env)
         edge = self.env['connect.settings'].get_param('twilio_edge')
         for rec in self:
             rec.voice_status_url = urljoin(
@@ -68,9 +71,9 @@ class Number(models.Model):
                     'twilio/webhook/message#e={}'.format(edge),
                 )
                 rec.message_fallback_url = urljoin(
-                    fallback_url,
+                    sms_backup.rstrip('/') + '/',
                     'twilio/webhook/message#e={}'.format(edge),
-                ) if fallback_url else ''
+                ) if sms_backup else ''
             else:
                 rec.message_url = ''
                 rec.message_fallback_url = ''
@@ -115,7 +118,7 @@ class Number(models.Model):
 
     @api.model
     def route_call(self, request, params={}):
-        debug(self, 'Route Twilio number call %s' % request.get('CallSid'))
+        debug(self, 'Routing Twilio number call')
         self.env['connect.call'].on_call_status(request)
         number = self.sudo().search(
             [('phone_number', '=', request['Called']),

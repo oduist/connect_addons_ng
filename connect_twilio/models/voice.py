@@ -427,9 +427,7 @@ class Settings(models.Model):
     _inherit = 'connect.settings'
 
     def action_twilio_recover_call(self):
-        self.ensure_one()
-        self.check_access('write')
-        sid = (self.twilio_recover_sid or '').strip()
+        sid = self._twilio_recovery_sid('twilio_recover_sid')
         root = self.env['connect.channel'].sudo()._twilio_recover(self.get_client(), sid)
         if not root.call:
             raise UserError('No matching Twilio call was found.')

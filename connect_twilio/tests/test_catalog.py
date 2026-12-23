@@ -115,6 +115,8 @@ class CatalogHTTP:
             return response(self.mapping)
         if path == PREFIX + '/SIP/CredentialLists.json':
             return response(self.mapping, 201)
+        if path.endswith('/IpAccessControlListMappings.json'):
+            return response({'contents': []})
         if path.endswith('/CredentialListMappings.json'):
             item = dict(self.mapping, sid=self.invite_list) if '/Calls/' in path else self.mapping
             return response(item, 201) if method == 'POST' else response({'credential_list_mappings': [item]})
@@ -474,6 +476,23 @@ class TestCatalog(TwilioTestCommon):
         self.assertEqual(self.api.changes[1][2], {
             'SmsUrl': 'https://site.example.org/twilio/webhook/message#e=ashburn', 'SmsMethod': 'POST'})
 
+    def test_number_sms_fallback_does_not_change_voice(self):
+        number = self._select_number()
+        self.settings.write({'twilio_route_kind': 'sms', 'twilio_allow_routing': True, 'api_fallback_url': False,
+                             'twilio_message_fallback_url': False})
+        self.api.number['sms_fallback_url'] = 'https://third.example.org/hidden'
+        with self.assertRaisesRegex(ValidationError, 'third.example.org') as caught:
+            self.settings.action_twilio_compare_route()
+        self.assertNotIn('hidden', str(caught.exception))
+        self.settings.twilio_message_fallback_url = 'https://backup.example.org/odoo'
+        self.settings.action_twilio_compare_route()
+        self._apply_route()
+        self.assertEqual(self.api.changes[-1][2]['SmsFallbackUrl'],
+                         'https://backup.example.org/odoo/twilio/webhook/message#e=ashburn')
+        self.assertEqual(self.api.changes[-1][2]['SmsFallbackMethod'], 'POST')
+        self.assertEqual(number.message_fallback_url, self.api.changes[-1][2]['SmsFallbackUrl'])
+        self.assertFalse(number.voice_fallback_url)
+
     def test_number_with_an_existing_route_or_owner(self):
         number = self._select_number(is_ignored=True)
         with self.assertRaises(ValidationError):
@@ -551,11 +570,13 @@ class TestCatalog(TwilioTestCommon):
             domain.subdomain = 'renamed'
         self.assertFalse(self.api.changes)
         self.settings.write({'twilio_route_kind': 'domain', 'twilio_route_domain': domain.id,
-                             'twilio_allow_routing': True})
+                             'api_fallback_url': 'https://alternate.example.org/', 'twilio_allow_routing': True})
         self.settings.action_twilio_compare_route()
         self._apply_route()
         self.assertEqual(set(self.api.changes[0][2]), {
-            'VoiceUrl', 'VoiceMethod', 'VoiceStatusCallbackUrl', 'VoiceStatusCallbackMethod'})
+            'VoiceUrl', 'VoiceMethod', 'VoiceStatusCallbackUrl', 'VoiceStatusCallbackMethod',
+            'VoiceFallbackMethod', 'VoiceFallbackUrl'})
+        self.assertIn('alternate.example.org', self.api.changes[0][2]['VoiceFallbackUrl'])
         self.settings.twilio_route_kind = 'domain_region'
         self.settings.action_twilio_compare_route()
         self._apply_route()
@@ -566,8 +587,11 @@ class TestCatalog(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             domain.action_twilio_create_domain()
         self.assertFalse(self.api.calls)
-        self.settings.twilio_allow_routing = True
+        self.settings.write({'twilio_allow_routing': True, 'api_fallback_url': 'https://alternate.example.org/'})
         domain.action_twilio_create_domain()
+        body = next(data for _, path, data in self.api.changes if path.endswith('/Domains.json'))
+        self.assertIn('alternate.example.org', body['VoiceFallbackUrl'])
+        self.assertEqual(body['VoiceFallbackMethod'], 'POST')
         self.assertEqual(domain.sid, DOMAIN)
         self.assertTrue(domain.twilio_provisioned)
         self.assertEqual(len(self.api.changes), 4)
@@ -722,7 +746,45 @@ class TestTwilioTransport(TwilioTestCommon):
                         'https://foo@api.twilio.com/', 'https://localhost/', 'https://api.twilio.com/x#bad'):
                 with self.assertRaises(ValidationError):
                     client.request('GET', url)
+            with self.assertRaises(ValidationError):
+                client.request('POST', 'https://pricing.twilio.com/v2/Voice/Countries')
+            with self.assertRaises(ValidationError):
+                client.request('GET', 'https://pricing.dublin.ie1.twilio.com/v2/Voice/Countries')
+            for host in ('lookups', 'numbers'):
+                with self.assertRaises(ValidationError):
+                    client.request('POST', 'https://%s.twilio.com/v2/PhoneNumbers' % host)
+                with self.assertRaises(ValidationError):
+                    client.request('GET', 'https://%s.evil.twilio.com/' % host)
+            for url in ('https://events.twilio.com/v2/Sinks', 'https://events.example.org/v1/Sinks',
+                        'https://events.x.twilio.com/v1/Sinks', 'https://events.twilio.com/'):
+                with self.assertRaises(ValidationError):
+                    client.request('POST', url)
+            bulk = 'https://bulkexports.twilio.com/v1/Exports/'
+            for method, suffix in [('GET', 'Video/Days'), ('GET', 'Calls/Days/something'),
+                                   ('DELETE', 'Calls'), ('POST', 'Calls/Days'), ('POST', 'Jobs/JS' + 'a' * 32),
+                                   ('POST', 'Messages/Configuration?x=1'), ('DELETE', 'Messages/Jobs')]:
+                with self.assertRaises(ValidationError):
+                    client.request(method, bulk + suffix)
+            port = 'https://numbers.twilio.com/v1/Porting/PortIn'
+            parent = port + '/KW' + '1' * 32
+            child = parent + '/PhoneNumber/PU' + '2' * 32
+            for method, url in [('POST', parent), ('POST', port + '?bad=1'), ('DELETE', port),
+                                ('DELETE', parent + '/Other'), ('DELETE', child + '?bad=1'),
+                                ('POST', port.replace('numbers', 'lookups'))]:
+                with self.assertRaises(ValidationError):
+                    client.request(method, url)
             send.assert_not_called()
-            for url in ('https://api.dublin.ie1.twilio.com/', 'https://content.twilio.com/v1/Content'):
+            for method, suffix in [('GET', 'Calls'), ('GET', 'Messages/Days/2026-01-03'),
+                                   ('GET', 'Participants/Days'), ('GET', 'Jobs/JS' + 'a' * 32),
+                                   ('POST', 'Conferences/Configuration'), ('POST', 'Messages/Jobs'),
+                                   ('DELETE', 'Jobs/JS' + 'a' * 32)]:
+                client.request(method, bulk + suffix, allow_redirects=True)
+                self.assertIs(send.call_args.kwargs['allow_redirects'], False)
+            for method, url in [('POST', port), ('DELETE', parent), ('DELETE', child)]:
+                client.request(method, url, allow_redirects=True)
+                self.assertIs(send.call_args.kwargs['allow_redirects'], False)
+            for url in ('https://lookups.twilio.com/v2/PhoneNumbers/', 'https://numbers.twilio.com/v2/RegulatoryCompliance/',
+                        'https://api.dublin.ie1.twilio.com/', 'https://content.twilio.com/v1/Content',
+                        'https://events.twilio.com/v1/Sinks', 'https://pricing.twilio.com/v2/Voice/Countries'):
                 client.request('GET', url, allow_redirects=True)
                 self.assertIs(send.call_args.kwargs['allow_redirects'], False)

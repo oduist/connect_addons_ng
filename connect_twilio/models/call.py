@@ -1,16 +1,11 @@
 # -*- coding: utf-8 -*-
-import logging
 import re
-from datetime import timedelta
 
-from odoo import fields, models, api
+from odoo import api, models
 
 from twilio.twiml.voice_response import VoiceResponse
 
 from odoo.addons.connect.models.settings import debug
-from odoo.addons.connect.models.call import CALL_END_STATUSES
-
-logger = logging.getLogger(__name__)
 
 IGNORE_ERROR_CODES = ['32009']
 
@@ -20,29 +15,10 @@ class Call(models.Model):
 
     @api.model
     def on_call_action(self, params):
-        debug(self, 'On call action: %s' % params)
+        debug(self, 'Received Twilio call action')
         response = VoiceResponse()
         response.hangup()
         return response.to_xml()
-
-    call_sid = fields.Char(
-        string='Twilio Call SID', readonly=True,
-        help='Twilio CallSid for fetching price information'
-    )
-    price = fields.Float(
-        string='Call Price', readonly=True, digits=(10, 3)
-    )
-    price_unit = fields.Char(
-        string='Price Unit', readonly=True,
-        help='The currency unit for call price (e.g., USD)'
-    )
-    price_currency = fields.Char(
-        string='Price Currency', readonly=True, default='USD'
-    )
-    is_price_fetched = fields.Boolean(
-        string='Price Fetched', default=False, readonly=True,
-        help='Indicates if call price has been fetched from Twilio API'
-    )
 
     @api.model
     def on_call_status(self, params):
@@ -77,13 +53,6 @@ class Call(models.Model):
                 and (params.get('To') or '').startswith('sip:')):
             channel.connect_notify()
 
-        # Twilio-specific: Price fetching on call end
-        if params.get('CallStatus') in CALL_END_STATUSES:
-            if self.env['connect.settings'].sudo().get_param(
-                'fetch_call_prices'
-            ):
-                self.save_call_price(channel.call, params)
-
         # Twilio-specific: Error notification to caller
         if error_data and channel.call:
             user = channel.caller_user or channel.call.caller_user
@@ -111,125 +80,3 @@ class Call(models.Model):
     @api.model
     def on_vm_recording_status(self, params):
         return self.env['connect.recording']._twilio_completion(params, voicemail=True)
-
-    def save_call_price(self, call, params):
-        """Mark call as needing price fetch (will be processed by cron job)"""
-        try:
-            call_sid = params.get('CallSid')
-            if not call_sid:
-                debug(
-                    self,
-                    'No CallSid in webhook params, cannot store for price fetching',
-                )
-                return
-            call.write(
-                {
-                    'call_sid': call_sid,
-                    'is_price_fetched': False,
-                }
-            )
-            debug(
-                self,
-                'Marked call {} (CallSid: {}) for price fetching by cron job'.format(
-                    call.id, call_sid
-                ),
-            )
-        except Exception as e:
-            logger.error('Error in save_call_price: %s', e)
-
-    def _fetch_call_price_from_api(self, call, call_sid):
-        """Fetch call price from Twilio REST API"""
-        try:
-            client = self.env['connect.settings'].get_client()
-            twilio_call = client.calls(call_sid).fetch()
-            debug(
-                self,
-                'Fetched call data: price={}, price_unit={}'.format(
-                    twilio_call.price, twilio_call.price_unit
-                ),
-            )
-            if twilio_call.price is not None and twilio_call.price != '':
-                try:
-                    price_value = round(abs(float(twilio_call.price)), 3)
-                    price_unit = twilio_call.price_unit or 'USD'
-                    call.write(
-                        {
-                            'price': price_value,
-                            'price_unit': price_unit,
-                            'price_currency': price_unit,
-                        }
-                    )
-                    debug(
-                        self,
-                        'Saved call price: ${:.3f} {} for call {}'.format(
-                            price_value, price_unit, call.id
-                        ),
-                    )
-                    return True
-                except ValueError as e:
-                    logger.error(
-                        'Error converting call price %s to float: %s',
-                        twilio_call.price,
-                        e,
-                    )
-            else:
-                debug(
-                    self,
-                    'Call price not yet available for {}, will be available later'.format(
-                        call_sid
-                    ),
-                )
-        except Exception as e:
-            logger.error(
-                'Error fetching call price from API for %s: %s', call_sid, e
-            )
-        return False
-
-    @api.model
-    def fetch_call_prices_batch(self):
-        """Cron job method to fetch prices for calls that don't have them yet"""
-        if not self.env['connect.settings'].sudo().get_param(
-            'fetch_call_prices'
-        ):
-            debug(self, 'Call price fetching is disabled in settings')
-            return
-        # Find calls that need price fetching
-        calls_to_fetch = self.search(
-            [
-                ('is_price_fetched', '=', False),
-                ('call_sid', '!=', False),
-                ('status', 'in', CALL_END_STATUSES),
-                (
-                    'create_date',
-                    '>=',
-                    fields.Datetime.now() - timedelta(days=30),
-                ),
-            ]
-        )
-        debug(
-            self,
-            'Found {} calls needing price fetch'.format(len(calls_to_fetch)),
-        )
-        for call in calls_to_fetch:
-            try:
-                success = self._fetch_call_price_from_api(call, call.call_sid)
-                if success:
-                    call.write({'is_price_fetched': True})
-                    debug(
-                        self,
-                        'Successfully fetched price for call {}'.format(
-                            call.id
-                        ),
-                    )
-                else:
-                    debug(
-                        self,
-                        'Price not yet available for call {}, will retry next time'.format(
-                            call.id
-                        ),
-                    )
-            except Exception as e:
-                logger.error(
-                    'Error fetching price for call %s: %s', call.id, e
-                )
-        debug(self, 'Batch price fetch completed')

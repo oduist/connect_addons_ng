@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import re
 from datetime import timezone
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from odoo import SUPERUSER_ID, api, fields, models, release
@@ -69,8 +70,8 @@ class Recording(models.Model):
             raise UserError('The Twilio recording is not ready.')
         return row
 
-    @api.model
-    def prepare_data(self, rec):
+    @api.private
+    def prepare_data(self, rec, *, approve=False):
         if rec.account_sid != account_sid(self.env):
             raise UserError('The recording belongs to another account.')
         if rec.conference_sid:
@@ -78,7 +79,9 @@ class Recording(models.Model):
                 ('account_sid', '=', rec.account_sid), ('sid', '=', rec.conference_sid)], limit=2)
             if len(rooms) != 1:
                 raise UserError('The conference is not linked to this account.')
-            return rooms._recording_data(rec)
+            data = rooms._recording_data(rec)
+            data.update(self._twilio_audio_values(rec, approve=approve))
+            return data
         channel = self._twilio_recording_channel(rec.account_sid, rec.call_sid)
         call = channel.call
         called_user = channel.called_user or channel.search([
@@ -91,7 +94,7 @@ class Recording(models.Model):
             'twilio_account_sid': rec.account_sid, 'sid': rec.sid, 'call_sid': rec.call_sid,
             'call': call.id, 'channel': channel.id, 'partner': call.partner.id,
             'called_user': called_user.id, 'caller_number': call.caller, 'called_number': call.called,
-            'media_url': recording_location(self.env, rec.media_url), 'duration': int(rec.duration or 0),
+            **self._twilio_audio_values(rec, approve=approve), 'duration': int(rec.duration or 0),
             'price': rec.price, 'price_unit': rec.price_unit, 'status': rec.status,
             'source': rec.source, 'start_time': started,
         }
@@ -112,9 +115,9 @@ class Recording(models.Model):
             if (rec.twilio_account_sid and rec.twilio_account_sid != account
                     or rec.channel.twilio_account_sid and rec.channel.twilio_account_sid != account):
                 raise UserError('Switch back to the original Twilio account to synchronize this recording.')
-            data = self.prepare_data(self._twilio_fetch_audio(account, rec.sid))
-            rec._twilio_check_binding(account, self.env['connect.channel'].browse(data['channel']))
-            rec.write(data)
+            if rec.twilio_audio_deleted:
+                raise UserError('This recording was removed from Twilio.')
+            rec._twilio_save_audio(rec.prepare_data(rec._twilio_fetch_audio(account, rec.sid)))
         return True
 
     @api.model
@@ -124,8 +127,9 @@ class Recording(models.Model):
         self = self.sudo()
         account = account_sid(self.env)
         sid = params.get('RecordingSid')
+        status = params.get('RecordingStatus')
         if (params.get('AccountSid') != account or not valid_sid(sid, 'RE')
-                or params.get('RecordingStatus') != 'completed' or not valid_sid(params.get('CallSid'), 'CA')):
+                or status not in ('completed', 'absent', 'failed') or not valid_sid(params.get('CallSid'), 'CA')):
             return False
         channel = self._twilio_recording_channel(account, params['CallSid'])
         old = self.search([('sid', '=', sid)], limit=2)
@@ -134,28 +138,35 @@ class Recording(models.Model):
         if old:
             linked = old.channel if old.channel and old.channel.sid in self._twilio_audio_legs(channel) else channel
             old._twilio_check_binding(account, linked)
-            if old.media_url and not voicemail:
+            if (old.twilio_audio_deleted or status != 'completed'
+                    or old.status == 'completed' and (old.media_url or old.twilio_audio_state)):
                 return True
-        row = self._twilio_fetch_audio(account, sid, channel)
-        data = self.prepare_data(row)
-        if old:
-            old._twilio_check_binding(account, self.env['connect.channel'].browse(data['channel']))
-        if not data['media_url']:
-            raise UserError('The Twilio recording has no audio location yet.')
-        if voicemail:
-            if row.source != 'RecordVerb':
+        if status != 'completed':
+            # There is no media to fetch. Never accept negative evidence
+            # from an unsigned deployment or overwrite an existing file.
+            if not self.env['connect.settings'].get_param('twilio_verify_requests'):
                 return False
-            if channel.call.voicemail_url != data['media_url']:
-                channel.call.write({'voicemail_url': data['media_url'], 'voicemail_duration': data['duration']})
-        elif old:
-            old.write(data)
+            row = SimpleNamespace(account_sid=account, sid=sid, call_sid=channel.sid, conference_sid=None,
+                                  source='RecordVerb' if voicemail else None, status=status,
+                                  error_code=params.get('ErrorCode'), duration=None, start_time=None,
+                                  price=None, price_unit=None, media_url=None)
         else:
-            try:
-                with self.env.cr.savepoint():
-                    self.create(data)
-            except UniqueViolation as exc:
-                if exc.diag.constraint_name != 'connect_recording_twilio_audio':
-                    raise
+            row = self._twilio_fetch_audio(account, sid, channel)
+            if voicemail and row.source != 'RecordVerb':
+                return False
+            if not row.media_url and not row.encryption_details:
+                raise UserError('The Twilio recording has no audio location yet.')
+        data = old.prepare_data(row)
+        data['twilio_voicemail'] = voicemail
+        if (params.get('RecordingTrack') in ('inbound', 'outbound', 'both')
+                and self.env['connect.settings'].get_param('twilio_verify_requests')):
+            data['twilio_audio_track'] = params['RecordingTrack']
+        try:
+            with self.env.cr.savepoint():
+                old._twilio_save_audio(data)
+        except UniqueViolation as exc:
+            if old or exc.diag.constraint_name != 'connect_recording_twilio_audio':
+                raise
         return True
 
     @api.model

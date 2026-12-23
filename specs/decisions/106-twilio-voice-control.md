@@ -73,3 +73,28 @@ deliveries without imposing a constraint on other providers or rewriting
 historical rows. Keep legacy rows on their original call. A previously saved
 row and a recording from another account cannot be relinked by a callback.
 Conference callbacks still use their own conference identity (ADR-108).
+
+## Connectivity charges belong to verified legs
+
+The last terminal callback used to choose the one SID priced for the
+entire call. Its order is unrelated to the cost of the other legs.
+Keep the existing opt-in and five-minute job. Queue reads on the channel
+identified by the current account and its own SID. This also covers
+queue and conference legs placed independently by REST. The local
+bridge outcome can be canceled even if Twilio connected the agent.
+Use the remote status when deciding whether that leg incurred a charge.
+
+Keep the signed amount and currency per channel for administrators.
+Operators retain the call-level connectivity cost. Publish a total only
+after all known Twilio legs have settled in one currency. Sum decimal
+amounts before taking the magnitude and rounding the compatibility float.
+Never fill a missing charge with zero, a missing unit with USD or a
+different currency with an implicit conversion. This excludes separate
+charges for features such as recordings, AMD and conferencing.
+
+Use the existing ledger, with no new billing model. Preserve historical
+single-SID totals as legacy information. A pending legacy SID alone is
+insufficient authority to query the API. Require an authenticated leg
+attached to the call. A late new leg makes the total provisional again.
+Bound the job, retry delayed prices with backoff and stop polling deleted
+logs. An administrator can requeue unresolved amounts on a verified call.

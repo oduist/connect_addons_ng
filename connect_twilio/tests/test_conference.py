@@ -1,11 +1,13 @@
 """Stateful Twilio SDK transport and multi-user conference scenarios."""
 
+from datetime import datetime
 from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 from xml.etree import ElementTree
 
 from odoo import SUPERUSER_ID, release
+from odoo.addons.connect.models.call import Call as CoreCall
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from twilio.rest import Client
@@ -177,6 +179,36 @@ class TestConference(TwilioTestCommon):
         self._join(self.room.operator_id)
         self.assertEqual(self.room.state, 'live')
         return self.room.with_user(self.alice.user)
+
+    def test_non_conference_forwards_provider_time_and_error(self):
+        calls = self.env['connect.call']
+        leg = self.env['connect.channel'].create(dict(
+            sid=key('ordinary-'), status='ringing', caller='+12025550144', called='+12025550146'))
+        started = datetime(2025, 1, 25, 23, 59, 57)
+        error = {'error_code': 'test'}
+        with patch.object(CoreCall, 'process_call_event', return_value=42) as handler:
+            self.assertEqual(calls.process_call_event(leg, error, started_at=started), 42)
+            handler.assert_called_once_with(leg, error, started_at=started)
+        # A core predating provider timestamps still accepts the original call.
+        options = {'started_at': started} if 'started_at' in calls._fields else {}
+        call_id = calls.process_call_event(leg, **options)
+        self.assertTrue(call_id)
+        self.assertEqual(leg.call.id, call_id)
+        if options:
+            self.assertEqual(leg.call.started_at, started)
+
+    def test_conference_leg_keeps_original_call_and_time(self):
+        self._live()
+        call = self.room.call_id
+        started = call.started_at if 'started_at' in call._fields else None
+        leg = self.room.operator_id
+        with patch.object(CoreCall, 'process_call_event') as handler:
+            result = self.env['connect.call'].process_call_event(leg, started_at=datetime(2024, 1, 1))
+            handler.assert_not_called()
+        self.assertEqual(result, call.id)
+        self.assertEqual(leg.call, call)
+        if 'started_at' in call._fields:
+            self.assertEqual(call.started_at, started)
 
     def test_incoming_and_duplicate_root(self):
         xml = self._incoming()
@@ -435,6 +467,41 @@ class TestConference(TwilioTestCommon):
         boss.action_leave_supervision()
         self.assertNotIn(supervisor.sid, self.api.members)
         self.assertFalse(self.room.supervisor_id)
+
+    def _activate_carrier(self):
+        from .byoc_http import CarrierHTTP
+        from .test_byoc import activate
+        carrier = CarrierHTTP(self.account)
+        _, _, sid = carrier.seed_trunk()
+        self.settings.set_param('twilio_allow_routing', True)
+        self.settings.set_param('twilio_manage_byoc', True)
+        with patch.object(self.client.http_client, 'request', side_effect=carrier):
+            activate(self.env, sid)
+        return sid
+
+    def test_byoc_click_to_call_uses_dial_number_only(self):
+        sid = self._activate_carrier()
+        self.settings.set_param('twilio_conference_outbound', False)
+        self.settings.with_user(self.alice.user).originate_call('+12025550128')
+        body = self.api.sent[0][2]
+        self.assertNotIn('Byoc', body)
+        self.assertIn('byoc="%s"' % sid, body['Twiml'])
+        self.assertIn('+12025550128</Number>', body['Twiml'])
+        self.assertEqual(self.env['connect.channel'].search_count([('twilio_byoc_sid', '=', sid)]), 1)
+
+    def test_byoc_only_routes_the_external_customer_leg(self):
+        sid = self._activate_carrier()
+        self.settings.set_param('twilio_conference_outbound', True)
+        self.settings.with_user(self.alice.user).originate_call('+12025550128')
+        self.room = self.rooms.search([('account_sid', '=', self.account)], limit=1)
+        self.api.name = self.room.name
+        self.assertNotIn('Byoc', self.api.sent[0][2])
+        self._join(self.room.operator_id)
+        self.assertEqual(self.api.invitations()[0]['Byoc'], sid)
+        call = self.room.call_id.with_user(self.alice.user)
+        self.assertTrue(call.twilio_byoc_requested)
+        with self.assertRaises(AccessError):
+            self.room.customer_id.with_user(self.alice.user).read(['twilio_byoc_sid'])
 
     def test_click_to_call_after_agent_answer(self):
         self.settings.set_param('twilio_conference_outbound', True)

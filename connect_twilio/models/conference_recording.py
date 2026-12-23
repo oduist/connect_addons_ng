@@ -3,7 +3,6 @@
 from odoo import fields, models
 from odoo.exceptions import AccessError, UserError
 
-from .recording import recording_location
 from .conference import ADMIN
 from .twilio_api import reload_form, request, require_admin, valid_sid
 from .voice_history import _utc
@@ -33,9 +32,9 @@ class ConferenceRecording(models.Model):
         if (not self.record or data.get('AccountSid') != self.account_sid or not self._account_matches()
                 or not self.sid or data.get('ConferenceSid') != self.sid or not valid_sid(sid, 'RE')
                 or (self.recording_sid and self.recording_sid != sid)
-                or status not in ('in-progress', 'completed', 'absent')):
+                or status not in ('in-progress', 'completed', 'absent', 'failed')):
             return False
-        if self.recording_status in ('completed', 'deleted', 'absent') or (
+        if self.recording_status in ('completed', 'deleted', 'absent', 'failed') or (
                 self.recording_status == 'paused' and status == 'in-progress'):
             return True
         self.recording_sid = sid
@@ -55,11 +54,10 @@ class ConferenceRecording(models.Model):
 
     def _recording_data(self, row):
         self._check_recording(row)
-        url = recording_location(self.env, row.media_url)
         return {
             'twilio_account_sid': self.account_sid,
             'call': self.call_id.id, 'channel': self.customer_id.id, 'call_sid': self.customer_id.sid,
-            'sid': row.sid, 'status': row.status, 'source': 'Conference', 'media_url': url,
+            'sid': row.sid, 'status': row.status, 'source': 'Conference',
             'duration': int(row.duration or 0), 'partner': self.call_id.partner.id,
             'called_user': self.operator_user.id, 'caller_number': self.call_id.caller,
             'called_number': self.call_id.called, 'start_time': _utc(row.start_time) or self.connected_at,
@@ -71,15 +69,11 @@ class ConferenceRecording(models.Model):
         item = self._check_recording(request('recording media lookup', client.recordings(self.recording_sid).fetch))
         if item.status != 'completed':
             raise UserError('The conference recording is not ready yet.')
-        values = self._recording_data(item)
         recordings = self.env['connect.recording']
         local = recordings.search([('sid', '=', item.sid)], limit=2)
         if local and (len(local) > 1 or local.call != self.call_id):
             raise UserError('This recording is already linked to a different call.')
-        if local:
-            local.write(values)
-        else:
-            local = recordings.create(values)
+        local = local._twilio_save_audio(local.prepare_data(item))
         self.write({'recording_id': local.id, 'recording_status': item.status})
 
     def _recording_resource(self):
@@ -143,7 +137,6 @@ class ConferenceRecording(models.Model):
             raise UserError('Only a confirmed completed recording can be deleted.')
         if not request('conference recording removal', resource.delete):
             raise UserError('Twilio did not confirm recording removal.')
-        if not local._s3_object() and not local.recording_attachment:
-            local.write({'media_url': False, 'status': 'deleted', 'transcription_pending': False})
+        local._twilio_mark_deleted()
         self.write({'recording_deleted_at': fields.Datetime.now(), 'recording_status': 'deleted'})
         return reload_form()
