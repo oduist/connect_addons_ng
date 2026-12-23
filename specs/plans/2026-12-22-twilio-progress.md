@@ -129,6 +129,7 @@ python3 tools/check_twilio_coverage.py --openapi-dir "$OAI" --trace-log /tmp/twi
 | Совместимость проверки записей с другими провайдерами | [#336](https://github.com/oduist/connect_addons_ng/pull/336) |
 | Event Streams и сверка статусов | [#338](https://github.com/oduist/connect_addons_ng/pull/338) |
 | Экспорт журналов звонков и сообщений | [#339](https://github.com/oduist/connect_addons_ng/pull/339) |
+| Исходное время звонка в 19.0 и в серии Twilio | [#340](https://github.com/oduist/connect_addons_ng/pull/340), [#341](https://github.com/oduist/connect_addons_ng/pull/341) |
 
 Для совместной установки нужен также [#317](https://github.com/oduist/connect_addons_ng/pull/317) на основе `19.0`. Этот PR можно проверить отдельно. В нём 8x8, Infobip и Vonage проверяют исходного провайдера до повторной отправки. 8x8, Infobip и Bird показывают отправителя только при выборе своего сервиса. Старые версии адаптеров могут перехватить действие раньше Twilio.
 
