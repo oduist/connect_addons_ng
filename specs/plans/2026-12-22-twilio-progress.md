@@ -34,6 +34,15 @@
 
 **Отдельно от 807 строк.** Не прибавляем к исходному знаменателю загрузку бинарных [медиа сообщений](https://www.twilio.com/docs/messaging/api/media-resource) и [аудио записей](https://www.twilio.com/docs/voice/api/recording), наблюдения Monitor, TwiML, вебхуки и браузерный SDK. Для следующего снимка также проверить списки [Recording](https://www.twilio.com/docs/configurations/recording-configuration-resource), [Transcription](https://www.twilio.com/docs/configurations/transcription-configuration-resource) и Client, сброс Client Default и [шесть методов Redaction Configurations](https://www.twilio.com/docs/configurations/redaction/redaction-configuration-resource). В выбранных схемах нет для них отдельных operationId.
 
+### Почему остаются параметры
+
+[Разбор полей](2026-12-22-twilio-fields.csv) объясняет 136 имён в теле запроса и 97 в строке запроса у 49 уже проверенных основных операций. В их числе 59 случаев `Page` и `PageToken`. Подсчёт ведётся для каждой операции отдельно. Даже если общий код умеет переходить между страницами, тест списка из одной страницы этого не подтверждает. Все 233 позиции остаются в знаменателе.
+
+- У [CreateMessage](https://www.twilio.com/docs/messaging/api/message-resource) параметр `MaxPrice` перестал ограничивать цену 3 июня 2024 года. `ForceDelivery` зарезервирован. При заданном `StatusCallback` Twilio игнорирует `ApplicationSid`. Модуль оставляет проверки риска включёнными согласно политике Twilio, не помечает переписку как `TrafficType=free` и не придумывает назначение `MessageIntent`. Последнее относится к M4.
+- `ContentRetention` и `AddressRetention` управляют хранением при отправке. Действуют настройки аккаунта. Очистка текста отдельной операцией после доставки не заменяет [эти параметры](https://www.twilio.com/docs/messaging/guides/privacy-message-redaction) и не удаляет копию Odoo.
+- В [TwiML Applications](https://www.twilio.com/docs/usage/api/applications) для статусов используется `MessageStatusCallback`. `SmsStatusCallback` оставлен Twilio для совместимости. В [Messaging Services](https://www.twilio.com/docs/messaging/api/service-resource) пять полей маршрутизации проверяются при отдельной публикации через `UpdateService`. При создании они пропущены намеренно.
+- У [CreateCall](https://www.twilio.com/docs/voice/api/call-resource) важно различать адресата первого соединения и клиента. Когда первым отвечает оператор, проверять автоответчик клиента нужно на следующем канале. Для [участников](https://www.twilio.com/docs/voice/api/conference-participant-resource) различаются приглашение в активную комнату, её начальные параметры и дальнейшее управление участником.
+
 ### Как проверены входящие события
 
 [Реестр вебхуков](2026-12-22-twilio-webhooks.csv) сопоставляет 18 обработчиков Odoo с 28 вариантами POST. Включены 26 форм, два JSON-события, действия очереди и конференции, а также совместимый путь для ранее начатых звонков. Для каждого варианта тесты отправили подписанный запрос в локальный HTTP-сервер Odoo и проверили ответ или изменение данных. Для каждого из трёх случаев проверен HTTP 403 — нет подписи, запрос подписан другим ключом, верная подпись с чужим Account SID. Проверка подписей включена.
@@ -59,6 +68,8 @@ python3 tools/trace_twilio_tests.py -d "$TEST_DB" --without-demo -u connect_twil
 python3 tools/check_twilio_coverage.py --openapi-dir "$OAI" --trace-log /tmp/twilio-tests.log
 ```
 
+Выгрузка включает колонку «Почему остались параметры». Проверка с `--openapi-dir` требует для каждого непроверенного поля тела и строки запроса основных операций ровно одно пояснение. Если появилось новое покрытие, убрать только соответствующие поля из `2026-12-22-twilio-fields.csv` перед `--update`. Проверка не меняет исторический снимок и не засчитывает пояснение как выполненный вызов.
+
 Контроллеры сверяются с перечнем маршрутов, методами и параметрами доступа. Для каждого пути обязательны успешный подписанный запрос и три отрицательные проверки. Проверяются контрольные суммы исходного CSV и 30 файлов схем, 787 методов, хостов и путей, наличие символов Python, успешные HTTP-коды, имена полей и отсутствие пропавших операций. Для 20 строк Bulk Messaging источником служат ссылки на продуктовый справочник. Когда тесты изменены намеренно, добавить `--update` к последней команде и проверить разницу в реестре. Неполный прогон не должен заменять принятый снимок.
 
 ### Порядок ревью и приёмка
@@ -82,6 +93,7 @@ python3 tools/check_twilio_coverage.py --openapi-dir "$OAI" --trace-log /tmp/twi
 | Маршруты сервисов и коротких номеров | [#309](https://github.com/oduist/connect_addons_ng/pull/309) |
 | Поиск звонков и сообщений, выбор SID | [#310](https://github.com/oduist/connect_addons_ng/pull/310) |
 | Стоимость соединений по каналам | [#311](https://github.com/oduist/connect_addons_ng/pull/311) |
+| Геолокация в WhatsApp | [#312](https://github.com/oduist/connect_addons_ng/pull/312) |
 
 Для SMS в IE1 проверяем адреса двух региональных API, ключи, три типа отправителей и запрет отправок с номерами +1. Для AU1 обращения к Messaging закрыты. Смена региона сохраняет доступ к разрешённым локальным файлам и обработку статусов по исходному SID. Повторная отправка через другой регион заблокирована.
 
