@@ -166,12 +166,34 @@ class SendSMS(models.TransientModel):
             return [pair for pair in numbers if not pair[0].startswith('+1')]
         return numbers if selected == 'us1' else []
 
+    def _has_twilio_draft(self):
+        self.ensure_one()
+        return bool(
+            self.twilio_sms_expected or self.twilio_rcs_expected or self.twilio_upload_ids
+            or self.twilio_send_at or self.twilio_feedback or self.twilio_shorten_urls
+            or self.twilio_use_rcs or self.twilio_rcs_template_id or self.twilio_rcs_variables
+            or self.twilio_rcs_content or self.twilio_rcs_backup or self.twilio_delivery_options
+            or self.twilio_hide_text or self.twilio_mask_recipient or self.twilio_as_mms
+            or self.twilio_smart_encoding or self.twilio_validity_period)
+
+    def _check_twilio_draft(self, provider=None):
+        if provider == 'twilio' or not self._has_twilio_draft():
+            return
+        if provider is None:
+            provider = self.env['connect.settings']._get_message_provider()
+        if provider != 'twilio':
+            raise ValidationError('Reopen the composer before changing messaging providers.')
+
+    def action_send_sms(self):
+        # A co-installed provider may handle _action_send_sms without
+        # delegating. Check bound drafts before the private dispatch.
+        self._check_twilio_draft()
+        return super().action_send_sms()
+
     def _action_send_sms(self):
-        if self.env['connect.settings']._get_message_provider() != 'twilio':
-            if (self.twilio_sms_expected or self.twilio_use_rcs or self.twilio_rcs_template_id
-                    or self.twilio_rcs_variables or self.twilio_delivery_options
-                    or self.twilio_hide_text or self.twilio_mask_recipient):
-                raise ValidationError('Reopen the composer before changing messaging providers.')
+        provider = self.env['connect.settings']._get_message_provider()
+        if provider != 'twilio':
+            self._check_twilio_draft(provider)
             return super()._action_send_sms()
         if not self.twilio_use_rcs and self.twilio_sms_expected != self._sms_route_revision():
             raise ValidationError('The SMS route changed. Reopen the composer and check the sender.')

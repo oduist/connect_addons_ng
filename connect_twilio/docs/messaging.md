@@ -14,11 +14,18 @@ and [sending with automatic fallback](user/messages.md#rcs-and-automatic-fallbac
 
 Use the **SMS composer** and check **To** and **From** before sending.
 Changing a single recipient's number in the composer applies to this
-message only. Clearing it stops the send. When Telnyx is also installed,
-the sender list follows the messaging provider selected on your Connect
-user. Leave **From** empty to use your caller ID. If you change providers,
-review the sender again. A receipt linked
-to a Twilio account cannot be retried through Telnyx.
+message only. Clearing it stops the send. With several providers installed,
+the sender list follows the messaging provider on your Connect user.
+Leave **From** empty for the default caller ID. An automatic pool chooses
+its own sender. Reopen the draft after changing providers, even if it is
+plain text. A Twilio draft can contain private attachments, a scheduled
+time, redaction instructions or a template for a fallback channel.
+
+Upgrade the other installed messaging adapters alongside Twilio. Each
+adapter that handles a retry must validate the original provider before
+delivery. Older adapters may intercept the shared action first. When a
+failed Twilio receipt asks you to select Twilio, switch back before retrying.
+A previously scheduled message can still be cancelled on its receipt.
 
 Check the message card for the latest delivery status and any provider
 error. Queued means Twilio has accepted the request. A delivery receipt

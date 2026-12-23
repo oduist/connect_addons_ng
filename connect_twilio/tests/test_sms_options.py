@@ -72,6 +72,33 @@ class TestSmsOptions(ServiceCommon):
         self.assertEqual(msg.status, 'canceled')
         self.assertFalse(msg.twilio_exclusion_notice)
 
+    def test_changed_provider_explains_blocked_retry_and_preserves_receipt(self):
+        msg = self.send()
+        msg.sudo()._apply_twilio_status('failed', '30003', 'unavailable')
+        with patch.object(type(self.settings), '_get_message_provider', return_value='other'), \
+                patch.object(type(msg), 'send') as send:
+            self.assertIn('Select Twilio', msg.twilio_exclusion_notice)
+            with self.assertRaisesRegex(ValidationError, 'original messaging provider'):
+                msg.action_retry()
+            send.assert_not_called()
+            self.assertFalse(msg.twilio_retried)
+            self.env['phone.blacklist'].sudo().create({'number': DESTINATION})
+            msg.invalidate_recordset(['twilio_exclusion_notice'])
+            self.assertIn('phone blacklist', msg.twilio_exclusion_notice)
+        self.assertEqual(len(self.api.changes), 1)
+
+    def test_retry_notice_handles_an_ambiguous_provider_but_cancel_stays_available(self):
+        msg = self.send()
+        msg.sudo()._apply_twilio_status('undelivered', '30003', 'unavailable')
+        scheduled = self.send(twilio_send_at=fields.Datetime.now() + timedelta(days=1))
+        with patch.object(type(self.settings), '_get_message_provider', side_effect=UserError('Choose a provider')):
+            self.assertIn('Select Twilio', msg.twilio_exclusion_notice)
+            self.assertFalse(scheduled.twilio_exclusion_notice)
+            scheduled.action_twilio_cancel()
+            self.assertEqual(scheduled.status, 'canceled')
+        msg.invalidate_recordset(['twilio_exclusion_notice'])
+        self.assertFalse(msg.twilio_exclusion_notice)
+
     def test_provider_opt_out_never_unblocks_old_retry(self):
         msg = self.send()
         msg.sudo()._apply_twilio_status('failed', '21610', 'private provider detail')

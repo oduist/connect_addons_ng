@@ -18,7 +18,11 @@ Reply** or **Reply via RCS**. The action opens a draft for review.
 **SMS Reply** addresses the customer on either side of
 the exchange. With an automatic pool, the service chooses the sender again.
 Reopen an SMS draft if the company, region or sending service has changed.
-Reload the web client after a provider change to refresh the phone shortcuts.
+If the messaging provider changed, reopen the composer and check the
+sender, delivery options and files before sending. Reload the web client to
+refresh the phone shortcuts. To retry a failed Twilio message, select
+Twilio as your provider first. A provider change does not cancel an
+existing schedule. Check the original receipt to cancel it.
 During a planned sender migration, pause sending. If a message fails while
 the route changes, ask your administrator to check its status before retrying.
 

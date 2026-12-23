@@ -60,6 +60,7 @@ class MessageDelivery(models.Model):
     @api.depends('account_sid', 'message_type', 'to_number', 'status', 'error_code',
                  'twilio_own_send', 'twilio_can_access')
     def _compute_twilio_exclusion_notice(self):
+        selected = None
         for msg in self:
             notice = False
             if (isinstance(msg.id, int) and msg.account_sid and msg.twilio_own_send
@@ -71,6 +72,14 @@ class MessageDelivery(models.Model):
                     notice = EXCLUDED
                     if msg.status == 'scheduled':
                         notice += ' This message is still scheduled at Twilio. Cancel it before the send time.'
+                elif msg.status in ERRORS:
+                    if selected is None:
+                        try:
+                            selected = self.env['connect.settings']._get_message_provider()
+                        except UserError:
+                            selected = False
+                    if selected != 'twilio':
+                        notice = 'Select Twilio as your messaging provider before retrying.'
             msg.twilio_exclusion_notice = notice
 
     @api.model

@@ -398,11 +398,7 @@ class ConnectMessage(models.Model):
     @api.model
     def _check_composer_provider(self, wizard, provider):
         super()._check_composer_provider(wizard, provider)
-        if (provider != 'twilio' and
-                (wizard.twilio_sms_expected or wizard.twilio_upload_ids or wizard.twilio_feedback
-                 or wizard.twilio_send_at or wizard.twilio_shorten_urls
-                 or wizard.twilio_use_rcs or wizard.twilio_rcs_template_id or wizard.twilio_rcs_variables)):
-            raise ValidationError('Reopen the composer before changing messaging providers.')
+        wizard._check_twilio_draft(provider)
 
     def _check_retry_provider(self, provider):
         super()._check_retry_provider(provider)
@@ -410,9 +406,14 @@ class ConnectMessage(models.Model):
             raise ValidationError('Select the original messaging provider before retrying.')
 
     def action_retry(self):
-        self.ensure_one()
-        if self.status not in ERRORS or self.env['connect.settings']._get_message_provider() != 'twilio':
+        if not any(rec.status in ERRORS for rec in self):
             return super().action_retry()
+        provider = self.env['connect.settings']._get_message_provider()
+        if provider != 'twilio':
+            if any(rec.account_sid or rec.messaging_service_sid for rec in self):
+                self._check_retry_provider(provider)
+            return super().action_retry()
+        self.ensure_one()
         self._check_retry_provider('twilio')
         account = self.env['connect.settings'].get_param('account_sid')
         if self.account_sid and self.account_sid != account:
