@@ -4,6 +4,8 @@ import pytest
 from pydantic import ValidationError
 
 from connect_asterisk_agent.__main__ import ami_loop
+from connect_asterisk_agent.ami_handler import AMIHandler
+from connect_asterisk_agent.call_state import CallState
 from connect_asterisk_agent.dialplan import generate, Snapshot
 
 
@@ -42,10 +44,54 @@ async def test_scoped_recording_stops_at_bridge_leave():
                 yield dict(event, Event='Hangup')
             yield dict(event, Event='BridgeLeave')
             yield dict(event, Event='BridgeLeave')
-    ami = MagicMock(action=AsyncMock(), events=events)
-    handler = MagicMock(managed=True)
+    ami = MagicMock(action=AsyncMock(return_value={'Response': 'Success'}), events=events)
+    handler = AMIHandler(odoo=MagicMock(), call_state=CallState(), recordings=None, managed=True)
     await ami_loop(handler, ami)
     ami.action.assert_awaited_once_with(dict(Action='StopMixMonitor', Channel='PJSIP/desk-00000001'), timeout=2)
     ami.action.reset_mock()
     await ami_loop(MagicMock(managed=False), ami)
     assert not ami.action.called
+
+
+@pytest.mark.parametrize('first', [{'Response': 'Error'}, TimeoutError('no response')])
+async def test_stop_retry_survives_restart_and_withholds_cross_bridge_audio(first, tmp_path):
+    channel = dict(Uniqueid='1.123', Linkedid='1.123', Channel='PJSIP/desk-00000001')
+    cache = tmp_path / 'channels.json'
+    audio = '/var/spool/asterisk/monitor/1.123.wav'
+
+    async def before():
+        yield dict(channel, Event='Newchannel')
+        yield dict(channel, Event='VarSet', Variable='PBX_SCOPED_RECORD', Value='1')
+        yield dict(channel, Event='VarSet', Variable='MIXMONITOR_FILENAME', Value=audio)
+        yield dict(channel, Event='BridgeLeave')
+
+    async def after():
+        yield dict(channel, Event='BridgeEnter')
+        yield dict(channel, Event='BridgeLeave')
+        yield dict(channel, Event='Hangup')
+
+    uploads = MagicMock()
+    odoo = MagicMock()
+    ami = MagicMock(events=before, action=AsyncMock(side_effect=[first, {'Response': 'Success'}]))
+    handler = AMIHandler(odoo=odoo, call_state=CallState(path=cache), recordings=uploads, managed=True)
+    await ami_loop(handler, ami)
+    assert handler.call_state.get('1.123').stop_pending
+    assert handler.call_state.get('1.123').recording_path == audio
+    ami.events = after
+    handler = AMIHandler(odoo=odoo, call_state=CallState(path=cache), recordings=uploads, managed=True)
+    await ami_loop(handler, ami)
+    assert ami.action.await_count == 2
+    assert odoo.enqueue_event.call_args.args[0]['Event'] == 'Hangup'
+    uploads.schedule.assert_not_called()
+
+
+def test_stopped_event_confirms_recording_before_another_bridge():
+    state = CallState()
+    channel = dict(Uniqueid='1.234', Channel='PJSIP/desk-00000002')
+    state.scoped_recording(dict(channel, Event='VarSet', Variable='PBX_SCOPED_RECORD', Value='1'))
+    state.on_event(dict(channel, Event='VarSet', Variable='MIXMONITOR_FILENAME', Value='voice.wav'))
+    assert state.scoped_recording(dict(channel, Event='BridgeLeave')) == channel['Channel']
+    assert not state.pop_recording('1.234')
+    state.scoped_recording(dict(channel, Event='MixMonitorStop'))
+    assert not state.scoped_recording(dict(channel, Event='BridgeEnter'))
+    assert state.pop_recording('1.234') == 'voice.wav'

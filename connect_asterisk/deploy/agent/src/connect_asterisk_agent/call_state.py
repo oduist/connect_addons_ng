@@ -25,6 +25,9 @@ class ChannelInfo:
     channel: str = ""
     created_at: float = field(default_factory=time.time)
     recording_path: str = ""
+    scoped: bool = False
+    stop_pending: bool = False
+    withhold_recording: bool = False
     hung_up: bool = False
     local_control: str = ""
     local_root: str = ""
@@ -81,10 +84,46 @@ class CallState:
             if info is not None:
                 info.hung_up = True
 
+    def scoped_recording(self, event: dict) -> str:
+        """Track an answering leg and return the channel awaiting StopMixMonitor."""
+        sid = event.get("Uniqueid")
+        name = event.get("Event")
+        if not sid:
+            return ""
+        if (name == "VarSet" and event.get("Variable") == "PBX_SCOPED_RECORD"
+                and event.get("Value") == "1"):
+            info = self._channels.setdefault(sid, ChannelInfo(sid, channel=event.get("Channel", "")))
+            info.scoped = True
+            self._save()
+            return ""
+        info = self._channels.get(sid)
+        if not info or not info.scoped:
+            return ""
+        if name == "MixMonitorStop":
+            self.stopped(sid)
+            return ""
+        if name != "BridgeLeave" and not (name == "BridgeEnter" and info.stop_pending):
+            return ""
+        if info.stop_pending or not info.channel or event.get("Channel") != info.channel:
+            # A second bridge can already contain a participant who opted out.
+            info.withhold_recording = True
+        info.stop_pending = True
+        self._save()
+        return info.channel if event.get("Channel") == info.channel else ""
+
+    def stopped(self, sid: str) -> None:
+        info = self._channels.get(sid)
+        if info:
+            info.scoped = info.stop_pending = False
+            self._save()
+
     def pop_recording(self, uniqueid: str) -> str:
         """Return and clear the recording path of a hung-up channel."""
         info = self._channels.get(uniqueid)
         if info is None or not info.recording_path:
+            return ""
+        if info.stop_pending or info.withhold_recording:
+            logger.warning("Withholding local recording %s: unconfirmed bridge boundary", uniqueid)
             return ""
         path, info.recording_path = info.recording_path, ""
         return path
