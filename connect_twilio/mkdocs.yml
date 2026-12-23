@@ -11,6 +11,7 @@ nav:
   - Call Flows & TwiML Apps: call-flows-twiml.md
   - Conference Routing: admin/conferences.md
   - Recordings: admin/recordings.md
+  - Voice Insights: admin/voice-insights.md
   - Messaging (SMS, MMS, WhatsApp and RCS): messaging.md
   - Messaging Services: admin/messaging-services.md
   - Messaging Consent: admin/messaging-consent.md

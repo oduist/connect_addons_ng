@@ -1825,3 +1825,28 @@ SDK 9.14.1 attempts to read an unset id_or_unique_name on a 201 response.
 No second create is attempted to recover that response.
 Paginated v3 and communication queries use the SDK client with only the documented
 lower-camel-case page keys. See [setup and limits](../connect_twilio/docs/admin/recordings.md).
+
+### Voice Insights (ADR-119)
+
+`connect.settings` separates reads, annotation changes, account features and
+report submissions. All are disabled by default and reset on account/region
+changes. V1 quality reads require current Advanced Features on the configured
+US1 account. Remote updates check a 15-minute, administrator-bound revision
+and current remote settings or annotation. The transport permits the Insights
+hostname and validates page cursors before rebuilding the next SDK request.
+
+`connect.channel` retains filtered summaries, event and metric aggregates,
+annotation feedback and the Insights CP identifier for matched conference
+legs. `connect.twilio.conference` keeps room quality and membership counts.
+`connect.call.twilio_iv_card` evaluates channel and room read rules before
+extracting sanitized results. Search by time range enriches current records
+only. Complete summaries cannot regress to partial. Raw device metadata,
+external links, account reports and provider notes stay out of call cards.
+
+`connect.twilio.insights.report` is an administrator-only export job.
+A reviewed request submits once. Status and downloads use the returned ID
+and account, the exact period and filters for account reports, and per-page
+path and direction checks for numbers. The local payload is private database
+data. Computed JSON and CSV downloads expire after five days. The hourly
+`_cron_expire_insights` clears expired results. No public media link, new
+webhook or operator access to the report model is provided.

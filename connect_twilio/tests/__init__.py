@@ -56,3 +56,6 @@ from . import test_recording_results
 
 from . import test_voice_configuration
 from . import test_batch_transcription
+
+from . import test_voice_insights
+from . import test_insights_reports
