@@ -154,7 +154,7 @@ class Settings(models.Model):
 
     twilio_rate_product = fields.Selection(list(PRODUCTS.items()), 'Pricing product', groups=ADMIN, default='voice')
     twilio_rate_mode = fields.Selection(MODES, 'Price lookup', groups=ADMIN, default='country')
-    twilio_rate_iso = fields.Char('Country (ISO)', groups=ADMIN)
+    twilio_rate_iso = fields.Char('Pricing country (ISO)', groups=ADMIN)
     twilio_rate_number = fields.Char('Price destination', groups=ADMIN, copy=False)
     twilio_rate_origin = fields.Char('Price origin', groups=ADMIN, copy=False)
     twilio_rate_result = fields.Text('Twilio price bands', readonly=True, copy=False, groups=ADMIN)

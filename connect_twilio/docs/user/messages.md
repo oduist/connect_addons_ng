@@ -276,3 +276,11 @@ administrator before sending. Quiet hours and consent are separate checks.
 For a US carrier registration or verification rejection, ask a Connect
 administrator to check the brand, campaign or Toll-Free number. An approved
 application still requires the recipient's permission.
+
+## Event Streams
+
+When your administrator enables Event Streams, the card may show a
+provider status, a comparison and the delivery delay in seconds.
+**Ledger advanced** means the local status is already further along.
+**Check status** means the observations disagree. The message and its linked document must both be accessible. Refresh the message before considering a retry.
+The administrator can investigate the technical event.
