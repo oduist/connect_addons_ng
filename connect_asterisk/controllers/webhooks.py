@@ -290,6 +290,7 @@ class AsteriskWebhooksController(http.Controller):
                         'asterisk_pbx_warning': ' '.join(warnings) or False,
                         'asterisk_pbx_status': str(data.get('status') or '')[:128],
                         'asterisk_pbx_diagnostics': details})
+        settings._expire_asterisk_originates(data)
         capture = request.env['connect.asterisk.capture'].sudo()._pending()
         pauses = request.env['connect.asterisk.queue.agent'].sudo()._report(
             settings, revision, data.get('queue_status'))

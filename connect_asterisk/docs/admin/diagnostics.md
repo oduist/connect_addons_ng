@@ -8,6 +8,12 @@ same time. The minute health job links pending recordings and voicemail
 to completed channels in batches of 200. Allow the event queue to drain
 before investigating missing call links.
 
+After a click-to-call timeout the agent may still deliver the call.
+Odoo leaves the request queued without retrying. It closes an unconfirmed
+request only after at least five minutes and at least a minute beyond the
+ring timeout, once a recent heartbeat confirms AMI connectivity and the
+PBX reports zero active channels and zero pending events.
+
 ## Registrations and latency
 
 **PBX Health** shows the last observed state for each published SIP

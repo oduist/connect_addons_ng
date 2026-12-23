@@ -1,7 +1,11 @@
 # -*- coding: utf-8 -*-
 """Click-to-call originate tests with a mocked agent."""
+from datetime import timedelta
 from unittest.mock import patch, MagicMock
 
+import requests
+
+from odoo import fields
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import tagged
 
@@ -95,6 +99,58 @@ class TestOriginate(AsteriskTestCommon):
             self.env.cr.postcommit.clear()
             self.env.cr.postcommit.run()
             send.assert_not_called()
+
+    def test_timeout_after_acceptance_keeps_the_call_for_delayed_ami_delivery(self):
+        self._activate_phone()
+        self.env.cr.postcommit.clear()
+        target = 'odoo.addons.connect_asterisk.models.settings.requests.request'
+        with patch(target, side_effect=requests.ReadTimeout()) as send:
+            self.Settings.with_user(self.odoo_user).originate_call('+15551234567')
+            with self.enter_registry_test_mode(), patch('requests.post'):
+                self.env.cr.postcommit.run()
+        send.assert_called_once()
+        sid = send.call_args.kwargs['json']['action']['ChannelId']
+        root = self.Channel._asterisk_get(sid)
+        call = root.call
+        self.assertEqual(root.status, 'queued')
+        first = self._ami_event('Newchannel', sid, exten='+15551234567', event_time=1700150000)
+        second = self._ami_event('Newchannel', 'carrier', channel='PJSIP/provider-3-001',
+                                 linkedid=sid, event_time=1700150001)
+        for leg, start in [(first, 1), (second, 3)]:
+            self.Channel._on_ami_new_channel(leg)
+            self.Channel._on_ami_new_state(dict(leg, ChannelStateDesc='Up', EventTime=1700150000 + start))
+        for leg in (second, first):
+            self.Channel._on_ami_hangup(dict(leg, Cause='16', EventTime=1700150033))
+        self.assertEqual(self.Channel.search([('sid', '=', sid)]), root)
+        self.assertEqual(call, root.call)
+        self.assertEqual(call.status, 'completed')
+        self.assertEqual(call.duration, 30)
+        self.assertFalse(call.has_error)
+
+    def test_unconfirmed_originate_requires_idle_connected_pbx_and_empty_outbox(self):
+        settings = self._activate_phone()
+        self.env.cr.postcommit.clear()
+        mock = self._originate()
+        root = self.Channel._asterisk_get(mock.call_args.kwargs['json']['action']['ChannelId'])
+        idle = {'pending': 0, 'calls': '0 active channels\n0 active calls'}
+        now = fields.Datetime.now()
+        settings.write({'asterisk_last_heartbeat': now, 'asterisk_agent_status': 'UP — AMI connected'})
+        settings._expire_asterisk_originates(idle)
+        self.assertEqual(root.status, 'queued')
+        root.flush_recordset()
+        self.env.cr.execute('UPDATE connect_channel SET create_date = %s WHERE id = %s',
+                            (now - timedelta(minutes=6), root.id))
+        root.invalidate_recordset(['create_date'])
+        for report in [dict(idle, pending=1), dict(idle, calls='10 active channels'), {'pending': 0}]:
+            settings._expire_asterisk_originates(report)
+            self.assertEqual(root.status, 'queued')
+        settings.asterisk_last_heartbeat = now - timedelta(minutes=4)
+        settings._expire_asterisk_originates(idle)
+        self.assertEqual(root.status, 'queued')
+        settings.asterisk_last_heartbeat = now
+        settings._expire_asterisk_originates(idle)
+        self.assertEqual(root.status, 'failed')
+        self.assertIn('No call confirmation', root.call.error_message)
 
     def test_originate_bearer_header(self):
         mock = self._originate()

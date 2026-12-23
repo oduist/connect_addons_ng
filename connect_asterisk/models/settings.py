@@ -3,6 +3,7 @@ import json
 import logging
 import re
 import uuid
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 import requests
@@ -424,7 +425,16 @@ class Settings(models.Model):
                 if message:
                     with registry.cursor() as cr:
                         settings = api.Environment(cr, uid, {})['connect.settings']
-                        settings._fail_asterisk_originate(message, channel_id, notify_uid)
+                        if result is False:
+                            # The agent may already have handed this request to
+                            # Asterisk. Never redial or seal the leg on a timeout.
+                            channel = settings.env['connect.channel'].sudo().browse(channel_id).exists()
+                            if channel and channel.status == 'queued':
+                                settings.connect_notify(
+                                    'Awaiting PBX confirmation. Check the call history before dialing again.',
+                                    notify_uid=notify_uid, warning=True)
+                        else:
+                            settings._fail_asterisk_originate(message, channel_id, notify_uid)
                         cr.commit()
             except Exception:
                 # A post-commit exception must not cause the request to be retried.
@@ -439,6 +449,25 @@ class Settings(models.Model):
             return None
         return (response or {}).get('Message') or 'Agent unreachable'
 
+    def _expire_asterisk_originates(self, report):
+        """Close abandoned requests only after the PBX has delivered its backlog."""
+        self.ensure_one()
+        now = fields.Datetime.now()
+        if (report.get('pending') != 0
+                or not re.search(r'^0 active channels\b', str(report.get('calls') or ''), re.M)
+                or self.asterisk_agent_status != 'UP — AMI connected'
+                or not self.asterisk_last_heartbeat
+                or self.asterisk_last_heartbeat < now - timedelta(minutes=3)):
+            return
+        grace = max(300, (self.asterisk_originate_timeout or 60) + 60)
+        queued = self.env['connect.channel'].sudo().search([
+            ('status', '=', 'queued'), ('technical_direction', '=', 'outbound-api'),
+            ('asterisk_channel', '!=', False), ('create_date', '<=', now - timedelta(seconds=grace)),
+        ], limit=50)
+        for channel in queued:
+            self._fail_asterisk_originate(
+                'No call confirmation from the PBX', channel.id, channel.caller_user.id)
+
     @api.model
     def _fail_asterisk_originate(self, message, channel_id, notify_uid):
         channel = self.env['connect.channel'].sudo().browse(channel_id).exists()
@@ -448,9 +477,10 @@ class Settings(models.Model):
         self.env['connect.call'].process_call_event(channel, error_data={
             'error_code': 'originate-error', 'error_message': message,
         })
-        self.connect_notify(
-            'Call to {} failed: {}'.format(channel.called, message),
-            notify_uid=notify_uid, warning=True)
+        if notify_uid:
+            self.connect_notify(
+                'Call to {} failed: {}'.format(channel.called, message),
+                notify_uid=notify_uid, warning=True)
 
     @api.model
     def _asterisk_get_agent_config(self):

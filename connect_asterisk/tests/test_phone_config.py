@@ -53,7 +53,9 @@ class TestPhoneConfig(AsteriskTestCommon):
         old = s.asterisk_pbx_revision_id
         a = E.search([('user_id', '=', self.connect_user.id)])
         a.number = '999'
+        a.flush_recordset(['number'])
         b.number = '101'
+        b.flush_recordset(['number'])
         a.number = '102'
         s.action_pbx_apply()
         directory = self.env['connect.user'].with_user(other)

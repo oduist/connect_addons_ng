@@ -299,7 +299,12 @@ Methods:
   events update instead of duplicate, then POSTs an AMI `Originate`
   per originate-enabled endpoint. Managed mode dispatches the first
   enabled endpoint after commit. A rolled-back request cannot dial.
-  A late HTTP failure cannot overwrite an already progressing channel.
+  An explicit AMI error fails only a still-queued leg. Transport errors
+  do not prove rejection. The agent may still deliver the call, so Odoo
+  warns the caller and never resends. A managed status report with zero
+  active channels, an empty outbox and a connected AMI heartbeat within
+  three minutes expires up to 50 Asterisk requests still queued after
+  `max(300, originate_timeout + 60)` seconds.
 - `_asterisk_get_agent_config()` — payload of `/asterisk/api/config`;
 - `asterisk_get_phone_settings()` — JsSIP web phone configuration;
 - `asterisk_ping_agent()` / `check_asterisk_status()` — form buttons.

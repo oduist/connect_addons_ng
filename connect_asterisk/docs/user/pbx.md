@@ -21,6 +21,10 @@ If a phone has just been assigned to you, wait for the administrator to
 publish the change. Refresh Odoo once the PBX confirms the new owner.
 The web phone and click-to-call become available after confirmation.
 
+If you see **Awaiting PBX confirmation**, your call may already be ringing.
+Wait for the call history to update before dialing again to avoid calling
+the same person twice.
+
 These are the default codes. Ask your administrator for any local changes.
 Reload your web phone after a new set of codes goes live.
 
