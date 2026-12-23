@@ -36,6 +36,8 @@ class MessageAccess(models.Model):
         if not self.env.su and not self.env.user.has_group(ADMIN) and any(
                 rec.account_sid or rec.twilio_message_region or rec.messaging_service_sid
                 or rec.twilio_company_id or rec.twilio_unmatched
+                or rec.twilio_validity_period or rec.twilio_smart_encoding or rec.twilio_as_mms
+                or rec.twilio_attempt or rec.twilio_sent_at or rec.twilio_num_segments or rec.twilio_reported_price
                 or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
                 or rec.twilio_shorten_urls or rec.twilio_link_previewed or rec.twilio_link_clicked
                 or rec.twilio_verified_arrival or rec.twilio_typing_at or rec.twilio_wa_registration

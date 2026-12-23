@@ -149,6 +149,37 @@ class ServiceSelection(models.Model):
 class DeliveryService(models.Model):
     _inherit = SERVICE
 
+    allow_text_mms = fields.Boolean('Offer text-only MMS', copy=False,
+        help='Allow a separate choice for each text message. MMS rates may apply.')
+
+    @api.constrains('allow_text_mms', 'region', 'sid')
+    def _check_text_mms_service(self):
+        for rec in self:
+            if rec.allow_text_mms and (rec.region != 'us1' or not valid_sid(rec.sid, 'MG')):
+                raise ValidationError('Link a US1 service before offering text-only MMS.')
+
+    def _clear_binding(self):
+        if self.allow_text_mms:
+            self._save_service({'allow_text_mms': False})
+        return super()._clear_binding()
+
+    def _check_text_mms(self, company, sid, sender):
+        if not self or self.sid != sid or not self.allow_text_mms:
+            raise ValidationError('Text-only MMS is not enabled for this service.')
+        self._check_delivery_service(company)
+
+        def eligible(member):
+            return (member['kind'] in ('phone', 'short') and 'MMS' in (member['capabilities'] or '').split(', ')
+                    and (not sender or sender == member['address']))
+
+        approved = {(row.kind, row.sid, row.address) for row in self.sender_ids.filtered('present') if eligible(row)}
+        if not approved:
+            raise ValidationError('Check the MMS-capable phone numbers and short codes in the service.')
+        rows = self._read_members(messaging_client(self.env['connect.settings']), ('phone', 'short'))
+        current_senders = {(row['kind'], row['sid'], row['address']) for row in rows if eligible(row)}
+        if current_senders != approved:
+            raise ValidationError('The MMS sender pool changed. Refresh the service before sending.')
+
     def _check_delivery_service(self, company):
         self.ensure_one()
         if (self.company_id != company or not valid_sid(self.sid, 'MG')

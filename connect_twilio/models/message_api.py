@@ -6,6 +6,7 @@ from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .message_event import ORDER, TERMINAL
+from .sms_options import usage
 from .message_media import MAX_FILES, TYPES, file_type, media_path, verified_media
 from .twilio_api import account_sid, region, reload_form, request, require_admin, sms_client, valid_sid
 
@@ -109,6 +110,8 @@ class MessagingSettings(models.Model):
                     params['MediaContentType%d' % index] = media.content_type
             messages._receive_twilio(params, recovered_at=received)
             message = messages.search(domain, limit=1)
+            if message and message.direction == 'incoming' and not message.twilio_unmatched:
+                message.write(usage(row, sms=message.message_type == 'sms'))
         if not message or message.direction != 'incoming':
             raise UserError('No incoming message was recovered. Check for an existing receipt.')
         return {'type': 'ir.actions.act_window', 'name': 'Incoming message', 'res_model': 'connect.message',
@@ -214,7 +217,8 @@ class MessageApi(models.Model):
                                              status=row.status, count=row.num_media)
             if binding:
                 self.write(binding)
-        self.twilio_checked = fields.Datetime.now()
+        self.write(dict(usage(row, sms=self.message_type == 'sms' or self.twilio_delivery_channel == 'sms'),
+                        twilio_checked=fields.Datetime.now()))
         if row.messaging_service_sid and not self.messaging_service_sid:
             self.messaging_service_sid = row.messaging_service_sid
         if self.direction == 'outgoing' and (row.status in ORDER or row.status in TERMINAL):

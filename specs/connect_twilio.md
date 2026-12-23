@@ -1568,3 +1568,26 @@ section. This is a presentation change. The service and sender registry
 ACLs and existing receipt fields are unchanged. Service name and confirmed
 sender are optional columns in the message list. Local failures show only
 fixed guidance and omit empty Twilio codes.
+
+### SMS delivery options and reported usage
+
+`sms_options.py` validates the optional US1 per-message `ValidityPeriod`
+(1–36000, a local zero omits it) and three-way `SmartEncoded` override.
+`sms.composer` presents these choices for single text messages. The
+receipt stores `twilio_validity_period`, `twilio_smart_encoding` and
+`twilio_as_mms`. A manual retry supplies the previous record internally,
+increments `twilio_attempt` and sends `Attempt` for known repeat sends.
+Older receipts with unknown counts stay unknown. A transaction replay
+uses the existing paid-request guard.
+
+`allow_text_mms` belongs to a linked US1 service and defaults off. Sending
+`SendAsMms` requires explicit immediate text to a US, Canadian or Australian
+number with no files, SMS overrides or feedback. Compare eligible live
+phone numbers and short codes with the selected service, respecting pinned
+senders. Never retry as SMS automatically.
+
+`twilio_sent_at` stores the SDK's reported time in UTC and
+`twilio_num_segments` stores positive SMS counts from an SDK response
+or a verified incoming callback. The admin-only `twilio_reported_price`
+keeps a signed decimal and the currency from the SDK. No usage computation
+or exchange rate is applied. Missing fields never erase confirmed values.

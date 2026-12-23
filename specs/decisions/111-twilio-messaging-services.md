@@ -135,3 +135,25 @@ the result unconfirmed. Keep the one-attempt guard in both cases. This
 distinction lets the operator act on an explicit rejection without
 encouraging a duplicate send when the carrier may have accepted it.
 See [ADR-114](114-twilio-rcs.md) for automatic SMS selection.
+
+## Per-message delivery choices and reported usage
+
+Keep per-send options on the existing SMS wizard and receipt. Explicit
+[ValidityPeriod and SmartEncoded](https://www.twilio.com/docs/messaging/api/message-resource)
+are sent with one SMS. Omitting either keeps Twilio's service behavior.
+The queue timer stops when the carrier accepts the message. Keep the
+operator's original text when Twilio substitutes similar characters.
+A manual retry keeps the original choices and reports the next known
+attempt in the same Odoo chain. A transaction retry reuses its receipt.
+
+[Long text MMS](https://www.twilio.com/en-us/blog/developers/tutorials/product/mms-for-long-text-messages)
+changes the billable channel. Keep the company option off until an
+administrator approves an MMS-capable US1 service. Require the operator
+to select MMS for that text and verify eligible members. Twilio can
+still convert delivery to SMS. Never generate a second request in Odoo.
+
+A Twilio receipt can initially report zero segments and no price.
+Keep the actual SMS segment count and send time when available, preserve
+the exact signed decimal amount and currency for administrators and
+avoid estimating charges from character counts. Do not rely on arbitrary
+webhook metadata for pricing. A missing value does not erase a known one.

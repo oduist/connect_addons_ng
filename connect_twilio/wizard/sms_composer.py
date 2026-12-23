@@ -6,6 +6,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 
 from odoo.addons.connect.models.message import composer_numbers, composer_recipient
 
+from ..models.sms_options import ENCODINGS
 from ..models.twilio_api import region, revision
 
 
@@ -32,6 +33,12 @@ class SendSMS(models.TransientModel):
     twilio_shorten_urls = fields.Boolean(
         'Shorten links', copy=False,
         help='Use only with permission to track visits. Clicks appear here if reports are routed to Connect.')
+    twilio_delivery_options = fields.Boolean('Delivery options', copy=False)
+    twilio_validity_period = fields.Integer('Queue limit (seconds)', copy=False,
+        help='1 to 36,000 seconds while queued at Twilio. Zero uses the service default.')
+    twilio_smart_encoding = fields.Selection(ENCODINGS, 'Smart Encoding', copy=False)
+    twilio_can_text_mms = fields.Boolean(compute='_compute_twilio_options')
+    twilio_as_mms = fields.Boolean('Send text as one MMS', copy=False)
     twilio_can_schedule = fields.Boolean(compute='_compute_twilio_options')
     twilio_send_at = fields.Datetime('Send at', copy=False)
     twilio_feedback = fields.Boolean('Track customer action', copy=False,
@@ -59,6 +66,7 @@ class SendSMS(models.TransientModel):
         self.twilio_auto_sender = bool(service and settings.get_param('twilio_sms_policy') != 'caller')
         selected = settings.get_param('twilio_region') or 'us1'
         self.twilio_sms_region = selected
+        self.twilio_can_text_mms = bool(selected == 'us1' and service and service.allow_text_mms)
         self.twilio_can_upload = selected == 'us1' and settings.get_param('twilio_allow_uploads')
         self.twilio_can_shorten = bool(selected == 'us1' and service and service.link_enabled and service._shortening_ready())
         self.twilio_can_schedule = selected == 'us1' and bool(service or settings.get_param('twilio_message_service_sid'))
@@ -109,6 +117,14 @@ class SendSMS(models.TransientModel):
             wizard.twilio_rcs_preview = data.get('primary')
             wizard.twilio_rcs_alternatives = data.get('fallback')
 
+    @api.onchange('twilio_delivery_options', 'twilio_as_mms')
+    def _onchange_delivery_options(self):
+        if not self.twilio_delivery_options:
+            self.twilio_as_mms = False
+        if not self.twilio_delivery_options or self.twilio_as_mms:
+            self.twilio_validity_period = 0
+            self.twilio_smart_encoding = False
+
     @api.onchange('twilio_use_rcs')
     def _onchange_rcs_mode(self):
         if not self.twilio_use_rcs:
@@ -148,7 +164,8 @@ class SendSMS(models.TransientModel):
 
     def _action_send_sms(self):
         if self.env['connect.settings']._get_message_provider() != 'twilio':
-            if self.twilio_sms_expected or self.twilio_use_rcs or self.twilio_rcs_template_id or self.twilio_rcs_variables:
+            if (self.twilio_sms_expected or self.twilio_use_rcs or self.twilio_rcs_template_id
+                    or self.twilio_rcs_variables or self.twilio_delivery_options):
                 raise ValidationError('Reopen the composer before changing messaging providers.')
             return super()._action_send_sms()
         if not self.twilio_use_rcs and self.twilio_sms_expected != self._sms_route_revision():
@@ -162,6 +179,14 @@ class SendSMS(models.TransientModel):
         if not number:
             raise UserError('Enter a valid recipient number before sending.')
         options = {}
+        if self.twilio_delivery_options:
+            if (self.twilio_use_rcs or self.twilio_upload_ids or self.composition_mode == 'mass'
+                    or self.twilio_sms_region != 'us1'):
+                raise ValidationError('Use delivery options only for a US1 text message to one recipient.')
+            options.update(twilio_validity_period=self.twilio_validity_period,
+                           twilio_smart_encoding=self.twilio_smart_encoding, twilio_as_mms=self.twilio_as_mms)
+        elif self.twilio_validity_period or self.twilio_smart_encoding or self.twilio_as_mms:
+            raise ValidationError('Review the SMS delivery options before sending.')
         template = self.twilio_rcs_template_id
         if self.twilio_use_rcs:
             if not self.twilio_rcs_expected:

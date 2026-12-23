@@ -149,6 +149,29 @@ message to recover from a missed update. A signed inbound message with
 a linked MG SID uses that company's routing. Confirm the sender, recipient
 and company in each test conversation before enabling the service for staff.
 
+## Per-message delivery options
+
+The US1 composer can override the
+[queue limit and SMS encoding](https://www.twilio.com/docs/messaging/services)
+for one text. With no override, service settings apply. The limit covers
+only Twilio's queue. A manual retry uses a fresh queue window.
+
+For [long text MMS](https://www.twilio.com/en-us/blog/developers/tutorials/product/mms-for-long-text-messages),
+confirm regional support, billing, sender registration and any conversion
+settings first. On the company's linked US1 Messaging Service, refresh the
+phone and short code pools and select **Offer text-only MMS**. It starts
+off. This local option never updates the Twilio service. The operator must
+choose it for each message. Before submitting, Connect checks that the
+eligible MMS senders still match. Refresh the pool after changes. Unlinking
+the service clears the option.
+
+On the message, use **Refresh from Twilio** to request a current
+[Message resource](https://www.twilio.com/docs/messaging/api/message-resource).
+The **Twilio account** section and an optional list column show **Twilio
+price** exactly as reported with its currency and sign. A blank price is
+unknown. A confirmed zero is shown explicitly. This value may arrive later
+or be revised. Use your Twilio invoice for reconciliation.
+
 ## Short links and certificates
 
 [Twilio Link Shortening](https://www.twilio.com/docs/messaging/features/link-shortening)

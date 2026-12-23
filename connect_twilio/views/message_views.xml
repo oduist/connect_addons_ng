@@ -9,6 +9,9 @@
                 <field name="twilio_delivery_channel" optional="hide"/>
                 <field name="twilio_service_name" optional="hide"/>
                 <field name="twilio_actual_sender" optional="hide"/>
+                <field name="twilio_sent_at" optional="hide"/>
+                <field name="twilio_num_segments" optional="hide"/>
+                <field name="twilio_reported_price" optional="hide" groups="connect.group_admin"/>
             </xpath>
         </field>
     </record>
@@ -20,6 +23,12 @@
             <xpath expr="//field[@name='parent_message']" position="after">
                 <field name="account_sid" invisible="1"/>
                 <field name="twilio_message_region" invisible="not twilio_message_region"/>
+                <field name="twilio_sent_at" invisible="not twilio_sent_at"/>
+                <field name="twilio_num_segments" invisible="not twilio_num_segments"/>
+                <field name="twilio_validity_period" invisible="not twilio_validity_period"/>
+                <field name="twilio_smart_encoding" invisible="not twilio_smart_encoding"/>
+                <field name="twilio_as_mms" invisible="not twilio_as_mms"/>
+                <field name="twilio_attempt" invisible="twilio_attempt &lt; 2"/>
                 <field name="twilio_can_reply_rcs" invisible="1"/>
                 <field name="twilio_rcs_fallback" invisible="not twilio_rcs_fallback"/>
                 <field name="twilio_button_text" invisible="not twilio_button_text"/>
@@ -163,6 +172,7 @@
             <xpath expr="//sheet" position="inside">
                 <group invisible="not account_sid" groups="connect.group_admin" string="Twilio account">
                     <field name="account_sid"/>
+                    <field name="twilio_reported_price" invisible="not twilio_reported_price"/>
                     <field name="messaging_service_sid" invisible="not messaging_service_sid"/>
                     <field name="twilio_can_match" invisible="1"/>
                     <label for="twilio_candidate_sid" invisible="not twilio_can_match"/>

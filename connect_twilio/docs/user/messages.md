@@ -112,6 +112,27 @@ The files remain in Odoo. Once
 the issue is resolved, attach them to a new message. For an **Unconfirmed**
 result, first verify delivery in Twilio to avoid a duplicate.
 
+## Delivery options for a single text
+
+In US1, open **Delivery options** to override the service for one SMS.
+
+- **Queue limit (seconds)** sets how long Twilio can hold the SMS in
+  its queue. Use 1 to 36,000 seconds or leave zero to use the service
+  default. Twilio recommends more than five seconds. The carrier may
+  still deliver later. A scheduled send keeps its separate start time.
+- **Smart Encoding** can replace similar Unicode characters, such as curly
+  quotes, with GSM equivalents. Leave the field empty to follow the
+  service setting. The message in Odoo keeps your original text.
+- **Send text as one MMS** appears if the administrator enabled it for
+  the service. It requests immediate delivery of a single text-only MMS
+  to a US, Canadian or Australian number. Check MMS pricing and coverage.
+  Twilio may convert delivery to SMS. Do not send a second copy.
+
+A manual **Retry** keeps the original options and checks the service again.
+Use **Refresh from Twilio** to see the reported send time and number of
+SMS segments when available. They are also optional list columns.
+The segment count can take time to appear after the service accepts a send.
+
 ## Short links
 
 When enabled for your company, select **Shorten links**

@@ -9,6 +9,7 @@ from odoo.exceptions import UserError, ValidationError
 from twilio.base.exceptions import TwilioRestException
 
 from .message_event import ERRORS, ORDER, TERMINAL
+from .sms_options import ENCODINGS, usage
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender, sender_address
 from .whatsapp import is_phone
 from .twilio_api import account_sid, callback_url, paid_request, region, sms_client, valid_sid, verified_callbacks
@@ -19,6 +20,13 @@ _logger = logging.getLogger(__name__)
 class MessageDelivery(models.Model):
     _inherit = 'connect.message'
 
+    twilio_validity_period = fields.Integer('Queue limit (seconds)', readonly=True, copy=False)
+    twilio_smart_encoding = fields.Selection(ENCODINGS, 'Smart Encoding', readonly=True, copy=False)
+    twilio_as_mms = fields.Boolean('Text-only MMS requested', readonly=True, copy=False)
+    twilio_attempt = fields.Integer('Send attempt', readonly=True, copy=False)
+    twilio_sent_at = fields.Datetime('Sent by Twilio', readonly=True, copy=False)
+    twilio_num_segments = fields.Integer('SMS segments', readonly=True, copy=False)
+    twilio_reported_price = fields.Char('Twilio price', readonly=True, copy=False, groups='connect.group_admin')
     twilio_upload_attempted = fields.Boolean(readonly=True, copy=False, groups='connect.group_admin')
     twilio_send_at = fields.Datetime('Send at', readonly=True, copy=False)
     twilio_feedback = fields.Selection([('pending', 'Awaiting customer action'), ('confirmed', 'Confirmed')],
@@ -28,7 +36,7 @@ class MessageDelivery(models.Model):
     def _twilio_send(self, recipient, sender, body, res_model, res_id, whatsapp=False,
                      content_sid=None, content_variables=None, call_request=False, composer_id=None,
                      send_at=None, feedback=False, shorten=False, rcs=False, rcs_expected=None,
-                     content_expected=None):
+                     content_expected=None, sms=None):
         self.check_access('create')
         target = self._twilio_document(res_model, res_id)
         company = target and 'company_id' in target and target.company_id or self.env.company
@@ -42,6 +50,7 @@ class MessageDelivery(models.Model):
                 raise ValidationError('Use immediate SMS in IE1 without attachments, templates or link shortening.')
             if not is_phone(recipient) or recipient.startswith('+1'):
                 raise ValidationError('IE1 requires an international SMS recipient outside +1.')
+        as_mms = bool(sms and sms.as_mms)
         route, template, media_fallback = None, {}, False
         if rcs:
             if (not is_phone(recipient) or send_at or feedback or shorten or whatsapp or call_request
@@ -58,7 +67,7 @@ class MessageDelivery(models.Model):
             sender, service, policy, label = False, route.sid, 'rcs', route.label
         else:
             sender, service, policy, label = settings._message_route(
-                company, sender, whatsapp, bool(send_at), media=bool(composer_id))
+                company, sender, whatsapp, bool(send_at), media=bool(composer_id) or as_mms)
         if selected == 'ie1' and sender and not ie_sender(sender):
             raise ValidationError('Use a non-+1 international number, short code or alphanumeric sender in IE1.')
         if sender and not whatsapp and self.env['connect.twilio.outgoing_callerid'].sudo().search_count([
@@ -77,6 +86,8 @@ class MessageDelivery(models.Model):
         prefix = 'whatsapp:' if whatsapp else ''
         callback = callback_url(self.env, 'message_status') + '&rp=ct,rt,5xx&rc=2'
         payload = {'to': prefix + recipient, 'status_callback': callback}
+        if sms:
+            payload.update(sms.request_fields())
         if sender:
             payload['from_'] = prefix + sender
         if service:
@@ -114,7 +125,7 @@ class MessageDelivery(models.Model):
         if partner and (not partner.has_access('read') or (partner.company_id and partner.company_id != company)):
             partner = self.env['res.partner']
         values = {
-            'message_type': 'WhatsApp' if whatsapp else ('mms' if composer_id else 'sms'),
+            'message_type': 'WhatsApp' if whatsapp else ('mms' if composer_id or as_mms else 'sms'),
             'to_number': recipient, 'from_number': sender or PENDING, 'body': body,
             'messaging_service_sid': service, 'twilio_sender_policy': policy, 'twilio_service_name': label,
             'sender_user': self.env.uid, 'partner': partner.id,
@@ -125,6 +136,8 @@ class MessageDelivery(models.Model):
             'twilio_call_request': call_request,
             'twilio_shorten_urls': bool(domain), 'twilio_link_domain_sid': domain,
         }
+        if sms:
+            values.update(sms.receipt_fields())
         if route:
             values.update(message_type='RCS', twilio_rcs_route=route.digest, twilio_rcs_fallback=route.fallback,
                           twilio_rcs_senders=route.senders, twilio_rcs_media=media_fallback,
@@ -144,6 +157,11 @@ class MessageDelivery(models.Model):
             message._twilio_after_commit(payload)
         else:
             def submit():
+                if as_mms:
+                    selected_service = settings.with_company(company)._delivery_service(False)
+                    if not selected_service:
+                        raise ValidationError('Choose an approved SMS service for text-only MMS.')
+                    selected_service._check_text_mms(company, service, sender)
                 if policy == 'pool':
                     settings._check_sms_channels(company, service)
                 return self._twilio_submit(client, payload, account, route, media_fallback)
@@ -203,7 +221,9 @@ class MessageDelivery(models.Model):
         if status not in ORDER and status not in TERMINAL:
             status = 'queued'
         return {
-            **identity, 'message_sid': sent.sid, 'status': status,
+            **identity, **usage(sent, sms=not (route or payload.get('media_url') or payload.get('send_as_mms')
+                                             or payload['to'].startswith('whatsapp:'))),
+            'message_sid': sent.sid, 'status': status,
             'messaging_service_sid': (getattr(sent, 'messaging_service_sid', False)
                                       or payload.get('messaging_service_sid')),
             'num_media': len(payload.get('media_url', [])) or getattr(sent, 'num_media', 0) or 0,

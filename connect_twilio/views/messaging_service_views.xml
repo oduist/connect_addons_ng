@@ -44,6 +44,7 @@
                         <group>
                             <field name="company_id" readonly="id" groups="base.group_multi_company"/>
                             <field name="created_here" invisible="not sid"/>
+                            <field name="allow_text_mms" invisible="not sid or region != 'us1'"/>
                             <field name="read_at" invisible="not read_at"/>
                         </group>
                     </group>

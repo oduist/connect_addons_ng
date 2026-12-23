@@ -10,6 +10,7 @@ from odoo.exceptions import AccessError, ValidationError
 from .message_event import ERRORS, ORDER, TERMINAL
 from .message_media import MAX_FILES
 from .service_delivery import ie_sender
+from .sms_options import segments, sms_options
 from .twilio_api import region, require_us1
 from .whatsapp import address, is_bsuid, is_phone
 
@@ -114,6 +115,8 @@ class ConnectMessage(models.Model):
             values.update(message_type='RCS', from_number=sender, to_number=recipient,
                           twilio_delivery_channel='rcs' if route else False,
                           messaging_service_sid=route.sid if route else False)
+        if verified and not (rcs or whatsapp or count):
+            values['twilio_num_segments'] = segments(params.get('NumSegments'))
         selected = values['twilio_message_region']
         if selected == 'au1' or selected == 'ie1' and (
                 rcs or whatsapp or count or not ie_sender(sender) or not ie_sender(recipient)):
@@ -248,6 +251,7 @@ class ConnectMessage(models.Model):
         if self.env['connect.settings']._get_message_provider() != 'twilio':
             return super().send(recipient, body, res_id=res_id, res_model=res_model,
                                 outgoing_callerid=outgoing_callerid, **kwargs)
+        options = sms_options(self, recipient, kwargs)
         if kwargs.get('twilio_rcs'):
             if kwargs.get('whatsapp') or kwargs.get('twilio_rcs') is not True:
                 raise ValidationError('Choose a single delivery channel.')
@@ -271,6 +275,7 @@ class ConnectMessage(models.Model):
         sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
         return self._twilio_send(
             recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
+            sms=options,
             send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False),
             shorten=kwargs.get('twilio_shorten_urls', False))
 
@@ -427,6 +432,8 @@ class ConnectMessage(models.Model):
             whatsapp=self.message_type == 'WhatsApp', content_sid=self.twilio_content_sid,
             content_variables=self.twilio_content_variables, twilio_feedback=bool(self.twilio_feedback),
             twilio_shorten_urls=bool(self.twilio_shorten_urls), twilio_rcs=self.message_type == 'RCS',
+            twilio_validity_period=self.twilio_validity_period, twilio_smart_encoding=self.twilio_smart_encoding,
+            twilio_as_mms=self.twilio_as_mms, _twilio_previous_sms=self,
             twilio_rcs_expected=self.sudo().twilio_rcs_route, twilio_rcs_content=self.sudo().twilio_rcs_content)
         if self.account_sid:
             self.sudo().twilio_retried = True
