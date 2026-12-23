@@ -4,9 +4,9 @@ from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from odoo.addons.connect.compat import binary_value
 from odoo.addons.connect_twilio.controllers import s3_media
 from odoo.tests import tagged
-from odoo.tools.binary import BinaryBytes
 from odoo.tests.common import TransactionCase
 
 
@@ -154,7 +154,7 @@ class TestS3Recording(TransactionCase):
         self.settings.write({"s3_retention_days": 30})
         rec = self.env["connect.recording"].create({
             "media_url": self.S3_URL,
-            "recording_attachment": BinaryBytes(b"local-audio"),
+            "recording_attachment": binary_value(b"local-audio"),
             "recording_filename": "RE1.wav",
             "start_time": datetime.now() - timedelta(days=40),
         })

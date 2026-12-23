@@ -253,4 +253,189 @@
         <field name="operation">crud</field>
     </record>
 
+    <record id="access_connect_twilio_message_event_admin" model="ir.access">
+        <field name="name">connect.twilio.message.event admin</field>
+        <field name="model_id" ref="model_connect_twilio_message_event"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_connect_twilio_whatsapp_permission_admin" model="ir.access">
+        <field name="name">connect.twilio.whatsapp.permission admin</field>
+        <field name="model_id" ref="model_connect_twilio_whatsapp_permission"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+
+    <record id="access_twilio_conference_user" model="ir.access">
+        <field name="name">Twilio conference participant</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="operation">r</field>
+        <field name="domain">[('active_user_ids', 'in', [user.id]), ('ended_at', '=', False)]</field>
+    </record>
+    <record id="access_twilio_conference_admin" model="ir.access">
+        <field name="name">Twilio conference administration</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="twilio_conference_company" model="ir.access">
+        <field name="name">Twilio conferences in selected companies</field>
+        <field name="model_id" ref="model_connect_twilio_conference"/>
+        <field name="operation">crud</field>
+        <field name="domain">['|', ('call_id.company_id', '=', False), ('call_id.company_id', 'in', company_ids),
+            '|', '|', ('call_id.partner', '=', False), ('call_id.partner.company_id', '=', False),
+            ('call_id.partner.company_id', 'in', company_ids)]</field>
+    </record>
+
+    <record id="access_connect_twilio_queue_user" model="ir.access">
+        <field name="name">connect.twilio.queue user</field>
+        <field name="model_id" ref="model_connect_twilio_queue"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="operation">r</field>
+        <field name="domain">[('agents.user', '=', user.id)]</field>
+    </record>
+
+    <record id="access_connect_twilio_queue_admin" model="ir.access">
+        <field name="name">connect.twilio.queue admin</field>
+        <field name="model_id" ref="model_connect_twilio_queue"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+
+    <record id="access_connect_twilio_queue_entry_user" model="ir.access">
+        <field name="name">connect.twilio.queue.entry user</field>
+        <field name="model_id" ref="model_connect_twilio_queue_entry"/>
+        <field name="group_id" ref="connect.group_user"/>
+        <field name="operation">r</field>
+        <field name="domain">[('queue_id.agents.user', '=', user.id)]</field>
+    </record>
+
+    <record id="access_connect_twilio_queue_entry_admin" model="ir.access">
+        <field name="name">connect.twilio.queue.entry admin</field>
+        <field name="model_id" ref="model_connect_twilio_queue_entry"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+
+    <record id="access_twilio_message_media_admin" model="ir.access">
+        <field name="name">connect.twilio.message.media admin</field>
+        <field name="model_id" ref="model_connect_twilio_message_media"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+
+    <!-- Cover direct attachment access on both series, including generic ACL checks on 18. -->
+    <record id="rule_twilio_private_message_attachment" model="ir.access">
+        <field name="name">Private Twilio message attachments</field>
+        <field name="model_id" ref="base.model_ir_attachment"/>
+        <field name="operation">crud</field>
+        <field name="domain">[(1, '=', 1)] if user.has_group('connect.group_admin') else [('res_model', '!=', 'connect.twilio.message.media')]</field>
+    </record>
+
+    <!-- Intersect the core rule with the chosen company. Other providers have neither field set. -->
+    <record id="rule_twilio_message_company" model="ir.access">
+        <field name="name">Twilio messages by company and routing result</field>
+        <field name="model_id" ref="connect.model_connect_message"/>
+        <field name="operation">crud</field>
+        <field name="domain">[(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook') else [('twilio_company_id', 'in', company_ids + [False]), ('twilio_unmatched', '=', False)]</field>
+    </record>
+
+    <record id="access_twilio_messaging_service_admin" model="ir.access">
+        <field name="name">connect.twilio.messaging.service admin</field>
+        <field name="model_id" ref="model_connect_twilio_messaging_service"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+
+    <record id="access_twilio_messaging_sender_admin" model="ir.access">
+        <field name="name">connect.twilio.messaging.sender admin</field>
+        <field name="model_id" ref="model_connect_twilio_messaging_sender"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_messaging_consent_admin" model="ir.access">
+        <field name="name">connect.twilio.messaging.consent admin</field>
+        <field name="model_id" ref="model_connect_twilio_messaging_consent"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_recording_configuration_admin" model="ir.access">
+        <field name="name">connect.twilio.recording.configuration admin</field>
+        <field name="model_id" ref="model_connect_twilio_recording_configuration"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_insights_report_admin" model="ir.access">
+        <field name="name">connect.twilio.insights.report admin</field>
+        <field name="model_id" ref="model_connect_twilio_insights_report"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_sip_access_list_admin" model="ir.access">
+        <field name="name">connect.twilio.sip.access.list admin</field>
+        <field name="model_id" ref="model_connect_twilio_sip_access_list"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_sip_address_admin" model="ir.access">
+        <field name="name">connect.twilio.sip.address admin</field>
+        <field name="model_id" ref="model_connect_twilio_sip_address"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_byoc_route_admin" model="ir.access">
+        <field name="name">connect.twilio.byoc.route admin</field>
+        <field name="model_id" ref="model_connect_twilio_byoc_route"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_byoc_target_admin" model="ir.access">
+        <field name="name">connect.twilio.byoc.target admin</field>
+        <field name="model_id" ref="model_connect_twilio_byoc_target"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_number_order_admin" model="ir.access">
+        <field name="name">connect.twilio.number.order admin</field>
+        <field name="model_id" ref="model_connect_twilio_number_order"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_usage_report_admin" model="ir.access">
+        <field name="name">connect.twilio.usage.report admin</field>
+        <field name="model_id" ref="model_connect_twilio_usage_report"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_event_stream_admin" model="ir.access">
+        <field name="name">connect.twilio.event.stream admin</field>
+        <field name="model_id" ref="model_connect_twilio_event_stream"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_stream_event_admin" model="ir.access">
+        <field name="name">connect.twilio.stream.event admin</field>
+        <field name="model_id" ref="model_connect_twilio_stream_event"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_bulk_export_admin" model="ir.access">
+        <field name="name">connect.twilio.bulk.export admin</field>
+        <field name="model_id" ref="model_connect_twilio_bulk_export"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_voice_profile_admin" model="ir.access">
+        <field name="name">connect.twilio.voice.profile admin</field>
+        <field name="model_id" ref="model_connect_twilio_voice_profile"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
+    <record id="access_twilio_voice_session_admin" model="ir.access">
+        <field name="name">connect.twilio.voice.session admin</field>
+        <field name="model_id" ref="model_connect_twilio_voice_session"/>
+        <field name="group_id" ref="connect.group_admin"/>
+        <field name="operation">crud</field>
+    </record>
 </odoo>

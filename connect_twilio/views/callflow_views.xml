@@ -19,7 +19,7 @@
                 <sheet>
                     <div class="oe_button_box" name="button_box">
                         <button name="create_extension" type="object"
-                                class="oe_stat_button" icon="fa-phone"
+                                class="oe_stat_button" icon="phone"
                                 string="Extension"/>
                     </div>
                     <group>
@@ -30,6 +30,9 @@
                             <field name="language"/>
                             <field name="voice"/>
                             <field name="record_calls"/>
+                            <field name="ring_contact_manager"/>
+                            <field name="ring_contact_manager_timeout" invisible="not ring_contact_manager"/>
+                            <field name="ring_contact_manager_prompt" invisible="not ring_contact_manager"/>
                             <field name="gather_input"/>
                         </group>
                         <group string="Voicemail">

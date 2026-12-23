@@ -1,0 +1,173 @@
+from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.tests import tagged
+
+from .common import response
+from .voice_profile_http import ProfileCommon
+
+
+@tagged('at_install', '-post_install')
+class TestVoiceConfiguration(ProfileCommon):
+    def test_admin_only_and_confirmed_review(self):
+        profile = self._profile('Recording')
+        for user in (self.owner, self.env.ref('connect.user_connect_webhook')):
+            for operation in ('read', 'create', 'write', 'unlink'):
+                self.assertFalse(self.profiles.with_user(user).has_access(operation))
+            with self.assertRaises(AccessError):
+                profile.with_user(user).action_list()
+        profile.change_note = 'Reviewed 87'
+        profile.action_review()
+        self.assertIn('callRecordingStatusCallback', profile.review_preview)
+        with self.assertRaises(UserError):
+            profile.action_publish()
+        self.settings.twilio_publish_voice_profiles = False
+        self.assertFalse(profile.can_publish)
+        with self.assertRaises(AccessError):
+            profile.with_context(twilio_review_revision=profile.review_revision).action_publish()
+        with self.assertRaises(AccessError):
+            profile.write({'state': 'ready'})
+        profile.description = 'Another plan'
+        self.assertFalse(profile.review_revision)
+        self.assertTrue(all(i[0] == 'GET' for i in self.service.requests))
+
+    def test_profile_and_account_defaults_omit_explicit_recording_arguments(self):
+        explicit = self.settings._twilio_capture_options()
+        self.assertIn('recording_status_callback', explicit)
+        for kind in ('Recording', 'Account'):
+            profile = self._save(self._profile(kind))
+            self.assertEqual(profile.state, 'ready')
+            profile.action_refresh()
+            self.assertTrue(profile.remote_checked)
+            profile.trim = True
+            self._save(profile)
+            self.assertEqual(profile.state, 'ready')
+            self.settings.twilio_capture_profile_id = profile
+            options = self.settings._twilio_capture_options()
+            self.assertEqual(options, {'recording_configuration_id': profile.remote_id} if kind == 'Recording' else {})
+            with self.assertRaises(UserError):
+                profile.track = 'inbound'
+            with self.assertRaises(UserError):
+                self._save(profile, 'delete')
+            self.settings.twilio_capture_profile_id = False
+            self._save(profile, 'delete')
+            self.assertEqual(profile.state, 'removed')
+
+    def test_recording_create_on_live_call_only_specifies_profile(self):
+        profile = self._save(self._profile('Recording'))
+        self.settings.twilio_capture_profile_id = profile
+        self.http.side_effect = [response(dict(self.audio, status='in-progress'), 201)]
+        self.env['connect.channel'].with_user(self.owner).start_softphone_recording({
+            'provider': 'twilio', 'channel_sid': self.leg_sid})
+        self.assertEqual(self.http.call_args.kwargs['data'], {'RecordingConfigurationId': profile.remote_id})
+
+    def test_transcription_processing_dependencies_and_guard(self):
+        processor = self._save(self._profile('Transcription', speech_model='nova-2', language='multi',
+                                             conversation_configuration='conv_configuration_example'))
+        processor.action_refresh()
+        processor.speech_model = 'chirp_2'
+        with self.assertRaises(ValidationError):
+            self._save(processor)
+        processor.language = 'de-DE'
+        self._save(processor)
+        redactor = self._save(self._profile('Redaction', redaction_fields='NAME PHONE_NUMBER'))
+        profile = self._profile('Recording', batch_id=processor.id, redaction_id=redactor.id)
+        with self.assertRaises(ValidationError):
+            self._save(profile)
+        self.settings.write({'twilio_batch_mode': 'expect', 'twilio_require_redaction': True})
+        self._save(profile)
+        self.assertEqual(profile.state, 'ready')
+        payload = self.service.requests[-1][2]['configuration']
+        self.assertEqual(payload['features'][0]['featureId'], processor.remote_id)
+        self.assertEqual(payload['mediaTransformations'][0]['mediaTransformationId'], redactor.remote_id)
+        with self.assertRaises(UserError):
+            self._save(processor, 'delete')
+        self._save(profile, 'delete')
+        self._save(processor, 'delete')
+        self.assertEqual(processor.state, 'removed')
+
+    def test_redaction_etag_and_listing(self):
+        profile = self._save(self._profile('Redaction', redaction_fields='NAME'))
+        self.assertEqual(profile.remote_version, 1)
+        profile.action_refresh()
+        self.service.next_page = True
+        profile.action_list()
+        self.assertIn(profile.remote_id, profile.catalog)
+        self.assertEqual(self.service.requests[-1][3]['pageToken'], 'second')
+        profile.redaction_categories = 'PAYMENT_CARD_DATA'
+        self._save(profile, 'patch')
+        self.assertEqual(self.service.requests[-1][4]['If-Match'], '"1"')
+        self.assertEqual(set(self.service.requests[-1][2]), {'categories', 'fields'})
+        self.assertEqual(profile.remote_version, 2)
+        profile.description = 'Protect customer contacts'
+        self._save(profile)
+        self.assertEqual(profile.remote_version, 3)
+        self._save(profile, 'delete')
+        self.assertEqual(self.service.requests[-1][4]['If-Match'], '"3"')
+        self.assertEqual(profile.state, 'removed')
+
+    def test_client_beta_and_default(self):
+        profile = self._profile('Client', notification_url='https://pbx.example.org/notify')
+        self.settings.twilio_client_configurations = False
+        with self.assertRaises(AccessError):
+            self._save(profile)
+        self.settings.twilio_client_configurations = True
+        self._save(profile)
+        self.assertEqual(profile.state, 'ready')
+        profile.action_refresh()
+        profile.notification_url = 'https://pbx.example.org/new'
+        self._save(profile)
+        self._save(profile, 'assign')
+        self.assertEqual(profile.current_default, profile.remote_id)
+        with self.assertRaises(UserError):
+            self._save(profile, 'delete')
+        self._save(profile, 'clear')
+        self.assertFalse(profile.current_default)
+        self._save(profile, 'delete')
+        self.assertEqual(profile.state, 'removed')
+
+    def test_catalog_paging_and_access(self):
+        for kind in ('Recording', 'Transcription', 'Client'):
+            item = self._save(self._profile(kind, notification_url='https://notify.example.org/voice'))
+            self.service.next_page = True
+            item.action_list()
+            self.assertIn(item.remote_id, item.catalog)
+            self.assertEqual(self.service.requests[-1][3], {'pageSize': 50, 'pageToken': 'second'})
+
+    def test_remote_change_blocks_publication_and_foreign_callbacks_are_not_replaced(self):
+        item = self._save(self._profile('Recording'))
+        item.change_note = 'Checked today'
+        item.action_review()
+        remote = self.service.items[item.kind, item.remote_id]
+        remote['configuration']['conferenceRecordingStatusCallback'] = {'url': 'https://other.example.org/path'}
+        with self.assertRaises(UserError):
+            item.with_context(twilio_review_revision=item.review_revision).action_publish()
+        item.action_refresh()
+        self.assertEqual(item.state, 'external')
+        with self.assertRaises(UserError):
+            item.action_review()
+        self.assertNotIn('other.example.org', item.review_preview or '')
+
+    def test_lost_delete_confirmation_reconciles_without_resubmitting(self):
+        item = self._save(self._profile('Recording'))
+        self.service.after_delete = True
+        self._save(item, 'delete')
+        self.assertEqual(item.state, 'uncertain')
+        self.assertTrue(item.remote_id)
+        self.http.side_effect = [response({'code': 20403}, 404)]
+        with self.assertRaises(UserError):
+            item.action_refresh()
+        self.assertEqual(item.state, 'uncertain')
+        self.http.side_effect = self.service
+        item.action_refresh()
+        self.assertEqual(item.state, 'removed')
+        self.assertEqual(sum(m == 'DELETE' for m, *_ in self.service.requests), 1)
+
+    def test_timeout_blocks_duplicate_creation(self):
+        item = self._profile('Recording')
+        self.service.after_post = True
+        self._save(item)
+        self.assertEqual(item.state, 'uncertain')
+        with self.assertRaises(UserError):
+            item.action_review()
+        item.action_refresh()
+        self.assertEqual(item.state, 'ready')
+        self.assertEqual(sum(m == 'POST' for m, *_ in self.service.requests), 1)

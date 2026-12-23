@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="live_profile_list" model="ir.ui.view">
+        <field name="name">connect.twilio.voice.profile.list</field>
+        <field name="model">connect.twilio.voice.profile</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="kind"/>
+                <field name="track"/>
+                <field name="company_id"/>
+                <field name="enabled"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="live_profile_form" model="ir.ui.view">
+        <field name="name">connect.twilio.voice.profile.form</field>
+        <field name="model">connect.twilio.voice.profile</field>
+        <field name="arch" type="xml">
+            <form string="Live voice profile" duplicate="0">
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" readonly="enabled" placeholder="Support desk"/></h1>
+                    </div>
+                    <group>
+                        <group string="Processing">
+                            <field name="company_id" readonly="enabled" options="{'no_create':True}"/>
+                            <field name="account_sid" invisible="not account_sid"/>
+                            <field name="kind" readonly="enabled"/>
+                            <field name="track" readonly="enabled"/>
+                        </group>
+                        <group string="Participation">
+                            <field name="operator_ids" widget="many2many_tags" readonly="enabled"
+                                   options="{'no_create':True, 'no_open':True}"/>
+                            <field name="approval" readonly="enabled" placeholder="Reference to the approved use"/>
+                            <field name="enabled"/>
+                        </group>
+                    </group>
+                    <group string="Live captions" invisible="kind != 'caption'">
+                        <group>
+                            <field name="language" readonly="enabled" required="kind == 'caption'"/>
+                            <field name="engine" readonly="enabled" required="kind == 'caption'"/>
+                            <field name="speech_model" readonly="enabled" placeholder="Provider default"/>
+                            <field name="hints" readonly="enabled" placeholder="Product names, separated by commas"/>
+                        </group>
+                        <group>
+                            <field name="partial" readonly="enabled"/>
+                            <field name="punctuation" readonly="enabled"/>
+                            <field name="profanity_filter" readonly="enabled"/>
+                        </group>
+                    </group>
+                    <group string="Audio recipient" invisible="kind == 'caption'">
+                        <field name="receiver" invisible="kind != 'stream'" required="kind == 'stream'"
+                               readonly="enabled" placeholder="wss://receiver.example.org/audio"/>
+                        <field name="connector" invisible="kind != 'siprec'" required="kind == 'siprec'"
+                               readonly="enabled" placeholder="Connector installed in Twilio"/>
+                        <field name="parameters_json" readonly="enabled" placeholder="Optional JSON object"/>
+                        <div class="text-muted" colspan="2">
+                            Twilio sends audio to the configured recipient. Keep credentials, personal information
+                            and payment details out of addresses and custom parameters.
+                        </div>
+                    </group>
+                    <div class="text-muted">One active profile per company and account. Only the listed agents
+                        can start processing on their own active calls. Check consent, charges and US1 settings.
+                        Disable the profile before editing it.</div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="live_session_list" model="ir.ui.view">
+        <field name="name">connect.twilio.voice.session.list</field>
+        <field name="model">connect.twilio.voice.session</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" import="0">
+                <field name="create_date"/>
+                <field name="kind"/>
+                <field name="operator_id"/>
+                <field name="call_id"/>
+                <field name="last_event"/>
+                <field name="state" widget="badge" decoration-success="state == 'active'"
+                       decoration-warning="state in ('unknown', 'starting')" decoration-danger="state == 'failed'"/>
+            </list>
+        </field>
+    </record>
+    <record id="live_session_form" model="ir.ui.view">
+        <field name="name">connect.twilio.voice.session.form</field>
+        <field name="model">connect.twilio.voice.session</field>
+        <field name="arch" type="xml">
+            <form string="Live voice session" create="0" edit="0" duplicate="0">
+                <header>
+                    <field name="reservation" invisible="1"/>
+                    <button name="action_stop" type="object" string="Stop live processing" class="btn-primary"
+                            invisible="not reservation" confirm="Stop processing audio for this call?"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="alert alert-warning" role="alert" invisible="state != 'unknown'">
+                        The start was not confirmed. Check Twilio or stop this session by name. Do not start a second one.
+                    </div>
+                    <group>
+                        <group string="Call">
+                            <field name="call_id"/>
+                            <field name="operator_id"/>
+                            <field name="company_id"/>
+                            <field name="channel_id"/>
+                            <field name="agent_id"/>
+                            <field name="profile_id"/>
+                            <field name="kind"/>
+                            <field name="track"/>
+                        </group>
+                        <group string="Twilio">
+                            <field name="account_sid"/>
+                            <field name="call_sid"/>
+                            <field name="name"/>
+                            <field name="sid"/>
+                            <field name="create_date"/>
+                            <field name="last_event"/>
+                            <field name="ended_at"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="live_profiles_action" model="ir.actions.act_window">
+        <field name="name">Live voice profiles</field>
+        <field name="res_model">connect.twilio.voice.profile</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="live_sessions_action" model="ir.actions.act_window">
+        <field name="name">Live voice sessions</field>
+        <field name="res_model">connect.twilio.voice.session</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_live_voice" name="Live voice" parent="menu_connect_twilio"
+              sequence="76" groups="connect.group_admin"/>
+    <menuitem id="menu_live_profiles" name="Profiles" parent="menu_live_voice"
+              action="live_profiles_action" sequence="1" groups="connect.group_admin"/>
+    <menuitem id="menu_live_sessions" name="Sessions" parent="menu_live_voice"
+              action="live_sessions_action" sequence="2" groups="connect.group_admin"/>
+</odoo>

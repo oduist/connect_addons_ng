@@ -71,8 +71,8 @@ export class PhoneSysTray extends Component {
                             self.microphone = true
                         })
                     })
-                    .catch((err) => {
-                        console.error(`you got an error: ${err}`)
+                    .catch(() => {
+                        console.error('[Connect Phone] Could not acquire audio permissions.')
                     })
             }
         })

@@ -20,15 +20,23 @@
                                             <a href="https://console.twilio.com/" target="_blank">your Twilio Console</a>
                                         </strong></small>
                                     </div>
-                                    <field name="twilio_auto_sync" groups="base.group_no_one"/>
+                                    <field name="twilio_auto_sync" string="Auto-sync managed changes" groups="connect.group_admin"/>
                                     <field name="account_sid"/>
                                     <field name="display_auth_token" string="Auth Token" password="1"/>
                                     <field name="twilio_api_key" string="API Key SID"/>
                                     <field name="display_twilio_api_secret" string="API Key Secret" password="1"/>
                                     <field name="twilio_region" string="Region"/>
                                     <field name="twilio_edge" string="Edge"/>
-                                    <button colspan="2" name="sync" type="object"
-                                            string="SYNC TWILIO ACCOUNT" class="btn btn-primary"/>
+                                    <div colspan="2" class="text-muted" invisible="twilio_region != 'ie1'">
+                                        SMS uses Dublin. Configure IE1 keys here or a dedicated pair under Routing.
+                                        Keep the Auth Token or shared key for webhook verification.
+                                    </div>
+                                    <button colspan="2" name="action_twilio_preview" type="object"
+                                            string="Preview account" class="btn-secondary"/>
+                                    <small colspan="2" class="text-muted">
+                                        Check access here. Review local changes on Import.
+                                        Publish an individual route on Routing.
+                                    </small>
                                 </group>
                                 <group string="Balance">
                                     <field name="twilio_balance" string="Current Balance" readonly="1"/>
@@ -39,19 +47,514 @@
                             <group>
                                 <group string="Calls">
                                     <field name="fetch_call_prices"/>
+                                    <field name="twilio_amd"/>
+                                    <field name="twilio_amd_timeout" invisible="not twilio_amd or twilio_amd == 'off'"/>
+                                    <field name="twilio_reconcile_calls"/>
+                                </group>
+                                <group string="Recover a call" groups="connect.group_admin">
+                                    <field name="twilio_recover_sid" placeholder="CA..."/>
+                                    <button name="action_twilio_recover_call" type="object" string="Recover Call"
+                                            invisible="not twilio_recover_sid"
+                                            context="{'twilio_recovery': [account_sid, twilio_region, twilio_recover_sid]}"
+                                            confirm="Import this call and its dial legs? Normal CRM and call logging rules apply."/>
                                 </group>
                             </group>
                         </page>
-                        <page string="Development" groups="base.group_no_one" name="twilio_dev">
+                        <page string="Import" name="twilio_catalog" groups="connect.group_admin">
+                            <group>
+                                <group string="Twilio catalog">
+                                    <field name="twilio_catalog_scope"/>
+                                    <field name="twilio_catalog_revision" invisible="1"/>
+                                    <div class="d-flex flex-wrap gap-2" colspan="2">
+                                        <button name="action_twilio_review_catalog" type="object" string="Preview import"
+                                                class="btn-secondary"/>
+                                        <button name="action_twilio_import_catalog" type="object" string="Import into Odoo"
+                                                class="btn-primary" invisible="not twilio_catalog_revision"
+                                                context="{'twilio_review_revision': twilio_catalog_revision}"
+                                                confirm="Apply the reviewed additions and metadata updates in Odoo? No remote changes or deletions."/>
+                                    </div>
+                                </group>
+                                <group string="Local changes only">
+                                    <div colspan="2">
+                                        Existing routes, local labels and defaults stay in place.
+                                        Missing, ignored and conflicting records are kept for review.
+                                        Preview again after 15 minutes or if another administrator reviews the account.
+                                    </div>
+                                    <field name="twilio_catalog_checked" invisible="not twilio_catalog_checked"/>
+                                    <field name="twilio_catalog_reviewer" invisible="not twilio_catalog_reviewer"/>
+                                </group>
+                            </group>
+                            <field name="twilio_catalog_preview" nolabel="1" invisible="not twilio_catalog_preview"/>
+                        </page>
+                        <page string="Content" name="twilio_content" groups="connect.group_admin" invisible="twilio_region != 'us1'">
+                            <group>
+                                <group string="Find templates">
+                                    <field name="twilio_content_source"/>
+                                    <field name="twilio_content_name" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <field name="twilio_content_language" placeholder="en" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <field name="twilio_content_type" invisible="twilio_content_source in ['v1','legacy']"/>
+                                    <button name="action_twilio_find_content" type="object" string="Find Content"
+                                            class="btn-primary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        Search is read-only. To bring templates into Odoo use the Import tab.
+                                    </div>
+                                </group>
+                                <group string="Changes in Twilio">
+                                    <field name="twilio_allow_content_updates"/>
+                                    <field name="twilio_allow_max_pricing"/>
+                                    <div colspan="2" class="text-muted">
+                                        Max Pricing can affect the price of future marketing messages.
+                                        Enable only for an enrolled WhatsApp Business Account.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_content_matches" nolabel="1" invisible="not twilio_content_matches"/>
+                        </page>
+                        <page string="WhatsApp" name="twilio_wa_tools" groups="connect.group_admin" invisible="twilio_region != 'us1'">
+                            <group>
+                                <group string="Senders and replies">
+                                    <field name="twilio_manage_wa_senders"/>
+                                    <field name="twilio_allow_wa_removal" invisible="not twilio_manage_wa_senders"/>
+                                    <field name="twilio_wa_typing"/>
+                                    <field name="twilio_wa_locations"/>
+                                    <div class="text-muted" colspan="2" invisible="not twilio_wa_locations">
+                                        This company stores places received by verified webhooks. Operators can share
+                                        coordinates in active conversations. Disabling this keeps existing locations.
+                                    </div>
+                                    <div colspan="2" class="text-muted">
+                                        Managing senders can trigger a verification SMS or call.
+                                        The typing action marks an incoming WhatsApp message as read.
+                                        Operators choose when to use it.
+                                    </div>
+                                </group>
+                                <group string="WhatsApp Max Pricing estimates">
+                                    <field name="twilio_estimate_country" options="{'no_create':True, 'no_open':True}"/>
+                                    <field name="twilio_estimate_window"/>
+                                    <button name="action_twilio_estimate_whatsapp" type="object" string="Get Estimate"
+                                            class="btn-secondary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        For enrolled accounts. This lookup leaves template bids unchanged.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_estimate" nolabel="1" invisible="not twilio_estimate"/>
+                        </page>
+                        <page string="Routing" name="twilio_routing" groups="connect.group_admin">
+                            <div class="alert alert-info" role="status"
+                                 invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')">
+                                SMS region management uses the US1 account. Prepare the destination webhook first.
+                                Pause traffic and remove the sender from its pool before moving it.
+                                Voice, the Odoo region and sender pools stay unchanged.
+                            </div>
+                            <group>
+                                <group string="Compare one route">
+                                    <field name="twilio_route_kind"/>
+                                    <field name="twilio_route_number" options="{'no_create':True}"
+                                           domain="[('sid','!=',False), ('is_ignored','=',False)]"
+                                           invisible="twilio_route_kind not in ('voice','sms','number_region','sms_number_region')"/>
+                                    <field name="twilio_route_short_sid" placeholder="SC…"
+                                           invisible="twilio_route_kind != 'sms_short_region'"/>
+                                    <field name="twilio_route_short_country" options="{'no_create':True,'no_open':True}"
+                                           invisible="twilio_route_kind != 'sms_short_region'"/>
+                                    <field name="twilio_route_sms_target"
+                                           invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')"/>
+                                    <field name="twilio_route_sms_step"
+                                           invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')"/>
+                                    <field name="twilio_route_sender" options="{'no_create':True}"
+                                           domain="[('sid','!=',False), ('no_sync','=',False)]"
+                                           invisible="twilio_route_kind not in ('sender','application')"/>
+                                    <field name="twilio_route_domain" options="{'no_create':True}"
+                                           domain="[('sid','!=',False)]"
+                                           invisible="twilio_route_kind not in ('domain','domain_region')"/>
+                                    <field name="twilio_route_revision" invisible="1"/>
+                                    <button name="action_twilio_compare_route" type="object" string="Compare route"
+                                            class="btn-secondary" colspan="2"/>
+                                </group>
+                                <group string="Publication">
+                                    <field name="twilio_manage_usage_triggers"/>
+                                    <field name="twilio_manage_event_streams"/>
+                                    <field name="twilio_manage_bulk_exports"/>
+                                    <field name="twilio_read_bulk_files"/>
+                                    <field name="twilio_buy_numbers"/>
+                                    <field name="twilio_release_numbers"/>
+                                    <field name="twilio_manage_addresses"/>
+                                    <field name="twilio_porting"/>
+                                    <field name="twilio_manage_porting" invisible="not twilio_porting"/>
+                                    <field name="twilio_allow_routing"/>
+                                    <field name="twilio_manage_byoc" invisible="not twilio_allow_routing"/>
+                                    <field name="twilio_byoc_route_id" invisible="not twilio_byoc_route_id"/>
+                                    <field name="twilio_manage_sip_access" invisible="not twilio_allow_routing"/>
+                                    <field name="twilio_message_fallback_url" placeholder="https://backup.example.org/"/>
+                                    <div colspan="2" class="text-muted">
+                                        Set a second public address for the same Connect database.
+                                        Applies only when publishing Twilio message routes.
+                                    </div>
+                                    <field name="twilio_route_checked" invisible="not twilio_route_checked"/>
+                                    <field name="twilio_route_reviewer" invisible="not twilio_route_reviewer"/>
+                                    <div colspan="2">
+                                        Save the current configuration in Twilio before publishing.
+                                        Only the previous host is shown for existing URLs. Publishing can redirect live traffic.
+                                    </div>
+                                    <button name="action_twilio_publish_route" type="object"
+                                            string="Apply route in Twilio" class="btn-primary" colspan="2"
+                                            invisible="not twilio_allow_routing or not twilio_route_revision"
+                                            context="{'twilio_review_revision': twilio_route_revision}"
+                                            confirm="Update this route in Twilio now? This can redirect live traffic."/>
+                                </group>
+                            </group>
+                            <field name="twilio_route_preview" nolabel="1" invisible="not twilio_route_preview"/>
+                            <group string="Dedicated IE1 SMS credentials"
+                                   invisible="twilio_route_kind not in ('sms_number_region', 'sms_short_region')">
+                                <group>
+                                    <field name="twilio_sms_ie_key" placeholder="SK…"/>
+                                    <field name="display_twilio_sms_ie_secret" password="1"/>
+                                </group>
+                                <div class="text-muted">
+                                    Optional for reading the current region. Required for checking both regions.
+                                    When configured, this pair is also used for SMS in IE1.
+                                    It does not replace the Voice or US1 keys.
+                                </div>
+                            </group>
+                        </page>
+                        <page string="Webhooks" name="twilio_webhooks" groups="connect.group_admin">
+                            <group>
+                                <group string="Request verification">
+                                    <field name="twilio_verify_requests"/>
+                                    <field name="twilio_signature_mode"/>
+                                    <field name="twilio_signature_algorithm" invisible="twilio_signature_mode == 'token'"/>
+                                    <div colspan="2" class="text-warning" invisible="twilio_verify_requests">
+                                        Unverified requests can create records. Enable verification before publishing routes.
+                                    </div>
+                                </group>
+                                <group string="Shared keys" invisible="twilio_signature_mode == 'token'">
+                                    <field name="twilio_webhook_key" placeholder="webhooks_sharedkey_…"/>
+                                    <field name="display_twilio_webhook_secret" password="1"/>
+                                    <field name="twilio_webhook_next_key"/>
+                                    <field name="display_twilio_webhook_next_secret" password="1"/>
+                                    <div colspan="2" class="text-muted">
+                                        Use the key IDs and signing algorithm configured in Twilio.
+                                        Add a second key during rotation. Twilio configuration stays unchanged.
+                                    </div>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="TwiML Apps" name="twilio_apps" groups="connect.group_admin">
+                            <group>
+                                <group string="Find applications">
+                                    <field name="twilio_app_filter" placeholder="Leave empty to list all"/>
+                                    <button name="action_twilio_list_apps" type="object" string="List Applications"
+                                            class="btn-secondary" colspan="2"/>
+                                </group>
+                                <group string="Link an existing application">
+                                    <field name="twilio_app_sid" placeholder="AP..."/>
+                                    <button name="action_twilio_link_app" type="object" string="Link or Open"
+                                            class="btn-primary" invisible="not twilio_app_sid" colspan="2"/>
+                                    <div colspan="2" class="text-muted">Linking preserves the existing Twilio routes.</div>
+                                </group>
+                            </group>
+                            <field name="twilio_app_inventory" nolabel="1" invisible="not twilio_app_inventory"/>
+                        </page>
+                        <page string="Messaging Services" name="twilio_services" groups="connect.group_admin">
+                            <div class="alert alert-info" role="status" invisible="twilio_region != 'ie1'">
+                                IE1 supports immediate SMS outside +1. Use a phone number, short code or alphanumeric sender.
+                                Refresh the pool before enabling a service.
+                            </div>
+                            <div class="alert alert-warning" role="alert" invisible="twilio_region != 'au1'">
+                                Messaging Services are unavailable in AU1. Local message history is retained.
+                            </div>
+                            <group invisible="twilio_region == 'au1'">
+                                <group string="Find services">
+                                    <field name="twilio_service_query" placeholder="Leave empty to include short codes"/>
+                                    <button name="action_twilio_service_inventory" type="object"
+                                            string="List Services" class="btn-secondary" colspan="2"/>
+                                </group>
+                                <group string="Link an existing service">
+                                    <field name="twilio_service_lookup" placeholder="MG…"/>
+                                    <button name="action_twilio_link_service" type="object" string="Link or Open"
+                                            class="btn-primary" invisible="not twilio_service_lookup" colspan="2"/>
+                                    <div colspan="2" class="text-muted">Linking keeps all Twilio settings and routes intact.</div>
+                                </group>
+                                <group string="Find account short codes">
+                                    <field name="twilio_short_code_filter" placeholder="44220"/>
+                                    <field name="twilio_short_label_filter" placeholder="Orders"/>
+                                    <button name="action_twilio_short_inventory" type="object"
+                                            string="Find Short Codes" class="btn-secondary" colspan="2"/>
+                                </group>
+                                <group name="service_sending" string="Sending for this company">
+                                    <field name="twilio_service_company" invisible="1"/>
+                                    <field name="twilio_sms_service_id" string="Messaging Service" placeholder="Send directly"
+                                           domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
+                                           options="{'no_create': True}"/>
+                                    <field name="twilio_sms_policy" invisible="not twilio_sms_service_id"
+                                           required="twilio_sms_service_id"/>
+                                    <field name="twilio_sms_sender_id" options="{'no_create': True, 'no_open': True}"
+                                           invisible="not twilio_sms_service_id or twilio_sms_policy != 'fixed'"
+                                           required="twilio_sms_service_id and twilio_sms_policy == 'fixed'"
+                                           domain="[('service_id', '=', twilio_sms_service_id), ('kind', '!=', 'channel'), ('present', '=', True)]"/>
+                                    <field name="twilio_wa_service_id" placeholder="Send directly" invisible="twilio_region != 'us1'"
+                                           domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
+                                           options="{'no_create': True}"/>
+                                    <div colspan="2" class="text-muted" invisible="twilio_region != 'us1'">
+                                        Refresh the service pool before enabling it. WhatsApp always uses
+                                        the selected business sender. The scheduling SID on Messages is a fallback.
+                                    </div>
+                                </group>
+                                <group string="RCS for this company" invisible="twilio_region != 'us1'">
+                                    <field name="twilio_rcs_service_id" placeholder="Disabled"
+                                           domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
+                                           options="{'no_create': True}"/>
+                                    <field name="twilio_rcs_fallback_id" placeholder="Let Twilio select"
+                                           options="{'no_create': True, 'no_open': True}" invisible="not twilio_rcs_service_id"
+                                           domain="[('service_id', '=', twilio_rcs_service_id), ('kind', '=', 'phone'), ('present', '=', True)]"/>
+                                    <field name="twilio_rcs_typing" invisible="not twilio_rcs_service_id"/>
+                                    <div colspan="2" class="text-muted">
+                                        Refresh the RCS agent and SMS or MMS senders first. Operators choose RCS
+                                        for each message. Twilio handles fallback using the same request.
+                                    </div>
+                                </group>
+                                <group name="service_admin" string="Management">
+                                    <field name="twilio_manage_services"/>
+                                    <field name="twilio_manage_links" invisible="not twilio_manage_services or twilio_region != 'us1'"/>
+                                    <div colspan="2" class="text-muted">
+                                        Keep this off for read-only access. Publishing inbound routes also requires
+                                        verified callbacks and permission to change routing.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_service_inventory" nolabel="1" invisible="not twilio_service_inventory"/>
+                        </page>
+                        <page string="Messaging protection" name="twilio_protection" groups="connect.group_admin"
+                              invisible="twilio_region != 'us1'">
+                            <group>
+                                <group string="US Compliance Signals">
+                                    <field name="twilio_quiet_rule"/>
+                                    <div colspan="2" class="text-muted">
+                                        Automatic checks use the same intent for all US messages or send the text
+                                        for classification. Charges may apply. An unknown answer blocks delivery.
+                                    </div>
+                                </group>
+                                <group string="Account controls">
+                                    <field name="twilio_manage_protection"/>
+                                    <div colspan="2" class="text-muted">
+                                        Review the current account and destination before enabling changes.
+                                        Reading a report or policy does not change Twilio.
+                                    </div>
+                                </group>
+                            </group>
+                            <group>
+                                <group string="Scope">
+                                    <field name="twilio_protection_kind"/>
+                                    <field name="twilio_protection_goal" invisible="twilio_protection_kind == 'report'"/>
+                                    <field name="twilio_protection_country" invisible="twilio_protection_kind != 'geo'"
+                                           placeholder="Leave empty to read all countries"/>
+                                    <field name="twilio_protection_address" invisible="twilio_protection_kind != 'safe'"
+                                           placeholder="+12025550144 or +12025550xxx"/>
+                                    <field name="twilio_protection_date" invisible="twilio_protection_kind != 'report'"/>
+                                    <div class="text-muted" colspan="2" invisible="twilio_protection_kind != 'report'">
+                                        This checks known recipients against a daily US carrier report.
+                                        Applying the result blocks matching numbers in Odoo.
+                                    </div>
+                                </group>
+                                <group string="Replacement policy" invisible="twilio_protection_kind != 'pump' or twilio_protection_goal != 'on'">
+                                    <field name="twilio_pump_level"/>
+                                    <field name="twilio_pump_intent"/>
+                                    <div colspan="2" class="text-muted">
+                                        Enter comma-separated country codes. Empty lists remove existing overrides.
+                                    </div>
+                                    <field name="twilio_pump_low"/>
+                                    <field name="twilio_pump_medium"/>
+                                    <field name="twilio_pump_high"/>
+                                    <field name="twilio_pump_disabled"/>
+                                </group>
+                            </group>
+                            <field name="twilio_protection_revision" invisible="1"/>
+                            <button name="action_twilio_review_protection" string="Review" type="object" class="btn-secondary me-2"/>
+                            <button name="action_twilio_apply_protection" string="Apply to Twilio" type="object" class="btn-primary"
+                                    invisible="twilio_protection_kind == 'report' or not twilio_manage_protection or not twilio_protection_revision"
+                                    context="{'twilio_review_revision': twilio_protection_revision}"
+                                    confirm="Change the reviewed risk controls now? This may affect all senders, fraud protection and charges."/>
+                            <button name="action_twilio_apply_protection" string="Block in Odoo" type="object" class="btn-primary"
+                                    invisible="twilio_protection_kind != 'report' or not twilio_protection_revision"
+                                    context="{'twilio_review_revision': twilio_protection_revision}"
+                                    confirm="Block matching recipients and withdraw existing opt-ins for these numbers? Review scheduled messages separately."/>
+                            <field name="twilio_protection_preview" class="mt-3" nolabel="1" invisible="not twilio_protection_preview"/>
+                        </page>
+                        <page string="Messages" name="twilio_messages" groups="connect.group_admin">
+                            <div class="alert alert-info" role="status" invisible="twilio_region != 'ie1'">
+                                IE1 supports immediate SMS outside +1. File attachments, scheduling and link shortening are unavailable.
+                            </div>
+                            <div class="alert alert-warning" role="alert" invisible="twilio_region != 'au1'">
+                                Messaging is unavailable in AU1. Local message history is retained.
+                            </div>
+                            <group invisible="twilio_region == 'au1'">
+                                <group string="Sending">
+                                    <field name="twilio_browser_whatsapp" invisible="twilio_region != 'us1'"/>
+                                    <field name="twilio_allow_uploads" invisible="twilio_region != 'us1'"/>
+                                    <field name="twilio_message_service_sid" placeholder="MG…" invisible="twilio_region != 'us1'"/>
+                                    <field name="twilio_allow_message_removal"/>
+                                    <field name="twilio_require_consent"/>
+                                    <field name="twilio_manage_consent" invisible="twilio_region != 'us1'"/>
+                                    <div colspan="2" class="text-muted">
+                                        <div invisible="twilio_region != 'us1'">
+                                            Use a Messaging Service that contains the selected sender for scheduled messages.
+                                            Enable uploads only on public HTTPS with protected access logs.
+                                        </div>
+                                        Remote removal is permanent. Local history is retained.
+                                    </div>
+                                </group>
+                                <group string="Search Twilio">
+                                    <field name="twilio_search_day" invisible="twilio_search_since or twilio_search_until"/>
+                                    <field name="twilio_search_since" invisible="twilio_search_day"/>
+                                    <field name="twilio_search_until" invisible="twilio_search_day"/>
+                                    <field name="twilio_search_from" placeholder="Optional sender"/>
+                                    <field name="twilio_search_to" placeholder="Optional recipient"/>
+                                    <button name="action_twilio_search_messages" type="object" string="Search messages"
+                                            class="btn-primary"/>
+                                    <div class="text-muted" colspan="2">
+                                        Dates include both days. Preview up to 50 messages without importing them.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_search_result" nolabel="1" invisible="not twilio_search_result"
+                                   widget="twilio_history_preview"/>
+                            <group>
+                                <group string="Recover a missed incoming message">
+                                    <field name="twilio_recover_message_sid" placeholder="SM… or MM…"/>
+                                    <button name="action_twilio_recover_message" type="object" string="Recover incoming"
+                                            invisible="not twilio_recover_message_sid"
+                                            context="{'twilio_recovery': [account_sid, twilio_region, twilio_recover_message_sid]}"
+                                            confirm="Import this message and apply the normal document routing rules?"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Live voice" name="twilio_live_voice" groups="connect.group_admin">
+                            <group string="Live processing during calls">
+                                <field name="twilio_live_enabled"/>
+                                <div colspan="2" class="text-muted">
+                                    Select a profile and agents in Twilio → Live voice → Profiles.
+                                    Review audio processing, participant consent and charges before use.
+                                    Turning this off prevents new sessions. Stop existing sessions in the session list.
+                                </div>
+                            </group>
+                        </page>
+                        <page string="Conferences" name="twilio_conferences" groups="connect.group_admin">
+                            <group>
+                                <group string="Routing">
+                                    <field name="twilio_conferences"/>
+                                    <field name="twilio_conference_outbound" invisible="not twilio_conferences"/>
+                                    <field name="twilio_conference_music" invisible="not twilio_conferences"
+                                           placeholder="https://…/music.mp3"/>
+                                    <div colspan="2" class="text-muted">
+                                        Twilio charges for conferences. For inbound calls enable the conference
+                                        on each direct user number. The first enabled phone rings.
+                                    </div>
+                                </group>
+                                <group string="Supervision and recording">
+                                    <field name="twilio_conference_supervise" invisible="not twilio_conferences"/>
+                                    <field name="twilio_conference_record" invisible="not twilio_conferences"/>
+                                    <field name="twilio_conference_delete_recordings"/>
+                                    <div colspan="2" class="text-warning" invisible="not twilio_conference_record">
+                                        Recordings can include a private consultation while the customer is on hold.
+                                        Pause the recording first to exclude it.
+                                    </div>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Call queues" name="twilio_queues" groups="connect.group_admin">
+                            <group>
+                                <group string="Remote access">
+                                    <field name="twilio_queue_management"/>
+                                    <div colspan="2" class="text-muted">
+                                        Changes to Twilio and caller redirects require a separate action on the queue.
+                                    </div>
+                                </group>
+                                <group string="Discovery">
+                                    <button name="action_twilio_list_queues" type="object" string="List Queues"
+                                            class="btn-secondary" colspan="2"/>
+                                    <div colspan="2" class="text-muted">
+                                        Copy the queue name and SID into a local call queue to link it.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_queue_inventory" nolabel="1" invisible="not twilio_queue_inventory"/>
+                        </page>
+                        <page string="Account alerts" name="twilio_account_alerts" groups="connect.group_admin">
                             <group>
                                 <group>
-                                    <field name="twilio_verify_requests"/>
+                                    <field name="twilio_diagnostic_day" invisible="twilio_diagnostic_sid"/>
+                                    <field name="twilio_diagnostic_sid" placeholder="Optional NO…"/>
+                                    <field name="twilio_diagnostic_legacy"/>
+                                    <button name="action_twilio_diagnostics" type="object" string="Read account alerts"
+                                            class="btn-primary" invisible="twilio_region != 'us1'"/>
+                                </group>
+                                <group>
+                                    <div colspan="2" class="text-muted">
+                                        Read a UTC day or one alert SID. Monitor Alerts are the default.
+                                        Only identifiers, timestamps, levels, codes and recognized Connect routes are shown.
+                                        The account must use US1.
+                                    </div>
+                                </group>
+                            </group>
+                            <field name="twilio_diagnostic_result" invisible="not twilio_diagnostic_result" nolabel="1"/>
+                        </page>
+                        <page string="Voice tools" name="twilio_voice_tools" groups="connect.group_admin">
+                            <separator string="Search Twilio calls"/>
+                            <group>
+                                <group>
+                                    <field name="twilio_call_search_from" placeholder="Optional caller"/>
+                                    <field name="twilio_call_search_to" placeholder="Optional destination"/>
+                                    <field name="twilio_call_search_parent" placeholder="CA…"/>
+                                    <field name="twilio_call_search_status"/>
+                                </group>
+                                <group>
+                                    <field name="twilio_call_start_since"/>
+                                    <field name="twilio_call_start_until"/>
+                                    <field name="twilio_call_end_since"/>
+                                    <field name="twilio_call_end_until"/>
+                                </group>
+                            </group>
+                            <button name="action_twilio_search_calls" type="object" string="Search calls" class="btn-primary"/>
+                            <div class="text-muted my-2">Dates include both days. Preview up to 50 calls without importing them.</div>
+                            <field name="twilio_call_search_result" nolabel="1" invisible="not twilio_call_search_result"
+                                   widget="twilio_history_preview"/>
+                            <group>
+                                <group string="Recover a selected call">
+                                    <field name="twilio_recover_sid" placeholder="CA…"/>
+                                    <button name="action_twilio_recover_call" type="object" string="Recover Call"
+                                            invisible="not twilio_recover_sid"
+                                            context="{'twilio_recovery': [account_sid, twilio_region, twilio_recover_sid]}"
+                                            confirm="Import this call and its dial legs? Normal CRM and call logging rules apply."/>
+                                </group>
+                            </group>
+                            <group>
+                                <group string="Browser phones">
+                                    <field name="twilio_sdk_messages" invisible="twilio_region == 'au1'"/>
+                                    <div colspan="2" class="text-muted">Reload the operator's phone after changing this setting.</div>
+                                </group>
+                                <group string="Call history">
+                                    <field name="twilio_legacy_notifications"/>
+                                    <field name="twilio_allow_log_deletion"/>
+                                    <div class="text-danger" colspan="2" invisible="not twilio_allow_log_deletion">
+                                        Removing a call log or archive from Twilio is permanent.
+                                    </div>
                                 </group>
                             </group>
                         </page>
                     </notebook>
                 </sheet>
             </form>
+        </field>
+    </record>
+
+    <record id="connect_settings_form_twilio_import" model="ir.ui.view">
+        <field name="name">connect.settings.form.twilio.import</field>
+        <field name="model">connect.settings</field>
+        <field name="inherit_id" ref="connect_settings_form_twilio"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='twilio_catalog']" position="attributes">
+                <attribute name="autofocus">autofocus</attribute>
+            </xpath>
         </field>
     </record>
 
