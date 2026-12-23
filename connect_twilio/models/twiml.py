@@ -26,7 +26,7 @@ def pretty_xml(content):
         pretty_content = dom.toprettyxml()
         return "\n".join([line for line in pretty_content.splitlines() if line.strip()])
     except Exception as e:
-        logger.error('Pretty XML parse error: %s', e)
+        logger.error('Cannot format TwiML (%s)', type(e).__name__)
         return 'Pretty XML parse error: {}\n{}'.format(e, str(content))
 
 
@@ -390,7 +390,7 @@ class TwiML(models.Model):
             res = self.render_python(request=request, params=params)
         elif self.code_type == 'model_method':
             res = str(self._model_handler()(request=request, params=params))
-        debug(self, 'TwiML render result: %s' % pretty_xml(res))
+        debug(self, 'Rendered TwiML application %s' % self.id)
         return res
 
     def render_twiml(self, request=None, params=None):
@@ -424,8 +424,8 @@ class TwiML(models.Model):
             })
             return self.twiml
         except Exception as e:
-            logger.exception('TwiML render error:')
-            raise ValidationError(str(e))
+            logger.error('TwiML application %s failed (%s)', self.id, type(e).__name__)
+            raise ValidationError('The TwiML application failed. Check its Python code.') from None
 
     def create_extension(self):
         self.ensure_one()

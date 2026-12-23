@@ -276,9 +276,11 @@ download** queues a new check. The technical media model is admin-only.
 
 **Send file attachments** is off by default. Configure a public HTTPS
 Connect URL, enable request verification, and protect access logs before
-enabling it. Exclude **/twilio/media/fetch/** paths from request tracing
-and logs, including proxy and Odoo access logs. The path authorizes
-read-only access to one outgoing file for 15 minutes. Keep it private.
+enabling it. A **/twilio/media/fetch/** link grants read-only access to
+one outgoing file for 15 minutes. The module masks its credential in
+Werkzeug access logs. Exclude the full path from reverse proxy, gateway,
+custom Odoo, and monitoring logs too. Check the rules with a test file
+and keep old logs private. Existing logs are unchanged.
 Allow GET and HEAD without a login on this path. Odoo users download
 through a separate session-authenticated path. Budget for local
 filestore retention. Supported formats include JPEG, PNG, PDF, MP3,

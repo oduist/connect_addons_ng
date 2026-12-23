@@ -10,7 +10,6 @@ from odoo.exceptions import AccessError, ValidationError
 from twilio.twiml.voice_response import Client, Dial, VoiceResponse
 from odoo.addons.connect.models.settings import debug
 from .settings import TWILIO_EDGES
-from .twiml import pretty_xml
 from .twilio_api import (
     account_sid, callback_url, read_pages, reload_form, request as api_request, require_admin,
     valid_sid, verified_callbacks,
@@ -249,7 +248,7 @@ class Domain(models.Model):
 
     @api.model
     def route_call(self, request, params={}):
-        debug(self, "Domain call to %s" % request.get("To"))
+        debug(self, 'Received Twilio domain call')
         # Create call + channel
         self.env["connect.call"].on_call_status(request)
         # A blind transfer points the other party's leg back at this same
@@ -300,11 +299,7 @@ class Domain(models.Model):
                 )
             )
             if len(matching_extensions) > 1:
-                logger.error(
-                    "Multiple extensions %s found for number %s",
-                    matching_extensions,
-                    found_num,
-                )
+                logger.error('Multiple Twilio extensions matched the dialed number')
                 return "<Response><Say>Multiple extensions found. Check your dialplan. Goodbye! </Say></Response>"
             elif len(matching_extensions) == 1:
                 exten = matching_extensions[0]
@@ -318,7 +313,7 @@ class Domain(models.Model):
             return "<Response><Say>Extension not found. Goodbye! </Say></Response>"
 
     def originate_external_call(self, number, request, params={}):
-        debug(self, "Outgoing call to %s" % number)
+        debug(self, 'Routing outgoing Twilio call')
         user = self.env["connect.user"].get_user_by_uri(request.get("Caller"))
         callerId = self.env['connect.twilio.outgoing_callerid']._active(
             user.twilio_outgoing_callerid if user else None).number
@@ -342,7 +337,7 @@ class Domain(models.Model):
             dial = Dial(timeout=60, callerId=callerId, timeLimit=call_duration_limit)
         dial.number(number, **self.env['connect.settings']._twilio_number_options(status_url))
         response.append(dial)
-        debug(self, "Originate external: %s" % pretty_xml(str(response)))
+        debug(self, 'Rendered TwiML for external call')
         return response
 
     @api.model

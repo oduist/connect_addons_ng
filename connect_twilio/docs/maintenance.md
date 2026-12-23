@@ -58,10 +58,19 @@ the audio back from the bucket.
 
 ### Where to look
 
-- **Odoo server log** — webhook signature errors and Twilio API exceptions are
-  logged by the `connect_twilio.controllers.twilio_webhooks` and model loggers.
-- **`connect.debug`** — the core debug model records origination TwiML and other
-  diagnostic traces (daily cron cleanup).
+- **Odoo server log** — check the HTTP status, local record and type of
+  failure. A 403 can indicate a missing or invalid signature or a different
+  Twilio account. The Twilio REST transport logs the method and response
+  code at debug level. It leaves out request URLs, headers and payloads.
+- **`connect.debug`** — use the action and local record ID to follow
+  routing. Connect omits full Voice callbacks, IVR input and generated
+  TwiML from its built-in traces. The cleanup job runs daily.
+- **Web phone** — filter the browser console by `[Connect Phone]`.
+  Check the registration stage and numeric Twilio error code. Connect
+  disables [raw SDK logging](https://www.twilio.com/docs/voice/sdks/javascript/twiliodevice)
+  on its Device. The built-in error hints contain no token or destination.
+  If a custom TwiPy script fails, check the script against synthetic data.
+  Review any logging added by custom code separately.
 - **Twilio Console ▸ Monitor ▸ Logs** — Twilio's own call/message/error logs are
   the authoritative source for what Twilio sent and received.
 

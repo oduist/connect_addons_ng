@@ -85,3 +85,11 @@ If **Hold unconfirmed** appears, stop discussing private information.
 Connect checks the customer line again, attempts to restore hold and
 cancels the consultation if it cannot confirm the hold. Check the
 participant state before continuing.
+
+## Reporting a web phone error
+
+Tell your administrator the time of the call and which action failed. If
+you see a five-digit Twilio error code, include it. For example, code
+31202 indicates that microphone permission was denied. To protect the
+customer's privacy, avoid copying full browser logs or private media
+links into a support ticket.

@@ -20,7 +20,7 @@ class Call(models.Model):
 
     @api.model
     def on_call_action(self, params):
-        debug(self, 'On call action: %s' % params)
+        debug(self, 'Received Twilio call action')
         response = VoiceResponse()
         response.hangup()
         return response.to_xml()
@@ -128,26 +128,15 @@ class Call(models.Model):
                     'is_price_fetched': False,
                 }
             )
-            debug(
-                self,
-                'Marked call {} (CallSid: {}) for price fetching by cron job'.format(
-                    call.id, call_sid
-                ),
-            )
+            debug(self, 'Marked call %s for price retrieval' % call.id)
         except Exception as e:
-            logger.error('Error in save_call_price: %s', e)
+            logger.error('Cannot schedule Twilio call pricing (%s)', type(e).__name__)
 
     def _fetch_call_price_from_api(self, call, call_sid):
         """Fetch call price from Twilio REST API"""
         try:
             client = self.env['connect.settings'].get_client()
             twilio_call = client.calls(call_sid).fetch()
-            debug(
-                self,
-                'Fetched call data: price={}, price_unit={}'.format(
-                    twilio_call.price, twilio_call.price_unit
-                ),
-            )
             if twilio_call.price is not None and twilio_call.price != '':
                 try:
                     price_value = round(abs(float(twilio_call.price)), 3)
@@ -159,30 +148,14 @@ class Call(models.Model):
                             'price_currency': price_unit,
                         }
                     )
-                    debug(
-                        self,
-                        'Saved call price: ${:.3f} {} for call {}'.format(
-                            price_value, price_unit, call.id
-                        ),
-                    )
+                    debug(self, 'Saved price for call %s' % call.id)
                     return True
-                except ValueError as e:
-                    logger.error(
-                        'Error converting call price %s to float: %s',
-                        twilio_call.price,
-                        e,
-                    )
+                except ValueError:
+                    logger.error('Invalid price for call %s', call.id)
             else:
-                debug(
-                    self,
-                    'Call price not yet available for {}, will be available later'.format(
-                        call_sid
-                    ),
-                )
-        except Exception as e:
-            logger.error(
-                'Error fetching call price from API for %s: %s', call_sid, e
-            )
+                debug(self, 'Price pending for call %s' % call.id)
+        except Exception as exc:
+            logger.error('Cannot fetch price for call %s (%s)', call.id, type(exc).__name__)
         return False
 
     @api.model
@@ -230,6 +203,6 @@ class Call(models.Model):
                     )
             except Exception as e:
                 logger.error(
-                    'Error fetching price for call %s: %s', call.id, e
+                    'Cannot update price for call %s (%s)', call.id, type(e).__name__
                 )
         debug(self, 'Batch price fetch completed')

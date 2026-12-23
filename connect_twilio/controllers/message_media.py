@@ -1,11 +1,35 @@
 """Separate authenticated employee reads from short-lived provider fetches."""
 
 import base64
+import logging
+import re
 
 from odoo.exceptions import AccessError, MissingError, UserError
 from odoo.http import Controller, content_disposition, request, route
 
 from ..models.message_media import TYPES
+
+
+class _HideMediaGrant(logging.Filter):
+    """Mask the public download credential before Werkzeug writes access logs."""
+
+    connect_twilio_media = True
+    _path = re.compile(r'(?i)(?:/|%2f)twilio(?:/|%2f)media(?:/|%2f)fetch(?:/|%2f)[^\s"<>]+')
+
+    def filter(self, record):
+        # Depending on the server version the request line can be the log
+        # message itself or a formatting argument. Leave unrelated logs alone.
+        args = record.args.values() if isinstance(record.args, dict) else record.args
+        if any(isinstance(value, str) and self._path.search(value)
+               for value in (record.msg, *(args or ()))):
+            record.msg = self._path.sub('/twilio/media/fetch/[redacted]', record.getMessage())
+            record.args = ()
+        return True
+
+
+_access_logger = logging.getLogger('werkzeug')
+if not any(getattr(item, 'connect_twilio_media', False) for item in _access_logger.filters):
+    _access_logger.addFilter(_HideMediaGrant())
 
 
 def media_response(item):

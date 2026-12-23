@@ -91,6 +91,17 @@ def reload_form():
 class TwilioTransport(TwilioHttpClient):
     """The SDK can follow absolute next-page URLs. Never pass auth off Twilio HTTPS."""
 
+    # The default client logs complete URLs, phone filters and response headers.
+    # Limit this transport's output without changing other SDK users' log level.
+    def log_request(self, kwargs):
+        method = kwargs.get('method')
+        if method in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE'):
+            self.logger.debug('Twilio REST %s', method)
+
+    def log_response(self, status_code, response):
+        if type(status_code) is int and 100 <= status_code < 600:
+            self.logger.debug('Twilio REST status %s', status_code)
+
     def request(self, method, url, **kwargs):
         try:
             parsed = urlsplit(url)

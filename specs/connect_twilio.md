@@ -898,6 +898,20 @@ a DELETE. In-session contact and call requests skip approval.
 
 ## Controllers (connect_twilio/controllers/)
 
+### Diagnostic boundaries
+
+The `werkzeug` logger masks the suffix of `/twilio/media/fetch/` before
+access records reach its handlers ([ADR-109](decisions/109-twilio-message-media.md)).
+This is process-wide and limited to the provider download route. Operators
+must separately exclude it from upstream traces. TwilioTransport limits its
+SDK debug records to method and status and preserves the logger's shared
+configuration. Voice actions trace routing decisions and local IDs. Raw
+forms, generated TwiML, recognized speech, digits, provider exception text
+and TwiPy error messages stay out of these diagnostics. Browser diagnostics
+use local hints and five-digit error codes. Raw Voice SDK logging is silent.
+Custom scripts, reverse proxies, SQL debugging and previously retained
+logs are outside these safeguards.
+
 ### twilio_webhooks.py
 
 All routes under `/twilio/webhook/` use the configured signature policy. The

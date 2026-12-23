@@ -1,5 +1,4 @@
 # -*- coding: utf-8 -*-
-import logging
 import re
 from functools import lru_cache
 from urllib.parse import urljoin, urlparse
@@ -12,14 +11,9 @@ from .twilio_api import (
     TwilioTransport, account_sid, messaging_client, paid_request, request, require_admin, valid_sid, verified_callbacks,
 )
 
-from odoo.addons.connect.models.settings import debug
 from odoo.addons.connect.models.shared_defaults import install_column_defaults
 from .whatsapp import dial_whatsapp
 
-
-logger = logging.getLogger(__name__)
-
-TWILIO_LOG_LEVEL = logging.WARNING
 
 MAX_EXTEN_LEN = 4
 
@@ -196,7 +190,6 @@ class Settings(models.Model):
             twilio_edge = 'dublin' if ie_sms else self.sudo().get_param("twilio_edge")
             if twilio_edge:
                 client.edge = twilio_edge
-            client.http_client.logger.setLevel(TWILIO_LOG_LEVEL)
             return client
         except Exception as e:
             if "Credentials are required" in str(e):

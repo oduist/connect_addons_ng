@@ -115,7 +115,7 @@ class Number(models.Model):
 
     @api.model
     def route_call(self, request, params={}):
-        debug(self, 'Route Twilio number call %s' % request.get('CallSid'))
+        debug(self, 'Routing Twilio number call')
         self.env['connect.call'].on_call_status(request)
         number = self.sudo().search(
             [('phone_number', '=', request['Called']),
