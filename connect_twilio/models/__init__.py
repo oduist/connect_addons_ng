@@ -21,7 +21,6 @@ from . import message_event
 from . import message_media
 from . import message_access
 from . import message_api
-from . import message_delivery
 from . import queue
 from . import queue_api
 from . import voice
@@ -31,3 +30,17 @@ from . import conference
 from . import conference_controls
 from . import conference_routes
 from . import conference_recording
+from . import catalog
+from . import content_admin
+from . import routing
+from . import messaging_service
+from . import messaging_sender
+from . import service_delivery
+from . import message_delivery
+from . import link_domain
+from . import link_event
+from . import sender_admin
+from . import channel_tools
+from . import rcs_route
+from . import rcs_content
+from . import rcs

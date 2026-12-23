@@ -6,6 +6,7 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, MissingError, ValidationError
 
 from .message_media import STATES
+from .whatsapp import is_bsuid, is_phone
 
 ADMIN = 'connect.group_admin'
 
@@ -34,6 +35,13 @@ class MessageAccess(models.Model):
         # Check the final values, including defaults supplied through RPC context.
         if not self.env.su and not self.env.user.has_group(ADMIN) and any(
                 rec.account_sid or rec.messaging_service_sid or rec.twilio_company_id or rec.twilio_unmatched
+                or rec.twilio_sender_policy or rec.twilio_actual_sender or rec.twilio_service_name
+                or rec.twilio_shorten_urls or rec.twilio_link_previewed or rec.twilio_link_clicked
+                or rec.twilio_verified_arrival or rec.twilio_typing_at or rec.twilio_wa_registration
+                or rec.twilio_delivery_channel or rec.twilio_rcs_fallback or rec.twilio_rcs_route
+                or rec.twilio_rcs_senders or rec.twilio_rcs_observed or rec.twilio_rcs_media or rec.twilio_rcs_content
+                or rec.twilio_rcs_alternatives or rec.twilio_button_text or rec.twilio_button_type
+                or rec.twilio_button_payload
                 for rec in records.sudo()):
             raise AccessError('Twilio receipts can only be created by the provider.')
         return records
@@ -110,7 +118,42 @@ class MessageAccess(models.Model):
         return target
 
     @api.model
-    def _twilio_conversation(self, values, domain, quoted, opaque):
+    def _twilio_identity_scope(self, values, trusted):
+        sender = values['from_number']
+        ids = {values['twilio_external_user_id'], values['twilio_parent_external_user_id']} - {False}
+        if (not is_phone(values['to_number']) or any(not is_bsuid(value) for value in ids)
+                or not is_phone(sender) and (not is_bsuid(sender) or ids and sender not in ids)):
+            return set(), []
+        if not trusted:
+            return {sender}, []
+        if is_bsuid(sender):
+            ids.add(sender)
+        if not ids:
+            return {sender}, []
+        history = [
+            ('account_sid', '=', values['account_sid']), ('message_type', '=', 'WhatsApp'),
+            ('direction', '=', 'incoming'), ('to_number', '=', values['to_number']),
+            ('twilio_identity_verified', '=', True),
+            ('twilio_wa_registration', '=', values['twilio_wa_registration']),
+            '|', '|', ('twilio_external_user_id', 'in', sorted(ids)),
+            ('twilio_parent_external_user_id', 'in', sorted(ids)), ('from_number', 'in', sorted(ids)),
+        ]
+        # Bound the distinct address set, not the number of messages. Never
+        # traverse another account, business sender or a chain of aliases.
+        aliases = self._read_group(history, ['from_number', 'twilio_external_user_id',
+                                             'twilio_parent_external_user_id'], ['__count'], limit=10)
+        if len(aliases) == 10:
+            return set(), []
+        addresses = ids | {sender}
+        for source, external, parent, _count in aliases:
+            addresses.update(filter(None, (source, external, parent)))
+        if len({a for a in addresses if is_phone(a)}) > 1:
+            return set(), []
+        values['twilio_identity_verified'] = True
+        return addresses, history + [('res_id', '!=', False), ('twilio_unmatched', '=', False)]
+
+    @api.model
+    def _twilio_conversation(self, values, domain, quoted, opaque, history=None):
         """A quoted message identifies a thread. Otherwise require a single target."""
         messages = self.sudo()
         if quoted:
@@ -119,11 +162,15 @@ class MessageAccess(models.Model):
                 return False
             values['parent_message'] = previous.id
         else:
-            targets = messages._read_group(domain, ['twilio_company_id', 'res_model', 'res_id'],
-                                           ['__count'], limit=2)
-            if len(targets) > 1:
+            groups = ['twilio_company_id', 'res_model', 'res_id']
+            targets = messages._read_group(domain, groups, ['__count'], limit=2)
+            if history:
+                targets += messages._read_group(history, groups, ['__count'], limit=2)
+            if len({row[:3] for row in targets}) > 1:
                 return False
             previous = messages.search(domain, order='id desc', limit=1)
+            if not previous and history:
+                previous = messages.search(history, order='id desc', limit=1)
         if previous and previous.res_model and previous.res_id:
             if previous.res_model not in self.env:
                 return False

@@ -51,7 +51,7 @@ class Settings(models.Model):
         if len(rows) > 200:
             lines.append('More than 200 queues. Link other queues by exact SID.')
         self.twilio_queue_inventory = '\n'.join(lines) or 'No queues found.'
-        return reload_form()
+        return True
 
 
 class Queue(models.Model):
@@ -259,7 +259,7 @@ class QueueEntry(models.Model):
             raise UserError('Choose a local exit application and a caller with no reserved answer.')
         url = callback_url(self.env, 'queue/%s/redirect/%s' % (self.queue_id.id, self.id))
         self.write({'exit_reason': 'admin', 'exit_requested_at': fields.Datetime.now()})
-        self._cancel_pending()
+        self._schedule_reconciliation()
         self._after_commit(QueueEntry._dequeue, url)
         return reload_form()
 

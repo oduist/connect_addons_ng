@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, ValidationError
 
 from .message_event import ERRORS, ORDER, TERMINAL
 from .message_media import MAX_FILES
+from .whatsapp import address, is_bsuid, is_phone
 
 _logger = logging.getLogger(__name__)
 
@@ -24,6 +25,10 @@ class ConnectMessage(models.Model):
     twilio_external_user_id = fields.Char('External user ID', readonly=True)
     twilio_parent_external_user_id = fields.Char('Parent external user ID', readonly=True)
     twilio_call_request = fields.Boolean(readonly=True)
+    twilio_wa_registration = fields.Char(readonly=True, copy=False, groups='connect.group_admin')
+    twilio_identity_verified = fields.Boolean(readonly=True, copy=False)
+    twilio_retried = fields.Boolean('Retried', readonly=True, copy=False)
+    twilio_wa_hidden = fields.Boolean('WhatsApp number hidden', compute='_compute_call_permission')
     twilio_call_permission = fields.Selection([
         ('unknown', 'Not requested'), ('accepted', 'Allowed'),
         ('rejected', 'Declined'), ('expired', 'Expired'),
@@ -33,11 +38,14 @@ class ConnectMessage(models.Model):
     def _compute_call_permission(self):
         for msg in self:
             state = False
+            msg.twilio_wa_hidden = False
             if msg.account_sid and msg.message_type == 'WhatsApp':
                 pair = (msg.from_number, msg.to_number)
                 if msg.direction == 'incoming':
                     pair = pair[::-1]
-                state = self.env['connect.twilio.whatsapp.permission']._state(msg.account_sid, *pair)
+                msg.twilio_wa_hidden = not is_phone(pair[1])
+                if not msg.twilio_wa_hidden:
+                    state = self.env['connect.twilio.whatsapp.permission']._state(msg.account_sid, *pair)
             msg.twilio_call_permission = state
 
     @api.model
@@ -63,7 +71,7 @@ class ConnectMessage(models.Model):
             return response
         events = self.env['connect.twilio.message.event'].sudo()
         if (params.get('MessageStatus') or params.get('SmsStatus')) != 'received':
-            events._ingest(params)
+            events._ingest(params, verified=verified)
             return response
         sender = params.get('From') or ''
         recipient = params.get('To') or ''
@@ -76,34 +84,72 @@ class ConnectMessage(models.Model):
         messages = self.sudo()
         if messages.search_count([('message_sid', '=', sid), ('account_sid', 'in', [False, account])]):
             return response
-        whatsapp = sender.startswith('whatsapp:')
+        rcs = sender.startswith('rcs:') or recipient.startswith('rcs:')
+        service_sid = params.get('MessagingServiceSid')
+        route = False
+        if verified or recovered_at:
+            if rcs:
+                route = messages._incoming_rcs_service(account, service_sid, recipient)
+            else:
+                route = messages._incoming_service(account, service_sid)
+        if route:
+            messages = messages.with_company(route.company_id)
+        whatsapp = not rcs and sender.startswith('whatsapp:')
         count = str(params.get('NumMedia', 0))
         count = min(int(count), MAX_FILES) if count.isdecimal() and len(count) <= 3 else 0
         values = self.get_receive_message_values(dict(params, NumMedia=count))
         # Never render an untrusted callback URL or retain a signed CDN link.
-        values.update(media_url=False, media_content_type=False, twilio_company_id=self.env.company.id,
+        values.update(media_url=False, media_content_type=False, twilio_company_id=messages.env.company.id,
+                      twilio_service_name=route.friendly_name if route else False,
+                      twilio_verified_arrival=bool(verified and not recovered_at),
                       twilio_received_at=recovered_at or fields.Datetime.now())
         values.update(message_sid=sid, account_sid=account, status='received',
-                      messaging_service_sid=params.get('MessagingServiceSid'))
+                      messaging_service_sid=service_sid)
+        if rcs:
+            sender = sender.removeprefix('rcs:')
+            values.update(message_type='RCS', from_number=sender, to_number=recipient,
+                          twilio_delivery_channel='rcs' if route else False,
+                          messaging_service_sid=route.sid if route else False)
+        if (rcs and route or whatsapp) and verified and not recovered_at:
+            values.update(messages._twilio_buttons(params))
+            if not values.get('body') and values.get('twilio_button_text'):
+                values['body'] = values['twilio_button_text']
         if whatsapp:
-            sender = sender.removeprefix('whatsapp:')
-            recipient = recipient.removeprefix('whatsapp:')
+            sender, recipient = address(sender), address(recipient)
+            registration = self.env['connect.whatsapp_sender']._registration(account, recipient)
             values.update(message_type='WhatsApp', from_number=sender, to_number=recipient,
-                          twilio_external_user_id=params.get('ExternalUserId'),
-                          twilio_parent_external_user_id=params.get('ParentExternalUserId'))
-        # A BSUID is scoped to the business. Never turn its digits into a phone number.
-        opaque = whatsapp and not sender.startswith('+')
-        domain = [('account_sid', '=', account), ('direction', '=', 'outgoing'),
-                  ('from_number', '=', recipient), ('to_number', '=', sender),
-                  ('message_type', 'in', ['WhatsApp'] if whatsapp else ['sms', 'mms'])]
+                          twilio_wa_registration=registration.sid,
+                          twilio_external_user_id=address(params.get('ExternalUserId')) or False,
+                          twilio_parent_external_user_id=address(params.get('ParentExternalUserId')) or False)
+        # Only a trusted pairing may connect a BSUID and a phone, never their digits.
+        opaque = whatsapp and not is_phone(sender)
         original_sid = next((v for k, v in params.items() if k.lower() == 'originalrepliedmessagesid'), None)
-        matched = messages._twilio_conversation(values, domain, original_sid, opaque)
+        kinds = ['WhatsApp'] if whatsapp else ['RCS'] if rcs else ['sms', 'mms', 'RCS']
+        domain = [('account_sid', '=', account), ('direction', '=', 'outgoing'),
+                  ('from_number', '=', recipient), ('message_type', 'in', kinds)]
+        addresses, previous = ({sender}, [])
+        if rcs and (not route or not is_phone(sender) or params['From'] != 'rcs:' + sender):
+            addresses = set()
+        if whatsapp:
+            domain.append(('twilio_wa_registration', '=', registration.sid))
+            if registration.status == 'REMOVED':
+                addresses = set()
+            else:
+                addresses, previous = messages._twilio_identity_scope(values, verified and not recovered_at)
+        if route:
+            scope = [('twilio_company_id', 'in', [False, route.company_id.id]),
+                     ('messaging_service_sid', 'in', [False, route.sid])]
+            domain += scope
+            if previous:
+                previous += scope
+        domain.append(('to_number', 'in', list(addresses)))
+        matched = addresses and messages._twilio_conversation(values, domain, original_sid, opaque, previous)
         if not matched:
             values.update(twilio_unmatched=True, parent_message=False, partner=False)
         message = messages.create(values)
         if count:
             self.env['connect.twilio.message.media'].sudo()._receive(message, params, verified or bool(recovered_at))
-        if verified and whatsapp and not recovered_at:
+        if verified and whatsapp and not recovered_at and addresses:
             self.env['connect.twilio.whatsapp.permission'].sudo()._record_reply(message, params)
         if matched and not message.res_id and not opaque:
             message._twilio_route_inbound()
@@ -112,7 +158,8 @@ class ConnectMessage(models.Model):
 
     def _twilio_route_inbound(self):
         config = self.env['connect.twilio.message_configuration'].search(
-            [('number.phone_number', '=', self.to_number)], limit=2)
+            [('number.phone_number', '=', self.to_number),
+             ('number.twilio_account_sid', 'in', [False, self.account_sid])], limit=2)
         if len(config) > 1:
             self.twilio_unmatched = True
             return
@@ -151,7 +198,7 @@ class ConnectMessage(models.Model):
                 body = Markup('<div>%s</div>') % (note or self.body or '')
                 body += Markup('<small><a href="/web#id=%s&amp;model=connect.message&amp;view_type=form">'
                                'Message</a></small>') % self.id
-                kind = 'WhatsApp' if self.message_type == 'WhatsApp' else 'sms'
+                kind = self.message_type if self.message_type in ('RCS', 'WhatsApp') else 'sms'
                 chatter = obj.with_context(mail_create_nosubscribe=True).message_post(
                     body=body, subtype_xmlid='mail.mt_comment' if incoming else 'mail.mt_note',
                     message_type=kind, author_id=(self.env.ref('connect.user_connect_webhook').partner_id.id
@@ -184,6 +231,15 @@ class ConnectMessage(models.Model):
         if self.env['connect.settings']._get_message_provider() != 'twilio':
             return super().send(recipient, body, res_id=res_id, res_model=res_model,
                                 outgoing_callerid=outgoing_callerid, **kwargs)
+        if kwargs.get('twilio_rcs'):
+            if kwargs.get('whatsapp') or kwargs.get('twilio_rcs') is not True:
+                raise ValidationError('Choose a single delivery channel.')
+            return self._twilio_send(
+                recipient, False, body, res_model, res_id, rcs=True, content_sid=kwargs.get('content_sid'),
+                content_variables=kwargs.get('content_variables'), composer_id=kwargs.get('twilio_composer_id'),
+                send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False),
+                shorten=kwargs.get('twilio_shorten_urls', False), rcs_expected=kwargs.get('twilio_rcs_expected'),
+                content_expected=kwargs.get('twilio_rcs_content'))
         if kwargs.get('whatsapp'):
             senders = self.env['connect.whatsapp_sender']
             sender = (senders.search([('number', '=', outgoing_callerid)], limit=1)
@@ -193,24 +249,32 @@ class ConnectMessage(models.Model):
             return sender.send_whatsapp(recipient, body, res_model=res_model, res_id=res_id,
                                         content_sid=kwargs.get('content_sid'),
                                         content_variables=kwargs.get('content_variables'),
-                                        composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'))
+                                        composer_id=kwargs.get('twilio_composer_id'), send_at=kwargs.get('twilio_send_at'),
+                                        shorten=kwargs.get('twilio_shorten_urls', False))
         sender = outgoing_callerid or self.env.user.connect_user.twilio_outgoing_callerid.number
-        if not sender:
-            raise ValidationError('Select an outgoing caller ID first.')
         return self._twilio_send(
             recipient, sender, body, res_model, res_id, composer_id=kwargs.get('twilio_composer_id'),
-            send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False))
+            send_at=kwargs.get('twilio_send_at'), feedback=kwargs.get('twilio_feedback', False),
+            shorten=kwargs.get('twilio_shorten_urls', False))
 
-    def action_twilio_reply(self):
+    def _twilio_reply_sender(self):
         self.ensure_one()
-        self.check_access('read')
-        if (self.message_type != 'WhatsApp' or self.direction != 'incoming' or not self.account_sid
+        if not self._twilio_can_read_files() or self.twilio_unmatched:
+            raise AccessError('Check access to the message and its linked document before replying.')
+        if not (is_phone(self.from_number) or is_bsuid(self.from_number)):
+            raise ValidationError('The WhatsApp address is invalid.')
+        if (self.twilio_deleted or self.message_type != 'WhatsApp' or self.direction != 'incoming' or not self.account_sid
                 or self.account_sid != self.env['connect.settings'].get_param('account_sid')):
             raise ValidationError('Open an incoming WhatsApp message from the current Twilio account.')
         sender = self.env['connect.whatsapp_sender'].search([
-            ('number', '=', self.to_number), ('no_sync', '=', False), ('status', '=', 'ONLINE')], limit=1)
-        if not sender:
+            ('number', '=', self.to_number), ('twilio_account_sid', 'in', [False, self.account_sid]),
+            ('no_sync', '=', False), ('status', '=', 'ONLINE')], limit=1)
+        if not sender or self.sudo().twilio_wa_registration != sender.sid:
             raise ValidationError('The original WhatsApp sender is unavailable.')
+        return sender
+
+    def action_twilio_reply(self):
+        sender = self._twilio_reply_sender()
         return {
             'type': 'ir.actions.act_window', 'name': 'Reply via WhatsApp',
             'res_model': 'connect.whatsapp_composer', 'view_mode': 'form', 'target': 'new',
@@ -219,10 +283,63 @@ class ConnectMessage(models.Model):
         }
 
     @api.model
+    def action_twilio_chatter_reply(self, mail_id):
+        mail = self.env['mail.message'].browse(mail_id).exists()
+        mail.ensure_one()
+        mail.check_access('read')
+        message = mail.connect_message
+        if not message or message.res_model != mail.model or message.res_id != mail.res_id:
+            raise ValidationError('Open the original incoming Twilio message to reply.')
+        if message.message_type == 'RCS':
+            return message.action_twilio_rcs_reply()
+        return message.action_twilio_reply()
+
+    def action_twilio_request_contact(self):
+        action = self.action_twilio_reply()
+        if not self.twilio_wa_hidden:
+            raise ValidationError('This customer already shared a phone number.')
+        return self._twilio_request_action(action, contact=True)
+
+    def action_twilio_request_permission(self):
+        action = self.action_twilio_reply()
+        if self.twilio_wa_hidden:
+            raise ValidationError('Ask for the phone number before requesting calling permission.')
+        return self._twilio_request_action(action, contact=False)
+
+    def _twilio_request_action(self, action, contact):
+        kind = 'is_contact_request' if contact else 'is_call_request'
+        ctx = action['context']
+        choices = self.env['connect.message_content_template'].search([
+            (kind, '=', True), ('twilio_account_sid', 'in', [False, self.account_sid]), ('sid', '!=', False), ('status', 'in', ['unsubmitted', 'approved']),
+            ('sender_id', 'in', [False, ctx['default_whatsapp_sender_id']]),
+            ('model_name', 'in', [False, self.res_model])], order='sender_id desc, id')
+        name = 'request_contact_info' if contact else 'voice_call_request'
+        preferred = self.env.ref('connect_twilio.' + name, raise_if_not_found=False)
+        template = preferred if preferred and preferred in choices else choices[:1]
+        if template:
+            ctx.update(default_content_template_id=template.id, default_body=template.body)
+        elif contact:
+            ctx['default_body'] = 'Please share your phone number, including the country code.'
+        else:
+            raise ValidationError('Ask an administrator to create the voice_call_request template in Twilio.')
+        action['name'] = 'Request contact info' if contact else 'Request calling permission'
+        return action
+
+    def action_twilio_whatsapp_call(self):
+        self._twilio_reply_sender()
+        settings = self.env['connect.settings']
+        if settings._get_originate_provider() != 'twilio':
+            raise ValidationError('Select Twilio as your calling provider before calling via WhatsApp.')
+        settings.originate_call(self.from_number, res_model=self.res_model, res_id=self.res_id,
+                                whatsapp_call=True, twilio_message_id=self.id)
+        return True
+
+    @api.model
     def _check_composer_provider(self, wizard, provider):
         super()._check_composer_provider(wizard, provider)
         if (provider != 'twilio' and
-                (wizard.twilio_upload_ids or wizard.twilio_feedback or wizard.twilio_send_at)):
+                (wizard.twilio_upload_ids or wizard.twilio_feedback or wizard.twilio_send_at or wizard.twilio_shorten_urls
+                 or wizard.twilio_use_rcs or wizard.twilio_rcs_template_id or wizard.twilio_rcs_variables)):
             raise ValidationError('Reopen the composer before changing messaging providers.')
 
     def _check_retry_provider(self, provider):
@@ -236,15 +353,34 @@ class ConnectMessage(models.Model):
             return super().action_retry()
         self._check_retry_provider('twilio')
         account = self.env['connect.settings'].get_param('account_sid')
-        if self.account_sid and account and self.account_sid != account:
+        if self.account_sid and self.account_sid != account:
             raise ValidationError('Select the original Twilio account before retrying.')
         if self.twilio_deleted or (self.account_sid and not self._twilio_can_read_files()):
             raise ValidationError('Check the message and its linked document before retrying.')
         if self.direction != 'outgoing' or (self.num_media and not self.twilio_content_sid):
             raise ValidationError('Only outgoing text and template messages can be retried here.')
+        if self.account_sid:
+            if not self.twilio_own_send:
+                raise AccessError('Only the sender or a Connect administrator can retry this message.')
+            if self.twilio_send_at:
+                raise ValidationError('Open a new composer and choose a new time for this scheduled message.')
+            if self.message_type == 'WhatsApp':
+                registration = self.env['connect.whatsapp_sender']._registration(account, self.from_number)
+                if self.sudo().twilio_wa_registration != registration.sid:
+                    raise ValidationError('The WhatsApp sender registration changed. Open a new message.')
+            self._check_retry_service()
+            # A second RPC must see the retry marker before it can submit.
+            # A concurrent update restarts the transaction in Odoo.
+            self._twilio_lock()
+            if self.twilio_retried:
+                raise ValidationError('This message was retried. Check the latest receipt before sending again.')
         self.env['connect.message'].send(
             recipient=self.to_number, body=self.body or '', res_id=self.res_id or None,
             res_model=self.res_model or None, outgoing_callerid=self.from_number,
             whatsapp=self.message_type == 'WhatsApp', content_sid=self.twilio_content_sid,
-            content_variables=self.twilio_content_variables)
+            content_variables=self.twilio_content_variables, twilio_feedback=bool(self.twilio_feedback),
+            twilio_shorten_urls=bool(self.twilio_shorten_urls), twilio_rcs=self.message_type == 'RCS',
+            twilio_rcs_expected=self.sudo().twilio_rcs_route, twilio_rcs_content=self.sudo().twilio_rcs_content)
+        if self.account_sid:
+            self.sudo().twilio_retried = True
         return True

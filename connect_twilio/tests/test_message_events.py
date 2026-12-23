@@ -26,13 +26,13 @@ class TestMessageEvents(TwilioTestCommon):
         self.startPatcher(patch.object(type(self.settings), 'get_client', return_value=self.client))
         self.startPatcher(patch.object(type(self.settings), '_get_message_provider', return_value='twilio'))
         self.client.messages.create.side_effect = [
-            SimpleNamespace(sid='SM%s' % i, account_sid='ACtest', status='queued') for i in range(4)]
+            SimpleNamespace(sid='SM%032x' % i, account_sid='ACtest', status='queued') for i in range(4)]
         self.inbound = {'AccountSid': 'ACtest', 'SmsSid': 'SManswer', 'SmsStatus': 'received',
                         'From': 'whatsapp:' + self.number, 'To': 'whatsapp:' + self.sender.number,
                         'Body': 'VOICE_CALL_REQUEST', 'ButtonPayload': 'ACCEPTED'}
 
     def test_early_and_late_receipts(self):
-        data = {'AccountSid': 'ACtest', 'MessageSid': 'SM0', 'MessageStatus': 'delivered'}
+        data = {'AccountSid': 'ACtest', 'MessageSid': 'SM' + '0' * 32, 'MessageStatus': 'delivered'}
         self.assertFalse(self.events._ingest(dict(data, AccountSid='ACforeign')))
         self.events._ingest(data)
         msg = self.messages.send(self.number, 'hello', outgoing_callerid=self.sender.number)
@@ -44,7 +44,7 @@ class TestMessageEvents(TwilioTestCommon):
             self.messages.receive(dict(data, MessageStatus=status))
         self.assertEqual(msg.status, 'read')
         self.assertFalse(msg.has_error)
-        self.assertEqual(self.events.search_count([('message_sid', '=', 'SM0')]), 4)
+        self.assertEqual(self.events.search_count([('message_sid', '=', msg.message_sid)]), 4)
 
     def test_template_and_retry(self):
         template = self.env['connect.message_content_template'].with_context(skip_twilio_create=True).create({
@@ -66,12 +66,16 @@ class TestMessageEvents(TwilioTestCommon):
         self.assertEqual(request, self.client.messages.create.call_args.kwargs)
         self.assertEqual(self.client.messages.create.call_count, 2)
         self.assertEqual(msg.status, 'undelivered')
+        with self.assertRaisesRegex(ValidationError, 'was retried'):
+            msg.action_retry()
+        self.assertEqual(self.client.messages.create.call_count, 2)
         with self.assertRaises(ValidationError):
             self.sender.send_whatsapp(self.number, 'preview', content_sid=template.sid, content_variables='[]')
 
     def test_scoped_permission_and_revocation(self):
         self.messages.receive(dict(self.inbound, SmsSid='SMunverified'))
-        self.assertFalse(self.permissions.search([]))
+        self.assertFalse(self.permissions.search([
+            ('account_sid', '=', 'ACtest'), ('sender', '=', self.sender.number), ('recipient', '=', self.number)]))
         for _ in range(2):
             self.messages._receive_twilio(self.inbound, verified=True)
         msg = self.messages.search([('message_sid', '=', 'SManswer')])
@@ -123,6 +127,6 @@ class TestMessageEvents(TwilioTestCommon):
                 self.settings.search([], limit=1).action_twilio_preview()
             self.assertEqual(client.edge, None if region == 'us1' else 'dublin')
             self.assertEqual(client.region, None if region == 'us1' else 'ie1')
-            client.messaging.v2.channels_senders.list.assert_called_once_with(
-                limit=51, page_size=51, channel='whatsapp')
+            client.messaging.v2.channels_senders.page.assert_called_once_with(
+                page_size=50, channel='whatsapp')
             client.messages.create.assert_not_called()

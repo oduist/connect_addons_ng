@@ -55,3 +55,22 @@ Direct writes and remote snapshots remain administrator-only.
 Sources: [Queues](https://www.twilio.com/docs/voice/api/queue-resource),
 [Members](https://www.twilio.com/docs/voice/api/member-resource),
 [Enqueue](https://www.twilio.com/docs/voice/twiml/enqueue).
+
+## Leaving while a dial is in flight
+
+An independent PostgreSQL transaction reproduced a caller leaving after
+CreateCall reached the carrier but before the SID reached Odoo. Canceling
+only the legs visible at exit left that phone ringing. Holding a row lock
+during the REST request also blocked an early status callback.
+
+Persist one dispatch claim per reserved channel before the POST. Keep the
+network operation outside the claim transaction. Reconcile its result in
+a new snapshot with any signed callback and never overwrite a first SID.
+Recheck the exit or bridge and the outstanding legs after either side
+commits. This covers either commit order. Reserve each cancellation once,
+exclude the bridged leg and use only `canceled`. An answer after exit
+still receives Hangup. Apply a confirmed cancellation even without an event
+because Twilio can cancel a queued call without sending a callback.
+Only local bookkeeping may retry a database conflict.
+
+Source: [Call status values](https://www.twilio.com/docs/voice/api/call-resource#call-status-values).

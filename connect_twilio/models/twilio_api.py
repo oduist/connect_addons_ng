@@ -1,11 +1,16 @@
 """Bounded SDK calls shared by the Twilio adapters."""
 
+import hashlib
+import ipaddress
+import json
 import re
-from urllib.parse import urljoin, urlsplit
+import time
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
-from twilio.base.exceptions import TwilioRestException
+from twilio.base.exceptions import TwilioException, TwilioRestException
+from twilio.http.http_client import TwilioHttpClient
 
 
 def require_admin(records, operation='write'):
@@ -29,10 +34,7 @@ def callback_url(env, path, *, edge=True, base=None):
     """Only build callbacks on the administrator's public Odoo origin."""
     settings = env['connect.settings'].sudo()
     base = base or settings.get_param('api_url')
-    parsed = urlsplit(base or '')
-    if (parsed.scheme != 'https' or not parsed.hostname or parsed.username is not None
-            or parsed.query or parsed.fragment):
-        raise ValidationError('Configure a public HTTPS Connect URL without credentials, query or fragment.')
+    validate_origin(base)
     url = urljoin(base.rstrip('/') + '/', 'twilio/webhook/' + path)
     if edge:
         url += '#e=' + (settings.get_param('twilio_edge') or 'ashburn')
@@ -41,8 +43,12 @@ def callback_url(env, path, *, edge=True, base=None):
 
 def verified_callbacks(env):
     settings = env['connect.settings'].sudo()
-    if not settings.get_param('twilio_verify_requests') or not settings.get_param('auth_token'):
-        raise ValidationError('Configure the account Auth Token and enable Twilio request verification.')
+    mode = settings.get_param('twilio_signature_mode') or 'token'
+    if (not settings.get_param('twilio_verify_requests')
+            or mode != 'shared' and not settings.get_param('auth_token')
+            or mode != 'token' and not (settings.get_param('twilio_webhook_key')
+                                        and settings.get_param('twilio_webhook_secret'))):
+        raise ValidationError('Enable Twilio verification and configure the selected webhook credentials.')
 
 
 def request(label, operation, *, allow_missing=False, **kwargs):
@@ -55,6 +61,21 @@ def request(label, operation, *, allow_missing=False, **kwargs):
         code = str(exc.code or exc.status)
         if not code.isdecimal():
             code = 'API error'
+    except TwilioException as exc:
+        # Page.process_response raises a base exception carrying the HTTP
+        # response. Keep only the numeric error identifier, never its body.
+        code = 'API error'
+        if len(exc.args) == 2:
+            response = exc.args[1]
+            status = getattr(response, 'status_code', None)
+            if isinstance(status, int) and 400 <= status <= 599:
+                code = str(status)
+                try:
+                    value = str(json.loads(response.text).get('code'))
+                    if re.fullmatch(r'[0-9]{3,6}', value):
+                        code = value
+                except (TypeError, ValueError, AttributeError):
+                    pass
     except UserError:
         raise
     except Exception as exc:
@@ -65,3 +86,140 @@ def request(label, operation, *, allow_missing=False, **kwargs):
 
 def reload_form():
     return {'type': 'ir.actions.client', 'tag': 'reload'}
+
+
+class TwilioTransport(TwilioHttpClient):
+    """The SDK can follow absolute next-page URLs. Never pass auth off Twilio HTTPS."""
+
+    def request(self, method, url, **kwargs):
+        try:
+            parsed = urlsplit(url)
+            valid = (parsed.scheme == 'https' and not parsed.fragment
+                     and re.fullmatch(r'(?:api|routes|messaging|content|voice|monitor|trunking)(?:\.[a-z0-9-]+){0,2}\.twilio\.com', parsed.netloc))
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValidationError('Unexpected Twilio API URL.')
+        kwargs['allow_redirects'] = False
+        return super().request(method, url, **kwargs)
+
+
+class JsonPayload(dict):
+    """SDK JSON operations accept an object with to_dict. Omit unselected nested keys."""
+
+    def to_dict(self):
+        return dict(self)
+
+
+def validate_origin(base):
+    try:
+        parsed = urlsplit(base or '')
+        host = (parsed.hostname or '').lower()
+        if (parsed.scheme != 'https' or not host or parsed.username is not None
+                or parsed.query or parsed.fragment or parsed.port == 0
+                or re.search(r'[\s\\?#]', base) or '..' in parsed.path.split('/')
+                or host == 'localhost' or host.endswith(('.localhost', '.local'))):
+            raise ValueError()
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            if not re.fullmatch(r'(?:[a-z0-9][a-z0-9-]*\.)+[a-z][a-z0-9-]*', host):
+                raise ValueError() from None
+        else:
+            if not ip.is_global:
+                raise ValueError()
+    except (TypeError, ValueError):
+        raise ValidationError('Configure a public HTTPS Connect URL without credentials, query or fragment.') from None
+
+
+def messaging_client(settings):
+    """US1 Messaging and Content use the global service hosts. Keep other regions explicit."""
+    client = settings.get_client()
+    if client.region == 'us1':
+        client.edge = client.region = None
+    return client
+
+
+def revision(*parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _paid_attempts(cr):
+    """Rewind on full rollback, forget on commit, never share across cursors."""
+    key = 'connect_twilio.paid_attempts'
+    if key not in cr.postcommit.data:
+        results = []
+
+        def begin():
+            cr.postcommit.data[key] = {'results': results, 'index': 0}
+            # Odoo clears postcommit.data before prerollback runs. Arm the
+            # next attempt after rollback, even if a retry fails before its
+            # first paid operation. A commit clears both rollback hooks.
+            cr.prerollback.add(lambda: cr.postrollback.add(begin))
+
+        begin()
+    return cr.postcommit.data[key]
+
+
+def paid_request(env, operation, scope, payload, submit):
+    """Keep synchronous receipts while Odoo retries the same SQL transaction."""
+    settings = env['connect.settings']
+    signature = revision(operation, env.uid, env.company.id, settings.get_param('account_sid'),
+                         settings.get_param('twilio_region'), scope, payload)
+    state = _paid_attempts(env.cr)
+    slots, index = state['results'], state['index']
+    state['index'] += 1
+    if index < len(slots):
+        previous, result = slots[index]
+        if signature != previous or result is None:
+            raise ValidationError('A previous Twilio request may have been accepted. Check Twilio before retrying.')
+        return dict(result)
+    # Reserve the position even if the SDK times out or returns invalid data.
+    # Only callers returning normalized, scalar receipt fields may use this.
+    slots.append((signature, None))
+    result = submit()
+    slots[index] = (signature, dict(result))
+    return result
+
+
+def read_pages(resource, label, *, deadline=None, **filters):
+    """Rebuild each page with the original SDK resource and filters, never a remote URL."""
+    deadline = deadline or time.monotonic() + 30
+    version = resource._version
+    original = version.absolute_url(resource._uri)
+    canonical = urlsplit(original)
+    regional = urlsplit(version.domain.twilio.get_hostname(original))
+    items, seen = [], set()
+    page_args = {}
+    for _index in range(20):
+        if time.monotonic() >= deadline:
+            raise UserError('Catalog read timed out. Select a smaller scope and preview again.')
+        page = request(label, resource.page, page_size=50, **filters, **page_args)
+        try:
+            items.extend(page)
+            following = page.next_page_url
+            if len(items) > 1000:
+                break
+            if not following:
+                return items
+            parsed = urlsplit(urljoin(original, following))
+            if (parsed.scheme != 'https' or parsed.netloc not in {canonical.netloc, regional.netloc}
+                    or parsed.path != canonical.path or parsed.fragment):
+                raise ValueError()
+            query = parse_qs(parsed.query, max_num_fields=40)
+            if any(len(query.get(key, ())) > 1 for key in ('Page', 'PageToken')):
+                raise ValueError()
+            number = query.get('Page', [''])[0]
+            token = query.get('PageToken', [''])[0]
+            cursor = token or number
+            if not cursor or cursor in seen or len(cursor) > 2048 or number and not number.isdecimal():
+                raise ValueError()
+            seen.add(cursor)
+            page_args = {}
+            if number:
+                page_args['page_number'] = int(number)
+            if token:
+                page_args['page_token'] = token
+        except (TypeError, AttributeError, KeyError, ValueError):
+            raise UserError('Invalid %s page. No changes were applied.' % label) from None
+    raise UserError('The %s catalog exceeds the limit of 20 pages or 1,000 records.' % label)

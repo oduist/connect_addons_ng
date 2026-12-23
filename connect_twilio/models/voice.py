@@ -4,6 +4,8 @@ import logging
 import re
 from datetime import timedelta, timezone
 
+from psycopg2.errors import UniqueViolation
+
 from odoo import SUPERUSER_ID, api, fields, models, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
@@ -44,17 +46,46 @@ class Channel(models.Model):
         account = self.env['connect.settings'].get_param('account_sid')
         channel = self.search([('sid', '=', sid)], limit=1)
         if channel:
+            if channel.twilio_account_sid and channel.twilio_account_sid != account:
+                raise ValidationError('The call SID already belongs to another account.')
             # An early callback can already have created a call.
             channel.write(dict(values, twilio_account_sid=account))
             if channel.call:
                 channel.call.write({key: values[key] for key in (
                     'caller_user', 'caller_pbx_user', 'partner', 'called', 'call_type')})
         else:
-            channel = self.create(dict(values, sid=sid, status='queued', twilio_account_sid=account))
+            try:
+                with self.env.cr.savepoint():
+                    channel = self.create(dict(values, sid=sid, status='queued', twilio_account_sid=account))
+            except UniqueViolation as exc:
+                if exc.diag.constraint_name != 'connect_channel_twilio_leg':
+                    raise
+                # A signed callback committed after this snapshot was taken.
+                # Merge our business context in a fresh transaction. Never
+                # repeat the phone call or replace the callback's status.
+                self._twilio_merge_origin(account, sid, values)
+                return self.browse()
         if not channel.call:
             self.env['connect.call'].process_call_event(channel)
         channel._twilio_link_waiting_children()
         return channel
+
+    @api.model
+    def _twilio_merge_origin(self, account, sid, values):
+        registry = self.env.registry
+
+        def merge():
+            try:
+                with registry.cursor() as cr:
+                    env = api.Environment(cr, SUPERUSER_ID, {})
+                    channels = env['connect.channel']
+                    if (account == env['connect.settings'].get_param('account_sid')
+                            and channels.search_count([('sid', '=', sid), ('twilio_account_sid', '=', account)])):
+                        channels._twilio_originated(sid, values)
+            except Exception as exc:
+                _logger.warning('Could not merge Twilio call context (%s)', type(exc).__name__)
+
+        self.env.cr.postcommit.add(merge)
 
     def _twilio_link_waiting_children(self):
         if not self.twilio_account_sid:
