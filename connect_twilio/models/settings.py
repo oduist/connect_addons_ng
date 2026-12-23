@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import logging
 import re
+from functools import lru_cache
 from urllib.parse import urljoin, urlparse
 
 from odoo import fields, models, api, release
@@ -197,14 +198,20 @@ class Settings(models.Model):
         self.ensure_one()
         require_admin(self)
         client = self.get_client()
+
+        @lru_cache(maxsize=1)
+        def for_messaging():
+            # Regional credentials are optional for a Voice-only account.
+            return messaging_client(self, services=True)
+
         probes = (
             ('Numbers', lambda: client.incoming_phone_numbers),
             ('TwiML Apps', lambda: client.applications),
             ('SIP domains', lambda: client.sip.domains),
             ('Caller IDs', lambda: client.outgoing_caller_ids),
-            ('Messaging Services', lambda: messaging_client(self, services=True).messaging.v1.services),
-            ('WhatsApp senders', lambda: messaging_client(self).messaging.v2.channels_senders),
-            ('Content templates', lambda: messaging_client(self).content.v1.contents),
+            ('Messaging Services', lambda: for_messaging().messaging.v1.services),
+            ('WhatsApp senders', lambda: for_messaging().messaging.v2.channels_senders),
+            ('Content templates', lambda: for_messaging().content.v1.contents),
         )
         lines = []
         unavailable = False
