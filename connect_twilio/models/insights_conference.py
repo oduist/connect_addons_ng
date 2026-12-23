@@ -3,6 +3,7 @@
 from odoo import fields, models
 from odoo.exceptions import UserError
 
+from .insights_filters import search_filters
 from .insights_settings import ADMIN, diagnostics
 from .insights_values import checked_call, number, obj, quality_tags, selected, streams
 from .twilio_api import read_pages, reload_form, request, require_admin, valid_sid
@@ -129,14 +130,16 @@ class Settings(models.Model):
 
     def action_twilio_sync_conferences(self):
         start, end = self._insights_window()
+        filters = search_filters(self.twilio_iv_room_filters, room=True)
         rows = read_pages(diagnostics(self.env).conferences, 'conference summaries',
-                          created_after=start, created_before=end, status='completed')
+                          created_after=start, created_before=end, status='completed', **filters)
         by_sid = {check_room(row, self.account_sid).conference_sid: row for row in rows}
         if len(rows) != len(by_sid):
             raise UserError('Overlapping conference results. Retry with a narrower window.')
         rooms = self.env['connect.twilio.conference'].search([
             ('account_sid', '=', self.account_sid), ('sid', 'in', list(by_sid)), ('ended_at', '!=', False)])
         total = sum(room._insights_room(by_sid[room.sid]) for room in rooms)
-        self.twilio_iv_sync_status = '%s UTC · %d conferences checked · %d local summaries updated' % (
-            fields.Datetime.now(), len(rows), total)
+        self.write({'twilio_iv_room_filters': False, 'twilio_iv_sync_status':
+                    '%s UTC · %d conferences checked · %d local summaries updated' % (
+                        fields.Datetime.now(), len(rows), total)})
         return reload_form()

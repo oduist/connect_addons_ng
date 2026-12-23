@@ -75,7 +75,8 @@ class Settings(models.Model):
         if any(k in vals and any(row[k] != vals[k] for row in self) for k in ('account_sid', 'twilio_region')):
             vals = dict(vals, **dict.fromkeys(SWITCHES, False), twilio_iv_status=False, twilio_iv_checked=False,
                         twilio_iv_advanced='keep', twilio_iv_trace='keep', twilio_iv_approval=False,
-                        twilio_iv_sync_status=False)
+                        twilio_iv_sync_status=False, twilio_iv_call_filters=False, twilio_iv_room_filters=False,
+                        twilio_iv_tag=False, twilio_iv_route=False, twilio_iv_kind=False)
         if set(vals).intersection((*SWITCHES, 'twilio_iv_advanced', 'twilio_iv_trace', 'twilio_iv_approval')):
             vals = dict(vals, **review_values(self, PREFIX, False, False))
         return super().write(vals)

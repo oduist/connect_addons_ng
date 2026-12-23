@@ -52,6 +52,24 @@ tag filters apply to calls. Conference lookup uses creation time. Searches
 cover up to 30 days and 1,000 results. Narrow the window when prompted.
 Only existing ended records visible to the administrator are updated.
 
+**Quality tag** requests summaries containing tags and matches the exact
+tag in Odoo. Optional filters use one `Name=value` per line. All administrators
+share this form. Extra filters clear after a successful search. Remove sensitive
+values manually if a search fails or is abandoned.
+
+| Search | Supported dimensions |
+|---|---|
+| Call routing | `From`, `To`, `FromCarrier`, `ToCarrier`, `FromCountryCode`, `ToCountryCode`, `CallState`, `VerifiedCaller`, `AbnormalSession` |
+| Answer and feedback | `AnsweredBy`, `AnsweredByAnnotation`, `ConnectivityIssueAnnotation`, `QualityIssueAnnotation`, `CallScoreAnnotation`, `SpamAnnotation` |
+| Branding | `BrandedEnabled`, `BrandedLogo`, `BrandedType`, `BrandedUseCase`, `BrandedCallReason`, `BrandedBundleSid` |
+| Business profile | `BusinessProfileIdentity`, `BusinessProfileIndustry`, `BusinessProfileType`, `BusinessProfileBundleSid`, `VoiceIntegrityEnabled`, `VoiceIntegrityUseCase`, `VoiceIntegrityBundleSid` |
+| Conference | `ConferenceSid`, `FriendlyName`, `MixerRegion`, `Tags`, `DetectedIssues`, `EndReason` |
+
+For example, `CallScoreAnnotation=1,2` finds poorly rated calls.
+Use `true` or `false` for flags, such as `SpamAnnotation=false`.
+Read the [call summary search parameters](https://www.twilio.com/docs/voice/voice-insights/api/call/call-summaries-resource)
+for the values supported by your account. Cross-account filters are unavailable.
+
 ## Quality feedback
 
 Enable **Allow call annotation updates** in addition to quality reads to

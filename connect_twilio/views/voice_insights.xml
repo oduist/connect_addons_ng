@@ -50,6 +50,17 @@
                                     <field name="twilio_iv_tag"/>
                                 </group>
                             </group>
+                            <group string="Optional filters">
+                                <group>
+                                    <field name="twilio_iv_call_filters" placeholder="CallState=completed&#10;CallScoreAnnotation=1,2"/>
+                                </group>
+                                <group>
+                                    <field name="twilio_iv_room_filters" placeholder="MixerRegion=us1&#10;DetectedIssues=call_quality"/>
+                                </group>
+                            </group>
+                            <div class="text-muted mb-3">
+                                One filter per line. These fields are visible to other administrators and clear after a successful search.
+                            </div>
                             <div class="d-flex flex-wrap gap-2 mb-3" invisible="not twilio_insights_enabled">
                                 <button name="action_twilio_sync_quality" type="object" string="Refresh call quality" class="btn-primary"/>
                                 <button name="action_twilio_sync_conferences" type="object" string="Refresh conference quality"/>

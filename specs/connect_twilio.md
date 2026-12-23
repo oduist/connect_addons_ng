@@ -1852,3 +1852,8 @@ path and direction checks for numbers. The local payload is private database
 data. Computed JSON and CSV downloads expire after five days. The hourly
 `_cron_expire_insights` clears expired results. No public media link, new
 webhook or operator access to the report model is provided.
+
+Insights list refreshes use typed optional search dimensions. The account,
+paging and time window cannot be overridden through these filters. `HasTag`
+is a boolean, followed by an exact local tag comparison. Additional filters
+clear after a successful query or account change.

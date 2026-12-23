@@ -70,7 +70,11 @@ class TestVoiceInsights(AudioCommon):
         self.assertTrue(self.leg.twilio_iv_final)
         args = self.service.requests[-1][3]
         self.assertEqual(args['PageToken'], 'second')
-        self.assertEqual(args['HasTag'], 'high_packet_loss')
+        self.assertEqual(args['HasTag'], 'true')
+        self.service.summary.update(tags=['high_latency'])
+        self.settings.action_twilio_sync_quality()
+        self.assertEqual(self.leg.twilio_iv_quality, first)
+        self.assertIn('0 local connections', self.settings.twilio_iv_sync_status)
         self.assertEqual(args['Direction'], 'inbound')
         self.assertIn('StartTime', args)
         self.service.summary.update(processing_state='partial', tags=[])
@@ -86,6 +90,52 @@ class TestVoiceInsights(AudioCommon):
         with self.assertRaises(UserError):
             self.settings.action_twilio_sync_quality()
         self.assertEqual(self.leg.twilio_iv_quality, first)
+
+    def test_bounded_extra_call_filters_are_typed_and_cleared(self):
+        self.settings.twilio_iv_call_filters = (
+            'CallState=completed\nFrom=+12025550131\nTo=+12025550132\nFromCarrier=One\nToCarrier=Two\n'
+            'FromCountryCode=US\nToCountryCode=CA\nVerifiedCaller=true\nAbnormalSession=false\n'
+            'AnsweredBy=human\nAnsweredByAnnotation=human\nConnectivityIssueAnnotation=dropped_call\n'
+            'QualityIssueAnnotation=choppy_robotic,echo\nCallScoreAnnotation=1,2\nSpamAnnotation=false')
+        self.settings.action_twilio_sync_quality()
+        query = self.service.requests[-1][3]
+        self.assertEqual(query['From'], '+12025550131')
+        self.assertEqual(query['VerifiedCaller'], 'true')
+        self.assertEqual(query['AbnormalSession'], 'false')
+        self.assertEqual(query['CallScoreAnnotation'], '1,2')
+        self.assertFalse(self.settings.twilio_iv_call_filters)
+        bundle = 'BU' + uuid4().hex
+        self.settings.twilio_iv_call_filters = (
+            'BrandedEnabled=true\nBrandedLogo=true\nBrandedType=in_band\nBrandedCallReason=Service\n'
+            'BrandedUseCase=Support\nBrandedBundleSid=%s\nVoiceIntegrityEnabled=true\n'
+            'VoiceIntegrityUseCase=customer_support\nVoiceIntegrityBundleSid=%s\n'
+            'BusinessProfileIdentity=direct_customer\nBusinessProfileIndustry=technology\n'
+            'BusinessProfileBundleSid=%s\nBusinessProfileType=primary' % (bundle, bundle, bundle))
+        self.settings.action_twilio_sync_quality()
+        query = self.service.requests[-1][3]
+        self.assertEqual(query['VoiceIntegrityBundleSid'], bundle)
+        self.assertEqual(query['BrandedUseCase'], 'Support')
+        self.assertEqual(query['BusinessProfileType'], 'primary')
+
+    def test_no_scope_or_pagination_override_in_filters(self):
+        for value in ('Subaccount=' + self.account, 'Page=8', 'HasTag=high_latency', 'VerifiedCaller=maybe',
+                      'From=https://other.invalid', 'CallState=busy\nCallState=completed'):
+            self.settings.twilio_iv_call_filters = value
+            with self.assertRaises(ValidationError):
+                self.settings.action_twilio_sync_quality()
+        self.http.assert_not_called()
+
+    def test_conference_filter_contract(self):
+        self._room()
+        self.settings.twilio_iv_room_filters = (
+            'ConferenceSid=%s\nFriendlyName=support\nMixerRegion=us1\nTags=high_jitter\n'
+            'DetectedIssues=call_quality\nEndReason=last_participant_left' % self.room_sid)
+        self.settings.action_twilio_sync_conferences()
+        query = self.service.requests[-1][3]
+        self.assertEqual(query['ConferenceSid'], self.room_sid)
+        self.assertEqual(query['MixerRegion'], 'us1')
+        self.assertEqual(query['EndReason'], 'last_participant_left')
+        self.assertFalse(self.settings.twilio_iv_room_filters)
 
     def test_samples_second_page_and_privacy(self):
         self.leg.write({'twilio_iv_edge': 'sdk_edge', 'twilio_iv_direction': 'both'})

@@ -9,6 +9,7 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
 from .catalog import check_review, review_values
+from .insights_filters import CALL_TAGS, search_filters
 from .insights_settings import ADMIN, diagnostics
 from .insights_values import (
     ANNOTATIONS, DIRECTIONS, EDGES, QUALITY, TAGS, checked_call, event_line, metric_lines, selected, summary,
@@ -261,7 +262,9 @@ class Settings(models.Model):
     twilio_iv_end = fields.Datetime('End of search', groups=ADMIN)
     twilio_iv_kind = fields.Selection(TYPES, 'Call type', groups=ADMIN)
     twilio_iv_route = fields.Selection(DIRECTION, 'Direction', groups=ADMIN)
-    twilio_iv_tag = fields.Selection(list(TAGS.items()), 'Quality tag', groups=ADMIN)
+    twilio_iv_tag = fields.Selection([(k, TAGS[k]) for k in CALL_TAGS], 'Quality tag', groups=ADMIN)
+    twilio_iv_call_filters = fields.Text('Additional call filters', groups=ADMIN, copy=False)
+    twilio_iv_room_filters = fields.Text('Additional conference filters', groups=ADMIN, copy=False)
     twilio_iv_sync_status = fields.Char('Last summary refresh', groups=ADMIN, readonly=True, copy=False)
 
     def _insights_window(self):
@@ -277,14 +280,20 @@ class Settings(models.Model):
         start, end = self._insights_window()
         inputs = {'start_time': start, 'end_time': end,
                   'sort_by': 'start_time', 'processing_state': 'all'}
-        for key, value in [('call_type', self.twilio_iv_kind), ('direction', self.twilio_iv_route),
-                           ('has_tag', self.twilio_iv_tag)]:
+        inputs.update(search_filters(self.twilio_iv_call_filters))
+        if self.twilio_iv_tag:
+            # HasTag is a boolean. Twilio selects calls with any tag.
+            inputs['has_tag'] = True
+        for key, value in [('call_type', self.twilio_iv_kind), ('direction', self.twilio_iv_route)]:
             if value:
                 inputs[key] = value
         rows = read_pages(diagnostics(self.env).call_summaries, 'call summaries', **inputs)
         by_sid = {checked_call(row, self.account_sid).call_sid: row for row in rows}
         if len(rows) != len(by_sid):
             raise UserError('Overlapping summary pages. Retry with a narrower window.')
+        if self.twilio_iv_tag:
+            by_sid = {sid: row for sid, row in by_sid.items()
+                      if isinstance(row.tags, list) and self.twilio_iv_tag in row.tags}
         legs = self.env['connect.channel'].search([
             ('sid', 'in', list(by_sid)), ('twilio_account_sid', '=', self.account_sid),
             ('call', '!=', False), ('status', 'in', list(CALL_END_STATUSES)),
@@ -296,6 +305,7 @@ class Settings(models.Model):
             leg.call.check_access('read')
             if leg._insights_summary(by_sid[leg.sid]):
                 total += 1
-        self.twilio_iv_sync_status = '%s UTC · %d summaries checked · %d local connections updated' % (
-            fields.Datetime.now(), len(rows), total)
+        self.write({'twilio_iv_call_filters': False, 'twilio_iv_sync_status':
+                    '%s UTC · %d summaries checked · %d local connections updated' % (
+                        fields.Datetime.now(), len(rows), total)})
         return reload_form()
