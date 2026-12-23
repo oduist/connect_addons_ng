@@ -78,7 +78,7 @@
                     <ConnectBrand t-if="this.state.isDisplay &amp;&amp; !this.state.inCall &amp;&amp; !this.state.inIncoming &amp;&amp; !this.state.remote &amp;&amp; !this.state.isDialingPanel" variant="'phone'" onNavigate.bind="this._onClickClose"/>
                     <button t-if="this.state.inCall" class="o_tnx_picture" title="Mini phone" aria-label="Mini phone"
                             t-on-click="() => this.mini.open()">
-                        <i class="oi oi-filled" data-icon="picture_in_picture_alt" aria-hidden="true"/>
+                        <i class="oi oi-filled" data-icon="open_in_new" aria-hidden="true"/>
                     </button>
                     <button aria-label="Hide" class="oi oi-filled o_header_close" data-icon="remove" title="Hide" t-on-click="this._onClickClose"/>
                 </div>
