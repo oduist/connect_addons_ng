@@ -372,6 +372,9 @@ current joined user IDs, state, time stamps and recording metadata.
 The customer can stay on the original business call after the first
 agent leaves. End-of-call registration runs once at room end. Ordinary
 Dial, blind transfer, recording controls and queue behavior are separate.
+For channels without a room, the adapter passes all call event options
+through to core, including a provider's UTC `started_at` when supplied.
+A new leg inside a room keeps the existing call and its original timestamp.
 
 `twilio_conferences` and a direct user number's `twilio_conference` flag
 enable inbound routing. Changing this flag alone does not publish number

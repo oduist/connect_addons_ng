@@ -80,13 +80,15 @@ class Call(models.Model):
         return {'type': 'ir.actions.act_window', 'res_model': room._name, 'view_mode': 'form',
                 'res_id': room.id, 'target': 'current'}
 
-    def process_call_event(self, channel, error_data=None):
+    def process_call_event(self, channel, error_data=None, **options):
         # A first agent can leave during a handoff while the customer is
         # still connected. The room, not that independent REST leg, is the
         # lifetime of the business call. Ordinary calls use core aggregation.
         room = channel.sudo().twilio_room_id if channel else False
         if not room:
-            return super().process_call_event(channel, error_data)
+            # Keep provider timestamps intact. Older cores receive no extra
+            # keywords when their callers use the original signature.
+            return super().process_call_event(channel, error_data, **options)
         room._lock()
         if channel.status in CALL_END_STATUSES:
             room._left(channel.sudo(), channel.status)
