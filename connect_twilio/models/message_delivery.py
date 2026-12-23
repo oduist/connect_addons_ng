@@ -1,0 +1,261 @@
+"""Twilio send payloads and transaction ordering for private uploads."""
+
+import json
+import logging
+from datetime import timedelta
+
+from odoo import SUPERUSER_ID, api, fields, models
+from odoo.exceptions import ValidationError
+from twilio.base.exceptions import TwilioRestException
+
+from .message_event import ERRORS, ORDER, TERMINAL
+from .service_delivery import PENDING, sender_address
+from .whatsapp import is_phone
+from .twilio_api import account_sid, callback_url, paid_request, valid_sid, verified_callbacks
+
+_logger = logging.getLogger(__name__)
+
+
+class MessageDelivery(models.Model):
+    _inherit = 'connect.message'
+
+    twilio_upload_attempted = fields.Boolean(readonly=True, copy=False, groups='connect.group_admin')
+    twilio_send_at = fields.Datetime('Send at', readonly=True, copy=False)
+    twilio_feedback = fields.Selection([('pending', 'Awaiting customer action'), ('confirmed', 'Confirmed')],
+                                       string='Feedback', readonly=True, copy=False)
+
+    @api.model
+    def _twilio_send(self, recipient, sender, body, res_model, res_id, whatsapp=False,
+                     content_sid=None, content_variables=None, call_request=False, composer_id=None,
+                     send_at=None, feedback=False, shorten=False, rcs=False, rcs_expected=None,
+                     content_expected=None):
+        self.check_access('create')
+        target = self._twilio_document(res_model, res_id)
+        company = target and 'company_id' in target and target.company_id or self.env.company
+        settings = self.env['connect.settings'].sudo()
+        account = account_sid(self.env)
+        route, template, media_fallback = None, {}, False
+        if rcs:
+            if (not is_phone(recipient) or send_at or feedback or shorten or whatsapp or call_request
+                    or content_sid and composer_id or content_variables and not content_sid):
+                raise ValidationError('Use RCS with one international number and immediate text, image or Content.')
+            if not (content_sid or composer_id or isinstance(body, str) and body.strip()):
+                raise ValidationError('Enter the message for RCS and SMS fallback.')
+            if content_sid:
+                template = self._rcs_content(content_sid, content_variables, res_model, content_expected)
+                body, content_variables = template['primary'], template['variables']
+            media_fallback = bool(composer_id or template.get('media'))
+            route = self.env['connect.settings']._rcs_route(
+                company, media=media_fallback, live=not composer_id, expected=rcs_expected)
+            sender, service, policy, label = False, route.sid, 'rcs', route.label
+        else:
+            sender, service, policy, label = settings._message_route(
+                company, sender, whatsapp, bool(send_at), media=bool(composer_id))
+        if sender and not whatsapp and self.env['connect.twilio.outgoing_callerid'].sudo().search_count([
+                ('number', '=', sender), ('twilio_account_sid', 'not in', [False, account])]):
+            raise ValidationError('Select an SMS sender from the active Twilio account.')
+        if (not sender and policy not in ('pool', 'rcs')) or not recipient or not (body or content_sid or composer_id):
+            raise ValidationError('Enter sender, recipient and message content.')
+        if composer_id and (send_at or content_sid):
+            raise ValidationError('Use attachments only on immediate, non-template messages.')
+        if feedback and (whatsapp or composer_id or send_at):
+            raise ValidationError('Choose an immediate SMS to track customer actions.')
+        if send_at and (call_request or (whatsapp and not content_sid)):
+            raise ValidationError('Use an approved WhatsApp template for scheduling.')
+        if send_at or composer_id or feedback:
+            verified_callbacks(self.env)
+        prefix = 'whatsapp:' if whatsapp else ''
+        callback = callback_url(self.env, 'message_status') + '&rp=ct,rt,5xx&rc=2'
+        payload = {'to': prefix + recipient, 'status_callback': callback}
+        if sender:
+            payload['from_'] = prefix + sender
+        if service:
+            payload['messaging_service_sid'] = service
+        if route and route.fallback:
+            payload['fallback_from'] = route.fallback
+        domain = False
+        if shorten:
+            domain = self._check_shortening(company, whatsapp, service, body, content_sid, send_at)
+            payload['shorten_urls'] = True
+        if content_sid:
+            payload['content_sid'] = content_sid
+            if content_variables:
+                try:
+                    variables = json.loads(content_variables)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError('Enter the template variables as a JSON object.') from exc
+                if not isinstance(variables, dict):
+                    raise ValidationError('Enter the template variables as a JSON object.')
+                if variables:
+                    payload['content_variables'] = content_variables
+        elif body:
+            payload['body'] = body
+        if send_at:
+            send_at = fields.Datetime.to_datetime(send_at)
+            delay = send_at - fields.Datetime.now()
+            if delay < timedelta(minutes=15) or delay > timedelta(days=35):
+                raise ValidationError('Schedule the message between 15 minutes and 35 days from now.')
+            payload.update(schedule_type='fixed', send_at=send_at)
+        if feedback:
+            payload['provide_feedback'] = True
+        partner = (self.env['res.partner'].get_partner_by_number(recipient)
+                   if not whatsapp or recipient.startswith('+') else self.env['res.partner'])
+        partner = partner.with_env(self.env)
+        if partner and (not partner.has_access('read') or (partner.company_id and partner.company_id != company)):
+            partner = self.env['res.partner']
+        values = {
+            'message_type': 'WhatsApp' if whatsapp else ('mms' if composer_id else 'sms'),
+            'to_number': recipient, 'from_number': sender or PENDING, 'body': body,
+            'messaging_service_sid': service, 'twilio_sender_policy': policy, 'twilio_service_name': label,
+            'sender_user': self.env.uid, 'partner': partner.id,
+            'res_model': res_model, 'res_id': res_id, 'twilio_company_id': company.id,
+            'account_sid': account, 'twilio_send_at': send_at or False,
+            'twilio_feedback': 'pending' if feedback else False,
+            'twilio_content_sid': content_sid, 'twilio_content_variables': content_variables,
+            'twilio_call_request': call_request,
+            'twilio_shorten_urls': bool(domain), 'twilio_link_domain_sid': domain,
+        }
+        if route:
+            values.update(message_type='RCS', twilio_rcs_route=route.digest, twilio_rcs_fallback=route.fallback,
+                          twilio_rcs_senders=route.senders, twilio_rcs_media=media_fallback,
+                          twilio_rcs_content=template.get('revision'), twilio_rcs_alternatives=template.get('fallback'))
+        if whatsapp:
+            registration = self.env['connect.whatsapp_sender']._registration(account, sender)
+            values['twilio_wa_registration'] = registration.sid
+        client = settings.get_client()
+        ledger = self.sudo().with_context({}, allowed_company_ids=[company.id])
+        if composer_id:
+            media = self.env['connect.twilio.message.media']
+            files = media._uploads(composer_id, whatsapp, body)
+            if rcs and (len(files) != 1 or files.mimetype not in ('image/jpeg', 'image/png', 'image/gif')):
+                raise ValidationError('Upload one JPEG, PNG or GIF for RCS with MMS fallback.')
+            message = ledger.create(dict(values, num_media=len(files), status='unconfirmed'))
+            payload['media_url'] = media.sudo().with_context({})._reserve_uploads(message, files)
+            message._twilio_after_commit(payload)
+        else:
+            result = paid_request(
+                self.env, 'CreateMessage', (company.id, res_model, res_id), payload,
+                lambda: self._twilio_submit(client, payload, account, route, media_fallback))
+            message = ledger.create(dict(values, **result))
+            if message.status == 'unconfirmed':
+                settings.connect_notify(message.error_message, title='Twilio', notify_uid=self.env.uid,
+                                        warning=True, sticky=True)
+            else:
+                message._twilio_post()
+        return message.with_env(self.env)
+
+    @api.model
+    def _twilio_submit(self, client, payload, account, route=None, media_fallback=False):
+        unknown = {'status': 'unconfirmed', 'has_error': True,
+                   'messaging_service_sid': payload.get('messaging_service_sid'),
+                   'error_message': 'Send unconfirmed. Check Twilio before sending again.'}
+        try:
+            sent = client.messages.create(**payload)
+        except TwilioRestException as exc:
+            code = str(exc.code or exc.status)
+            if 400 <= (exc.status or 0) < 500 and exc.status != 408:
+                if payload.get('media_url'):
+                    return {'status': 'failed', 'has_error': True, 'error_code': code if code.isdecimal() else False,
+                            'error_message': 'Twilio rejected the media message. Review the files and destination.'}
+                raise ValidationError('Twilio rejected the message (%s). Check the destination and sender.'
+                                      % (code if code.isdecimal() else 'API error')) from None
+            return unknown
+        except Exception as exc:
+            _logger.warning('Unconfirmed Twilio send (%s)', type(exc).__name__)
+            return unknown
+        if not sent or not valid_sid(sent.sid, '(?:SM|MM)') or sent.account_sid != account:
+            return unknown
+        identity = {}
+        selected = payload.get('messaging_service_sid')
+        if selected:
+            destinations = (payload['to'], 'rcs:' + payload['to']) if route else (None, '', payload['to'])
+            if (getattr(sent, 'messaging_service_sid', None) not in ((selected,) if route else (None, '', selected))
+                    or getattr(sent, 'to', None) not in destinations):
+                return unknown
+            source = getattr(sent, 'from_', None)
+            if source and route:
+                try:
+                    identity = self._rcs_submission_identity(sent, route, media_fallback)
+                except ValidationError:
+                    return unknown
+            elif source:
+                try:
+                    actual = sender_address(source, payload['to'].startswith('whatsapp:'))
+                except ValidationError:
+                    return unknown
+                if payload.get('from_') and payload['from_'] != source:
+                    return unknown
+                identity.update(from_number=actual, twilio_actual_sender=actual)
+        status = getattr(sent, 'status', None) or 'queued'
+        if status not in ORDER and status not in TERMINAL:
+            status = 'queued'
+        return {
+            **identity, 'message_sid': sent.sid, 'status': status,
+            'messaging_service_sid': (getattr(sent, 'messaging_service_sid', False)
+                                      or payload.get('messaging_service_sid')),
+            'num_media': len(payload.get('media_url', [])) or getattr(sent, 'num_media', 0) or 0,
+            'has_error': status in ERRORS or bool(getattr(sent, 'error_code', False)),
+            'error_code': getattr(sent, 'error_code', False),
+            'error_message': 'Twilio reported a delivery error.' if getattr(sent, 'error_message', False) else False,
+        }
+
+    def _twilio_after_commit(self, payload):
+        registry, msg_id = self.env.registry, self.id
+
+        def submit():
+            try:
+                with registry.cursor() as cr:
+                    msg = api.Environment(cr, SUPERUSER_ID, {})['connect.message'].browse(msg_id).exists()
+                    if msg:
+                        msg._twilio_submit_files(payload)
+            except Exception as exc:
+                # The committed reservation stays unconfirmed. Never replay a paid POST.
+                _logger.warning('Unconfirmed Twilio send %s (%s)', msg_id, type(exc).__name__)
+        self.env.cr.postcommit.add(submit)
+
+    def _twilio_submit_files(self, payload):
+        self._twilio_lock()
+        settings = self.env['connect.settings'].sudo()
+        if (self.message_sid or self.twilio_upload_attempted or self.status != 'unconfirmed'
+                or account_sid(self.env) != self.account_sid
+                or not settings.get_param('twilio_allow_uploads') or self.twilio_deleted):
+            return
+        verified_callbacks(self.env)
+        if (not self.twilio_media_ids or len(self.twilio_media_ids) != len(payload['media_url'])
+                or any(not item._fetch_allowed(url.rsplit('/', 1)[-1])
+                       for item, url in zip(self.twilio_media_ids, payload['media_url']))):
+            return
+        whatsapp = self.message_type == 'WhatsApp'
+        route = None
+        if self.twilio_sender_policy == 'rcs':
+            route = settings.with_company(self.twilio_company_id)._rcs_route(
+                self.twilio_company_id, media=True, live=True, expected=self.twilio_rcs_route)
+            if (route.sid != self.messaging_service_sid or route.sid != payload.get('messaging_service_sid')
+                    or payload.get('fallback_from', False) != route.fallback or 'from_' in payload
+                    or self.to_number != payload.get('to')):
+                return
+        else:
+            sender, sid, policy, _name = settings._message_route(
+                self.twilio_company_id, self.from_number, whatsapp, False, media=True)
+            if (sid != self.messaging_service_sid or policy != self.twilio_sender_policy
+                    or sender and sender != self.from_number):
+                return
+        if self.twilio_shorten_urls:
+            domain = self._check_shortening(self.twilio_company_id, whatsapp, sid, self.body, False)
+            if domain != self.twilio_link_domain_sid or not payload.get('shorten_urls'):
+                return
+        self.twilio_upload_attempted = True
+        try:
+            values = self._twilio_submit(settings.get_client(), payload, self.account_sid, route, bool(route))
+        except ValidationError:
+            self.write({'has_error': True, 'error_message': 'Send unconfirmed. Check Twilio before resending.'})
+        else:
+            self.write(values)
+            if self.status == 'failed':
+                self.twilio_media_ids.write({'fetch_digest': False})
+            if self.status != 'unconfirmed':
+                self._twilio_post()
+        if self.status == 'unconfirmed':
+            settings.connect_notify(self.error_message, title='Twilio', notify_uid=self.sender_user.id,
+                                    warning=True, sticky=True)
+        settings.connect_reload_view('connect.message')

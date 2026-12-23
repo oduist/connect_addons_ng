@@ -2,6 +2,7 @@
 import datetime
 import hashlib
 import json
+import inspect
 import jinja2
 import logging
 import random
@@ -12,7 +13,9 @@ from odoo import fields, models, api, release
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.addons.connect.models.settings import debug
 
-from .twilio_api import account_sid, callback_url, reload_form, request, require_admin, valid_sid
+from .twilio_api import (
+    account_sid, callback_url, read_pages, reload_form, request, require_admin, valid_sid, verified_callbacks,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -168,7 +171,8 @@ class TwiML(models.Model):
             raise AccessError('Use Link Application to select an existing Twilio SID.')
         records = super().create(vals_list)
         settings = self.env['connect.settings']
-        if settings.get_param('twilio_auto_sync') and settings.get_param('account_sid'):
+        if (not self.env.context.get('twilio_local_draft') and settings.get_param('twilio_auto_sync')
+                and settings.get_param('account_sid')):
             client = settings.get_client()
             for rec in records:
                 rec.create_twilio_app(client)
@@ -195,6 +199,7 @@ class TwiML(models.Model):
         self._check_binding()
         if self.sid:
             raise ValidationError('This application already has a Twilio SID.')
+        verified_callbacks(self.env)
         app = request('application creation', client.applications.create, **self._publication())
         self._bind(self._check_remote_app(app))
         return app
@@ -215,12 +220,14 @@ class TwiML(models.Model):
             region = self.env['connect.settings'].get_param('twilio_region')
             if not self.twilio_app_region or self.twilio_app_region == region:
                 raise UserError('Application not found. Check the account and region before detaching its SID.')
+            verified_callbacks(self.env)
             app = request('regional application creation', client.applications.create, **self._publication())
             self._bind(self._check_remote_app(app))
             return app
         return self._publish_existing(client, remote)
 
     def _publish_existing(self, client, remote):
+        verified_callbacks(self.env)
         wanted = self._publication()
         if any(getattr(remote, key, None) != value and not (value == '' and not getattr(remote, key, None))
                for key, value in wanted.items()):
@@ -234,9 +241,8 @@ class TwiML(models.Model):
     @api.model
     def sync(self):
         require_admin(self)
-        client = self.env['connect.settings'].get_client()
-        for rec in self.search([('twilio_linked', '=', False)]):
-            rec.update_twilio_app(client)
+        settings = self.env['connect.settings'].search([], limit=1)
+        return settings.action_twilio_list_apps()
 
     def action_twilio_compare(self):
         self.ensure_one()
@@ -298,8 +304,9 @@ class TwiML(models.Model):
         remote = self._fetch_application(client, self.sid)
         if self.twilio_app_revision != self._compare(remote)[0]:
             raise UserError('Review the current Twilio settings again before deletion.')
-        numbers = request('number dependencies', client.incoming_phone_numbers.list, page_size=50)
-        if any(self.sid in (number.voice_application_sid, number.sms_application_sid) for number in numbers):
+        numbers = read_pages(client.incoming_phone_numbers, 'number dependencies')
+        if any(number.account_sid != account_sid(self.env) or
+               self.sid in (number.voice_application_sid, number.sms_application_sid) for number in numbers):
             raise UserError('A Twilio number still uses this application.')
         if not request('application removal', client.applications(self.sid).delete):
             raise UserError('Twilio did not confirm application deletion.')
@@ -327,10 +334,33 @@ class TwiML(models.Model):
             else:
                 rec.voice_fallback_url = ''
 
-    @api.constrains('twipy')
+    def _model_handler(self):
+        self.ensure_one()
+        name = self.method or ''
+        if self.model not in self.env or not name.isidentifier() or name.startswith('_'):
+            raise ValidationError('Choose a public TwiML routing method.')
+        handler = getattr(self.env[self.model], name, None)
+        if not callable(handler) or getattr(handler, '_api_private', False):
+            raise ValidationError('Choose a public TwiML routing method.')
+        try:
+            signature = inspect.signature(handler)
+            signature.bind(request={}, params={})
+        except (TypeError, ValueError):
+            raise ValidationError('The routing method must accept request and params.') from None
+        if not {'request', 'params'}.issubset(signature.parameters):
+            raise ValidationError('The routing method must declare request and params explicitly.')
+        return handler
+
+    @api.constrains('code_type', 'model', 'method', 'twipy')
     def _check_syntax(self):
-        if self.code_type == 'python' and self.twipy:
-            self.render()
+        for rec in self:
+            if rec.code_type == 'model_method':
+                rec._model_handler()
+            if rec.code_type == 'twipy' and rec.twipy:
+                try:
+                    compile(rec.twipy, '<TwiPy>', 'exec')
+                except SyntaxError as exc:
+                    raise ValidationError('Check the TwiPy syntax at line %s.' % exc.lineno) from None
 
     def render(self, request=None, params=None):
         # Copy into fresh dicts: the previous {} defaults were shared
@@ -359,7 +389,7 @@ class TwiML(models.Model):
         elif self.code_type == 'twipy':
             res = self.render_python(request=request, params=params)
         elif self.code_type == 'model_method':
-            res = str(getattr(self.env[self.model], self.method)(request=request, params=params))
+            res = str(self._model_handler()(request=request, params=params))
         debug(self, 'TwiML render result: %s' % pretty_xml(res))
         return res
 
@@ -452,7 +482,7 @@ class Settings(models.Model):
         if len(found) > 200:
             lines.append('More than 200 results. Filter by exact name or link directly by SID.')
         self.twilio_app_inventory = '\n'.join(lines) or 'No matching applications.'
-        return reload_form()
+        return True
 
     def action_twilio_link_app(self):
         self.ensure_one()
