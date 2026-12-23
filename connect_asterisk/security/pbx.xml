@@ -4,11 +4,11 @@
         <field name="name">Oduist PBX recording participants</field>
         <field name="model_id" ref="connect.model_connect_recording"/>
         <field name="domain_force">
-            [(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
+            ([(1, '=', 1)] if user.has_group('connect.group_admin') or user.has_group('connect.group_webhook')
             else ['|', ('source', '!=', 'asterisk'),
                   '&amp;', ('asterisk_link_pending', '=', False),
                   '|', ('called_user', '=', user.id),
-                  '|', ('channel', '=', False), ('channel.asterisk_after_transfer', '=', False)]
+                  '|', ('channel', '=', False), ('channel.asterisk_after_transfer', '=', False)])
         </field>
     </record>
     <record id="access_pbx_exten_user" model="ir.model.access">
