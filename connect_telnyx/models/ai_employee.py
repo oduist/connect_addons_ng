@@ -183,7 +183,8 @@ class EmployeeAssistant(models.Model):
         return super()._telnyx_remote_fields() | {'employee_login'}
 
     def _employee_variables(self):
-        if self.employee_login != 'sms':
+        # The signed variables webhook needs only the greeting for this private setting.
+        if self.sudo().employee_login != 'sms':
             return {'odoo_initial_greeting': 'Welcome to your Odoo sales assistant. How can I help?'}
         return {'odoo_initial_greeting': 'Welcome to your Odoo assistant. May I send your SMS sign-in code?'}
 

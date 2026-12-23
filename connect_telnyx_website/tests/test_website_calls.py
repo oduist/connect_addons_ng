@@ -545,23 +545,33 @@ class TestWebsiteCallHTTP(HttpCase):
         self.assertIn('desk-assistant', self.hook('voice', dict(self.params, CallSid='v3:desk')))
         self.env.invalidate_all()
 
-        def tool(name, **args):
+        def webhook(path, args):
             body = json.dumps(args).encode()
             stamp = str(int(time.time()))
             signature = self.key.sign(stamp.encode() + b'|' + body).signature
             headers = {'Content-Type': 'application/json', 'x-telnyx-call-control-id': 'v3:desk',
                        'telnyx-timestamp': stamp, 'telnyx-signature-ed25519': base64.b64encode(signature).decode(),
                        'X-Odoo-Telnyx-Token': assistant.tool_token}
-            return self.url_open(f'/telnyx/webhook/assistant/{assistant.id}/tool/{name}',
-                                 data=body, headers=headers).json()
+            return self.url_open(f'/telnyx/webhook/assistant/{assistant.id}/{path}', data=body, headers=headers)
+
+        def tool(name, **args):
+            return webhook('tool/' + name, args).json()
 
         with patch.object(type(self.settings), '_telnyx_api_request', return_value={}) as api:
-            result = tool('list_pending_quotations')
+            response = webhook('variables', {'data': {'payload': {
+                'assistant_id': assistant.sid, 'call_control_id': 'v3:desk', 'conversation_id': 'desk-conversation'}}})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()['dynamic_variables'], {
+                'odoo_initial_greeting': 'Welcome to your Odoo sales assistant. How can I help?'})
+            self.assertTrue(tool('get_employee_session')['authenticated'])
+            result = tool('list_pending_quotations', minimum_days=None, sort=None)
             self.assertEqual([q['reference'] for q in result['quotations']], [order.name])
             selection = {'selection': result['selection'], 'position': 1}
             self.assertFalse(tool('send_quotation', **selection)['ok'])
             self.assertFalse(tool('call_quotation_customer', phone='+12025550115', **selection)['ok'])
-            confirmation = tool('call_quotation_customer', **selection)['confirmation']
+            selection['position'] = '1'
+            confirmation = tool('call_quotation_customer', confirmation=None, **selection)['confirmation']
+            self.assertEqual(tool('call_quotation_customer', confirmation='', **selection)['status'], 'confirm_call')
             api.assert_not_called()
             self.assertEqual(tool('call_quotation_customer', confirmation=confirmation, **selection)['status'],
                              'dial_requested')

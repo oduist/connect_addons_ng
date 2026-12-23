@@ -83,7 +83,12 @@ No transfer or delivery address is exposed.
 ## Employee tools (ADR-104)
 
 employee_quotes enables list_pending_quotations and get_quotation_details
-for the current company's own unexpired sent orders. Keep five ordered IDs
+for the current company's own unexpired sent orders. Publish explicit
+minimum_days (0–3650, normally 0) and sort (oldest by default or highest).
+For older tools accept omitted, null or empty filters as defaults. Accept
+ASCII digit strings for days (up to four digits) and position (1–5).
+An empty or null call confirmation only requests a preview. Reject unknown
+parameters, invalid filters and boolean positions. Keep five ordered IDs
 and a random selection reference on the call. Recheck the domain and
 employee access on each one-based position. employee_quote_calls enables
 call_quotation_customer with a short-lived second-turn confirmation.
