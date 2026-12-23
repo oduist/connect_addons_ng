@@ -398,6 +398,26 @@ class TestMessageMedia(TwilioTestCommon):
         self.assertEqual(msg.status, 'unconfirmed')
         return msg.sudo(), staged.call_args.args[-1]
 
+    def test_new_phone_exclusion_between_staging_and_delivery(self):
+        wizard, files = self._wizard()
+        msg, payload = self._stage(wizard)
+        self.env['phone.blacklist'].sudo().create({'number': CUSTOMER})
+        msg._twilio_submit_files(payload)
+        self.assertFalse(self.api.requests)
+        self.assertEqual(msg.status, 'failed')
+        self.assertIn('phone blacklist', msg.error_message)
+        self.assertFalse(msg.twilio_upload_attempted)
+        self.assertEqual(len(msg.twilio_media_ids), 2)
+        self.assertFalse(any(msg.twilio_media_ids.mapped('fetch_digest')))
+
+    def test_phone_exclusion_prevents_reservation(self):
+        wizard, files = self._wizard()
+        self.env['phone.blacklist'].sudo().create({'number': CUSTOMER})
+        with self.assertRaisesRegex(ValidationError, 'phone blacklist'):
+            self._send(twilio_composer_id=wizard.id)
+        self.assertEqual(len(files.exists()), 2)
+        self.assertFalse(self.api.requests)
+
     def test_uploads_reserve_then_post_once(self):
         wizard, files = self._wizard()
         msg, payload = self._stage(wizard)

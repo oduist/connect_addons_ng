@@ -8,7 +8,7 @@ from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from twilio.base.exceptions import TwilioRestException
 
-from .message_event import ERRORS, ORDER, TERMINAL
+from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
 from .sms_options import ENCODINGS, usage
 from .service_delivery import DeliveryBlocked, PENDING, ie_sender, sender_address
 from .whatsapp import is_phone
@@ -16,6 +16,23 @@ from .whatsapp_location import MARKER, outbound_location
 from .twilio_api import account_sid, callback_url, paid_request, region, sms_client, valid_sid, verified_callbacks
 
 _logger = logging.getLogger(__name__)
+
+
+EXCLUDED = 'This number is on the Odoo phone blacklist. Do not send SMS, MMS or RCS.'
+
+
+def excluded_number(env, number):
+    # The standard SMS wizard also checks active exclusions with elevated
+    # access. Expose neither the matching record nor its notes to the caller.
+    return bool(env['phone.blacklist'].sudo().with_context({}).search_count([
+        ('number', '=', number), ('active', '=', True)], limit=1))
+
+
+def check_phone_recipient(env, number):
+    if not is_phone(number):
+        raise DeliveryBlocked('Enter a single international phone number starting with +.')
+    if excluded_number(env, number):
+        raise DeliveryBlocked(EXCLUDED)
 
 
 class MessageDelivery(models.Model):
@@ -32,6 +49,25 @@ class MessageDelivery(models.Model):
     twilio_send_at = fields.Datetime('Send at', readonly=True, copy=False)
     twilio_feedback = fields.Selection([('pending', 'Awaiting customer action'), ('confirmed', 'Confirmed')],
                                        string='Feedback', readonly=True, copy=False)
+
+    twilio_exclusion_notice = fields.Char('Delivery restriction', compute='_compute_twilio_exclusion_notice')
+
+    @api.depends_context('uid', 'company')
+    @api.depends('account_sid', 'message_type', 'to_number', 'status', 'error_code',
+                 'twilio_own_send', 'twilio_can_access')
+    def _compute_twilio_exclusion_notice(self):
+        for msg in self:
+            notice = False
+            if (isinstance(msg.id, int) and msg.account_sid and msg.twilio_own_send
+                    and msg.status in (*ERRORS, 'scheduled') and msg.twilio_can_access):
+                if msg.error_code == '21610':
+                    notice = UNSUBSCRIBED
+                elif (msg.message_type in ('sms', 'mms', 'RCS') and is_phone(msg.to_number)
+                      and excluded_number(self.env, msg.to_number)):
+                    notice = EXCLUDED
+                    if msg.status == 'scheduled':
+                        notice += ' This message is still scheduled at Twilio. Cancel it before the send time.'
+            msg.twilio_exclusion_notice = notice
 
     @api.model
     def _twilio_send(self, recipient, sender, body, res_model, res_id, whatsapp=False,
@@ -161,6 +197,8 @@ class MessageDelivery(models.Model):
         client = sms_client(settings)
         ledger = self.sudo().with_context({}, allowed_company_ids=[company.id])
         if composer_id:
+            if not whatsapp:
+                check_phone_recipient(self.env, recipient)
             media = self.env['connect.twilio.message.media']
             files = media._uploads(composer_id, whatsapp, body)
             if rcs and (len(files) != 1 or files.mimetype not in ('image/jpeg', 'image/png', 'image/gif')):
@@ -170,6 +208,8 @@ class MessageDelivery(models.Model):
             message._twilio_after_commit(payload)
         else:
             def submit():
+                if not whatsapp:
+                    check_phone_recipient(self.env, recipient)
                 if as_mms:
                     selected_service = settings.with_company(company)._delivery_service(False)
                     if not selected_service:
@@ -198,6 +238,11 @@ class MessageDelivery(models.Model):
         except TwilioRestException as exc:
             code = str(exc.code or exc.status)
             if 400 <= (exc.status or 0) < 500 and exc.status != 408:
+                if code == '21610':
+                    if payload.get('media_url'):
+                        return {'status': 'failed', 'has_error': True, 'error_code': code,
+                                'error_message': UNSUBSCRIBED}
+                    raise ValidationError(UNSUBSCRIBED) from None
                 if payload.get('media_url'):
                     return {'status': 'failed', 'has_error': True, 'error_code': code if code.isdecimal() else False,
                             'error_message': 'Twilio rejected the media message. Review the files and destination.'}
@@ -250,7 +295,8 @@ class MessageDelivery(models.Model):
             'num_media': len(payload.get('media_url', [])) or getattr(sent, 'num_media', 0) or 0,
             'has_error': status in ERRORS or bool(getattr(sent, 'error_code', False)),
             'error_code': getattr(sent, 'error_code', False),
-            'error_message': 'Twilio reported a delivery error.' if getattr(sent, 'error_message', False) else False,
+            'error_message': (UNSUBSCRIBED if str(getattr(sent, 'error_code', '')) == '21610' else
+                              'Twilio reported a delivery error.' if getattr(sent, 'error_message', False) else False),
         }
 
     def _twilio_after_commit(self, payload):
@@ -307,6 +353,8 @@ class MessageDelivery(models.Model):
                 raise DeliveryBlocked('The 24-hour WhatsApp window closed before submission.') from None
         elif original.env['connect.settings']._get_message_provider() != 'twilio':
             raise DeliveryBlocked('The messaging provider changed.')
+        if not whatsapp:
+            check_phone_recipient(self.env, self.to_number)
         prefix = 'whatsapp:' if whatsapp else ''
         sid = self.messaging_service_sid
         if (payload.get('to') != prefix + self.to_number or payload.get('messaging_service_sid', False) != sid

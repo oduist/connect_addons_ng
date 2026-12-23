@@ -92,3 +92,22 @@ operators after checking both the message and the associated document.
 Opening a card makes no request to a map provider. Do not silently retry
 a point as text, match a lost submission by its label, or recover coordinates
 from a later API response. Suppress storage if routing is ambiguous.
+
+## Existing exclusions and rejected attempts
+
+The Twilio path of the SMS composer sends through the provider dispatcher,
+so it does not pass through Odoo's standard SMS exclusion step. Respect the
+active Odoo phone blacklist before submitting SMS, MMS or RCS with a phone
+fallback. Require one international address at the provider boundary. Check
+again from the new cursor before delivering uploaded files. For direct
+requests, put the exclusion check inside the paid request guard so a database
+retry can still record a response already accepted by Twilio.
+
+A 21610 rejection belongs to the failed attempt. Never offer to repeat that
+attempt. A caller may compose a new message after consent is restored.
+Do not turn this rejection into a database-wide blacklist entry or infer new
+consent from a reply. This change only reads existing Odoo exclusions. It
+does not write preferences, change Twilio's own opt-out handling or cancel
+existing schedules. WhatsApp has its own addressing and permission flow.
+Only the original sender or an administrator with access to the receipt and
+its document gets a warning about an existing Odoo exclusion on that receipt.

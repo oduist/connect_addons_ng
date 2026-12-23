@@ -7,7 +7,7 @@ from twilio.twiml.messaging_response import MessagingResponse
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
-from .message_event import ERRORS, ORDER, TERMINAL
+from .message_event import ERRORS, ORDER, TERMINAL, UNSUBSCRIBED
 from .message_media import MAX_FILES
 from .service_delivery import ie_sender
 from .sms_options import segments, sms_options
@@ -247,6 +247,8 @@ class ConnectMessage(models.Model):
                 or (status in ORDER and ORDER[status] <= ORDER.get(current, 0))):
             return
         failed = status in ERRORS
+        if failed and str(code) == '21610':
+            detail = UNSUBSCRIBED
         self.write({'status': status, 'has_error': failed,
                     'error_code': code if failed else False, 'error_message': detail if failed else False})
         if self.message_type == 'WhatsApp' and (failed or status == 'read'):
@@ -419,6 +421,8 @@ class ConnectMessage(models.Model):
             raise ValidationError('Refresh the original message in IE1 before retrying.')
         if self.twilio_deleted or (self.account_sid and not self._twilio_can_read_files()):
             raise ValidationError('Check the message and its linked document before retrying.')
+        if self.error_code == '21610':
+            raise ValidationError(UNSUBSCRIBED)
         if self.twilio_has_location:
             raise ValidationError('Open a new WhatsApp message and confirm the location again.')
         if self.direction != 'outgoing' or (self.num_media and not self.twilio_content_sid):

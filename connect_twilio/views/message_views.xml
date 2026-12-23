@@ -69,6 +69,11 @@
                 <field name="message_type" string="Requested channel" invisible="twilio_sender_policy != 'rcs'"/>
                 <field name="twilio_delivery_channel" invisible="not twilio_delivery_channel or direction == 'incoming'"/>
             </xpath>
+            <xpath expr="//sheet/group[1]" position="before">
+                <div class="alert alert-warning mb-2" role="alert" invisible="not twilio_exclusion_notice">
+                    <field name="twilio_exclusion_notice" nolabel="1" class="text-wrap"/>
+                </div>
+            </xpath>
             <xpath expr="//field[@name='error_code']" position="attributes">
                 <attribute name="invisible">account_sid and not error_code</attribute>
             </xpath>
@@ -223,7 +228,7 @@
                 </group>
             </xpath>
             <xpath expr="//button[@name='action_retry']" position="attributes">
-                <attribute name="invisible">(status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))</attribute>
+                <attribute name="invisible">twilio_exclusion_notice or (account_sid and error_code == '21610') or (status != 'failed' and not (account_sid and status == 'undelivered')) or (account_sid and (not twilio_can_access or not twilio_own_send or twilio_send_at or twilio_retried or twilio_has_location or (num_media and not twilio_content_sid)))</attribute>
             </xpath>
         </field>
     </record>

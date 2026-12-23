@@ -30,6 +30,21 @@ If the new receipt also fails, inspect it before trying again. Recompose
 scheduled messages and attachments explicitly. Check an unconfirmed
 send in Twilio before you send another copy.
 
+### Odoo phone exclusions
+
+Connect checks active entries in Odoo's phone blacklist for SMS, MMS and
+RCS, including a scheduled request at submission time and an upload again
+after commit. The list applies across companies. Use one international
+destination with its country code and leading plus sign for API calls.
+An existing schedule needs separate cancellation at Twilio. A warning on
+the receipt helps the sender or administrator identify that case.
+
+[Twilio error 21610](https://www.twilio.com/docs/api/errors/21610) blocks
+retry of the rejected message even when Odoo has no entry. Keep Twilio's
+own opt-out handling enabled. The adapter does not add or remove a global
+Odoo entry from a provider error, synchronize consent, or apply the SMS
+list to WhatsApp identities.
+
 ## WhatsApp
 
 ### WhatsApp senders

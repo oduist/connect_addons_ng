@@ -1646,6 +1646,20 @@ ACLs and existing receipt fields are unchanged. Service name and confirmed
 sender are optional columns in the message list. Local failures show only
 fixed guidance and omit empty Twilio codes.
 
+### Existing phone exclusions (ADR-104)
+
+SMS, MMS and RCS accept one E.164 destination. Before submission the adapter
+checks active `phone.blacklist` entries from Odoo's existing SMS dependency.
+The lookup is global, read-only and returns only a decision. A fresh check
+precedes the post-commit upload request. The ordinary send checks inside
+`paid_request` so a database replay retains the earlier acknowledgment.
+New exclusions never trigger a remote write. Scheduling checks apply at
+submission. The original sender and administrators with document access see
+`twilio_exclusion_notice` on a blocked failure or pending schedule. Cancellation
+is still explicit. A Twilio 21610 error also prevents retry of that attempt.
+The existing list does not express sender-scoped consent and is never
+rewritten by this integration.
+
 ### SMS delivery options and reported usage
 
 `sms_options.py` validates the optional US1 per-message `ValidityPeriod`

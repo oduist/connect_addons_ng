@@ -37,6 +37,18 @@ SMS. A failed scheduled message needs a new time in the composer. For
 attachments, review and select the files again. Phone shortcuts are hidden
 on old-account and unconfirmed receipts.
 
+### When a send is blocked
+
+An active entry on the Odoo phone blacklist blocks SMS, MMS and RCS,
+including fallback and retry. The warning on a failed receipt replaces
+**Retry**. If the receipt still says **scheduled**, use **Cancel** before
+the send time and check the returned status. Adding an exclusion in Odoo
+does not cancel a request already accepted by Twilio.
+
+A Twilio opt-out error **21610** disables retry on that attempt. Confirm
+renewed consent before composing any new message. A normal reply does not
+confirm renewed consent.
+
 ## Replying and calling on WhatsApp
 
 Open the incoming message or use **WhatsApp Reply** in its discussion.

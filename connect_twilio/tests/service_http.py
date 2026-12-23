@@ -124,6 +124,7 @@ class ServiceSendHTTP(ServiceHTTP):
         self.sent = {}
         self.assigned = False
         self.on_send = None
+        self.unsubscribed = False
 
     def __call__(self, method, url, **kwargs):
         path = urlsplit(url).path
@@ -132,6 +133,8 @@ class ServiceSendHTTP(ServiceHTTP):
         body = kwargs.get('data') or {}
         self.calls.append((method, path, body, kwargs.get('params') or {}))
         if path == PREFIX + '/Messages.json' and method == 'POST':
+            if self.unsubscribed:
+                return response({'code': 21610, 'status': 400, 'message': 'private detail'}, 400)
             sid = 'SM' + uuid4().hex
             row = {
                 'account_sid': ACCOUNT, 'sid': sid, 'from': body.get('From') or self.assigned or None,
