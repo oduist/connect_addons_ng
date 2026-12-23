@@ -19,9 +19,9 @@ api_v2010,CreateMessage,body,MaxPrice,Twilio,С 3 июня 2024 года это 
 api_v2010,CreateMessage,body,MessageIntent,Расширение,Нужно согласовать назначение сообщения с политикой компании и настройками Traffic Shaping или Compliance Toolkit. Это относится к M4.
 api_v2010,CreateCall UpdateCall,body,Method,По умолчанию,Отдельный метод запроса начальных инструкций не задаётся.
 api_v2010,CreateParticipant,body,Record RecordingChannels RecordingStatusCallback RecordingStatusCallbackEvent,Расширение,Отдельная запись участника при приглашении не запускается. Запись конференции управляется отдельно.
-api_v2010,CreateCall CreateCallRecording CreateParticipant,body,RecordingStatusCallbackMethod,По умолчанию,Метод доставки статуса записи отдельно не задаётся.
+api_v2010,CreateParticipant,body,RecordingStatusCallbackMethod,По умолчанию,Метод доставки статуса записи отдельно не задаётся.
 api_v2010,CreateParticipant,body,RecordingTrack,Расширение,Участники используют параметры конференции.
-api_v2010,CreateCall CreateCallRecording CreateParticipant,body,Trim RecordingConfigurationId,Расширение,Обрезка тишины и профиль требуют проверки с конфигурацией записи.
+api_v2010,CreateParticipant,body,Trim RecordingConfigurationId,Другой шаг,Для приглашения участника не задаются настройки записи всей конференции.
 api_v2010,CreateMessage,body,RiskCheck,Ограничение модуля,Проверки риска остаются под управлением Twilio. В интерфейсе нет команды для их отключения.
 api_v2010,CreateCall,body,SendDigits,Расширение,Автоматический набор добавочного номера при соединении не задан.
 api_v2010,CreateCall CreateParticipant,body,SipAuthPassword SipAuthUsername,Ограничение модуля,Модуль не принимает произвольные реквизиты SIP через эти формы вызова.
@@ -50,3 +50,5 @@ messaging_v1,ListAlphaSender ListDestinationAlphaSender ListPhoneNumber ListServ
 messaging_v2,CreateChannelsSender UpdateChannelsSender,body,friendly_name,Расширение,В панели настраивается профиль отправителя. Отдельное внутреннее имя Twilio не публикуется.
 messaging_v2,CreateChannelsSender,body,webhook,Другой шаг,Привязка маршрута к уже зарегистрированному отправителю подтверждается отдельно в UpdateChannelsSender.
 messaging_v2,ListChannelsSender,query,Page PageToken,Страницы,Показатель учитывает только успешные запросы конкретного метода. Переход на следующую страницу в этом сценарии с указанными параметрами не зафиксирован.
+
+voice_v3,ListV3Transcriptions,query,createdAfter createdBefore languageCode status,Другой шаг,Для поиска потерянного ответа проверяются все состояния и языки заданий по источнику. Ограничение периода может скрыть нужную запись.
