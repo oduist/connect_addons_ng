@@ -31,12 +31,23 @@ class AccessHTTP(CatalogHTTP):
         }
         self.resources = {LIST: self.mapping, SECOND: self.secondary, ACL: self.acl}
         self.direct_domain = DOMAIN
-        self.timeout = self.lost = False
+        self.timeout = self.lost = self.paged = self.broken = False
 
     def __call__(self, method, url, **kwargs):
         path = urlsplit(url).path
         data = kwargs.get('data') or {}
         self.calls.append((method, path, data, kwargs.get('params') or {}))
+        def page(key, items):
+            if not self.paged:
+                return response({key: items})
+            split = len(items) // 2
+            if (kwargs.get('params') or {}).get('PageToken'):
+                return response({key: items[split:], 'next_page_uri': None})
+            pointer = path + '?Page=1&PageToken=more'
+            if self.broken and key == 'ip_addresses':
+                pointer = SIP + 'Domains.json?Page=1&PageToken=wrong'
+            return response({key: items[:split], 'next_page_uri': pointer})
+
         for key, ids in self.collections.items():
             direct = key in DIRECT
             attrs = {'domain_sid': self.direct_domain} if direct else {}
@@ -45,7 +56,7 @@ class AccessHTTP(CatalogHTTP):
                 if method == 'GET':
                     items = [dict(self.resources[sid], **attrs) for sid in ids]
                     name = 'ip_access_control_list_mappings' if is_ip else 'credential_list_mappings'
-                    return response({name if direct else 'contents': items})
+                    return page(name if direct else 'contents', items)
                 sid = data['IpAccessControlListSid' if is_ip else 'CredentialListSid']
                 if not self.lost:
                     ids.append(sid)
@@ -61,9 +72,9 @@ class AccessHTTP(CatalogHTTP):
                     return response(None, 204)
                 return response(dict(self.resources[sid], **attrs))
         if path == SIP + 'CredentialLists.json':
-            return response({'credential_lists': [self.mapping, self.secondary]})
+            return page('credential_lists', [self.mapping, self.secondary])
         if path == SIP + 'CredentialLists/' + SECOND + '/Credentials.json':
-            return response({'credentials': self.users})
+            return page('credentials', self.users)
         if path == SIP + 'CredentialLists/' + LIST + '.json' and method == 'POST':
             self.mapping['friendly_name'] = data['FriendlyName']
             return response(self.mapping)
@@ -72,7 +83,7 @@ class AccessHTTP(CatalogHTTP):
         if path == SIP + 'IpAccessControlLists/' + ACL + '.json':
             return response(self.acl)
         if path == SIP + 'IpAccessControlLists/' + ACL + '/IpAddresses.json':
-            return response({'ip_addresses': self.addresses})
+            return page('ip_addresses', self.addresses)
         self.calls.pop()
         return super().__call__(method, url, **kwargs)
 
@@ -224,3 +235,17 @@ class TestSipAccess(TwilioTestCommon):
         with self.assertRaises(ValidationError):
             self.domain._check_sip_retirement(sip.domains(DOMAIN), ACCOUNT)
         self.assertFalse(self.api.changes)
+
+    def test_follow_each_collection_without_changing_parent_resource(self):
+        self.api.paged = True
+        self.api.addresses.append(dict(self.api.addresses[0], sid='IP' + uuid4().hex, ip_address='192.0.2.240'))
+        self.assertIn('Contractors', self._review('inspect', False, True).twilio_sip_review_preview)
+        self._review('attach', SECOND, True)
+        review = self._review('attach', ACL, True)
+        self.assertIn('192.0.2.240/28', review.twilio_sip_review_preview)
+        self.assertIn('192.0.2.32/28', review.twilio_sip_review_preview)
+        self.api.broken = True
+        with self.assertRaises(UserError):
+            review.action_twilio_sip_apply()
+        self.assertFalse(self.api.changes)
+        self.assertFalse(any(path == SIP + 'Domains.json' for _, path, _, _ in self.api.calls))
