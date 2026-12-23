@@ -181,6 +181,43 @@ class TestPhoneConfig(AsteriskTestCommon):
         self.assertFalse(early.called_user or late.called_user)
         self.assertFalse(Recording.with_user(employee).search([('id', 'in', (early | late).ids)]))
 
+    def test_blind_transferor_cannot_play_the_new_conversation(self):
+        employee = new_test_user(self.env, login='blind-answer', groups='base.group_user')
+        owner = self.env['connect.user'].create({'user': employee.id})
+        self.env['connect.asterisk.exten'].create(dict(name='Answer', number='102', user_id=owner.id))
+        self.env['connect.asterisk.endpoint'].create({
+            'name': 'Answer', 'connect_user_id': owner.id, 'asterisk_channel': 'PJSIP/102',
+            'asterisk_sip_transport': 'udp'})
+        self._activate_phone()
+        root = self._ami_event('Newchannel', 'origin', exten='+12025550123')
+        trunk = self._ami_event('Newchannel', 'provider', channel='PJSIP/provider-3-01', linkedid='origin')
+        late = self._ami_event('Newchannel', 'recipient', channel='PJSIP/102-01', linkedid='origin')
+        for event in (root, trunk, late):
+            self.Channel._on_ami_new_channel(event)
+            if event is not late:
+                self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+        Recording = self.env['connect.recording']
+        leg = self.Channel._asterisk_get('recipient')
+        provider = self.Channel._asterisk_get('provider')
+        wav = Recording.create(dict(leg._asterisk_recording_values(), source='asterisk', call_sid=leg.sid))
+        self.assertTrue(wav.asterisk_link_pending)
+        self.assertFalse(Recording.with_user(self.odoo_user).search([('id', '=', wav.id)]))
+        at = root['EventTime'] + 10
+        self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=at))
+        self.Channel._on_ami_new_state(dict(late, ChannelStateDesc='Up', EventTime=at))
+        for event in (trunk, late):
+            self.Channel._on_ami_hangup(dict(event, Cause='16', EventTime=at + 15))
+        initial = Recording.create(dict(provider._asterisk_recording_values(), source='asterisk', call_sid=provider.sid))
+        self.assertEqual(wav.call.caller_user, self.odoo_user)
+        self.assertFalse(wav.asterisk_link_pending or provider.asterisk_after_transfer)
+        self.assertTrue(leg.asterisk_after_transfer)
+        recordings = [('id', 'in', (initial | wav).ids)]
+        self.assertEqual(Recording.with_user(self.odoo_user).search(recordings), initial)
+        self.assertEqual(Recording.with_user(employee).search(recordings), wav)
+        self.assertEqual(Recording.with_user(self.env.ref('connect.user_connect_webhook')).search_count(recordings), 2)
+        admin = new_test_user(self.env, login='transfer-auditor', groups='connect.group_admin')
+        self.assertEqual(Recording.with_user(admin).search_count(recordings), 2)
+
     def test_account_reassignment_must_be_acknowledged_and_cannot_reuse_a_secret(self):
         self.endpoint.asterisk_sip_transport = 'webrtc'
         s = self._activate_phone()

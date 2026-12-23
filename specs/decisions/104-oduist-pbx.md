@@ -348,3 +348,11 @@ Managed numbers are local to Asterisk. Generic lookups made for other
 providers must never grant access to an Asterisk subscriber. An audio
 file follows its own call leg. Losing a recording boundary in the AMI
 queue withholds the affected file from upload.
+
+The shared recording's caller is a writable related field on the call.
+Changing it on a single WAV would rewrite the whole conversation. Apply
+an additional managed recording rule instead. While linkage is pending,
+only infrastructure roles can read the WAV. When an answering channel
+starts after the originator left, only its own answering employee can
+read it as an operator. Capture this ordering on the channel at answer
+time because multiple AMI events can share the same timestamp.

@@ -46,6 +46,11 @@ Use an independent, protected backup for recovery from accidental deletion.
 
 ## Playback and recovery
 
+The recording permissions also apply to archive playback. Operators see
+audio after the PBX confirms its call leg. For a blind transfer, the
+employee who left cannot play a separate recording that began after
+the transfer. Connect administrators retain access for review.
+
 Operators use the existing player on recordings they can access.
 Odoo reads and verifies the object before returning audio. The bucket
 stays private. To restore an Odoo attachment, open a verified item under

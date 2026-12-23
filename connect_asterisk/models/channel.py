@@ -42,6 +42,7 @@ class Channel(models.Model):
     _inherit = 'connect.channel'
 
     asterisk_transferred_at = fields.Datetime(readonly=True, string='Transferred At')
+    asterisk_after_transfer = fields.Boolean(readonly=True, copy=False)
     asterisk_identity_pending = fields.Boolean(readonly=True, copy=False)
     asterisk_route = fields.Char(readonly=True, string='PBX Route')
     asterisk_queue_result = fields.Char(readonly=True, string='Queue Result')
@@ -352,7 +353,11 @@ class Channel(models.Model):
             return channel.id
         params = channel._asterisk_update_params('in-progress')
         channel = self.process_channel_event(params)
-        channel.sudo().asterisk_answered = _event_time(event)
+        parent = channel.sudo().parent_channel
+        after_transfer = (parent and (parent.asterisk_transferred_at or parent.status in CALL_END_STATUSES)
+                          and self.env['connect.settings'].sudo().get_param('asterisk_managed'))
+        channel.sudo().write({'asterisk_answered': _event_time(event),
+                              'asterisk_after_transfer': bool(after_transfer)})
         self.env['connect.call'].process_call_event(channel)
         return channel.id
 

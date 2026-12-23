@@ -144,6 +144,13 @@ selective recording flag or bridge boundary on FIFO overflow withholds
 that leg's audio. A restore or scheduled refresh rejects retired devices,
 accounts, secrets and reassigned mailbox owners.
 
+The global `rule_pbx_recording_participants` intersects the shared media
+ACL. Ordinary users wait for final linkage (`asterisk_link_pending`) and
+cannot inherit a later leg through the original caller. The channel flag
+`asterisk_after_transfer` is set on Up when its parent is already final or
+has left the bridge. Only the answering employee can read that recording
+as an operator. Admin and webhook rights and company rules are unchanged.
+
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts
 (`ivr_attempts`). Each successful key jumps to a literal internal extension.
