@@ -3,6 +3,7 @@ from . import twiml
 from . import call
 from . import channel
 from . import message
+from . import whatsapp_location
 from . import recording
 from . import user
 from . import user_callflow
@@ -26,6 +27,7 @@ from . import queue
 from . import queue_api
 from . import voice
 from . import voice_history
+from . import voice_charges
 from . import history_search
 from . import voice_messages
 from . import conference

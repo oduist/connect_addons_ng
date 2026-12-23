@@ -164,20 +164,26 @@ class ConnectWhatsappSender(models.Model):
         return [('account_sid', '=', account), ('message_type', '=', 'WhatsApp'),
                 ('twilio_wa_registration', '=', self.sid)]
 
-    def _check_service_window(self, account, recipient, now):
+    def _check_service_window(self, account, recipient, now, *, location=False):
         since = now - timedelta(hours=24)
         window = self._conversation_domain(account) + [
             ('from_number', '=', recipient), ('to_number', '=', self.number),
             ('direction', '=', 'incoming'), ('status', '=', 'received'), ('twilio_unmatched', '=', False),
             '|', ('twilio_received_at', '>', since),
             '&', ('twilio_received_at', '=', False), ('create_date', '>', since)]
+        if location:
+            window += [('twilio_verified_arrival', '=', True), ('twilio_company_id', '=', self.env.company.id),
+                       ('twilio_message_region', '=', 'us1')]
         if not self.env['connect.message'].sudo().search_count(window, limit=1):
             raise ValidationError('The 24-hour WhatsApp window is closed. Select an approved template.')
 
     def send_whatsapp(self, recipient, body, res_model=None, res_id=None, raise_on_error=True,
-                      content_sid=None, content_variables=None, composer_id=None, send_at=None, shorten=False):
+                      content_sid=None, content_variables=None, composer_id=None, send_at=None, shorten=False,
+                      location=None):
         self.ensure_one()
         self.check_access('read')
+        if location is not None and (content_sid or content_variables or composer_id or send_at or shorten):
+            raise ValidationError('Send a location separately from files, templates, scheduling and link tracking.')
         recipient = address(recipient)
         hidden = is_bsuid(recipient)
         if not hidden and not is_phone(recipient):
@@ -207,7 +213,7 @@ class ConnectWhatsappSender(models.Model):
         messages = self.env['connect.message']
         now = fields.Datetime.now()
         if not content_sid or template.is_call_request or template.is_contact_request:
-            self._check_service_window(account, recipient, now)
+            self._check_service_window(account, recipient, now, location=location is not None)
         if template.is_call_request:
             requests_sent = messages.sudo().search(self._conversation_domain(account) + [
                 ('from_number', '=', self.number), ('to_number', '=', recipient),
@@ -220,7 +226,7 @@ class ConnectWhatsappSender(models.Model):
                                          whatsapp=True, content_sid=content_sid,
                                          content_variables=content_variables,
                                          call_request=bool(template.is_call_request),
-                                         composer_id=composer_id, send_at=send_at, shorten=shorten)
+                                         composer_id=composer_id, send_at=send_at, shorten=shorten, location=location)
         except ValidationError:
             if raise_on_error:
                 raise

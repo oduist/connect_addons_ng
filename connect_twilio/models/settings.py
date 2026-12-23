@@ -116,7 +116,7 @@ class Settings(models.Model):
     fetch_call_prices = fields.Boolean(
         default=False,
         string="Fetch Call Prices",
-        help="Enable fetching call prices from Twilio API after call completion."
+        help="Read each verified Twilio leg after it ends and show the total connectivity charge in the call."
     )
 
     @api.constrains('twilio_webhook_key', 'twilio_webhook_next_key', 'twilio_verify_requests', 'twilio_signature_mode')

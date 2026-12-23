@@ -26,11 +26,13 @@ from . import test_queue_api
 from . import test_conference
 from . import test_message_events
 from . import test_voice_control
+from . import test_voice_charges
 from . import test_voice_routing
 from . import test_twiml_apps
 from . import test_voice_tools
 from . import test_message_media
 from . import test_whatsapp_identity
+from . import test_whatsapp_location
 from . import test_catalog
 from . import test_paid_request
 from . import test_messaging_service

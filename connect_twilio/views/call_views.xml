@@ -30,11 +30,40 @@
                         <field name="twilio_answered_by" invisible="not twilio_answered_by"/>
                         <field name="twilio_detection_ms" invisible="not twilio_detection_ms"/>
                     </group>
-                    <group string="Pricing">
+                    <group string="Connectivity charges" invisible="not twilio_price_state">
+                        <group>
+                            <field name="twilio_price_state"/>
+                            <field name="twilio_connectivity_cost" invisible="not twilio_connectivity_cost"/>
+                        </group>
+                        <group>
+                            <div colspan="2" class="text-muted">
+                                Includes confirmed call legs. Recording, conference and other feature fees are separate.
+                            </div>
+                            <button name="action_twilio_retry_prices" type="object" string="Recheck missing charges"
+                                    groups="connect.group_admin"
+                                    invisible="not twilio_root_sid or twilio_price_state not in ('pending', 'unavailable')"/>
+                        </group>
+                    </group>
+                    <field name="channels" nolabel="1" readonly="1" groups="connect.group_admin"
+                           invisible="not twilio_price_state">
+                        <list create="0" edit="0" delete="0" default_order="id asc">
+                            <field name="sid" string="Call SID"/>
+                            <field name="status" string="Outcome"/>
+                            <field name="twilio_charge_state" string="Charge" widget="badge"
+                                   decoration-success="twilio_charge_state in ('free', 'priced')"
+                                   decoration-warning="twilio_charge_state == 'pending'"
+                                   decoration-danger="twilio_charge_state == 'unavailable'"/>
+                            <field name="twilio_charge_amount" string="Amount"/>
+                            <field name="twilio_charge_unit"/>
+                            <field name="twilio_charge_checked" string="Checked" optional="show"/>
+                            <field name="twilio_charge_due" string="Next check" optional="hide"/>
+                            <field name="twilio_charge_attempts" optional="hide"/>
+                        </list>
+                    </field>
+                    <group string="Legacy pricing" invisible="twilio_price_state or not call_sid">
                         <field name="call_sid" string="Pricing Call SID"/>
-                        <field name="price"/>
-                        <field name="price_unit"/>
-                        <field name="price_currency"/>
+                        <field name="price" string="Single leg cost" invisible="not is_price_fetched"/>
+                        <field name="price_unit" invisible="not is_price_fetched"/>
                         <field name="is_price_fetched"/>
                     </group>
                 </page>

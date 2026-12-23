@@ -116,6 +116,11 @@
                                     <field name="twilio_manage_wa_senders"/>
                                     <field name="twilio_allow_wa_removal" invisible="not twilio_manage_wa_senders"/>
                                     <field name="twilio_wa_typing"/>
+                                    <field name="twilio_wa_locations"/>
+                                    <div class="text-muted" colspan="2" invisible="not twilio_wa_locations">
+                                        This company stores places received by verified webhooks. Operators can share
+                                        coordinates in active conversations. Disabling this keeps existing locations.
+                                    </div>
                                     <div colspan="2" class="text-muted">
                                         Managing senders can trigger a verification SMS or call.
                                         The typing action marks an incoming WhatsApp message as read.

@@ -116,7 +116,8 @@ class MessageApi(models.Model):
     @api.depends_context('uid', 'company')
     @api.depends('account_sid', 'message_type', 'direction', 'to_number', 'from_number', 'res_model', 'res_id',
                  'twilio_unmatched', 'twilio_deleted', 'status', 'message_sid', 'twilio_content_sid',
-                 'twilio_send_at', 'twilio_feedback', 'twilio_company_id', 'twilio_message_region')
+                 'twilio_send_at', 'twilio_feedback', 'twilio_company_id', 'twilio_message_region',
+                 'twilio_discard_body', 'twilio_obfuscate_phone', 'twilio_has_location')
     def _compute_twilio_card_actions(self):
         account = self.env['connect.settings'].get_param('account_sid')
         for msg in self:
@@ -133,7 +134,8 @@ class MessageApi(models.Model):
 
     def _twilio_matchable(self):
         return (self.status == 'unconfirmed' and not self.message_sid and self.direction == 'outgoing'
-                and not self.twilio_content_sid and not self.twilio_send_at and not self.twilio_feedback)
+                and not self.twilio_content_sid and not self.twilio_send_at and not self.twilio_feedback
+                and not self.twilio_has_location and not self.twilio_discard_body and not self.twilio_obfuscate_phone)
 
     twilio_own_send = fields.Boolean(compute='_compute_twilio_own_send')
 
@@ -158,7 +160,7 @@ class MessageApi(models.Model):
         client = sms_client(self.env['connect.settings'])
         return client, client.messages(self.message_sid)
 
-    def _twilio_action(self, *, own=False):
+    def _twilio_action(self, *, own=False, refresh=False):
         self.ensure_one()
         if not self._twilio_can_read_files() or (own and not self.twilio_own_send):
             raise AccessError('Check your access to this message and its document.')
@@ -166,31 +168,33 @@ class MessageApi(models.Model):
         msg = self.sudo()
         msg._twilio_lock()
         _, ref = msg._twilio_resource()
-        row = msg._twilio_checked(request('message details', ref.fetch))
+        row = msg._twilio_checked(request('message details', ref.fetch), refresh=refresh)
         return msg, ref, row
 
-    def _twilio_checked(self, row):
+    def _twilio_checked(self, row, *, refresh=False):
         checked_message(row, self.account_sid, self.message_sid)
         if self.message_type == 'RCS':
             return self._rcs_checked(row)
         prefix = 'whatsapp:' if self.message_type == 'WhatsApp' else ''
         pooled = self.twilio_sender_policy == 'pool' and not self.twilio_actual_sender
         if (not row.direction or (row.direction == 'inbound') != (self.direction == 'incoming')
-                or row.to != prefix + self.to_number
+                or (row.to != prefix + self.to_number and not (
+                    refresh and row.direction == 'outbound-api'
+                    and self._masked_sms_destination(row.messaging_service_sid, row.to)))
                 or (not pooled and row.from_ != prefix + self.from_number and not
                     (not row.from_ and self.twilio_send_at and self.messaging_service_sid))
                 or self.messaging_service_sid and self.messaging_service_sid != row.messaging_service_sid):
             raise UserError('Message addresses or Messaging Service do not match the ledger.')
         if self.twilio_sender_policy:
-            self._service_identity(row.messaging_service_sid, row.from_, row.to)
+            self._service_identity(row.messaging_service_sid, row.from_, row.to, refresh=refresh)
         return row
 
-    def _twilio_snapshot(self, row):
+    def _twilio_snapshot(self, row, *, refresh=False):
         if not self.twilio_message_region:
             self.twilio_message_region = region(self.env)
         if self.twilio_sender_policy:
             binding = self._service_identity(row.messaging_service_sid, row.from_, row.to,
-                                             status=row.status, count=row.num_media)
+                                             status=row.status, count=row.num_media, refresh=refresh)
             if binding:
                 self.write(binding)
         self.write(dict(usage(row, sms=self.message_type == 'sms' or self.twilio_delivery_channel == 'sms'),
@@ -236,8 +240,8 @@ class MessageApi(models.Model):
         return reload_form()
 
     def action_twilio_refresh(self):
-        msg, _, row = self._twilio_action()
-        msg._twilio_snapshot(row)
+        msg, _, row = self._twilio_action(refresh=True)
+        msg._twilio_snapshot(row, refresh=True)
         return reload_form()
 
     def action_twilio_cancel(self):
