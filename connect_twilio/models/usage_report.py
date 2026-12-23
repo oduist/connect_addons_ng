@@ -1,10 +1,10 @@
 """Administrator snapshots of account usage and comparison with the Connect ledger."""
 
-import base64
 from datetime import datetime, timedelta, timezone
 import json
 
 from odoo import api, fields, models, release
+from odoo.addons.connect.compat import binary_value
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from . import usage_trigger as trigger
@@ -88,7 +88,7 @@ class UsageReport(models.Model):
     def _compute_csv(self):
         for rec in self:
             rec.csv_name = 'twilio-usage-%s.csv' % rec.id
-            rec.csv_file = (base64.b64encode(csv_text(rec, json.loads(rec.payload)).encode('utf-8-sig'))
+            rec.csv_file = (binary_value(csv_text(rec, json.loads(rec.payload)).encode('utf-8-sig'))
                             if rec.payload else False)
 
     def _account(self):

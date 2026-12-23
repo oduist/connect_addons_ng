@@ -1,6 +1,7 @@
 """Opt-in remote operations for Enqueue's existing queues and visits."""
 
 from odoo import api, fields, models
+from odoo.addons.connect.compat import invalidate_read_access
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .queue import HANGUP
@@ -89,7 +90,10 @@ class Queue(models.Model):
             raise AccessError('Queue bindings and snapshots are managed by the Twilio actions.')
         if 'name' in vals and any(q.sid and vals['name'] != q.name for q in self):
             raise ValidationError('Use Apply Changes to rename a linked queue.')
-        return super().write(vals)
+        result = super().write(vals)
+        if 'agents' in vals:
+            invalidate_read_access(self.env, self._name, 'connect.twilio.queue.entry')
+        return result
 
     @api.constrains('twilio_queue_capacity', 'twilio_queue_rename')
     def _check_remote_options(self):

@@ -1,6 +1,5 @@
 """Private MMS and WhatsApp files. See ADR-109."""
 
-import base64
 import hashlib
 import logging
 import re
@@ -11,6 +10,7 @@ from urllib.parse import urlsplit
 
 import requests
 from odoo import api, fields, models, release
+from odoo.addons.connect.compat import binary_value
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools.mimetypes import guess_mimetype
 
@@ -199,7 +199,7 @@ class TwilioMessageMedia(models.Model):
                 self.retry_at = fields.Datetime.now() + timedelta(minutes=2 ** self.attempts)
         else:
             self.with_context(image_no_postprocess=True).write({
-                'content': base64.b64encode(data), 'mimetype': mime, 'size': len(data),
+                'content': binary_value(data), 'mimetype': mime, 'size': len(data),
                 'filename': 'attachment-%s.%s' % (self.position, TYPES[mime]),
                 'state': 'ready', 'retry_at': False,
             })
@@ -294,7 +294,7 @@ class TwilioMessageMedia(models.Model):
             rec = self.with_context(image_no_postprocess=True).create({
                 'message_id': message.id, 'upload': True, 'position': pos, 'state': 'ready',
                 'filename': 'attachment-%s.%s' % (pos, TYPES[mime]), 'mimetype': mime, 'size': item.file_size,
-                'content': base64.b64encode(item.raw), 'expires_at': expires,
+                'content': binary_value(item.raw), 'expires_at': expires,
                 'fetch_digest': hashlib.sha256(token.encode()).hexdigest(),
             })
             urls.append('%smedia/fetch/%d/%s' % (base, rec.id, token))

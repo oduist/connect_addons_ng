@@ -1,4 +1,3 @@
-import base64
 import csv
 from datetime import date
 from io import StringIO
@@ -6,6 +5,8 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
+from odoo.addons.connect.compat import binary_content
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 
@@ -108,7 +109,7 @@ class TestUsageReport(TwilioTestCommon):
         self.assertTrue(self.rec.summary.startswith('totalprice · 4.01050 USD'))
         self.assertNotIn('hidden', self.rec.payload)
         self.assertEqual(self.rec.through.date(), date(2026, 2, 2))
-        rows = list(csv.DictReader(StringIO(base64.b64decode(self.rec.csv_file).decode('utf-8-sig'))))
+        rows = list(csv.DictReader(StringIO(binary_content(self.rec.csv_file).decode('utf-8-sig'))))
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0]['usage'], '3.67')
         self.assertEqual(rows[-1]['count'], '')
@@ -241,7 +242,7 @@ class TestUsageTrigger(TwilioTestCommon):
         self.settings = self.env['connect.settings'].search([], limit=1)
         self.settings.write(dict(account_sid=account, twilio_region='us1', auth_token=uuid4().hex,
                                  twilio_verify_requests=True, twilio_signature_mode='token'))
-        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(self.env, 'connect.api_url', 'https://calls.example.org/')
         self.settings.invalidate_model(['api_url'])
         self.settings.twilio_manage_usage_triggers = True
         self.api = TriggerHTTP(account)

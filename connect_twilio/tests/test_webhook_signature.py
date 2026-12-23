@@ -9,6 +9,7 @@ call answer "Invalid Twilio request!".
 """
 from twilio.request_validator import RequestValidator
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.tests import HttpCase, tagged, new_test_user
 
 AUTH_TOKEN = 'sig_test_auth_token'
@@ -236,7 +237,7 @@ class TestWebhookSignature(HttpCase):
         for key, value in {'account_sid': account, 'twilio_auto_sync': False,
                            'twilio_browser_whatsapp': True}.items():
             settings.set_param(key, value)
-        self.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(self.env, 'connect.api_url', 'https://calls.example.org/')
         settings.invalidate_model(['api_url'])
         domain = self.env['connect.twilio.domain'].with_context(no_twilio_create=True).create({
             'friendly_name': 'Signed WhatsApp', 'subdomain': 'signedwhatsapp'})

@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
@@ -22,7 +23,7 @@ class ServiceCommon(TwilioTestCommon):
                             'twilio_edge': 'ashburn', 'twilio_verify_requests': True, 'twilio_allow_routing': True,
                             'twilio_manage_services': True, 'twilio_service_lookup': MG,
                             'twilio_message_service_sid': False, 'twilio_service_query': False})
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://site.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://site.example.org/')
         cls.settings.write({'api_fallback_url': False, 'twilio_message_fallback_url': False})
         cls.settings.invalidate_model(['api_url', 'api_fallback_url'])
         cls.operator = new_test_user(cls.env, login='pooloperator', groups='base.group_user,connect.group_user')

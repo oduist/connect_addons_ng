@@ -5,6 +5,7 @@ from datetime import datetime
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import new_test_user, tagged
 from twilio.rest import Client
@@ -19,7 +20,7 @@ class TestVoiceTools(TwilioTestCommon):
         super().setUpClass()
         cls.settings = cls.env['connect.settings'].sudo()
         cls.account = 'AC' + uuid4().hex
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://calls.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://calls.example.org/')
         cls.settings.invalidate_model(['api_url'])
         for key, value in {
             'account_sid': cls.account, 'auth_token': 'local_test_token', 'twilio_verify_requests': True,

@@ -349,7 +349,7 @@ download** queues a new check. The technical media model is admin-only.
 Connect URL, enable request verification, and protect access logs before
 enabling it. A **/twilio/media/fetch/** link grants read-only access to
 one outgoing file for 15 minutes. The module masks its credential in
-Werkzeug access logs. Exclude the full path from reverse proxy, gateway,
+the Werkzeug and Odoo HTTP server access logs. Exclude the full path from reverse proxy, gateway,
 custom Odoo, and monitoring logs too. Check the rules with a test file
 and keep old logs private. Existing logs are unchanged.
 Allow GET and HEAD without a login on this path. Odoo users download

@@ -1,10 +1,20 @@
 # Connect Twilio Module Specification
 
+## Series compatibility
+
+All three series use the core binary helpers for media and exported files.
+Controllers import the HTTP download header helper through a shared adapter.
+Odoo 20 uses transaction cache invalidation, `ir.access` permissions with
+record domains and Owl 3 templates. The group and company restrictions
+match the ACLs and record rules on Odoo 18 and 19. Queue membership,
+conference participation and message routing changes invalidate cached
+read permissions within the current transaction.
+
 ## Module Info
 
 - **Name:** Oduist Connect Twilio
 - **Technical:** `connect_twilio`
-- **Version:** 19.0.2.31.0
+- **Version:** 19.0.2.53.0
 - **Depends:** `connect`
 - **Python deps:** `twilio>=9.14.1,<10`, optional `boto3` for S3 recording storage
   (imported lazily, see [connect_twilio_s3.md](connect_twilio_s3.md))
@@ -938,8 +948,8 @@ a DELETE. In-session contact and call requests skip approval.
 
 ### Diagnostic boundaries
 
-The `werkzeug` logger masks the suffix of `/twilio/media/fetch/` before
-access records reach its handlers ([ADR-109](decisions/109-twilio-message-media.md)).
+Filters on `werkzeug` and `odoo.http.server` mask the suffix of
+`/twilio/media/fetch/` before access records reach the log handlers ([ADR-109](decisions/109-twilio-message-media.md)).
 This is process-wide and limited to the provider download route. Operators
 must separately exclude it from upstream traces. TwilioTransport limits its
 SDK debug records to method and status and preserves the logger's shared

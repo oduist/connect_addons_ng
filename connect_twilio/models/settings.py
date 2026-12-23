@@ -531,7 +531,9 @@ class Settings(models.Model):
                 'twilio_webhook_key', 'twilio_webhook_secret',
                 'twilio_webhook_next_key', 'twilio_webhook_next_secret'}):
             self._twilio_store_secrets(secrets)
-        if release.version_info[0] >= 17:
+        if release.version_info[0] >= 20:
+            self.env.transaction.invalidate_ormcache()
+        elif release.version_info[0] >= 17:
             self.env.registry.clear_cache()
         else:
             self.clear_caches()

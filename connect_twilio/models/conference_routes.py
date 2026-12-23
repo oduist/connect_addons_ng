@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
+from odoo.addons.connect.compat import invalidate_read_access
 from odoo.addons.connect.models.channel import CALL_END_STATUSES
 
 from .conference import ADMIN, ROLES
@@ -59,6 +60,12 @@ class Call(models.Model):
     twilio_conference_id = fields.Many2one('connect.twilio.conference', compute='_compute_conference',
                                             groups='connect.group_user')
     twilio_in_conference = fields.Boolean(compute='_compute_conference', groups='connect.group_user')
+
+    def write(self, vals):
+        result = super().write(vals)
+        if {'routing_company_id', 'partner'} & vals.keys():
+            invalidate_read_access(self.env, 'connect.twilio.conference')
+        return result
 
     @api.depends_context('uid', 'company')
     @api.depends('channels.twilio_room_id', 'channels.twilio_joined_at', 'channels.twilio_left_at')

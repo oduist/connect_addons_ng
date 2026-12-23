@@ -79,7 +79,7 @@ class TestTwilioSmsComposer(TwilioTestCommon):
 
     def test_options_alone_protect_the_draft_without_a_route_digest(self):
         composer = self.env['sms.composer']
-        item = self.env['ir.attachment'].create({'name': 'draft.txt', 'datas': b'eA=='})
+        item = self.env['ir.attachment'].create({'name': 'draft.txt', 'raw': b'x'})
         options = {
             'twilio_upload_ids': [(6, 0, [item.id])], 'twilio_feedback': True,
             'twilio_shorten_urls': True, 'twilio_send_at': '2031-02-01 14:30:00',
@@ -92,11 +92,12 @@ class TestTwilioSmsComposer(TwilioTestCommon):
                           return_value='another'), patch.object(type(composer), '_action_send_sms') as dispatch:
             for key, value in options.items():
                 with self.subTest(key=key):
-                    draft = composer.new({'body': 'Test', key: value, 'twilio_sms_expected': False})
+                    values = {'body': 'Test', key: value, 'twilio_sms_expected': False}
+                    # A rollback can discard unsaved records from the field cache.
                     with self.assertRaisesRegex(ValidationError, 'Reopen the composer'):
-                        draft.action_send_sms()
+                        composer.new(values).action_send_sms()
                     with self.assertRaisesRegex(ValidationError, 'Reopen the composer'):
-                        self.messages._check_composer_provider(draft, 'another')
+                        self.messages._check_composer_provider(composer.new(values), 'another')
             dispatch.assert_not_called()
 
     def test_ambiguous_provider_has_no_fallback_sender(self):

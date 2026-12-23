@@ -1,9 +1,9 @@
 """Short-lived administrator-only Voice Insights exports (ADR-119)."""
 
-import base64
 from datetime import timedelta
 
 from odoo import api, fields, models, release
+from odoo.addons.connect.compat import binary_value
 from odoo.exceptions import AccessError, UserError, ValidationError
 
 from .catalog import check_review, review_values
@@ -94,10 +94,10 @@ class Report(models.Model):
             rec.json_file = rec.csv_file = rec.csv_name = rec.json_name = False
             if (rec.state == 'ready' and rec.payload and rec.expires and rec.expires > fields.Datetime.now()):
                 rec._account()
-                rec.json_file = base64.b64encode(rec.payload.encode())
+                rec.json_file = binary_value(rec.payload.encode())
                 rec.json_name = rec.report_id + '.json'
                 if rec.kind != 'account':
-                    rec.csv_file = base64.b64encode(phone_csv(rec.payload).encode())
+                    rec.csv_file = binary_value(phone_csv(rec.payload).encode())
                     rec.csv_name = rec.report_id + '.csv'
 
     def _request_body(self):

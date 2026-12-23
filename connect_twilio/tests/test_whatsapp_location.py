@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
+from odoo.addons.connect.system_parameters import set_system_param
 from odoo import fields
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import new_test_user, tagged
@@ -29,7 +30,7 @@ class TestWhatsAppLocation(TwilioTestCommon):
         for field, value in {'account_sid': cls.account, 'auth_token': 'fixture', 'twilio_verify_requests': True,
                              'twilio_wa_locations': True}.items():
             cls.settings.set_param(field, value)
-        cls.env['ir.config_parameter'].sudo().set_param('connect.api_url', 'https://messages.example.org/')
+        set_system_param(cls.env, 'connect.api_url', 'https://messages.example.org/')
         cls.settings.invalidate_model(['api_url'])
         cls.messages = cls.env['connect.message']
         cls.user = new_test_user(cls.env, login='wa_point', groups='base.group_user,connect.group_user')

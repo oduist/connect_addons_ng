@@ -1,8 +1,9 @@
 """Restricted, on-demand audio result downloads. Never redirect the browser."""
 
 from odoo.exceptions import AccessError, MissingError, UserError
-from odoo.http import Controller, content_disposition, request, route
+from odoo.http import Controller, request, route
 
+from .compat import content_disposition
 from ..models.voice_download import voice_download
 
 

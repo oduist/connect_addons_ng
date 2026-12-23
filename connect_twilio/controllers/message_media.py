@@ -1,17 +1,18 @@
 """Separate authenticated employee reads from short-lived provider fetches."""
 
-import base64
 import logging
 import re
 
+from odoo.addons.connect.compat import binary_content
 from odoo.exceptions import AccessError, MissingError, UserError
-from odoo.http import Controller, content_disposition, request, route
+from odoo.http import Controller, request, route
 
+from .compat import content_disposition
 from ..models.message_media import TYPES
 
 
 class _HideMediaGrant(logging.Filter):
-    """Mask the public download credential before Werkzeug writes access logs."""
+    """Mask the public download credential before the HTTP server logs it."""
 
     connect_twilio_media = True
     _path = re.compile(r'(?i)(?:/|%2f)twilio(?:/|%2f)media(?:/|%2f)fetch(?:/|%2f)[^\s"<>]+')
@@ -24,18 +25,26 @@ class _HideMediaGrant(logging.Filter):
                for value in (record.msg, *(args or ()))):
             record.msg = self._path.sub('/twilio/media/fetch/[redacted]', record.getMessage())
             record.args = ()
+        # Odoo 20 keeps both a separate console message and a structured
+        # request line. Formatters may use either instead of getMessage().
+        for name in ('colored_message', 'http_request_line'):
+            value = getattr(record, name, None)
+            if isinstance(value, str) and self._path.search(value):
+                setattr(record, name, self._path.sub('/twilio/media/fetch/[redacted]', value))
         return True
 
 
-_access_logger = logging.getLogger('werkzeug')
-if not any(getattr(item, 'connect_twilio_media', False) for item in _access_logger.filters):
-    _access_logger.addFilter(_HideMediaGrant())
+for _name in ('werkzeug', 'odoo.http.server'):
+    _access_logger = logging.getLogger(_name)
+    if not any(getattr(item, 'connect_twilio_media', False) for item in _access_logger.filters):
+        _access_logger.addFilter(_HideMediaGrant())
 
 
 def media_response(item):
     if not item or item.state != 'ready' or item.mimetype not in TYPES:
         return request.not_found()
-    data = base64.b64decode(item.with_context(bin_size=False).content or b'')
+    content = item.with_context(bin_size=False).content
+    data = binary_content(content) if content else b''
     if not data or len(data) != item.size:
         return request.not_found()
     return request.make_response(data, headers=[

@@ -1,4 +1,3 @@
-import base64
 import csv
 from datetime import timedelta
 from io import StringIO
@@ -7,6 +6,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from odoo import fields
+from odoo.addons.connect.compat import binary_content
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 
@@ -79,7 +79,7 @@ class TestInsightsReports(AudioCommon):
         remote['status'] = 'completed'
         job.action_refresh()
         self.assertEqual(job.state, 'ready')
-        data = json.loads(base64.b64decode(job.json_file))
+        data = json.loads(binary_content(job.json_file))
         self.assertEqual(data['data']['total_calls'], 324)
         self.assertNotIn('secret', job.payload)
         self.assertFalse(job.csv_file)
@@ -106,10 +106,10 @@ class TestInsightsReports(AudioCommon):
             self.assertEqual(job.state, 'ready')
             self.assertEqual(job.calls, '54')
             self.assertEqual(self.service.requests[-1][3]['PageToken'], 'second')
-            data = json.loads(base64.b64decode(job.json_file))
+            data = json.loads(binary_content(job.json_file))
             self.assertEqual(data['type'], direction)
             self.assertEqual([v['total_calls'] for v in data['data']], [42, 12])
-            rows = list(csv.reader(StringIO(base64.b64decode(job.csv_file).decode())))
+            rows = list(csv.reader(StringIO(binary_content(job.csv_file).decode())))
             self.assertEqual(rows[1][0], "'+12025550131")
             self.assertEqual(len(rows), 3)
         self.assertEqual(sum(m == 'POST' for m, *_ in self.service.requests), 2)
