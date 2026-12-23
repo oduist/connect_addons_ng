@@ -146,6 +146,9 @@ class Channel(models.Model):
 
     def _asterisk_recording_values(self):
         self.ensure_one()
+        pending = self.status not in CALL_END_STATUSES or (
+            not self.parent_channel and any(
+                leg.status not in CALL_END_STATUSES for leg in self.call.channels))
         return {
             'channel': self.id,
             'call': self.call.id,
@@ -154,7 +157,7 @@ class Channel(models.Model):
             'caller_number': self.caller_number,
             'called_number': self.called_number,
             'called_user': self._asterisk_recording_owner().id,
-            'asterisk_link_pending': self.status not in CALL_END_STATUSES and bool(
+            'asterisk_link_pending': pending and bool(
                 self.env['connect.settings'].sudo().get_param('asterisk_managed')),
         }
 
@@ -196,8 +199,11 @@ class Channel(models.Model):
             SELECT min(c.id) FROM connect_channel c JOIN pending p ON c.sid = p.sid
              WHERE c.call IS NOT NULL AND c.asterisk_channel IS NOT NULL
                AND c.status = ANY(%s)
+               AND (c.parent_channel IS NOT NULL OR NOT EXISTS (
+                    SELECT 1 FROM connect_channel leg
+                     WHERE leg.call = c.call AND (leg.status IS NULL OR NOT leg.status = ANY(%s))))
              GROUP BY c.sid ORDER BY min(c.id) LIMIT %s
-        """, (CALL_END_STATUSES, limit))
+        """, (CALL_END_STATUSES, CALL_END_STATUSES, limit))
         for channel in self.sudo().browse([row[0] for row in self.env.cr.fetchall()]):
             channel._asterisk_relink_media()
 
@@ -243,7 +249,7 @@ class Channel(models.Model):
             return channel.id
 
         phones = self.env['connect.asterisk.endpoint'].sudo()
-        plan = phones._applied_phone_plan()
+        plan = phones._applied_phone_plan(event_time=event.get('EventTime'))
         endpoint = phones.get_endpoint_by_channel(channel_name)._owned_phones(plan, at=_event_time(event))
         connect_user = endpoint.connect_user_id if endpoint else None
         params = {
@@ -273,7 +279,8 @@ class Channel(models.Model):
                     params['called'] = parent.called or params['called']
             if connect_user:
                 params['called_pbx_user_id'] = connect_user.id
-                params['called'] = (connect_user.asterisk_exten_number
+                params['called'] = ((plan or {}).get(endpoint.asterisk_sip_user, {}).get('number')
+                                    or connect_user.asterisk_exten_number
                                     or endpoint.asterisk_sip_user
                                     or params['called'])
         else:
@@ -460,6 +467,10 @@ class Channel(models.Model):
             self.process_channel_event(parent._asterisk_update_params('completed', elapsed))
         self.env['connect.call'].process_call_event(channel)
         channel._asterisk_relink_orphans()
+        if (parent and parent.status in CALL_END_STATUSES
+                and self.env['connect.settings'].sudo().get_param('asterisk_managed')):
+            # A root can finish before the answering leg supplies its final user.
+            parent._asterisk_relink_media()
         if channel.call and channel.call.answered_user and self.env['connect.settings'].sudo().get_param('asterisk_managed'):
             self.env['connect.recording'].sudo().search([
                 ('call', '=', channel.call.id), ('source', '=', 'asterisk'), ('called_user', '=', False),

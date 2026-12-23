@@ -138,13 +138,17 @@ class ConnectEndpoint(models.Model):
             })
 
     @api.model
-    def _applied_phone_plan(self):
+    def _applied_phone_plan(self, *, event_time=None):
         settings = self.env['connect.settings'].sudo()
         if not settings.get_param('asterisk_managed'):
             return None
         applied = settings.get_param('asterisk_pbx_applied')
         rev = self.env['connect.asterisk.revision'].sudo().browse(applied).exists() if applied else None
-        return (rev.phone_plan or {}) if rev else {}
+        plan = (rev.phone_plan or {}) if rev else {}
+        if type(event_time) in (float, int):
+            # An outbox can drain after a new revision has already taken effect.
+            return {login: item for login, item in plan.items() if item.get('since', 0) <= event_time}
+        return plan
 
     def _owned_phones(self, plan, *, at=None):
         if plan is None:

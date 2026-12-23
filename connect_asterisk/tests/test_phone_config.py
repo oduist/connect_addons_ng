@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Web phone configuration (get_sip_user_config) tests."""
+import time
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged, new_test_user
 
@@ -8,6 +9,89 @@ from .common import AsteriskTestCommon
 
 @tagged('post_install', '-at_install', 'connect_asterisk')
 class TestPhoneConfig(AsteriskTestCommon):
+
+    def test_archived_odoo_account_cannot_be_republished_or_restored(self):
+        s = self._activate_phone()
+        rev = s.asterisk_pbx_revision_id
+        self.odoo_user.active = False
+        self.assertTrue(self.connect_user.active)
+        with self.assertRaisesRegex(ValidationError, 'active user'):
+            s._pbx_snapshot()
+        with self.assertRaisesRegex(ValidationError, 'retired'):
+            rev.action_restore()
+
+    def test_replayed_device_and_number_from_before_confirmation_do_not_change_owner(self):
+        s = self._activate_phone()
+        other = new_test_user(self.env, login='pending-phone-owner', groups='base.group_user')
+        self.connect_user.user = other
+        s.action_pbx_apply()
+        before = time.time()
+        s.asterisk_pbx_applied = s.asterisk_pbx_revision_id.id
+        # A later publication of the same binding must preserve the cutoff.
+        s.action_pbx_apply()
+        s.asterisk_pbx_applied = s.asterisk_pbx_revision_id.id
+        self.assertFalse(self.endpoint._applied_phone_plan(event_time=before))
+        event = self._ami_event('Newchannel', 'late-old', exten='101', event_time=before)
+        self.Channel._on_ami_new_channel(event)
+        leg = self.Channel._asterisk_get('late-old')
+        self.assertFalse(leg.called_user or leg.caller_user)
+        self.assertNotIn(other, leg.call.called_users)
+        self.Channel._on_ami_new_channel(dict(event, Uniqueid='new-owner', Linkedid='new-owner',
+                                               EventTime=time.time() + 2))
+        self.assertEqual(self.Channel._asterisk_get('new-owner').caller_user, other)
+
+    def test_directory_tracks_only_confirmed_numbers_including_rollback(self):
+        E = self.env['connect.asterisk.exten']
+        self.endpoint.asterisk_channel = 'PJSIP/deskA'
+        other = new_test_user(self.env, login='desk-b', groups='base.group_user')
+        second = self.env['connect.user'].create({'user': other.id})
+        b = E.create(dict(name='Bob', number='102', user_id=second.id))
+        self.env['connect.asterisk.endpoint'].create({
+            'name': 'Bob', 'connect_user_id': second.id, 'asterisk_channel': 'PJSIP/deskB',
+            'asterisk_sip_transport': 'udp'})
+        s = self._activate_phone()
+        old = s.asterisk_pbx_revision_id
+        a = E.search([('user_id', '=', self.connect_user.id)])
+        a.number = '999'
+        b.number = '101'
+        a.number = '102'
+        s.action_pbx_apply()
+        directory = self.env['connect.user'].with_user(other)
+
+        def check(number):
+            self.assertEqual(directory.get_user_by_exten_number(number)['id'], self.connect_user.id)
+            self.assertEqual(directory.search_pbx_users(number)[0]['id'], self.connect_user.id)
+            self.assertEqual(directory.search_directory(self.connect_user.name)[0]['exten_number'], number)
+
+        check('101')
+        s.asterisk_pbx_applied = s.asterisk_pbx_revision_id.id
+        check('102')
+        old.action_restore()
+        check('102')
+        s.asterisk_pbx_applied = s.asterisk_pbx_revision_id.id
+        check('101')
+        leg = self._ami_event('Newchannel', 'restored-leg', channel='PJSIP/deskA-001',
+                              linkedid='root', exten='s')
+        self.Channel._on_ami_new_channel(leg)
+        self.assertEqual(self.Channel._asterisk_get('restored-leg').called, '101')
+
+    def test_root_upload_waits_for_the_answering_leg_to_finish(self):
+        self._activate_phone()
+        root = self._ami_event('Newchannel', 'provider-root', channel='PJSIP/provider-5-00000001',
+                               caller='+12025550123', exten='888')
+        leg = self._ami_event('Newchannel', 'desk-end', caller='+12025550123', exten='101',
+                              linkedid='provider-root')
+        for event in (root, leg):
+            self.Channel._on_ami_new_channel(event)
+            self.Channel._on_ami_new_state(dict(event, ChannelStateDesc='Up'))
+        self.Channel._on_ami_hangup(dict(root, Cause='16', EventTime=root['EventTime'] + 10))
+        stale = self.Channel._asterisk_get('provider-root')._asterisk_recording_values()
+        self.assertTrue(stale['asterisk_link_pending'])
+        self.Channel._on_ami_hangup(dict(leg, Cause='16', EventTime=leg['EventTime'] + 10))
+        audio = self.env['connect.recording'].create(dict(stale, source='asterisk', call_sid='provider-root'))
+        self.Channel._asterisk_reconcile_media()
+        self.assertEqual(audio.called_user, self.odoo_user)
+        self.assertFalse(audio.asterisk_link_pending)
 
     def test_account_reassignment_must_be_acknowledged_and_cannot_reuse_a_secret(self):
         self.endpoint.asterisk_sip_transport = 'webrtc'

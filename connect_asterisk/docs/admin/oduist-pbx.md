@@ -116,6 +116,11 @@ be registered until the PBX applies the change and its contact expires.
 Disconnect a returned device first. A restore that would reactivate a
 retired phone or password is refused.
 
+The directory switches numbers only when the PBX confirms a publication
+or a restore. Before archiving an employee, remove or reassign their phone,
+publish and confirm the new revision. Publishing a device still linked to
+an archived account is blocked.
+
 Select an employee under **Extensions**. Enter the mobile number in E.164
 format with a leading plus, select an active outgoing route with a caller
 ID and set the ring time. A prefix starting with a plus matches the full

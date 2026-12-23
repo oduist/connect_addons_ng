@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import re
+import time
 import wave
 
 from odoo import api, fields, models, release
@@ -193,10 +194,7 @@ class Extension(models.Model):
             changed = self.filtered(lambda d: (
                 ('user_id' in vals and d.user_id.id != vals['user_id'])
                 or ('kind' in vals and d.kind != vals['kind'])))
-        detached = changed
-        if 'number' in vals:
-            detached |= self.filtered(lambda d: d.number != vals['number'])
-        mirrored = detached._mirrored_users() if detached else None
+        mirrored = changed._mirrored_users() if changed else None
         result = super().write(vals)
         if mirrored:
             mirrored.write({'asterisk_exten_number': False})
@@ -261,7 +259,7 @@ class Extension(models.Model):
         data = dict(number=d.number, kind=d.kind, timeout=d.timeout)
         if d.kind == 'user':
             devices = d.user_id.asterisk_endpoint_ids
-            if not d.user_id.active or not devices:
+            if not d.user_id.active or (d.user_id.user and not d.user_id.user.active) or not devices:
                 raise ValidationError(f'{d.number} needs an active user and a PJSIP device.')
             peers = []
             for p in devices:
@@ -492,6 +490,44 @@ class Revision(models.Model):
         settings.write({'asterisk_pbx_revision_id': version.id})
         return version
 
+    def _acknowledge_phones(self, previous):
+        """Advance the directory and replay cutoff only on PBX confirmation."""
+        self.ensure_one()
+        old = (previous.phone_plan or {}) if previous else {}
+        now = time.time()
+        plan = {}
+        for login, item in (self.phone_plan or {}).items():
+            before = old.get(login, {})
+            same = all(before.get(k) == item.get(k) for k in ('owner', 'number'))
+            since = before.get('since', 0) if same else now if previous else 0
+            plan[login] = dict(item, since=since)
+        if plan != self.phone_plan:
+            self.phone_plan = plan
+        numbers = {p['owner']: p['number'] for p in plan.values() if p.get('owner')}
+        former = {p['owner']: p['number'] for p in old.values() if p.get('owner')}
+        users = self.env['connect.user'].sudo().with_context(active_test=False).search([
+            ('user', 'in', list(numbers.keys() | former.keys())),
+        ])
+        for user in users:
+            desired = numbers.get(user.user.id)
+            if not desired and user.asterisk_exten_number != former.get(user.user.id):
+                continue
+            if user.asterisk_exten_number != (desired or False):
+                user.asterisk_exten_number = desired or False
+
+    @api.model
+    def _current_phones(self, spec):
+        phones = {e.asterisk_sip_user: e for e in self.env['connect.asterisk.endpoint'].sudo().search([])}
+        for dest in spec['destinations']:
+            for peer in dest.get('peers', []):
+                phone = phones.get(peer['login'])
+                if (not phone or not phone.connect_user_id.active
+                        or (phone.connect_user_id.user and not phone.connect_user_id.user.active)
+                        or (phone.connect_user_id.user.id or None) != dest.get('owner')
+                        or phone.asterisk_sip_password != peer['password']):
+                    return False
+        return True
+
     def action_restore(self):
         require_admin(self.env)
         self.ensure_one()
@@ -499,15 +535,9 @@ class Revision(models.Model):
         settings._check_managed()
         spec = json.loads(self.snapshot)
         settings._check_capabilities(spec)
-        phones = {e.asterisk_sip_user: e for e in self.env['connect.asterisk.endpoint'].sudo().search([])}
-        for dest in spec['destinations']:
-            for peer in dest.get('peers', []):
-                phone = phones.get(peer['login'])
-                if (not phone or not phone.connect_user_id.active
-                        or (phone.connect_user_id.user.id or None) != dest.get('owner')
-                        or phone.asterisk_sip_password != peer['password']):
-                    raise ValidationError('This revision contains a retired phone or credential. '
-                                          'Publish the current employee and device settings instead.')
+        if not self._current_phones(spec):
+            raise ValidationError('This revision contains a retired phone or credential. '
+                                  'Publish the current employee and device settings instead.')
         self._publish(spec, self.calendar_ids, f'Restore #{self.id}')
 
     @api.model
@@ -517,6 +547,8 @@ class Revision(models.Model):
         if not (settings.asterisk_enabled and settings.asterisk_managed and current.calendar_ids):
             return
         spec = json.loads(current.snapshot)
+        if not self._current_phones(spec):
+            return
         for index, cal_id in current.calendar_ids.items():
             cal = self.env['connect.schedule'].browse(cal_id).exists()
             spec['routes'][int(index)]['windows'] = _windows(cal) if cal else []
@@ -539,6 +571,17 @@ class Settings(models.Model):
     asterisk_pbx_warning = fields.Char(string='PBX warning', readonly=True, groups=ADMIN)
     asterisk_pbx_diagnostics = fields.Text(string='Live status', readonly=True, groups=ADMIN)
     asterisk_pbx_preview = fields.Text(string='Configuration preview', readonly=True, groups=ADMIN)
+
+    def write(self, vals):
+        revision = vals.get('asterisk_pbx_applied')
+        previous = self.sudo().asterisk_pbx_applied if revision and len(self) == 1 else False
+        result = super().write(vals)
+        if revision and revision != previous and len(self) == 1 and self.sudo().asterisk_managed:
+            revisions = self.env[VERSION].sudo()
+            active = revisions.browse(revision).exists()
+            if active:
+                active._acknowledge_phones(revisions.browse(previous).exists())
+        return result
 
     def _check_managed(self):
         require_admin(self.env)
@@ -661,7 +704,6 @@ class Settings(models.Model):
         spec, calendars, users = self._pbx_snapshot()
         self._check_capabilities(spec)
         for d in users:
-            d.user_id.asterisk_exten_number = d.number
             Forward = self.env['connect.asterisk.forwarding']
             if not Forward.search_count([('extension_id', '=', d.id)]):
                 Forward.create({'extension_id': d.id})

@@ -118,8 +118,9 @@ provider contexts can only reach PBX destinations. Outbound calls need an
 explicit matching rule. Backup trunks handle congestion and unavailability.
 
 In managed mode the phone directories exclude unlisted employee numbers,
-including exact transfer lookups. Changing or removing an employee extension
-clears its matching number mirror. Reassigning the extension or the linked
+including exact transfer lookups. The number mirror follows acknowledged
+publications and restores. Removing or reassigning an employee clears the
+old mirror immediately. Reassigning the extension or the linked
 Odoo account clears personal overrides, mobile approval and supervision
 permissions. Extension-level routing defaults remain in the draft.
 
@@ -129,8 +130,10 @@ account rotates its SIP secret. Browser credentials, click-to-call and
 AMI device attribution require matching current and applied owners.
 Replayed events predating a device reassignment cannot identify the new
 owner. Managed legs use only the captured account for answer attribution,
-even when the employee later leaves. Resolve dialed extensions against the acknowledged phone plan
-separately from device logins. A restore rejects retired devices and secrets.
+even when the employee later leaves. Resolve dialed extensions against the
+acknowledged phone plan separately from device logins. Each changed
+binding carries its acknowledgement time for delayed events. A restore
+or scheduled refresh rejects retired devices, accounts and secrets.
 
 On publication, `ivr_extensions` adds listed employees to a menu's finite
 choice map. `ReadExten` reads only that menu context with 1–10 attempts
@@ -339,6 +342,7 @@ Managed uploads with no final channel set the admin-only
 matches pending audio and unlinked voicemail to finalized Asterisk
 channels by exact SID in a fresh transaction. This closes the race between
 the media upload and the AMI transaction, including stale duration or owner.
+Root recordings stay pending until all legs have finished.
 
 `_asterisk_relink_orphans()` mirrors the FreeSWITCH orphan handling
 (secondary legs and recordings arriving before their parent).

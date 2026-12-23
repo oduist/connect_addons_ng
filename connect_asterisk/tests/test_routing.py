@@ -58,7 +58,7 @@ class TestManagedRouting(AsteriskTestCommon):
         self.connect_user.user = other
         self.assertFalse(pref.busy_id)
         self.assertFalse(self.employee.supervisor or self.employee.coachable)
-        self.assertEqual(self.connect_user.asterisk_exten_number, self.employee.number)
+        self.assertFalse(self.connect_user.asterisk_exten_number)
 
     def test_managed_directories_respect_listed_and_remove_obsolete_numbers(self):
         colleague = new_test_user(self.env, login='directory-caller', groups='base.group_user,connect.group_user')
@@ -72,8 +72,10 @@ class TestManagedRouting(AsteriskTestCommon):
         self.employee.listed = True
         self.assertEqual(directory.search_pbx_users('101')[0]['id'], self.connect_user.id)
         self.employee.number = '109'
-        self.assertFalse(directory.get_user_by_exten_number('101'))
         self.s.action_pbx_apply()
+        self.assertTrue(directory.get_user_by_exten_number('101'))
+        self.s.asterisk_pbx_applied = self.s.asterisk_pbx_revision_id.id
+        self.assertFalse(directory.get_user_by_exten_number('101'))
         self.assertEqual(directory.get_user_by_exten_number('109')['id'], self.connect_user.id)
         self.employee.unlink()
         self.assertFalse(directory.get_user_by_exten_number('109'))

@@ -43,6 +43,7 @@ class User(models.Model):
         if changed:
             if self.env['connect.settings'].sudo().get_param('asterisk_managed'):
                 changed.sudo().with_context(active_test=False).asterisk_endpoint_ids._change_owner()
+                super(User, changed.sudo()).write({'asterisk_exten_number': False})
             self.env['connect.asterisk.exten'].sudo().search([
                 ('user_id', 'in', changed.ids), ('kind', '=', 'user'),
             ])._reset_personal_settings()
