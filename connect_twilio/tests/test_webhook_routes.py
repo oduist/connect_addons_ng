@@ -191,6 +191,20 @@ class TestWebhookRoutes(HttpCase):
         self.assertEqual((saved.call, saved.channel, saved.media_url, saved.duration), (leg.call, leg, source, 16))
         self.assertEqual(self.http.call_count, 2)
 
+    def test_signed_missing_recording_keeps_only_metadata(self):
+        leg = self._root()
+        data = dict(self.voice, RecordingSid='RE' + uuid4().hex, RecordingStatus='failed', ErrorCode='16115',
+                    RecordingUrl='https://invalid.example/private')
+        self._post('recordingstatus', data, signed=False, code=403)
+        self.assertFalse(leg.call.recording_ids)
+        self._post('recordingstatus', data)
+        self._post('recordingstatus', data)
+        leg.call.invalidate_recordset()
+        rec = leg.call.recording_ids
+        self.assertEqual((rec.status, rec.twilio_audio_error), ('failed', '16115'))
+        self.assertFalse(rec.media_url or rec.recording_widget or rec.transcription_pending)
+        self.http.assert_not_called()
+
     def test_queue_leg_answer_and_bridge(self):
         caller = self._root()
         queue = self.env['connect.twilio.queue'].create({'name': 'HTTP bridge'})

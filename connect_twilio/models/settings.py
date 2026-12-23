@@ -403,9 +403,8 @@ class Settings(models.Model):
             from_=client_leg_caller_id,
             status_callback=status_url,
             record=record,
-            recording_channels="dual",
             recording_status_callback=record_status_url,
-            recording_status_callback_event=["completed"],
+            **self.sudo()._twilio_capture_options(),
             status_callback_event=["initiated", "ringing", "answered", "completed"],
         )
 

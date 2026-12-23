@@ -209,7 +209,7 @@ class CallFlow(models.Model):
                     return response
             if self.record_calls:
                 dial = Dial(callerId=callerId, action=action_url,
-                    record='record-from-answer-dual', recordingStatusCallback=record_status_url)
+                    record='record-from-answer-dual', recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url)
             else:
                 dial = Dial(callerId=callerId, action=action_url)
             for user in self.ring_users:
@@ -236,7 +236,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    recordingStatusCallback=voicemail_record_status_url)
+                    recordingStatusCallbackEvent='completed absent', recordingStatusCallback=voicemail_record_status_url)
             else:
                 response.say('This callflow has no actions! Goodbye!')
                 response.pause(length=1)
@@ -269,7 +269,7 @@ class CallFlow(models.Model):
                     maxLength=120,
                     finishOnKey='#',
                     playBeep=True,
-                    recordingStatusCallback=record_status_url)
+                    recordingStatusCallbackEvent='completed absent', recordingStatusCallback=record_status_url)
             else:
                 response.say('Sorry, I could not connect your call. Goodbye!')
                 response.pause(length=1)

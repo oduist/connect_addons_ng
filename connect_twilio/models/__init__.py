@@ -34,6 +34,8 @@ from . import conference
 from . import conference_controls
 from . import conference_routes
 from . import conference_recording
+from . import recording_access
+from . import recording_controls
 from . import catalog
 from . import content_admin
 from . import routing

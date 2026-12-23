@@ -1770,3 +1770,22 @@ OTP, vetting, managed or external campaign or Toll-Free application.
 A mismatched or uncertain response blocks new submissions until explicit
 reconciliation. Clear the draft after submission and when changing account
 or region. No routing, consent or operator access changes.
+
+### Recording lifecycle (ADR-117)
+
+`connect.recording` extends the core ledger with region, channels, confirmed track, source,
+error code, public key ID, voicemail flag, deletion receipt, per-file review requirement,
+reviewer, time, reference and resource fingerprint. `_twilio_audio_values` withholds
+the media location on failures, encryption and unconfirmed redaction. The same guard
+blocks proxy, direct player, S3 and recognition. `connect.call.twilio_voicemail_sid`
+ties the voicemail player to its file. Negative callbacks require request verification.
+The existing recording and voicemail routes receive completed, absent or failed events.
+An older negative event cannot displace completed audio.
+
+`action_twilio_pause_audio` and `action_twilio_resume_audio` use the active call
+participant gate and one verified live recording across authorized legs.
+`action_twilio_recover_audio` uses account recording history filtered by call SID and
+a per-leg track lookup. Administrator-only removal uses a fresh call recording for
+ordinary calls, an account recording for voicemail and a separate room operation.
+Independent S3 copies survive. Recording charges stay under the core pricing ACL.
+See [recording controls](../connect_twilio/docs/admin/recordings.md).

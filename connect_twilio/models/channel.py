@@ -204,12 +204,14 @@ class Channel(models.Model):
         })
         try:
             settings = self.env['connect.settings'].sudo()
-            kwargs = {'recording_channels': 'dual'}
+            kwargs = settings._twilio_capture_options()
             if settings.get_param('api_url'):
                 kwargs.update({
                     'recording_status_callback': callback_url(self.env, 'recordingstatus'),
-                    'recording_status_callback_event': ['completed'],
                 })
+
+            else:
+                kwargs.pop('recording_status_callback_event')
 
             def start():
                 resource = settings.get_client().calls(channel.sid).recordings
@@ -251,6 +253,8 @@ class Channel(models.Model):
             row = api_request('stopping the recording', ref.update, status='stopped')
             expected = None if recording_ref == 'Twilio.CURRENT' else recording_ref
             channel._check_twilio_recording(row, call_sid, expected)
+            if channel.call.sudo().twilio_paused_sid == recording_ref:
+                channel.call.sudo().twilio_paused_sid = False
             channel.sudo().write({
                 'recording_state': 'off',
                 'recording_control_ref': 'manual-off',

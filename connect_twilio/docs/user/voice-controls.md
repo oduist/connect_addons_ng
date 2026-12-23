@@ -106,3 +106,17 @@ recordings, conferences and other features are separate.
 - **Incomplete charges** or **Different currencies** means Connect cannot
   give one reliable total. Ask an administrator to review the individual legs.
 - **Legacy pricing** shows the amount previously saved for a single leg.
+
+## Pause, resume and review audio
+
+On a connected Twilio call you control, use **Pause recording** before a sensitive
+part of the conversation. Wait for the confirmation. Twilio inserts silence until
+you select **Resume recording**. If the operation fails or more than one live
+recording is found, check with your administrator before continuing. Conferences
+use their own controls. A pause cannot remove audio already captured.
+
+Open the **Twilio** tab of a call to see its recordings. The recorded track is
+relative to Twilio. A dual-channel file normally separates the two sides. Missing
+track or channel information means it has not been reported. An unavailable,
+encrypted or pending-review recording has no player. A voicemail plays in the
+voicemail section. Your normal recording access rules apply.
