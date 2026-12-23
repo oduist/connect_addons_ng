@@ -18,7 +18,6 @@ api_v2010,CreateCall CreateParticipant,body,MachineDetectionSilenceTimeout Machi
 api_v2010,CreateMessage,body,MaxPrice,Twilio,С 3 июня 2024 года это поле не ограничивает цену. Проверять тариф до отправки нужно отдельно.
 api_v2010,CreateMessage,body,MessageIntent,Расширение,Нужно согласовать назначение сообщения с политикой компании и настройками Traffic Shaping или Compliance Toolkit. Это относится к M4.
 api_v2010,CreateCall UpdateCall,body,Method,По умолчанию,Отдельный метод запроса начальных инструкций не задаётся.
-api_v2010,UpdateCallRecording,body,PauseBehavior,По умолчанию,Поведение при паузе не переопределяется.
 api_v2010,CreateParticipant,body,Record RecordingChannels RecordingStatusCallback RecordingStatusCallbackEvent,Расширение,Отдельная запись участника при приглашении не запускается. Запись конференции управляется отдельно.
 api_v2010,CreateCall CreateCallRecording CreateParticipant,body,RecordingStatusCallbackMethod,По умолчанию,Метод доставки статуса записи отдельно не задаётся.
 api_v2010,CreateParticipant,body,RecordingTrack,Расширение,Участники используют параметры конференции.
