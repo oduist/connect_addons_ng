@@ -107,13 +107,13 @@ class TestSmsOptions(ServiceCommon):
         self.assertFalse(self.wizard().twilio_can_redact)
         self.service.allow_sms_redaction = True
         self.api.service['sticky_sender'] = False
-        composer = self.wizard(twilio_discard_body=True, twilio_obfuscate_phone=True)
+        composer = self.wizard(twilio_hide_text=True, twilio_mask_recipient=True)
         self.assertTrue(composer.twilio_can_redact)
         composer._action_send_sms()
         data = self.api.changes[-1][2]
         self.assertEqual((data['ContentRetention'], data['AddressRetention']), ('discard', 'obfuscate'))
         with self.assertRaises(ValidationError):
-            self.wizard(twilio_delivery_options=False, twilio_discard_body=True)._action_send_sms()
+            self.wizard(twilio_delivery_options=False, twilio_hide_text=True)._action_send_sms()
         self.assertEqual(len(self.api.changes), 1)
 
     def test_service_defaults_are_preserved(self):

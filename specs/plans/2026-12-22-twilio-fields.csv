@@ -1,5 +1,4 @@
 spec,operations,location,fields,reason,note
-api_v2010,CreateMessage,body,AddressRetention ContentRetention,Расширение,Настройки аккаунта Twilio действуют по умолчанию. Очистка текста уже принятого сообщения отдельной операцией не задаёт политику хранения при отправке.
 api_v2010,UpdateConference UpdateParticipant,body,AnnounceMethod AnnounceUrl,Расширение,Отдельное объявление в комнату или одному участнику пока не передаётся.
 api_v2010,CreateApplication UpdateApplication,body,ApiVersion,Ограничение модуля,Отдельный выбор версии API при создании и обновлении приложения не передаётся.
 api_v2010,CreateCall,body,ApplicationSid,Другой шаг,Начальные инструкции задаёт TwiML или URL. Публикация приложения и его использование телефоном проверены отдельно.

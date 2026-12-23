@@ -155,6 +155,17 @@ class TestServiceDelivery(ServiceCommon):
         for _, _, body in self.api.changes:
             self.assertEqual((body['ContentRetention'], body['AddressRetention']), ('discard', 'obfuscate'))
 
+    def test_service_redaction_permission_does_not_follow_another_binding(self):
+        with self.assertRaises(AccessError):
+            self.service.with_user(self.operator).allow_sms_redaction = True
+        self.service.allow_sms_redaction = True
+        self.settings.twilio_sms_service_id = False
+        self.service._clear_binding()
+        self.assertFalse(self.service.allow_sms_redaction or self.service.sid)
+        with self.assertRaisesRegex(ValidationError, 'Link a US1 service'):
+            self.service.allow_sms_redaction = True
+        self.assertFalse(self.api.changes)
+
     def test_select_from_pool_without_exposing_membership(self):
         msg = self.send()
         body = self.api.changes[0][2]

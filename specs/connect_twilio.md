@@ -1649,8 +1649,8 @@ fixed guidance and omit empty Twilio codes.
 ### Service-scoped SMS privacy (ADR-111)
 
 `allow_sms_redaction` is local to a linked US1 service, defaults off and
-resets on unbinding. The SMS composer and the ledger expose `twilio_discard_body`
-and `twilio_obfuscate_phone`. The dispatcher requires a verified service and an
+resets on unbinding. The SMS composer maps `twilio_hide_text` and `twilio_mask_recipient` to
+`twilio_discard_body` and `twilio_obfuscate_phone` on the send request and receipt. The dispatcher requires a verified service and an
 immediate SMS without attachments, tracking, scheduling, templates or MMS.
 It requests only `ContentRetention=discard` and/or `AddressRetention=obfuscate`.
 A live service read must report Sticky Sender off for obfuscation. Retry
