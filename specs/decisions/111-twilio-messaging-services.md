@@ -72,3 +72,33 @@ JSON callbacks on `/twilio/webhook/link_event` bound to the exact body,
 account, service and outgoing message. The existing private receipt queue
 handles early and repeated callbacks. It does not retain link targets or
 user agents. A preview is not a click, and neither confirms SMS Feedback.
+
+## Regional SMS, credential choice and historical receipts
+
+A service SID and sender pool belong to an account and region. Requesting all five
+US sender types in Ireland can break ordinary SMS. Twilio documents a regional
+[Messaging API](https://www.twilio.com/docs/global-infrastructure/messaging-api-with-twilio-regions)
+and a narrower [IE1 feature set](https://www.twilio.com/docs/global-infrastructure/messaging-eu-feature-availability).
+Use a regional API key for IE1 Messaging even when an Auth Token is configured
+for webhook verification. Use the Dublin edge and never silently send through
+US1. Scope full IE1 pool reads to phone numbers, short codes and alphanumeric
+senders. Never treat unsupported or unread kinds as absent when deleting
+resources. Keep deletion of services in US1 until the domain and campaign
+dependency checks are available in the selected region.
+
+Keep a region on new message receipts. When the configured region changes,
+retain local history and file checks, but block remote actions and paid
+retries on receipts known to belong elsewhere. Do not invent a region
+during migration. A legacy receipt without a region can be verified by
+its SID in the active account and region. Require verification before
+retrying an unbound receipt in IE1. A callback can still update the
+status of a stored SID after the switch. It cannot authorize a new send.
+Respect [regional Voice limits](https://www.twilio.com/docs/global-infrastructure/regional-product-and-feature-availability)
+on WhatsApp calls, verified numbers and browser messages.
+
+Odoo's phone field is shared with other providers. A visible WhatsApp
+shortcut must not become a PSTN call when an administrator changes the
+employee's provider. Include only capability flags in the web session.
+The Twilio-specific call shortcut checks the current provider and region
+again on the server before entering the common dispatcher. Existing
+permission checks still run for the destination and business sender.

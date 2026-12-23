@@ -8,6 +8,7 @@ import {Contacts} from "@connect_twilio/components/phone/contacts/contacts"
 import {contactInitial, contactTone, dialTone, setFocus} from "@connect_twilio/js/utils"
 import {Component, useState, useRef, onWillStart, onMounted, onPatched, onWillUnmount} from "@odoo/owl"
 import {user} from "@web/core/user"
+import {session} from "@web/session"
 import {listenForVoiceNotes} from "./voice_notes"
 import {prepareWhatsappDial} from "./whatsapp_dial"
 
@@ -481,6 +482,10 @@ export class Phone extends Component {
     get showDialField() {
         const screen = this.screen
         return screen === 'keypad' || screen === 'contacts' || screen === 'dtmf'
+    }
+
+    get twilioShortcuts() {
+        return session.connect_twilio_shortcuts || {}
     }
 
     get showDialActions() {

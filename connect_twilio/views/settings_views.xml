@@ -27,6 +27,10 @@
                                     <field name="display_twilio_api_secret" string="API Key Secret" password="1"/>
                                     <field name="twilio_region" string="Region"/>
                                     <field name="twilio_edge" string="Edge"/>
+                                    <div colspan="2" class="text-muted" invisible="twilio_region != 'ie1'">
+                                        SMS uses Dublin and requires an IE1 API Key SID and Secret.
+                                        Keep the Auth Token or shared key for webhook verification.
+                                    </div>
                                     <button colspan="2" name="action_twilio_preview" type="object"
                                             string="Preview account" class="btn-secondary"/>
                                     <small colspan="2" class="text-muted">
@@ -81,7 +85,7 @@
                             </group>
                             <field name="twilio_catalog_preview" nolabel="1" invisible="not twilio_catalog_preview"/>
                         </page>
-                        <page string="Content" name="twilio_content" groups="connect.group_admin">
+                        <page string="Content" name="twilio_content" groups="connect.group_admin" invisible="twilio_region != 'us1'">
                             <group>
                                 <group string="Find templates">
                                     <field name="twilio_content_source"/>
@@ -105,7 +109,7 @@
                             </group>
                             <field name="twilio_content_matches" nolabel="1" invisible="not twilio_content_matches"/>
                         </page>
-                        <page string="WhatsApp" name="twilio_wa_tools" groups="connect.group_admin">
+                        <page string="WhatsApp" name="twilio_wa_tools" groups="connect.group_admin" invisible="twilio_region != 'us1'">
                             <group>
                                 <group string="Senders and replies">
                                     <field name="twilio_manage_wa_senders"/>
@@ -202,7 +206,14 @@
                             <field name="twilio_app_inventory" nolabel="1" invisible="not twilio_app_inventory"/>
                         </page>
                         <page string="Messaging Services" name="twilio_services" groups="connect.group_admin">
-                            <group>
+                            <div class="alert alert-info" role="status" invisible="twilio_region != 'ie1'">
+                                IE1 supports immediate SMS outside +1. Use a phone number, short code or alphanumeric sender.
+                                Refresh the pool before enabling a service.
+                            </div>
+                            <div class="alert alert-warning" role="alert" invisible="twilio_region != 'au1'">
+                                Messaging Services are unavailable in AU1. Local message history is retained.
+                            </div>
+                            <group invisible="twilio_region == 'au1'">
                                 <group string="Find services">
                                     <field name="twilio_service_query" placeholder="Leave empty to include short codes"/>
                                     <button name="action_twilio_service_inventory" type="object"
@@ -216,7 +227,7 @@
                                 </group>
                                 <group name="service_sending" string="Sending for this company">
                                     <field name="twilio_service_company" invisible="1"/>
-                                    <field name="twilio_sms_service_id" placeholder="Send directly"
+                                    <field name="twilio_sms_service_id" string="Messaging Service" placeholder="Send directly"
                                            domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
                                            options="{'no_create': True}"/>
                                     <field name="twilio_sms_policy" invisible="not twilio_sms_service_id"
@@ -225,15 +236,15 @@
                                            invisible="not twilio_sms_service_id or twilio_sms_policy != 'fixed'"
                                            required="twilio_sms_service_id and twilio_sms_policy == 'fixed'"
                                            domain="[('service_id', '=', twilio_sms_service_id), ('kind', '!=', 'channel'), ('present', '=', True)]"/>
-                                    <field name="twilio_wa_service_id" placeholder="Send directly"
+                                    <field name="twilio_wa_service_id" placeholder="Send directly" invisible="twilio_region != 'us1'"
                                            domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
                                            options="{'no_create': True}"/>
-                                    <div colspan="2" class="text-muted">
+                                    <div colspan="2" class="text-muted" invisible="twilio_region != 'us1'">
                                         Refresh the service pool before enabling it. WhatsApp always uses
                                         the selected business sender. The scheduling SID on Messages is a fallback.
                                     </div>
                                 </group>
-                                <group string="RCS for this company">
+                                <group string="RCS for this company" invisible="twilio_region != 'us1'">
                                     <field name="twilio_rcs_service_id" placeholder="Disabled"
                                            domain="[('sid', '!=', False), ('account_sid', '=', account_sid), ('region', '=', twilio_region), ('company_id', '=', twilio_service_company)]"
                                            options="{'no_create': True}"/>
@@ -248,7 +259,7 @@
                                 </group>
                                 <group name="service_admin" string="Management">
                                     <field name="twilio_manage_services"/>
-                                    <field name="twilio_manage_links" invisible="not twilio_manage_services"/>
+                                    <field name="twilio_manage_links" invisible="not twilio_manage_services or twilio_region != 'us1'"/>
                                     <div colspan="2" class="text-muted">
                                         Keep this off for read-only access. Publishing inbound routes also requires
                                         verified callbacks and permission to change routing.
@@ -258,15 +269,23 @@
                             <field name="twilio_service_inventory" nolabel="1" invisible="not twilio_service_inventory"/>
                         </page>
                         <page string="Messages" name="twilio_messages" groups="connect.group_admin">
-                            <group>
+                            <div class="alert alert-info" role="status" invisible="twilio_region != 'ie1'">
+                                IE1 supports immediate SMS outside +1. File attachments, scheduling and link shortening are unavailable.
+                            </div>
+                            <div class="alert alert-warning" role="alert" invisible="twilio_region != 'au1'">
+                                Messaging is unavailable in AU1. Local message history is retained.
+                            </div>
+                            <group invisible="twilio_region == 'au1'">
                                 <group string="Sending">
-                                    <field name="twilio_browser_whatsapp"/>
-                                    <field name="twilio_allow_uploads"/>
-                                    <field name="twilio_message_service_sid" placeholder="MG…"/>
+                                    <field name="twilio_browser_whatsapp" invisible="twilio_region != 'us1'"/>
+                                    <field name="twilio_allow_uploads" invisible="twilio_region != 'us1'"/>
+                                    <field name="twilio_message_service_sid" placeholder="MG…" invisible="twilio_region != 'us1'"/>
                                     <field name="twilio_allow_message_removal"/>
                                     <div colspan="2" class="text-muted">
-                                        Use a Messaging Service that contains the selected sender for scheduled messages.
-                                        Enable uploads only on public HTTPS with protected access logs.
+                                        <div invisible="twilio_region != 'us1'">
+                                            Use a Messaging Service that contains the selected sender for scheduled messages.
+                                            Enable uploads only on public HTTPS with protected access logs.
+                                        </div>
                                         Remote removal is permanent. Local history is retained.
                                     </div>
                                 </group>
@@ -330,7 +349,7 @@
                         <page string="Voice tools" name="twilio_voice_tools" groups="connect.group_admin">
                             <group>
                                 <group string="Browser phones">
-                                    <field name="twilio_sdk_messages"/>
+                                    <field name="twilio_sdk_messages" invisible="twilio_region == 'au1'"/>
                                     <div colspan="2" class="text-muted">Reload the operator's phone after changing this setting.</div>
                                 </group>
                                 <group string="Call history">

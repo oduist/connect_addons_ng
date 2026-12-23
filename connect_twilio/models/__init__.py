@@ -45,3 +45,4 @@ from . import channel_tools
 from . import rcs_route
 from . import rcs_content
 from . import rcs
+from . import shortcuts

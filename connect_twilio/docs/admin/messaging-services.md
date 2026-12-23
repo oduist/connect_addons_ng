@@ -3,6 +3,29 @@
 A service groups senders and controls how Twilio handles incoming messages.
 Only Connect administrators can open services or their sender pools.
 
+## Regional SMS
+
+For Ireland, use the [IE1 setup guide](https://www.twilio.com/docs/global-infrastructure/messaging-api-with-twilio-regions).
+Choose **Ireland** on the settings form and supply an IE1 API Key SID and
+Secret. Keep webhook verification configured separately. Confirm the
+inbound SMS region of each number or short code in Twilio. A change to the
+Odoo region alone does not move the sender.
+
+Read the IE1 service and its pool before selecting it for each company.
+You can also send directly. Use immediate SMS with numbers outside +1,
+short codes or alphanumeric IDs. The service options published by Connect
+in IE1 are the name and sticky sender. Review inbound routes separately.
+Connect leaves service deletion to Twilio in IE1. See
+[Twilio's feature list](https://www.twilio.com/docs/global-infrastructure/messaging-eu-feature-availability).
+
+In AU1 the module makes no Messaging requests. Switching account or region
+keeps local history, but stops remote actions on messages from a different
+account or region. Recheck the selected service for each company before
+resuming delivery. Ask users to reload the web client to refresh shortcuts.
+SMS drafts check the selected route again when sent. A late status for the original SID can still arrive.
+An incompatible inbound message goes to administrator review without a
+customer match, chatter post or WhatsApp permission.
+
 ## Connect an existing service
 
 1. Open **Connect → Twilio → Configuration → Settings → Messaging Services**.
