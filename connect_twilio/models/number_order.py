@@ -7,6 +7,8 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tools import SQL
 
 from .catalog import ADMIN, REVIEW_LIFETIME, check_review, review_values
+from .number_address import ADDRESS_ACTIONS, AddressPlan, address_result, address_unchanged, addresses
+from .number_registration import TYPES as USER_TYPES, bundle_details, data_types, registration
 from .number_inventory import TYPES, Inventory, describe
 from .number_plan import ACTIONS, NumberPlan, ownership
 from .twilio_api import account_sid, reload_form, require_admin, require_us1, valid_sid
@@ -14,12 +16,13 @@ from .twilio_api import account_sid, reload_form, require_admin, require_us1, va
 _logger = logging.getLogger(__name__)
 ORDER = 'connect.twilio.number.order'
 UNIQUE = 'UNIQUE(reservation)'
-DUPLICATE = 'Another order for this number is still open. Reconcile it before making a new request.'
+DUPLICATE = 'Another order for this resource is still open. Reconcile it before making a new request.'
 SEARCH = {'country_id', 'number_type', 'area_code', 'contains', 'need_voice', 'need_sms', 'need_mms',
           'need_fax', 'include_beta', 'no_address', 'in_postal_code', 'in_region', 'in_locality'}
 INPUTS = SEARCH | {'operation', 'phone', 'number_sid', 'label', 'address_sid', 'bundle_sid', 'identity_sid',
-                   'reference', 'acknowledge'}
-SWITCHES = {'buy': 'twilio_buy_numbers', 'release': 'twilio_release_numbers'}
+                   'reference', 'acknowledge', 'address_contact_id', 'end_user_type', 'requirement_type_sid', 'evaluation_sid'}
+SWITCHES = {'buy': 'twilio_buy_numbers', 'release': 'twilio_release_numbers',
+            **dict.fromkeys(ADDRESS_ACTIONS, 'twilio_manage_addresses')}
 
 
 class NumberOrder(models.Model):
@@ -28,7 +31,7 @@ class NumberOrder(models.Model):
     _order = 'id desc'
     _rec_name = 'phone'
 
-    operation = fields.Selection(list(ACTIONS.items()), required=True, default='buy')
+    operation = fields.Selection(list({**ACTIONS, **ADDRESS_ACTIONS}.items()), required=True, default='buy')
     account_sid = fields.Char('Account SID', required=True, readonly=True, copy=False,
                               default=lambda self: account_sid(self.env))
     country_id = fields.Many2one('res.country', string='Market')
@@ -47,8 +50,12 @@ class NumberOrder(models.Model):
     results = fields.Text('Search results', readonly=True, copy=False)
     phone = fields.Char('Phone number', index=True, copy=False)
     number_sid = fields.Char('Existing number SID', copy=False)
-    label = fields.Char('Number label', size=64)
-    address_sid = fields.Char('Validated address SID')
+    label = fields.Char('Twilio label', size=64)
+    address_sid = fields.Char('Address SID')
+    address_contact_id = fields.Many2one('res.partner', 'Address source', ondelete='set null', copy=False)
+    end_user_type = fields.Selection(USER_TYPES, string='Registration for')
+    requirement_type_sid = fields.Char('Type SID')
+    evaluation_sid = fields.Char('Evaluation SID')
     bundle_sid = fields.Char('Approved bundle SID')
     identity_sid = fields.Char('Legacy identity SID')
     reference = fields.Char('Approval reference', copy=False)
@@ -58,7 +65,9 @@ class NumberOrder(models.Model):
                               ('stopped', 'Stopped before submission'), ('closed', 'Not fulfilled')], default='draft', required=True,
                              readonly=True, copy=False, index=True)
     reservation = fields.Char(readonly=True, copy=False)
-    receipt_sid = fields.Char('Confirmed number SID', readonly=True, copy=False)
+    request_before = fields.Char(readonly=True, copy=False)
+    request_target = fields.Char(readonly=True, copy=False)
+    receipt_sid = fields.Char('Confirmed resource SID', readonly=True, copy=False)
     submitted = fields.Datetime('Submission started', readonly=True, copy=False)
     checked = fields.Datetime('Last check', readonly=True, copy=False)
     result = fields.Text('Result', readonly=True, copy=False)
@@ -75,6 +84,12 @@ class NumberOrder(models.Model):
         _reservation_unique = models.Constraint(UNIQUE, DUPLICATE)
     else:
         _sql_constraints = [('reservation_unique', UNIQUE, DUPLICATE)]
+
+    @api.depends('operation', 'phone', 'address_sid')
+    def _compute_display_name(self):
+        for rec in self:
+            rec.display_name = (rec.address_sid or ADDRESS_ACTIONS[rec.operation]
+                                if rec.operation in ADDRESS_ACTIONS else rec.phone or ACTIONS.get(rec.operation, 'Number order'))
 
     @api.depends('operation', 'account_sid')
     def _compute_enabled(self):
@@ -109,7 +124,8 @@ class NumberOrder(models.Model):
         orders = super().create(vals_list)
         for rec in orders:
             rec._draft()
-            if (rec.case_reference or rec.closed_by or rec.reservation or rec.receipt_sid or rec.submitted or rec.checked or rec.result or rec.results
+            if (rec.case_reference or rec.closed_by or rec.reservation or rec.receipt_sid or rec.submitted
+                    or rec.request_before or rec.request_target or rec.checked or rec.result or rec.results
                     or rec.review_preview or rec.review_checked or rec.review_reviewer or rec.review_revision or rec.blocked):
                 raise AccessError('The order receipt and review are set by Connect.')
         return orders
@@ -127,7 +143,7 @@ class NumberOrder(models.Model):
         for rec in self:
             rec._draft()
             changes = dict(vals, blocked=False, **review_values(rec, 'review', False, False))
-            if set(vals) & (SEARCH | {'operation'}):
+            if set(vals) - {'reference', 'acknowledge'}:
                 changes['results'] = False
             if 'acknowledge' not in vals and set(vals) - {'reference'}:
                 changes['acknowledge'] = False
@@ -146,7 +162,10 @@ class NumberOrder(models.Model):
     def _reset_choice(self):
         self.acknowledge = self.reference = self.results = False
         self.address_sid = self.bundle_sid = self.identity_sid = False
-        if self.operation == 'buy':
+        self.evaluation_sid = self.requirement_type_sid = self.address_contact_id = False
+        if self.operation in ADDRESS_ACTIONS:
+            self.phone = False
+        if self.operation == 'buy' or self.operation in ADDRESS_ACTIONS:
             self.number_sid = False
 
     def _show(self, lines):
@@ -176,9 +195,38 @@ class NumberOrder(models.Model):
             lines.append('In this account · ' + (inv.owned() or 'not found'))
         return self._show(lines)
 
+    def action_addresses(self):
+        self._draft()
+        return self._show(addresses(self._inventory()))
+
+    def _purchase_inventory(self):
+        self._draft()
+        if self.operation != 'buy':
+            raise ValidationError('Use a purchase draft to review registration requirements.')
+        return self._inventory()
+
+    def action_registration(self):
+        return self._show(registration(self._purchase_inventory()))
+
+    def action_registration_bundle(self):
+        return self._show(bundle_details(self._purchase_inventory()))
+
+    def action_end_user_types(self):
+        return self._show(data_types(self._purchase_inventory(), False))
+
+    def action_document_types(self):
+        return self._show(data_types(self._purchase_inventory(), True))
+
+    def _plan(self):
+        inv = self._inventory()
+        return AddressPlan(inv) if self.operation in ADDRESS_ACTIONS else NumberPlan(inv)
+
+    def _result(self, inv, sid):
+        return address_result(inv, sid) if self.operation in ADDRESS_ACTIONS else ownership(inv, sid)
+
     def action_review(self):
         self._draft()
-        plan = NumberPlan(self._inventory())
+        plan = self._plan()
         self._save(dict(review_values(self, 'review', plan.digest, '\n'.join(plan.lines)), blocked=bool(plan.blockers)))
         return reload_form()
 
@@ -188,7 +236,7 @@ class NumberOrder(models.Model):
             raise AccessError('The administrator review is no longer current.')
         if self.blocked or not self._enabled() or self.operation != 'link' and not self.acknowledge:
             raise UserError('Resolve blockers, enable the operation and confirm its consequences first.')
-        plan = NumberPlan(self._inventory())
+        plan = self._plan()
         if plan.blockers or plan.digest != self.review_revision:
             raise UserError('Ownership, availability, pricing or dependencies changed. Review the order again.')
         return plan
@@ -201,10 +249,9 @@ class NumberOrder(models.Model):
             plan.catalog.apply()
             self._finish(self.number_sid, 'Linked to Connect. No routing changes sent to Twilio.')
         else:
-            reservation = '%s/%s' % (self.account_sid, self.phone)
-            if self.search_count([('reservation', '=', reservation)]):
+            if self.search_count([('reservation', '=', plan.reservation['reservation'])]):
                 raise UserError(DUPLICATE)
-            self._save(dict(state='queued', reservation=reservation))
+            self._save(dict(state='queued', **plan.reservation))
             registry, uid, order_id = self.env.registry, self.env.uid, self.id
             self.env.cr.postcommit.add(lambda: dispatch(registry, uid, order_id))
         return reload_form()
@@ -250,7 +297,7 @@ class NumberOrder(models.Model):
         sid = None
         try:
             sid = plan.submit()
-            self._finish(*ownership(plan.inv, sid))
+            self._finish(*self._result(plan.inv, sid))
         except UserError:
             self._save(dict(state='uncertain', checked=fields.Datetime.now(), receipt_sid=sid,
                             result='Twilio did not confirm the requested state. Reconcile without resubmitting.'))
@@ -259,7 +306,7 @@ class NumberOrder(models.Model):
         self._lock()
         if not self.reservation or self.state not in ('submitted', 'uncertain'):
             raise UserError('There is no outstanding submission to check.')
-        self._finish(*ownership(self._inventory(), self.receipt_sid))
+        self._finish(*self._result(self._inventory(), self.receipt_sid))
         return reload_form()
 
     def action_close_rejected(self):
@@ -270,7 +317,9 @@ class NumberOrder(models.Model):
                 or self.env.context.get('twilio_case_reference') != self.case_reference):
             raise UserError('Confirm non-fulfilment with Twilio and enter the support case reference.')
         inv = self._inventory()
-        if self.operation == 'release':
+        if self.operation in ADDRESS_ACTIONS:
+            unchanged = address_unchanged(inv)
+        elif self.operation == 'release':
             unchanged = inv.owned() == self.number_sid and inv.fetch(self.number_sid) is not None
         elif self.operation == 'buy':
             unchanged = not inv.owned() and not inv.owned(typed=True)
@@ -307,10 +356,11 @@ def dispatch(registry, uid, order_id):
 class Settings(models.Model):
     _inherit = 'connect.settings'
 
+    twilio_manage_addresses = fields.Boolean('Allow ordinary address changes', groups=ADMIN, copy=False)
     twilio_buy_numbers = fields.Boolean('Allow number purchases', groups=ADMIN, copy=False)
     twilio_release_numbers = fields.Boolean('Allow number releases', groups=ADMIN, copy=False)
 
     def write(self, vals):
         if any(key in vals and any(row[key] != vals[key] for row in self) for key in ('account_sid', 'twilio_region')):
-            vals = dict(vals, twilio_buy_numbers=False, twilio_release_numbers=False)
+            vals = dict(vals, twilio_buy_numbers=False, twilio_release_numbers=False, twilio_manage_addresses=False)
         return super().write(vals)

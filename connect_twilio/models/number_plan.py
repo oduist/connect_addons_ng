@@ -83,6 +83,7 @@ class NumberPlan:
         self.op, self.sid = self.order.operation, self.order.number_sid
         self.lines, self.blockers, self.evidence, self.body = [], [], [], {}
         self.catalog = None
+        self.reservation = dict(reservation='%s/%s' % (inv.account, inv.phone))
         self.lines.append('%s · %s · %s' % (ACTIONS[self.op], inv.phone, inv.account))
         if not is_phone(inv.phone) or not (self.order.reference or '').strip():
             raise ValidationError('Enter an E.164 number and an approval reference.')
@@ -117,6 +118,8 @@ class NumberPlan:
                        'Rental estimate · ' + inv.price(), 'Taxes, usage, setup and registration charges may apply.',
                        'Purchase this number only. Routing and local import are separate.']
         if order.address_sid:
+            if order.search_count([('reservation', '=', inv.account + '/' + order.address_sid)]):
+                self.blockers.append('An outstanding order modifies this address.')
             self.evidence.append(inv.address(order.address_sid, item['address']))
             self.body['address_sid'] = order.address_sid
         elif item['address'] != 'none':

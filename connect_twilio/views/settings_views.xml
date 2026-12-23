@@ -174,6 +174,7 @@
                                     <field name="twilio_manage_usage_triggers"/>
                                     <field name="twilio_buy_numbers"/>
                                     <field name="twilio_release_numbers"/>
+                                    <field name="twilio_manage_addresses"/>
                                     <field name="twilio_allow_routing"/>
                                     <field name="twilio_manage_byoc" invisible="not twilio_allow_routing"/>
                                     <field name="twilio_byoc_route_id" invisible="not twilio_byoc_route_id"/>

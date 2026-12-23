@@ -71,5 +71,6 @@ from . import test_sip_lists
 from . import test_byoc
 
 from . import test_number_order
+from . import test_number_registration
 
 from . import test_usage_report

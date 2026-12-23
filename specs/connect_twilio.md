@@ -1981,3 +1981,23 @@ a UTC day or NO SID in US1. Monitor is the default. The separate
 `twilio_diagnostic_legacy` filter enables account Notifications. Check
 the account, SID and dates before retaining the latest 100 sanitized
 entries. The legacy filter and result reset on scope changes.
+
+### Number registration and ordinary addresses (ADR-123)
+
+Purchase drafts can query filtered regulations and bundle status,
+field descriptions by type, item references and evaluation codes.
+`number_registration` verifies the market and parent SIDs and keeps
+identity documents, personal attributes and free-text failures out of
+the result. The selected end user also constrains the purchase review.
+
+`number_address.AddressPlan` extends the same administrator-only order
+with address creation, update and deletion. It reads a selected accessible
+partner, binds its values to the review and explicitly disables correction.
+Updates cannot change country. Emergency addresses, dependent numbers
+and outstanding local orders block edits and deletion. Address changes
+require `twilio_manage_addresses` which resets on account or region change.
+`request_before` and `request_target` are read-only fingerprints. Reserve
+the account and AD SID, or the new address fingerprint, before dispatch.
+Recover a lost create by order label, exact address fingerprint and
+account. A failed removal needs confirmation by individual and directory
+reads. No customer data is duplicated into receipts.

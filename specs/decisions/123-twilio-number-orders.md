@@ -52,3 +52,25 @@ provider case reference confirming non-fulfilment and close the reservation
 after two independent inventory reads confirm the original state. This
 is a separate terminal outcome. A positive provider receipt or contradictory
 inventory blocks closure. No corrective remote write runs on this path.
+
+## Registration before provisioning
+
+Make marketplace searches, [regulations](https://www.twilio.com/docs/phone-numbers/regulatory/api/regulations)
+and an existing [bundle's](https://www.twilio.com/docs/phone-numbers/regulatory/api/bundles)
+status, assignments and evaluation available on the purchase draft.
+Show required fields and evidence types. Keep customer documents,
+their contents and the provider's raw evaluation text out of the order.
+An evaluation, absence of a local requirement or a matching country
+alone does not approve an order. Read the actual bundle and regulation
+again before buying.
+
+Use separate number orders for ordinary address changes. The address
+is sourced from a contact the reviewer can read. Keep references and
+fingerprints of the exact reviewed data instead of a second address book.
+An administrator can inspect the contact directly. Any change of that
+data invalidates the review. The address switch is separate from purchase
+and release. Do not opt into emergency calling or provider autocorrection,
+change the country of an existing address, or mutate an address used by a
+number or a pending local order. A lost create can be matched by an
+order-specific label and the original fingerprint. Use the same committed
+reservation and one-attempt rule as for numbers.
